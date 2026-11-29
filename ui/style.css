@@ -689,6 +689,9 @@ small,
 .build-name small {
   display: block;
 }
+.build-name .build-running {
+  color: var(--lime);
+}
 .build-remove {
   align-self: center;
   display: inline-flex;
@@ -1397,6 +1400,9 @@ dialog[open] > #notice {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+}
+.play-controls .game-run-count {
+  font-family: inherit;
 }
 .btn:disabled {
   cursor: default;

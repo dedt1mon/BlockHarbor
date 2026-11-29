@@ -34,6 +34,7 @@ from launcher import (
     e4steam,
     features,
     friends,
+    game_runs,
     lifecycle,
     loader_catalog,
     modrinth,
@@ -160,6 +161,7 @@ class App:
         self.last_seen = time.monotonic()
         self.child = None
         self.games = {}
+        self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
         self.game_started_at = {}
         self.process_lock = threading.Lock()
         self.game_exit = None
@@ -415,8 +417,7 @@ class App:
         self.store.profile(pid)
         if pid in self.care.recovery_errors:
             raise ValueError(self.care.recovery_errors[pid])
-        prism = self.prism_launches.get(pid)
-        if self.profile_running(pid) or (prism is not None and prism.poll() is None):
+        if self.profile_running(pid):
             raise ValueError("Закрой эту сборку в Minecraft или Prism во всех окнах перед изменением файлов.")
         require_idle_files(self.store.folder(pid))
 
@@ -444,7 +445,10 @@ class App:
     def _feature_action(self, action, params, *, read=False):
         if action == "diagnostics":
             failure = self.game_exit if (self.game_exit or {}).get("profile") == params["id"] else None
-            result = analyze(self.store, params["id"], (failure or {}).get("code"))
+            instance = None
+            if (failure or {}).get("slot", 0):
+                instance = game_runs.folder(self.store.root, params["id"], failure["slot"])
+            result = analyze(self.store, params["id"], (failure or {}).get("code"), instance_dir=instance)
             result["report"] = report_text(self.store, result)
             return result
         service = next((item for item in self.features if action in item.ACTIONS), None)
@@ -487,6 +491,10 @@ class App:
             profile["steamNoticeAcknowledged"] = e4steam.notice_acknowledged(
                 settings, profile["id"], profile["version"], profile["loader"]
             )
+            try:
+                profile["extraGameFolders"] = game_runs.has_folders(s.root, profile["id"])
+            except (OSError, ValueError):
+                profile["extraGameFolders"] = False
         active = next(
             (profile for profile in profiles if profile["id"] == pid),
             profiles[0] if profiles else None,
@@ -555,6 +563,8 @@ class App:
             "gameExit": job["gameExit"],
             "localGameRunning": job["localGameRunning"],
             "runningProfiles": job["runningProfiles"],
+            "runningCounts": job["runningCounts"],
+            "preparingProfiles": job["preparingProfiles"],
             "launcherCount": job["launcherCount"],
         }
 
@@ -610,53 +620,91 @@ class App:
             return self.store.root / "skins" / (digest + ".png")
         return self.store.root / "skin.png"
 
-    def _track_game(self, process, profile, *, prism=False):
+    def _track_game(self, process, profile, *, prism=False, run_id=None, folder=None, slot=0):
+        run_id = run_id or profile["id"]
         with self.process_lock:
+            self.launch_runs.setdefault(run_id, {
+                "profile": profile["id"], "folder": folder or self.store.folder(profile["id"]), "slot": slot,
+            })
             if prism:
-                self.prism_games[profile["id"]] = (process, profile["name"])
+                self.prism_games[run_id] = (process, profile["name"])
             else:
-                self.games[profile["id"]] = (process, profile["name"])
-            self.coordinator.attach(profile["id"], process)
+                self.games[run_id] = (process, profile["name"])
+            self.coordinator.attach(run_id, process)
             self.game_exit = None
-            self.game_started_at[profile["id"]] = time.time()
+            self.game_started_at[run_id] = time.time()
             if self.closing.is_set():
                 return
             if type(getattr(process, "pid", None)) is int:
-                self.metrics.start(profile["id"], process)
+                self.metrics.start(profile["id"], process, run_id=run_id)
             if process.poll() is None and not self.parked_for_game:
                 self.window.game_started()
                 self.parked_for_game = True
 
-    def _prism_waiting(self, pid, process):
+    def _prism_waiting(self, run_id, process):
         with self.process_lock:
-            self.prism_waiting[pid] = process
-            self.coordinator.attach(pid, process, stage="prism")
+            self.prism_waiting[run_id] = process
+            if run_id not in self.prism_games:
+                run = self.launch_runs.get(run_id)
+                engine = run.setdefault("prismEngine", process) if run is not None else process
+                # The observer is owned by this launcher and will be stopped
+                # on close. Preserve the independent GUI until Java is known.
+                self.coordinator.attach(run_id, engine if engine.poll() is None else process, stage="prism")
 
-    def _prism_done(self, pid):
+    def _prism_done(self, run_id):
         with self.process_lock:
-            self.prism_waiting.pop(pid, None)
+            self.prism_waiting.pop(run_id, None)
             if self.closing.is_set():
                 return
-            if pid not in self.prism_games:
-                self.prism_launches.pop(pid, None)
-                self.coordinator.release(pid)
+            run = self.launch_runs.get(run_id)
+            if run is not None:
+                run["prismDone"] = True
+                if run.get("prismLaunching"):
+                    return  # The returned engine handle has not been published yet.
+            self._finish_prism_wait(run_id)
 
-    def _game_finished(self, code, name, pid=""):
+    def _finish_prism_wait(self, run_id):
+        """Called with process_lock held after ordered Prism callbacks finish."""
+        if run_id in self.prism_games:
+            return
+        run = self.launch_runs.get(run_id)
+        process = (run or {}).get("prismEngine")
+        if process is None or process.poll() is not None:
+            process = self.prism_launches.get(run_id)
+        if process is not None and process.poll() is None and run is not None:
+            # Observation can fail while Prism's account dialog remains open.
+            # Keep its directory reserved until this fallback handle exits.
+            run["prismFallback"] = True
+            self.prism_waiting[run_id] = process
+            self.coordinator.attach(run_id, process, stage="prism")
+            return
+        self.prism_waiting.pop(run_id, None)
+        self.prism_launches.pop(run_id, None)
+        run = self.launch_runs.pop(run_id, None)
+        self.coordinator.release(run_id)
+        self.metrics.finish((run or {}).get("profile", run_id), 0, run_id=run_id)
+
+    def _game_finished(self, code, name, run_id=""):
+        run = self.launch_runs.pop(run_id, {})
+        pid = run.get("profile", run_id)
+        slot = run.get("slot", 0)
         if pid:
-            started = self.game_started_at.pop(pid, None)
+            started = self.game_started_at.pop(run_id, None)
             if code and not self.closing.is_set():
                 try:
-                    build_errors.record_exit(self.store, pid, code, started)
+                    build_errors.record_exit(self.store, pid, code, started, folder=run.get("folder"), slot=slot)
                 except (OSError, ValueError, sqlite3.Error):
                     pass  # Always finish process cleanup even if the journal is unavailable.
-            self.coordinator.release(pid)
-            self.metrics.finish(pid, code)
-            self.pending_world_backups.add(pid)
+            self.coordinator.release(run_id)
+            self.metrics.finish(pid, code, run_id=run_id)
+            if slot == 0:
+                self.pending_world_backups.add(pid)
         if code:
             self.game_exit = {
                 "id": secrets.token_hex(6),
                 "code": code,
                 "profile": pid,
+                "slot": slot,
                 "message": f"Сборка «{name}» завершилась с кодом {code}. Подробности в разделе «Ошибки сборки».",
             }
             self.experience.notify(self.game_exit["message"], "error")
@@ -707,10 +755,10 @@ class App:
                     del self.prism_games[pid]
                     self.prism_launches.pop(pid, None)
             for pid, process in list(self.prism_waiting.items()):
-                if process.poll() is not None:
-                    del self.prism_waiting[pid]
-                    if pid not in self.prism_games:
-                        self.coordinator.release(pid)
+                # A watcher can exit with GAME still buffered on stdout. Only
+                # on_done may release it after on_game has been delivered.
+                if self.launch_runs.get(pid, {}).get("prismFallback") and process.poll() is not None:
+                    self._finish_prism_wait(pid)
             running = self.child is not None or bool(self.games) or bool(self.prism_games)
             if not running and self.parked_for_game:
                 self.parked_for_game = False
@@ -729,7 +777,13 @@ class App:
         with self.process_lock:
             return (
                 self.child is not None and self.playing_id == pid
-            ) or pid in self.games or pid in self.prism_games or pid in self.coordinator.snapshot()["runningProfiles"]
+            ) or any(
+                self.launch_runs.get(key, {}).get("profile", key) == pid
+                for key in self.games.keys() | self.prism_games.keys()
+            ) or any(
+                self.launch_runs.get(key, {}).get("profile", key) == pid and process.poll() is None
+                for key, process in self.prism_launches.items()
+            ) or pid in self.coordinator.snapshot()["runningProfiles"]
 
     def player_name(self):
         if self.store.get("mode", "local") == "local":
@@ -748,6 +802,7 @@ class App:
             sessions = self.coordinator.snapshot()
             if self.child is not None and self.playing_id:
                 sessions["runningProfiles"] = sorted(set(sessions["runningProfiles"]) | {self.playing_id})
+                sessions["runningCounts"][self.playing_id] = sessions["runningCounts"].get(self.playing_id, 0) + 1
             return {**self.job, **process, **sessions, "localGameRunning": process["gameRunning"], "updateAvailable": self.update_available()}
 
     def ui_job_snapshot(self):
@@ -782,7 +837,7 @@ class App:
                                      if self.bootstrap_prepared else None)
         return snapshot
 
-    def start_job(self, fn, *, profile=None, job_data=None, cancellable=False):
+    def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False):
         self.require_mutations_allowed()
         with self.jobs_lock:
             if self.job["busy"]:
@@ -827,7 +882,7 @@ class App:
                 with self.activity():
                     with lifecycle.bind(operation_scope), self.coordinator.operation(wait=True, status=status):
                         self.scope.check()
-                        if profile:
+                        if profile and not allow_running:
                             self.require_profile_idle(profile)
                         result = fn(status)
                 final = ({**result, "busy": False} if isinstance(result, dict)
@@ -1021,7 +1076,7 @@ class App:
             return self.feature_action(action, p)
         # Window-specific selection can change while another window prepares a
         # different build. Every filesystem mutation uses the shared operation lock.
-        if action in {"select", "logout", "folder", "openSteam"}:
+        if action in {"select", "logout", "folder", "gameRunsFolder", "openSteam"}:
             return self._action(action, p)
         with self.coordinator.operation():
             return self._action(action, p)
@@ -1039,10 +1094,8 @@ class App:
             profile = s.profile(p["id"])
             folder = s.folder(p["id"])
             if "expected" in p:
-                prism = self.prism_launches.get(p["id"])
                 if (
                     self.profile_running(p["id"])
-                    or (prism and prism.poll() is None)
                     or self.job_snapshot()["busy"]
                 ):
                     raise ValueError(
@@ -1109,7 +1162,9 @@ class App:
 
             def purge(status):
                 status("Безвозвратно удаляем файлы сборки…")
-                s.purge_profile(pid)
+                if self.profile_running(pid):
+                    raise ValueError("Закрой все окна этой сборки перед удалением её файлов.")
+                s.purge_profile(pid, before_remove=lambda: game_runs.purge_owned(s.root, pid))
                 self.care.purge(pid)
                 with s.connection() as db:
                     db.execute("DELETE FROM build_details WHERE profile=?", (pid,))
@@ -1122,10 +1177,7 @@ class App:
             if self.job_snapshot()["busy"]:
                 raise ValueError("Дождись завершения текущей операции и повтори.")
             if action == "deleteBuild":
-                prism = self.prism_launches.get(pid)
-                if self.profile_running(pid) or (
-                    prism is not None and prism.poll() is None
-                ):
+                if self.profile_running(pid):
                     raise ValueError(
                         "Закрой эту сборку в Minecraft или Prism перед удалением."
                     )
@@ -1297,10 +1349,7 @@ class App:
             version, loader = profile["version"], profile["loader"]
             if not e4steam.support(version, loader):
                 raise ValueError("Выбери совместимую сетевую сборку.")
-            prism = self.prism_launches.get(pid)
-            if self.profile_running(pid) or (
-                prism is not None and prism.poll() is None
-            ):
+            if self.profile_running(pid):
                 raise ValueError("Закрой игру и повтори подготовку Steam.")
             folder = s.folder(pid)
 
@@ -1352,14 +1401,7 @@ class App:
             allow_without_steam = e4steam.notice_permission(p)
             if pro["id"] in self.care.recovery_errors:
                 raise ValueError(self.care.recovery_errors[pro["id"]])
-            folder = s.folder(p["id"])
-            configured_memory = s.get("performanceMemory:" + p["id"], s.get("memory", "auto"))
-            memory = automatic_heap() if configured_memory == "auto" else int(configured_memory)
             mode = s.get("mode", "local")
-            if self.profile_running(pro["id"]):
-                raise ValueError(
-                    "Эта сборка уже запущена. Для ещё одного Minecraft выбери другую сборку или заранее сделай отдельную копию этой сборки."
-                )
             session = self.account
             if mode == "direct" and not session:
                 raise ValueError("Войди в Microsoft в настройках выбранного режима.")
@@ -1368,23 +1410,37 @@ class App:
                 nick = self.requested_nickname(p)
 
             def play(status):
-                self.prism_launches.pop(pro["id"], None)
-                self.coordinator.claim(pro["id"])
+                # Re-read after waiting for another launcher's file operation.
+                pro.update(s.profile(pro["id"]))
+                if pro["id"] in self.care.recovery_errors:
+                    raise ValueError(self.care.recovery_errors[pro["id"]])
+                source = s.folder(pro["id"]).resolve()
+                run_id = self.coordinator.claim(pro["id"], concurrent=True)
                 try:
-                    return launch_claimed(status)
-                finally:
-                    # Preparation errors and failed spawns must not keep a build busy.
+                    slot = self.coordinator.run_slot(run_id)
+                    self.metrics.prepare(pro["id"], run_id=run_id)
+                    folder = game_runs.prepare(s.root, pro["id"], source, slot, status)
                     with self.process_lock:
-                        retained = pro["id"] in self.games or pro["id"] in self.prism_games or pro["id"] in self.prism_launches
-                    if not retained:
-                        self.coordinator.release(pro["id"])
+                        self.launch_runs[run_id] = {"profile": pro["id"], "folder": folder, "slot": slot}
+                    return launch_claimed(status, run_id, folder, slot)
+                finally:
+                    # Release only this attempt; another window can use the same build.
+                    with self.process_lock:
+                        retained = any(run_id in group for group in (self.games, self.prism_games, self.prism_launches, self.prism_waiting))
+                        if not retained:
+                            self.launch_runs.pop(run_id, None)
+                            self.coordinator.release(run_id)
+                            self.metrics.finish(pro["id"], 0, run_id=run_id)
 
-            def launch_claimed(status):
+            def memory_for_launch():
+                configured = s.get("performanceMemory:" + pro["id"], s.get("memory", "auto"))
+                return automatic_heap() if configured == "auto" else int(configured)
+
+            def launch_claimed(status, run_id, folder, slot):
                 if allow_without_steam:
                     e4steam.acknowledge_notice(s, pro["id"], pro["version"], pro["loader"])
                 if mode == "local":
                     s.set("nickname", nick)
-                self.metrics.prepare(pro["id"])
                 image = self.skin_path()
                 target = nick if mode == "local" else self.player_name()
                 skin_network.prepare_player(
@@ -1403,25 +1459,40 @@ class App:
                 self.experience.prepare_game_wardrobe(
                     pro["id"], status=status, player_name=target,
                     player_id=game._java_offline_uuid(target) if mode == "local" else (session or {}).get("id") if mode == "direct" else None,
+                    instance_dir=folder,
                 )
                 if mode == "prism":
                     from launcher import prism
 
-                    self.prism_launches[pro["id"]] = prism.launch(
+                    with self.process_lock:
+                        self.launch_runs[run_id]["prismLaunching"] = True
+                    process = prism.launch(
                         s.root,
                         folder,
                         pro["name"],
                         pro["version"],
                         pro["loader"],
-                        memory,
+                        memory_for_launch(),
                         status,
-                        on_game=lambda child: self._track_game(child, pro, prism=True),
-                        on_waiting=lambda child: self._prism_waiting(pro["id"], child),
-                        on_done=lambda: self._prism_done(pro["id"]),
+                        on_game=lambda child: self._track_game(child, pro, prism=True, run_id=run_id, folder=folder, slot=slot),
+                        on_waiting=lambda child: self._prism_waiting(run_id, child),
+                        on_done=lambda: self._prism_done(run_id),
                     )
+                    with self.process_lock:
+                        run = self.launch_runs.get(run_id)
+                        if run is not None:
+                            run["prismLaunching"] = False
+                            self.prism_launches[run_id] = process
+                            if process.poll() is None:
+                                run["prismEngine"] = process
+                                if run_id not in self.prism_games:
+                                    self.coordinator.attach(run_id, process, stage="prism")
+                            if run.get("prismDone"):
+                                self._finish_prism_wait(run_id)
                     return "Запуск передан Prism. При первом входе заверши настройку аккаунта."
                 cache = s.root / "game-cache"
                 game.install(pro["version"], pro["loader"], cache, folder, status)
+                memory = memory_for_launch()
                 if mode == "local":
                     process = game.launch_local(
                         cache, folder, nick, memory_mb=memory, status=status
@@ -1430,12 +1501,15 @@ class App:
                     process = game.launch(
                         cache, folder, session, memory_mb=memory, status=status
                     )
-                self._track_game(process, pro)
-                return f"Запущен Minecraft {pro['version']} · {pro['name']}."
+                self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
+                return f"Запущен Minecraft {pro['version']} · {pro['name']} · окно {slot + 1}."
 
-            return self.start_job(play, profile=pro["id"], job_data={"action": "play", "profileId": pro["id"]})
-        elif action == "folder":
-            folder = s.folder(p["id"])
+            return self.start_job(play, profile=pro["id"], job_data={"action": "play", "profileId": pro["id"]}, allow_running=True)
+        elif action in {"folder", "gameRunsFolder"}:
+            s.profile(p["id"])
+            folder = s.folder(p["id"]) if action == "folder" else game_runs.profile_directory(s.root, p["id"])
+            if not folder.is_dir():
+                raise ValueError("Папки дополнительных окон появятся после повторного запуска сборки.")
             if sys.platform == "win32":
                 os.startfile(str(folder))
             else:

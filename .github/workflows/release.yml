@@ -46,10 +46,11 @@ jobs:
           node tests/window-lifecycle.cjs
           node --test tests/ui-pack-install.cjs
           node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
+          node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium
         run: python tools/smoke_ui_layout.py
-      - name: Check download progress, pagination and notification history
+      - name: Check downloads, pagination, notifications and multiple launch controls
         run: python -u tools/smoke_ui_refinements.py --output artifacts/ui-refinements
       - name: Save focused UI preview
         if: always()
@@ -141,7 +142,7 @@ jobs:
           }
           [System.IO.File]::WriteAllLines((Join-Path $release "SHA256SUMS.txt"), $sums, [System.Text.UTF8Encoding]::new($false))
 
-      - name: Verify Windows setup and old ZIP recovery with both NeoForge origins blocked
+      - name: Verify Windows setup, multiple launches and old ZIP recovery with NeoForge origins blocked
         shell: pwsh
         run: |
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
@@ -153,7 +154,7 @@ jobs:
           python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION
           if ($LASTEXITCODE -ne 0) { throw "Windows install and packaged runtime smoke test failed" }
 
-      - name: Save NeoForge installation diagnostics
+      - name: Save Windows release diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:

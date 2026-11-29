@@ -9,7 +9,7 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-VERSION = (2, 6, 19, 0)
+VERSION = (2, 6, 20, 0)
 
 
 def _aligned(data):

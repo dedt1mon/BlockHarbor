@@ -199,8 +199,9 @@ RULES = (
 )
 
 
-def analyze(store, pid, exit_code=None):
-    profile, folder = store.profile(pid), store.folder(pid)
+def analyze(store, pid, exit_code=None, *, instance_dir=None):
+    profile = store.profile(pid)
+    folder = Path(instance_dir) if instance_dir is not None else store.folder(pid)
     sources = [("logs/latest.log", folder / "logs/latest.log"), ("logs/launcher-stderr.log", folder / "logs/launcher-stderr.log")]
     crash_dir = folder / "crash-reports"
     if crash_dir.is_dir() and not crash_dir.is_symlink():
@@ -225,7 +226,8 @@ def analyze(store, pid, exit_code=None):
             if matching:
                 seen.add(key)
                 findings.append({"id": key, "title": title, "confidence": confidence, "evidence": [redact(line, store.root)[:500] for line in matching[-3:]], "source": name, "advice": advice})
-    mods = {f.name: f for f in store.content_folder(pid, "mods").glob("*.jar") if f.is_file() and not f.is_symlink()}
+    mods_folder = folder / "mods" if instance_dir is not None else store.content_folder(pid, "mods")
+    mods = {f.name: f for f in mods_folder.glob("*.jar") if f.is_file() and not f.is_symlink()} if mods_folder.resolve() == folder.resolve() / "mods" else {}
     local = compatibility.local_report(profile, {}, mods)
     missing = [r for r in local["required"] if not r["installed"]]
     for entry in missing[:30]:
@@ -278,40 +280,44 @@ class SessionMetrics:
         with store.connection() as db:
             db.execute("CREATE TABLE IF NOT EXISTS game_sessions(id INTEGER PRIMARY KEY, profile TEXT, started REAL, duration REAL, preparation REAL, peak_rss INTEGER, exit_code INTEGER)")
 
-    def prepare(self, pid):
+    def prepare(self, pid, *, run_id=None):
         with self.lock:
             if self.stop.is_set():
                 return
-            self.preparing[pid] = time.monotonic()
+            self.preparing[run_id or pid] = time.monotonic()
 
-    def start(self, pid, process):
+    def start(self, pid, process, *, run_id=None):
+        key = run_id or pid
         now = time.monotonic()
         with self.lock:
             if self.stop.is_set():
                 return
-            self.sessions[pid] = {"pid": int(process.pid), "started": time.time(), "clock": now, "preparation": round(now - self.preparing.pop(pid, now), 2), "peak": 0, "rss": None}
-            thread = threading.Thread(target=self._sample, args=(pid,), daemon=True, name="blockharbor-metrics")
+            session = {"profile": pid, "pid": int(process.pid), "started": time.time(), "clock": now, "preparation": round(now - self.preparing.pop(key, now), 2), "peak": 0, "rss": None}
+            self.sessions[key] = session
+            thread = threading.Thread(target=self._sample, args=(key, session), daemon=True, name="blockharbor-metrics")
             self.threads.add(thread)
             thread.start()
 
-    def _sample(self, pid):
-        while not self.stop.is_set():
+    def _sample(self, key, session):
+        try:
+            while not self.stop.is_set():
+                with self.lock:
+                    if self.sessions.get(key) is not session:
+                        return
+                    process_id = session["pid"]
+                try:
+                    rss = resident_bytes(process_id)
+                except (OSError, AttributeError, ValueError):
+                    rss = None
+                with self.lock:
+                    if self.sessions.get(key) is not session:
+                        return
+                    session["rss"] = rss
+                    session["peak"] = max(session["peak"], rss or 0)
+                self.stop.wait(3)
+        finally:
             with self.lock:
-                row = self.sessions.get(pid)
-                if not row:
-                    return
-                process_id, started = row["pid"], row["started"]
-            try:
-                rss = resident_bytes(process_id)
-            except (OSError, AttributeError, ValueError):
-                rss = None
-            with self.lock:
-                current = self.sessions.get(pid)
-                if not current or current["started"] != started:
-                    return
-                current["rss"] = rss
-                current["peak"] = max(current["peak"], rss or 0)
-            self.stop.wait(3)
+                self.threads.discard(threading.current_thread())
 
     def close(self, timeout=0.5):
         self.stop.set()
@@ -326,19 +332,21 @@ class SessionMetrics:
         with self.lock:
             self.threads = {thread for thread in self.threads if thread.is_alive()}
 
-    def finish(self, pid, code):
+    def finish(self, pid, code, *, run_id=None):
+        key = run_id or pid
         with self.lock:
-            session = self.sessions.pop(pid, None)
-            self.preparing.pop(pid, None)
+            session = self.sessions.pop(key, None)
+            self.preparing.pop(key, None)
         if session and not self.stop.is_set():
             with self.store.connection() as db:
-                db.execute("INSERT INTO game_sessions(profile,started,duration,preparation,peak_rss,exit_code) VALUES(?,?,?,?,?,?)", (pid, session["started"], round(time.monotonic() - session["clock"], 2), session["preparation"], session["peak"] or None, code))
+                db.execute("INSERT INTO game_sessions(profile,started,duration,preparation,peak_rss,exit_code) VALUES(?,?,?,?,?,?)", (session["profile"], session["started"], round(time.monotonic() - session["clock"], 2), session["preparation"], session["peak"] or None, code))
                 db.execute("DELETE FROM game_sessions WHERE id NOT IN (SELECT id FROM game_sessions ORDER BY id DESC LIMIT 200)")
 
     def state(self, pid):
         with self.lock:
-            current = self.sessions.get(pid)
+            active = [row for row in self.sessions.values() if row["profile"] == pid]
+            current = max(active, key=lambda row: row["clock"], default=None)
             current = {"residentBytes": current["rss"], "peakBytes": current["peak"] or None, "seconds": round(time.monotonic() - current["clock"]), "preparationSeconds": current["preparation"]} if current else None
         with self.store.connection() as db:
             recent = [dict(row) for row in db.execute("SELECT started,duration,preparation,peak_rss,exit_code FROM game_sessions WHERE profile=? ORDER BY id DESC LIMIT 20", (pid,))]
-        return {"current": current, "recent": recent, "label": "Подготовка до запуска процесса Java; память — рабочий набор процесса. FPS здесь не измеряется."}
+        return {"current": current, "activeCount": len(active), "recent": recent, "label": "Подготовка до запуска процесса Java; память — рабочий набор процесса. При нескольких окнах показано последнее открытое. FPS здесь не измеряется."}

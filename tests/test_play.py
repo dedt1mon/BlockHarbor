@@ -74,7 +74,7 @@ class PlayTests(unittest.TestCase):
             self.assertEqual(launch.call_args.args, (cache, folder, "DedTimon"))
             self.assertEqual(self.app.store.get("nickname"), "DedTimon")
             with self.assertRaises(ValueError):
-                self.app.action("play", {"id": self.pid})
+                self.app.require_profile_idle(self.pid)
             native.poll.return_value = 0
             self.assertFalse(self.app.state()["gameRunning"])
             self.assertFalse(self.app.job_snapshot()["gameRunning"])

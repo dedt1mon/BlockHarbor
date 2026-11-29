@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from launcher import game_runs
 from main import App
 
 
@@ -34,6 +35,10 @@ class BuildRemovalTests(unittest.TestCase):
         )
 
     def test_deleting_active_preserves_game_files_and_selects_another_profile(self):
+        extra = game_runs.prepare(self.root, self.first, self.store.folder(self.first), 1)
+        extra_world = extra / self.relative
+        extra_world.parent.mkdir(parents=True)
+        extra_world.write_bytes(b"extra-window-world")
         self.move(self.first)
         self.move(self.first)
         s = self.app.state()
@@ -43,6 +48,7 @@ class BuildRemovalTests(unittest.TestCase):
         self.assertFalse((self.store.instances / self.first).exists())
         archived = self.store.deleted_instances / self.first / self.relative
         self.assertEqual(archived.read_bytes(), b"complete-world")
+        self.assertEqual(extra_world.read_bytes(), b"extra-window-world")
         self.move(self.first, True)
         self.move(self.first, True)
         self.assertEqual(self.app.state()["active"], self.second)
@@ -51,6 +57,9 @@ class BuildRemovalTests(unittest.TestCase):
             (self.store.folder(self.first) / self.relative).read_bytes(),
             b"complete-world",
         )
+        self.assertEqual(extra_world.read_bytes(), b"extra-window-world")
+        restored = next(row for row in self.app.state()["profiles"] if row["id"] == self.first)
+        self.assertTrue(restored["extraGameFolders"])
 
     def test_removing_inactive_and_last_persists_across_restarts(self):
         self.move(self.second)
@@ -182,13 +191,19 @@ with open(sys.argv[1], "r+b") as file:
 
     def test_purge_only_archived_instance_and_idempotent_retry(self):
         world = self.store.folder(self.first) / self.relative
+        extra = game_runs.prepare(self.root, self.first, self.store.folder(self.first), 1)
+        extra_world = extra / self.relative
+        extra_world.parent.mkdir(parents=True)
+        extra_world.write_bytes(b"extra-window-world")
         self.assertFalse(self.purge_job(self.first)["ok"])
         self.assertFalse(self.purge_job("f" * 32)["ok"])
         self.assertTrue(world.is_file())
+        self.assertTrue(extra_world.is_file())
         self.move(self.first)
         self.assertFalse(self.app.state()["deletedProfiles"][0]["purging"])
         self.assertTrue(self.purge_job(self.first)["ok"])
         self.assertFalse((self.store.deleted_instances / self.first).exists())
+        self.assertFalse(extra.parent.exists())
         self.assertEqual(self.app.state()["deletedProfiles"], [])
         self.assertEqual(self.app.state()["active"], self.second)
         self.assertTrue(self.purge_job(self.first)["ok"])

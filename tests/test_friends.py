@@ -97,7 +97,7 @@ class FriendsTests(unittest.TestCase):
                 patch.object(game, "launch", return_value=child),
                 patch(
                     "launcher.prism.launch",
-                    side_effect=lambda *a, **kw: steps.append("prism"),
+                    side_effect=lambda *a, **kw: steps.append("prism") or child,
                 ),
             ):
                 state = self.job("play", id=self.pid)

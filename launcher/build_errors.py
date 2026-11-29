@@ -4,6 +4,7 @@ import os
 import re
 import stat
 import time
+from pathlib import Path
 
 from .diagnostics import RULES, read_log_chunk, redact
 
@@ -100,8 +101,8 @@ def _latest_crash_file(folder, started):
         return None
 
 
-def record_exit(store, pid, code, started):
-    folder = store.folder(pid)
+def record_exit(store, pid, code, started, *, folder=None, slot=0):
+    folder = Path(folder) if folder is not None else store.folder(pid)
     source_lines = []
     if started:
         for source in ("logs/launcher-stderr.log", "logs/latest.log"):
@@ -110,6 +111,8 @@ def record_exit(store, pid, code, started):
         if report:
             source_lines.extend((report, line) for line in _recent_lines(folder, report, started, from_start=True))
     stage = f"Завершение Minecraft · код {code}"
+    if type(slot) is int and slot > 0:
+        stage += f" · окно {slot + 1}"
     for key, pattern, title, advice in _GAME_SIGNS:
         matches = [(source, line) for source, line in source_lines if pattern.search(line)]
         if matches:

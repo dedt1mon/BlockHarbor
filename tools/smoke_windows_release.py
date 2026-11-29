@@ -140,6 +140,29 @@ def test_runtime(installed, root, version):
         assert packaged.is_relative_to(app_cache.resolve())
         receipt = json.loads((packaged / ".installed.json").read_text(encoding="utf-8"))
         assert receipt["Package"] == payload_hash.hex()
+        # Exercise concurrent launches with the exact packaged application and
+        # interpreter. The child processes are controlled Python stand-ins;
+        # this checks lifecycle and file isolation without claiming gameplay.
+        reports = Path.cwd() / "artifacts" / "windows-release-smoke"
+        reports.mkdir(parents=True, exist_ok=True)
+        multilaunch_root = root / "multilaunch"
+        try:
+            subprocess.run([
+                str(packaged / "runtime" / "python.exe"), "-B", "-X", "utf8",
+                str(packaged / "tools" / "smoke_multilaunch.py"),
+                "--root", str(multilaunch_root), "--timeout", "60",
+            ], check=True, timeout=90, cwd=packaged, env=environment)
+        finally:
+            if (multilaunch_root / "report.json").is_file():
+                shutil.copy2(multilaunch_root / "report.json", reports / "multilaunch.json")
+        runs = json.loads((multilaunch_root / "report.json").read_bytes())
+        assert runs["ok"] and runs["networkDeniedAttempts"] == 0
+        assert runs["nativeEngineIdentityChecked"] is True
+        assert runs["childKind"] == "python-process-stand-in" and not runs["minecraftLaunched"]
+        assert len(runs["phases"]) == 3 and all(row["ok"] for row in runs["phases"])
+        assert runs["phases"][1]["observedCounts"] == [2, 1, 0]
+        assert runs["phases"][2]["newSlot"] == 2 and runs["phases"][2]["savedWorldAndScreenshot"]
+        print("PASS: actual release tracks multiple processes of one build, preserves isolated folders and survives launcher closure")
         subprocess.run([
             str(packaged / "runtime" / "python.exe"), "-B", "-X", "utf8",
             str(packaged / "tools" / "smoke_neoforge_download.py"),
@@ -156,8 +179,6 @@ def test_runtime(installed, root, version):
         # Import an ordinary old ZIP with both NeoForge origins unavailable,
         # then transfer its prepared ZIP to another isolated store.
         smoke_root = root / "neoforge-install"
-        reports = Path.cwd() / "artifacts" / "windows-release-smoke"
-        reports.mkdir(parents=True, exist_ok=True)
         try:
             subprocess.run([
                 str(packaged / "runtime" / "python.exe"), "-B", "-X", "utf8",

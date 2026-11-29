@@ -10,13 +10,16 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import Callable
+from typing import Callable, TYPE_CHECKING
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from . import game, lifecycle
 from .store import input_profile
 from .version import VERSION
+
+if TYPE_CHECKING:
+    from .prism_watch import ObservedEngine
 
 # Official portable MinGW distribution includes Qt and its C++ runtime. Original
 # project signatures, branding, Microsoft login, and user-facing dialogs are intact.
@@ -224,8 +227,12 @@ def launch(
     on_game=None,
     on_waiting=None,
     on_done=None,
-) -> subprocess.Popen:
-    """Start the online instance. The CLI process is not a Minecraft lifetime handle."""
+) -> subprocess.Popen | ObservedEngine:
+    """Start the online instance and return its CLI or observed Prism GUI.
+
+    This is a pending-launch fallback, not a Minecraft lifetime handle. The
+    on_game callback supplies the actual JVM independently of CLI forwarding.
+    """
     lifecycle.check()
     if sys.platform != "win32":
         raise RuntimeError(
@@ -271,5 +278,13 @@ def launch(
     if on_game is not None:
         from . import prism_watch
 
+        if code == 0:
+            # A successful CLI may have only delivered an IPC message to the
+            # existing GUI. Keep that GUI protected if observation later fails.
+            process = prism_watch.engine_process(runtime) or process
+        if on_waiting is not None and process.poll() is None:
+            # Publish the real GUI before observe checks cancellation. Closing
+            # BlockHarbor after Popen must not lose a still-open account dialog.
+            on_waiting(process)
         prism_watch.observe(data / "instances" / identifier, runtime, on_game, on_waiting=on_waiting, on_done=on_done)
     return process

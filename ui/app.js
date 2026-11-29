@@ -105,6 +105,8 @@ let state,
   refreshAfterPlay = false,
   pollError = "",
   selectingBuild = false,
+  playSubmission = false,
+  pendingPlayJob = "",
   navigationRequest = 0,
   loadedSkin = 0;
 const active = () => state.profiles.find((p) => p.id === state.active);
@@ -317,6 +319,37 @@ function selectInfo(p) {
 function localMode() {
   return state.mode === "local";
 }
+function profileRunCount(id) {
+  if (state.runningCounts && typeof state.runningCounts === "object" && !Array.isArray(state.runningCounts)) {
+    const count = state.runningCounts[id] ?? 0;
+    return Number.isSafeInteger(count) && count >= 0 ? count : 0;
+  }
+  if (Array.isArray(state.runningProfiles)) return state.runningProfiles.includes(id) ? 1 : 0;
+  return id === state.active && state.gameRunning ? 1 : 0;
+}
+function runCountMarkup(id, element = "span", className = "tag game-run-count") {
+  const count = profileRunCount(id);
+  return '<' + element + ' class="' + className + '" data-running-profile="' + esc(id) +
+    '" role="status" aria-live="polite"' + (count ? "" : " hidden") + '>' +
+    (count ? "Открыто окон: " + count : "") + '</' + element + '>';
+}
+function updateRunCounts() {
+  // A confirmed second JVM means its separate files exist. Retain this local
+  // availability hint until the next full state refresh checks the folders.
+  for (const profile of state.profiles || []) {
+    if (profileRunCount(profile.id) > 1) profile.extraGameFolders = true;
+  }
+  document.querySelectorAll("[data-running-profile]").forEach((label) => {
+    const count = profileRunCount(label.dataset.runningProfile);
+    const text = count ? "Открыто окон: " + count : "";
+    label.hidden = count === 0;
+    if (label.textContent !== text) label.textContent = text;
+  });
+  document.querySelectorAll('[data-act="gameRunsFolder"]').forEach((button) => {
+    button.hidden = !active()?.extraGameFolders;
+    button.disabled = selectingBuild;
+  });
+}
 function playControls() {
   const identity = localMode()
     ? ""
@@ -332,33 +365,31 @@ function playControls() {
     '<div class="play-controls">' +
     identity +
     btn("play", "Играть", "play", "main") +
+    runCountMarkup(state.active) +
     "</div>"
   );
 }
 function updatePlayButtons() {
-  const running = Array.isArray(state.runningProfiles)
-    ? state.runningProfiles.includes(state.active)
-    : state.gameRunning;
+  const running = profileRunCount(state.active) > 0;
+  const preparing = Array.isArray(state.preparingProfiles) && state.preparingProfiles.includes(state.active);
+  const claimed = running || preparing || state.runningProfiles?.includes(state.active);
   const unavailable = Boolean(
-    selectingBuild || running || state.job?.busy,
+    selectingBuild || playSubmission || pendingPlayJob || preparing || state.job?.busy,
   );
   const enableSteam = document.querySelector('[data-act="enableSteam"]');
-  if (enableSteam) enableSteam.disabled = unavailable;
+  if (enableSteam) enableSteam.disabled = unavailable || claimed;
   document.querySelectorAll('[data-act="play"]').forEach((button) => {
     if (button.disabled !== unavailable) button.disabled = unavailable;
-    button.title = running
-      ? "Эта сборка уже используется. Для ещё одного Minecraft выбери другую сборку или её отдельную копию."
-      : "Запустить выбранную сборку";
-    const label = running
-      ? "Сборка запущена"
-      : state.job?.busy
-        ? "Подождите…"
-        : "Играть";
+    button.title = unavailable
+      ? preparing ? "Дождись завершения подготовки этой сборки." : "Дождись завершения текущей операции."
+      : running ? "Открыть ещё одно окно Minecraft с этой сборкой." : "Запустить выбранную сборку";
+    const label = unavailable ? "Подождите…" : running ? "Запустить ещё" : "Играть";
     if (button.dataset.label !== label) {
-      button.innerHTML = ic(running ? "game" : "play") + label;
+      button.innerHTML = ic("play") + label;
       button.dataset.label = label;
     }
   });
+  updateRunCounts();
   document.querySelectorAll('[data-act="saveProfile"], [data-act="saveProfileOnly"], [data-act="saveWithFabric"]').forEach((button) => {
     button.disabled = Boolean(profileJob || profileSubmission);
   });
@@ -404,6 +435,9 @@ function home() {
     '</div><div class="actions">' +
     playControls() +
     btn("addons", "Содержимое", "layers", "secondary") +
+    '<button type="button" class="btn secondary" data-act="gameRunsFolder" title="Миры, снимки и настройки дополнительных окон Minecraft"' +
+    (p.extraGameFolders || profileRunCount(p.id) > 1 ? "" : " hidden") + '>' +
+    ic("folder") + "Папки окон</button>" +
     "</div></div></div>" +
     titleRow(
       "Дополнения сборки",
@@ -432,7 +466,7 @@ function home() {
   );
 }
 function buildIdentity(p) {
-  if (p.cover && window.ExperienceUI?.media(p.cover)) return `<img class="build-cover" src="${ExperienceUI.media(p.cover)}" alt=""><span class="build-name"><strong>${esc(p.name)}</strong><small>${esc(loaders[p.loader])} · ${esc(p.version)}${p.group_name?" · "+esc(p.group_name):""}</small>${p.description?`<small class="build-description">${esc(p.description)}</small>`:""}</span>`;
+  if (p.cover && window.ExperienceUI?.media(p.cover)) return `<img class="build-cover" src="${ExperienceUI.media(p.cover)}" alt=""><span class="build-name"><strong>${esc(p.name)}</strong><small>${esc(loaders[p.loader])} · ${esc(p.version)}${p.group_name?" · "+esc(p.group_name):""}</small>${p.description?`<small class="build-description">${esc(p.description)}</small>`:""}${runCountMarkup(p.id, "small", "build-running")}</span>`;
   return (
     '<span class="mini-icon">' +
     ic("cube") +
@@ -442,7 +476,7 @@ function buildIdentity(p) {
     esc(loaders[p.loader]) +
     " · " +
     esc(p.version) +
-    "</small></span>"
+    "</small>" + runCountMarkup(p.id, "small", "build-running") + "</span>"
   );
 }
 function buildRows(profiles) {
@@ -1212,7 +1246,11 @@ async function runJob(action, data = {}) {
   lastJob = j.job;
   window.DownloadProgressUI?.remember(j.job, action);
   if (action === "purgeBuild") buildPurgeJobs.set(data.id, j.job);
-  if (action === "play") lastPlayJob = j.job;
+  if (action === "play") {
+    lastPlayJob = j.job;
+    pendingPlayJob = j.job;
+    updatePlayButtons();
+  }
   if (action === "installModrinth") window.BatchUI?.start(j.job, data);
   notice("Подготовка…", false, true);
   await tick();
@@ -1255,7 +1293,7 @@ function schedulePoll() {
     ? 60000
     : state.job?.busy || lastJob || window.UpdatesUI?.isActive() || window.DownloadProgressUI?.isActive()
       ? 900
-      : state.job?.updater?.autoEnabled ? 3000 : 15000;
+      : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled ? 3000 : 15000;
   pollTimer = setTimeout(tick, delay);
 }
 async function tick(wake = false) {
@@ -1275,9 +1313,14 @@ async function tick(wake = false) {
     pollError = "";
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
+    if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
+    if (Array.isArray(j.preparingProfiles)) state.preparingProfiles = j.preparingProfiles;
     if (typeof j.localGameRunning === "boolean") state.localGameRunning = j.localGameRunning;
     if (typeof j.launcherCount === "number") state.launcherCount = j.launcherCount;
     state.job = j;
+    // Only a post-acceptance snapshot can reach here. Keep a newly accepted
+    // play disabled until that snapshot arrives, even if an older poll is busy.
+    pendingPlayJob = "";
     window.PackHubUI?.observeJob(j);
     const updateNav = document.querySelector('aside [data-view="settings"]');
     if (updateNav) updateNav.classList.toggle("has-update", Boolean(j.updateAvailable));
@@ -1383,10 +1426,19 @@ async function dispatch(action) {
     case "addons":
       return navigateFresh("addons");
     case "play": {
+      if (playSubmission || pendingPlayJob || selectingBuild || state.job?.busy ||
+          state.preparingProfiles?.includes(state.active)) return;
       const id = state.active;
-      const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
-      if (!confirmation) return;
-      return runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});
+      playSubmission = true;
+      updatePlayButtons();
+      try {
+        const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
+        if (!confirmation) return;
+        return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});
+      } finally {
+        playSubmission = false;
+        updatePlayButtons();
+      }
     }
     case "versions":
       return loadReleases(true);
@@ -1401,6 +1453,9 @@ async function dispatch(action) {
     }
     case "folder":
       await act("folder", { id: state.active });
+      return;
+    case "gameRunsFolder":
+      await act("gameRunsFolder", { id: state.active });
       return;
     case "openCatalog":
       return openModrinth(active(), kind);

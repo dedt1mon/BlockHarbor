@@ -271,7 +271,7 @@ test("a queued close from the previous modal does not cancel the newly opened sc
 
 function notificationHarness({delayHistory = false} = {}) {
   const history = deferred(), ack = deferred(), latest = deferred();
-  const dot = {hidden: true}, refresh = {hidden: true}, error = {};
+  const dot = {hidden: true}, refresh = {hidden: true}, clear = {disabled: true}, error = {};
   const host = {isConnected: true, innerHTML: "", querySelector: selector => selector === "[data-notifications-refresh]" ? refresh : error};
   const bell = {querySelector: () => dot, setAttribute() {}};
   const listeners = {}, actions = [], queries = [], notices = [];
@@ -279,7 +279,7 @@ function notificationHarness({delayHistory = false} = {}) {
     window: {}, state: {profiles: [], experience: {}}, URLSearchParams,
     document: {
       addEventListener(type, listener) { (listeners[type] ||= []).push(listener); },
-      querySelector(selector) { return selector === ".notification-panel" ? host : selector === ".notification-bell" ? bell : selector === "[data-notifications-refresh]" ? refresh : null; },
+      querySelector(selector) { return selector === ".notification-panel" ? host : selector === ".notification-bell" ? bell : selector === "[data-notifications-refresh]" ? refresh : selector === '#dialogHeaderActions [data-experience="clearNotifications"]' ? clear : null; },
     },
     $: () => ({open: true}), modal() {}, active: () => null, ic: () => "", esc: value => String(value), notice: message => notices.push(message),
     api(url) {

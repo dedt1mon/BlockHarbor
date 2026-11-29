@@ -1,4 +1,4 @@
-"""Coordinate independent launcher windows without sharing writable game sessions.
+"""Coordinate launcher windows and independent runs of the same logical build.
 
 The OS releases locks after crashes. Process creation times distinguish a still
 running JVM from a recycled PID; a surviving JVM keeps its build protected even
@@ -8,6 +8,7 @@ if its launcher was terminated. No account credentials or command lines are kept
 from __future__ import annotations
 
 import errno
+import itertools
 import json
 import os
 import re
@@ -20,6 +21,10 @@ from pathlib import Path
 from . import lifecycle
 from .startup_wait import StartupCancelled, StartupWait
 from .store import Store
+
+_PROFILE_ID = re.compile(r"[a-f0-9]{32}\Z")
+MAX_RUNS = 128
+_LEGACY_GUARD = "BlockHarborRunGuard/1"
 
 
 def process_identity(pid):
@@ -275,6 +280,7 @@ class SessionCoordinator:
         self.session = secrets.token_hex(12)
         self.owner = process_identity(os.getpid())
         self.claims = {}
+        self.guard_paths = set()
         self.record_lock = threading.RLock()
         self.thread_lock = threading.RLock()
         self.depth = 0
@@ -301,6 +307,7 @@ class SessionCoordinator:
             self._acquire_legacy(legacy_timeout, startup_status, startup_cancel)
             with self.registry():
                 self._require_no_update()
+                self._prune_guards()
                 for slot in range(1, 129):
                     candidate = FileMutex(self.directory / (str(slot) + ".lock"))
                     old = read_record(self.directory / (str(slot) + ".json"))
@@ -371,27 +378,135 @@ class SessionCoordinator:
         finally:
             mutex.close()
 
-    def _save(self):
+    def _guard_path(self, run_id):
+        # Numeric records remain readable by versions before per-run claims.
+        # The high namespace can never collide with launcher slots 1..128.
+        return self.directory / (str((1 << 128) + int(run_id, 16)) + ".json")
+
+    def _prune_guards(self):
+        """Remove only our stale compatibility records while registry is held."""
+        for path in itertools.islice(self.directory.glob("*.json"), 512):
+            if not path.stem.isdecimal() or len(path.stem) < 30:
+                continue
+            row = read_record(path)
+            run_id = row.get("runId")
+            if (row.get("compatibility") != _LEGACY_GUARD
+                    or not isinstance(run_id, str) or not _PROFILE_ID.fullmatch(run_id)
+                    or path != self._guard_path(run_id)):
+                continue
+            slot = row.get("launcherSlot")
+            owner = read_record(self.directory / (str(slot) + ".json")) if type(slot) is int and 1 <= slot <= 128 else {}
+            if owner.get("session") == row.get("session") and process_alive(owner.get("owner")):
+                # attach() can replace a dead preparing/observer identity with
+                # Java without taking registry. Let live owners clean their own
+                # records, avoiding a prune racing that publication.
+                continue
+            profiles = row.get("profiles", {})
+            if isinstance(profiles, dict) and not any(
+                process_alive(info.get("process")) for info in profiles.values() if isinstance(info, dict)
+            ):
+                remove_record(path)
+
+    def _save(self, *, orphan=False):
         with self.record_lock:
             if self.path is not None:
-                atomic_json(self.path, {"format": 1, "session": self.session, "owner": self.owner, "profiles": dict(self.claims)})
+                guards = {}
+                for run_id, info in self.claims.items():
+                    profile = info.get("profile", run_id)
+                    if run_id == profile:
+                        continue  # Old one-claim-per-profile rows already guard themselves.
+                    identity = info.get("process") or (None if orphan else self.owner)
+                    guards[self._guard_path(run_id)] = {
+                        "format": 1, "compatibility": _LEGACY_GUARD, "runId": run_id,
+                        "session": self.session, "launcherSlot": self.slot, "owner": None,
+                        "profiles": {profile: {"stage": info.get("stage", "preparing"), "process": identity}},
+                    }
+                created = set(guards) - self.guard_paths
+                extra = sum(not path.exists() for path in created) + (not self.path.exists())
+                if extra and sum(1 for _ in itertools.islice(self.directory.glob("*.json"), 257)) + extra > 256:
+                    # An old reader truncates before filtering update/stale
+                    # records. Leave no active guard beyond that scan limit.
+                    raise ValueError("Открыто слишком много окон BlockHarbor или Minecraft. Закрой неиспользуемые окна.")
+                try:
+                    # Publish protection before the main record. If publishing a
+                    # preparing claim fails, no live-parent guard may be left behind.
+                    for path, row in guards.items():
+                        atomic_json(path, row)
+                    atomic_json(self.path, {"format": 1, "session": self.session,
+                                           "owner": None if orphan else self.owner, "profiles": dict(self.claims)})
+                except BaseException:
+                    for path in created:
+                        try:
+                            remove_record(path)
+                        except OSError:
+                            pass
+                    raise
+                obsolete = self.guard_paths - set(guards)
+                self.guard_paths.update(guards)
+                for path in obsolete:
+                    remove_record(path)
+                    self.guard_paths.discard(path)
 
-    def snapshot(self):
-        launchers, profiles = 0, set()
+    def _records(self):
         for path in list(self.directory.glob("*.json"))[:256]:
             if not path.stem.isdecimal():
                 continue
             row = read_record(path)
+            if row.get("compatibility") == _LEGACY_GUARD:
+                continue
             live = process_alive(row.get("owner"))
+            yield row, live
+
+    @staticmethod
+    def _runs(row, owner_live):
+        """Read new per-run rows and old one-row-per-profile records alike."""
+        records = row.get("profiles", {})
+        if not isinstance(records, dict):
+            return
+        for run_id, info in records.items():
+            if not isinstance(run_id, str) or not _PROFILE_ID.fullmatch(run_id) or not isinstance(info, dict):
+                continue
+            profile = info.get("profile", run_id)
+            slot = info.get("slot", 0)
+            if (not isinstance(profile, str) or not _PROFILE_ID.fullmatch(profile)
+                    or type(slot) is not int or not 0 <= slot < MAX_RUNS):
+                continue
+            child_alive = process_alive(info.get("process"))
+            if owner_live or child_alive:
+                yield {"runId": run_id, "profile": profile, "slot": slot,
+                       "stage": info.get("stage", "preparing"), "process": info.get("process"),
+                       "session": row.get("session"), "ownerLive": owner_live,
+                       "processAlive": child_alive}
+
+    def active_runs(self, profile_id=None):
+        """Return reserved run/slot identities for internal workspace management.
+
+        Unlike snapshot(), this includes process identities. These records are
+        not needed by the browser UI and contain no accounts or command lines.
+        A live owner retains its reservation until its process observer releases
+        it; after owner exit only genuinely surviving processes retain slots.
+        """
+        return [run for row, live in self._records() for run in self._runs(row, live)
+                if profile_id is None or run["profile"] == profile_id]
+
+    def snapshot(self):
+        launchers, profiles, preparing, counts = 0, set(), set(), {}
+        for row, live in self._records():
             if live:
                 launchers += 1
-            records = row.get("profiles", {})
-            if not isinstance(records, dict):
-                continue
-            for pid, info in records.items():
-                if isinstance(pid, str) and re.fullmatch(r"[a-f0-9]{32}", pid) and isinstance(info, dict) and (live or process_alive(info.get("process"))):
-                    profiles.add(pid)
-        return {"runningProfiles": sorted(profiles), "launcherCount": launchers}
+            for run in self._runs(row, live):
+                pid = run["profile"]
+                profiles.add(pid)
+                if run["stage"] == "game":
+                    # Preparing and Prism waiting claims protect files but are
+                    # not open Minecraft windows. Identity-less owned records
+                    # remain conservative until the owner's observer cleans up.
+                    if run["processAlive"] or live and run["process"] is None:
+                        counts[pid] = counts.get(pid, 0) + 1
+                else:
+                    preparing.add(pid)
+        return {"runningProfiles": sorted(profiles), "runningCounts": counts,
+                "preparingProfiles": sorted(preparing), "launcherCount": launchers}
 
     def _require_no_update(self, *, allow_owner=False):
         gate = read_record(self.directory / "update.json")
@@ -442,22 +557,68 @@ class SessionCoordinator:
             finally:
                 self.thread_lock.release()
 
-    def claim(self, pid):
-        # Caller holds operation() until startup has published the child identity.
-        if pid in self.snapshot()["runningProfiles"]:
-            raise ValueError("Эта сборка уже запущена в Minecraft или готовится в другом окне. Для ещё одного запуска сначала сделай отдельную копию сборки.")
+    def claim(self, pid, *, concurrent=False):
+        """Reserve one run and its smallest unused workspace slot.
+
+        The caller still holds operation() until startup publishes the child
+        identity. The registry lock also makes direct competing claims atomic.
+        Existing callers keep exclusive profile claims; only launch paths which
+        provide independent writable game directories opt into concurrent runs.
+        """
+        if not isinstance(pid, str) or not _PROFILE_ID.fullmatch(pid):
+            raise ValueError("Некорректный идентификатор сборки.")
+        with self.registry():
+            self._require_no_update()
+            self._prune_guards()
+            active = self.active_runs()
+            matching = [run for run in active if run["profile"] == pid]
+            if matching and not concurrent:
+                raise ValueError("Эта сборка уже запущена в Minecraft или готовится в другом окне. Для ещё одного запуска сначала сделай отдельную копию сборки.")
+            if len(active) >= MAX_RUNS:
+                raise ValueError("Открыто слишком много окон Minecraft. Закрой неиспользуемые окна.")
+            occupied = {run["slot"] for run in matching}
+            slot = next((number for number in range(MAX_RUNS) if number not in occupied), None)
+            if slot is None:
+                raise ValueError("Открыто слишком много окон Minecraft этой сборки. Закрой неиспользуемые окна.")
+            run_id = pid
+            if concurrent:
+                used = {run["runId"] for run in active} | set(self.claims)
+                for _ in range(MAX_RUNS):
+                    run_id = secrets.token_hex(16)
+                    if run_id not in used:
+                        break
+                else:
+                    raise ValueError("Не удалось создать отдельный сеанс Minecraft. Повтори запуск.")
+            with self.record_lock:
+                lifecycle.check()
+                if self.closed:
+                    raise ValueError("Окно BlockHarbor уже закрывается.")
+                if len(self.claims) >= MAX_RUNS:
+                    raise ValueError("Открыто слишком много окон Minecraft. Закрой неиспользуемые окна.")
+                self.claims[run_id] = {"profile": pid, "slot": slot, "stage": "preparing", "process": None}
+                try:
+                    self._save()
+                except BaseException:
+                    self.claims.pop(run_id, None)
+                    raise
+                return run_id
+
+    def run_slot(self, run_id):
+        """Return the slot reserved by this window's owned run claim."""
         with self.record_lock:
-            self.claims[pid] = {"stage": "preparing", "process": None}
+            if run_id not in self.claims:
+                raise ValueError("Сеанс Minecraft больше не принадлежит этому окну.")
+            return self.claims[run_id].get("slot", 0)
+
+    def attach(self, run_id, process, *, stage="game"):
+        with self.record_lock:
+            previous = self.claims.get(run_id, {"profile": run_id, "slot": 0})
+            self.claims[run_id] = {**previous, "stage": stage, "process": process_identity(getattr(process, "pid", None))}
             self._save()
 
-    def attach(self, pid, process, *, stage="game"):
+    def release(self, run_id):
         with self.record_lock:
-            self.claims[pid] = {"stage": stage, "process": process_identity(getattr(process, "pid", None))}
-            self._save()
-
-    def release(self, pid):
-        with self.record_lock:
-            if self.claims.pop(pid, None) is not None:
+            if self.claims.pop(run_id, None) is not None:
                 self._save()
 
     @contextmanager
@@ -500,8 +661,11 @@ class SessionCoordinator:
                     # Retain a surviving JVM's identity if the owner closes abnormally.
                     self.claims = {key: row for key, row in self.claims.items() if process_alive(row.get("process"))}
                     if self.claims:
-                        atomic_json(self.path, {"format": 1, "session": self.session, "owner": None, "profiles": self.claims})
+                        self._save(orphan=True)
                     else:
+                        for path in tuple(self.guard_paths):
+                            remove_record(path)
+                            self.guard_paths.discard(path)
                         remove_record(self.path)
         except OSError:
             pass  # A temporary/test data directory may already have been removed.

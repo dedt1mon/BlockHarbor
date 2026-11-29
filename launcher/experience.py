@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import build_errors, game_wardrobe, skins
+from . import build_errors, game_runs, game_wardrobe, skins
 from .diagnostics import redact
 from .modfiles import file_stamp
 from .store import clean_filename, input_profile
@@ -81,12 +81,20 @@ class Experience:
         current = {"digest": digest, "model": self.store.get("model", "classic")} if re.fullmatch(r"[a-f0-9]{64}", digest) else None
         return entries, current
 
-    def prepare_game_wardrobe(self, pid, *, status=lambda _: None, player_name=None, player_id=None):
+    def prepare_game_wardrobe(self, pid, *, status=lambda _: None, player_name=None, player_id=None, instance_dir=None):
         """Launch hook only: prepare the selector and publish all saved choices."""
         profile = self.store.profile(pid)
         try:
+            folder = self.store.folder(pid).resolve()
+            if instance_dir is not None:
+                candidate = Path(instance_dir).absolute()
+                if candidate != folder:
+                    match = re.fullmatch(r"slot-([1-9][0-9]{0,2})", candidate.name)
+                    if not match or candidate != game_runs.folder(self.store.root, pid, int(match[1])):
+                        raise ValueError("Папка окна Minecraft не относится к выбранной сборке.")
+                folder = candidate
             entries, current = self._wardrobe_entries()
-            return game_wardrobe.sync(self.store.root, self.store.folder(pid), profile["version"], profile["loader"],
+            return game_wardrobe.sync(self.store.root, folder, profile["version"], profile["loader"],
                                       entries, current=current, install=True, status=status,
                                       player_name=player_name, player_id=player_id)
         except (OSError, ValueError) as error:
@@ -103,13 +111,26 @@ class Experience:
             if not game_wardrobe.provider(profile["version"], profile["loader"]):
                 continue
             try:
-                result = game_wardrobe.sync(self.store.root, self.store.folder(profile["id"]), profile["version"], profile["loader"],
-                                            entries, current=current, running=self._running(profile["id"]))
-                results.append({"id": profile["id"], **result})
+                targets = [{"slot": 0, "path": self.store.folder(profile["id"])}]
             except (OSError, ValueError) as error:
                 message = "Гардероб сохранён, но не обновлён в сборке «" + profile["name"] + "»: " + str(error)
                 self.notify(message, "error", event_key="wardrobe-sync:" + profile["id"] + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
                 results.append({"id": profile["id"], "ready": False, "warning": message})
+                continue
+            try:
+                targets.extend(game_runs.folders(self.store.root, profile["id"]))
+            except (OSError, ValueError) as error:
+                message = "Гардероб сохранён, но дополнительные окна сборки «" + profile["name"] + "» недоступны: " + str(error)
+                self.notify(message, "error", event_key="wardrobe-slots:" + profile["id"] + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
+            for target in targets:
+                try:
+                    result = game_wardrobe.sync(self.store.root, target["path"], profile["version"], profile["loader"],
+                                                entries, current=current, running=self._running(profile["id"]))
+                    results.append({"id": profile["id"], "slot": target["slot"], **result})
+                except (OSError, ValueError) as error:
+                    message = "Гардероб сохранён, но не обновлён в сборке «" + profile["name"] + "»: " + str(error)
+                    self.notify(message, "error", event_key="wardrobe-sync:" + profile["id"] + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
+                    results.append({"id": profile["id"], "slot": target["slot"], "ready": False, "warning": message})
         return results
 
     def game_wardrobe_state(self, pid=None):

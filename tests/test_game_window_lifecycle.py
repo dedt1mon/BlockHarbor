@@ -252,17 +252,18 @@ class GameProcessLifecycleTests(unittest.TestCase):
         self.frame.hide.assert_not_called()
         self.frame.focus.assert_not_called()
 
-        # Another build can start while Prism signs in. The reserved build itself
-        # stays protected so two engines never write the same game directory.
+        # Another run of the same build gets its own directory while Prism waits.
+        # The reserved primary directory remains protected from file mutations.
         direct, prism_jvm = Mock(), Mock()
         direct.poll.return_value = prism_jvm.poll.return_value = None
         self.app.store.set("mode", "local")
-        with self.assertRaisesRegex(ValueError, "уже запущена"):
-            self.app.action("play", {"id": self.pid})
-        self.pid = self.app.store.create("Second", "1.20.1", "fabric")
-        with patch.object(game, "launch_local", return_value=direct):
+        with self.assertRaisesRegex(ValueError, "Закрой"):
+            self.app.require_profile_idle(self.pid)
+        with patch.object(game, "launch_local", return_value=direct) as local_launch:
             self.assertTrue(self.play()["gameRunning"])
+            self.assertNotEqual(local_launch.call_args.args[1], self.app.store.folder(self.pid))
         game_arrived(prism_jvm)
+        self.assertEqual(self.app.job_snapshot()["runningCounts"], {self.pid: 2})
         self.frame.hide.assert_called_once_with()
         direct.poll.return_value = 0
         self.assertTrue(self.app.job_snapshot()["gameRunning"])

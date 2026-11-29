@@ -336,7 +336,7 @@ class Store:
             )
             return [{**row, "purging": bool(row["purging"])} for row in rows]
 
-    def purge_profile(self, pid):
+    def purge_profile(self, pid, *, before_remove=None):
         folder = self._profile_directory(self.deleted_instances, pid)
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -357,6 +357,8 @@ class Store:
             db.execute("INSERT OR IGNORE INTO build_purges(id) VALUES (?)", (pid,))
 
         try:
+            if before_remove is not None:
+                before_remove()
             # The standard implementation unlinks internal symlinks; on supported
             # Python versions it also removes Windows junctions without traversing them.
             shutil.rmtree(

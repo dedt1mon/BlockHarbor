@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 from . import lifecycle
+from .sessions import process_alive, process_identity
 
 _LOCK = threading.Lock()
 _WATCHING = set()
@@ -61,12 +62,92 @@ def _names(instance):
     return "\n".join(dict.fromkeys(p.as_posix() for p in paths))
 
 
+class ObservedEngine:
+    """A known Prism GUI identity, used only while waiting for its game."""
+    def __init__(self, identity):
+        self.identity = identity
+        self.pid = identity["pid"]
+
+    def poll(self):
+        return None if process_alive(self.identity) else 0
+
+
+def engine_process(engine):
+    """Find the exact private Prism engine after its CLI forwards through IPC.
+
+    No command lines, accounts, or unrelated Prism installations are inspected.
+    An executable basename alone is not sufficient: verify the complete image
+    path and capture its birth identity while its query handle is still held.
+    The returned object observes the GUI; it never owns or terminates it.
+    """
+    if os.name != "nt":
+        return None
+    from ctypes import wintypes
+
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+
+    try:
+        expected = Path(engine).resolve()
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        for name in ("Process32FirstW", "Process32NextW"):
+            function = getattr(kernel, name)
+            function.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+            function.restype = wintypes.BOOL
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+        if not snapshot or snapshot == ctypes.c_void_p(-1).value:
+            return None
+        try:
+            entry = ProcessEntry()
+            entry.dwSize = ctypes.sizeof(entry)
+            found = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            while found:
+                if entry.szExeFile.casefold() == expected.name.casefold():
+                    handle = kernel.OpenProcess(0x1000, False, entry.th32ProcessID)
+                    if handle:
+                        try:
+                            image = ctypes.create_unicode_buffer(32768)
+                            length = wintypes.DWORD(len(image))
+                            if (kernel.QueryFullProcessImageNameW(handle, 0, image, ctypes.byref(length))
+                                    and Path(image.value).resolve() == expected):
+                                identity = process_identity(entry.th32ProcessID)
+                                if identity is not None and identity.get("birth") != "unknown":
+                                    return ObservedEngine(identity)
+                        finally:
+                            kernel.CloseHandle(handle)
+                found = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        finally:
+            kernel.CloseHandle(snapshot)
+    except (OSError, AttributeError, ValueError):
+        return None
+    return None
+
+
 class ObservedGame:
     """The watcher provides exit status; identity and memory belong to Java."""
     def __init__(self, watcher, pid):
         self.watcher, self.pid = watcher, pid
+        self.identity = process_identity(pid)
 
     def poll(self):
+        # A terminated observer is not proof that Minecraft exited. Keep the
+        # actual JVM protected even if PowerShell failed after its GAME signal.
+        if process_alive(self.identity):
+            return None
+        # Wait for the observer's exit code if it is still collecting Java's
+        # status; assuming zero here could hide a very recent game crash.
         return self.watcher.poll()
 
 

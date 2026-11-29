@@ -406,8 +406,8 @@ class MultiGameTests(unittest.TestCase):
             self.second.action("play", {"id": self.two, "nickname": "RightPlayer"})
             self.wait_job(self.second)
         self.assertEqual(set(self.first.job_snapshot()["runningProfiles"]), {self.one, self.two})
-        with self.assertRaisesRegex(ValueError, "уже запущена"):
-            self.second.action("play", {"id": self.one})
+        with self.assertRaisesRegex(ValueError, "Закрой"):
+            self.second.require_profile_idle(self.one)
         with self.assertRaisesRegex(ValueError, "Закрой"):
             self.second.action("deleteBuild", {"id": self.one})
         left.poll.return_value = 7

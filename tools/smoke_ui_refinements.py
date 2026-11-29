@@ -1,4 +1,4 @@
-"""Focused 2.6.19 UX checks, using production UI and a stateful local API fixture."""
+"""Focused 2.6.20 UX checks, using production UI and a stateful local API fixture."""
 from __future__ import annotations
 
 import argparse
@@ -23,6 +23,7 @@ from smoke_ui_browser import FixtureAPI, TOKEN, geometry, settle, sharing_disabl
 class RefinementAPI(FixtureAPI):
     def __init__(self):
         super().__init__()
+        self.job.update(runningCounts={}, preparingProfiles=[])
         self.racing_notification = False
         self.profile["name"] = "Экспедиция друзей — Minecraft"
         self.profile["description"] = "Совместная игра и исследование мира."
@@ -53,8 +54,10 @@ class RefinementAPI(FixtureAPI):
 
     def state(self):
         data = super().state()
-        data.update(appVersion="2.6.19", profiles=copy.deepcopy(self.profiles),
+        data.update(appVersion="2.6.20", profiles=copy.deepcopy(self.profiles),
                     deletedProfiles=copy.deepcopy(self.deleted), active=self.active)
+        for key in ("runningCounts", "preparingProfiles", "runningProfiles", "gameRunning", "localGameRunning"):
+            data[key] = copy.deepcopy(self.job[key])
         return data
 
     def feature(self, action, query=None):
@@ -79,7 +82,7 @@ class RefinementAPI(FixtureAPI):
         if action == "careState":
             result["snapshots"] = copy.deepcopy(self.snapshots)
         if action == "updateState":
-            result.update(current="2.6.19", rollback={"version": "2.6.18"})
+            result.update(current="2.6.20", rollback={"version": "2.6.19"})
         return result
 
     def start_job(self, action, data):
@@ -88,6 +91,9 @@ class RefinementAPI(FixtureAPI):
         self.pending_job = (action, copy.deepcopy(data))
         self.job = {**self.job, "id": "ux-job-" + str(self.job_counter), "kind": action,
                     "busy": True, "ok": False, "message": "Выполняется операция…"}
+        if action == "play":
+            self.job.update(preparingProfiles=[data["id"]],
+                            runningProfiles=sorted(set(self.job["runningCounts"]) | {data["id"]}))
         return {"job": self.job["id"]}
 
     def finish_job(self):
@@ -97,17 +103,31 @@ class RefinementAPI(FixtureAPI):
             self.deleted = [row for row in self.deleted if row["id"] != data["id"]]
         elif action == "packInstall":
             self.profiles.append({**self.profile, "id": "pack-installed", "name": data["name"]})
+        elif action == "play":
+            counts = self.job["runningCounts"]
+            counts[data["id"]] = counts.get(data["id"], 0) + 1
+            self.job.update(runningProfiles=list(counts), preparingProfiles=[],
+                            gameRunning=True, localGameRunning=True)
+            if counts[data["id"]] > 1:
+                next(row for row in self.profiles if row["id"] == data["id"])["extraGameFolders"] = True
         self.pending_job = None
-        self.job.update(busy=False, ok=True, message="Операция завершена.")
+        self.job.update(busy=False, ok=True,
+                        message="Запущен Minecraft" if action == "play" else "Операция завершена.")
 
     def action(self, data):
         action = data["action"]
-        custom = {"create", "deleteBuild", "restoreBuild", "purgeBuild", "careDeleteSnapshot",
+        custom = {"play", "gameRunsFolder", "create", "deleteBuild", "restoreBuild", "purgeBuild", "careDeleteSnapshot",
                   "packPreview", "packInstall", "experienceClearBuildErrors",
                   "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots"}
         if action not in custom:
             return super().action(data)
         self.actions.append(copy.deepcopy(data))
+        if action == "play":
+            assert data["id"] == self.active and data["allowWithoutSteam"] is False
+            return self.start_job(action, data)
+        if action == "gameRunsFolder":
+            assert any(row["id"] == data["id"] and row.get("extraGameFolders") for row in self.profiles)
+            return {"ok": True}
         if action == "experienceClearBuildErrors":
             assert data["id"] == self.active and type(data["throughId"]) is int
             if self.racing_build_error:
@@ -468,7 +488,68 @@ def notice_in_history(page, api, message, level):
     assert page.locator("#notice").is_hidden(), "Operation outcome appeared as a popup"
 
 
+def check_multiple_windows(page, api, output, width, case):
+    """Exercise real Play clicks and live per-build counters through the HTTP API."""
+    case["stage"] = "multiple-windows"
+    play = page.locator('[data-act="play"]')
+    counter = page.locator('.play-controls [data-running-profile="profile-a"]')
+    folders = page.locator('[data-act="gameRunsFolder"]')
+    assert play.is_enabled() and play.inner_text() == "Играть"
+    assert counter.is_hidden() and folders.is_hidden()
+    observed = []
+    for count in (1, 2):
+        play.click()
+        page.wait_for_function("state.job && state.job.busy")
+        assert play.is_disabled(), "Another launch was accepted while preparation was busy"
+        assert sum(row["action"] == "play" for row in api.actions) == count
+        no_confirmation(page)
+        complete_job(page, api)
+        assert play.is_enabled() and play.inner_text() == "Запустить ещё"
+        assert counter.inner_text() == "Открыто окон: " + str(count)
+        assert counter.is_visible()
+        observed.append(count)
+    assert folders.is_visible() and folders.is_enabled()
+    folders.click()
+    settle(page)
+    last_action(api, "gameRunsFolder", id="profile-a")
+    no_confirmation(page)
+    check_layout(page)
+    page.screenshot(path=str(output / f"{width}-multiple-windows.png"))
+
+    navigate(page, "builds", '[data-profile="profile-a"]')
+    first = page.locator('[data-profile="profile-a"] [data-running-profile="profile-a"]')
+    second = page.locator('[data-profile="profile-b"] [data-running-profile="profile-b"]')
+    assert first.inner_text() == "Открыто окон: 2" and first.is_visible()
+    assert second.is_hidden(), "Another build inherited the running window counter"
+    api.job["runningCounts"] = {"profile-a": 1}
+    page.evaluate("tick(true)")
+    page.wait_for_function("state.runningCounts['profile-a'] === 1")
+    assert first.inner_text() == "Открыто окон: 1" and first.is_visible()
+    observed.append(1)
+    navigate(page, "home", '[data-act="play"]')
+    assert play.is_enabled() and play.inner_text() == "Запустить ещё"
+    assert counter.inner_text() == "Открыто окон: 1"
+
+    api.job.update(runningCounts={}, preparingProfiles=[], runningProfiles=[],
+                   gameRunning=False, localGameRunning=False)
+    page.evaluate("tick(true)")
+    page.wait_for_function("!state.gameRunning && !activePoll")
+    assert play.is_enabled() and play.inner_text() == "Играть"
+    assert counter.is_hidden()
+    # Full-state refresh also retains access to the separate worlds after the
+    # final Minecraft window exits; availability is not tied to a live count.
+    page.evaluate("refresh()")
+    assert folders.is_visible() and folders.is_enabled()
+    observed.append(0)
+    assert sum(row["action"] == "play" for row in api.actions) == 2
+    assert page.locator("#notice").is_hidden()
+    no_confirmation(page)
+    case["multipleWindows"] = {"acceptedLaunches": 2, "observedCounts": observed,
+                               "separateFoldersAvailableAfterExit": True}
+
+
 def check_screens(page, api, output, width, height, case):
+    check_multiple_windows(page, api, output, width, case)
     case["stage"] = "download-progress"
     previous_job = copy.deepcopy(api.job)
     api.job.update(id="progress-check", action="packInstall", busy=True, ok=True,
@@ -924,7 +1005,7 @@ def main():
                     check_screens(page, api, args.output, width, height, case)
                     assert not errors, "; ".join(errors)
                     case["result"] = "PASS"
-                    print(f"PASS: 2.6.19 UX at {width}x{height}", flush=True)
+                    print(f"PASS: 2.6.20 UX at {width}x{height}", flush=True)
                 except Exception as error:
                     case["error"] = type(error).__name__ + ": " + str(error)
                     case["traceback"] = traceback.format_exc()

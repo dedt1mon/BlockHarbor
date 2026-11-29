@@ -90,8 +90,10 @@ function openModrinth(profile, category) {
 
   function setCatalogView(view, actions = "") {
     if (!catalog.isConnected) return;
+    const changed = catalog.dataset.catalogView !== view;
     catalog.dataset.catalogView = view;
-    dialog.classList.toggle("dialog-content-sized", view === "detail");
+    dialog.classList.toggle("dialog-content-sized", view === "detail" || view === "cart");
+    if (changed) $("#dialogBody").scrollTop = 0;
     headerActions.innerHTML = actions;
     headerActions.hidden = !actions;
   }

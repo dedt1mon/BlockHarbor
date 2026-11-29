@@ -52,6 +52,19 @@ jobs:
         run: python tools/smoke_ui_layout.py
       - name: Check downloads, pagination, notifications and multiple launch controls
         run: python -u tools/smoke_ui_refinements.py --output artifacts/ui-refinements
+      - name: Verify the selected add-ons dialog in Chromium
+        run: |
+          git fetch --no-tags --depth=1 origin 7e19de48c9360a718e7bd9f98a2de0bd59ada67e
+          python -u tools/smoke_ui_cart.py --baseline-ref 7e19de48c9360a718e7bd9f98a2de0bd59ada67e --verify-baseline --output artifacts/ui-cart/baseline
+          python -u tools/smoke_ui_cart.py --output artifacts/ui-cart/current
+      - name: Save selected add-ons dialog preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ui-cart
+          path: artifacts/ui-cart
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Save focused UI preview
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-/* Search, installed state and content-sized addon details share the modal header. */
+/* Search, installed state and content-sized details/selection share the modal. */
 .catalog-browse { grid-template-rows: auto minmax(0, 1fr) auto; }
 .catalog-search { align-items: stretch; }
 .catalog-search > .btn { flex: none; }
@@ -12,13 +12,17 @@ dialog:has(.catalog[data-catalog-view="browse"]) { padding-bottom: 10px; }
 .catalog-installed .ic { width: 14px; height: 14px; }
 .catalog-choice[data-installed="true"] > .catalog-mark { color: var(--lime); border-color: var(--selection-border); background: var(--selection-fill); opacity: 1; }
 
-dialog:has(.catalog[data-catalog-view="detail"]) #dialogBody { flex: 0 1 auto; overflow-y: auto; scrollbar-gutter: stable; }
-.catalog[data-catalog-view="detail"] { height: auto; min-height: 0; }
-.catalog[data-catalog-view="detail"] .catalog-output { flex: none; display: block; }
-.catalog[data-catalog-view="detail"] .catalog-detail { height: auto; overflow: visible; }
+/* Details and the selection grow with their contents, up to the dialog's
+   viewport limit. One body scroller then keeps every row/action reachable. */
+dialog:has(.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"])) #dialogBody { flex: 0 1 auto; overflow-y: auto; scrollbar-gutter: stable; }
+.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) { height: auto; min-height: 0; }
+.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) .catalog-output { flex: none; display: block; }
+.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) .catalog-detail { height: auto; overflow: visible; }
 .catalog[data-catalog-view="detail"] .catalog-project { margin-top: 0; }
 .catalog[data-catalog-view="detail"] .catalog-project > div { min-width: 0; }
-.catalog[data-catalog-view="detail"] .catalog-context { white-space: normal; }
+.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) .catalog-context { white-space: normal; }
+.catalog-cart-items li > span { min-width: 0; flex: 1; }
+.catalog-cart-items [data-cart-remove] { flex: none; }
 .catalog-feedback:has([role="status"]:empty):has([data-catalog-retry][hidden]) { display: none; }
 
 @media (max-width: 480px) {

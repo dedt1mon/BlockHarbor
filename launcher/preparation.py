@@ -20,7 +20,7 @@ import zipfile
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
 from http.client import HTTPException
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
@@ -675,6 +675,26 @@ class Progress:
         pass
 
 
+def _canonical_comparison_path(path):
+    """Unify Windows namespaces only after filesystem resolution, for comparison.
+
+    A non-strict resolve can retain the extended prefix when another worker
+    creates a missing parent between WinError 3 and WinError 2. Its existing
+    root can resolve without that prefix, despite naming the same directory.
+    Preserve device/GUID namespaces and the actual path used for writing.
+    """
+    if not isinstance(path, PureWindowsPath) or not path.is_absolute():
+        return path
+    value = str(path)
+    if value.startswith(("\\\\?\\", "\\\\.\\")):
+        return path
+    if path.drive.startswith("\\\\"):
+        return PureWindowsPath("\\\\?\\UNC\\" + value[2:])
+    if re.fullmatch(r"[A-Za-z]:", path.drive):
+        return PureWindowsPath("\\\\?\\" + value)
+    return path
+
+
 class Download:
     def __init__(self, progress, *, cache=None):
         self.progress = progress
@@ -838,7 +858,8 @@ class Download:
         path = Path(path)
         if minecraft_directory is not None:
             root = Path(minecraft_directory).resolve()
-            if not path.resolve().is_relative_to(root):
+            resolved = path.resolve()
+            if not _canonical_comparison_path(resolved).is_relative_to(_canonical_comparison_path(root)):
                 raise ValueError("Файл игры находится вне каталога установки.")
         installer = _neo_installer_url(url) if not lzma_compressed else None
         if not installer and not overwrite and _valid(path, sha1):

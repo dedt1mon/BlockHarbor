@@ -140,6 +140,14 @@ def test_runtime(installed, root, version):
         assert packaged.is_relative_to(app_cache.resolve())
         receipt = json.loads((packaged / ".installed.json").read_text(encoding="utf-8"))
         assert receipt["Package"] == payload_hash.hex()
+        # Exercise the actual Windows path resolver and its missing-parent race
+        # in the packaged runtime before any network-dependent preparation.
+        subprocess.run([
+            str(packaged / "runtime" / "python.exe"), "-B", "-X", "utf8",
+            "-m", "unittest", "discover", "-s", "tests",
+            "-p", "test_preparation_paths.py", "-v",
+        ], check=True, timeout=60, cwd=packaged, env=environment)
+        print("PASS: packaged Windows download paths handle concurrent directory creation and reject escapes")
         # Exercise concurrent launches with the exact packaged application and
         # interpreter. The child processes are controlled Python stand-ins;
         # this checks lifecycle and file isolation without claiming gameplay.

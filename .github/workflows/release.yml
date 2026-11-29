@@ -46,7 +46,7 @@ jobs:
           node tests/window-lifecycle.cjs
           node --test tests/ui-pack-install.cjs
           node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
-          node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs
+          node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs tests/ui-warning-install.cjs
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium
         run: python tools/smoke_ui_layout.py
@@ -63,6 +63,16 @@ jobs:
         with:
           name: release-ui-cart
           path: artifacts/ui-cart
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify confirmed warning installation in Chromium
+        run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
+      - name: Save confirmed warning installation preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ui-warning-install
+          path: artifacts/ui-warning-install
           if-no-files-found: ignore
           retention-days: 14
       - name: Save focused UI preview

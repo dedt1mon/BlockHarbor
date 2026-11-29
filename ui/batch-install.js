@@ -23,6 +23,7 @@
   let submitting = false;
   let cancelling = "";
   let awaitingJob = "";
+  let completionTarget = null;
   const name = item => titles.get(item.project) || item.title || item.project;
   const selection = item => ({project: item.project, kind: item.kind || "mods", version: item.version || null, source: item.source || "all"});
 
@@ -48,6 +49,7 @@
       items: requested.map(item => ({...selection(item), title: name(item), status: "queued", error: ""})),
       reviews: [],
     };
+    completionTarget = request.acknowledgement ? {id, panel: null} : null;
     open();
   }
 
@@ -57,11 +59,25 @@
     awaitingJob = "";
     snapshot = {...job, items: job.items.slice(0, 32), reviews: Array.isArray(job.reviews) ? job.reviews : []};
     update();
+    const target = completionTarget;
+    if (!target || target.id !== snapshot.id || snapshot.busy !== false) return;
+    // A confirmation owns only its accepted job and the panel showing it.
+    // Consume the intent even on failure/re-review, so later polls cannot
+    // dismiss a result the user explicitly reopens or an unrelated dialog.
+    completionTarget = null;
+    const installed = snapshot.ok === true && snapshot.items.length > 0 &&
+      snapshot.items.every(item => ["installed", "already_installed"].includes(item.status) && !item.error && !item.warning) &&
+      !snapshot.reviews.length && !snapshot.review && !snapshot.warnings?.length;
+    if (installed && target.panel?.isConnected && document.querySelector("#dialog")?.open &&
+        document.querySelector("#dialog .batch-panel") === target.panel) closeDialog();
   }
 
   function open() {
     if (!snapshot) return;
     modal("Установка дополнений", '<section class="batch-panel" aria-label="Ход установки дополнений"></section>');
+    if (completionTarget && completionTarget.id === snapshot.id && snapshot.busy) {
+      completionTarget.panel = document.querySelector("#dialog .batch-panel");
+    }
     update();
   }
 
@@ -128,7 +144,10 @@
     const cancel = host.querySelector("[data-batch-cancel]");
     cancel.hidden = !snapshot.busy || !snapshot.cancellable;
     cancel.disabled = submitting || Boolean(snapshot.cancelRequested) || cancelling === snapshot.id;
-    host.querySelector("[data-batch-hide]").textContent = snapshot.busy ? "Свернуть" : "Закрыть";
+    const hide = host.querySelector("[data-batch-hide]");
+    hide.hidden = !snapshot.busy && snapshot.reviews.length > 0;
+    hide.textContent = snapshot.busy ? "Свернуть" : "Закрыть";
+    host.querySelector(".batch-actions").hidden = hide.hidden && retry.hidden && cancel.hidden;
   }
 
   async function retry(request, acknowledgement = "") {

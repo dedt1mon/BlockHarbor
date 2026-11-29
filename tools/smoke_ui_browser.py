@@ -111,8 +111,11 @@ class FixtureAPI:
         if action == "installModrinth":
             self.job_counter += 1
             items = data.get("items") or [data]
-            self.job = {**self.job, "id": "batch-" + str(self.job_counter), "kind": "catalog-install", "profileId": data["id"], "busy": True, "message": "Проверяем дополнения", "cancellable": True, "cancelRequested": False,
+            self.job = {**self.job, "id": "batch-" + str(self.job_counter), "kind": "catalog-install", "profileId": data["id"], "busy": True, "ok": True, "message": "Проверяем дополнения", "cancellable": True, "cancelRequested": False,
                         "items": [{**item, "title": "Дополнение " + item["project"], "status": "queued", "error": ""} for item in items], "reviews": []}
+            # The backend starts a fresh job; earlier outcomes never carry over.
+            for key in ("review", "warnings", "cancelled"):
+                self.job.pop(key, None)
             return {"job": self.job["id"]}
         if action == "cancelCatalogInstall":
             assert data["job"] == self.job["id"]
@@ -683,7 +686,8 @@ def interaction_flows(page, api, output, label):
     previous = len(api.actions)
     assert page.locator("[data-batch-review]").is_visible()
     assert len(api.actions) == previous, "Review was accepted automatically"
-    page.locator("[data-batch-hide]").click()
+    assert page.locator("[data-batch-hide]").is_hidden()
+    page.locator("#dialogClose").click()
     page.evaluate("tick(true)")
     settle(page)
     assert not page.locator("#dialog").evaluate("el => el.open"), "Collapsed review reopened by legacy modal handler"
@@ -695,7 +699,8 @@ def interaction_flows(page, api, output, label):
     api.job.update(busy=False, ok=True)
     api.job["items"][0]["status"] = "installed"
     page.evaluate("tick(true)")
-    page.locator("[data-batch-hide]").click()
+    settle(page)
+    assert not page.locator("#dialog").evaluate("el => el.open"), "Confirmed installation did not close after success"
     page.evaluate("openModrinth(active(), 'mods')")
     page.wait_for_selector(".catalog-choice")
     page.locator("[data-project]").first.click()

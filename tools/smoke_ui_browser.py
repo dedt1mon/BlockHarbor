@@ -193,6 +193,26 @@ def settle(page):
     page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
 
 
+def assert_background_install(page):
+    """Accepted catalog work uses the existing bottom-right progress surface."""
+    page.wait_for_function("!document.querySelector('#dialog').open")
+    assert page.locator(".batch-panel:visible").count() == 0, "Installation opened an unsolicited progress dialog"
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0, "Removed batch controls are still rendered"
+    page.locator("#downloadProgress").wait_for(state="visible")
+    assert page.locator("[data-download-title]").inner_text() == "Установка дополнений"
+    page.locator("[data-download-details]").wait_for(state="visible")
+    assert page.locator("#notice").is_hidden(), "A background job restored a popup notice"
+    bounds = page.locator("#downloadProgress").evaluate("""el => {
+      const rect = el.getBoundingClientRect();
+      return {left: rect.left, top: rect.top, right: innerWidth - rect.right,
+        bottom: innerHeight - rect.bottom, width: rect.width, height: rect.height,
+        position: getComputedStyle(el).position};
+    }""")
+    assert bounds["position"] == "fixed" and bounds["width"] > 0 and bounds["height"] > 0, bounds
+    assert bounds["left"] >= -1 and bounds["top"] >= -1, "Download progress leaves the viewport: " + str(bounds)
+    assert -1 <= bounds["right"] <= 40 and -1 <= bounds["bottom"] <= 40, "Download progress is not in the bottom-right corner: " + str(bounds)
+
+
 def sharing_disabled(page, api):
     assert page.evaluate("state.capabilities.communitySharing === false")
     assert page.locator("[data-pack-share], [data-pack-publish], [data-pack-community], [data-pack-community-retry], [data-pack-community-page], .community-results, .community-page-host, .community-file-share, [data-pack-receive]").count() == 0, "Disabled sharing still has UI controls"
@@ -577,7 +597,9 @@ def production_views(page, api, output, label):
     assert page.evaluate("document.querySelector('.batch-items').scrollHeight > document.querySelector('.batch-items').clientHeight"), "Large batch must scroll"
     readable_batch_row(page)
     page.screenshot(path=str(output / (label + "-batch.png")))
-    page.locator("[data-batch-hide]").click()
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
+    page.locator("#dialogClose").click()
+    assert_background_install(page)
     return 13 - len(geometry_failures), geometry_failures
 
 
@@ -645,22 +667,35 @@ def interaction_flows(page, api, output, label):
     page.locator("[data-cart-install]").click()
     settle(page)
     api.preview_error = ""
-    assert page.locator(".batch-item").count() == 3
+    assert_background_install(page)
     install = [item for item in api.actions if item["action"] == "installModrinth"][-1]
     assert len(install["items"]) == 3 and any(item["project"] == "mod-1" for item in install["items"]), "Preview failure disappeared from the batch selection"
     assert not install.get("acknowledgement"), "Partial preview reused an acknowledgement for a smaller group"
     assert all(item["source"] == "github" for item in install["items"]), "Source lost from selection"
     assert all(item["version"] == "stable-1" for item in install["items"]), "Verified recommended version was not selected"
+    page.locator("[data-download-details]").click()
+    settle(page)
+    assert page.locator(".batch-item").count() == 3
     for status in ("checking", "dependencies", "downloading", "installing"):
         api.job["items"][0]["status"] = status
         page.evaluate("tick(true)")
         settle(page)
         assert page.locator(".batch-item").first.get_attribute("data-status") == status
+    geometry(page, True)
+    readable_batch_row(page)
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
+    page.screenshot(path=str(output / (label + "-batch-busy.png")))
+    page.locator("#dialogClose").click()
+    assert_background_install(page)
     api.job["items"][0]["status"] = "installed"
     api.job["items"][1].update(status="error", error="Контрольная сумма файла не совпадает")
     api.job["items"][2]["status"] = "installed"
     api.job.update(busy=False, ok=False, message="Установлено 2 из 3")
     page.evaluate("tick(true)")
+    settle(page)
+    assert not page.locator("#dialog").evaluate("el => el.open"), "Installation failure opened an unsolicited result dialog"
+    assert page.locator("#downloadProgress").is_hidden()
+    page.locator("[data-batch-open]").click()
     settle(page)
     assert "Контрольная сумма" in page.locator(".batch-item-error:visible").inner_text()
     assert "установлено: 2" in page.locator(".batch-summary").inner_text()
@@ -669,13 +704,16 @@ def interaction_flows(page, api, output, label):
     settle(page)
     retry = [item for item in api.actions if item["action"] == "installModrinth"][-1]
     assert len(retry["items"]) == 1 and retry["items"][0]["project"] == "mod-1", "Retry included successful projects"
-    assert page.locator("#notice").is_hidden(), "A background job must not restore popup notices"
-    geometry(page, True)
-    readable_batch_row(page)
-    page.screenshot(path=str(output / (label + "-batch-busy.png")))
-    page.locator("[data-batch-cancel]").click()
+    assert_background_install(page)
+    # The removed batch footer must not remove cancellation from the existing
+    # download surface, which has its own independently tested action.
+    page.locator("[data-download-cancel]").click()
+    settle(page)
+    assert not page.locator("#dialog").evaluate("el => el.open")
+    page.locator("[data-batch-open]").click()
     settle(page)
     assert page.locator(".batch-item").first.get_attribute("data-status") == "cancelled"
+    page.locator("#dialogClose").click()
 
     item = api.job["items"][0]
     item["status"] = "needs_review"
@@ -683,10 +721,12 @@ def interaction_flows(page, api, output, label):
     api.job["review"] = api.job["reviews"][0]
     page.evaluate("tick(true)")
     settle(page)
-    previous = len(api.actions)
+    previous = len([entry for entry in api.actions if entry["action"] == "installModrinth"])
     assert page.locator("[data-batch-review]").is_visible()
-    assert len(api.actions) == previous, "Review was accepted automatically"
-    assert page.locator("[data-batch-hide]").is_hidden()
+    page.evaluate("tick(true)")
+    settle(page)
+    assert len([entry for entry in api.actions if entry["action"] == "installModrinth"]) == previous, "Review was accepted automatically"
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
     page.locator("#dialogClose").click()
     page.evaluate("tick(true)")
     settle(page)
@@ -694,7 +734,8 @@ def interaction_flows(page, api, output, label):
     page.locator("[data-batch-open]").click()
     page.locator("[data-batch-review]").click()
     settle(page)
-    assert api.actions[-1]["acknowledgement"] == "explicit-review-token"
+    assert [entry for entry in api.actions if entry["action"] == "installModrinth"][-1]["acknowledgement"] == "explicit-review-token"
+    assert_background_install(page)
 
     api.job.update(busy=False, ok=True)
     api.job["items"][0]["status"] = "installed"
@@ -709,7 +750,8 @@ def interaction_flows(page, api, output, label):
     assert any(entry["path"] == "/api/catalog/check" and entry["query"].get("source") == ["github"] for entry in api.requests), "Single preview lost source"
     page.locator("[data-install-project]").click()
     settle(page)
-    assert api.actions[-1]["source"] == "github", "Single installation lost source"
+    assert [entry for entry in api.actions if entry["action"] == "installModrinth"][-1]["source"] == "github", "Single installation lost source"
+    assert_background_install(page)
     return 21
 
 

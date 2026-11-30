@@ -1,4 +1,4 @@
-"""Production-browser checks for acknowledged add-on installation completion.
+"""Production-browser checks for background add-on installation and warnings.
 
 The real catalog, batch UI, polling and modal lifecycle use deterministic API
 fixtures. No mods are downloaded and no Minecraft process is launched.
@@ -13,7 +13,7 @@ import shutil
 import traceback
 from urllib.parse import parse_qs, urlsplit
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle
+from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, assert_background_install, geometry, settle
 
 VIEWPORTS = ((1440, 900), (820, 700))
 WARNING = "Автор не подтвердил совместимость этой зависимости с выбранным выпуском Minecraft."
@@ -24,7 +24,12 @@ class WarningAPI(FixtureAPI):
         super().__init__()
         self.preview_token = ""
         self.reject_next_ack = False
+        self.reject_next_install = False
+        self.hold_next_install = False
+        self.pending_install = None
         self.finish_on_accept = False
+        self.review_on_accept = ""
+        self.completion_request_index = None
         self.profile["name"] = "Сборка для проверки предупреждения"
 
     def action(self, data):
@@ -33,19 +38,29 @@ class WarningAPI(FixtureAPI):
             if self.finish_on_accept:
                 self.finish_on_accept = False
                 self.finish()
+            elif self.review_on_accept:
+                token, self.review_on_accept = self.review_on_accept, ""
+                self.require_review(token)
         return result
 
     def route(self, route):
         request = route.request
         url = urlsplit(request.url)
-        if url.path == "/api/action" and self.reject_next_ack:
+        if url.path == "/api/action":
             data = request.post_data_json
-            if data.get("action") == "installModrinth" and data.get("acknowledgement"):
+            install = data.get("action") == "installModrinth"
+            rejected = self.reject_next_install or self.reject_next_ack and data.get("acknowledgement")
+            if install and (rejected or self.hold_next_install):
                 assert url.netloc == urlsplit(ORIGIN).netloc
                 assert request.headers.get("authorization") == "Bearer " + TOKEN
-                self.reject_next_ack = False
-                self.actions.append(copy.deepcopy(data))
-                route.fulfill(status=503, json={"error": "Не удалось начать установку. Повтори подтверждение."})
+                self.requests.append({"path": url.path, "query": parse_qs(url.query)})
+                if rejected:
+                    self.reject_next_ack = self.reject_next_install = False
+                    self.actions.append(copy.deepcopy(data))
+                    route.fulfill(status=503, json={"error": "Не удалось начать установку. Повтори подтверждение."})
+                else:
+                    self.hold_next_install = False
+                    self.pending_install = (route, copy.deepcopy(data))
                 return
         if url.path != "/api/catalog/check" or not self.preview_token:
             return super().route(route)
@@ -66,6 +81,12 @@ class WarningAPI(FixtureAPI):
             self.errors.append(str(error))
             route.fulfill(status=500, json={"error": str(error)})
 
+    def accept_pending_install(self):
+        assert self.pending_install, "No installation request is awaiting acceptance"
+        route, data = self.pending_install
+        self.pending_install = None
+        route.fulfill(json=self.action(data))
+
     def require_review(self, token):
         items = [{key: item[key] for key in ("project", "kind", "version", "source")} for item in self.job["items"]]
         review = {"request": {"id": self.profile["id"], "items": items}, "token": token, "warnings": [WARNING]}
@@ -74,6 +95,7 @@ class WarningAPI(FixtureAPI):
         self.job.update(busy=False, ok=False, cancellable=False, message="Нужно подтверждение совместимости", reviews=[review], review=review)
 
     def finish(self, *, failed=False, already_installed=False):
+        self.completion_request_index = len(self.requests)
         for number, item in enumerate(self.job["items"]):
             item.update(status="already_installed" if already_installed and number else "installed", error="", warning="")
         if failed:
@@ -82,6 +104,14 @@ class WarningAPI(FixtureAPI):
                         message="Не удалось установить дополнение" if failed else "Дополнения установлены", reviews=[])
         self.job.pop("review", None)
         self.job.pop("warnings", None)
+        for item in self.job["items"]:
+            if item["status"] not in {"installed", "already_installed"}:
+                continue
+            rows = self.contents[item["kind"]]
+            filename = item["project"] + ".jar"
+            if not any(row["name"] == filename for row in rows):
+                rows.append({"name": filename, "title": "Установленное дополнение " + item["project"],
+                             "description": "Добавлено фоновой установкой", "version": item["version"], "size": 2048, "enabled": True})
 
     def installs(self):
         return [item for item in self.actions if item["action"] == "installModrinth"]
@@ -94,14 +124,26 @@ def poll(page):
 
 
 def assert_open(page):
-    assert page.locator("#dialog").evaluate("el => el.open"), "Installation dialog closed before a successful completion"
+    assert page.locator("#dialog").evaluate("el => el.open"), "Explicit review or manually opened installation result disappeared"
     assert page.locator(".batch-panel").is_visible(), "The installation panel is missing"
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0, "Removed batch footer controls remain"
     geometry(page, dialog=True)
 
 
 def assert_closed(page):
     page.wait_for_function("!document.querySelector('#dialog').open")
     assert page.locator("#downloadProgress").is_hidden(), "Completed install retained active download progress"
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
+
+
+def assert_installed_rows(page, api):
+    assert api.completion_request_index is not None
+    assert any(entry["path"] == "/api/state" for entry in api.requests[api.completion_request_index:]), "Completion never refreshed the build state"
+    for item in api.job["items"]:
+        if item["status"] in {"installed", "already_installed"}:
+            row = page.locator('[data-care-row="' + item["project"] + '.jar"]')
+            row.wait_for(state="visible")
+            assert item["version"] in row.inner_text(), "Installed mod metadata did not refresh"
 
 
 def start_ui(page, api):
@@ -120,7 +162,7 @@ def start_ui(page, api):
     settle(page)
 
 
-def install(page, api, *, cart=False):
+def select_install(page, api, *, cart=False):
     if cart:
         for project in ("mod-0", "mod-1"):
             page.locator('[data-mark="' + project + '"]').click()
@@ -133,7 +175,14 @@ def install(page, api, *, cart=False):
         button = page.locator("[data-install-project]")
     if api.preview_token:
         assert button.inner_text().strip() == "Установить с предупреждением"
+        assert WARNING in page.locator(".compatibility-report:visible").inner_text()
+        assert not api.installs(), "Preview warnings were accepted before an explicit install click"
     assert not button.is_disabled()
+    return button
+
+
+def install(page, api, *, cart=False):
+    button = select_install(page, api, cart=cart)
     button.click()
     settle(page)
     assert len(api.installs()) == 1, "One install click sent multiple requests"
@@ -152,7 +201,9 @@ def assert_review(page, api, token):
     assert page.locator(".batch-review h3").inner_text() == "Подтверждение совместимости"
     assert page.locator("[data-batch-review]").inner_text() == "Установить с предупреждением"
     assert not page.locator("[data-batch-review]").is_disabled()
-    assert page.locator("[data-batch-hide]:visible").count() == 0, "The warning still has its redundant footer Close button"
+    assert page.locator("#dialogTitle").inner_text() == "Подтверждение совместимости"
+    assert WARNING in page.locator(".batch-review").inner_text()
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
     assert page.locator("#dialogClose").is_visible(), "Header dismissal must remain available"
     assert api.job["reviews"][0]["token"] == token
 
@@ -169,7 +220,7 @@ def reopen_completed(page):
 
 def staged_success(page, api, output, label, case):
     install(page, api)
-    assert_open(page)
+    assert_background_install(page)
     api.require_review("staged-review-token")
     poll(page)
     assert_review(page, api, "staged-review-token")
@@ -183,15 +234,17 @@ def staged_success(page, api, output, label, case):
     acknowledgement = api.installs()[-1]
     assert acknowledgement["acknowledgement"] == "staged-review-token"
     assert [item["project"] for item in acknowledgement["items"]] == ["mod-0"]
+    assert_background_install(page)
     for status in ("downloading", "installing"):
         api.job["items"][0]["status"] = status
         poll(page)
-        assert_open(page)
+        assert_background_install(page)
     page.screenshot(path=str(output / (label + "-installing.png")))
     case["stage"] = "successful-completion"
     api.finish()
     poll(page)
     assert_closed(page)
+    assert_installed_rows(page, api)
     assert len(api.installs()) == 2, "Completion or polling duplicated the acknowledged install"
     page.screenshot(path=str(output / (label + "-auto-closed.png")))
     poll(page)
@@ -205,11 +258,12 @@ def preview_success(page, api, output, label, case, *, cart=False, immediate=Fal
     api.finish_on_accept = immediate
     install(page, api, cart=cart)
     if not immediate:
-        assert_open(page)
+        assert_background_install(page)
         api.finish(already_installed=cart)
         poll(page)
     case["stage"] = "successful-completion"
     assert_closed(page)
+    assert_installed_rows(page, api)
     assert len(api.installs()) == 1
     page.screenshot(path=str(output / (label + "-auto-closed.png")))
     reopen_completed(page)
@@ -217,6 +271,7 @@ def preview_success(page, api, output, label, case, *, cart=False, immediate=Fal
 
 def errors_and_new_review(page, api, output, label, case):
     install(page, api, cart=True)
+    assert_background_install(page)
     api.require_review("first-review-token")
     poll(page)
     assert_review(page, api, "first-review-token")
@@ -234,7 +289,7 @@ def errors_and_new_review(page, api, output, label, case):
     page.locator("[data-batch-review]").click()
     settle(page)
     assert len(api.installs()) == 3 and api.installs()[-1]["acknowledgement"] == "first-review-token"
-    assert_open(page)
+    assert_background_install(page)
     case["stage"] = "new-warning-after-acknowledgement"
     api.require_review("changed-dependency-token")
     poll(page)
@@ -244,33 +299,44 @@ def errors_and_new_review(page, api, output, label, case):
     page.locator("[data-batch-review]").click()
     settle(page)
     assert len(api.installs()) == 4 and api.installs()[-1]["acknowledgement"] == "changed-dependency-token"
+    assert_background_install(page)
     case["stage"] = "partial-installation-failure"
     api.finish(failed=True)
     poll(page)
+    assert_closed(page)
+    assert_installed_rows(page, api)
+    assert any(item["level"] == "error" and "Не удалось установить" in item["message"] for item in api.notifications), "Background failure was not recorded in notification history"
+    page.locator(".notification-bell").click()
+    settle(page)
+    assert "Не удалось установить" in "\n".join(page.locator(".notification-item.error").all_text_contents())
+    page.screenshot(path=str(output / (label + "-failure-history.png")))
+    page.locator("#dialogClose").click()
+    page.locator("[data-batch-open]").click()
+    settle(page)
     assert_open(page)
     assert page.locator(".batch-item[data-status='installed']").count() == 1
     assert page.locator(".batch-item[data-status='error']").count() == 1
     assert "Контрольная сумма" in page.locator(".batch-item-error:visible").inner_text()
     assert page.locator('[data-batch-retry="mod-1"]').is_visible()
     page.screenshot(path=str(output / (label + "-partial-error.png")))
-    case["stage"] = "ordinary-retry-retains-result"
+    case["stage"] = "ordinary-retry-runs-in-background"
     page.locator('[data-batch-retry="mod-1"]').click()
     settle(page)
     assert len(api.installs()) == 5 and not api.installs()[-1].get("acknowledgement")
     assert [item["project"] for item in api.installs()[-1]["items"]] == ["mod-1"]
+    assert_background_install(page)
     api.finish()
     poll(page)
-    assert_open(page)
+    assert_closed(page)
+    assert_installed_rows(page, api)
     poll(page)
-    assert_open(page)
+    assert_closed(page)
+    reopen_completed(page)
 
 
 def unrelated_dialog(page, api, output, label, case):
     install(page, api)
-    assert_open(page)
-    page.locator("[data-batch-hide]").click()
-    settle(page)
-    assert not page.locator("#dialog").evaluate("el => el.open")
+    assert_background_install(page)
     page.locator(".notification-bell").click()
     settle(page)
     assert page.locator("#dialogTitle").inner_text() == "История уведомлений"
@@ -286,6 +352,176 @@ def unrelated_dialog(page, api, output, label, case):
     page.locator("#dialogClose").click()
     poll(page)
     assert_closed(page)
+    assert_installed_rows(page, api)
+    reopen_completed(page)
+
+
+def first_poll_review(page, api, output, label, case):
+    api.review_on_accept = "first-poll-review-token"
+    install(page, api, cart=True)
+    case["stage"] = "review-on-first-job-snapshot"
+    assert_review(page, api, "first-poll-review-token")
+    assert page.locator("#downloadProgress").is_hidden()
+    poll(page)
+    assert len(api.installs()) == 1, "The first terminal snapshot bypassed explicit compatibility review"
+    page.screenshot(path=str(output / (label + "-review.png")))
+    page.locator("[data-batch-review]").click()
+    settle(page)
+    assert len(api.installs()) == 2 and api.installs()[-1]["acknowledgement"] == "first-poll-review-token"
+    assert_background_install(page)
+    api.finish()
+    poll(page)
+    assert_closed(page)
+    assert_installed_rows(page, api)
+
+
+def assert_notification_dialog(page):
+    assert page.locator("#dialog").evaluate("el => el.open"), "Background installation closed a foreign dialog"
+    assert page.locator("#dialogTitle").inner_text() == "История уведомлений"
+    assert page.evaluate("window.__preservedNotificationPanel.isConnected && document.querySelector('.notification-panel') === window.__preservedNotificationPanel"), "Background installation replaced a foreign dialog"
+    geometry(page, dialog=True)
+
+
+def deferred_review(page, api, output, label, case):
+    install(page, api)
+    assert_background_install(page)
+    page.locator(".notification-bell").click()
+    settle(page)
+    page.evaluate("window.__preservedNotificationPanel = document.querySelector('.notification-panel')")
+    case["stage"] = "review-deferred-by-foreign-dialog"
+    api.require_review("deferred-review-token")
+    poll(page)
+    poll(page)
+    assert_notification_dialog(page)
+    assert page.locator(".batch-review:visible").count() == 0
+    assert len(api.installs()) == 1
+    page.screenshot(path=str(output / (label + "-deferred.png")))
+    page.locator("#dialogClose").click()
+    poll(page)
+    assert_review(page, api, "deferred-review-token")
+    case["stage"] = "dismissed-review-does-not-reopen"
+    page.locator("#dialogClose").click()
+    poll(page)
+    poll(page)
+    assert_closed(page)
+    assert len(api.installs()) == 1, "Dismissing a warning accepted it"
+    page.locator("[data-batch-open]").click()
+    settle(page)
+    assert_review(page, api, "deferred-review-token")
+    page.evaluate("window.__manualReviewPanel = document.querySelector('.batch-panel')")
+    poll(page)
+    assert page.evaluate("document.querySelector('.batch-panel') === window.__manualReviewPanel"), "Polling replaced a manually opened review"
+    page.locator("[data-batch-review]").click()
+    settle(page)
+    assert len(api.installs()) == 2 and api.installs()[-1]["acknowledgement"] == "deferred-review-token"
+    assert_background_install(page)
+    api.finish()
+    poll(page)
+    assert_closed(page)
+    assert_installed_rows(page, api)
+
+
+def deferred_native_review(page, api, output, label, case):
+    install(page, api)
+    assert_background_install(page)
+    # A separate native dialog models the launcher's Steam compatibility
+    # dialog without introducing unrelated Steam/network fixture behavior.
+    page.evaluate("""() => {
+      const dialog = document.createElement('dialog');
+      dialog.id = 'fixtureNativeDialog';
+      dialog.innerHTML = '<h2>Проверка игры по сети</h2><p>Отдельное окно настройки</p><button type="button" class="btn" data-native-dialog-close>Закрыть</button>';
+      dialog.querySelector('button').addEventListener('click', () => dialog.close());
+      document.body.append(dialog);
+      dialog.showModal();
+    }""")
+    case["stage"] = "review-deferred-by-separate-native-dialog"
+    api.require_review("native-dialog-review-token")
+    poll(page)
+    poll(page)
+    assert page.locator("#fixtureNativeDialog").evaluate("el => el.open")
+    assert not page.locator("#dialog").evaluate("el => el.open"), "Compatibility review stacked above a separate native dialog"
+    assert page.locator(".batch-review:visible").count() == 0
+    assert len(api.installs()) == 1
+    page.screenshot(path=str(output / (label + "-deferred.png")))
+    page.locator("[data-native-dialog-close]").click()
+    poll(page)
+    assert_review(page, api, "native-dialog-review-token")
+    page.locator("#dialogClose").click()
+    poll(page)
+    poll(page)
+    assert_closed(page)
+    assert len(api.installs()) == 1, "Dismissed native-dialog-deferred review was accepted"
+    page.locator("[data-batch-open]").click()
+    settle(page)
+    assert_review(page, api, "native-dialog-review-token")
+    page.locator("[data-batch-review]").click()
+    settle(page)
+    assert len(api.installs()) == 2 and api.installs()[-1]["acknowledgement"] == "native-dialog-review-token"
+    assert_background_install(page)
+    api.finish()
+    poll(page)
+    assert_closed(page)
+    assert_installed_rows(page, api)
+
+
+def rejected_start(page, api, output, label, case):
+    button = select_install(page, api, cart=True)
+    page.evaluate("window.__rejectedCatalog = document.querySelector('.catalog')")
+    api.reject_next_install = True
+    case["stage"] = "rejected-start-preserves-origin"
+    button.click()
+    settle(page)
+    assert len(api.installs()) == 1 and not api.job.get("id")
+    assert page.locator("#dialog").evaluate("el => el.open")
+    assert page.evaluate("window.__rejectedCatalog.isConnected && document.querySelector('.catalog') === window.__rejectedCatalog")
+    assert page.locator(".catalog-cart").is_visible()
+    assert not button.is_disabled(), "Rejected installation cannot be retried"
+    assert page.locator("#downloadProgress").is_hidden()
+    assert page.locator(".batch-panel:visible").count() == 0
+    assert any("Не удалось начать установку" in item["message"] for item in api.notifications), "Rejected start has no discoverable error"
+    page.screenshot(path=str(output / (label + "-rejected.png")))
+    case["stage"] = "retried-start-accepted"
+    button.click()
+    settle(page)
+    assert len(api.installs()) == 2
+    assert_background_install(page)
+    api.finish()
+    poll(page)
+    assert_closed(page)
+    assert_installed_rows(page, api)
+
+
+def accepted_after_dialog_change(page, api, output, label, case, *, cart=False):
+    button = select_install(page, api, cart=cart)
+    api.hold_next_install = True
+    case["stage"] = "request-pending"
+    button.click()
+    page.wait_for_function("window.__pendingRequests > 0")
+    assert api.pending_install is not None and not api.installs()
+    assert page.locator("#dialog").evaluate("el => el.open"), "The catalog closed before the server accepted installation"
+    page.locator("#dialogClose").click()
+    page.locator(".notification-bell").click()
+    page.wait_for_selector(".notification-history")
+    page.evaluate("window.__preservedNotificationPanel = document.querySelector('.notification-panel')")
+    case["stage"] = "acceptance-preserves-replacement-dialog"
+    api.accept_pending_install()
+    settle(page)
+    assert_notification_dialog(page)
+    assert len(api.installs()) == 1
+    request = api.installs()[0]
+    assert len(request.get("items") or [request]) == (2 if cart else 1)
+    assert page.locator("#downloadProgress").is_visible()
+    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
+    assert page.locator(".batch-panel:visible").count() == 0
+    page.screenshot(path=str(output / (label + "-accepted.png")))
+    api.finish()
+    poll(page)
+    assert_notification_dialog(page)
+    assert page.locator("#downloadProgress").is_hidden()
+    page.locator("#dialogClose").click()
+    poll(page)
+    assert_closed(page)
+    assert_installed_rows(page, api)
     reopen_completed(page)
 
 
@@ -296,14 +532,23 @@ def main():
     parser.add_argument("--browser", default=next((shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser") if shutil.which(name)), None))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    report = {"coverage": "Real production browser UI and deterministic API: explicit warning acceptance, completion, error and modal ownership; no real mod downloads", "cases": []}
+    report = {"coverage": "Real production browser UI and deterministic API: background single/cart installs, bottom-right progress, installed-content refresh, explicit warnings, manual results/history, request failure and dialog ownership races; no real mod downloads", "cases": []}
     scenarios = (
+        ("single-background", "", preview_success),
+        ("cart-background", "", lambda *args: preview_success(*args, cart=True)),
+        ("immediate-completion", "", lambda *args: preview_success(*args, cart=True, immediate=True)),
         ("staged-warning", "", staged_success),
         ("single-preview-warning", "single-preview-token", preview_success),
         ("cart-preview-warning", "cart-preview-token", lambda *args: preview_success(*args, cart=True)),
         ("immediate-warning-completion", "immediate-preview-token", lambda *args: preview_success(*args, immediate=True)),
+        ("first-poll-warning", "", first_poll_review),
         ("errors-and-new-warning", "", errors_and_new_review),
         ("unrelated-dialog", "background-preview-token", unrelated_dialog),
+        ("deferred-warning", "", deferred_review),
+        ("deferred-native-warning", "", deferred_native_review),
+        ("rejected-start", "", rejected_start),
+        ("single-acceptance-race", "", accepted_after_dialog_change),
+        ("cart-acceptance-race", "", lambda *args: accepted_after_dialog_change(*args, cart=True)),
     )
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=args.browser, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])

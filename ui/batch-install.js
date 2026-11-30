@@ -1,7 +1,8 @@
 "use strict";
 
-// One bounded view of the current catalog operation. The server owns all state;
-// closing this dialog neither cancels the worker nor guesses an installation result.
+// Catalog installs run in the background. This bounded view is opened on demand
+// for details/results, or once when new compatibility consent is required.
+// The server owns all state; closing the view never cancels installation.
 (() => {
   const labels = Object.freeze({
     queued: "Ожидает установки",
@@ -21,9 +22,8 @@
   let snapshot = null;
   let titles = new Map();
   let submitting = false;
-  let cancelling = "";
   let awaitingJob = "";
-  let completionTarget = null;
+  let shownReviewKey = "";
   const name = item => titles.get(item.project) || item.title || item.project;
   const selection = item => ({project: item.project, kind: item.kind || "mods", version: item.version || null, source: item.source || "all"});
 
@@ -49,8 +49,13 @@
       items: requested.map(item => ({...selection(item), title: name(item), status: "queued", error: ""})),
       reviews: [],
     };
-    completionTarget = request.acknowledgement ? {id, panel: null} : null;
-    open();
+    update();
+  }
+
+  function reviewKey() {
+    if (!snapshot || snapshot.busy !== false) return "";
+    const reviews = snapshot.reviews.filter(review => review?.request && review.token);
+    return reviews.length ? JSON.stringify([snapshot.id, reviews.map(review => review.token)]) : "";
   }
 
   function observe(job) {
@@ -59,25 +64,25 @@
     awaitingJob = "";
     snapshot = {...job, items: job.items.slice(0, 32), reviews: Array.isArray(job.reviews) ? job.reviews : []};
     update();
-    const target = completionTarget;
-    if (!target || target.id !== snapshot.id || snapshot.busy !== false) return;
-    // A confirmation owns only its accepted job and the panel showing it.
-    // Consume the intent even on failure/re-review, so later polls cannot
-    // dismiss a result the user explicitly reopens or an unrelated dialog.
-    completionTarget = null;
-    const installed = snapshot.ok === true && snapshot.items.length > 0 &&
-      snapshot.items.every(item => ["installed", "already_installed"].includes(item.status) && !item.error && !item.warning) &&
-      !snapshot.reviews.length && !snapshot.review && !snapshot.warnings?.length;
-    if (installed && target.panel?.isConnected && document.querySelector("#dialog")?.open &&
-        document.querySelector("#dialog .batch-panel") === target.panel) closeDialog();
+    const key = reviewKey();
+    if (!key || key === shownReviewKey) return;
+    const dialog = document.querySelector("#dialog");
+    if ([...document.querySelectorAll("dialog[open]")].some(openDialog => openDialog !== dialog)) return;
+    if (dialog?.open) {
+      // A manually opened details view already presents the new warning.
+      // Otherwise defer it without replacing another dialog.
+      if (dialog.querySelector(".batch-panel")) shownReviewKey = key;
+      return;
+    }
+    open();
   }
 
   function open() {
     if (!snapshot) return;
-    modal("Установка дополнений", '<section class="batch-panel" aria-label="Ход установки дополнений"></section>');
-    if (completionTarget && completionTarget.id === snapshot.id && snapshot.busy) {
-      completionTarget.panel = document.querySelector("#dialog .batch-panel");
-    }
+    const key = reviewKey();
+    const title = key ? "Подтверждение совместимости" : snapshot.busy ? "Установка дополнений" : "Результат установки дополнений";
+    modal(title, '<section class="batch-panel" aria-label="Состояние установки дополнений"></section>');
+    if (key) shownReviewKey = key;
     update();
   }
 
@@ -86,8 +91,9 @@
     const toggle = document.querySelector("[data-batch-open]");
     if (toggle) {
       toggle.hidden = false;
-      toggle.classList.toggle("is-active", Boolean(snapshot.busy));
-      toggle.title = snapshot.busy ? "Установка дополнений выполняется" : "Результат установки дополнений";
+      const needsReview = Boolean(reviewKey());
+      toggle.classList.toggle("is-active", Boolean(snapshot.busy) || needsReview);
+      toggle.title = needsReview ? "Требуется подтверждение совместимости" : snapshot.busy ? "Установка дополнений выполняется" : "Результат установки дополнений";
       toggle.setAttribute("aria-label", toggle.title);
     }
     const host = document.querySelector(".batch-panel");
@@ -97,7 +103,7 @@
       host.dataset.rows = rowsKey;
       host.innerHTML = `<p class="batch-context"></p><div class="batch-overview"><p class="batch-summary" role="status" aria-live="polite"></p><progress class="operation-progress" max="1" value="0" aria-label="Общий прогресс установки"></progress></div>
         <ol class="batch-items" aria-label="Дополнения">${snapshot.items.map(item => `<li class="batch-item" data-batch-project="${esc(item.project)}"><div class="batch-item-main"><strong class="batch-item-title"></strong><span class="batch-item-status"></span><p class="batch-item-error" hidden></p></div><button class="btn batch-retry" type="button" data-batch-retry="${esc(item.project)}" hidden>${ic("refresh")}Повторить</button></li>`).join("")}</ol>
-        <div class="batch-reviews"></div><p class="batch-request-error" role="alert" hidden></p><div class="dialog-actions batch-actions"><button class="btn" type="button" data-batch-hide>Свернуть</button><button class="btn" type="button" data-batch-retry-failed hidden>${ic("refresh")}Повторить неустановленные</button><button class="btn danger" type="button" data-batch-cancel hidden>Отменить оставшиеся</button></div>`;
+        <div class="batch-reviews"></div><p class="batch-request-error" role="alert" hidden></p><div class="dialog-actions batch-actions"><button class="btn" type="button" data-batch-retry-failed hidden>${ic("refresh")}Повторить неустановленные</button></div>`;
     }
     const profile = state?.profiles?.find(item => item.id === snapshot.profileId);
     const context = host.querySelector(".batch-context");
@@ -141,23 +147,19 @@
     const retry = host.querySelector("[data-batch-retry-failed]");
     retry.hidden = Boolean(snapshot.busy) || !snapshot.items.some(item => retryable.has(item.status));
     retry.disabled = submitting;
-    const cancel = host.querySelector("[data-batch-cancel]");
-    cancel.hidden = !snapshot.busy || !snapshot.cancellable;
-    cancel.disabled = submitting || Boolean(snapshot.cancelRequested) || cancelling === snapshot.id;
-    const hide = host.querySelector("[data-batch-hide]");
-    hide.hidden = !snapshot.busy && snapshot.reviews.length > 0;
-    hide.textContent = snapshot.busy ? "Свернуть" : "Закрыть";
-    host.querySelector(".batch-actions").hidden = hide.hidden && retry.hidden && cancel.hidden;
+    host.querySelector(".batch-actions").hidden = retry.hidden;
   }
 
   async function retry(request, acknowledgement = "") {
     if (submitting || snapshot?.busy) return;
+    const origin = document.querySelector("#dialog .batch-panel");
     submitting = true;
     update();
     try {
-      await runJob("installModrinth", {...request, acknowledgement});
+      await runJob("installModrinth", {...request, acknowledgement}, {origin});
     } catch (error) {
-      const node = document.querySelector(".batch-request-error");
+      const dialog = document.querySelector("#dialog");
+      const node = dialog?.open && origin?.isConnected && dialog.contains(origin) ? origin.querySelector(".batch-request-error") : null;
       if (node) { node.hidden = false; node.textContent = error.message; }
       else notice(error.message, true);
     } finally {
@@ -170,7 +172,6 @@
     const button = event.target.closest("button");
     if (!button || button.disabled) return;
     if (button.hasAttribute("data-batch-open")) { open(); return; }
-    if (button.hasAttribute("data-batch-hide")) { closeDialog(); return; }
     if (!snapshot) return;
     if (button.hasAttribute("data-batch-retry")) {
       const item = snapshot.items.find(item => item.project === button.dataset.batchRetry);
@@ -180,16 +181,6 @@
     } else if (button.hasAttribute("data-batch-review")) {
       const review = snapshot.reviews[Number(button.dataset.batchReview)];
       if (review?.request && review.token) await retry(review.request, review.token);
-    } else if (button.hasAttribute("data-batch-cancel") && snapshot.cancellable) {
-      const id = snapshot.id;
-      cancelling = id;
-      update();
-      try {
-        const result = await act("cancelCatalogInstall", {job: id});
-        if (snapshot.id === id && result.cancelRequested) snapshot.cancelRequested = true;
-        await tick();
-      } catch (error) { notice(error.message, true); }
-      finally { cancelling = ""; update(); }
     }
   });
   window.BatchUI = {start, observe, open, labels, summary, rememberTitles(items) { titles = new Map(items.slice(0, 32).map(item => [item.project, item.title])); }};

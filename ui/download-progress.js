@@ -125,7 +125,7 @@
     const batchVisible = Boolean(document.querySelector("#dialog[open] .batch-panel"));
     details.hidden = !model.details || model.details === "batch" && batchVisible;
     details.textContent = model.details === "batch" ? "Подробнее" : "Открыть загрузки";
-    cancel.hidden = !model.cancel || model.cancel.type === "catalog" && batchVisible;
+    cancel.hidden = !model.cancel;
     const key = cancelKey(model.cancel);
     cancel.disabled = Boolean(key && (cancelling === key || requestedCancellations.has(key) || model.cancel.requested));
     cancel.textContent = cancel.disabled ? "Отменяем…" : model.cancel?.label || "Отменить";

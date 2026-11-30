@@ -283,7 +283,7 @@ function showStagedReview(job) {
       await runJob("installModrinth", {
         ...review.request,
         acknowledgement: review.token,
-      });
+      }, {origin: proceed});
     } catch (error) {
       proceed.disabled = false;
       notice(error.message, true);

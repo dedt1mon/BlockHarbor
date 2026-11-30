@@ -207,7 +207,7 @@ test("launcher downloads are visible while ordinary update checks remain silent"
   assert.equal(h.panel.hidden, true);
 });
 
-test("a modal keeps progress interactive and its own detailed batch actions are not duplicated", async () => {
+test("opening batch details keeps cancellation in the download panel", async () => {
   const h = harness();
   h.ui.observe(snapshot({kind: "catalog-install", busy: true, cancellable: true, items: [{status: "queued"}]}));
   assert.equal(h.panel.parentElement, h.body);
@@ -220,7 +220,11 @@ test("a modal keeps progress interactive and its own detailed batch actions are 
   assert.equal(h.panel.parentElement, h.dialog);
   assert.equal(h.panel.popoverOpen, true);
   assert.equal(h.fields["[data-download-details]"].hidden, true);
-  assert.equal(h.fields["[data-download-cancel]"].hidden, true);
+  assert.equal(h.fields["[data-download-cancel]"].hidden, false, "Details no longer have a duplicate cancel action");
+  assert.equal(h.fields[".download-progress-actions"].hidden, false);
+  await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [{action: "cancelCatalogInstall", params: {job: "job-a"}}]);
+  assert.equal(h.fields["[data-download-cancel]"].disabled, true);
   h.dialog.open = false;
   h.ui.relocate();
   assert.equal(h.panel.parentElement, h.body);

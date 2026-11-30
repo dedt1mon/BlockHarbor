@@ -514,7 +514,7 @@ function openModrinth(profile, category) {
       el.disabled = true;
       try {
         window.BatchUI?.rememberTitles([...cart.values()]);
-        await runJob("installModrinth", {id:profile.id, items:checkedItems, acknowledgement:checkedToken});
+        await runJob("installModrinth", {id:profile.id, items:checkedItems, acknowledgement:checkedToken}, {origin: catalog});
       } catch (error) { el.disabled = false; notice(error.message, true); }
       return;
     }
@@ -555,7 +555,7 @@ function openModrinth(profile, category) {
           version: detail.querySelector("#catalogVersion").value,
           source: project.source || "all",
           acknowledgement: el.dataset.acknowledgement || "",
-        });
+        }, {origin: catalog});
       } catch (error) {
         notice(error.message, true);
         updateVersion();

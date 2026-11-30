@@ -1240,7 +1240,8 @@ function createBox(preferredLoader = "fabric") {
   loadBuildSteamNote(form);
   loadReleases();
 }
-async function runJob(action, data = {}) {
+async function runJob(action, data = {}, ui = {}) {
+  const origin = ui.origin;
   const j = await act(action, data);
   acceptedJobGeneration++;
   lastJob = j.job;
@@ -1251,7 +1252,13 @@ async function runJob(action, data = {}) {
     pendingPlayJob = j.job;
     updatePlayButtons();
   }
-  if (action === "installModrinth") window.BatchUI?.start(j.job, data);
+  if (action === "installModrinth") {
+    window.BatchUI?.start(j.job, data);
+    // Acceptance ends the selection/confirmation step. A newer dialog opened
+    // while the request was pending belongs to the user and must stay open.
+    const dialog = $("#dialog");
+    if (dialog?.open && origin?.isConnected && dialog.contains(origin)) closeDialog();
+  }
   notice("Подготовка…", false, true);
   await tick();
   return j.job;

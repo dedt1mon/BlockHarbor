@@ -65,9 +65,9 @@ jobs:
           path: artifacts/ui-cart
           if-no-files-found: ignore
           retention-days: 14
-      - name: Verify confirmed warning installation in Chromium
+      - name: Verify background and warning installation in Chromium
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
-      - name: Save confirmed warning installation preview
+      - name: Save background and warning installation preview
         if: always()
         uses: actions/upload-artifact@v4
         with:

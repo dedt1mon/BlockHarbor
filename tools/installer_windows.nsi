@@ -183,7 +183,7 @@ Function ${PREFIX}ThemeButton
     ; GDI COLORREF is BBGGRR, while SetCtlColors above uses RRGGBB.
     StrCpy $8 0x212019
     StrCpy $9 0xECF3F1
-    System::Call 'user32::GetDlgCtrlID(p r0) i .rR0'
+    System::Call 'user32::GetDlgCtrlID(p r0) i .R0'
     ${If} $R0 == 1
         StrCpy $8 0x78F4C5
         StrCpy $9 0x1A2519
@@ -194,17 +194,17 @@ Function ${PREFIX}ThemeButton
     System::Call 'gdi32::SetBkMode(p r5, i 1)'
     System::Call 'gdi32::SetTextColor(p r5, i r9)'
     SendMessage $0 ${WM_GETFONT} 0 0 $R0
-    System::Call 'gdi32::SelectObject(p r5, p rR0) p .r9'
-    System::Call 'user32::GetWindowTextW(p r0, w .rR1, i ${NSIS_MAX_STRLEN})'
-    System::Call 'user32::DrawTextW(p r5, w rR1, i -1, p r1, i 0x8025)'
+    System::Call 'gdi32::SelectObject(p r5, p R0) p .r9'
+    System::Call 'user32::GetWindowTextW(p r0, w .R1, i ${NSIS_MAX_STRLEN})'
+    System::Call 'user32::DrawTextW(p r5, w R1, i -1, p r1, i 0x8025)'
     System::Call 'gdi32::SelectObject(p r5, p r9)'
     System::Call 'gdi32::SelectObject(p r5, p r7)'
     System::Call 'gdi32::DeleteDC(p r5)'
     System::Call 'user32::ReleaseDC(p r0, p r4)'
     System::Free $1
-    System::Call 'user32::GetWindowLongPtrW(p r0, i -16) p .rR0'
+    System::Call 'user32::GetWindowLongPtrW(p r0, i -16) p .R0'
     IntOp $R0 $R0 | 0x8080 ; BS_BITMAP | BS_FLAT; preserve control type.
-    System::Call 'user32::SetWindowLongPtrW(p r0, i -16, p rR0)'
+    System::Call 'user32::SetWindowLongPtrW(p r0, i -16, p R0)'
     SendMessage $0 0xF7 0 $6
     System::Call 'user32::SetPropW(p r0, w "BlockHarbor.button.bitmap", p r6)'
     button_done:

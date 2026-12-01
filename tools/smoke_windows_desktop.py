@@ -60,7 +60,9 @@ class ProcessEntry(ctypes.Structure):
 
 
 class Native:
-    def __init__(self):
+    def __init__(self, *, output=None, report=None):
+        self.output, self.report = output, report
+        self.failure_pids = set()
         self.user = ctypes.WinDLL("user32", use_last_error=True)
         self.gdi = ctypes.WinDLL("gdi32", use_last_error=True)
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -192,6 +194,7 @@ class Native:
             if self.user.IsWindowVisible(handle):
                 rows.append({"hwnd": handle, "id": self.user.GetDlgCtrlID(handle),
                     "class": self.text(handle, kind=True), "text": self.text(handle),
+                    "style": hex(self.user.GetWindowLongPtrW(handle, -16) & 0xFFFFFFFF),
                     "enabled": bool(self.user.IsWindowEnabled(handle))})
             return True
 
@@ -235,10 +238,11 @@ class Native:
         self.user.EnumPropsExW(window, visit, 0)
         return result[0] if result else None
 
-    def capture(self, window, path):
-        self.user.SetForegroundWindow(window)
-        self.user.SetWindowPos(window, wt.HWND(-1), 0, 0, 0, 0, 0x13)
-        time.sleep(0.25)
+    def capture(self, window, path, *, focus=True):
+        if focus:
+            self.user.SetForegroundWindow(window)
+            self.user.SetWindowPos(window, wt.HWND(-1), 0, 0, 0, 0, 0x13)
+            time.sleep(0.25)
         rect = wt.RECT()
         assert self.user.GetWindowRect(window, ctypes.byref(rect))
         left, top = max(rect.left, 0), max(rect.top, 0)
@@ -260,20 +264,55 @@ class Native:
             path.write_bytes(png_bytes(width, height, raw))
             colors = {"background": bytes.fromhex("161510"), "accent": bytes.fromhex("78f4c5")}
             counts = {key: sum(raw[index:index + 3] == color for index in range(0, len(raw), 4)) for key, color in colors.items()}
+            primary_accent = None
+            primary = self.user.GetDlgItem(window, 1)
+            button_rect = wt.RECT()
+            if primary and self.user.GetWindowRect(primary, ctypes.byref(button_rect)):
+                primary_accent = sum(raw[(y * width + x) * 4:(y * width + x) * 4 + 3] == colors["accent"]
+                    for y in range(max(0, button_rect.top - top), min(height, button_rect.bottom - top))
+                    for x in range(max(0, button_rect.left - left), min(width, button_rect.right - left)))
         finally:
             self.gdi.SelectObject(memory, previous)
             self.gdi.DeleteObject(bitmap)
             self.gdi.DeleteDC(memory)
             self.user.ReleaseDC(None, screen)
-            self.user.SetWindowPos(window, wt.HWND(-2), 0, 0, 0, 0, 0x13)
+            if focus:
+                self.user.SetWindowPos(window, wt.HWND(-2), 0, 0, 0, 0, 0x13)
         client, origin = wt.RECT(), wt.POINT(0, 0)
         self.user.GetClientRect(window, ctypes.byref(client))
         self.user.ClientToScreen(window, ctypes.byref(origin))
         return {"file": path.name, "size": [width, height], "outer": [rect.left, rect.top, rect.right, rect.bottom],
                 "clientOrigin": [origin.x, origin.y], "clientSize": [client.right, client.bottom],
                 "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
-                "class": self.text(window, kind=True), "palettePixels": counts,
+                "class": self.text(window, kind=True), "palettePixels": counts, "primaryAccentPixels": primary_accent,
                 "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in self.controls(window)]}
+
+    def failure(self, process, stage, *, browser=False):
+        """Preserve the real failed page before cleanup, without masking its error."""
+        if process is None or self.output is None or self.report is None or process.pid in self.failure_pids:
+            return
+        self.failure_pids.add(process.pid)
+        diagnosis = {"stage": stage, "processExit": process.poll(), "windows": []}
+        self.report.setdefault("failureDiagnostics", []).append(diagnosis)
+        try:
+            # An unregistered browser may display the bearer launch URL in its
+            # error chrome. Never inspect its controls or capture its pixels.
+            # Installer diagnostics use only the setup-owned native dialogs.
+            windows = ([window for window in self.windows(process, native=True) if self.marker(window)]
+                       if browser else self.windows(process))
+            for index, window in enumerate(dict.fromkeys(windows)):
+                # A timed-out window may be hung. Never synchronously activate,
+                # resize or send control messages merely to take diagnostics.
+                row = {"class": self.text(window, kind=True),
+                       "controls": [{key: value for key, value in control.items() if key != "hwnd"}
+                                    for control in self.controls(window)]}
+                diagnosis["windows"].append(row)
+                try:
+                    row.update(self.capture(window, self.output / f"failure-{process.pid}-{index}.png", focus=False))
+                except Exception as error:
+                    row["captureError"] = type(error).__name__
+        except Exception as error:
+            diagnosis["diagnosticError"] = type(error).__name__
 
 
 def page(native, process, timer, text, seconds=25):
@@ -282,7 +321,11 @@ def page(native, process, timer, text, seconds=25):
             if native.control(window, text):
                 return window
         return None
-    return timer.wait(find, "Native page did not appear: " + text, seconds)
+    try:
+        return timer.wait(find, "Native page did not appear: " + text, seconds)
+    except Exception:
+        native.failure(process, "Waiting for native page: " + text)
+        raise
 
 
 def kill_owned(process):
@@ -402,6 +445,9 @@ def desktop(native, installed, root, timer, output, report, version):
         timer.wait(lambda: process.poll() is not None, "Installed launcher did not shut down after closing its window", 20)
         assert process.returncode == 0, "Launcher exited unsuccessfully after native close"
         report["desktop"]["windowControls"] = ["minimize", "maximize", "restore", "close"]
+    except Exception:
+        native.failure(process, "Installed launcher desktop", browser=True)
+        raise
     finally:
         kill_owned(process)
 
@@ -412,7 +458,7 @@ def run(args, report):
     from smoke_windows_release import check_registry, digest, ensure_ci
 
     ensure_ci()
-    native = Native()
+    native = Native(output=args.output, report=report)
     if not native.available():
         report.update(status="unavailable", reason="Hosted Windows runner has no accessible interactive input desktop")
         print("UNAVAILABLE: native screenshots require an interactive Windows desktop")
@@ -427,9 +473,10 @@ def run(args, report):
         try:
             def capture(window, name):
                 shot = native.capture(window, args.output / (name + ".png"))
+                report["captures"].append(shot)
                 assert shot["palettePixels"]["background"] > 1000, "Installer dark background is missing"
                 assert shot["palettePixels"]["accent"] > 20, "Installer BlockHarbor accent is missing"
-                report["captures"].append(shot)
+                assert (shot["primaryAccentPixels"] or 0) > 20, "Installer primary button theme is missing"
 
             window = page(native, setup, timer, "Мастер установит")
             capture(window, "setup-welcome")
@@ -487,6 +534,10 @@ def run(args, report):
             ensure_ci()  # Confirms install registration was removed too.
             report.update(status="passed", installedPayloadMatchesPortable=True, personalDataRetained=True)
             print("PASS: real installer, uninstaller and installed launcher screenshots; native caption and window controls")
+        except Exception:
+            native.failure(setup, "Installer workflow")
+            native.failure(uninstaller_process, "Uninstaller workflow")
+            raise
         finally:
             kill_owned(setup)
             kill_owned(uninstaller_process)

@@ -6,7 +6,9 @@ import json
 import struct
 import subprocess
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 import zlib
 
 from tools import smoke_windows_desktop as smoke
@@ -70,6 +72,19 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             position += size + 12
         self.assertEqual(struct.unpack(">IIBBBBB", chunks[b"IHDR"]), (2, 1, 8, 2, 0, 0, 0))
         self.assertEqual(zlib.decompress(chunks[b"IDAT"]), bytes.fromhex("00101516c5f478"))
+
+    def test_failure_capture_never_inspects_an_unregistered_browser(self):
+        native = SimpleNamespace(output=Path("diagnostics"), report={}, failure_pids=set(),
+            windows=Mock(return_value=[100, 200]), marker=lambda window: self.marker if window == 200 else None,
+            text=Mock(return_value="Chrome_WidgetWin_1"), controls=Mock(return_value=[]),
+            capture=Mock(return_value={"file": "registered-window.png"}))
+        process = SimpleNamespace(pid=1234, poll=lambda: None)
+        smoke.Native.failure(native, process, "Desktop", browser=True)
+        self.assertEqual(native.controls.call_args_list[0].args, (200,))
+        native.controls.assert_called_once()
+        self.assertEqual(native.capture.call_args.args[0], 200)
+        self.assertIs(native.capture.call_args.kwargs["focus"], False)
+        self.assertEqual(len(native.report["failureDiagnostics"][0]["windows"]), 1)
 
 
 if __name__ == "__main__":

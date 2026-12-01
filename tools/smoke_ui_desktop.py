@@ -294,9 +294,16 @@ def check_download_dock(page, api, output, label):
 
 
 def check_notification_arrival(page, api, output, label, animated):
+    # The preceding download deliberately emits a new completion event. Start
+    # a fresh document so this assertion tests history, not that live arrival.
+    historical_ids = [item["id"] for item in api.notifications]
+    page.reload()
+    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    settle(page)
     navigate(page, "home", ".hero")
     page.emulate_media(reduced_motion="no-preference" if animated else "reduce")
     page.evaluate("state.experience.preferences.reducedMotion=false; ExperienceUI.preferences()")
+    assert [item["id"] for item in api.notifications] == historical_ids, "Reload created duplicate history events"
     assert page.locator("#notificationArrival").is_hidden(), "History replayed after refresh"
     identifier = max((item["id"] for item in api.notifications), default=0) + 1
     api.notifications.append({"id": identifier, "created": 1770000200, "message": "Сборка готова к путешествию!", "level": "success", "read": False})
@@ -319,6 +326,7 @@ def check_notification_arrival(page, api, output, label, animated):
     page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
+    assert [item["id"] for item in api.notifications] == historical_ids + [identifier], "Reload duplicated the observed arrival"
     assert pill.is_hidden(), "Reload replayed a previously observed event"
     assert page.locator(".notification-dot").is_visible(), "Reload lost unread history"
     page.locator(".notification-bell").click()

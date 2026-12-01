@@ -83,7 +83,7 @@ jobs:
       - name: Verify background and warning installation in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
-      - name: Verify theme transitions, window ownership and native exports in Chromium
+      - name: Verify manual appearance, notification arrivals and desktop ownership in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_desktop.py --output artifacts/ui-desktop
       - name: Save desktop interface preview

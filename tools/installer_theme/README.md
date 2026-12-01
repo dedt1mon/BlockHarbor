@@ -33,6 +33,21 @@ The GUI thread and NSIS's installation worker thread have separate CBT hooks.
 Cleanup errors use the same theme from the helper process and an owned modal
 window. The generic duplicate error popup has been removed.
 
+Immediately before a visible message box, `BlockHarborThemePrepareMessage`
+arms one thread-local owner check. The CBT hook consumes it at activation and
+marks only that dialog for background painting. Its `WM_PAINT`,
+`WM_PRINTCLIENT`, and `WM_ERASEBKGND` use the dark background while excluding
+the real child icon, text, and button HWNDs from the paint DC. This also
+replaces Windows' separate light button band. Other dialogs retain their
+normal `WM_PAINT` processing. Silent `/SD` calls never arm the check, and
+fallthrough clears it if no window was created. In marked message boxes,
+only the native default push button receives the primary color, including
+when Windows gives a one-button OK dialog the `IDCANCEL` ID. The ID, style
+and return value are unchanged.
+The installer's cancellation confirmation uses `MUI_CUSTOMFUNCTION_ABORT`
+and the same `BHMessageBox` path. Choosing No calls `Abort` to return to the
+current wizard page; only Yes allows the existing installer shutdown to proceed.
+
 NSIS holds exactly one explicit module reference and calls exports through
 `GetProcAddress` pointers. This prevents extra `System` plugin library
 references. `BlockHarborThemeShutdown` removes registered hooks and HWND
@@ -66,10 +81,15 @@ captures that warning before releasing the handle and clicking Retry. Two
 temporary child processes verify the wait protocol. The smoke supplies a
 private `TEMP`/`TMP` and checks that its theme DLL is removed after both wizards
 exit, without inspecting or deleting unrelated temporary files.
+The warning capture also checks the actual lower button band for pale pixels
+and verifies the native Retry button's accent color.
 
 Relevant platform contracts:
 
 - [SetWindowSubclass](https://learn.microsoft.com/windows/win32/api/commctrl/nf-commctrl-setwindowsubclass)
+- [WM_PAINT](https://learn.microsoft.com/windows/win32/gdi/wm-paint)
+- [Window paint regions](https://learn.microsoft.com/windows/win32/gdi/window-regions)
 - [NSIS System plugin](https://nsis.sourceforge.io/Docs/System/System.html)
+- [MUI custom callbacks](https://nsis.sourceforge.io/Docs/Modern%20UI%202/Readme.html#customfunctions)
 - [NSIS GUI callback order](https://github.com/nsis-dev/nsis/blob/master/Source/exehead/Ui.c)
 - [WaitForMultipleObjects](https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-waitformultipleobjects)

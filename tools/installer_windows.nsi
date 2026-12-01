@@ -59,6 +59,7 @@ Var UninstallFinishText
 Var ThemeModule
 Var ThemeInitProc
 Var ThemeImageProc
+Var ThemeMessageProc
 Var ThemeWaitProc
 Var ThemeCloseProc
 
@@ -86,7 +87,7 @@ Var ThemeCloseProc
 !define MUI_INSTFILESPAGE_PROGRESSBAR colored
 !define MUI_CUSTOMFUNCTION_GUIINIT ThemeInit
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.ThemeInit
-!define MUI_ABORTWARNING
+!define MUI_CUSTOMFUNCTION_ABORT ConfirmSetupAbort
 !define MUI_WELCOMEPAGE_TITLE "Установка BlockHarbor"
 !define MUI_WELCOMEPAGE_TEXT "Мастер установит BlockHarbor для текущего пользователя Windows и добавит его в меню «Пуск».$\r$\n$\r$\nПеред обновлением закрой Minecraft и прежний BlockHarbor. Сборки и миры хранятся в твоём профиле Windows."
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Выбери папку для приложения BlockHarbor. Сборки, моды и миры находятся в данных пользователя."
@@ -150,12 +151,15 @@ Function ${PREFIX}LoadTheme
         StrCpy $ThemeInitProc $0
         System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeImage") p .r0'
         StrCpy $ThemeImageProc $0
+        System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemePrepareMessage") p .r0'
+        StrCpy $ThemeMessageProc $0
         System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborWaitForExit") p .r0'
         StrCpy $ThemeWaitProc $0
         System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeShutdown") p .r0'
         StrCpy $ThemeCloseProc $0
         ${If} $ThemeInitProc == 0
         ${OrIf} $ThemeImageProc == 0
+        ${OrIf} $ThemeMessageProc == 0
         ${OrIf} $ThemeWaitProc == 0
         ${OrIf} $ThemeCloseProc == 0
             System::Call 'kernel32::FreeLibrary(p $ThemeModule)'
@@ -205,10 +209,26 @@ FunctionEnd
 ; before showing a warning while preserving MessageBox's /SD and jump logic.
 !macro BHMessageBox FLAGS TEXT OPTIONS
     ${If} $ThemeModule != 0
-        System::Call '::$ThemeInitProc(p 0)'
+        ; /SD can skip creation completely: never arm a later unrelated dialog.
+        ${IfNot} ${Silent}
+            System::Call '::$ThemeMessageProc(p $HWNDPARENT, i 1)'
+        ${EndIf}
     ${EndIf}
     MessageBox ${FLAGS} "${TEXT}" ${OPTIONS}
+    ${If} $ThemeModule != 0
+        ; A visible dialog consumes the mark before any result jump; clear it
+        ; here as well if MessageBox failed to create a window.
+        System::Call '::$ThemeMessageProc(p 0, i 0)'
+    ${EndIf}
 !macroend
+
+Function ConfirmSetupAbort
+    ; MUI owns .onUserAbort. Abort from its custom callback cancels closing
+    ; and returns to the current page; only an explicit Yes allows exit.
+    !insertmacro BHMessageBox MB_YESNO|MB_ICONEXCLAMATION "Отменить установку BlockHarbor?$\r$\nНажми «Нет», чтобы вернуться к мастеру установки." "/SD IDNO IDYES confirmed"
+    Abort
+    confirmed:
+FunctionEnd
 
 !macro SetupLock PREFIX
 Function ${PREFIX}AcquireSetupLock
@@ -232,6 +252,10 @@ Function ${PREFIX}RequireClosed
     retry:
     IfFileExists "$INSTDIR\BlockHarbor.exe" 0 check_sessions
     System::Call 'kernel32::CreateFileW(w "$INSTDIR\BlockHarbor.exe", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+    ; INVALID_HANDLE_VALUE also denotes the current-process pseudo handle.
+    ; CloseHandle can succeed on that value without an open file: check the
+    ; pointer-sized CreateFile result before closing any real handle.
+    IntPtrCmp $0 -1 busy
     System::Call 'kernel32::CloseHandle(p r0) i .r1'
     StrCmp $1 0 busy
     check_sessions:
@@ -243,11 +267,12 @@ Function ${PREFIX}RequireClosed
         StrCmp $3 "" sessions_done
         IfFileExists "$LOCALAPPDATA\BlockHarbor\$3\.session\owner.lock" 0 next_session
         System::Call 'kernel32::CreateFileW(w "$LOCALAPPDATA\BlockHarbor\$3\.session\owner.lock", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+        IntPtrCmp $0 -1 session_busy
         System::Call 'kernel32::CloseHandle(p r0) i .r1'
-        ${If} $1 == 0
-            FindClose $2
-            Goto busy
-        ${EndIf}
+        StrCmp $1 0 session_busy next_session
+        session_busy:
+        FindClose $2
+        Goto busy
         next_session:
         FindNext $2 $3
         Goto loop

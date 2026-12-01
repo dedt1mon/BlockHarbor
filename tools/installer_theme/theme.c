@@ -29,11 +29,14 @@
 #define EXPORT __declspec(dllexport)
 
 static const WCHAR P_WIZARD[] = L"BlockHarbor.theme.wizard";
+static const WCHAR P_MESSAGE[] = L"BlockHarbor.theme.message";
 static const WCHAR P_HOVER[] = L"BlockHarbor.theme.hover";
 static const WCHAR P_FONT[] = L"BlockHarbor.theme.font";
 static const WCHAR P_IMAGE[] = L"BlockHarbor.theme.image";
 static HBRUSH backgroundBrush, panelBrush;
 static _Thread_local HHOOK dialogHook;
+static _Thread_local BOOL messagePending;
+static _Thread_local HWND messageOwner;
 static BOOL highContrast;
 static SRWLOCK hookLock = SRWLOCK_INIT;
 typedef struct HookRegistration {
@@ -101,6 +104,27 @@ static void clipGroupControls(HWND group, HDC dc) {
     }
 }
 
+static void paintMessageBackground(HWND window, HDC dc) {
+    if (!dc) return;
+    int saved = SaveDC(dc);
+    if (!saved) return;
+    // MessageBox paints a separate light button band during WM_PAINT even
+    // after our WM_ERASEBKGND. Paint only this explicitly marked dialog's
+    // background; its real icon, text and buttons remain separate HWNDs.
+    for (HWND child = GetWindow(window, GW_CHILD); child;
+            child = GetWindow(child, GW_HWNDNEXT)) {
+        if (!IsWindowVisible(child)) continue;
+        RECT bounds;
+        if (!GetWindowRect(child, &bounds)) continue;
+        MapWindowPoints(NULL, window, (LPPOINT)&bounds, 2);
+        ExcludeClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+    RECT area;
+    GetClientRect(window, &area);
+    FillRect(dc, &area, backgroundBrush);
+    RestoreDC(dc, saved);
+}
+
 /* Only the shapes are supersampled. Native text uses the control's Segoe UI
  * font and ClearType at the actual monitor DPI, not a rasterized text label.
  */
@@ -134,7 +158,9 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
     BOOL check = !combo && (kind == BS_CHECKBOX || kind == BS_AUTOCHECKBOX || kind == BS_3STATE || kind == BS_AUTO3STATE);
     BOOL radio = !combo && (kind == BS_RADIOBUTTON || kind == BS_AUTORADIOBUTTON);
     int controlID = GetDlgCtrlID(window);
-    BOOL primary = !combo && (controlID == IDOK || controlID == IDYES || controlID == IDRETRY);
+    BOOL messageButton = GetPropW(GetParent(window), P_MESSAGE) != NULL;
+    BOOL primary = !combo && (kind == BS_DEFPUSHBUTTON || (!messageButton &&
+        (controlID == IDOK || controlID == IDYES || controlID == IDRETRY)));
     COLORREF foreground = enabled ? BH_TEXT : BH_DISABLED;
     RECT text = area;
     int inset = px(window, 1), radius = px(window, 7);
@@ -269,6 +295,14 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
     BOOL button = classIs(window, L"Button");
     BOOL combo = classIs(window, L"ComboBox") && ((GetWindowLongPtrW(window, GWL_STYLE) & 3) == CBS_DROPDOWNLIST);
     BOOL picture = classIs(window, L"Static") && ((GetWindowLongPtrW(window, GWL_STYLE) & SS_TYPEMASK) == SS_BITMAP);
+    BOOL messageDialog = GetPropW(window, P_MESSAGE) != NULL;
+    if (messageDialog && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
+        PAINTSTRUCT paint;
+        HDC dc = message == WM_PAINT ? BeginPaint(window, &paint) : (HDC)wparam;
+        paintMessageBackground(window, dc);
+        if (message == WM_PAINT) EndPaint(window, &paint);
+        return 0;
+    }
     if ((button || combo || picture) && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
         PAINTSTRUCT paint;
         HDC dc = message == WM_PAINT ? BeginPaint(window, &paint) : (HDC)wparam;
@@ -295,6 +329,10 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         SetBkColor((HDC)wparam, BH_PANEL);
         return (LRESULT)panelBrush;
     case WM_ERASEBKGND:
+        if (messageDialog) {
+            paintMessageBackground(window, (HDC)wparam);
+            return 1;
+        }
         if (classIs(window, L"#32770")) {
             RECT area;
             GetClientRect(window, &area);
@@ -323,6 +361,7 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         HFONT font = (HFONT)RemovePropW(window, P_FONT);
         HBITMAP bitmap = (HBITMAP)RemovePropW(window, P_IMAGE);
         RemovePropW(window, P_WIZARD);
+        RemovePropW(window, P_MESSAGE);
         RemovePropW(window, P_HOVER);
         RemoveWindowSubclass(window, controlProc, BH_SUBCLASS);
         LRESULT result = DefSubclassProc(window, message, wparam, lparam);
@@ -338,7 +377,7 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         switch (message) {
         case WM_SETFOCUS: case WM_KILLFOCUS: case WM_ENABLE: case WM_SETTEXT:
         case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_KEYDOWN: case WM_KEYUP:
-        case BM_SETCHECK: case BM_SETSTATE: case WM_UPDATEUISTATE: case CB_SETCURSEL:
+        case BM_SETCHECK: case BM_SETSTATE: case BM_SETSTYLE: case WM_UPDATEUISTATE: case CB_SETCURSEL:
             InvalidateRect(window, NULL, FALSE);
             break;
         default: break;
@@ -414,6 +453,13 @@ static void themeWindow(HWND window) {
 static LRESULT CALLBACK activationHook(int code, WPARAM wparam, LPARAM lparam) {
     if (code == HCBT_ACTIVATE && classIs((HWND)wparam, L"#32770")) {
         HWND window = (HWND)wparam;
+        if (messagePending) {
+            HWND owner = messageOwner;
+            messagePending = FALSE;
+            messageOwner = NULL;
+            if (GetWindow(window, GW_OWNER) == owner)
+                SetPropW(window, P_MESSAGE, (HANDLE)1);
+        }
         themeWindow(window);
         EnumChildWindows(window, themeChild, 0);
         layoutWizard(window);
@@ -457,6 +503,15 @@ EXPORT void WINAPI BlockHarborThemeInit(HWND wizard) {
     RedrawWindow(wizard, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
+// NSIS keeps its own MessageBox instruction, /SD defaults and result jumps.
+// Arm only immediately before a visible call, and clear on its fallthrough.
+// The thread-local hook consumes the mark before a Retry result can jump.
+EXPORT void WINAPI BlockHarborThemePrepareMessage(HWND owner, BOOL enable) {
+    if (enable) initialize();
+    messagePending = enable && dialogHook && !highContrast;
+    messageOwner = messagePending && owner ? GetAncestor(owner, GA_ROOT) : NULL;
+}
+
 /* NSIS may already have resized its own BMP with COLORONCOLOR. Keep a private
  * original for the custom Static painter, then resize once with HALFTONE.
  * The original is released on the native control's WM_NCDESTROY.
@@ -475,11 +530,13 @@ EXPORT void WINAPI BlockHarborThemeImage(HWND control, LPCWSTR filename) {
 }
 
 EXPORT int WINAPI BlockHarborThemeMessage(HWND owner, LPCWSTR text, LPCWSTR title, UINT flags) {
-    initialize();
+    BlockHarborThemePrepareMessage(owner, TRUE);
     // A real MessageBox retains Narrator text, screen-reader roles, default
     // buttons, Escape and keyboard navigation. Our thread-only CBT hook applies
     // exactly the same control painting before the modal dialog becomes visible.
-    return MessageBoxW(owner, text, title, flags);
+    int result = MessageBoxW(owner, text, title, flags);
+    BlockHarborThemePrepareMessage(NULL, FALSE);
+    return result;
 }
 
 static BOOL CALLBACK detachChild(HWND window, LPARAM parameter) {
@@ -487,6 +544,7 @@ static BOOL CALLBACK detachChild(HWND window, LPARAM parameter) {
     HFONT font = (HFONT)RemovePropW(window, P_FONT);
     HBITMAP bitmap = (HBITMAP)RemovePropW(window, P_IMAGE);
     RemovePropW(window, P_WIZARD);
+    RemovePropW(window, P_MESSAGE);
     RemovePropW(window, P_HOVER);
     RemoveWindowSubclass(window, controlProc, BH_SUBCLASS);
     if (font) {
@@ -510,6 +568,8 @@ EXPORT void WINAPI BlockHarborThemeShutdown(HWND wizard) {
         HeapFree(GetProcessHeap(), 0, registration);
     }
     dialogHook = NULL;
+    messagePending = FALSE;
+    messageOwner = NULL;
     ReleaseSRWLockExclusive(&hookLock);
     if (IsWindow(wizard)) {
         EnumChildWindows(wizard, detachChild, 0);

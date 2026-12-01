@@ -209,6 +209,25 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertIsNone(smoke.installer_control_pixels(width, height, pixels, [-1, 0, 90, 35]))
         self.assertIsNone(smoke.installer_control_pixels(width, height, pixels, [0, 0, 3, 3]))
 
+    def test_message_footer_probe_rejects_a_white_panel_but_accepts_small_button_text(self):
+        for scale in (1, 2):
+            with self.subTest(scale=scale):
+                width, height = 416 * scale, 149 * scale
+                pixels = bytearray(bytes.fromhex("16151000") * width * height)
+                # A few glyphs may be pale; the broad footer behind them may not.
+                for y in range(height - 25 * scale, height - 20 * scale):
+                    for x in range(width - 60 * scale, width - 40 * scale):
+                        offset = (y * width + x) * 4
+                        pixels[offset:offset + 4] = bytes.fromhex("ecf3f100")
+                normal = smoke.message_footer_pixels(width, height, pixels, 96 * scale)
+                self.assertGreater(normal["samplePixels"], 500)
+                self.assertLess(normal["paleFraction"], 0.08)
+                for y in range(height - 42 * scale, height - 3 * scale):
+                    start, end = (y * width + 3 * scale) * 4, ((y + 1) * width - 3 * scale) * 4
+                    pixels[start:end] = bytes.fromhex("f0f0f000") * ((end - start) // 4)
+                white = smoke.message_footer_pixels(width, height, pixels, 96 * scale)
+                self.assertGreater(white["paleFraction"], 0.9)
+
     def test_failure_capture_never_inspects_an_unregistered_browser(self):
         native = SimpleNamespace(output=Path("diagnostics"), report={}, failure_pids=set(),
             windows=Mock(return_value=[100, 200]), marker=lambda window: self.marker if window == 200 else None,

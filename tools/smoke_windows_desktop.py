@@ -63,6 +63,21 @@ def installer_control_pixels(width, height, bgr, bounds, dpi=96):
             "textPixels": text_pixels, "darkPixels": dark_pixels}
 
 
+def message_footer_pixels(width, height, bgr, dpi=96):
+    """Detect the observed white MessageBox footer, allowing small text glyphs."""
+    scale = max(1, dpi) / 96
+    inset = max(1, round(4 * scale))
+    left, right = inset, width - inset
+    top, bottom = max(inset, height - round(44 * scale)), height - inset
+    pale = samples = 0
+    for y in range(top, bottom):
+        for x in range(left, right):
+            pixel = bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+            pale += min(pixel) >= 180
+            samples += 1
+    return {"samplePixels": samples, "paleFraction": pale / samples if samples else 1}
+
+
 class Deadline:
     def __init__(self, seconds):
         self.end = time.monotonic() + seconds
@@ -570,7 +585,7 @@ class Native:
         self.user.EnumPropsExW(window, visit, 0)
         return result[0] if result else None
 
-    def capture(self, window, path, *, focus=True):
+    def capture(self, window, path, *, focus=True, primary_id=1):
         if focus:
             self.user.SetForegroundWindow(window)
             self.user.SetWindowPos(window, wt.HWND(-1), 0, 0, 0, 0, 0x13)
@@ -598,7 +613,7 @@ class Native:
             blue_values = len(set(raw[::4]))
             counts = installer_palette_pixels(raw)
             primary_accent = None
-            primary = self.user.GetDlgItem(window, 1)
+            primary = self.user.GetDlgItem(window, primary_id)
             button_rect = wt.RECT()
             if primary and self.user.GetWindowRect(primary, ctypes.byref(button_rect)):
                 # The native theme paints normal / hover / pressed states;
@@ -644,6 +659,7 @@ class Native:
                 "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
                 "class": kind, "palettePixels": counts, "primaryAccentPixels": primary_accent,
                 "directoryControls": directory_controls,
+                "messageFooterPixels": message_footer_pixels(width, height, raw, dpi) if kind == "#32770" else None,
                 "blueChannelValues": blue_values,
                 "dpi": dpi, "windowPlacement": self.window_state(window)["windowPlacement"],
                 "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
@@ -993,14 +1009,14 @@ def run(args, report):
         uninstaller_process = None
         wait_probes = []
         try:
-            def capture(window, name, *, wizard=True, focus=True):
-                shot = native.capture(window, args.output / (name + ".png"), focus=focus)
+            def capture(window, name, *, wizard=True, focus=True, primary_id=1):
+                shot = native.capture(window, args.output / (name + ".png"), focus=focus, primary_id=primary_id)
                 report["captures"].append(shot)
                 assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
                 assert shot["palettePixels"]["background"] > 1000, "Installer dark background is missing"
                 assert shot["palettePixels"]["accent"] > 20, "Installer BlockHarbor accent is missing"
+                assert (shot["primaryAccentPixels"] or 0) > 20, "Installer primary button theme is missing"
                 if wizard:
-                    assert (shot["primaryAccentPixels"] or 0) > 20, "Installer primary button theme is missing"
                     buttons = []
                     for control_id in (3, 1, 2):
                         button = native.user.GetDlgItem(window, control_id)
@@ -1015,10 +1031,20 @@ def run(args, report):
                             buttons.append({"id": control_id, "bounds": bounds})
                     shot["footerButtons"] = buttons
                     assert not any(row["id"] in (1028, 1256, 1035, 1045) for row in native.controls(window)), "Legacy branding or white separator is visible"
+                else:
+                    footer = shot["messageFooterPixels"]
+                    assert footer and footer["samplePixels"] > 500, "Warning footer is not visible"
+                    assert footer["paleFraction"] < 0.08, "Warning retained a white native footer"
                 return shot
 
             window = page(native, setup, timer, "Мастер установит")
             capture(window, "setup-welcome")
+            native.click(native.user.GetDlgItem(window, 2))
+            cancel = page(native, setup, timer, "Отменить установку BlockHarbor?")
+            capture(cancel, "setup-cancel-confirmation", wizard=False, primary_id=6)
+            native.click(native.user.GetDlgItem(cancel, 7))  # IDNO: keep the current wizard.
+            timer.wait(lambda: not native.user.IsWindow(cancel) and native.user.IsWindowEnabled(window),
+                       "Declining setup cancellation did not return to the wizard", 5)
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Выбери папку для приложения")
             directory_controls = native.controls(window)
@@ -1142,7 +1168,7 @@ def run(args, report):
             with installed.open("rb"):
                 native.click(native.user.GetDlgItem(window, 1))
                 warning = page(native, uninstaller_process, timer, "BlockHarbor сейчас запущен или его файл используется")
-                capture(warning, "uninstall-app-in-use", wizard=False)
+                capture(warning, "uninstall-app-in-use", wizard=False, primary_id=4)
                 assert installed.is_file(), "Busy application was removed before Retry"
             native.click(native.user.GetDlgItem(warning, 4))  # IDRETRY
             window = page(native, uninstaller_process, timer, "Приложение BlockHarbor и его ярлыки удалены", 90)

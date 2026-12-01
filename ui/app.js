@@ -1581,7 +1581,9 @@ async function dispatch(action) {
     case "uninstallLauncher": {
       if (state.uninstall?.available !== true) return;
       const button = document.querySelector('[data-act="uninstallLauncher"]'), status = $("#uninstallStatus");
-      if (!button || button.disabled) return;
+      // The shared click handler has already disabled this button. Only our
+      // own pending handoff should suppress a second uninstall request.
+      if (!button || button.getAttribute("aria-busy") === "true") return;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       try {
@@ -1801,7 +1803,8 @@ document.addEventListener("click", async (e) => {
       try {
         await dispatch(el.dataset.act);
       } finally {
-        el.disabled = false;
+        if (!(el.dataset.act === "uninstallLauncher" && window.BlockHarborClosing))
+          el.disabled = false;
         if (el.dataset.act === "play" || el.dataset.act === "enableSteam")
           updatePlayButtons();
       }

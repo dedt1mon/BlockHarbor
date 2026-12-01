@@ -57,7 +57,7 @@ jobs:
           node --test tests/ui-pack-install.cjs
           node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
           node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs tests/ui-warning-install.cjs
-          node --test tests/desktop-runtime.cjs
+          node --test tests/desktop-runtime.cjs tests/ui-uninstall.cjs
           node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium

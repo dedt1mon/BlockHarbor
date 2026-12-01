@@ -43,7 +43,7 @@ jobs:
         run: |
           for file in ui/*.js; do node --check "$file"; done
           node tests/window-lifecycle.cjs
-          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs
+          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs tests/ui-uninstall.cjs
           node tests/ui-ordering.cjs
           node --test community-registry/worker.test.mjs
       - name: Installer payload and cleanup regressions

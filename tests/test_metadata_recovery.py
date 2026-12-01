@@ -58,6 +58,23 @@ class MetadataRecoveryTests(unittest.TestCase):
                     game._repair_game_metadata(self.root, self.version, self.messages.append)
                 self.assertEqual(self.target.read_bytes(), self.raw)
 
+    def test_incomplete_client_download_is_repaired_before_upstream_uses_it(self):
+        valid_client = self.profile["downloads"]["client"]
+        for client in ({}, {"url": valid_client["url"]}, {"sha1": valid_client["sha1"]},
+                       {**valid_client, "sha1": "incomplete"}, {**valid_client, "size": 0}):
+            with self.subTest(client=client):
+                self.target.write_text(json.dumps({**self.profile, "downloads": {"client": client}}))
+
+                def vendor(version, cache, *, callback):
+                    self.assertEqual(json.loads(self.target.read_bytes()), self.profile)
+
+                with (patch.object(game, "_get_json", return_value=self.index) as index,
+                      patch.object(preparation, "_receive", side_effect=self.receive),
+                      patch.object(mc.install, "install_minecraft_version", side_effect=vendor)):
+                    game._prepare_files(self.version, self.root, {}, self.messages.append)
+                index.assert_called_once_with(game.MANIFEST)
+                self.assertEqual(self.target.read_bytes(), self.raw)
+
     def test_inherited_profile_repairs_its_broken_mojang_parent_without_changing_loader(self):
         installed = "fabric-loader-0.20.1-" + self.version
         path = game._manifest_path(self.root, installed)
@@ -124,6 +141,34 @@ class MetadataRecoveryTests(unittest.TestCase):
                     self.assertEqual(json.loads(path.read_bytes()), profile)
             with patch.object(game, "_get_json", side_effect=AssertionError("verified local profile")):
                 self.assertEqual(game._meta_profile(self.root, self.version, loader, pin), (installed, pin))
+
+    def test_loader_profile_without_libraries_recovers_instead_of_repeating_keyerror(self):
+        for loader in ("fabric", "quilt"):
+            with self.subTest(loader=loader):
+                pin = loader_catalog.meta_pin(self.root, self.version, loader)
+                installed = f"{loader}-loader-{pin}-{self.version}"
+                path = game._manifest_path(self.root, installed)
+                incomplete = {"id": installed, "inheritsFrom": self.version, "mainClass": "fixture.Loader"}
+                game._atomic_json(path, incomplete)
+                profile = {**incomplete, "libraries": []}
+                with patch.object(game, "_get_json", return_value=profile) as fetch:
+                    self.assertEqual(game._meta_profile(self.root, self.version, loader, pin), (installed, pin))
+                    game._repair_loader_files(self.root, installed, self.messages.append)
+                fetch.assert_called_once_with(f"{game.META[loader]}/versions/loader/{self.version}/{pin}/profile/json")
+                self.assertEqual(json.loads(path.read_bytes()), profile)
+
+    def test_remote_profile_without_libraries_never_replaces_cached_loader(self):
+        pin, loader = "0.20.1", "fabric"
+        installed = f"{loader}-loader-{pin}-{self.version}"
+        path = game._manifest_path(self.root, installed)
+        path.parent.mkdir(parents=True)
+        original = b'{"id":'
+        path.write_bytes(original)
+        profile = {"id": installed, "inheritsFrom": self.version, "mainClass": "fixture.Loader"}
+        with (patch.object(game, "_get_json", return_value=profile),
+              self.assertRaisesRegex(ValueError, "Метаданные")):
+            game._meta_profile(self.root, self.version, loader, pin)
+        self.assertEqual(path.read_bytes(), original)
 
 
 if __name__ == "__main__":

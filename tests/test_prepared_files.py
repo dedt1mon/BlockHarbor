@@ -36,12 +36,38 @@ class PreparedFilesTests(unittest.TestCase):
     @staticmethod
     def entry(path):
         data = path.read_bytes()
-        return {"size": len(data), "sha1": hashlib.sha1(data).hexdigest()}
+        return {"size": len(data), "sha1": hashlib.sha1(data).hexdigest(),
+                "url": "https://piston-data.mojang.com/" + path.name}
 
     def test_complete_vanilla_does_not_consult_vendor_or_live_java_catalog(self):
         with patch.object(mc.install, "install_minecraft_version", side_effect=AssertionError("unnecessary live preparation")):
             game._prepare_files(self.version, self.root, {}, self.messages.append)
         self.assertEqual(self.messages, ["Проверяем локальные файлы игры…"])
+
+    def test_complete_cache_does_not_bypass_repair_of_an_empty_client_descriptor(self):
+        from launcher import preparation
+
+        path = game._manifest_path(self.root, self.version)
+        original = path.read_bytes()
+        digest = hashlib.sha1(original).hexdigest()
+        url = f"https://piston-meta.mojang.com/v1/packages/{digest}/{self.version}.json"
+        index = {"versions": [{"id": self.version, "url": url, "sha1": digest}]}
+        damaged = {**self.metadata, "downloads": {"client": {}}}
+        path.write_text(json.dumps(damaged), encoding="utf-8")
+        self.assertEqual(game._missing_install_file(self.root, self.version, self.version), path.name)
+
+        def receive(address, output, limit, notify=lambda *_: None, **kwargs):
+            self.assertEqual(address, url)
+            output.write(original)
+            return {}, address
+
+        with (patch.object(game, "_get_json", return_value=index),
+              patch.object(preparation, "_receive", side_effect=receive),
+              patch.object(mc.install, "install_minecraft_version") as install):
+            game._prepare_files(self.version, self.root, {}, self.messages.append)
+        install.assert_called_once_with(self.version, self.root, callback={})
+        self.assertEqual(path.read_bytes(), original)
+        self.assertIsNone(game._missing_install_file(self.root, self.version, self.version))
 
     def test_complete_inherited_loader_verifies_base_and_declared_libraries_locally(self):
         installed = "neoforge-21.1.267"

@@ -66,7 +66,8 @@ class SharedLoaderCacheTests(unittest.TestCase):
             "id": self.version, "type": "release", "mainClass": "fixture.Main",
             "javaVersion": {"component": "fixture-runtime", "majorVersion": 21},
             "libraries": [self.base_library],
-            "downloads": {"client": {"size": 4, "sha1": hashlib.sha1(b"game").hexdigest()}},
+            "downloads": {"client": {"size": 4, "sha1": hashlib.sha1(b"game").hexdigest(),
+                                      "url": "https://piston-data.mojang.com/client.jar"}},
             "arguments": {"game": [], "jvm": ["-cp", "${classpath}"]},
         })
         game._manifest_path(self.cache, self.version).with_suffix(".jar").write_bytes(b"game")

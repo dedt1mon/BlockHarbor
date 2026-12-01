@@ -215,6 +215,7 @@ class LoaderProfileRegressionTests(unittest.TestCase):
                     "id": installed,
                     "inheritsFrom": version,
                     "mainClass": f"{loader}.test.KnotClient",
+                    "libraries": [],
                 }
                 manifest = game._manifest_path(self.cache, installed)
                 manifest.parent.mkdir(parents=True)
@@ -241,7 +242,7 @@ class LoaderProfileRegressionTests(unittest.TestCase):
                 provider = mc.mod_loader.get_mod_loader(loader)
                 installed = provider.get_installed_version(version, pin)
                 game._atomic_json(game._manifest_path(self.cache, installed), {
-                    "id": installed, "inheritsFrom": version, "mainClass": "fixture.Game",
+                    "id": installed, "inheritsFrom": version, "mainClass": "fixture.Game", "libraries": [],
                 })
                 game._atomic_json(self.instance / game.STAMP, {
                     "version": version, "loader": loader, "loader_version": pin,
@@ -309,7 +310,7 @@ class LoaderProfileRegressionTests(unittest.TestCase):
         snapshot["providers"]["fabric"]["versions"].append(version)
         write_catalog(self.cache, snapshot)
         installed = f"fabric-loader-{pin}-{version}"
-        profile = {"id": installed, "inheritsFrom": version, "mainClass": "fixture.Game"}
+        profile = {"id": installed, "inheritsFrom": version, "mainClass": "fixture.Game", "libraries": []}
         with patch.object(game, "_get_json", return_value=profile) as fetch:
             self.assertEqual(game._meta_profile(self.cache, version, "fabric", pin), (installed, pin))
         self.assertEqual(fetch.call_args.args[0], f"{game.META['fabric']}/versions/loader/b1.6%20Test%20Build%203/{pin}/profile/json")

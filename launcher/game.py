@@ -154,7 +154,7 @@ def _cached_loader_profile(cache: Path, installed: str, version: str) -> dict | 
         if (isinstance(profile, dict) and profile.get("id") == installed
                 and profile.get("inheritsFrom") == version
                 and isinstance(profile.get("mainClass"), str) and profile["mainClass"]
-                and isinstance(profile.get("libraries", []), list)):
+                and isinstance(profile.get("libraries"), list)):
             return profile
     except (OSError, ValueError, RecursionError):
         pass
@@ -226,7 +226,7 @@ def _meta_profile(
         or profile.get("id") != installed
         or profile.get("inheritsFrom") != version
         or not isinstance(profile.get("mainClass"), str) or not profile["mainClass"]
-        or not isinstance(profile.get("libraries", []), list)
+        or not isinstance(profile.get("libraries"), list)
     ):
         raise ValueError("Метаданные загрузчика не совпали с выбранной версией.")
     if saved is None:
@@ -349,6 +349,24 @@ def _prepare_files(version, cache, callbacks, status):
     mc.install.install_minecraft_version(version, cache, callback=callbacks)
 
 
+def _valid_client_download(profile: dict) -> bool:
+    """The vendor requires both client URL and SHA-1, even for an existing JSON."""
+    downloads = profile.get("downloads")
+    client = downloads.get("client") if isinstance(downloads, dict) else None
+    if not isinstance(client, dict):
+        return False
+    url, digest, size = client.get("url"), client.get("sha1"), client.get("size", 1)
+    if (not isinstance(url, str) or not isinstance(digest, str)
+            or not re.fullmatch(r"[a-fA-F0-9]{40}", digest)
+            or type(size) is not int or size <= 0):
+        return False
+    try:
+        address = urlsplit(url)
+        return address.scheme == "https" and bool(address.netloc)
+    except ValueError:
+        return False
+
+
 def _repair_game_metadata(cache: Path, version: str, status: Status, seen=None) -> None:
     """Repair broken cached JSON before launcher-lib decides to reuse it forever.
 
@@ -372,9 +390,7 @@ def _repair_game_metadata(cache: Path, version: str, status: Status, seen=None) 
         valid = (isinstance(profile, dict) and profile.get("id") == version
                  and isinstance(profile.get("mainClass"), str) and profile["mainClass"]
                  and isinstance(profile.get("libraries"), list)
-                 and (profile.get("inheritsFrom")
-                      or (isinstance(profile.get("downloads"), dict)
-                          and isinstance(profile["downloads"].get("client"), dict))))
+                 and (profile.get("inheritsFrom") or _valid_client_download(profile)))
         if valid:
             parent = profile.get("inheritsFrom")
     except (ValueError, RecursionError):
@@ -410,8 +426,7 @@ def _repair_game_metadata(cache: Path, version: str, status: Status, seen=None) 
                 or profile.get("inheritsFrom")
                 or not isinstance(profile.get("mainClass"), str) or not profile["mainClass"]
                 or not isinstance(profile.get("libraries"), list)
-                or not isinstance(profile.get("downloads"), dict)
-                or not isinstance(profile["downloads"].get("client"), dict)):
+                or not _valid_client_download(profile)):
             raise ValueError(f"Официальное описание Minecraft не соответствует версии {version}.")
         with lifecycle.guard():
             os.replace(temporary, target)
@@ -582,6 +597,8 @@ def _missing_install_file(cache: Path, base: str, installed: str) -> str | None:
     from minecraft_launcher_lib.command import get_classpath_separator
 
     metadata = json.loads(_manifest_path(cache, base).read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict) or not _valid_client_download(metadata):
+        return _manifest_path(cache, base).name
     jar = _manifest_path(cache, base).with_suffix(".jar")
     if not _verified_install_file(jar, metadata.get("downloads", {}).get("client", {})):
         return jar.name

@@ -73,7 +73,8 @@ class DirectPlayTests(unittest.TestCase):
                     },
                 }
             ],
-            "downloads": {"client": {"size": 4}},
+            "downloads": {"client": {"size": 4, "sha1": hashlib.sha1(b"game").hexdigest(),
+                                      "url": "https://piston-data.mojang.com/client.jar"}},
             "assets": "5",
             "assetIndex": {"id": "5"},
         }

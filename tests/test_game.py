@@ -66,6 +66,7 @@ class GameTests(unittest.TestCase):
             "id": installed,
             "inheritsFrom": "1.20.1",
             "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "libraries": [],
         }
         versions = [
             {"loader": {"stable": True, "version": v}} for v in ("0.20.2", "0.20.10")
@@ -117,7 +118,8 @@ class GameTests(unittest.TestCase):
         game._atomic_json(
             base,
             {"id": version, "mainClass": "fixture.Main", "libraries": [],
-             "downloads": {"client": {"size": 4}},
+             "downloads": {"client": {"size": 4, "sha1": "1" * 40,
+                                      "url": "https://piston-data.mojang.com/client.jar"}},
              "javaVersion": {"component": "java-runtime-delta", "majorVersion": 21}},
         )
         managed_java = str(

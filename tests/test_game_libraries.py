@@ -47,7 +47,8 @@ class GameLibraryTests(unittest.TestCase):
                 "--gameDir ${game_directory} --accessToken ${auth_access_token}"
             ),
             "libraries": [],
-            "downloads": {"client": {"size": 4}},
+            "downloads": {"client": {"size": 4, "sha1": hashlib.sha1(b"game").hexdigest(),
+                                      "url": "https://piston-data.mojang.com/client.jar"}},
         }
 
     @staticmethod

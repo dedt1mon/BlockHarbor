@@ -69,7 +69,7 @@ class LoaderDiscoveryTests(unittest.TestCase):
             with self.subTest(loader=loader):
                 pin = loader_catalog.meta_pin(self.cache, "1.20.1", loader)
                 installed = f"{loader}-loader-{pin}-1.20.1"
-                profile = {"id": installed, "inheritsFrom": "1.20.1", "mainClass": "fixture.Main"}
+                profile = {"id": installed, "inheritsFrom": "1.20.1", "mainClass": "fixture.Main", "libraries": []}
                 with patch.object(game, "_get_json", return_value=profile) as fetch:
                     for _ in range(2):
                         self.assertEqual(game._meta_profile(self.cache, "1.20.1", loader, None), (installed, pin))
@@ -78,7 +78,7 @@ class LoaderDiscoveryTests(unittest.TestCase):
     def test_incompatible_default_meta_pin_falls_back_to_version_specific_pin(self):
         pin = "0.19.7"
         installed = f"fabric-loader-{pin}-1.20.1"
-        profile = {"id": installed, "inheritsFrom": "1.20.1", "mainClass": "fixture.Main"}
+        profile = {"id": installed, "inheritsFrom": "1.20.1", "mainClass": "fixture.Main", "libraries": []}
         response = [
             preparation.DownloadError("not available for this pair", status_code=404),
             [{"loader": {"stable": True, "version": pin}}],

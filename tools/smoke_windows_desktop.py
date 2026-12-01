@@ -666,6 +666,11 @@ def desktop(native, installed, root, timer, output, report, version):
             database.executemany("INSERT INTO settings VALUES (?, ?)", [
                 ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "1")])
     environment = dict(os.environ, LOCALAPPDATA=str(local))
+    # Keep bounded, opt-in startup milestones after the temporary installation
+    # is removed. The host never records URLs, tokens or profile paths here.
+    diagnostics = output / "native-host"
+    diagnostics.mkdir(parents=True, exist_ok=True)
+    environment["BLOCKHARBOR_NATIVE_DIAGNOSTICS"] = str(diagnostics.resolve())
     windows = Path(os.environ["SystemRoot"])
     environment["PATH"] = os.pathsep.join((str(windows / "System32"), str(windows)))
     for variable in ("JAVA_HOME", "JDK_HOME", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP",
@@ -687,6 +692,42 @@ def desktop(native, installed, root, timer, output, report, version):
             return None
 
         window, marker = timer.wait(registered, "Native launcher did not attach its custom frame", 90)
+        original_pid = wt.DWORD()
+        native.user.GetWindowThreadProcessId(window, ctypes.byref(original_pid))
+
+        def capture(name, *, wait_for_content=False, content_timeout=15, focus=True):
+            attempted = False
+
+            def rendered():
+                nonlocal attempted
+                current_pid = wt.DWORD()
+                native.user.GetWindowThreadProcessId(window, ctypes.byref(current_pid))
+                if (not native.user.IsWindow(window)
+                        or current_pid.value != original_pid.value
+                        or current_pid.value not in native.owned_pids
+                        or native.text(window, kind=True) != NATIVE_HOST_CLASS
+                        or native.marker(window) != marker):
+                    raise RuntimeError("The original native host disappeared or changed before capture")
+                shot = native.capture(window, output / (name + ".png"), focus=focus and not attempted)
+                attempted = True
+                if not wait_for_content or rendered_main_content(shot["nativeContentPixels"]):
+                    return shot
+                return None
+
+            shot = (timer.wait(rendered, "Native host did not render its main view", content_timeout)
+                    if wait_for_content else rendered())
+            report["captures"].append(shot)
+            assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
+            assert shot["class"] == NATIVE_HOST_CLASS and shot["windowPlacement"], "Native helper placement is unavailable"
+            assert rendered_main_content(shot["nativeContentPixels"]), "Native launcher main view is blank or unrendered"
+            assert shot["nativeHeaderPixels"]["topDarkFraction"] >= 0.9, "Native launcher has a pale browser-drawn caption"
+            assert shot["nativeHeaderPixels"]["upperRightPaleFraction"] < 0.1, "Native launcher has a pale browser popup over its controls"
+
+        # Observe actual native paint before spawning the independent, potentially
+        # expensive cold PowerShell/CIM diagnostic. Authenticated frontend state
+        # and the exact payload/PID/marker checks still follow; no state is set
+        # on behalf of the page, and a replacement browser is always rejected.
+        capture("launcher-initial-render", wait_for_content=True, content_timeout=30, focus=False)
         helper = packaged_native_host(installed, local)
         base, token = owned_app_address(native, window, marker, expected_executable=helper)
         opener = build_opener(ProxyHandler({}))
@@ -719,26 +760,6 @@ def desktop(native, installed, root, timer, output, report, version):
             state = native.window_state(window)
             bounds = (native.user.GetSystemMetrics(0), native.user.GetSystemMetrics(1))
             return state if usable_restored_window(state, bounds) else None
-
-        def capture(name, *, wait_for_content=False):
-            attempted = False
-
-            def rendered():
-                nonlocal attempted
-                shot = native.capture(window, output / (name + ".png"), focus=not attempted)
-                attempted = True
-                if not wait_for_content or rendered_main_content(shot["nativeContentPixels"]):
-                    return shot
-                return None
-
-            shot = (timer.wait(rendered, "Native frontend loaded but its main view did not render", 15)
-                    if wait_for_content else rendered())
-            report["captures"].append(shot)
-            assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
-            assert shot["class"] == NATIVE_HOST_CLASS and shot["windowPlacement"], "Native helper placement is unavailable"
-            assert rendered_main_content(shot["nativeContentPixels"]), "Native launcher main view is blank or unrendered"
-            assert shot["nativeHeaderPixels"]["topDarkFraction"] >= 0.9, "Native launcher has a pale browser-drawn caption"
-            assert shot["nativeHeaderPixels"]["upperRightPaleFraction"] < 0.1, "Native launcher has a pale browser popup over its controls"
 
         states = report["desktop"]["windowStates"]
         states["normal"] = timer.wait(restored, "Native launcher has no usable normal window", 5)

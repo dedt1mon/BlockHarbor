@@ -9,12 +9,15 @@ package main
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -65,6 +68,61 @@ type comGUID struct {
 	data1        uint32
 	data2, data3 uint16
 	data4        [8]byte
+}
+
+// CI can opt into a small startup trace in its own pre-created directory.
+// Records contain only internal stage names, timings, HRESULTs and ready state;
+// never copy a URL, command line, profile, path or OS error string into them.
+type startupDiagnostics struct {
+	file          *os.File
+	started       time.Time
+	records, size int
+}
+
+func openStartupDiagnostics() *startupDiagnostics {
+	directory := os.Getenv("BLOCKHARBOR_NATIVE_DIAGNOSTICS")
+	if directory == "" || !filepath.IsAbs(directory) {
+		return nil
+	}
+	info, err := os.Stat(directory)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	name := "native-window-" + strconv.Itoa(os.Getpid()) + ".jsonl"
+	file, err := os.OpenFile(filepath.Join(directory, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return nil
+	}
+	return &startupDiagnostics{file: file, started: time.Now()}
+}
+
+func (d *startupDiagnostics) record(stage string, result uintptr, ready bool) {
+	if d == nil || d.file == nil || d.records >= 64 || len(stage) > 64 {
+		return
+	}
+	row := struct {
+		Stage     string `json:"stage"`
+		ElapsedMS int64  `json:"elapsedMs"`
+		HRESULT   uint32 `json:"hresult"`
+		Ready     bool   `json:"ready"`
+	}{stage, time.Since(d.started).Milliseconds(), uint32(result), ready}
+	encoded, err := json.Marshal(row)
+	if err != nil || d.size+len(encoded)+1 > 8192 {
+		return
+	}
+	count, err := d.file.Write(append(encoded, '\n'))
+	d.records++
+	d.size += count
+	if err != nil {
+		d.close() // A diagnostic failure must never change application behavior.
+	}
+}
+
+func (d *startupDiagnostics) close() {
+	if d != nil && d.file != nil {
+		d.file.Close()
+		d.file = nil
+	}
 }
 
 var (
@@ -241,6 +299,11 @@ type host struct {
 	external                            []string
 	exitCode                            int
 	closing, ready                      bool
+	diagnostics                         *startupDiagnostics
+}
+
+func (h *host) record(stage string, result uintptr) {
+	h.diagnostics.record(stage, result, h.ready)
 }
 
 func (h *host) callback(iid string, action func(uintptr, uintptr) uintptr) uintptr {
@@ -251,7 +314,11 @@ func (h *host) callback(iid string, action func(uintptr, uintptr) uintptr) uintp
 
 func (h *host) event(slot int, iid string, action func(uintptr, uintptr) uintptr) bool {
 	var token int64
-	return !failed(comCall(h.core, slot, h.callback(iid, action), uintptr(unsafe.Pointer(&token))))
+	result := comCall(h.core, slot, h.callback(iid, action), uintptr(unsafe.Pointer(&token)))
+	if failed(result) {
+		h.record("event-registration-failed", result)
+	}
+	return !failed(result)
 }
 
 func (h *host) fail(code int) {
@@ -259,6 +326,11 @@ func (h *host) fail(code int) {
 		return
 	}
 	h.exitCode = code
+	if code == 4 {
+		h.record("failure-runtime", 0)
+	} else {
+		h.record("failure-initialization", 0)
+	}
 	// Do not nest a modal/message loop inside a WebView2 COM callback. The
 	// parent can make one bounded startup fallback on this nonzero exit.
 	postMessage.Call(h.hwnd, wmHostFailed, 0, 0)
@@ -285,6 +357,7 @@ func (h *host) navigationStarting(_, arguments uintptr) uintptr {
 	if h.closing {
 		return 0
 	}
+	h.record("navigation-starting", 0)
 	address, ok := comText(arguments, 3)
 	var initiated int32
 	if failed(comCall(arguments, 4, uintptr(unsafe.Pointer(&initiated)))) {
@@ -295,6 +368,7 @@ func (h *host) navigationStarting(_, arguments uintptr) uintptr {
 		decision = decideNavigation(h.address, address, initiated != 0)
 	}
 	if decision != allowNavigation {
+		h.record("navigation-blocked", 0)
 		comCall(arguments, 8, 1)
 	}
 	if decision == externalNavigation {
@@ -321,7 +395,20 @@ func (h *host) newWindow(_, arguments uintptr) uintptr {
 
 func (h *host) processFailed(_, arguments uintptr) uintptr {
 	var kind int32
-	if !failed(comCall(arguments, 3, uintptr(unsafe.Pointer(&kind)))) && fatalProcessFailure(kind) {
+	result := comCall(arguments, 3, uintptr(unsafe.Pointer(&kind)))
+	stage := "process-failure-unavailable"
+	if !failed(result) {
+		switch kind {
+		case 0:
+			stage = "process-failed-browser"
+		case 1:
+			stage = "process-failed-renderer"
+		default:
+			stage = "process-failed-recoverable"
+		}
+	}
+	h.record(stage, result)
+	if !failed(result) && fatalProcessFailure(kind) {
 		h.fail(4)
 	}
 	// GPU/utility failures are automatically recoverable; an unresponsive
@@ -365,14 +452,18 @@ func (h *host) removeSystemCaption() bool {
 
 func (h *host) settings() bool {
 	var settings uintptr
-	if failed(comCall(h.core, coreSettings, uintptr(unsafe.Pointer(&settings)))) || settings == 0 {
+	result := comCall(h.core, coreSettings, uintptr(unsafe.Pointer(&settings)))
+	if failed(result) || settings == 0 {
+		h.record("settings-get-failed", result)
 		return false
 	}
 	defer comCall(settings, 2)
 	// Product confirmations use HTML <dialog>. Suppress browser-owned dialogs
 	// and error UI; startup failures return to the parent's bounded fallback.
 	for _, slot := range []int{8, 10, 12, 14, 16, 18, 20} { // script dialogs, status, devtools, context menu, host objects, zoom, error page
-		if failed(comCall(settings, slot, 0)) {
+		result := comCall(settings, slot, 0)
+		if failed(result) {
+			h.record("settings-put-failed", result)
 			return false
 		}
 	}
@@ -392,10 +483,12 @@ func (h *host) settings() bool {
 			comCall(extended, 2)
 		}
 	}
+	h.record("settings-ready", 0)
 	return true
 }
 
 func (h *host) controllerCreated(result, controller uintptr) uintptr {
+	h.record("controller-callback", result)
 	if h.closing {
 		return 0
 	}
@@ -405,7 +498,9 @@ func (h *host) controllerCreated(result, controller uintptr) uintptr {
 	}
 	h.controller = controller
 	comCall(controller, 1)
-	if failed(comCall(controller, controllerCore, uintptr(unsafe.Pointer(&h.core)))) || h.core == 0 {
+	result = comCall(controller, controllerCore, uintptr(unsafe.Pointer(&h.core)))
+	h.record("core-result", result)
+	if failed(result) || h.core == 0 {
 		h.fail(3)
 		return 0
 	}
@@ -421,12 +516,15 @@ func (h *host) controllerCreated(result, controller uintptr) uintptr {
 		!h.event(coreProcessFailed, "79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1", h.processFailed) ||
 		!h.event(coreNavigationCompleted, "d33a35bf-1c49-4f98-93ab-006e0533fe1c", func(_, args uintptr) uintptr {
 			var success int32
-			if failed(comCall(args, 3, uintptr(unsafe.Pointer(&success)))) || success == 0 {
+			result := comCall(args, 3, uintptr(unsafe.Pointer(&success)))
+			if failed(result) || success == 0 {
+				h.record("navigation-failed", result)
 				if !h.ready {
 					h.fail(3)
 				}
 			} else {
 				h.ready = true
+				h.record("navigation-completed", result)
 				killTimer.Call(h.hwnd, 1)
 			}
 			return 0
@@ -435,18 +533,24 @@ func (h *host) controllerCreated(result, controller uintptr) uintptr {
 		return 0
 	}
 	h.resize()
-	if failed(comCall(controller, controllerVisible, 1)) {
+	result = comCall(controller, controllerVisible, 1)
+	h.record("controller-visible-result", result)
+	if failed(result) {
 		h.fail(3)
 		return 0
 	}
 	address := wide(h.address.raw)
-	if failed(comCall(h.core, coreNavigate, uintptr(unsafe.Pointer(&address[0])))) {
+	h.record("navigate-request", 0)
+	result = comCall(h.core, coreNavigate, uintptr(unsafe.Pointer(&address[0])))
+	h.record("navigate-return", result)
+	if failed(result) {
 		h.fail(3)
 	}
 	return 0
 }
 
 func (h *host) environmentCreated(result, environment uintptr) uintptr {
+	h.record("environment-callback", result)
 	if h.closing {
 		return 0
 	}
@@ -456,6 +560,7 @@ func (h *host) environmentCreated(result, environment uintptr) uintptr {
 	}
 	version, ok := comText(environment, envBrowserVersion)
 	if !ok || !stableRuntimeVersion(version) {
+		h.record("environment-version-rejected", 0)
 		h.fail(3)
 		return 0
 	}
@@ -463,19 +568,25 @@ func (h *host) environmentCreated(result, environment uintptr) uintptr {
 	// would use any profile other than the explicit isolated application folder.
 	extended := comQuery(environment, "43c22296-3bbd-43a4-9c00-5c0df6dd29a2")
 	if extended == 0 {
+		h.record("profile-interface-unavailable", 0)
 		h.fail(3)
 		return 0
 	}
 	profile, ok := comText(extended, env7UserDataFolder)
 	comCall(extended, 2)
 	if !ok || !strings.EqualFold(filepath.Clean(profile), filepath.Clean(h.profile)) {
+		h.record("profile-rejected", 0)
 		h.fail(3)
 		return 0
 	}
+	h.record("profile-validated", 0)
 	h.environment = environment
 	comCall(environment, 1)
 	completed := h.callback("6c4819f3-c9b7-4260-8127-c9f5bde7f68c", h.controllerCreated)
-	if failed(comCall(environment, envCreateController, h.hwnd, completed)) {
+	h.record("controller-request", 0)
+	result = comCall(environment, envCreateController, h.hwnd, completed)
+	h.record("controller-return", result)
+	if failed(result) {
 		h.fail(3)
 	}
 	return 0
@@ -486,6 +597,7 @@ func (h *host) close() {
 		return
 	}
 	h.closing = true
+	h.record("close", 0)
 	killTimer.Call(h.hwnd, 1)
 	if h.controller != 0 {
 		comCall(h.controller, controllerClose)
@@ -597,6 +709,7 @@ func windowProcedure(hwnd, msg, wparam, lparam uintptr) uintptr {
 		}
 	case wmTimer:
 		if h != nil && wparam == 1 && !h.ready {
+			h.record("watchdog-timeout", 0)
 			h.fail(3)
 		}
 		return 0
@@ -612,6 +725,7 @@ func windowProcedure(hwnd, msg, wparam, lparam uintptr) uintptr {
 		// A manual close which wins dispatch stays terminal, even if an async
 		// initialization failure has already queued its own close message.
 		if h != nil {
+			h.record("manual-close", 0)
 			h.exitCode = 0
 			h.close()
 		}
@@ -619,6 +733,7 @@ func windowProcedure(hwnd, msg, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmHostFailed:
 		if h != nil {
+			h.record("failure-close", 0)
 			h.close()
 		}
 		destroyWindow.Call(hwnd)
@@ -695,6 +810,12 @@ func runHost() int {
 			return 3
 		}
 	}
+	var diagnostics *startupDiagnostics
+	if !check {
+		diagnostics = openStartupDiagnostics()
+		defer diagnostics.close()
+		diagnostics.record("start", 0, false)
+	}
 	// This child process must not inherit debugger/profile/runtime redirects
 	// intended for some other WebView2 application. No user/global setting is edited.
 	for _, variable := range os.Environ() {
@@ -704,49 +825,59 @@ func runHost() int {
 		}
 	}
 	if !installedEvergreen() {
+		diagnostics.record("runtime-unavailable", 0, false)
 		return 2
 	}
 	executable, err := os.Executable()
 	if err != nil {
+		diagnostics.record("executable-unavailable", 0, false)
 		return 2
 	}
 	loaderPath := wide(filepath.Join(filepath.Dir(executable), "WebView2Loader.dll"))
 	library, _, _ := loadLibrary.Call(uintptr(unsafe.Pointer(&loaderPath[0])), 0, 0x900) // DLL_LOAD_DIR|SYSTEM32 only
 	if library == 0 {
+		diagnostics.record("loader-unavailable", 0, false)
 		return 2
 	}
 	defer syscall.FreeLibrary(syscall.Handle(library))
 	getVersion, err := syscall.GetProcAddress(syscall.Handle(library), "GetAvailableCoreWebView2BrowserVersionString")
 	if err != nil {
+		diagnostics.record("runtime-export-unavailable", 0, false)
 		return 2
 	}
 	var versionPointer uintptr
 	result, _, _ := syscall.SyscallN(getVersion, 0, uintptr(unsafe.Pointer(&versionPointer)))
+	diagnostics.record("runtime-version-return", result, false)
 	version := wideString(versionPointer)
 	if versionPointer != 0 {
 		coTaskMemFree.Call(versionPointer)
 	}
 	if failed(result) || !stableRuntimeVersion(version) {
+		diagnostics.record("runtime-version-rejected", result, false)
 		return 2
 	}
 	if check {
 		return 0
 	}
 	if os.MkdirAll(profile, 0700) != nil {
+		diagnostics.record("profile-create-failed", 0, false)
 		return 3
 	}
 	createEnvironment, err := syscall.GetProcAddress(syscall.Handle(library), "CreateCoreWebView2EnvironmentWithOptions")
 	if err != nil {
+		diagnostics.record("environment-export-unavailable", 0, false)
 		return 3
 	}
-	if result, _, _ := coInitialize.Call(0, 2); failed(result) {
+	result, _, _ = coInitialize.Call(0, 2)
+	diagnostics.record("sta-initialize", result, false)
+	if failed(result) {
 		return 3
 	} // COINIT_APARTMENTTHREADED
 	defer coUninitialize.Call()
 	setDPIAwareness.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
 	appID := wide("BlockHarbor.Launcher")
 	setAppID.Call(uintptr(unsafe.Pointer(&appID[0])))
-	h := &host{address: address, profile: profile}
+	h := &host{address: address, profile: profile, diagnostics: diagnostics}
 	activeHost = h
 	defer h.close()
 	instance, _, _ := getModule.Call(0)
@@ -761,6 +892,7 @@ func runHost() int {
 		procedure: syscall.NewCallback(windowProcedure), instance: instance, icon: largeIcon,
 		smallIcon: smallIcon, cursor: cursor, background: brush, name: uintptr(unsafe.Pointer(&className[0]))}
 	if atom, _, _ := registerClass.Call(uintptr(unsafe.Pointer(&definition))); atom == 0 {
+		h.record("window-class-failed", 0)
 		return 3
 	}
 	work := rectangle{0, 0, 1360, 840}
@@ -776,18 +908,23 @@ func runHost() int {
 	h.hwnd, _, _ = createWindow.Call(0x40000, uintptr(unsafe.Pointer(&className[0])), uintptr(unsafe.Pointer(&title[0])),
 		windowStyle, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
 	if h.hwnd == 0 {
+		h.record("window-create-failed", 0)
 		return 3
 	}
 	if !h.removeSystemCaption() {
+		h.record("window-frame-failed", 0)
 		h.exitCode = 3
 		destroyWindow.Call(h.hwnd)
 		return 3
 	}
 	showWindow.Call(h.hwnd, 5)
 	setTimer.Call(h.hwnd, 1, 30000, 0)
+	h.record("window-ready", 0)
 	dataFolder := wide(profile)
 	completed := h.callback("4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d", h.environmentCreated)
+	h.record("environment-request", 0)
 	result, _, _ = syscall.SyscallN(createEnvironment, 0, uintptr(unsafe.Pointer(&dataFolder[0])), 0, completed)
+	h.record("environment-return", result)
 	if failed(result) {
 		h.fail(3)
 	}
@@ -795,6 +932,7 @@ func runHost() int {
 	for {
 		status, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
 		if int32(status) < 0 {
+			h.record("message-loop-failed", 0)
 			h.exitCode = 3
 			break
 		}
@@ -804,6 +942,7 @@ func runHost() int {
 		translateMessage.Call(uintptr(unsafe.Pointer(&msg)))
 		dispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
 	}
+	h.record("message-loop-ended", 0)
 	runtime.KeepAlive(h.callbacks)
 	return h.exitCode
 }

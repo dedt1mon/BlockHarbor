@@ -75,7 +75,7 @@ jobs:
           retention-days: 14
       - name: Verify background and warning installation in Chromium
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
-      - name: Verify desktop controls, themes, screenshots and centered downloads in Chromium
+      - name: Verify theme switching contrast, desktop controls and native exports in Chromium
         run: python -u tools/smoke_ui_desktop.py --output artifacts/ui-desktop
       - name: Save desktop interface preview
         if: always()

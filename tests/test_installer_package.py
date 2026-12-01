@@ -36,7 +36,8 @@ class InstallerPackageTests(unittest.TestCase):
         binary = self.native_binary()
         payload = io.BytesIO()
         with zipfile.ZipFile(payload, "w") as z:
-            z.writestr("main.py", "print('BlockHarbor')\n")
+            # Repeated fixture builds must not differ at DOS time boundaries.
+            z.writestr(zipfile.ZipInfo("main.py", (2026, 1, 1, 0, 0, 0)), "print('BlockHarbor')\n")
         data = payload.getvalue()
         return (
             bytes(binary)

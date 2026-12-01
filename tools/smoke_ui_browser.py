@@ -437,17 +437,24 @@ def settings_field(page, session, selector, output, stem):
     return metrics
 
 
-def settings_panel_geometry(page, descriptions):
-    errors = page.evaluate("""(selectors) => {
-      const errors = [], panels = [...document.querySelectorAll('#settingsPanel .settings-grid > .panel')];
+def settings_panel_geometry(page, descriptions, *, downloads=False):
+    errors = page.evaluate("""({selectors, downloads}) => {
+      // General settings use a responsive grid. Downloads have two full-width
+      // sections stacked under #updatesScreen at every viewport size.
+      const errors = [], panels = [...document.querySelectorAll(downloads
+        ? '#settingsPanel #updatesScreen > .panel' : '#settingsPanel .settings-grid > .panel')];
       const bounds = el => el.getBoundingClientRect();
       if (panels.length !== 2) return ['Expected two settings cards'];
       const [a, b] = panels.map(bounds), wrapper = bounds(document.querySelector('#settingsPanel'));
-      if (innerWidth >= 1200) {
+      if (!downloads && innerWidth >= 1200) {
         if (Math.abs(a.top - b.top) > 1 || a.right >= b.left) errors.push('Wide settings cards are not side by side');
         if (Math.abs(a.height - b.height) > 1) errors.push('Wide settings cards have unequal heights');
-      } else if (b.top < a.bottom - 1) errors.push('Narrow settings cards overlap instead of stacking');
+      } else if (b.top < a.bottom - 1) errors.push('Stacked settings cards overlap');
       for (const r of [a, b]) if (r.left < wrapper.left - 1 || r.right > wrapper.right + 1) errors.push('Settings card exceeds its container');
+      if (downloads) for (const r of [a, b]) {
+        if (Math.abs(r.left - wrapper.left) > 1 || Math.abs(r.right - wrapper.right) > 1)
+          errors.push('Download settings cards do not fill their container');
+      }
       for (const selector of selectors) {
         const p = document.querySelector(selector);
         if (!p || !p.getClientRects().length) { errors.push('Missing description ' + selector); continue; }
@@ -457,7 +464,7 @@ def settings_panel_geometry(page, descriptions):
         if (Math.abs(r.left - left) > 1 || Math.abs(r.right - right) > 1) errors.push(selector + ' does not use the card inner width: ' + r.width + '/' + (right - left));
       }
       return errors;
-    }""", descriptions)
+    }""", {"selectors": descriptions, "downloads": downloads})
     assert not errors, "; ".join(errors)
     geometry(page)
 
@@ -546,7 +553,7 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#settingsDownloadsTab").get_attribute("aria-selected") == "true"
             assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsDownloadsTab"
             page.wait_for_function("document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
-            check("downloads-layout", lambda: settings_panel_geometry(page, ["#automaticUpdateHelp", "#automaticUpdateStatus"]))
+            check("downloads-layout", lambda: settings_panel_geometry(page, ["#automaticUpdateHelp", "#automaticUpdateStatus"], downloads=True))
             page.evaluate("document.querySelector('main').scrollTop = 0")
             settle(page)
             page.screenshot(path=str(output / (stem + "-downloads.png")))

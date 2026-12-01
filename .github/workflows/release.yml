@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           for file in ui/*.js; do node --check "$file"; done
-      - name: Window lifecycle, catalog retention and shared skins
+      - name: Window lifecycle, uninstall handoff, catalog retention and shared skins
         run: |
           node tests/window-lifecycle.cjs
           node --test tests/ui-pack-install.cjs

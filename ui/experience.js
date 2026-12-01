@@ -10,17 +10,21 @@
   let galleryRequest = 0;
   let notificationRequest = 0;
   let notificationObservation = 0;
+  const themes = [
+    ["dark", "Тёмная", "Спокойные зелёные оттенки"],
+    ["midnight", "Полночь", "Глубокие синие оттенки"],
+    ["violet", "Сумерки", "Мягкие фиолетовые оттенки"],
+    ["light", "Светлая", "Светлые поверхности и тёмный текст"],
+  ];
+  const accents = [["green", "Зелёный"], ["blue", "Синий"], ["purple", "Фиолетовый"], ["orange", "Оранжевый"], ["rose", "Розовый"]];
   const query = (action, p = {}) => api("/api/feature?" + new URLSearchParams({action, ...p}));
   const date = (v) => v ? new Date(v * 1000).toLocaleString("ru-RU", {dateStyle:"short",timeStyle:"short"}) : "—";
   const media = (digest) => /^[a-f0-9]{64}$/.test(digest || "") ? "/api/media/" + digest + ".png" : "";
   const expButton = (action, text, icon = "settings", extra = "") => `<button type="button" class="btn" data-experience="${action}" ${extra}>${ic(icon)}${text}</button>`;
-  const download = (text, name, type = "text/plain;charset=utf-8") => {
-    const url = URL.createObjectURL(new Blob(["\uFEFF", text], {type}));
-    const a = document.createElement("a"); a.href = url; a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
   function preferences() {
     const p = state.experience?.preferences || {};
+    document.documentElement.dataset.theme = themes.some(([id]) => id === p.theme) ? p.theme : "dark";
+    document.documentElement.dataset.accent = accents.some(([id]) => id === p.accent) ? p.accent : "green";
     document.documentElement.style.fontSize = (15 * (p.scale || 100) / 100) + "px";
     document.body.classList.toggle("reduced-motion", Boolean(p.reducedMotion));
   }
@@ -115,7 +119,9 @@
   }
   function settingsPanel() {
     const p = state.experience?.preferences || {};
-    return `<section class="panel stack settings-card"><h3>Оформление</h3><label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check"><input type="checkbox" id="reducedMotion" ${p.reducedMotion?"checked":""}>Уменьшить анимацию</label><div class="actions">${expButton("savePreferences","Сохранить оформление","check")}</div></section>`;
+    const theme = themes.some(([id]) => id === p.theme) ? p.theme : "dark";
+    const accent = accents.some(([id]) => id === p.accent) ? p.accent : "green";
+    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><fieldset><legend>Тема</legend><div class="appearance-themes">${themes.map(([id, name, hint])=>`<label class="appearance-theme" data-palette="${id}"><input type="radio" name="uiTheme" value="${id}" ${theme===id?"checked":""}><span class="appearance-preview" aria-hidden="true"><span></span><span></span><span></span></span><span class="appearance-theme-copy"><strong>${name}</strong><small>${hint}</small></span></label>`).join("")}</div></fieldset><fieldset><legend>Цвет акцента</legend><div class="appearance-accents">${accents.map(([id, name])=>`<label class="appearance-accent" data-color="${id}"><input type="radio" name="uiAccent" value="${id}" ${accent===id?"checked":""}><span class="appearance-swatch" aria-hidden="true"></span><span>${name}</span></label>`).join("")}</div></fieldset><label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check"><input type="checkbox" id="reducedMotion" ${p.reducedMotion?"checked":""}>Уменьшить анимацию</label><div class="actions">${expButton("savePreferences","Сохранить оформление","check")}</div></section>`;
   }
   function wardrobe() {
     return `<section class="panel wardrobe-panel"><div class="wardrobe-heading"><h3>Гардероб</h3>${expButton("saveSkin","Сохранить текущий скин","plus")}</div><p id="gameWardrobeHint" class="note" hidden></p><div id="wardrobe" class="wardrobe-grid"><p class="note">Загружаем сохранённые скины…</p></div></section>`;
@@ -139,8 +145,12 @@
     return galleries.get(pid);
   }
   function gallery() {
-    if (!active()) return emptyBuildView("Скриншоты", "Выбери сборку, чтобы открыть её снимки.");
+    if (!active()) return head("Скриншоты") + '<div class="empty">У вас пока нет сборок</div>';
     return head("Скриншоты", homeBuildPicker(), "Снимки Minecraft из папки screenshots выбранной сборки.") + `<div id="galleryControls" class="gallery-controls" aria-label="Управление скриншотами"></div><div id="screenshots" class="gallery-grid"><div class="empty">Читаем снимки…</div></div>`;
+  }
+  function screenshotActions(pid, name, token) {
+    const attributes = `data-gallery-name="${esc(name)}" data-gallery-token="${esc(token)}" data-gallery-profile="${esc(pid)}" ${galleryState(pid).busy ? "disabled" : ""}`;
+    return `<button type="button" class="btn gallery-icon gallery-download" data-experience="downloadScreenshot" ${attributes} title="Скачать в Загрузки" aria-label="Скачать ${esc(name)} в Загрузки">${ic("download")}</button><button type="button" class="btn gallery-icon gallery-delete" data-experience="deleteScreenshot" ${attributes} title="Удалить скриншот" aria-label="Удалить ${esc(name)}">${ic("trash")}</button>`;
   }
   function updateGallerySelection(pid) {
     const data = galleryState(pid);
@@ -165,7 +175,7 @@
     galleryState(pid).busy = busy;
     if (view === "gallery" && active()?.id === pid) updateGallerySelection(pid);
     for (const button of document.querySelectorAll("[data-gallery-profile]")) {
-      if (button.dataset.galleryProfile !== pid || !["deleteScreenshot", "restoreScreenshots", "purgeScreenshots"].includes(button.dataset.experience)) continue;
+      if (button.dataset.galleryProfile !== pid || !["downloadScreenshot", "deleteScreenshot", "restoreScreenshots", "purgeScreenshots"].includes(button.dataset.experience)) continue;
       button.disabled = busy;
       if (busy) button.setAttribute("aria-busy", "true");
       else button.removeAttribute("aria-busy");
@@ -180,7 +190,7 @@
       data.images = result.images; data.trash = result.trash || [];
       for (const [name, token] of data.selected) if (!data.images.some(x=>x.name===name && x.token===token)) data.selected.delete(name);
       $("#galleryControls").innerHTML = `<label class="inline-check"><input type="checkbox" data-gallery-all ${!data.images.length?"disabled":""}>Выбрать все показанные</label><span id="gallerySelectionCount" aria-live="polite"></span><div class="actions">${expButton("deleteSelectedScreenshots","Удалить выбранные","trash",'disabled')}${expButton("screenshotTrash", "Удалённые" + (data.trash.length ? " · " + data.trash.reduce((n,x)=>n+x.count,0) : ""), "folder", !data.trash.length?"disabled":"")}</div>`;
-      el.innerHTML = data.images.length ? data.images.map(x=>`<figure class="gallery-card"><button class="gallery-open" data-experience="image" data-image="${x.image}" data-title="${esc(x.name)}" data-gallery-name="${esc(x.name)}" data-gallery-token="${x.token}" data-gallery-profile="${p.id}" aria-label="Открыть ${esc(x.name)}"><img src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"></button><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${x.token}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><button class="btn gallery-delete" data-experience="deleteScreenshot" data-gallery-name="${esc(x.name)}" data-gallery-token="${x.token}" data-gallery-profile="${p.id}" aria-label="Удалить ${esc(x.name)}">${ic("trash")}</button></div></figcaption></figure>`).join("") : '<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>';
+      el.innerHTML = data.images.length ? data.images.map(x=>`<figure class="gallery-card"><button type="button" class="gallery-open" data-experience="image" data-image="${x.image}" data-title="${esc(x.name)}" data-gallery-name="${esc(x.name)}" data-gallery-token="${x.token}" data-gallery-profile="${p.id}" aria-label="Открыть ${esc(x.name)}"><img src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"></button><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${x.token}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><div class="gallery-file-actions">${screenshotActions(p.id, x.name, x.token)}</div></div></figcaption></figure>`).join("") : '<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>';
       if (result.total > result.limit) el.insertAdjacentHTML("beforeend", `<p class="note gallery-limit">Показаны последние ${result.limit} снимков. Выбор относится только к ним; после удаления появятся следующие.</p>`);
       setGalleryBusy(p.id, data.busy);
     } catch(e) { if(el.isConnected && request === galleryRequest) el.textContent = e.message; }
@@ -207,6 +217,17 @@
   function deleteScreenshots(pid, images, button) {
     if (!images.length) return notice("Сначала выбери скриншоты.", true);
     return changeScreenshots(pid, "experienceDeleteScreenshots", {images}, button, {images});
+  }
+  async function downloadScreenshot(button) {
+    const pid = button.dataset.galleryProfile;
+    if (galleryState(pid).busy) return;
+    setGalleryBusy(pid, true);
+    try {
+      const result = await act("experienceDownloadScreenshot", {id: pid, name: button.dataset.galleryName, token: button.dataset.galleryToken});
+      notice(result.message);
+    } finally {
+      setGalleryBusy(pid, false);
+    }
   }
   function screenshotTrash(pid) {
     const data = galleryState(pid), profile = state.profiles.find(p=>p.id===pid);
@@ -295,10 +316,11 @@
     if (action === "clearBuildErrors") return clearBuildErrors(el);
     if (action === "diagnostics") return diagnosticsBox(el.dataset.experienceProfile);
     if (action === "manageDiagnosticBuild") {await act("select", {id:el.dataset.experienceProfile}); closeDialog(); view="addons"; kind="mods"; return refresh();}
-    if (action === "savePreferences") { await act("experiencePreferences", {scale:Number($("#uiScale").value),reducedMotion:$("#reducedMotion").checked}); await refresh(); return notice("Оформление сохранено."); }
+    if (action === "savePreferences") { await act("experiencePreferences", {theme:document.querySelector('[name="uiTheme"]:checked').value,accent:document.querySelector('[name="uiAccent"]:checked').value,scale:Number($("#uiScale").value),reducedMotion:$("#reducedMotion").checked}); await refresh(); return notice("Оформление сохранено."); }
     if (action === "image") return modal(el.dataset.title, `<img class="gallery-full" src="${media(el.dataset.image)}" alt="${esc(el.dataset.title)}">`, {
-      headerActions: expButton("deleteScreenshot", "Удалить", "trash", `data-gallery-name="${esc(el.dataset.galleryName)}" data-gallery-token="${el.dataset.galleryToken}" data-gallery-profile="${el.dataset.galleryProfile}" ${galleryState(el.dataset.galleryProfile).busy ? "disabled" : ""}`),
+      headerActions: screenshotActions(el.dataset.galleryProfile, el.dataset.galleryName, el.dataset.galleryToken),
     });
+    if (action === "downloadScreenshot") return downloadScreenshot(el);
     if (action === "deleteScreenshot") return deleteScreenshots(el.dataset.galleryProfile, [{name:el.dataset.galleryName, token:el.dataset.galleryToken}], el);
     if (action === "deleteSelectedScreenshots") return deleteScreenshots(p.id, [...galleryState(p.id).selected].map(([name,token])=>({name,token})), el);
     if (action === "screenshotTrash") return screenshotTrash(p.id);
@@ -365,7 +387,10 @@
       report = $("#diagnosticReport")?.value ?? report;
       return showDiagnosticResults(profile, previous.data);
     }
-    if (action === "saveReport") return download($("#diagnosticReport").value, "BlockHarbor-diagnostics.txt");
+    if (action === "saveReport") {
+      const result = await act("saveDiagnostics", {text: $("#diagnosticReport").value});
+      return notice(result.message);
+    }
   }
   document.addEventListener("click",e=>{const el=e.target.closest("[data-experience]");if(!el||el.disabled)return;e.preventDefault();handle(el.dataset.experience,el).catch(e=>notice(e.message,true));});
   document.addEventListener("input",e=>{if(e.target.id==="buildSearch"){buildQuery=e.target.value;filterRows();}});

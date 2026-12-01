@@ -1,0 +1,31 @@
+#windowBar {
+  position: fixed;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--side);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  user-select: none;
+  z-index: 1000;
+}
+#windowBar .window-caption { display: flex; align-items: center; gap: 8px; pointer-events: none; }
+#windowBar .window-caption img { width: 18px; height: 18px; }
+#windowBar .window-controls { display: flex; height: 100%; }
+#windowBar button { width: 44px; height: 100%; display: grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--text); }
+#windowBar button:hover { background: var(--card2); }
+#windowBar button[data-native-window="close"]:hover { background: #c42b32; color: #fff; }
+#windowBar button i, #windowBar button svg { width: 15px; height: 15px; }
+body.native-window { padding-top: 36px; }
+body.native-window .header-downloads { display: none; }
+#connectionState { margin: 8px 0; padding: 10px 14px; background: var(--card2); border: 1px solid var(--control-border); border-radius: var(--control-radius); color: var(--text); display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+#connectionState p { margin: 0; font-size: 13px; }
+.account-entry { margin-top: 20px; }
+.account-entry .actions { margin-top: 12px; }

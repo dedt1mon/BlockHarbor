@@ -45,12 +45,16 @@
         },
         body: JSON.stringify({ action: "fitWindow", marker }),
       });
-      if (response.ok) attached = (await response.json()).attached;
+      if (response.ok) {
+        const result = await response.json();
+        attached = result.attached;
+        window.DesktopUI?.attach({...result, marker});
+      }
     } catch {
       // During a shutdown the page may outlive the local server.
     }
-    if (!attached && launchMarker && !leaving && ++attempts < 12) {
-      timer = setTimeout(adjust, 180);
+    if (!attached && marker && !leaving && ++attempts < 60) {
+      timer = setTimeout(adjust, 250);
     } else {
       document.title = originalTitle;
     }

@@ -14,7 +14,7 @@ from . import lifecycle, version_ids
 from .content_icons import IconCache
 from .modfiles import DESCRIPTORS, file_stamp, read_archive_entry
 
-LOADERS = ("fabric", "vanilla", "forge", "neoforge", "quilt")
+LOADERS = ("forge", "fabric", "neoforge", "quilt", "vanilla")
 KINDS = {"mods": ".jar", "shaderpacks": ".zip", "resourcepacks": ".zip"}
 MAX_ADDON = 512 * 1024 * 1024
 # Snapshot of all published release IDs in Mojang's v2 manifest, newest first.

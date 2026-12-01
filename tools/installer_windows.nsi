@@ -20,6 +20,7 @@ OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\BlockHarbor"
 InstallDirRegKey HKCU "${APP_REG}" "InstallLocation"
 BrandingText "BlockHarbor"
+SetFont "Segoe UI" 9
 Icon "${ICON_FILE}"
 UninstallIcon "${ICON_FILE}"
 VIProductVersion "${APP_VERSION}.0"
@@ -28,6 +29,15 @@ VIAddVersionKey /LANG=1049 "FileDescription" "Установщик BlockHarbor"
 VIAddVersionKey /LANG=1049 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1049 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1049 "LegalCopyright" "BlockHarbor"
+
+; Sign the generated uninstaller before NSIS embeds it in setup. The builder
+; supplies only the fixed Python helper, never a publisher-defined shell command.
+!ifdef BLOCKHARBOR_SIGN_PYTHON
+  !ifndef BLOCKHARBOR_SIGN_SCRIPT
+    !error "BLOCKHARBOR_SIGN_SCRIPT is required for uninstaller signing"
+  !endif
+  !uninstfinalize '"${BLOCKHARBOR_SIGN_PYTHON}" "${BLOCKHARBOR_SIGN_SCRIPT}" sign "%1"' = 0
+!endif
 
 Var DesktopShortcut
 Var DesktopCheckbox
@@ -45,9 +55,33 @@ Var RemoveAppRadio
 Var RemoveDataRadio
 Var RegisteredUninstall
 Var UninstallSummary
+Var UninstallFinishText
+Var ThemeCleanup
 
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
+; Shared with the app's default dark/green appearance. High-resolution BMPs
+; are generated from the existing cube geometry in the builder's temp folder.
+!define BH_BACKGROUND "101516"
+!define BH_PANEL "192021"
+!define BH_TEXT "F1F3EC"
+!define BH_MUTED "9BA9A5"
+!define BH_ACCENT "C5F478"
+!define MUI_BGCOLOR "${BH_BACKGROUND}"
+!define MUI_TEXTCOLOR "${BH_TEXT}"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${HEADER_BITMAP}"
+!define MUI_HEADERIMAGE_UNBITMAP "${HEADER_BITMAP}"
+!define MUI_HEADERIMAGE_BITMAP_STRETCH AspectFitHeight
+!define MUI_HEADERIMAGE_UNBITMAP_STRETCH AspectFitHeight
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${WELCOME_BITMAP}"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${UNINSTALL_BITMAP}"
+!define MUI_DIRECTORYPAGE_BGCOLOR "${BH_PANEL}"
+!define MUI_INSTFILESPAGE_COLORS "${BH_TEXT} ${BH_BACKGROUND}"
+!define MUI_INSTFILESPAGE_PROGRESSBAR colored
+!define MUI_CUSTOMFUNCTION_GUIINIT ThemeInit
+!define MUI_CUSTOMFUNCTION_UNGUIINIT un.ThemeInit
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Установка BlockHarbor"
 !define MUI_WELCOMEPAGE_TEXT "Мастер установит BlockHarbor для текущего пользователя Windows и добавит его в меню «Пуск».$\r$\n$\r$\nПеред обновлением закрой Minecraft и прежний BlockHarbor. Сборки и миры хранятся в твоём профиле Windows."
@@ -58,17 +92,198 @@ Var UninstallSummary
 !define MUI_FINISHPAGE_TITLE "BlockHarbor установлен"
 !define MUI_FINISHPAGE_TEXT "Открой BlockHarbor через меню «Пуск» или ярлык на рабочем столе.$\r$\n$\r$\nПри первом запуске лаунчер подготовит свои компоненты. После выбора сборки и нажатия «Играть» он загрузит подходящую Java и файлы Minecraft."
 
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom ShortcutPage ShortcutLeave
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
 !insertmacro MUI_PAGE_INSTFILES
-Page custom PinHelpPage
+Page custom PinHelpPage FreeThemeButtons
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
 !insertmacro MUI_PAGE_FINISH
 UninstPage custom un.RemoveDataPage un.RemoveDataLeave
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "$UninstallSummary"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.FreeThemeButtons
 !insertmacro MUI_UNPAGE_CONFIRM
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.FreeThemeButtons
 !insertmacro MUI_UNPAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "BlockHarbor удалён"
+!define MUI_FINISHPAGE_TEXT "$UninstallFinishText"
+!define MUI_FINISHPAGE_NOREBOOTSUPPORT
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.FreeThemeButtons
+!insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "Russian"
+
+; Keep real Windows Button controls, their accessible names, keyboard handling,
+; focus and disabled states. BM_SETIMAGE changes only their rendered content;
+; the caption remains intact for assistive technology and mnemonics. Native
+; push buttons ignore WM_CTLCOLORBTN, so a colored text bitmap is necessary.
+; https://learn.microsoft.com/windows/win32/controls/bm-setimage
+!macro BrandTheme PREFIX
+Function ${PREFIX}ThemeInit
+    StrCpy $ThemeCleanup 0
+    ; Documented on Windows 11; an unsupported attribute on older Windows is
+    ; harmless. Do not call private UxTheme ordinals or change system settings.
+    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4)'
+    Call ${PREFIX}ApplyTheme
+FunctionEnd
+
+Function ${PREFIX}ThemeButton
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    Push $5
+    Push $6
+    Push $7
+    Push $8
+    Push $9
+    Push $R0
+    Push $R1
+    System::Call 'user32::RemovePropW(p r0, w "BlockHarbor.button.bitmap") p .r1'
+    ${If} $1 != 0
+        SendMessage $0 0xF7 0 0
+        System::Call 'gdi32::DeleteObject(p r1)'
+    ${EndIf}
+    ${If} $ThemeCleanup == 1
+        Goto button_done
+    ${EndIf}
+    System::Call '*(i 0, i 0, i 0, i 0) p .r1'
+    System::Call 'user32::GetClientRect(p r0, p r1)'
+    System::Call '*$1(i, i, i .r2, i .r3)'
+    IntOp $2 $2 - 6
+    IntOp $3 $3 - 6
+    ${If} $2 < 1
+    ${OrIf} $3 < 1
+        System::Free $1
+        Goto button_done
+    ${EndIf}
+    System::Call '*$1(i 0, i 0, i r2, i r3)'
+    System::Call 'user32::GetDC(p r0) p .r4'
+    System::Call 'gdi32::CreateCompatibleDC(p r4) p .r5'
+    System::Call 'gdi32::CreateCompatibleBitmap(p r4, i r2, i r3) p .r6'
+    ${If} $6 == 0
+    ${OrIf} $5 == 0
+        System::Call 'gdi32::DeleteObject(p r6)'
+        System::Call 'gdi32::DeleteDC(p r5)'
+        System::Call 'user32::ReleaseDC(p r0, p r4)'
+        System::Free $1
+        Goto button_done
+    ${EndIf}
+    System::Call 'gdi32::SelectObject(p r5, p r6) p .r7'
+    ; GDI COLORREF is BBGGRR, while SetCtlColors above uses RRGGBB.
+    StrCpy $8 0x212019
+    StrCpy $9 0xECF3F1
+    System::Call 'user32::GetDlgCtrlID(p r0) i .rR0'
+    ${If} $R0 == 1
+        StrCpy $8 0x78F4C5
+        StrCpy $9 0x1A2519
+    ${EndIf}
+    System::Call 'gdi32::CreateSolidBrush(i r8) p .r8'
+    System::Call 'user32::FillRect(p r5, p r1, p r8)'
+    System::Call 'gdi32::DeleteObject(p r8)'
+    System::Call 'gdi32::SetBkMode(p r5, i 1)'
+    System::Call 'gdi32::SetTextColor(p r5, i r9)'
+    SendMessage $0 ${WM_GETFONT} 0 0 $R0
+    System::Call 'gdi32::SelectObject(p r5, p rR0) p .r9'
+    System::Call 'user32::GetWindowTextW(p r0, w .rR1, i ${NSIS_MAX_STRLEN})'
+    System::Call 'user32::DrawTextW(p r5, w rR1, i -1, p r1, i 0x8025)'
+    System::Call 'gdi32::SelectObject(p r5, p r9)'
+    System::Call 'gdi32::SelectObject(p r5, p r7)'
+    System::Call 'gdi32::DeleteDC(p r5)'
+    System::Call 'user32::ReleaseDC(p r0, p r4)'
+    System::Free $1
+    System::Call 'user32::GetWindowLongPtrW(p r0, i -16) p .rR0'
+    IntOp $R0 $R0 | 0x8080 ; BS_BITMAP | BS_FLAT; preserve control type.
+    System::Call 'user32::SetWindowLongPtrW(p r0, i -16, p rR0)'
+    SendMessage $0 0xF7 0 $6
+    System::Call 'user32::SetPropW(p r0, w "BlockHarbor.button.bitmap", p r6)'
+    button_done:
+    Pop $R1
+    Pop $R0
+    Pop $9
+    Pop $8
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+FunctionEnd
+
+Function ${PREFIX}ThemeChildren
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    System::Call 'user32::GetClassNameW(p r0, w .r1, i ${NSIS_MAX_STRLEN})'
+    ${If} $1 == "Button"
+        System::Call 'user32::GetWindowLongPtrW(p r0, i -16) p .r2'
+        IntOp $2 $2 & 0xF
+        ${If} $2 == 0
+        ${OrIf} $2 == 1
+            Push $0
+            Call ${PREFIX}ThemeButton
+        ${ElseIf} $ThemeCleanup != 1
+            ; UxTheme otherwise paints radio/checkbox text black over dark pages.
+            System::Call 'uxtheme::SetWindowTheme(p r0, w " ", w " ")'
+            SetCtlColors $0 "${BH_TEXT}" "${BH_BACKGROUND}"
+        ${EndIf}
+    ${ElseIf} $ThemeCleanup != 1
+        ${If} $1 == "Edit"
+        ${OrIf} $1 == "ListBox"
+            SetCtlColors $0 "${BH_TEXT}" "${BH_PANEL}"
+        ${ElseIf} $1 == "Static"
+        ${OrIf} $1 == "#32770"
+            SetCtlColors $0 "${BH_TEXT}" "${BH_BACKGROUND}"
+        ${ElseIf} $1 == "msctls_progress32"
+            System::Call 'uxtheme::SetWindowTheme(p r0, w " ", w " ")'
+            SendMessage $0 0x409 0 0x78F4C5 ; PBM_SETBARCOLOR
+            SendMessage $0 0x2001 0 0x212019 ; PBM_SETBKCOLOR
+        ${EndIf}
+    ${EndIf}
+    System::Call 'user32::GetWindow(p r0, i 5) p .r3' ; GW_CHILD
+    ${DoWhile} $3 != 0
+        Push $3
+        Call ${PREFIX}ThemeChildren
+        System::Call 'user32::GetWindow(p r3, i 2) p .r3' ; GW_HWNDNEXT
+    ${Loop}
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+FunctionEnd
+
+Function ${PREFIX}ApplyTheme
+    StrCpy $ThemeCleanup 0
+    Push $HWNDPARENT
+    Call ${PREFIX}ThemeChildren
+    Push $0
+    GetDlgItem $0 $HWNDPARENT 1028
+    SetCtlColors $0 /BRANDING "${BH_MUTED}" "${BH_BACKGROUND}"
+    Pop $0
+FunctionEnd
+
+Function ${PREFIX}FreeThemeButtons
+    StrCpy $ThemeCleanup 1
+    Push $HWNDPARENT
+    Call ${PREFIX}ThemeChildren
+    StrCpy $ThemeCleanup 0
+FunctionEnd
+!macroend
+!insertmacro BrandTheme ""
+!insertmacro BrandTheme "un."
 
 !macro SetupLock PREFIX
 Function ${PREFIX}AcquireSetupLock
@@ -178,6 +393,7 @@ Function ShortcutPage
     ${NSD_SetState} $StartPinCheckbox $StartPinHelp
     ${NSD_CreateLabel} 0 96u 100% 35u "Если выбрать помощь, после установки появятся короткая инструкция и кнопка открытия ярлыка. Само закрепление выбирается в меню Windows."
     Pop $0
+    Call ApplyTheme
     nsDialogs::Show
 FunctionEnd
 
@@ -185,6 +401,7 @@ Function ShortcutLeave
     ${NSD_GetState} $DesktopCheckbox $DesktopShortcut
     ${NSD_GetState} $TaskbarPinCheckbox $TaskbarPinHelp
     ${NSD_GetState} $StartPinCheckbox $StartPinHelp
+    Call FreeThemeButtons
 FunctionEnd
 
 ; Microsoft does not support calling the taskbar pin-request API from an
@@ -224,6 +441,7 @@ Function PinHelpPage
     ; Installation is already complete. Leave only the forward route to Finish.
     GetDlgItem $0 $HWNDPARENT 2
     EnableWindow $0 0
+    Call ApplyTheme
     nsDialogs::Show
 FunctionEnd
 
@@ -370,8 +588,10 @@ FunctionEnd
 Function un.UpdateUninstallSummary
     ${If} $RemoveData == 1
         StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor.$\r$\n$\r$\nСборки, миры, резервные копии, скриншоты, скины, настройки, кэши, компоненты и локальные данные входа Prism. Восстановить удалённые данные будет нельзя.$\r$\n$\r$\nНажми «Удалить», чтобы продолжить."
+        StrCpy $UninstallFinishText "Приложение, ярлыки и выбранные локальные данные BlockHarbor удалены.$\r$\n$\r$\nТвои учётные записи Microsoft и Steam сохранены."
     ${Else}
         StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и его ярлыки.$\r$\n$\r$\nСборки, миры, резервные копии, скриншоты, скины, настройки и загруженные компоненты останутся в %LOCALAPPDATA%\BlockHarbor.$\r$\n$\r$\nНажми «Удалить», чтобы продолжить."
+        StrCpy $UninstallFinishText "Приложение BlockHarbor и его ярлыки удалены.$\r$\n$\r$\nСборки, миры, настройки и загруженные компоненты сохранены в %LOCALAPPDATA%\BlockHarbor. Они будут доступны после повторной установки."
     ${EndIf}
 FunctionEnd
 
@@ -411,12 +631,14 @@ Function un.RemoveDataPage
     ${Else}
         ${NSD_Check} $RemoveAppRadio
     ${EndIf}
+    Call un.ApplyTheme
     nsDialogs::Show
 FunctionEnd
 
 Function un.RemoveDataLeave
     ${NSD_GetState} $RemoveDataRadio $RemoveData
     Call un.UpdateUninstallSummary
+    Call un.FreeThemeButtons
 FunctionEnd
 
 Function un.RemoveLocalData

@@ -210,7 +210,7 @@ test("a current navigation failure still reaches its error handler", async () =>
   const h = appHarness({realRefresh: true});
   const navigation = h.run("navigateFresh('settings')");
   h.states[1].reject(new Error("Current request failed"));
-  await assert.rejects(navigation, /Связь с приложением прервана/);
+  await assert.rejects(navigation, error => error.connection === true && /Нет ответа от приложения/.test(error.message));
   assert.equal(h.run("view"), "home");
   assert.equal(h.context.rendered, 0);
 });

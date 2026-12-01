@@ -532,7 +532,7 @@ def main():
     parser.add_argument("--browser", default=next((shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser") if shutil.which(name)), None))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    report = {"coverage": "Real production browser UI and deterministic API: background single/cart installs, bottom-right progress, installed-content refresh, explicit warnings, manual results/history, request failure and dialog ownership races; no real mod downloads", "cases": []}
+    report = {"coverage": "Real production browser UI and deterministic API: background single/cart installs, centered bottom progress, installed-content refresh, explicit warnings, manual results/history, request failure and dialog ownership races; no real mod downloads", "cases": []}
     scenarios = (
         ("single-background", "", preview_success),
         ("cart-background", "", lambda *args: preview_success(*args, cart=True)),

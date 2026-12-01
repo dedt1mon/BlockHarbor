@@ -248,6 +248,14 @@ class PublicUpdateTests(unittest.TestCase):
     def metadata(self, version="2.4.0"):
         return {**manifest(version), "installer": {"name": "BlockHarbor-Setup-" + version + ".exe", "size": len(self.payload), "sha256": self.digest}}
 
+    def api_release(self, version="2.4.0"):
+        row = release(version, payload=self.payload)
+        raw = json.dumps(self.metadata(version)).encode()
+        asset = row["assets"][1]
+        asset.update(id=123, url=updates.API + "/releases/assets/123", size=len(raw),
+                     digest="sha256:" + hashlib.sha256(raw).hexdigest())
+        return row, raw
+
     def peer(self, slot=2):
         service = updates.UpdateService(self.store, self.transfers, "2.3.0", namespace="window-" + str(slot))
         self.services.append(service)
@@ -288,6 +296,105 @@ class PublicUpdateTests(unittest.TestCase):
         self.assertEqual(fetch.call_args.args[0], updates.WEB + "/releases/latest/download/BlockHarbor-update.json")
         probe.assert_not_called()
         sums.assert_not_called()
+
+    def test_working_release_list_recovers_public_asset_failure_through_same_api_asset(self):
+        row, raw = self.api_release()
+        asset = row["assets"][1]
+
+        def request(url, hosts, **kwargs):
+            self.calls.append(url)
+            if url == updates.API + "/releases?per_page=30":
+                return self.Response([row])
+            if url == asset["browser_download_url"]:
+                raise HTTPError(url, 502, "Bad Gateway", {}, io.BytesIO())
+            self.assertEqual(url, asset["url"])
+            self.assertEqual(kwargs["headers"]["Accept"], "application/octet-stream")
+            self.assertEqual(hosts, updates.ASSET_HOSTS | {"api.github.com"})
+            return self.Response(raw)
+
+        with patch.object(updates, "open_https", side_effect=request):
+            self.service.check()
+            self.peer().check()
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.service.release["version"], "2.4.0")
+        self.assertEqual(self.service.release["sha256"], self.digest)
+        self.assertEqual(self.service.release["download"], row["assets"][0]["browser_download_url"])
+        self.assertEqual(self.service.error, "")
+
+    def test_rollback_uses_the_same_asset_recovery_and_keeps_requested_version(self):
+        row, raw = self.api_release("2.3.0")
+        asset = row["assets"][1]
+
+        def request(url, _hosts, **_kwargs):
+            self.calls.append(url)
+            if url == updates.API + "/releases/tags/v2.3.0":
+                return self.Response(row)
+            if url == asset["browser_download_url"]:
+                raise TimeoutError("public asset timed out")
+            self.assertEqual(url, asset["url"])
+            return self.Response(raw)
+
+        with patch.object(updates, "open_https", side_effect=request):
+            info = self.service._version_release("2.3.0")
+            self.assertEqual(self.service._version_release("2.3.0"), info)
+        self.assertEqual(info["version"], "2.3.0")
+        self.assertEqual(len(self.calls), 3)
+
+    def test_checksum_asset_can_recover_without_relaxing_manifest_consistency(self):
+        row, raw = self.api_release()
+        row["assets"][0].pop("digest")
+        checksum = (self.digest + "  " + row["assets"][0]["name"] + "\n").encode()
+        sums = {"name": "SHA256SUMS.txt", "size": len(checksum), "id": 124,
+                "url": updates.API + "/releases/assets/124",
+                "browser_download_url": updates.WEB + "/releases/download/v2.4.0/SHA256SUMS.txt",
+                "digest": "sha256:" + hashlib.sha256(checksum).hexdigest()}
+        row["assets"].append(sums)
+        fallback = Mock(return_value=checksum)
+        with patch.object(updates, "_checksum", side_effect=HTTPError(sums["browser_download_url"], 503, "Unavailable", {}, io.BytesIO())), \
+                patch.object(updates, "_read_json", return_value=self.metadata()):
+            info = updates.release_info(row, api_fallback=fallback)
+        fallback.assert_called_once_with(sums["url"], 128 * 1024)
+        self.assertEqual(info["sha256"], self.digest)
+
+    def test_asset_recovery_rejects_wrong_bytes_and_foreign_asset_id_url(self):
+        for bad in (b"x", b"x" * len(json.dumps(self.metadata()).encode())):
+            row, _raw = self.api_release()
+            fallback = Mock(return_value=bad)
+            with self.subTest(size=len(bad)), patch.object(updates, "_read_json", side_effect=TimeoutError()), \
+                    self.assertRaisesRegex(ValueError, "не совпал"):
+                updates.release_info(row, api_fallback=fallback)
+        row, raw = self.api_release()
+        row["assets"][1]["url"] = "https://api.github.com/repos/other/repo/releases/assets/123"
+        fallback = Mock(return_value=raw)
+        with patch.object(updates, "_read_json", side_effect=TimeoutError()), self.assertRaises(TimeoutError):
+            updates.release_info(row, api_fallback=fallback)
+        fallback.assert_not_called()
+
+    def test_asset_recovery_never_hides_readable_invalid_metadata(self):
+        row, raw = self.api_release()
+        fallback = Mock(return_value=raw)
+        with patch.object(updates, "_read_json", side_effect=ValueError("invalid JSON")), self.assertRaisesRegex(ValueError, "invalid JSON"):
+            updates.release_info(row, api_fallback=fallback)
+        with patch.object(updates, "_read_json", return_value=self.metadata("2.3.0")), self.assertRaisesRegex(ValueError, "Манифест"):
+            updates.release_info(row, api_fallback=fallback)
+        fallback.assert_not_called()
+
+    def test_asset_fallback_respects_exhausted_api_quota_and_shared_error_delay(self):
+        row, _raw = self.api_release()
+
+        def request(url, _hosts, **_kwargs):
+            self.calls.append(url)
+            if url == updates.API + "/releases?per_page=30":
+                return self.Response([row], headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700003600"})
+            self.assertEqual(url, row["assets"][1]["browser_download_url"])
+            raise HTTPError(url, 502, "Bad Gateway", {}, io.BytesIO())
+
+        with patch.object(updates.time, "time", return_value=1700000000), patch.object(updates, "open_https", side_effect=request):
+            for service in (self.service, self.peer(), self.service):
+                with self.assertRaisesRegex(ValueError, "GitHub временно"):
+                    service.check()
+                self.assertGreater(service.check_status["apiRetryAt"], 1700003600)
+        self.assertEqual(len(self.calls), 2)
 
     def test_shared_cache_and_api_deadline_survive_clicks_peers_and_restarts(self):
         peer = self.peer()

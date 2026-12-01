@@ -34,6 +34,25 @@ def _windows_steam():
         return False, exe
 
 
+def start_background() -> bool:
+    """Start the installed client quietly; never open a web page on app startup."""
+    if sys.platform != "win32":
+        return False
+    _, exe = _windows_steam()
+    if exe is None:
+        for variable in ("ProgramFiles(x86)", "ProgramFiles"):
+            base = os.environ.get(variable)
+            candidate = Path(base) / "Steam" / "steam.exe" if base else None
+            if candidate is not None and candidate.is_file():
+                exe = candidate
+                break
+    if exe is None:
+        return False
+    subprocess.Popen([str(exe), "-silent"], cwd=exe.parent, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
 def open_steam() -> str:
     if sys.platform == "win32":
         registered, exe = _windows_steam()

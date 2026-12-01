@@ -17,6 +17,7 @@ from pathlib import Path
 from . import lifecycle
 
 WIDTH, HEIGHT = 1360, 840
+HOST_REGISTRATION_GRACE = 30
 WINDOW_TITLE = "BlockHarbor"
 SW_RESTORE = 9
 # Browser windows retain their HICONs. Reuse the two handles for this process
@@ -57,7 +58,6 @@ BROWSER_PATHS = (
     "BraveSoftware/Brave-Browser/Application/brave.exe",
     "Chromium/Application/chrome.exe",
     "Vivaldi/Application/vivaldi.exe",
-    "Mozilla Firefox/firefox.exe",
     "Microsoft/Edge/Application/msedge.exe",
 )
 
@@ -152,6 +152,10 @@ class NativeFrame:
             "IsIconic": (wintypes.BOOL, [hwnd]),
             "IsZoomed": (wintypes.BOOL, [hwnd]),
             "SetForegroundWindow": (wintypes.BOOL, [hwnd]),
+            "GetWindowLongPtrW": (ctypes.c_ssize_t, [hwnd, ctypes.c_int]),
+            "SetWindowLongPtrW": (ctypes.c_ssize_t, [hwnd, ctypes.c_int, ctypes.c_ssize_t]),
+            "ReleaseCapture": (wintypes.BOOL, []),
+            "PostMessageW": (wintypes.BOOL, [hwnd, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]),
             "LoadImageW": (
                 wintypes.HANDLE,
                 [
@@ -331,6 +335,42 @@ class NativeFrame:
         )  # SW_HIDE removes this window from the taskbar.
         return True
 
+    def app_chrome(self):
+        if not self.current():
+            return False
+        # Keep the resizable frame and native minimize/maximize semantics while
+        # the launcher provides its own caption and Downloads button.
+        style = self.user.GetWindowLongPtrW(self.hwnd, -16)
+        if not style:
+            return False
+        self.user.SetWindowLongPtrW(self.hwnd, -16, style & ~0x00C00000)
+        if self.user.GetWindowLongPtrW(self.hwnd, -16) & 0x00C00000:
+            return False
+        if self.user.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, 0x0037):
+            return True
+        # A failed frame change must leave working native controls in place.
+        self.user.SetWindowLongPtrW(self.hwnd, -16, style)
+        self.user.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, 0x0037)
+        return False
+
+    def control(self, command):
+        if not self.current():
+            raise ValueError("Окно лаунчера ещё не готово.")
+        if command == "minimize":
+            self.user.ShowWindow(self.hwnd, 6)
+        elif command == "maximize":
+            self.user.ShowWindow(self.hwnd, SW_RESTORE if self.user.IsZoomed(self.hwnd) else 3)
+        elif command == "move":
+            self.user.ReleaseCapture()
+            if not self.user.PostMessageW(self.hwnd, 0x00A1, 2, 0):  # WM_NCLBUTTONDOWN / HTCAPTION
+                raise OSError("Не удалось переместить окно лаунчера.")
+        elif command == "close":
+            if not self.user.PostMessageW(self.hwnd, 0x0010, 0, 0):
+                raise OSError("Не удалось закрыть окно лаунчера.")
+        else:
+            raise ValueError("Неизвестное действие окна.")
+        return {"ok": True, "maximized": bool(self.user.IsZoomed(self.hwnd))}
+
     def focus(self):
         if not self.current():
             return False
@@ -399,6 +439,7 @@ class DesktopWindow:
         self.release_host = None
         self.opened_at = 0.0
         self.stopped = False
+        self.custom_chrome = False
 
     def _discover(self):
         if not self.native or self.native.hwnd or not self.marker:
@@ -458,10 +499,9 @@ class DesktopWindow:
                 return not self.native.alive()
             if self.host_process is not None:
                 code = self.host_process.poll()
-                # Chromium can briefly hand off to its existing dedicated host.
-                # Allow the marked page to attach; a failed/closed new host must
-                # never keep its server alive for the former 180 second timeout.
-                return code is not None and (code != 0 or time.monotonic() - self.opened_at > 2)
+                # Allow cold browser startup and a dedicated-profile handoff to
+                # finish the authenticated page handshake before declaring X.
+                return code is not None and (code != 0 or time.monotonic() - self.opened_at > HOST_REGISTRATION_GRACE)
             return False
 
     def page_closed(self):
@@ -520,6 +560,9 @@ class DesktopWindow:
                             "--no-first-run",
                             "--no-default-browser-check",
                             "--disable-background-mode",
+                            "--disable-extensions",
+                            "--noerrdialogs",
+                            "--disable-pinch",
                         ]
                     process = subprocess.Popen(
                         command,
@@ -539,6 +582,8 @@ class DesktopWindow:
                     self.awaiting_registration = True
                     self.native, self.marker = native, marker
                     return
+        if sys.platform == "win32":
+            raise RuntimeError("Не удалось открыть окно BlockHarbor. Установи или восстанови Microsoft Edge, Chrome, Brave или Chromium.")
         if not webbrowser.open(url):
             raise RuntimeError(
                 "Не удалось открыть окно. Выбери рабочий браузер по умолчанию или установи Chrome, Brave, Chromium, Vivaldi или Firefox."
@@ -559,8 +604,17 @@ class DesktopWindow:
             if first:
                 self.native.set_icons()
                 self.native.set_identity()
+                chrome = getattr(self.native, "app_chrome", None)
+                self.custom_chrome = bool(chrome and chrome())
             if self.parked:
                 self.native.hide()
             else:
                 self.native.constrain(opening=first)
             return True
+
+    def control(self, command, marker):
+        with self.lock:
+            if self.stopped or not self.native or not self.marker or marker != self.marker:
+                raise ValueError("Действие относится к другому окну лаунчера.")
+            self._discover()
+            return self.native.control(command)

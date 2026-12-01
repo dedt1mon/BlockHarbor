@@ -19,7 +19,7 @@ function element(attributes = {}) {
 }
 function harness() {
   const fields = Object.fromEntries([
-    "[data-download-title]", "[data-download-message]", "[data-download-metric]", "[data-download-summary]", "progress", ".download-progress-actions",
+    "[data-download-title]", "[data-download-percent]", "[data-download-message]", "[data-download-metric]", "[data-download-summary]", "progress", ".download-progress-actions",
   ].map(selector => [selector, element()]));
   fields["[data-download-details]"] = element({"data-download-details": ""});
   fields["[data-download-cancel]"] = element({"data-download-cancel": ""});
@@ -82,9 +82,12 @@ test("file percentages, bytes and speed come from active transfer counters", () 
   assert.equal(h.panel.hidden, false);
   assert.equal(h.fields.progress.value, 1024);
   assert.equal(h.fields.progress.max, 4096);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "25%");
   assert.match(h.fields["[data-download-metric]"].textContent, /^25% · 1.0 КБ \/ 4.0 КБ · 512 Б\/с$/);
   h.ui.observe(snapshot({contentTransfers: {tasks: [transfer({state: "verifying", bytes: 4096})]}}));
-  assert.equal(h.fields.progress.value, undefined, "Verification has no invented percentage");
+  assert.equal(h.fields.progress.value, 4096, "The verified byte total is still known after downloading");
+  assert.equal(h.fields.progress.max, 4096);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "100%");
   assert.match(h.fields["[data-download-message]"].textContent, /^Проверяем:/);
   h.ui.observe(snapshot({contentTransfers: {tasks: [transfer({state: "completed"})]}}));
   assert.equal(h.panel.hidden, true);
@@ -95,6 +98,7 @@ test("unknown totals remain indeterminate and failed transfers disappear", () =>
   const h = harness();
   h.ui.observe(snapshot({contentTransfers: {tasks: [transfer({total: null, bytes: 9000})]}}));
   assert.equal(h.fields.progress.value, undefined);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "Подготовка…");
   assert.doesNotMatch(h.fields["[data-download-metric]"].textContent, /%/);
   assert.match(h.fields["[data-download-metric]"].textContent, /8.8 КБ/);
   for (const state of ["failed", "cancelled", "interrupted"]) {
@@ -164,16 +168,16 @@ test("Minecraft download stages show real text without claiming the game session
   h.ui.remember("job-a", "play");
   h.ui.observe(snapshot({busy: true, message: "Скачиваем minecraft.jar · 10.0 МБ / 30.0 МБ"}));
   assert.equal(h.panel.hidden, false);
-  assert.equal(h.fields.progress.value, undefined, "An unstructured message must not produce a guessed percentage");
+  assert.equal(h.fields.progress.value, 10 * 1024 ** 2);
+  assert.equal(h.fields.progress.max, 30 * 1024 ** 2);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "33%");
   assert.match(h.fields["[data-download-message]"].textContent, /10.0 МБ \/ 30.0 МБ/);
   for (const message of [
     "Проверяем локальные файлы игры…",
     "Подготовка файлов NeoForge · проверяем контрольную сумму…",
     "Подготовка файлов NeoForge · проверяем сохранённый установщик…",
     "Подготовка файлов NeoForge · используем проверенные файлы из сборки…",
-    "Подготовка зависимостей NeoForge · 14 / 70",
     "Настраиваем NeoForge · все файлы подготовлены, устанавливаем локально…",
-    "Повтор загрузки neoforge-installer.jar · 2 / 6",
     "Резервный источник neoforged.forgecdn.net · neoforge-installer.jar",
   ]) {
     h.ui.observe(snapshot({action: "play", busy: true, message}));
@@ -182,6 +186,16 @@ test("Minecraft download stages show real text without claiming the game session
     assert.equal(h.fields.progress.value, undefined, "Recovery must not invent a percentage");
     h.ui.observe(snapshot({action: "saveProfile", busy: true, message}));
     assert.equal(h.panel.hidden, true, "Only game preparation belongs in the download panel");
+  }
+  for (const [message, value, maximum, percent] of [
+    ["Подготовка зависимостей NeoForge · 14 / 70", 14, 70, "20%"],
+    ["Повтор загрузки neoforge-installer.jar · 2 / 6", 2, 6, "33%"],
+  ]) {
+    h.ui.observe(snapshot({action: "play", busy: true, message}));
+    assert.equal(h.fields.progress.value, value);
+    assert.equal(h.fields.progress.max, maximum);
+    assert.equal(h.fields["[data-download-percent]"].textContent, percent);
+    assert.equal(h.fields["[data-download-message]"].textContent, message);
   }
   h.ui.observe(snapshot({action: "play", busy: true, message: "Готовим гардероб в игре: QuickSkin…"}));
   assert.equal(h.panel.hidden, false);
@@ -194,6 +208,46 @@ test("Minecraft download stages show real text without claiming the game session
   }
   h.ui.observe(snapshot({action: "play", gameRunning: true}));
   assert.equal(h.panel.hidden, true);
+});
+
+for (const [message, value, maximum, percent] of [
+  ["Скачиваем archive.jar · 1,5 МБ / 3,0 МБ", 1.5 * 1024 ** 2, 3 * 1024 ** 2, "50%"],
+  ["Скачиваем archive.jar · 512 КБ / 1 МБ", 512 * 1024, 1024 ** 2, "50%"],
+  ["Скачиваем archive.jar · 512 / 1024 КБ", 512 * 1024, 1024 ** 2, "50%"],
+  ["Библиотеки · 7 / 20", 7, 20, "35%"],
+  ["Ресурсы игры · 12 / 10", 10, 10, "100%"],
+  ["Библиотеки · 0 / 24", 0, 24, "0%"],
+]) {
+  test("known preparation fractions use their real counters: " + message, () => {
+    const h = harness();
+    h.ui.observe(snapshot({action: "play", busy: true, message}));
+    assert.equal(h.fields.progress.value, value);
+    assert.equal(h.fields.progress.max, maximum);
+    assert.equal(h.fields["[data-download-percent]"].textContent, percent);
+  });
+}
+
+test("unknown or invalid preparation totals and fractional filenames never fabricate percentages", () => {
+  const h = harness();
+  for (const message of [
+    "Скачиваем archive.jar…", "Библиотеки · ? / 24", "Библиотеки · 2 / 0",
+    "Скачиваем archive.jar · -2 / 8", "Скачиваем archive.jar · 1.2.3 / 10",
+    "Скачиваем 1/2.jar", "Скачиваем версия 1/2 · ожидаем ответ…",
+  ]) {
+    h.ui.observe(snapshot({action: "play", busy: true, message}));
+    assert.equal(h.panel.hidden, false, message);
+    assert.equal(h.fields.progress.value, undefined, message);
+    assert.equal(h.fields["[data-download-percent]"].textContent, "Подготовка…", message);
+  }
+});
+
+test("active transfer counters take priority over an older textual preparation fraction", () => {
+  const h = harness();
+  h.ui.observe(snapshot({action: "play", busy: true, message: "Библиотеки · 7 / 20",
+    contentTransfers: {tasks: [transfer()]}}));
+  assert.equal(h.fields.progress.value, 1024);
+  assert.equal(h.fields.progress.max, 4096);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "25%");
 });
 
 test("launcher downloads are visible while ordinary update checks remain silent", () => {

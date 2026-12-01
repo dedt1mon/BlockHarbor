@@ -21,6 +21,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from windows_resources import write_object
 from prepare_neoforge_bundle import prepare as prepare_neoforge_bundle, verify_staged
+from windows_signing import Signer
+from windows_payload import read_payload
 
 TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
@@ -183,6 +185,7 @@ def main():
         help="Emit only the unpacked runtime for development",
     )
     args = parser.parse_args()
+    signer = Signer.from_environment()
     output = args.output.resolve()
     if output == PROJECT or PROJECT in output.parents:
         raise SystemExit("Use an output directory outside the project.")
@@ -196,11 +199,16 @@ def main():
         stage.mkdir()
         install_archives(cache, stage)
         prepare_neoforge_bundle(cache, stage)
+        # Keep valid upstream signatures. Sign otherwise unsigned PE runtime
+        # components before they become bytes inside the verified ZIP payload.
+        signer.sign_runtime(stage / "runtime")
         if not args.runtime_only:
             build_stub(args.go, stage)
             release = Path(temp) / "release"
             release.mkdir()
             pack_program(stage, release / "BlockHarbor.exe")
+            signer.sign(release / "BlockHarbor.exe")
+            read_payload(release / "BlockHarbor.exe")
             stage = release
         if output.exists():
             output.rmdir()

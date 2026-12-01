@@ -6,12 +6,25 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func nativeHeader() []byte {
+	b := make([]byte, 512)
+	copy(b, "MZ")
+	binary.LittleEndian.PutUint32(b[0x3c:], 0x80)
+	copy(b[0x80:], "PE\x00\x00\x64\x86")
+	binary.LittleEndian.PutUint16(b[0x80+20:], 240)
+	binary.LittleEndian.PutUint16(b[0x80+24:], 0x20b)
+	binary.LittleEndian.PutUint32(b[0x80+24+60:], 512)
+	binary.LittleEndian.PutUint32(b[0x80+24+108:], 16)
+	return b
+}
 
 func example(t *testing.T, name string) []byte {
 	t.Helper()
@@ -29,7 +42,7 @@ func example(t *testing.T, name string) []byte {
 	}
 	payload := buf.Bytes()
 	out := new(bytes.Buffer)
-	out.WriteString("native-executable")
+	out.Write(nativeHeader())
 	out.Write(payload)
 	if err = binary.Write(out, binary.LittleEndian, uint64(len(payload))); err != nil {
 		t.Fatal(err)
@@ -138,7 +151,7 @@ func TestIncompleteAndInvalidArchive(t *testing.T) {
 	if _, err := openBytes(t, b[:len(b)-1]); err == nil {
 		t.Fatal("accepted incomplete footer")
 	}
-	b[38] ^= 8
+	b[530] ^= 8
 	p, err := openBytes(t, b)
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +165,94 @@ func TestIncompleteAndInvalidArchive(t *testing.T) {
 	}
 	if _, err = provision(t.TempDir(), p, func(string) {}); err == nil {
 		t.Fatal("accepted path outside install")
+	}
+}
+
+// Synthetic WIN_CERTIFICATE data only exercises parsing. It is deliberately
+// not a real signature and must never pass the Windows Authenticode gate.
+func signedExample(t *testing.T, padding int) ([]byte, int) {
+	b := example(t, "main.py")
+	extra := (8 - padding - len(b)%8 + 8) % 8
+	b = append(append(append([]byte{}, b[:512]...), make([]byte, extra)...), b[512:]...)
+	b = append(b, make([]byte, padding)...)
+	offset := len(b)
+	certificate := make([]byte, 24)
+	binary.LittleEndian.PutUint32(certificate, 17)
+	binary.LittleEndian.PutUint16(certificate[4:], 0x200)
+	binary.LittleEndian.PutUint16(certificate[6:], 2)
+	copy(certificate[8:], "test-only")
+	b = append(b, certificate...)
+	binary.LittleEndian.PutUint32(b[0x80+24+144:], uint32(offset))
+	binary.LittleEndian.PutUint32(b[0x80+24+148:], uint32(len(certificate)))
+	return b, offset
+}
+
+func TestAuthenticodeLayoutKeepsTheSameVerifiedPayload(t *testing.T) {
+	for padding := 0; padding < 8; padding++ {
+		t.Run(fmt.Sprint(padding), func(t *testing.T) {
+			b, offset := signedExample(t, padding)
+			if offset%8 != 0 {
+				t.Fatal("test certificate is not aligned")
+			}
+			p, err := openBytes(t, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir, err := provision(t.TempDir(), p, func(string) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(filepath.Join(dir, "main.py")); err != nil || string(got) != "launcher code" {
+				t.Fatalf("signed overlay did not restore the original payload: %q %v", got, err)
+			}
+		})
+	}
+}
+
+func TestCertificateBoundsDoNotPermitSearchingOrHidingAnInvalidPackage(t *testing.T) {
+	directory := 0x80 + 24 + 144
+	cases := map[string]func([]byte, int) []byte{
+		"half-directory": func(b []byte, offset int) []byte { binary.LittleEndian.PutUint32(b[directory:], 0); return b },
+		"inside-headers": func(b []byte, offset int) []byte { binary.LittleEndian.PutUint32(b[directory:], 0x100); return b },
+		"unaligned": func(b []byte, offset int) []byte {
+			binary.LittleEndian.PutUint32(b[directory:], uint32(offset+1))
+			return b
+		},
+		"out-of-file": func(b []byte, offset int) []byte {
+			binary.LittleEndian.PutUint32(b[directory+4:], 0xffffffff)
+			return b
+		},
+		"zero-entry":        func(b []byte, offset int) []byte { binary.LittleEndian.PutUint32(b[offset:], 0); return b },
+		"long-entry":        func(b []byte, offset int) []byte { binary.LittleEndian.PutUint32(b[offset:], 100); return b },
+		"wrong-kind":        func(b []byte, offset int) []byte { binary.LittleEndian.PutUint16(b[offset+6:], 1); return b },
+		"entry-padding":     func(b []byte, offset int) []byte { b[len(b)-1] = 1; return b },
+		"alignment-padding": func(b []byte, offset int) []byte { b[offset-1] = 1; return b },
+		"trailing-bytes":    func(b []byte, offset int) []byte { return append(b, 0) },
+		"missing-footer":    func(b []byte, offset int) []byte { b[offset-3-1] ^= 1; return b },
+		"image-overlap": func(b []byte, offset int) []byte {
+			binary.LittleEndian.PutUint32(b[0x80+24+60:], uint32(offset-3))
+			return b
+		},
+	}
+	for name, damage := range cases {
+		t.Run(name, func(t *testing.T) {
+			b, offset := signedExample(t, 3)
+			if _, err := openBytes(t, damage(b, offset)); err == nil {
+				t.Fatal("accepted malformed signed package")
+			}
+		})
+	}
+	if _, err := openBytes(t, append(example(t, "main.py"), make([]byte, 7)...)); err == nil {
+		t.Fatal("searched backwards without a certificate table")
+	}
+	b, _ := signedExample(t, 3)
+	b[530] ^= 8
+	p, err := openBytes(t, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provision(t.TempDir(), p, func(string) {}); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("signed structure bypassed payload integrity: %v", err)
 	}
 }
 

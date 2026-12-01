@@ -5,7 +5,6 @@ import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -14,6 +13,9 @@ import winreg
 from pathlib import Path
 from urllib.request import Request, ProxyHandler, build_opener
 from urllib.error import HTTPError
+
+from windows_payload import read_payload
+from windows_signing import Signer
 
 APP_REG = r"Software\BlockHarbor"
 UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
@@ -127,10 +129,8 @@ def test_runtime(installed, root, version):
         # Exercise the reported failing download with the interpreter, libraries
         # and production downloader extracted by this exact release EXE. The
         # live smoke owns a separate temporary cache and never starts Minecraft.
-        with installed.open("rb") as source:
-            source.seek(-56, os.SEEK_END)
-            payload_size, payload_hash, magic = struct.unpack("<Q32s16s", source.read(56))
-        assert magic == b"BlockHarborPKG18" and 0 < payload_size < installed.stat().st_size - 56
+        package = read_payload(installed)
+        payload_hash = package.digest
         # provision() scopes the current pointer by payload digest, so another
         # installed release cannot supply the interpreter for this smoke.
         app_cache = local / "BlockHarbor" / "app" / ("2.0-" + payload_hash.hex()[:16])
@@ -233,6 +233,10 @@ def main():
     args = parser.parse_args()
     ensure_ci()
     setup, portable = args.setup.resolve(), args.portable.resolve()
+    signer = Signer.from_environment()
+    if signer.enabled:
+        signer.verify(setup)
+        signer.verify(portable)
     with tempfile.TemporaryDirectory(prefix="bh-release-smoke-", dir=os.environ["RUNNER_TEMP"]) as tmp:
         root = Path(tmp)
         folder = root / "Проверка установки"
@@ -241,12 +245,18 @@ def main():
         uninstaller = folder / "Uninstall.exe"
         assert installed.is_file() and uninstaller.is_file()
         assert digest(installed) == digest(portable)
+        if signer.enabled:
+            signer.verify(installed)
+            signer.verify(uninstaller)
+            print("PASS: publisher identity, trust chain and timestamp of setup, launcher and installed uninstaller")
         check_registry(folder, args.version)
         print("PASS: actual silent NSIS installation to a Unicode path and registry metadata")
         keep = folder / "preserve-test.txt"
         keep.write_text("preserve", encoding="utf-8")
         install(setup, folder, upgrade=True)
         assert digest(installed) == digest(portable)
+        if signer.enabled:
+            signer.verify(uninstaller)
         assert keep.read_text(encoding="utf-8") == "preserve"
         check_registry(folder, args.version)
         print("PASS: actual silent upgrade preserves unrelated files")

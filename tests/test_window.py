@@ -130,7 +130,7 @@ class DesktopWindowTests(unittest.TestCase):
                 self.assertIn(str(host.profile.with_name("firefox-" + host.profile.name)), args)
                 self.assertNotIn("--app", args)
 
-    def test_default_browser_fallback_never_receives_native_bounds_request(self):
+    def test_windows_missing_app_host_does_not_open_a_default_browser_tab(self):
         with tempfile.TemporaryDirectory() as temp:
             host = window.DesktopWindow(temp)
             with (
@@ -138,11 +138,12 @@ class DesktopWindowTests(unittest.TestCase):
                 patch.object(window, "browser_executables", return_value=[]),
                 patch.object(window.webbrowser, "open", return_value=True) as browser,
             ):
-                host.show("http://127.0.0.1:90/#token")
-            browser.assert_called_once_with("http://127.0.0.1:90/#token")
+                with self.assertRaisesRegex(RuntimeError, "окно BlockHarbor"):
+                    host.show("http://127.0.0.1:90/#token")
+            browser.assert_not_called()
             self.assertFalse(host.adjust(""))
 
-    def test_failed_native_host_falls_back_without_a_marker(self):
+    def test_failed_windows_native_host_reports_error_without_opening_browser_tabs(self):
         url = "http://127.0.0.1:9500/#session"
         for unavailable in ("api", "process"):
             with (
@@ -173,8 +174,9 @@ class DesktopWindowTests(unittest.TestCase):
                         window.webbrowser, "open", return_value=True
                     ) as browser,
                 ):
-                    host.show(url)
-                browser.assert_called_once_with(url)
+                    with self.assertRaisesRegex(RuntimeError, "окно BlockHarbor"):
+                        host.show(url)
+                browser.assert_not_called()
                 self.assertIsNone(host.native)
                 self.assertFalse(host.adjust(host.marker))
 

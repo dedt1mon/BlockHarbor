@@ -62,7 +62,7 @@
       result.message = (task.state === "queued" ? "В очереди: " : task.state === "verifying" ? "Проверяем: " : "Скачиваем: ") + (task.title || "Файл");
       const total = finite(task.total), received = finite(task.bytes);
       result.metric = total ? bytes(received) + " / " + bytes(total) : received ? bytes(received) : "";
-      if (task.state === "downloading" && total) {
+      if (total) {
         result.maximum = total;
         result.value = Math.min(received, total);
         result.metric = Math.min(100, Math.floor(received / total * 100)) + "% · " + result.metric;
@@ -84,6 +84,20 @@
       if (job.cancellable || job.cancelRequested) result.cancel = {
         type: "catalog", id: job.id, label: "Отменить установку", requested: Boolean(job.cancelRequested),
       };
+    }
+    if (result.value === null && contentJob) {
+      // Preparation emits counters as their own " · value / total" segment.
+      // A fraction inside a filename, version or prose is not progress.
+      const stage = / · (\d+(?:[.,]\d+)?)\s*(Б|КБ|МБ|ГБ)?\s*\/\s*(\d+(?:[.,]\d+)?)\s*(Б|КБ|МБ|ГБ)?(?=\s*(?:·|$))/.exec(job.message || "");
+      if (stage) {
+        const units = {Б: 1, КБ: 1024, МБ: 1024 ** 2, ГБ: 1024 ** 3};
+        const received = Number(stage[1].replace(",", ".")) * (units[stage[2] || stage[4]] || 1);
+        const total = Number(stage[3].replace(",", ".")) * (units[stage[4] || stage[2]] || 1);
+        if (Number.isFinite(received) && Number.isFinite(total) && total > 0) {
+          result.maximum = total;
+          result.value = Math.min(received, total);
+        }
+      }
     }
     return result;
   }
@@ -111,6 +125,9 @@
     if (!model) { relocate(); return; }
     find("[data-download-title]").textContent = model.title;
     find("[data-download-message]").textContent = model.message;
+    const percentage = find("[data-download-percent]");
+    if (percentage) percentage.textContent = model.value === null ? "Подготовка…"
+      : Math.max(0, Math.min(100, Math.floor(model.value / model.maximum * 100))) + "%";
     const metric = find("[data-download-metric]"), summary = find("[data-download-summary]");
     metric.textContent = model.metric;
     metric.hidden = !model.metric;

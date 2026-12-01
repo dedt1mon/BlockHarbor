@@ -38,9 +38,11 @@ class FixtureAPI:
         self.actions = []
         self.requests = []
         self.reads = []
+        self.window_events = []
+        self.window_maximized = False
         self.racing_notification = True
         self.preview_error = ""
-        self.preferences = {"scale": 100, "reducedMotion": True}
+        self.preferences = {"theme": "dark", "accent": "green", "scale": 100, "reducedMotion": True}
         self.notifications = [{"id": 1, "created": 1770000000, "message": "Срок действия ссылки на сборку истёк. Сборка автоматически удалена с сервера", "level": "info", "read": False}]
         self.notification_keys = set()
         self.job = {"id": "", "busy": False, "ok": True, "message": "", "gameRunning": False, "localGameRunning": False, "runningProfiles": [], "gameExit": None, "launcherCount": 1}
@@ -86,6 +88,32 @@ class FixtureAPI:
         self.actions.append(copy.deepcopy(data))
         action = data["action"]
         assert not action.startswith("community"), "Disabled sharing requested action: " + action
+        if action == "fitWindow":
+            assert len(data["marker"]) == 24
+            return {"attached": True, "customChrome": True, "maximized": self.window_maximized}
+        if action == "windowControl":
+            assert data["command"] in {"downloads", "minimize", "maximize", "close", "move"}
+            assert len(data["marker"]) == 24
+            if data["command"] == "maximize":
+                self.window_maximized = not self.window_maximized
+            return {"ok": True, "maximized": self.window_maximized}
+        if action == "openDownloads":
+            return {"ok": True}
+        if action in {"saveDiagnostics", "saveSkin"}:
+            if action == "saveDiagnostics":
+                assert isinstance(data["text"], str)
+            return {"ok": True, "saved": True, "message": "Файл сохранён в «Загрузки»."}
+        if action == "experiencePreferences":
+            for key in ("theme", "accent", "scale", "reducedMotion", "checkUpdatesOnStart"):
+                if key in data:
+                    self.preferences[key] = copy.deepcopy(data[key])
+            return {"ok": True}
+        if action == "experienceDownloadScreenshot":
+            assert data["id"] == self.profile["id"]
+            assert any(row["name"] == data["name"] and row["token"] == data["token"]
+                       for row in self.feature("experienceGallery")["images"])
+            return {"ok": True, "name": data["name"],
+                    "message": "Скриншот сохранён в «Загрузки»: " + data["name"]}
         if action == "experienceNotify":
             assert data["message"] and data["level"] in {"info", "success", "error"}
             assert data["eventKey"], "A UI outcome must have an idempotency key"
@@ -148,6 +176,8 @@ class FixtureAPI:
                 route.fulfill(body=file.read_bytes(), content_type=mimetypes.guess_type(file.name)[0] or "text/plain")
                 return
             if path.startswith("/api/window"):
+                if request.method == "POST":
+                    self.window_events.append(copy.deepcopy(request.post_data_json))
                 result = {"ok": True}
             else:
                 assert request.headers.get("authorization") == "Bearer " + TOKEN, "Missing local API authentication"
@@ -194,7 +224,7 @@ def settle(page):
 
 
 def assert_background_install(page):
-    """Accepted catalog work uses the existing bottom-right progress surface."""
+    """Accepted catalog work stays at the bottom center of the game panel."""
     page.wait_for_function("!document.querySelector('#dialog').open")
     assert page.locator(".batch-panel:visible").count() == 0, "Installation opened an unsolicited progress dialog"
     assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0, "Removed batch controls are still rendered"
@@ -204,13 +234,18 @@ def assert_background_install(page):
     assert page.locator("#notice").is_hidden(), "A background job restored a popup notice"
     bounds = page.locator("#downloadProgress").evaluate("""el => {
       const rect = el.getBoundingClientRect();
+      const main = document.querySelector('main').getBoundingClientRect();
       return {left: rect.left, top: rect.top, right: innerWidth - rect.right,
         bottom: innerHeight - rect.bottom, width: rect.width, height: rect.height,
+        center: (rect.left + rect.right) / 2, mainCenter: (main.left + main.right) / 2,
+        mainLeft: main.left, mainRight: main.right, mainWidth: main.width, edge: rect.right,
         position: getComputedStyle(el).position};
     }""")
     assert bounds["position"] == "fixed" and bounds["width"] > 0 and bounds["height"] > 0, bounds
     assert bounds["left"] >= -1 and bounds["top"] >= -1, "Download progress leaves the viewport: " + str(bounds)
-    assert -1 <= bounds["right"] <= 40 and -1 <= bounds["bottom"] <= 40, "Download progress is not in the bottom-right corner: " + str(bounds)
+    assert abs(bounds["center"] - bounds["mainCenter"]) <= 2 and -1 <= bounds["bottom"] <= 40, "Download progress is not centered at the bottom of the game panel: " + str(bounds)
+    assert bounds["left"] >= bounds["mainLeft"] + 17 and bounds["edge"] <= bounds["mainRight"] - 17, "Download progress covers the sidebar or leaves its panel: " + str(bounds)
+    assert bounds["width"] <= bounds["mainWidth"] - 35, bounds
 
 
 def sharing_disabled(page, api):

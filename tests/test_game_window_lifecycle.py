@@ -15,6 +15,7 @@ def native_frame():
     frame.user = Mock()
     frame.user.IsIconic.return_value = False
     frame.user.LoadImageW.return_value = 0
+    frame.user.GetWindowLongPtrW.return_value = 0  # Keep native chrome in lifecycle-only fixtures.
     frame.hwnd, frame.pid = None, 0
     frame.frame_property = ""
     frame.registration_marker = ""
@@ -148,6 +149,7 @@ class RegisteredFrameLifecycleTests(unittest.TestCase):
     def test_default_browser_window_stays_visible_and_no_new_tab_opens_on_exit(self):
         self.host.native = None
         with (
+            patch.object(window.sys, "platform", "linux"),
             patch.object(window, "browser_executables", return_value=[]),
             patch.object(window.webbrowser, "open", return_value=True) as open_tab,
         ):

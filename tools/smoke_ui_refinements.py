@@ -1,9 +1,9 @@
-"""Focused 2.6.23 UX checks, using production UI and a stateful local API fixture."""
+"""Focused 2.6.24 UX checks, using production UI and a stateful local API fixture."""
 from __future__ import annotations
 
 import argparse
 import copy
-from http.cookies import SimpleCookie
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -37,10 +37,11 @@ class RefinementAPI(FixtureAPI):
         self.trash_counter = 0
         self.exports = []
         self.imports = []
-        self.downloads = {}
-        self.download_receipts = []
+        self.native_exports = {}
+        self.native_export_receipts = []
         self.pending_job = None
         self.steam_supported = True
+        self.steam_state = {}
         self.snapshots = [
             {"id": "copy-a", "label": "Перед изменением модов", "scope": "build", "world": "", "created": 1770000000, "size": 2048},
             {"id": "copy-b", "label": "Копия мира после игры", "scope": "world", "world": "Мой мир", "created": 1770000001, "size": 4096},
@@ -54,10 +55,11 @@ class RefinementAPI(FixtureAPI):
 
     def state(self):
         data = super().state()
-        data.update(appVersion="2.6.23", profiles=copy.deepcopy(self.profiles),
+        data.update(appVersion="2.6.24", profiles=copy.deepcopy(self.profiles),
                     deletedProfiles=copy.deepcopy(self.deleted), active=self.active)
         for key in ("runningCounts", "preparingProfiles", "runningProfiles", "gameRunning", "localGameRunning"):
             data[key] = copy.deepcopy(self.job[key])
+        data["steam"].update(self.steam_state)
         return data
 
     def feature(self, action, query=None):
@@ -82,7 +84,7 @@ class RefinementAPI(FixtureAPI):
         if action == "careState":
             result["snapshots"] = copy.deepcopy(self.snapshots)
         if action == "updateState":
-            result.update(current="2.6.23", rollback={"version": "2.6.22"})
+            result.update(current="2.6.24", rollback={"version": "2.6.23"})
         return result
 
     def start_job(self, action, data):
@@ -210,25 +212,11 @@ class RefinementAPI(FixtureAPI):
             return
         custom = {"/api/feature", "/api/releases", "/api/loaders",
                   "/api/steam/compatibility", "/api/build-export", "/api/build-import"}
-        download = url.path.startswith("/api/build-download/")
-        if url.path not in custom and not download:
+        if url.path not in custom:
             return super().route(route)
         self.requests.append({"path": url.path, "query": query})
         try:
             assert url.netloc == urlsplit(self.origin).netloc, "Unexpected external request: " + request.url
-            response_headers = {}
-            if download:
-                # Browser attachment navigation uses the issued ticket and cookie,
-                # while API fetches carry the Authorization header.
-                name, archive, expected_cookie = self.downloads[url.path]
-                assert request.method == "GET"
-                cookie = SimpleCookie(request.headers.get("cookie", "")).get("bh_export")
-                assert cookie and cookie.value == expected_cookie, "Download lost its export cookie"
-                self.download_receipts.append({"path": url.path, "name": name,
-                                               "bytes": len(archive), "cookieValidated": True})
-                route.fulfill(body=archive, content_type="application/zip",
-                              headers={"Content-Disposition": 'attachment; filename="' + name + '"'})
-                return
             assert request.headers.get("authorization") == "Bearer " + TOKEN
             if url.path == "/api/feature":
                 result = self.feature(query["action"][0], query)
@@ -247,34 +235,39 @@ class RefinementAPI(FixtureAPI):
                 with zipfile.ZipFile(io.BytesIO(contents)) as archive:
                     payload = json.loads(archive.read("fixture.json"))
                 assert payload == {"id": "profile-a", "worlds": False}, "Import lost the exported ZIP contents"
-                self.imports.append({"bytes": len(contents), "exportPayload": payload})
+                assert contents in self.native_exports.values(), "Import bytes differ from the native export receipt"
+                self.imports.append({"bytes": len(contents), "sha256": hashlib.sha256(contents).hexdigest(), "exportPayload": payload})
                 result = {**self.profile, "id": "profile-imported", "name": "Сборка из ZIP"}
                 self.profiles.append(result)
             else:
                 assert request.method == "POST"
                 payload = request.post_data_json
                 assert payload["worlds"] is False and any(row["id"] == payload["id"] for row in self.profiles)
+                assert payload.get("saveToDownloads") is True, "The UI must request native ZIP saving"
                 self.exports.append(copy.deepcopy(payload))
                 name = "blockharbor-" + payload["id"] + ".zip"
-                ticket = "/api/build-download/export-" + str(len(self.exports))
                 contents = io.BytesIO()
+                archive_payload = {"id": payload["id"], "worlds": payload["worlds"]}
                 with zipfile.ZipFile(contents, "w") as archive:
-                    archive.writestr("fixture.json", json.dumps(payload))
-                cookie = "fixture-export-" + str(len(self.exports))
-                self.downloads[ticket] = (name, contents.getvalue(), cookie)
-                response_headers["Set-Cookie"] = "bh_export=" + cookie + "; Path=" + ticket + "; Max-Age=300; HttpOnly; SameSite=Strict"
-                result = {"download": ticket, "name": name}
-            route.fulfill(json=result, headers=response_headers)
+                    archive.writestr("fixture.json", json.dumps(archive_payload))
+                # Simulate only the native-save receipt. These bytes are kept
+                # in the fixture; real OS Downloads writes have API coverage.
+                raw = contents.getvalue()
+                self.native_exports[name] = raw
+                self.native_export_receipts.append({"name": name, "bytes": len(raw),
+                                                    "sha256": hashlib.sha256(raw).hexdigest()})
+                result = {"saved": True, "name": name, "loaderFiles": False, "loaderFileCount": 0}
+            route.fulfill(json=result)
         except Exception as error:
             self.errors.append(str(error))
             route.fulfill(status=500, json={"error": str(error)})
 
 
 class LoopbackFixture:
-    """Serve the fixture through HTTP, including genuine attachment responses.
+    """Serve real loopback HTTP requests with simulated native export receipts.
 
-    Avoid route.fulfill's attachment interception: the production app also
-    serves its downloads from a loopback HTTP server.
+    Native archive bytes stay in this fixture and test output, never in the
+    user's Downloads folder. Imports send those bytes through production UI.
     """
     def __init__(self, api):
         encode_json = json.dumps
@@ -567,7 +560,9 @@ def check_screens(page, api, output, width, height, case):
     settle(page)
     assert progress.evaluate("el => el.parentElement.id === 'dialog' && el.matches(':popover-open')"), "Download panel is hidden behind a modal"
     rect = progress.bounding_box()
-    assert abs(width - rect["x"] - rect["width"] - 18) <= 1, rect
+    main = page.locator("main").bounding_box()
+    assert abs(rect["x"] + rect["width"] / 2 - main["x"] - main["width"] / 2) <= 1, (rect, main)
+    assert rect["x"] >= main["x"] + 17 and rect["width"] <= main["width"] - 35, (rect, main)
     assert abs(height - rect["y"] - rect["height"] - 20) <= 1, rect
     assert progress.locator("[data-download-cancel]").evaluate("""el => {
       const r=el.getBoundingClientRect();
@@ -648,10 +643,38 @@ def check_screens(page, api, output, width, height, case):
         assert abs(metrics[0]["height"] - metrics[1]["height"]) <= 1, metrics
     check_layout(page)
     page.locator(".profile-panels").screenshot(path=str(output / f"{width}-profile.png"))
+    saved_mode = page.evaluate("state.mode")
+    saved_settings = sum(row["action"] == "settings" for row in api.actions)
+    page.locator('.account-entry [data-act="officialAccount"]').click()
+    page.locator("#mode").wait_for(state="visible")
+    settle(page)
+    assert page.locator("#mode").input_value() == "prism"
+    assert page.locator("#settingsGeneralTab").get_attribute("aria-selected") == "true"
+    assert page.evaluate("state.mode") == saved_mode
+    assert sum(row["action"] == "settings" for row in api.actions) == saved_settings, "Official-account shortcut saved a mode without the user's Save action"
+    case["officialAccountShortcut"] = {"selectedMode": "prism", "persistedMode": saved_mode, "automaticallySaved": False}
     navigate(page, "friends", ".friends-panels")
     assert page.locator('.friends-panels [data-act="checkSteam"]').count() == 0
     steam_download = page.locator('.steam-actions a[href="https://store.steampowered.com/about/"]')
     assert steam_download.is_visible() and steam_download.inner_text().strip() == "Скачать Steam"
+    for steam_state in (
+        {"supported": True, "installed": True, "canEnable": False},
+        {"supported": True, "installed": False, "canEnable": False},
+        {"supported": False, "installed": False, "canEnable": True},
+        {"supported": False, "installed": False, "canEnable": False},
+    ):
+        api.steam_state = steam_state
+        page.evaluate("refresh()")
+        settle(page)
+        controls = page.locator(".steam-actions > button, .steam-actions > a")
+        assert [control.inner_text().strip() for control in controls.all()] == ["Открыть Steam", "Скачать Steam"], steam_state
+        assert controls.nth(0).get_attribute("data-act") == "openSteam"
+        assert controls.nth(1).get_attribute("href") == "https://store.steampowered.com/about/"
+        assert page.locator('.friends-panels [data-act="enableSteam"], .friends-panels [data-act="prepareSteam"], .friends-panels [data-act="steamBuild"], .friends-panels [data-act="create"], .friends-panels [data-act="importBuild"], .friends-panels [data-act="checkSteam"]').count() == 0
+    api.steam_state = {}
+    page.evaluate("refresh()")
+    settle(page)
+    case["steamActions"] = {"labels": ["Открыть Steam", "Скачать Steam"], "readinessStates": 4}
     cards = page.locator(".friends-panels > .panel:not(.friends-join)")
     first, second = (cards.nth(i).bounding_box() for i in range(2))
     assert abs(first["y"] - second["y"]) <= 1 and abs(first["height"] - second["height"]) <= 1, (first, second)
@@ -798,31 +821,40 @@ def check_screens(page, api, output, width, height, case):
     navigate(page, "builds", '[data-export-build="profile-a"]')
     publications_before = copy.deepcopy(api.publications)
     sharing_disabled(page, api)
-    case["download"] = {"expectedFilename": "blockharbor-profile-a.zip", "status": "waiting-for-browser"}
-    print(f"DOWNLOAD: {width}x{height}: requesting ZIP export without worlds", flush=True)
-    with page.expect_download() as download_event:
+    case["nativeExport"] = {"expectedFilename": "blockharbor-profile-a.zip", "status": "waiting-for-native-receipt",
+                            "coverage": "UI receipt and exact ZIP roundtrip; real OS saving is covered by API tests"}
+    with page.expect_response(lambda reply: urlsplit(reply.url).path == "/api/build-export" and reply.request.method == "POST") as export_event:
         page.locator('[data-export-build="profile-a"]').click()
-    download = download_event.value
-    case["download"].update(url=download.url, suggestedFilename=download.suggested_filename, status="started")
-    case["download"]["failure"] = download.failure()
-    case["download"]["status"] = "failed" if case["download"]["failure"] else "completed"
-    print("DOWNLOAD: " + json.dumps(case["download"], ensure_ascii=False), flush=True)
-    assert case["download"]["failure"] is None, "Browser download failed: " + repr(case["download"])
-    assert download.suggested_filename == "blockharbor-profile-a.zip", "Wrong attachment name: " + repr(case["download"])
-    with zipfile.ZipFile(download.path()) as archive:
-        case["download"]["zipEntries"] = archive.namelist()
-        case["download"]["exportPayload"] = json.loads(archive.read("fixture.json"))
-        assert case["download"]["exportPayload"] == {"id": "profile-a", "worlds": False}, case["download"]
+    reply = export_event.value
+    receipt = reply.json()
+    assert reply.status == 200 and receipt.get("saved") is True, receipt
+    assert receipt["name"] == "blockharbor-profile-a.zip" and "download" not in receipt, receipt
+    raw = api.native_exports[receipt["name"]]
+    artifact = output / f"{width}-native-export.zip"
+    artifact.write_bytes(raw)
+    assert artifact.read_bytes() == raw
+    with zipfile.ZipFile(artifact) as archive:
+        assert archive.testzip() is None, "Native export fixture ZIP is corrupt"
+        case["nativeExport"]["zipEntries"] = archive.namelist()
+        case["nativeExport"]["exportPayload"] = json.loads(archive.read("fixture.json"))
+        assert case["nativeExport"]["exportPayload"] == {"id": "profile-a", "worlds": False}, case["nativeExport"]
+    digest = hashlib.sha256(raw).hexdigest()
+    case["nativeExport"].update(name=receipt["name"], bytes=len(raw), sha256=digest,
+                               artifact=artifact.name, status="native-receipt-verified")
     settle(page)
-    assert api.exports == [{"id": "profile-a", "worlds": False}]
+    assert api.exports == [{"id": "profile-a", "worlds": False, "saveToDownloads": True}]
+    assert not case["browserDownloads"] and not case["popups"], case["nativeExport"]
+    assert not any(row["path"].startswith("/api/build-download/") for row in api.requests)
+    assert not any(cookie["name"] == "bh_export" for cookie in page.context.cookies())
+    notice_in_history(page, api, "ZIP сохранён в «Загрузки»: " + receipt["name"], "success")
     no_confirmation(page)
     with page.expect_file_chooser() as chooser_event:
         page.locator('[data-act="importBuild"]').click()
-    chooser_event.value.set_files({"name": download.suggested_filename, "mimeType": "application/zip",
-                                  "buffer": Path(download.path()).read_bytes()})
+    chooser_event.value.set_files({"name": receipt["name"], "mimeType": "application/zip", "buffer": artifact.read_bytes()})
     page.locator('[data-profile="profile-imported"]').wait_for(state="visible")
     settle(page)
     assert len(api.imports) == 1 and api.imports[0]["exportPayload"] == {"id": "profile-a", "worlds": False}
+    assert api.imports[0]["sha256"] == digest and api.imports[0]["bytes"] == len(raw), "UI import changed exported ZIP bytes"
     assert page.locator("#buildZipPick").is_enabled()
     case["import"] = copy.deepcopy(api.imports[0])
     no_confirmation(page)
@@ -864,10 +896,14 @@ def check_screens(page, api, output, width, height, case):
     api.steam_supported = False
     page.locator('[data-act="create"]').click()
     page.wait_for_function("document.querySelector('[name=createBuildSubmit]') && !document.querySelector('[name=createBuildSubmit]').disabled")
+    assert page.locator("#newForm #loader").input_value() == "forge", "A new build must initially select Forge"
+    assert page.locator("#newForm #loader option").evaluate_all("options => options.map(option => option.value)") == ["forge", "fabric", "neoforge", "quilt", "vanilla"]
     assert page.locator("#loaderStatus").get_attribute("data-state") == "supported"
     assert page.locator("[name=createBuildSubmit]").evaluate("el => el.form.id") == "newForm"
     page.wait_for_function("document.querySelector('#buildSteamStatus')?.textContent.includes('недоступно')")
     case["createActions"] = row_metrics(page.locator("#newForm .new-build-actions"), ":scope > button")
+    case["initialLoader"] = "forge"
+    case["loaderOrder"] = ["forge", "fabric", "neoforge", "quilt", "vanilla"]
     assert [row["text"] for row in case["createActions"]] == ["Создать сборку", "Обновить список версий"]
     assert page.locator("#dialogHeaderActions [name=createBuildSubmit]").count() == 0
     requests_before_refresh = len(api.requests)
@@ -881,7 +917,7 @@ def check_screens(page, api, output, width, height, case):
     page.locator("#newForm [name=createBuildSubmit]").click()
     page.wait_for_function("!document.querySelector('#dialog').open")
     settle(page)
-    last_action(api, "create", name="Сборка без лишних подтверждений", allowWithoutSteam=True)
+    last_action(api, "create", name="Сборка без лишних подтверждений", loader="forge", allowWithoutSteam=True)
     assert sum(row["action"] == "create" for row in api.actions) == 1
     assert any(row["id"] == "profile-created" for row in api.profiles)
     assert page.locator("#steamCompatibilityDialog").count() == 0
@@ -977,7 +1013,8 @@ def main():
         try:
             for width, height in ((1440, 900), (820, 700)):
                 api = RefinementAPI()
-                case = {"viewport": [width, height], "result": "FAIL", "stage": "startup", "headers": {}}
+                case = {"viewport": [width, height], "result": "FAIL", "stage": "startup", "headers": {},
+                        "browserDownloads": [], "popups": []}
                 report.append(case)
                 context = browser.new_context(viewport={"width": width, "height": height},
                                               reduced_motion="reduce", accept_downloads=True)
@@ -987,6 +1024,9 @@ def main():
                 errors = []
                 case["requestFailures"] = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("download", lambda download: case["browserDownloads"].append(
+                    {"url": download.url, "filename": download.suggested_filename}))
+                context.on("page", lambda popup: case["popups"].append(popup.url))
                 page.on("requestfailed", lambda request: case["requestFailures"].append(
                     {"url": request.url, "method": request.method, "failure": request.failure}))
                 page.add_init_script("""window.__pendingRequests = 0;
@@ -996,16 +1036,17 @@ def main():
                 def block_external(route):
                     api.errors.append("Unexpected external request: " + route.request.url)
                     route.abort()
-                # The page's HTTP requests, especially downloads, reach the real
-                # fixture server. Intercept only traffic outside this origin.
+                # API requests and ZIP import bytes reach the real loopback
+                # fixture. Native saving is modeled by its JSON receipt.
                 page.route(re.compile(r"^(?!" + re.escape(server.origin + "/") + r")"), block_external)
                 try:
                     page.goto(server.origin + "/#" + TOKEN)
                     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
                     check_screens(page, api, args.output, width, height, case)
                     assert not errors, "; ".join(errors)
+                    assert not case["browserDownloads"] and not case["popups"], "Export opened a browser download or another page"
                     case["result"] = "PASS"
-                    print(f"PASS: 2.6.23 UX at {width}x{height}", flush=True)
+                    print(f"PASS: 2.6.24 UX at {width}x{height}", flush=True)
                 except Exception as error:
                     case["error"] = type(error).__name__ + ": " + str(error)
                     case["traceback"] = traceback.format_exc()
@@ -1019,7 +1060,7 @@ def main():
                 finally:
                     case["pageErrors"], case["apiErrors"] = errors, api.errors
                     case["actions"], case["exports"], case["imports"] = api.actions, api.exports, api.imports
-                    case["requests"], case["downloadReceipts"] = api.requests, api.download_receipts
+                    case["requests"], case["nativeExportReceipts"] = api.requests, api.native_export_receipts
                     context.close()
                     server.close()
         finally:

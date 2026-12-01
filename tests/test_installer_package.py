@@ -20,17 +20,18 @@ SPEC.loader.exec_module(builder)
 class InstallerPackageTests(unittest.TestCase):
     @staticmethod
     def native_binary(architecture=b"\x64\x86"):
-        binary = bytearray(256)
+        binary = bytearray(512)
         binary[:2] = b"MZ"
         struct.pack_into("<I", binary, 0x3C, 0x80)
         binary[0x80:0x86] = b"PE\0\0" + architecture
+        struct.pack_into("<H", binary, 0x80 + 20, 240)
+        struct.pack_into("<H", binary, 0x80 + 24, 0x20B)
+        struct.pack_into("<I", binary, 0x80 + 24 + 60, 512)
+        struct.pack_into("<I", binary, 0x80 + 24 + 108, 16)
         return bytes(binary)
 
     def package(self):
-        binary = bytearray(256)
-        binary[:2] = b"MZ"
-        struct.pack_into("<I", binary, 0x3C, 0x80)
-        binary[0x80:0x86] = b"PE\0\0\x64\x86"
+        binary = self.native_binary()
         payload = io.BytesIO()
         with zipfile.ZipFile(payload, "w") as z:
             z.writestr("main.py", "print('BlockHarbor')\n")
@@ -53,15 +54,81 @@ class InstallerPackageTests(unittest.TestCase):
             path.write_bytes(original)
             self.assertEqual(builder.verify_launcher(path), len(original))
             damaged = bytearray(original)
-            damaged[280] ^= 1
+            damaged[530] ^= 1
             path.write_bytes(damaged)
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 builder.verify_launcher(path)
             path.write_bytes(original[:-7])
             with self.assertRaisesRegex(ValueError, "complete embedded package"):
                 builder.verify_launcher(path)
-            path.write_bytes(original[:256])
+            path.write_bytes(original[:512])
             with self.assertRaisesRegex(ValueError, "complete embedded package"):
+                builder.verify_launcher(path)
+
+    def signed_structure(self, padding=0):
+        # This is synthetic parser data, never a trusted or production signature.
+        original = self.package()
+        extra = (8 - padding - len(original) % 8) % 8
+        data = bytearray(original[:512] + bytes(extra) + original[512:] + bytes(padding))
+        offset = len(data)
+        certificate = struct.pack("<IHH", 17, 0x200, 2) + b"test-only" + bytes(7)
+        data.extend(certificate)
+        struct.pack_into("<II", data, 0x80 + 24 + 144, offset, len(certificate))
+        return data, offset
+
+    def test_signed_overlay_preserves_payload_at_every_authenticode_alignment(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "BlockHarbor.exe"
+            original = builder.read_payload(self.write_package(path))
+            for padding in range(8):
+                with self.subTest(padding=padding):
+                    data, certificate = self.signed_structure(padding)
+                    self.assertEqual(certificate % 8, 0)
+                    path.write_bytes(data)
+                    self.assertEqual(builder.verify_launcher(path), len(data))
+                    actual = builder.read_payload(path)
+                    self.assertEqual(actual.digest, original.digest)
+                    self.assertEqual(actual.size, original.size)
+                    self.assertEqual(actual.certificate_offset, certificate)
+                    with zipfile.ZipFile(io.BytesIO(data[actual.start:actual.footer])) as archive:
+                        self.assertEqual(archive.read("main.py"), b"print('BlockHarbor')\n")
+
+    def write_package(self, path):
+        path.write_bytes(self.package())
+        return path
+
+    def test_certificate_bounds_and_padding_cannot_hide_an_invalid_package(self):
+        directory = 0x80 + 24 + 144
+        damage = {
+            "half-directory": lambda b, c: struct.pack_into("<I", b, directory, 0),
+            "inside-headers": lambda b, c: struct.pack_into("<I", b, directory, 256),
+            "unaligned": lambda b, c: struct.pack_into("<I", b, directory, c + 1),
+            "out-of-file": lambda b, c: struct.pack_into("<I", b, directory + 4, 0xFFFFFFFF),
+            "zero-entry": lambda b, c: struct.pack_into("<I", b, c, 0),
+            "long-entry": lambda b, c: struct.pack_into("<I", b, c, 100),
+            "wrong-kind": lambda b, c: struct.pack_into("<H", b, c + 6, 1),
+            "entry-padding": lambda b, c: b.__setitem__(-1, 1),
+            "alignment-padding": lambda b, c: b.__setitem__(c - 1, 1),
+            "trailing-bytes": lambda b, c: b.extend(b"\0"),
+            "missing-footer": lambda b, c: b.__setitem__(c - 4, 0),
+            "image-overlap": lambda b, c: struct.pack_into("<I", b, 0x80 + 24 + 60, c - 3),
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "BlockHarbor.exe"
+            for name, mutate in damage.items():
+                with self.subTest(name=name):
+                    data, certificate = self.signed_structure(3)
+                    mutate(data, certificate)
+                    path.write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        builder.verify_launcher(path)
+            path.write_bytes(self.package() + bytes(7))
+            with self.assertRaisesRegex(ValueError, "complete embedded package"):
+                builder.verify_launcher(path)
+            data, _ = self.signed_structure(3)
+            data[530] ^= 1
+            path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
                 builder.verify_launcher(path)
 
     def test_wrong_architecture_and_nsis_path_literals(self):
@@ -148,6 +215,14 @@ class InstallerPackageTests(unittest.TestCase):
                     helper = Path(definitions["CLEANUP_EXE"])
                     self.assertEqual(helper.read_bytes(), self.native_binary())
                     self.assertEqual(helper.parent, Path(definitions["OUT_FILE"]).parent)
+                    for name, dimensions in (("HEADER", (450, 171)), ("WELCOME", (492, 942)), ("UNINSTALL", (492, 942))):
+                        artwork = Path(definitions[name + "_BITMAP"])
+                        self.assertEqual(artwork.parent.parent, helper.parent)
+                        binary = artwork.read_bytes()
+                        self.assertEqual(binary[:2], b"BM")
+                        self.assertEqual(struct.unpack_from("<ii", binary, 18), dimensions)
+                        self.assertEqual(struct.unpack_from("<HH", binary, 26), (1, 24))
+                        self.assertEqual(struct.unpack_from("<I", binary, 2)[0], len(binary))
                     target = Path(definitions["OUT_FILE"])
                 target.write_bytes(self.native_binary())
 
@@ -156,4 +231,63 @@ class InstallerPackageTests(unittest.TestCase):
                 builder.main()
             self.assertEqual(len(calls), 2)
             self.assertEqual(output.read_bytes(), self.native_binary())
+            self.assertEqual(launcher.read_bytes(), self.package())
+
+    def test_brand_artwork_is_complete_deterministic_and_uses_the_existing_palette(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = builder.generate_artwork(Path(tmp), "2.6.24")
+            before = {key: value.read_bytes() for key, value in paths.items()}
+            self.assertNotEqual(before["WELCOME_BITMAP"], before["UNINSTALL_BITMAP"])
+            self.assertEqual(builder.generate_artwork(Path(tmp), "2.6.24"), paths)
+            for key, data in before.items():
+                self.assertEqual(paths[key].read_bytes(), data)
+                width, height = struct.unpack_from("<ii", data, 18)
+                stride = (width * 3 + 3) & ~3
+                self.assertEqual(len(data), 54 + stride * height)
+                colours = {data[54 + y * stride + x * 3:54 + y * stride + x * 3 + 3]
+                           for y in range(height) for x in range(width)}
+                for colour in ("161510", "78f4c5", "8deb86", "66b83e", "4a8221"):
+                    self.assertIn(bytes.fromhex(colour), colours)
+
+    def test_signed_installer_uses_final_signed_inputs_and_signs_before_publish(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher = Path(tmp) / "BlockHarbor.exe"
+            self.write_package(launcher)
+            output = Path(tmp) / "Setup.exe"
+            order = []
+
+            class ConfiguredSigner:
+                enabled = True
+
+                def verify(self, path):
+                    self_path = Path(path)
+                    if self_path != launcher:
+                        raise AssertionError("unexpected input")
+                    order.append("verify portable")
+
+                def sign(self, path):
+                    path = Path(path)
+                    order.append("sign helper" if path.name == "BlockHarborDataCleanup.exe" else "sign setup")
+                    path.write_bytes(path.read_bytes() + b"signed-final-bytes")
+
+            def compile_step(command, **kwargs):
+                if command[1] == "build":
+                    target = Path(command[command.index("-o") + 1])
+                else:
+                    order.append("compile setup")
+                    definitions = dict(arg[2:].split("=", 1) for arg in command if arg.startswith(("-D", "/D")))
+                    self.assertTrue(Path(definitions["CLEANUP_EXE"]).read_bytes().endswith(b"signed-final-bytes"))
+                    self.assertEqual(Path(definitions["LAUNCHER_EXE"]), launcher)
+                    self.assertEqual(Path(definitions["BLOCKHARBOR_SIGN_SCRIPT"]), builder.TOOLS / "windows_signing.py")
+                    self.assertEqual(Path(definitions["BLOCKHARBOR_SIGN_PYTHON"]), Path(sys.executable).resolve())
+                    target = Path(definitions["OUT_FILE"])
+                target.write_bytes(self.native_binary())
+
+            argv = ["build_installer.py", "--launcher", str(launcher), "--output", str(output), "--go", "go", "--makensis", "makensis"]
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(builder.Signer, "from_environment", return_value=ConfiguredSigner()), \
+                    mock.patch.object(builder.subprocess, "run", side_effect=compile_step), mock.patch("builtins.print"):
+                builder.main()
+            self.assertEqual(order, ["verify portable", "sign helper", "compile setup", "sign setup"])
+            self.assertTrue(output.read_bytes().endswith(b"signed-final-bytes"))
             self.assertEqual(launcher.read_bytes(), self.package())

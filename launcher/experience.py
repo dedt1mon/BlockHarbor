@@ -17,10 +17,12 @@ from PIL import Image, ImageOps
 
 from . import build_errors, game_runs, game_wardrobe, skins
 from .diagnostics import redact
+from .file_exports import save_to_downloads
 from .modfiles import file_stamp
 from .store import clean_filename, input_profile
 
 COLORS = ("green", "blue", "purple", "orange", "rose")
+UI_THEMES = ("dark", "midnight", "violet", "light")
 CACHE_BUDGET = 256 * 1024 * 1024
 SCREENSHOT_LIMIT = 120
 SCREENSHOT_MAX_BYTES = 32 * 1024 * 1024
@@ -29,7 +31,7 @@ SCREENSHOT_TRASH = ".blockharbor-trash"
 
 class Experience:
     READ_ACTIONS = {"experienceState", "experienceGallery", "experienceNotifications", "buildErrors"}
-    ACTIONS = READ_ACTIONS | {"experienceSaveBuild", "experienceFavorite", "experiencePreferences", "experienceSaveSkin", "experienceUseSkin", "experienceDeleteSkin", "experienceClearNotifications", "experienceReadNotifications", "experienceNotify", "experienceShortcut", "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots", "experienceClearBuildErrors"}
+    ACTIONS = READ_ACTIONS | {"experienceSaveBuild", "experienceFavorite", "experiencePreferences", "experienceSaveSkin", "experienceUseSkin", "experienceDeleteSkin", "experienceClearNotifications", "experienceReadNotifications", "experienceNotify", "experienceShortcut", "experienceDownloadScreenshot", "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots", "experienceClearBuildErrors"}
     JOBS = set()
 
     def __init__(self, store, *, running=None):
@@ -66,7 +68,11 @@ class Experience:
     def preferences(self):
         settings = self.store.settings()
         scale = settings.get("uiScale", "100")
-        return {"scale": int(scale) if scale in ("85", "90", "100", "110", "120") else 100, "reducedMotion": settings.get("reducedMotion") == "1", "checkUpdatesOnStart": settings.get("checkUpdatesOnStart", "1") == "1"}
+        theme, accent = settings.get("uiTheme", "dark"), settings.get("uiAccent", "green")
+        return {"theme": theme if theme in UI_THEMES else "dark", "accent": accent if accent in COLORS else "green",
+                "scale": int(scale) if scale in ("85", "90", "100", "110", "120") else 100,
+                "reducedMotion": settings.get("reducedMotion") == "1",
+                "checkUpdatesOnStart": settings.get("checkUpdatesOnStart", "1") == "1"}
 
     def state(self, pid=None):
         with self.store.connection() as db:
@@ -438,6 +444,31 @@ class Experience:
         self._prune_media(image["image"] for image in images)
         return {"images": images, "total": len(files), "limit": SCREENSHOT_LIMIT, "trash": self._trash_items(pid)}
 
+    def download_screenshot(self, pid, name, token):
+        """Export the exact original selected in the gallery without changing it."""
+        folder = self._gallery_folder(pid, required=True)
+        name = self._screenshot_name(name)
+        if not isinstance(token, str) or not re.fullmatch(r"[a-f0-9]{64}", token):
+            raise ValueError("Обнови галерею и выбери скриншот заново.")
+        path = folder / name
+        info, raw, checksum = self._read_screenshot(path)
+        key = self._shot_key(pid, path, info)
+        if not secrets.compare_digest(token, self._shot_token(key, checksum)):
+            raise ValueError("Скриншот «" + name + "» изменился. Обнови галерею и проверь выбор.")
+        # Gallery thumbnails are resized. Verify the bounded source again and
+        # hand the original bytes to the native Downloads writer, never a URL.
+        try:
+            with Image.open(io.BytesIO(raw)) as image:
+                if image.format != "PNG" or image.width * image.height > 32_000_000:
+                    raise ValueError("Выбери читаемый скриншот PNG до 32 мегапикселей.")
+                image.verify()
+        except (OSError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+            raise ValueError("Скриншот повреждён или недоступен для сохранения.") from exc
+        self._gallery_folder(pid, required=True)
+        saved = save_to_downloads(name, raw)
+        return {"ok": True, "name": saved.name, "path": str(saved),
+                "message": "Скриншот сохранён в «Загрузки»: " + saved.name}
+
     def delete_screenshots(self, pid, requested):
         folder = self._gallery_folder(pid, required=True)
         if not isinstance(requested, list) or not 1 <= len(requested) <= SCREENSHOT_LIMIT:
@@ -688,6 +719,8 @@ class Experience:
             return data
         if action == "experienceGallery":
             return self.gallery(p["id"])
+        if action == "experienceDownloadScreenshot":
+            return self.download_screenshot(p["id"], p.get("name"), p.get("token"))
         if action == "experienceDeleteScreenshots":
             return self.delete_screenshots(p["id"], p.get("images"))
         if action == "experienceRestoreScreenshots":
@@ -718,6 +751,13 @@ class Experience:
             if str(p.get("scale")) not in ("85", "90", "100", "110", "120") or type(p.get("reducedMotion")) is not bool:
                 raise ValueError("Неизвестные настройки интерфейса.")
             values = {"uiScale": str(p["scale"]), "reducedMotion": "1" if p["reducedMotion"] else "0"}
+            # Older windows and the update preference control send only their
+            # own fields. Keep the saved palette unless explicitly changed.
+            for field, setting, choices in (("theme", "uiTheme", UI_THEMES), ("accent", "uiAccent", COLORS)):
+                if field in p:
+                    if not isinstance(p[field], str) or p[field] not in choices:
+                        raise ValueError("Неизвестные настройки оформления.")
+                    values[setting] = p[field]
             if "checkUpdatesOnStart" in p:
                 if type(p["checkUpdatesOnStart"]) is not bool:
                     raise ValueError("Неизвестный режим проверки обновлений.")

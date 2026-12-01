@@ -31,6 +31,7 @@ from launcher.store import Store
 from launcher.transfers import TransferCancelled, TransferManager
 
 DEFAULT_CASES = (
+    "vanilla:1.5.2", "vanilla:1.6.4", "forge:1.7.10", "forge:1.12.2",
     "vanilla:1.20.1", "vanilla:26.3", "fabric:1.20.1", "fabric:26.3",
     "forge:1.20.1", "forge:1.21.11", "neoforge:1.21.1", "neoforge:26.3",
     "quilt:1.20.1", "quilt:26.3",
@@ -79,6 +80,29 @@ def timed_install(version, loader, cache, folder, status, seconds):
             return game.install(version, loader, cache, folder, status)
     finally:
         timer.cancel()
+
+
+def verify_named_resources(cache, folder, version):
+    """Observe historical game inputs independently after production preparation."""
+    metadata = json.loads(game._manifest_path(cache, version).read_bytes())
+    if "assetIndex" not in metadata:
+        return {"state": "not-applicable", "files": 0}
+    index = json.loads((cache / "assets/indexes" / (metadata["assets"] + ".json")).read_bytes())
+    roots = []
+    if index.get("virtual") is True:
+        roots.append(cache / "assets/virtual" / metadata["assets"])
+    if index.get("map_to_resources") is True:
+        roots.append(folder / "resources")
+    count = 0
+    for root in roots:
+        for name, entry in index["objects"].items():
+            target = (root / name).resolve()
+            if not target.is_relative_to(root.resolve()) or not game._verified_install_file(
+                    target, {"size": entry["size"], "sha1": entry["hash"]}):
+                raise AssertionError("Named Minecraft resource is missing or corrupt: " + name)
+            count += 1
+    return {"state": "passed" if roots else "not-applicable", "files": count,
+            "virtual": index.get("virtual") is True, "instanceResources": index.get("map_to_resources") is True}
 
 
 def observe_launch(cache, folder, seconds, status, capture=None, memory=2048):
@@ -235,6 +259,7 @@ def run_case(store, loader, version, args):
                 result["interruption"] = "cancelled-and-will-retry"
         result["id"] = timed_install(version, loader, cache, folder, status, args.timeout)
         result["install"] = "passed"
+        result["namedResources"] = verify_named_resources(cache, folder, version)
         context = compatibility.installation_profile(store, pid)
         result["platform"] = {key: context.get(key) for key in ("loader_version", "java_major")}
         if args.exercise_lifecycle:

@@ -1,4 +1,4 @@
-// A release carries a ZIP after its native executable and a fixed-size footer.
+// A release carries a ZIP and footer before an optional Authenticode certificate.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 
 const trailerMagic = "BlockHarborPKG18"
 const trailerLen = int64(8 + sha256.Size + len(trailerMagic))
+const maxCertificateTable = int64(16 * 1024 * 1024)
 
 type payload struct {
 	data   *io.SectionReader
@@ -56,23 +57,146 @@ func provisionLogged(base string, p payload, log io.Writer) (string, bool, error
 	return dir, prepared && err == nil, err
 }
 
+func packageBoundary(file *os.File, length int64) (int64, int64, bool, error) {
+	invalid := errors.New("Некорректная структура PE или таблица подписи BlockHarbor.")
+	var dos [64]byte
+	if length < int64(len(dos)) {
+		return 0, 0, false, invalid
+	}
+	if _, err := file.ReadAt(dos[:], 0); err != nil {
+		return 0, 0, false, err
+	}
+	pe := int64(binary.LittleEndian.Uint32(dos[0x3c:]))
+	if string(dos[:2]) != "MZ" || pe < 64 || pe > length-24 {
+		return 0, 0, false, invalid
+	}
+	var coff [24]byte
+	if _, err := file.ReadAt(coff[:], pe); err != nil {
+		return 0, 0, false, err
+	}
+	if string(coff[:6]) != "PE\x00\x00\x64\x86" {
+		return 0, 0, false, invalid
+	}
+	sections := int64(binary.LittleEndian.Uint16(coff[6:]))
+	optionalSize := int64(binary.LittleEndian.Uint16(coff[20:]))
+	sectionTable := pe + 24 + optionalSize
+	headersEnd := sectionTable + sections*40
+	if optionalSize < 112 || headersEnd > length {
+		return 0, 0, false, invalid
+	}
+	optional := make([]byte, optionalSize)
+	if _, err := file.ReadAt(optional, pe+24); err != nil {
+		return 0, 0, false, err
+	}
+	directories := int64(binary.LittleEndian.Uint32(optional[108:]))
+	if binary.LittleEndian.Uint16(optional) != 0x20b || directories > (optionalSize-112)/8 {
+		return 0, 0, false, invalid
+	}
+	imageEnd := int64(binary.LittleEndian.Uint32(optional[60:]))
+	if headersEnd > imageEnd {
+		imageEnd = headersEnd
+	}
+	for i := int64(0); i < sections; i++ {
+		var section [40]byte
+		if _, err := file.ReadAt(section[:], sectionTable+i*40); err != nil {
+			return 0, 0, false, err
+		}
+		size := int64(binary.LittleEndian.Uint32(section[16:]))
+		start := int64(binary.LittleEndian.Uint32(section[20:]))
+		if size > 0 {
+			if start < headersEnd || start > length-size {
+				return 0, 0, false, invalid
+			}
+			if start+size > imageEnd {
+				imageEnd = start + size
+			}
+		}
+	}
+	if imageEnd > length {
+		return 0, 0, false, invalid
+	}
+	offset, size := int64(0), int64(0)
+	if directories >= 5 {
+		offset = int64(binary.LittleEndian.Uint32(optional[144:]))
+		size = int64(binary.LittleEndian.Uint32(optional[148:]))
+	}
+	if offset == 0 && size == 0 {
+		return length, imageEnd, false, nil
+	}
+	if offset < imageEnd || offset%8 != 0 || size < 8 || size > maxCertificateTable || offset > length-size || offset+size != length {
+		return 0, 0, false, invalid
+	}
+	// Only inspect declared WIN_CERTIFICATE entries; this is structural checking,
+	// not a substitute for Windows certificate-chain/signature verification.
+	for cursor, entries := offset, 0; cursor < length; entries++ {
+		var certificate [8]byte
+		if entries >= 1024 || cursor > length-8 {
+			return 0, 0, false, invalid
+		}
+		if _, err := file.ReadAt(certificate[:], cursor); err != nil {
+			return 0, 0, false, err
+		}
+		entrySize := int64(binary.LittleEndian.Uint32(certificate[:4]))
+		padded := (entrySize + 7) &^ 7
+		revision := binary.LittleEndian.Uint16(certificate[4:6])
+		kind := binary.LittleEndian.Uint16(certificate[6:8])
+		if entrySize < 8 || padded > length-cursor || (revision != 0x100 && revision != 0x200) || kind != 2 {
+			return 0, 0, false, invalid
+		}
+		var padding [7]byte
+		if _, err := file.ReadAt(padding[:padded-entrySize], cursor+entrySize); err != nil {
+			return 0, 0, false, err
+		}
+		for _, value := range padding {
+			if value != 0 {
+				return 0, 0, false, invalid
+			}
+		}
+		cursor += padded
+	}
+	return offset, imageEnd, true, nil
+}
+
 func readPayload(file *os.File) (payload, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return payload{}, err
 	}
-	var footer [trailerLen]byte
-	if info.Size() <= trailerLen {
-		return payload{}, errors.New("У файла нет встроенного пакета BlockHarbor.")
-	}
-	if _, err = file.ReadAt(footer[:], info.Size()-trailerLen); err != nil {
+	boundary, imageEnd, signed, err := packageBoundary(file, info.Size())
+	if err != nil {
 		return payload{}, err
 	}
-	size := int64(binary.LittleEndian.Uint64(footer[:8]))
-	if string(footer[40:]) != trailerMagic || size <= 0 || size > info.Size()-trailerLen {
-		return payload{}, errors.New("Файл BlockHarbor повреждён или передан не полностью. Скопируйте EXE повторно.")
+	paddingLimit := int64(0)
+	if signed {
+		paddingLimit = 7
 	}
-	return payload{io.NewSectionReader(file, info.Size()-trailerLen-size, size), hex.EncodeToString(footer[8:40])}, nil
+	for padding := int64(0); padding <= paddingLimit; padding++ {
+		end := boundary - padding
+		if end-trailerLen < imageEnd {
+			continue
+		}
+		var zeros [7]byte
+		if _, err = file.ReadAt(zeros[:padding], end); err != nil {
+			return payload{}, err
+		}
+		validPadding := true
+		for _, value := range zeros {
+			validPadding = validPadding && value == 0
+		}
+		if !validPadding {
+			continue
+		}
+		var footer [trailerLen]byte
+		if _, err = file.ReadAt(footer[:], end-trailerLen); err != nil {
+			return payload{}, err
+		}
+		size := binary.LittleEndian.Uint64(footer[:8])
+		if string(footer[40:]) != trailerMagic || size == 0 || size > uint64(end-trailerLen-imageEnd) {
+			continue
+		}
+		return payload{io.NewSectionReader(file, end-trailerLen-int64(size), int64(size)), hex.EncodeToString(footer[8:40])}, nil
+	}
+	return payload{}, errors.New("Файл BlockHarbor повреждён или передан не полностью. Скопируйте EXE повторно.")
 }
 
 func localPath(name string) bool {

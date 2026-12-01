@@ -1,43 +1,49 @@
 #downloadProgress {
   position: fixed;
-  inset: auto max(18px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) auto;
+  inset: auto auto max(20px, env(safe-area-inset-bottom)) calc(50% + var(--sidebar-width, 0px) / 2);
+  transform: translateX(-50%);
   margin: 0;
   z-index: 50;
   box-sizing: border-box;
-  width: min(380px, calc(100vw - 36px));
-  max-height: min(42dvh, 300px);
+  width: min(720px, calc(100% - var(--sidebar-width, 0px) - 36px));
+  max-height: min(32dvh, 190px);
   overflow: auto;
-  padding: 16px;
-  border: 1px solid #475f4a;
+  padding: 12px 16px;
+  border: 1px solid var(--control-border);
   border-radius: 12px;
-  background: #1e2b24;
+  background: var(--card);
   color: var(--text);
-  box-shadow: 0 8px 30px #07110c66;
-  font-size: 13px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  scrollbar-width: thin;
-  scrollbar-color: #59695d transparent;
+  box-shadow: 0 8px 30px #0005;
+  font-size: 12px;
+  line-height: 1.4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 16px;
   pointer-events: none;
 }
 #downloadProgress[hidden], #downloadProgress [hidden] { display: none; }
 #downloadProgress::backdrop { background: transparent; pointer-events: none; }
-.download-progress-heading { display: flex; align-items: center; gap: 9px; }
-.download-progress-heading > i { flex: none; color: var(--lime); }
-#downloadProgress p { margin: 9px 0; }
-.download-progress-message { font-size: 12px; color: var(--muted); }
-#downloadProgress progress { width: 100%; height: 6px; accent-color: var(--lime); display: block; border: 0; border-radius: 99px; overflow: hidden; }
-#downloadProgress progress::-webkit-progress-bar { background: #35453a; border-radius: 99px; }
+.download-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.download-progress-heading > strong:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-download-percent] { color: var(--lime); font-variant-numeric: tabular-nums; flex: none; }
+#downloadProgress p { margin: 0; }
+.download-progress-message { grid-column: 1; grid-row: 3; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+#downloadProgress progress { grid-column: 1 / -1; grid-row: 2; width: 100%; height: 5px; accent-color: var(--lime); display: block; border: 0; border-radius: 99px; overflow: hidden; }
+#downloadProgress progress::-webkit-progress-bar { background: var(--line); border-radius: 99px; }
 #downloadProgress progress::-webkit-progress-value { background: var(--lime); border-radius: 99px; }
 #downloadProgress progress::-moz-progress-bar { background: var(--lime); border-radius: 99px; }
-.download-progress-metric, .download-progress-summary { font-variant-numeric: tabular-nums; font-size: 12px; }
-.download-progress-summary { color: var(--muted); }
-.download-progress-actions { display: flex; gap: 8px; margin-top: 12px; }
-.download-progress-actions > .btn { flex: 1; min-width: 0; min-height: 34px; height: auto; padding: 6px 8px; font-size: 11px; white-space: normal; pointer-events: auto; }
+.download-progress-metric, .download-progress-summary { font-variant-numeric: tabular-nums; font-size: 11px; color: var(--muted); }
+.download-progress-metric { grid-column: 2; grid-row: 3; text-align: right; }
+.download-progress-summary { grid-column: 1 / -1; grid-row: 4; }
+.download-progress-actions { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: end; gap: 8px; }
+.download-progress-actions > .btn { flex: none; min-width: 0; min-height: 26px; height: 26px; padding: 3px 7px; font-size: 10px; white-space: nowrap; pointer-events: auto; }
 @media (max-height: 560px) {
-  #downloadProgress { max-height: 45dvh; padding: 12px; bottom: 12px; }
-  #downloadProgress p { margin: 6px 0; }
+  #downloadProgress { padding: 8px 12px; max-height: 32dvh; }
 }
-@media (max-width: 480px) {
-  #downloadProgress { right: 12px; width: calc(100vw - 24px); }
+@media (max-width: 600px) {
+  #downloadProgress { gap: 5px 8px; padding: 9px 12px; }
+  .download-progress-heading { grid-column: 1 / -1; }
+  .download-progress-actions { grid-row: 4; }
+  .download-progress-summary { grid-column: 1; grid-row: 4; }
+  .download-progress-metric { grid-column: 2; font-size: 10px; }
 }

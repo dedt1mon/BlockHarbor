@@ -86,6 +86,19 @@ class PreparedFilesTests(unittest.TestCase):
             game._prepare_files(self.version, self.root, {}, self.messages.append)
         install.assert_called_once_with(self.version, self.root, callback={})
 
+    def test_same_size_corrupt_asset_index_reaches_normal_verified_repair(self):
+        index = self.root / "assets/indexes/fixture.json"
+        index.parent.mkdir(parents=True)
+        original = b'{"objects": {}, "virtual": true }'
+        index.write_bytes(original)
+        self.metadata.update(assets="fixture", assetIndex=self.entry(index))
+        game._manifest_path(self.root, self.version).write_text(json.dumps(self.metadata), encoding="utf-8")
+        index.write_bytes(b'{"objects": {}, "virtual": false}')
+        self.assertEqual(index.stat().st_size, len(original))
+        with patch.object(mc.install, "install_minecraft_version") as install:
+            game._prepare_files(self.version, self.root, {}, self.messages.append)
+        install.assert_called_once_with(self.version, self.root, callback={})
+
 
 if __name__ == "__main__":
     unittest.main()

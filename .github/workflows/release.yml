@@ -33,10 +33,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Set up Go for the packaged executable reader
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache: false
       - name: Install dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Verify Python behavior, download paths and shipped static assets
         run: python -m unittest discover -s tests -q
+      - name: Verify unsigned and Authenticode-layout payloads
+        run: go test tools/bootstrap_payload.go tools/bootstrap_payload_test.go
       - name: Validate JavaScript syntax
         shell: bash
         run: |
@@ -47,6 +54,7 @@ jobs:
           node --test tests/ui-pack-install.cjs
           node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
           node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs tests/ui-warning-install.cjs
+          node --test tests/desktop-runtime.cjs
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium
         run: python tools/smoke_ui_layout.py
@@ -67,6 +75,16 @@ jobs:
           retention-days: 14
       - name: Verify background and warning installation in Chromium
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
+      - name: Verify desktop controls, themes, screenshots and centered downloads in Chromium
+        run: python -u tools/smoke_ui_desktop.py --output artifacts/ui-desktop
+      - name: Save desktop interface preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ui-desktop
+          path: artifacts/ui-desktop
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Save background and warning installation preview
         if: always()
         uses: actions/upload-artifact@v4
@@ -89,6 +107,13 @@ jobs:
     if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      BLOCKHARBOR_SIGN_MODE: ${{ vars.BLOCKHARBOR_SIGN_MODE || 'none' }}
+      BLOCKHARBOR_SIGN_SUBJECT: ${{ vars.BLOCKHARBOR_SIGN_SUBJECT }}
+      AZURE_CORE_OUTPUT: none
     steps:
       - name: Checkout exact release sources
         uses: actions/checkout@v4
@@ -112,6 +137,58 @@ jobs:
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           if ($version -notmatch '^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$') { throw "Invalid stable version: $version" }
           "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Validate release signing selection
+        shell: pwsh
+        run: |
+          if ($env:BLOCKHARBOR_SIGN_MODE -notin @("none", "artifact")) { throw "The hosted release supports signing mode none or artifact; certificate-store signing uses a publisher-managed Windows host." }
+          if ($env:BLOCKHARBOR_SIGN_MODE -eq "artifact" -and [string]::IsNullOrWhiteSpace($env:BLOCKHARBOR_SIGN_SUBJECT)) { throw "Set BLOCKHARBOR_SIGN_SUBJECT to the validated publisher certificate subject." }
+          if ($env:BLOCKHARBOR_SIGN_MODE -eq "none") { Write-Host "Unsigned release: no publisher signing profile is configured." }
+
+      - name: Set up the Artifact Signing .NET runtime
+        if: vars.BLOCKHARBOR_SIGN_MODE == 'artifact'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Authenticate publisher signing through GitHub OIDC
+        if: vars.BLOCKHARBOR_SIGN_MODE == 'artifact'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.BLOCKHARBOR_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.BLOCKHARBOR_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.BLOCKHARBOR_AZURE_SUBSCRIPTION_ID }}
+
+      - name: Prepare the publisher's Artifact Signing provider
+        if: vars.BLOCKHARBOR_SIGN_MODE == 'artifact'
+        shell: pwsh
+        env:
+          SIGN_ENDPOINT: ${{ vars.BLOCKHARBOR_SIGN_ENDPOINT }}
+          SIGN_ACCOUNT: ${{ vars.BLOCKHARBOR_SIGN_ACCOUNT }}
+          SIGN_PROFILE: ${{ vars.BLOCKHARBOR_SIGN_PROFILE }}
+        run: |
+          $provider = Join-Path $env:RUNNER_TEMP "blockharbor-signing-provider"
+          New-Item -ItemType Directory -Force -Path $provider | Out-Null
+          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -NonInteractive -Source "https://api.nuget.org/v3/index.json" -OutputDirectory $provider
+          if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned Microsoft Artifact Signing client." }
+          $dlibs = @(Get-ChildItem $provider -Recurse -File -Filter Azure.CodeSigning.Dlib.dll | Where-Object { $_.FullName -match '[\\/](x64|win-x64)[\\/]' })
+          if ($dlibs.Count -ne 1) { throw "Expected exactly one x64 Artifact Signing Dlib." }
+          $metadata = Join-Path $provider "metadata.json"
+          @{
+            Endpoint = $env:SIGN_ENDPOINT
+            CodeSigningAccountName = $env:SIGN_ACCOUNT
+            CertificateProfileName = $env:SIGN_PROFILE
+            CorrelationId = "$env:GITHUB_REPOSITORY/$env:GITHUB_RUN_ID"
+            ExcludeCredentials = @("EnvironmentCredential", "WorkloadIdentityCredential", "ManagedIdentityCredential", "SharedTokenCacheCredential", "VisualStudioCredential", "VisualStudioCodeCredential", "AzurePowerShellCredential", "AzureDeveloperCliCredential", "InteractiveBrowserCredential")
+          } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $metadata -Encoding utf8
+          "BLOCKHARBOR_SIGN_DLIB=$($dlibs[0].FullName)" >> $env:GITHUB_ENV
+          "BLOCKHARBOR_SIGN_METADATA=$metadata" >> $env:GITHUB_ENV
+
+      - name: Check signing prerequisites before building
+        shell: pwsh
+        run: |
+          python tools/windows_signing.py check
+          if ($LASTEXITCODE -ne 0) { throw "Publisher signing is incomplete; refusing an unsigned fallback." }
 
       - name: Build portable Windows x64 launcher
         shell: pwsh
@@ -154,11 +231,13 @@ jobs:
           python tools/build_installer.py --launcher $portable --output $setup --version $env:RELEASE_VERSION --makensis $env:NSIS_COMPILER --nsisdir $env:NSIS_HOME --go go --project-url "https://github.com/dedt1mon/BlockHarbor"
           if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed" }
           Copy-Item $portable (Join-Path $release "BlockHarbor.exe")
+          python tools/windows_signing.py report --output (Join-Path $release "BlockHarbor-signatures.json") $setup $portable
+          if ($LASTEXITCODE -ne 0) { throw "Authenticode release verification failed" }
           python tools/release_update_manifest.py --version $env:RELEASE_VERSION --installer $setup --output (Join-Path $release "BlockHarbor-update.json")
           if ($LASTEXITCODE -ne 0) { throw "Update manifest generation failed" }
           $meta = Get-Content (Join-Path $release "BlockHarbor-update.json") -Raw | ConvertFrom-Json
           if ($meta.version -ne $env:RELEASE_VERSION -or $meta.installer.size -ne (Get-Item $setup).Length -or $meta.installer.sha256 -ne (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()) { throw "Release metadata does not match installer" }
-          $names = @("BlockHarbor-Setup-$env:RELEASE_VERSION.exe", "BlockHarbor.exe", "BlockHarbor-update.json")
+          $names = @("BlockHarbor-Setup-$env:RELEASE_VERSION.exe", "BlockHarbor.exe", "BlockHarbor-update.json", "BlockHarbor-signatures.json")
           $sums = foreach ($name in $names) {
             $hash = (Get-FileHash (Join-Path $release $name) -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $name"
@@ -186,6 +265,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Verify real Windows installer, removal and desktop window
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop
+          if ($LASTEXITCODE -ne 0) { throw "Native Windows visual/desktop verification failed" }
+
+      - name: Save native Windows interface preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-desktop
+          path: artifacts/windows-desktop
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Publish GitHub Release
         shell: pwsh
         env:
@@ -197,6 +293,7 @@ jobs:
             (Join-Path $release $name),
             (Join-Path $release "BlockHarbor.exe"),
             (Join-Path $release "BlockHarbor-update.json"),
+            (Join-Path $release "BlockHarbor-signatures.json"),
             (Join-Path $release "SHA256SUMS.txt")
           )
           $notes = "docs/releases/v$env:RELEASE_VERSION.md"

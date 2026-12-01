@@ -25,7 +25,7 @@ from typing import Callable
 from urllib.parse import parse_qs, quote, urlsplit
 from uuid import UUID
 
-from . import legacy_forge, lifecycle, loader_catalog, preparation, version_ids
+from . import legacy_assets, legacy_forge, lifecycle, loader_catalog, preparation, version_ids
 from .version import VERSION
 
 REDIRECT_URI = "http://localhost:43821/callback"
@@ -545,7 +545,7 @@ def _missing_install_file(cache: Path, base: str, installed: str) -> str | None:
         index = (
             cache / "assets" / "indexes" / (_version_id(metadata["assets"]) + ".json")
         )
-        if not index.is_file():
+        if not _verified_install_file(index, metadata["assetIndex"]):
             return index.name
         objects = json.loads(index.read_text(encoding="utf-8"))["objects"]
         for item in objects.values():
@@ -782,6 +782,7 @@ def _install(
         metadata = json.loads(
             _manifest_path(cache, version).read_text(encoding="utf-8")
         )
+        legacy_assets.prepare(cache, metadata, instance, status)
         if not metadata.get("javaVersion"):
             java_override = _legacy_java(cache, status, callbacks)
         if loader in ("forge", "neoforge"):

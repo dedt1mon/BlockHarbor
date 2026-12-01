@@ -1,0 +1,525 @@
+"""Capture real setup, uninstall and installed desktop UI on clean Windows CI.
+
+No browser fixture, system Python/Java dependency in the launched application,
+user browser profile, Steam start or Minecraft download is used. A runner that
+does not expose an interactive desktop writes an explicit unavailable report;
+UI failures on an available desktop fail the check. Keep the existing functional
+Windows release smoke as a separate required gate.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+from ctypes import wintypes as wt
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import time
+import traceback
+from urllib.request import Request, ProxyHandler, build_opener
+import zlib
+
+
+class Deadline:
+    def __init__(self, seconds):
+        self.end = time.monotonic() + seconds
+
+    def wait(self, predicate, description, seconds=20):
+        end = min(self.end, time.monotonic() + seconds)
+        while time.monotonic() < end:
+            result = predicate()
+            if result:
+                return result
+            time.sleep(0.15)
+        raise TimeoutError(description)
+
+
+def png_bytes(width, height, bgr):
+    """Encode a top-down 32-bit GDI DIB without another runtime dependency."""
+    rgb = bytearray(width * height * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = bgr[2::4], bgr[1::4], bgr[0::4]
+    rows = b"".join(b"\0" + rgb[y * width * 3:(y + 1) * width * 3] for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
+
+
+class ProcessEntry(ctypes.Structure):
+    _fields_ = [("size", wt.DWORD), ("usage", wt.DWORD), ("pid", wt.DWORD),
+                ("heap", ctypes.c_size_t), ("module", wt.DWORD), ("threads", wt.DWORD),
+                ("parent", wt.DWORD), ("priority", wt.LONG), ("flags", wt.DWORD),
+                ("exe", wt.WCHAR * 260)]
+
+
+class Native:
+    def __init__(self):
+        self.user = ctypes.WinDLL("user32", use_last_error=True)
+        self.gdi = ctypes.WinDLL("gdi32", use_last_error=True)
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.callback = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        self.prop_callback = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, ctypes.c_void_p, wt.HANDLE, ctypes.c_size_t)
+        signatures = {
+            "EnumWindows": (wt.BOOL, [self.callback, wt.LPARAM]),
+            "EnumChildWindows": (wt.BOOL, [wt.HWND, self.callback, wt.LPARAM]),
+            "EnumPropsExW": (ctypes.c_int, [wt.HWND, self.prop_callback, wt.LPARAM]),
+            "GetWindowThreadProcessId": (wt.DWORD, [wt.HWND, ctypes.POINTER(wt.DWORD)]),
+            "GetClassNameW": (ctypes.c_int, [wt.HWND, wt.LPWSTR, ctypes.c_int]),
+            "GetWindowTextW": (ctypes.c_int, [wt.HWND, wt.LPWSTR, ctypes.c_int]),
+            "GetWindowRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
+            "GetClientRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
+            "ClientToScreen": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.POINT)]),
+            "GetWindowLongPtrW": (ctypes.c_ssize_t, [wt.HWND, ctypes.c_int]),
+            "GetDlgCtrlID": (ctypes.c_int, [wt.HWND]),
+            "GetDlgItem": (wt.HWND, [wt.HWND, ctypes.c_int]),
+            "IsWindow": (wt.BOOL, [wt.HWND]),
+            "IsWindowVisible": (wt.BOOL, [wt.HWND]),
+            "IsWindowEnabled": (wt.BOOL, [wt.HWND]),
+            "IsIconic": (wt.BOOL, [wt.HWND]),
+            "IsZoomed": (wt.BOOL, [wt.HWND]),
+            "ShowWindow": (wt.BOOL, [wt.HWND, ctypes.c_int]),
+            "SetForegroundWindow": (wt.BOOL, [wt.HWND]),
+            "SetWindowPos": (wt.BOOL, [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int,
+                                      ctypes.c_int, ctypes.c_int, wt.UINT]),
+            "SendMessageTimeoutW": (ctypes.c_ssize_t, [wt.HWND, wt.UINT, wt.WPARAM,
+                 wt.LPARAM, wt.UINT, wt.UINT, ctypes.POINTER(ctypes.c_size_t)]),
+            "PostMessageW": (wt.BOOL, [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]),
+            "GetSystemMetrics": (ctypes.c_int, [ctypes.c_int]),
+            "GetDC": (wt.HDC, [wt.HWND]),
+            "ReleaseDC": (ctypes.c_int, [wt.HWND, wt.HDC]),
+            "OpenInputDesktop": (wt.HANDLE, [wt.DWORD, wt.BOOL, wt.DWORD]),
+            "CloseDesktop": (wt.BOOL, [wt.HANDLE]),
+            "GetProcessWindowStation": (wt.HANDLE, []),
+            "GetUserObjectInformationW": (wt.BOOL, [wt.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                     wt.DWORD, ctypes.POINTER(wt.DWORD)]),
+            "SetThreadDpiAwarenessContext": (ctypes.c_void_p, [ctypes.c_void_p]),
+        }
+        for name, (result, args) in signatures.items():
+            proc = getattr(self.user, name)
+            proc.restype, proc.argtypes = result, args
+        for name, result, args in (
+            ("CreateCompatibleDC", wt.HDC, [wt.HDC]),
+            ("CreateCompatibleBitmap", wt.HBITMAP, [wt.HDC, ctypes.c_int, ctypes.c_int]),
+            ("SelectObject", wt.HANDLE, [wt.HDC, wt.HANDLE]),
+            ("DeleteObject", wt.BOOL, [wt.HANDLE]),
+            ("DeleteDC", wt.BOOL, [wt.HDC]),
+            ("BitBlt", wt.BOOL, [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                  wt.HDC, ctypes.c_int, ctypes.c_int, wt.DWORD]),
+            ("GetDIBits", ctypes.c_int, [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT,
+                                        ctypes.c_void_p, ctypes.c_void_p, wt.UINT]),
+        ):
+            proc = getattr(self.gdi, name)
+            proc.restype, proc.argtypes = result, args
+        for name, result, args in (
+            ("CreateToolhelp32Snapshot", wt.HANDLE, [wt.DWORD, wt.DWORD]),
+            ("Process32FirstW", wt.BOOL, [wt.HANDLE, ctypes.POINTER(ProcessEntry)]),
+            ("Process32NextW", wt.BOOL, [wt.HANDLE, ctypes.POINTER(ProcessEntry)]),
+            ("CloseHandle", wt.BOOL, [wt.HANDLE]),
+        ):
+            proc = getattr(self.kernel, name)
+            proc.restype, proc.argtypes = result, args
+        self.user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+        self.owned_pids = set()
+
+    def available(self):
+        flags = (wt.DWORD * 3)()
+        needed = wt.DWORD()
+        station = self.user.GetProcessWindowStation()
+        visible = self.user.GetUserObjectInformationW(station, 1, flags, ctypes.sizeof(flags), ctypes.byref(needed)) and flags[2] & 1
+        desktop = self.user.OpenInputDesktop(0, False, 1)
+        if desktop:
+            self.user.CloseDesktop(desktop)
+        return bool(visible and desktop and self.user.GetSystemMetrics(0) >= 640 and self.user.GetSystemMetrics(1) >= 480)
+
+    def descendants(self, root):
+        self.owned_pids.add(root)
+        snapshot = self.kernel.CreateToolhelp32Snapshot(2, 0)
+        if snapshot == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        rows = []
+        try:
+            entry = ProcessEntry()
+            entry.size = ctypes.sizeof(entry)
+            more = self.kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            while more:
+                rows.append((entry.pid, entry.parent))
+                more = self.kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        finally:
+            self.kernel.CloseHandle(snapshot)
+        allowed = {root}
+        for _ in range(32):
+            expanded = allowed | {pid for pid, parent in rows if parent in allowed or (pid in self.owned_pids and parent in self.owned_pids)}
+            if expanded == allowed:
+                break
+            allowed = expanded
+        self.owned_pids.update(allowed)
+        return allowed
+
+    def text(self, handle, *, kind=False):
+        value = ctypes.create_unicode_buffer(2048)
+        proc = self.user.GetClassNameW if kind else self.user.GetWindowTextW
+        proc(handle, value, len(value))
+        return value.value
+
+    def windows(self, process, *, native=False):
+        allowed, found = self.descendants(process.pid), []
+
+        @self.callback
+        def visit(handle, _):
+            pid = wt.DWORD()
+            self.user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            classes = ("Chrome_WidgetWin_1", "MozillaWindowClass") if native else ("#32770",)
+            if (pid.value in allowed and self.user.IsWindowVisible(handle)
+                    and self.text(handle, kind=True) in classes):
+                found.append(handle)
+            return True
+
+        self.user.EnumWindows(visit, 0)
+        return found
+
+    def controls(self, window):
+        rows = []
+
+        @self.callback
+        def visit(handle, _):
+            if self.user.IsWindowVisible(handle):
+                rows.append({"hwnd": handle, "id": self.user.GetDlgCtrlID(handle),
+                    "class": self.text(handle, kind=True), "text": self.text(handle),
+                    "enabled": bool(self.user.IsWindowEnabled(handle))})
+            return True
+
+        self.user.EnumChildWindows(window, visit, 0)
+        return rows
+
+    def control(self, window, text):
+        return next((row["hwnd"] for row in self.controls(window) if text in row["text"]), None)
+
+    def send(self, handle, message, wparam=0, lparam=0):
+        result = ctypes.c_size_t()
+        if not self.user.SendMessageTimeoutW(handle, message, wparam, lparam, 3, 1500, ctypes.byref(result)):
+            raise RuntimeError("Window control did not respond within 1.5 seconds")
+        return result.value
+
+    def click(self, handle):
+        if not handle or not self.user.IsWindowEnabled(handle):
+            raise AssertionError("Expected an enabled native button")
+        # Posting lets an installation continue while the test polls its next page.
+        if not self.user.PostMessageW(handle, 0xF5, 0, 0):  # BM_CLICK
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def check(self, handle, checked):
+        if bool(self.send(handle, 0xF0)) != checked:  # BM_GETCHECK
+            self.click(handle)
+            time.sleep(0.15)
+        assert bool(self.send(handle, 0xF0)) == checked
+
+    def marker(self, window):
+        result = []
+
+        @self.prop_callback
+        def visit(_, name, value, __):
+            if name and name > 0xFFFF and value == 1:
+                key = ctypes.wstring_at(name)
+                match = re.fullmatch(r"BlockHarbor\.frame\.([a-f0-9]{24})", key)
+                if match:
+                    result.append(match[1])
+            return True
+
+        self.user.EnumPropsExW(window, visit, 0)
+        return result[0] if result else None
+
+    def capture(self, window, path):
+        self.user.SetForegroundWindow(window)
+        self.user.SetWindowPos(window, wt.HWND(-1), 0, 0, 0, 0, 0x13)
+        time.sleep(0.25)
+        rect = wt.RECT()
+        assert self.user.GetWindowRect(window, ctypes.byref(rect))
+        left, top = max(rect.left, 0), max(rect.top, 0)
+        right, bottom = min(rect.right, self.user.GetSystemMetrics(0)), min(rect.bottom, self.user.GetSystemMetrics(1))
+        width, height = right - left, bottom - top
+        assert 100 <= width <= 7680 and 100 <= height <= 4320, "Window is outside the visible desktop"
+        screen = self.user.GetDC(None)
+        memory = self.gdi.CreateCompatibleDC(screen)
+        bitmap = self.gdi.CreateCompatibleBitmap(screen, width, height)
+        previous = self.gdi.SelectObject(memory, bitmap)
+        try:
+            assert self.gdi.BitBlt(memory, 0, 0, width, height, screen, left, top, 0x40CC0020), "Desktop capture failed"
+            self.gdi.SelectObject(memory, previous)
+            info = ctypes.create_string_buffer(struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, width * height * 4, 0, 0, 0, 0))
+            pixels = ctypes.create_string_buffer(width * height * 4)
+            assert self.gdi.GetDIBits(screen, bitmap, 0, height, pixels, info, 0) == height, "Desktop bitmap read failed"
+            raw = pixels.raw
+            assert len(set(raw[::4])) > 5, "Desktop capture is blank"
+            path.write_bytes(png_bytes(width, height, raw))
+            colors = {"background": bytes.fromhex("161510"), "accent": bytes.fromhex("78f4c5")}
+            counts = {key: sum(raw[index:index + 3] == color for index in range(0, len(raw), 4)) for key, color in colors.items()}
+        finally:
+            self.gdi.SelectObject(memory, previous)
+            self.gdi.DeleteObject(bitmap)
+            self.gdi.DeleteDC(memory)
+            self.user.ReleaseDC(None, screen)
+            self.user.SetWindowPos(window, wt.HWND(-2), 0, 0, 0, 0, 0x13)
+        client, origin = wt.RECT(), wt.POINT(0, 0)
+        self.user.GetClientRect(window, ctypes.byref(client))
+        self.user.ClientToScreen(window, ctypes.byref(origin))
+        return {"file": path.name, "size": [width, height], "outer": [rect.left, rect.top, rect.right, rect.bottom],
+                "clientOrigin": [origin.x, origin.y], "clientSize": [client.right, client.bottom],
+                "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
+                "class": self.text(window, kind=True), "palettePixels": counts,
+                "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in self.controls(window)]}
+
+
+def page(native, process, timer, text, seconds=25):
+    def find():
+        for window in native.windows(process):
+            if native.control(window, text):
+                return window
+        return None
+    return timer.wait(find, "Native page did not appear: " + text, seconds)
+
+
+def kill_owned(process):
+    if process is not None and process.poll() is None:
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], check=False,
+                       timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process.wait(timeout=15)
+
+
+def assert_no_steam():
+    import winreg
+    # Refuse to start the application if this runner can launch a real client.
+    for hive, key in ((winreg.HKEY_CLASSES_ROOT, r"steam\shell\open\command"),
+                      (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam")):
+        try:
+            with winreg.OpenKey(hive, key):
+                raise RuntimeError("Desktop smoke requires a clean runner without Steam")
+        except FileNotFoundError:
+            pass
+    for key in ("ProgramFiles", "ProgramFiles(x86)"):
+        if os.getenv(key) and (Path(os.environ[key]) / "Steam" / "steam.exe").exists():
+            raise RuntimeError("Desktop smoke requires a clean runner without Steam")
+
+
+def owned_app_address(native, window, marker):
+    """Read only the already-owned browser's launch URL, without logging it.
+
+    Normal application startup intentionally does not print its bearer URL.
+    The PID comes from our own descendant HWND and the URL must carry that
+    window's independently registered, one-use marker.
+    """
+    pid = wt.DWORD()
+    native.user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+    if pid.value not in native.owned_pids:
+        raise RuntimeError("Refusing to inspect a browser process not owned by this smoke")
+    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = ("$ErrorActionPreference = 'Stop'; "
+              "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
+              "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = " + str(pid.value) + "'; "
+              "$p.CommandLine | ConvertTo-Json -Compress")
+    result = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+                            capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=15)
+    if result.returncode:
+        raise RuntimeError("Cannot inspect the smoke-owned browser launch address")
+    command = json.loads(result.stdout.lstrip("\ufeff"))
+    match = re.search(r"(http://127\.0\.0\.1:\d+/)\?window=([a-f0-9]{24})#([A-Za-z0-9_-]{32,128})(?=[\s\"]|$)", command or "")
+    if not match or match.group(2) != marker:
+        raise RuntimeError("The owned browser address does not match its registered window marker")
+    return match.group(1), match.group(3)
+
+
+def desktop(native, installed, root, timer, output, report, version):
+    local, data = root / "local", root / "data"
+    local.mkdir()
+    data.mkdir()
+    # Use the application's settings contract before startup so no automatic
+    # update or network-dependent game preparation is needed for this UI check.
+    with sqlite3.connect(data / "settings.sqlite3") as database:
+        database.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        database.executemany("INSERT INTO settings VALUES (?, ?)", [
+            ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "1")])
+    environment = dict(os.environ, LOCALAPPDATA=str(local))
+    windows = Path(os.environ["SystemRoot"])
+    environment["PATH"] = os.pathsep.join((str(windows / "System32"), str(windows)))
+    for variable in ("JAVA_HOME", "JDK_HOME", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP",
+                     "VIRTUAL_ENV", "CONDA_PREFIX", "GOROOT", "GOPATH"):
+        environment.pop(variable, None)
+    assert_no_steam()
+    process = subprocess.Popen([str(installed), "--data", str(data)], env=environment)
+    try:
+        def registered():
+            if process.poll() is not None:
+                raise RuntimeError("Installed launcher exited before its desktop opened")
+            for window in native.windows(process, native=True):
+                marker = native.marker(window)
+                if marker and not native.user.GetWindowLongPtrW(window, -16) & 0x00C00000:
+                    return window, marker
+            return None
+
+        window, marker = timer.wait(registered, "Native launcher did not attach its custom frame", 90)
+        base, token = owned_app_address(native, window, marker)
+        opener = build_opener(ProxyHandler({}))
+
+        def call(path, body=None):
+            headers = {"Authorization": "Bearer " + token}
+            if body is not None:
+                headers["Content-Type"] = "application/json"
+                body = json.dumps(body).encode("utf-8")
+            # Never include authenticated URLs, launch arguments or tokens in reports.
+            with opener.open(Request(base + path, data=body, headers=headers), timeout=8) as response:
+                return json.loads(response.read())
+
+        assert call("api/state")["appVersion"] == version
+        time.sleep(0.8)
+        report["captures"].append(native.capture(window, output / "launcher-normal.png"))
+        report["desktop"] = {"bundledRuntime": True, "isolatedData": True, "captionRemoved": True,
+                             "gameLaunched": False, "steamPresent": False, "automaticUpdates": False,
+                             "visualCaptionReview": "Inspect launcher screenshots for browser-drawn chrome; WS_CAPTION is verified separately."}
+
+        def command(value):
+            result = call("api/action", {"action": "windowControl", "command": value, "marker": marker})
+            assert result.get("ok"), result
+            return result
+
+        command("minimize")
+        timer.wait(lambda: native.user.IsIconic(window), "Native minimize did not minimize the launcher", 5)
+        native.user.ShowWindow(window, 9)  # Restore as the Windows shell would.
+        timer.wait(lambda: not native.user.IsIconic(window), "Windows could not restore the launcher", 5)
+        command("maximize")
+        timer.wait(lambda: native.user.IsZoomed(window), "Native maximize did not maximize the launcher", 5)
+        report["captures"].append(native.capture(window, output / "launcher-maximized.png"))
+        command("maximize")
+        timer.wait(lambda: not native.user.IsZoomed(window), "Native maximize toggle did not restore the launcher", 5)
+        report["captures"].append(native.capture(window, output / "launcher-restored.png"))
+        command("close")
+        timer.wait(lambda: not native.user.IsWindow(window), "Native close did not close the launcher", 15)
+        timer.wait(lambda: process.poll() is not None, "Installed launcher did not shut down after closing its window", 20)
+        assert process.returncode == 0, "Launcher exited unsuccessfully after native close"
+        report["desktop"]["windowControls"] = ["minimize", "maximize", "restore", "close"]
+    finally:
+        kill_owned(process)
+
+
+def run(args, report):
+    # Import the Windows registry guard only when executing on the release host;
+    # the address/capture helpers remain testable on the Linux validation job.
+    from smoke_windows_release import check_registry, digest, ensure_ci
+
+    ensure_ci()
+    native = Native()
+    if not native.available():
+        report.update(status="unavailable", reason="Hosted Windows runner has no accessible interactive input desktop")
+        print("UNAVAILABLE: native screenshots require an interactive Windows desktop")
+        return
+    timer = Deadline(args.timeout)
+    report["interactiveDesktop"] = True
+    with tempfile.TemporaryDirectory(prefix="bh-desktop-smoke-", dir=os.environ["RUNNER_TEMP"]) as temporary:
+        root = Path(temporary)
+        folder = root / "Проверка интерфейса"
+        setup = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve())]) + " /D=" + str(folder))
+        uninstaller_process = None
+        try:
+            def capture(window, name):
+                shot = native.capture(window, args.output / (name + ".png"))
+                assert shot["palettePixels"]["background"] > 1000, "Installer dark background is missing"
+                assert shot["palettePixels"]["accent"] > 20, "Installer BlockHarbor accent is missing"
+                report["captures"].append(shot)
+
+            window = page(native, setup, timer, "Мастер установит")
+            capture(window, "setup-welcome")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, setup, timer, "Выбери папку для приложения")
+            capture(window, "setup-directory")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, setup, timer, "Создать ярлык на рабочем столе")
+            native.check(native.control(window, "Создать ярлык на рабочем столе"), False)
+            native.check(native.control(window, "Помочь закрепить на панели задач"), True)
+            capture(window, "setup-shortcuts")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, setup, timer, "Нажми клавишу Win", 150)
+            capture(window, "setup-pin-help")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, setup, timer, "Запустить BlockHarbor")
+            native.check(native.control(window, "Запустить BlockHarbor"), False)
+            capture(window, "setup-finish")
+            native.click(native.user.GetDlgItem(window, 1))
+            timer.wait(lambda: setup.poll() is not None, "Setup finish button did not exit", 20)
+            assert setup.returncode == 0
+            installed, uninstaller = folder / "BlockHarbor.exe", folder / "Uninstall.exe"
+            assert installed.is_file() and uninstaller.is_file()
+            assert digest(installed) == digest(args.portable)
+            check_registry(folder, args.version)
+            desktop(native, installed, root, timer, args.output, report, args.version)
+            # _?= keeps NSIS on this exact executable/process for reliable GUI
+            # ownership. NSIS documents that it must be the unquoted last arg.
+            uninstaller_process = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)]) + " _?=" + str(folder))
+            window = page(native, uninstaller_process, timer, "Удалить только приложение")
+            app_only = native.control(window, "Удалить только приложение")
+            assert native.send(app_only, 0xF0) == 1, "Uninstaller did not default to retaining personal data"
+            capture(window, "uninstall-choices")
+            # Show the destructive option and confirmation, then go back and
+            # actually remove only the app. Never invoke full cleanup in a UI smoke.
+            native.check(native.control(window, "Удалить приложение и все локальные данные"), True)
+            capture(window, "uninstall-full-selection")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, uninstaller_process, timer, "ВСЕ локальные данные")
+            capture(window, "uninstall-full-confirmation")
+            native.click(native.user.GetDlgItem(window, 3))
+            window = page(native, uninstaller_process, timer, "Удалить только приложение")
+            native.check(native.control(window, "Удалить только приложение"), True)
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, uninstaller_process, timer, "Будут удалены приложение BlockHarbor и его ярлыки")
+            capture(window, "uninstall-preserve-confirmation")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, uninstaller_process, timer, "Приложение BlockHarbor и его ярлыки удалены", 90)
+            capture(window, "uninstall-finish")
+            native.click(native.user.GetDlgItem(window, 1))
+            timer.wait(lambda: uninstaller_process.poll() is not None, "Uninstaller finish did not exit", 20)
+            assert uninstaller_process.returncode == 0
+            assert not installed.exists()
+            assert (root / "data" / "settings.sqlite3").is_file(), "Application-only uninstall removed data"
+            ensure_ci()  # Confirms install registration was removed too.
+            report.update(status="passed", installedPayloadMatchesPortable=True, personalDataRetained=True)
+            print("PASS: real installer, uninstaller and installed launcher screenshots; native caption and window controls")
+        finally:
+            kill_owned(setup)
+            kill_owned(uninstaller_process)
+            uninstaller = folder / "Uninstall.exe"
+            if (folder / "BlockHarbor.exe").exists() and uninstaller.exists():
+                # Only this exact new temporary install, never another registered app.
+                command = subprocess.list2cmdline([str(uninstaller), "/S"]) + " _?=" + str(folder)
+                subprocess.run(command, check=False, timeout=90)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--setup", type=Path, required=True)
+    parser.add_argument("--portable", type=Path, required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--output", type=Path, default=Path("artifacts/windows-desktop"))
+    parser.add_argument("--timeout", type=int, default=420)
+    args = parser.parse_args()
+    if not 60 <= args.timeout <= 540:
+        parser.error("--timeout must be between 60 and 540 seconds")
+    args.output = args.output.resolve()
+    args.output.mkdir(parents=True, exist_ok=True)
+    report = {"status": "failed", "interactiveDesktop": False, "captures": []}
+    try:
+        run(args, report)
+    except Exception as error:
+        # No raw authenticated launch arguments or startup logs are published.
+        report["error"] = type(error).__name__ + ": " + str(error)
+        traceback.print_exc()
+        raise
+    finally:
+        (args.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

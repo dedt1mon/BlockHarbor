@@ -33,6 +33,7 @@ from launcher import (
     distances,
     e4steam,
     features,
+    file_exports,
     friends,
     game_runs,
     lifecycle,
@@ -81,6 +82,8 @@ STATIC = {
     "/style.css": "style.css",
     "/island.js": "island.js",
     "/window.js": "window.js",
+    "/desktop.js": "desktop.js",
+    "/desktop.css": "desktop.css",
     "/icon.png": "icon.png",
     "/icon.svg": "icon.svg",
     "/experience.js": "experience.js",
@@ -143,7 +146,10 @@ class App:
             raise
 
     def _initialize(self, root):
+        fresh_data = not (Path(root) / "settings.sqlite3").exists()
         self.store = WindowStore(root, recover=False)
+        if fresh_data:
+            self.store.set("starterPending", "1")
         self.window = DesktopWindow(root, namespace="window-" + str(self.coordinator.slot))
         # Versions before 1.1 used Microsoft Launcher for the default mode.
         if self.store.get("mode") in ("official", "alias"):
@@ -188,6 +194,22 @@ class App:
         self.features = (self.care, self.experience, self.performance, self.packs, self.sharing, self.community, self.updates)
         self.initial_recovery = False
         self.coordinator.recover = self._recover_shared_state
+
+    def initialize_first_run(self):
+        """Create only metadata on a fresh desktop install; game files wait for Play."""
+        with self.coordinator.operation(), self.store.connection() as db:
+            pending = db.execute("SELECT value FROM settings WHERE key='starterPending'").fetchone()
+            if not pending or pending[0] != "1":
+                return
+            if not db.execute("SELECT 1 FROM profiles LIMIT 1").fetchone():
+                self.store._create(db, "Моя сборка", "1.20.1", "forge")
+            db.execute("REPLACE INTO settings VALUES ('starterPending', '0')")
+
+    def start_steam(self):
+        try:
+            friends.start_background()
+        except OSError:
+            self.experience.notify("Не удалось запустить Steam автоматически. Открой его в разделе «Друзья».", "warning")
 
     def _recover_shared_state(self):
         # Another window could have crashed since this window was opened.
@@ -436,7 +458,7 @@ class App:
         # responsive during downloads without acquiring the game-files lock.
         concurrent = {"diagnostics", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare",
                       "transferCancel", "transferClear", "updateCancelInstall", "updateAutomatic", "updateState", "experienceFavorite",
-                      "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors"}
+                      "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
         if read or action in reads | concurrent:
             return self._feature_action(action, params, read=read)
         with self.coordinator.operation():
@@ -458,7 +480,7 @@ class App:
         if read and action not in reads:
             raise ValueError("Это действие требует запроса на изменение.")
         # Downloads are independent of Minecraft and must remain cancellable.
-        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors"}
+        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
         if action in reads or action in {"packPreview", "shareCreate", "shareInvite", "shareInspect", "shareCompare"}:
             return service.handle(action, params)
         with self.lock:
@@ -1076,7 +1098,7 @@ class App:
             return self.feature_action(action, p)
         # Window-specific selection can change while another window prepares a
         # different build. Every filesystem mutation uses the shared operation lock.
-        if action in {"select", "logout", "folder", "gameRunsFolder", "openSteam"}:
+        if action in {"select", "logout", "folder", "gameRunsFolder", "openSteam", "openDownloads", "saveSkin", "saveDiagnostics"}:
             return self._action(action, p)
         with self.coordinator.operation():
             return self._action(action, p)
@@ -1343,6 +1365,21 @@ class App:
             return self.start_job(apply_online)
         elif action == "openSteam":
             return {"ok": True, "steamAction": friends.open_steam()}
+        elif action == "openDownloads":
+            file_exports.open_downloads()
+            return {"ok": True}
+        elif action == "saveSkin":
+            name = skins.validate_nickname(s.get("nickname") or "BlockHarbor") + ".png"
+            path = file_exports.save_to_downloads(name, skins.normalized_skin(self.skin_path()))
+            return {"ok": True, "name": path.name, "path": str(path),
+                    "message": "Скин сохранён в «Загрузки»: " + path.name}
+        elif action == "saveDiagnostics":
+            text = p.get("text")
+            if not isinstance(text, str) or len(text.encode("utf-8")) > 1024 * 1024:
+                raise ValueError("Размер отчёта должен быть не больше 1 МБ.")
+            path = file_exports.save_to_downloads("BlockHarbor-diagnostics.txt", text.encode("utf-8-sig"))
+            return {"ok": True, "name": path.name, "path": str(path),
+                    "message": "Отчёт сохранён в «Загрузки»: " + path.name}
         elif action in ("prepareSteam", "repairSteamSettings"):
             pid = p["id"]
             profile = s.profile(pid)
@@ -1526,6 +1563,7 @@ class App:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
+    request_queue_size = 64
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1845,7 +1883,15 @@ class Handler(BaseHTTPRequestHandler):
                                     inputs = json.loads(prepared.read(loader_files.SECTION + "/" + loader_files.MANIFEST))
                                     loader_file_count = 1 + len(inputs["libraries"])
                             archive.seek(0)
-                        ticket, cookie = self.app.downloads.issue(archive, name)
+                        if data.get("saveToDownloads") is not True:
+                            ticket, cookie = self.app.downloads.issue(archive, name)
+                    if data.get("saveToDownloads") is True:
+                        with archive:
+                            archive.seek(0)
+                            saved = file_exports.save_stream_to_downloads(name, archive)
+                        return self.reply(200, {"saved": True, "name": saved.name, "path": str(saved),
+                                               "loaderFiles": loader_file_count > 0,
+                                               "loaderFileCount": loader_file_count})
                 except BaseException:
                     archive.close()
                     raise
@@ -1996,9 +2042,13 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             action = data.pop("action")
             if action == "fitWindow":
-                return self.reply(
-                    200, {"attached": self.app.window.adjust(data.get("marker"))}
-                )
+                attached = self.app.window.adjust(data.get("marker"))
+                return self.reply(200, {"attached": attached, "customChrome": getattr(self.app.window, "custom_chrome", False)})
+            if action == "windowControl":
+                if data.get("command") == "downloads":
+                    file_exports.open_downloads()
+                    return self.reply(200, {"ok": True})
+                return self.reply(200, self.app.window.control(data.get("command"), data.get("marker")))
             if action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
                 result = self.app.feature_action(action, data)
             else:
@@ -2025,6 +2075,7 @@ def run():
     app = App(args.data)
     monitor = None
     try:
+        app.initialize_first_run()
         if args.profile:
             app.store.profile(args.profile)
             app.store.set("active", args.profile)
@@ -2055,6 +2106,7 @@ def run():
                 print(url, flush=True)
             else:
                 app.window.show(url)
+                app.start_steam()
                 app.updates.start_auto()
             if not app.closing.is_set():
                 server.serve_forever(poll_interval=0.2)

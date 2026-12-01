@@ -32,6 +32,7 @@ REPOSITORY = "dedt1mon/BlockHarbor"
 API = "https://api.github.com/repos/" + REPOSITORY
 WEB = "https://github.com/" + REPOSITORY
 ASSET_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+_NETWORK_ERRORS = (HTTPError, URLError, TimeoutError, ConnectionError, HTTPException)
 DATA_SCHEMA = 1
 MAX_INSTALLER = 512 * 1024**2
 AUTO_CHECK_INTERVAL = 10 * 60
@@ -46,11 +47,8 @@ def version_key(value):
     return (int(major), int(minor), int(patch), {"alpha": 0, "beta": 1, "rc": 2, None: 3}[channel], int(serial or 0))
 
 
-def _read_json(url, *, hosts={"api.github.com"}, limit=2 * 1024 * 1024, response_headers=None):
+def _read_bytes(url, *, hosts, limit, headers=None, response_headers=None):
     check_cancelled()
-    headers = {"Accept": "application/json"}
-    if hosts == {"api.github.com"}:
-        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     with cancellable_response(open_https(url, hosts, headers=headers)) as response:
         if response_headers:
             response_headers(getattr(response, "headers", {}))
@@ -58,10 +56,21 @@ def _read_json(url, *, hosts={"api.github.com"}, limit=2 * 1024 * 1024, response
     check_cancelled()
     if len(data) > limit:
         raise ValueError("Ответ сервиса обновлений слишком большой.")
+    return data
+
+
+def _json(data):
     try:
         return json.loads(data)
     except (ValueError, UnicodeError) as exc:
         raise ValueError("Сервис обновлений вернул нечитаемый ответ.") from exc
+
+
+def _read_json(url, *, hosts={"api.github.com"}, limit=2 * 1024 * 1024, response_headers=None):
+    headers = {"Accept": "application/json"}
+    if hosts == {"api.github.com"}:
+        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    return _json(_read_bytes(url, hosts=hosts, limit=limit, headers=headers, response_headers=response_headers))
 
 
 def _compatibility(value, version):
@@ -87,12 +96,10 @@ def _compatibility(value, version):
 
 
 def _checksum(url, filename):
-    check_cancelled()
-    with cancellable_response(open_https(url, ASSET_HOSTS)) as response:
-        raw = response.read(128 * 1024 + 1)
-    check_cancelled()
-    if len(raw) > 128 * 1024:
-        raise ValueError("Список контрольных сумм слишком большой.")
+    return _parse_checksum(_read_bytes(url, hosts=ASSET_HOSTS, limit=128 * 1024), filename)
+
+
+def _parse_checksum(raw, filename):
     try:
         content = raw.decode("utf-8")
     except UnicodeError as exc:
@@ -101,6 +108,42 @@ def _checksum(url, filename):
     if len(matches) != 1:
         raise ValueError("Для установщика не опубликована единственная контрольная сумма SHA-256.")
     return matches[0].lower()
+
+
+def _release_asset(row, *, read, decode, limit, api_fallback):
+    """Recover an unavailable public asset through its exact official API ID.
+
+    The release list and its assets use different GitHub paths. A working REST
+    list does not guarantee the public download redirect works. Only network
+    failures qualify; a readable but invalid manifest/checksum stays an error.
+    """
+    try:
+        return read(row["browser_download_url"])
+    except _NETWORK_ERRORS as error:
+        identity = row.get("id")
+        address = API + "/releases/assets/" + str(identity)
+        if (api_fallback is None or type(identity) is not int or not 0 < identity < 2**63
+                or row.get("url") != address
+                or isinstance(error, HTTPError) and error.code not in {403, 404, 408, 429} and not 500 <= error.code < 600):
+            raise
+        try:
+            payload = api_fallback(address, limit)
+            # The alternative route must supply the same uploaded bytes, not
+            # a successful JSON response describing the asset itself.
+            if len(payload) != row["size"]:
+                raise ValueError("Размер файла обновления не совпал с опубликованным релизом.")
+            digest = row.get("digest", "")
+            if isinstance(digest, str) and re.fullmatch(r"sha256:[a-fA-F0-9]{64}", digest):
+                if hashlib.sha256(payload).hexdigest() != digest.split(":", 1)[1].lower():
+                    raise ValueError("Контрольная сумма файла обновления не совпала с опубликованным релизом.")
+            return decode(payload)
+        except _UsePublicRelease as unavailable:
+            # An exhausted shared API quota must not be retried for assets.
+            # Preserve the actual HTTP/transport failure for the shared delay.
+            raise unavailable.__cause__ or error
+        finally:
+            if isinstance(error, HTTPError):
+                error.close()
 
 
 def _asset(release, name, maximum):
@@ -123,7 +166,7 @@ def _asset(release, name, maximum):
     return row
 
 
-def release_info(release):
+def release_info(release, *, api_fallback=None):
     if not isinstance(release, dict) or release.get("draft"):
         raise ValueError("Релиз ещё не опубликован.")
     tag = release.get("tag_name")
@@ -134,14 +177,18 @@ def release_info(release):
     digest = executable.get("digest", "")
     if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-fA-F0-9]{64}", digest):
         sums = _asset(release, "SHA256SUMS.txt", 128 * 1024)
-        digest = "sha256:" + _checksum(sums["browser_download_url"], filename)
+        digest = "sha256:" + _release_asset(
+            sums, read=lambda url: _checksum(url, filename),
+            decode=lambda raw: _parse_checksum(raw, filename), limit=128 * 1024, api_fallback=api_fallback)
     # The only legacy format supported here is the published baseline. New
     # versions must state their data compatibility explicitly in the release.
     if key <= version_key("1.10.0") and key[0] == 1:
         compatibility = {"format": 1, "version": version, "dataSchema": 1, "minDataSchema": 1, "maxDataSchema": 1, "rollbackSafe": True}
     else:
         manifest = _asset(release, "BlockHarbor-update.json", 64 * 1024)
-        compatibility = _read_json(manifest["browser_download_url"], hosts=ASSET_HOSTS, limit=64 * 1024)
+        compatibility = _release_asset(
+            manifest, read=lambda url: _read_json(url, hosts=ASSET_HOSTS, limit=64 * 1024),
+            decode=_json, limit=64 * 1024, api_fallback=api_fallback)
     _compatibility(compatibility, version)
     installer = compatibility.get("installer")
     if installer and (installer["size"] != executable["size"] or installer["sha256"] != digest.split(":", 1)[1].lower()):
@@ -752,6 +799,14 @@ class UpdateService:
             return self._check(status)
 
     def _api_json(self, cache, url):
+        return self._api_request(cache, url, _read_json)
+
+    def _api_asset(self, cache, url, limit):
+        return self._api_request(
+            cache, url, _read_bytes, hosts=ASSET_HOSTS | {"api.github.com"}, limit=limit,
+            headers={"Accept": "application/octet-stream", "X-GitHub-Api-Version": "2022-11-28"})
+
+    def _api_request(self, cache, url, read, **kwargs):
         now = time.time()
         api = cache["api"]
         if now < number(api.get("retryAt")) <= now + MAX_SERVER_RETRY:
@@ -769,8 +824,8 @@ class UpdateService:
             self.source_cache.save(cache)
 
         try:
-            return _read_json(url, response_headers=observed)
-        except (HTTPError, URLError, TimeoutError, ConnectionError, HTTPException) as exc:
+            return read(url, response_headers=observed, **kwargs)
+        except _NETWORK_ERRORS as exc:
             self._require_open()
             if isinstance(exc, HTTPError) and exc.code not in {403, 429} and exc.code < 500:
                 raise
@@ -829,7 +884,7 @@ class UpdateService:
         # Invalid data in a successful API response is not a reason to fall back
         # or choose an older release: integrity errors stay visible.
         selected = max(candidates, key=lambda row: row[0])[1]
-        return release_info(selected), "api"
+        return release_info(selected, api_fallback=lambda url, limit: self._api_asset(cache, url, limit)), "api"
 
     def _apply_check(self, entry, cache, channel, *, cached):
         info = self._cached_info(entry, channel=channel)
@@ -981,7 +1036,7 @@ class UpdateService:
                 except _UsePublicRelease:
                     info = public_release(tag=tag)
                 else:
-                    info = release_info(release)
+                    info = release_info(release, api_fallback=lambda url, limit: self._api_asset(cache, url, limit))
                 self._validate_receipt(info, require_file=False)
                 if info["version"] != version:
                     raise ValueError("Релиз для отката содержит другую версию.")

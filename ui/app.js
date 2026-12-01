@@ -75,11 +75,11 @@ const names = {
   gallery: "Скриншоты",
 };
 const loaders = {
-  vanilla: "Vanilla",
-  fabric: "Fabric",
   forge: "Forge",
+  fabric: "Fabric",
   neoforge: "NeoForge",
   quilt: "Quilt",
+  vanilla: "Vanilla",
 };
 const kinds = {
   mods: ["Моды", "plug", ""],
@@ -233,26 +233,22 @@ function fmt(size) {
 }
 async function api(path, opt = {}) {
   const headers = { ...opt.headers, Authorization: "Bearer " + key };
-  let r;
+  const consume = async response => ({response, data:
+    ["/api/preview", "/api/skin-preview", "/api/skin.png"].includes(path.split("?")[0]) && response.ok
+      ? await response.blob() : await response.json()});
+  let result;
   try {
-    r = await fetch(path, { ...opt, headers });
-  } catch {
-    throw Error(
-      "Связь с приложением прервана. Открой BlockHarbor.exe ещё раз.",
-    );
+    result = window.DesktopUI?.request
+      ? await window.DesktopUI.request(path, { ...opt, headers }, consume)
+      : await consume(await fetch(path, { ...opt, headers }));
+  } catch (error) {
+    if (error?.name === "AbortError" || opt.signal?.aborted || error?.connection) throw error;
+    const failure = Error("Нет ответа от приложения. Повторяем подключение…");
+    failure.connection = true;
+    throw failure;
   }
-  if (
-    [
-      "/api/preview",
-      "/api/skin-preview",
-      "/api/skin.png",
-    ].includes(path.split("?")[0]) &&
-    r.ok
-  )
-    return r.blob();
-  const data = await r.json();
-  if (!r.ok) throw Error(data.error || "Операция не удалась.");
-  return data;
+  if (!result.response.ok) throw Error(result.data.error || "Операция не удалась.");
+  return result.data;
 }
 const act = (action, data = {}) =>
   api("/api/action", {
@@ -749,14 +745,9 @@ function friendsView() {
         ? "e4steam и Public Servers готовы в этой сборке."
         : "Для этой сборки BlockHarbor подготовит сетевые компоненты при следующем запуске с главной страницы."
       : steam.canEnable
-        ? "BlockHarbor установит Fabric и e4steam для существующих миров этой сборки. Миры останутся в той же папке, на той же версии Minecraft."
+        ? "Для этой версии доступна поддержка Steam со сборкой Fabric. Выбери совместимую сборку в разделе «Сборки»."
         : (steam.message || steam.reason || "Для этой версии и загрузчика нет встроенной поддержки Steam.") +
           " Доступны одиночная игра, обычные серверы и другие способы подключения.";
-  const controls = steam.supported
-    ? ""
-    : steam.canEnable
-      ? btn("enableSteam", "Включить Steam в этой сборке", "users", "main")
-      : btn("steamBuild", "Создать сборку для Steam", "plus");
   return (
     head("Игра через Steam", homeBuildPicker()) +
     '<div class="friends-panels"><section class="panel"><div class="line">' +
@@ -770,8 +761,6 @@ function friendsView() {
     esc(readiness) +
     "</p>" +
     '<div class="actions steam-actions">' +
-    controls +
-    (profile ? "" : btn("importBuild", "Загрузить сборку", "download")) +
     btn("openSteam", "Открыть Steam", "users") +
     '<a class="btn" href="' + pages.steamInstall + '" target="_blank" rel="noopener noreferrer">' + ic("download") + 'Скачать Steam</a></div></section>' +
     '<section class="panel"><h3>Пригласить друга</h3>' +
@@ -868,14 +857,15 @@ function profile() {
       : "") +
     "</div></section>" +
     (window.ExperienceUI?.wardrobe() || "") +
-    "</div>"
+    '</div><section class="panel account-entry"><h3>Официальный Minecraft</h3><p>Подключи Microsoft-аккаунт с Minecraft Java Edition. Первый вход проходит через Prism, затем запускай выбранную сборку здесь кнопкой «Играть».</p><div class="actions">' +
+    btn("officialAccount", "Настроить вход Microsoft", "user") + '</div></section>'
   );
 }
 function generalSettings() {
   const modes = [
     ["local", "Локальный профиль"],
-    ["prism", "Microsoft через Prism"],
-    ["direct", "Свой Microsoft Client ID"],
+    ["prism", "Официальный Minecraft · Microsoft через Prism"],
+    ["direct", "Свой Microsoft Client ID · для разработчиков"],
   ];
   return (
     '<div class="panel stack settings-card"><h3>Запуск Minecraft</h3><label>Профиль запуска<select id="mode" class="field">' +
@@ -1210,14 +1200,13 @@ function finishBuild(form, destination) {
   closeDialog();
   navigate(destination);
 }
-function createBox(preferredLoader = "fabric") {
+function createBox(preferredLoader = "forge") {
   modal(
     "Новая сборка",
     '<form id="newForm" class="stack"><label>Название<input class="field" id="buildName" placeholder="Название сборки" maxlength="48" required autofocus></label><div class="field-group"><label>Версия Minecraft<select class="field" id="version" required>' +
       releaseOptions(state.versions, "1.20.1") +
       '</select></label><label>Загрузчик<select class="field" id="loader">' +
       Object.entries(loaders)
-        .sort(([a], [b]) => (a === "fabric" ? -1 : b === "fabric" ? 1 : 0))
         .map(
           ([k, v]) =>
             '<option value="' +
@@ -1296,7 +1285,7 @@ function schedulePoll() {
   clearTimeout(pollTimer);
   if (!state) return;
   // Hidden pages still need an occasional heartbeat for the local server's idle timeout.
-  const delay = document.hidden
+  const delay = pollError ? 3000 : document.hidden
     ? 60000
     : state.job?.busy || lastJob || window.UpdatesUI?.isActive() || window.DownloadProgressUI?.isActive()
       ? 900
@@ -1382,7 +1371,7 @@ async function tick(wake = false) {
     observeProgress(current);
   } catch (e) {
     if (generation !== acceptedJobGeneration || (!pollApplied && request < appliedAppSequence)) return;
-    if (!window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
+    if (!e.connection && !window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
     pollError = e.message;
   } finally {
     activePoll = false;
@@ -1406,20 +1395,23 @@ async function putFile(file, type, id, check = false, dependencies = "", acknowl
   } finally { if (progressId) window.DownloadProgressUI?.end(progressId); }
 }
 let uploadTarget = null;
-async function downloadPlayerFile(path, filename) {
-  const file = await api(path);
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
 async function dispatch(action) {
   for (const extension of [window.ExperienceUI, window.BuildCareUI, window.PackHubUI, window.UpdatesUI]) {
     if (extension?.dispatch && await extension.dispatch(action)) return;
   }
   switch (action) {
+    case "openDownloads":
+      return act("openDownloads");
+    case "reconnect":
+      if (!state) return connect();
+      await refresh();
+      return tick(true);
+    case "officialAccount":
+      await navigateFresh("settings", "general");
+      $("#mode").value = "prism";
+      updateModeHelp();
+      $("#mode").focus();
+      return;
     case "close":
       return closeDialog();
     case "dismissExit":
@@ -1542,11 +1534,10 @@ async function dispatch(action) {
     case "confirmOfficialSkin":
       closeDialog();
       return runJob("uploadSkin");
-    case "downloadSkin":
-      return downloadPlayerFile(
-        "/api/skin.png",
-        (state.nickname || "BlockHarbor") + ".png",
-      );
+    case "downloadSkin": {
+      const result = await act("saveSkin");
+      return notice(result.message);
+    }
     case "pickSkin":
       $("#skinPick").click();
       return;
@@ -1744,19 +1735,14 @@ document.addEventListener("click", async (e) => {
           const result = await api("/api/build-export", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({id: build.id, worlds: false}),
+            body: JSON.stringify({id: build.id, worlds: false, saveToDownloads: true}),
           });
-          const link = document.createElement("a");
-          link.href = result.download;
-          link.download = result.name;
-          document.body.append(link);
-          link.click();
-          link.remove();
+          if (!result.saved) throw Error("Лаунчер не подтвердил сохранение ZIP в «Загрузки».");
           notice(result.loaderFiles
-            ? "ZIP готов: добавлены проверенные файлы NeoForge. Скачивание началось."
+            ? "ZIP сохранён в «Загрузки»: добавлены проверенные файлы NeoForge."
             : build.loader === "neoforge"
-              ? "ZIP готов. Сохранённых файлов NeoForge в нём нет: они будут загружены при первом запуске."
-              : "ZIP готов. Скачивание началось.");
+              ? "ZIP сохранён в «Загрузки». Файлы NeoForge будут загружены при первом запуске."
+              : "ZIP сохранён в «Загрузки»: " + result.name);
         } finally { window.DownloadProgressUI?.end(progressId); }
       });
     }
@@ -1945,8 +1931,13 @@ $("#skinPick").addEventListener("change", async (e) => {
   draft.file = file;
   render();
 });
-refresh()
-  .then(() => {
+let connecting = false, reconnectTimer = 0;
+async function connect() {
+  if (connecting || window.BlockHarborClosing) return;
+  clearTimeout(reconnectTimer);
+  connecting = true;
+  try {
+    await refresh();
     if (state.job.busy) {
       lastJob = state.job.id;
       notice(state.job.message, false, true);
@@ -1954,20 +1945,22 @@ refresh()
     else showGameExit(state.job);
     observeProgress(state.job);
     schedulePoll();
-  })
-  .catch((error) => {
+  } catch (error) {
     $("#view").innerHTML = head(
-      "Не удалось открыть лаунчер",
+      error.connection ? "Подключаемся к BlockHarbor" : "Не удалось открыть лаунчер",
       "",
       esc(error.message),
     );
     const retry = document.createElement("button");
     retry.className = "btn";
     retry.textContent = "Повторить";
-    retry.onclick = () => location.reload();
+    retry.onclick = connect;
     $("#view").append(retry);
-    notice(error.message, true);
-  });
+    if (error.connection) reconnectTimer = setTimeout(connect, 2000);
+    else notice(error.message, true);
+  } finally { connecting = false; }
+}
+connect();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) schedulePoll();
   else if (state) tick(true);

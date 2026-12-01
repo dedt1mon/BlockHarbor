@@ -110,6 +110,18 @@ def sdk_package(cache, lock):
     return package
 
 
+def sdk_destination_parts(raw):
+    """Validate the lock's POSIX spelling before native Windows normalization."""
+    if not isinstance(raw, str) or any(character in raw for character in ("\\", ":", "\0")):
+        raise ValueError("Invalid WebView2 SDK destination")
+    parts = tuple(raw.split("/"))
+    # Empty components reject absolute/UNC paths and noncanonical separators;
+    # ':' also rejects Windows drive-relative paths and alternate data streams.
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError("Invalid WebView2 SDK destination")
+    return parts
+
+
 def install_loader(package, runtime, lock):
     """Validate all selected members before writing any of them."""
     package, runtime = Path(package), Path(runtime)
@@ -118,9 +130,7 @@ def install_loader(package, runtime, lock):
     contents = []
     with ZipFile(package) as archive:
         for member, metadata in lock["members"].items():
-            destination = Path(metadata["destination"])
-            if destination.is_absolute() or ".." in destination.parts or "\\" in str(destination):
-                raise ValueError("Invalid WebView2 SDK destination")
+            destination = sdk_destination_parts(metadata["destination"])
             info = archive.getinfo(member)
             if info.file_size > 1024 * 1024 or archive.namelist().count(member) != 1:
                 raise ValueError("Invalid WebView2 SDK member")
@@ -129,7 +139,7 @@ def install_loader(package, runtime, lock):
                 raise ValueError("WebView2 SDK member does not match its pinned SHA-256")
             contents.append((destination, data))
     for destination, data in contents:
-        target = runtime / destination
+        target = runtime.joinpath(*destination)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     notices = runtime / "webview2-notices"

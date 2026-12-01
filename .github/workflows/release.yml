@@ -192,6 +192,12 @@ jobs:
           python tools/windows_signing.py check
           if ($LASTEXITCODE -ne 0) { throw "Publisher signing is incomplete; refusing an unsigned fallback." }
 
+      - name: Verify native host SDK extraction on Windows
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_native_window_build.py -q
+          if ($LASTEXITCODE -ne 0) { throw "Native host SDK extraction checks failed on Windows." }
+
       - name: Build portable Windows x64 launcher
         shell: pwsh
         run: |

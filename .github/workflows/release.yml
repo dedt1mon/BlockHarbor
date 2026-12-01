@@ -224,6 +224,7 @@ jobs:
       - name: Verify Python regressions and native paths on Windows
         shell: pwsh
         run: |
+          # Include real concurrent session readers and atomic record replacement on Windows.
           python -u tools/run_test_suite.py --output artifacts/tests-windows.json
           if ($LASTEXITCODE -ne 0) { throw "Windows regression checks failed; refusing to package or publish." }
 

@@ -1,10 +1,12 @@
 """Atomic session records survive temporary Windows sharing violations."""
 import json
+import os
 import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from launcher import sessions
 
@@ -114,6 +116,79 @@ class SessionRecordRaceTests(unittest.TestCase):
         self.assertTrue(seen)
         self.assertTrue(all(type(row.get("sequence")) is int and row.get("profiles") == {} for row in seen))
         self.assertEqual(sessions.read_record(self.path)["sequence"], 100)
+
+    def test_held_snapshot_allows_atomic_replacement_and_removal_without_retry(self):
+        old, new = {"sequence": 1, "profiles": {}}, {"sequence": 2, "profiles": {}}
+        sessions.atomic_json(self.path, old)
+        with sessions._record_reader(self.path) as previous:
+            self.assertFalse(os.get_inheritable(previous.fileno()))
+            with patch.object(sessions.time, "sleep", side_effect=AssertionError("our reader blocked atomic replacement")):
+                sessions.atomic_json(self.path, new)
+            self.assertEqual(json.loads(previous.read()), old)
+            self.assertEqual(sessions.read_record(self.path), new)
+            with sessions._record_reader(self.path) as current:
+                with patch.object(sessions.time, "sleep", side_effect=AssertionError("our reader blocked owned removal")):
+                    sessions.remove_record(self.path)
+                self.assertFalse(self.path.exists())
+                self.assertEqual(json.loads(current.read()), new)
+        self.assertEqual(list(self.path.parent.glob("*.tmp")), [])
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows delete-denying external reader")
+    def test_external_reader_without_delete_sharing_still_preserves_old_record_on_denial(self):
+        old = {"sequence": 1, "profiles": {}}
+        sessions.atomic_json(self.path, old)
+        with self.path.open("rb") as external:
+            with patch.object(sessions.time, "sleep"), self.assertRaises(PermissionError):
+                sessions.atomic_json(self.path, {"sequence": 2, "profiles": {}})
+            self.assertEqual(json.loads(external.read()), old)
+            self.assertEqual(sessions.read_record(self.path), old)
+        self.assertEqual(list(self.path.parent.glob("*.tmp")), [])
+
+    def test_opened_snapshot_read_is_bounded_even_if_file_grows_after_stat(self):
+        sessions.atomic_json(self.path, {"sequence": 1})
+        open_record = sessions._record_reader
+
+        def grow(path):
+            path.write_bytes(b'{"value":"' + b"x" * 65536 + b'"}')
+            return open_record(path)
+
+        with patch.object(sessions, "_record_reader", side_effect=grow):
+            self.assertEqual(sessions.read_record(self.path), {})
+
+    def test_windows_reader_closes_exactly_the_owner_when_handle_adoption_fails(self):
+        import ctypes
+
+        for failed_stage in ("adopt", "fdopen", "reparse"):
+            with self.subTest(failed_stage=failed_stage):
+                kernel = SimpleNamespace(CreateFileW=Mock(return_value=1234), CloseHandle=Mock())
+                reader = Mock()
+                reader.fileno.return_value = 23
+                crt = SimpleNamespace(open_osfhandle=Mock(return_value=23))
+                native_os = SimpleNamespace(name="nt", O_RDONLY=0, O_BINARY=0x8000, O_NOINHERIT=0x80,
+                    fdopen=Mock(return_value=reader), close=Mock(),
+                    fstat=Mock(return_value=SimpleNamespace(st_mode=0o100600, st_file_attributes=0x400)))
+                if failed_stage == "adopt":
+                    crt.open_osfhandle.side_effect = OSError("CRT adoption failed")
+                elif failed_stage == "fdopen":
+                    native_os.fdopen.side_effect = OSError("stream creation failed")
+                with (patch.object(ctypes, "WinDLL", return_value=kernel, create=True),
+                      patch.dict("sys.modules", {"msvcrt": crt}),
+                      patch.object(sessions, "os", native_os), self.assertRaises((OSError, ValueError))):
+                    sessions._record_reader(self.path)
+                kernel.CreateFileW.assert_called_once_with(str(self.path), 0x80000000, 5, None, 3, 0x00200000, None)
+                crt.open_osfhandle.assert_called_once_with(1234, 0x8080)
+                if failed_stage == "adopt":
+                    kernel.CloseHandle.assert_called_once_with(1234)
+                    native_os.close.assert_not_called()
+                    reader.close.assert_not_called()
+                elif failed_stage == "fdopen":
+                    kernel.CloseHandle.assert_not_called()
+                    native_os.close.assert_called_once_with(23)
+                    reader.close.assert_not_called()
+                else:
+                    kernel.CloseHandle.assert_not_called()
+                    native_os.close.assert_not_called()
+                    reader.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

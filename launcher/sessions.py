@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import threading
 import time
 from contextlib import contextmanager
@@ -104,11 +105,57 @@ def atomic_json(path, value):
         temp.unlink(missing_ok=True)
 
 
+def _record_reader(path):
+    """Read a stable snapshot without preventing another window's atomic swap."""
+    if os.name != "nt":
+        return path.open("rb")
+
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    # Share read and delete/rename, but not in-place writes. OPEN_REPARSE_POINT
+    # lets us reject a last-component reparse point on the actual opened file.
+    handle = kernel.CreateFileW(str(path), 0x80000000, 1 | 4, None, 3, 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+    except BaseException:
+        kernel.CloseHandle(handle)
+        raise
+    # open_osfhandle transfers ownership to the CRT descriptor. From here,
+    # exactly one fd/file close owns the native handle, including failures.
+    try:
+        reader = os.fdopen(descriptor, "rb")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    try:
+        info = os.fstat(reader.fileno())
+        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Файл состояния окна перенаправлен.")
+    except BaseException:
+        reader.close()
+        raise
+    return reader
+
+
 def read_record(path):
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
             return {}
-        value = json.loads(path.read_text(encoding="utf-8"))
+        with _record_reader(path) as reader:
+            raw = reader.read(65537)
+        if len(raw) > 65536:
+            return {}
+        value = json.loads(raw.decode("utf-8"))
         return value if isinstance(value, dict) else {}
     except (OSError, ValueError, UnicodeError):
         return {}

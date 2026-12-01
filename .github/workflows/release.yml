@@ -111,8 +111,31 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  windows-session-records:
+    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
+    runs-on: windows-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact session record sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install pinned test dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify held snapshots and atomic replacement on Windows
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_session_record_races.py -v
+          if ($LASTEXITCODE -ne 0) { throw "Native Windows session record checks failed." }
+
   release:
-    needs: tests
+    needs: [tests, windows-session-records]
     if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
     runs-on: windows-latest
     timeout-minutes: 45

@@ -85,24 +85,108 @@ def atomic_json(path, value):
     if path.is_symlink() or path.resolve().parent != path.parent.resolve():
         raise ValueError("Файл состояния окна перенаправлен.")
     temp = path.with_name(path.name + "." + secrets.token_hex(6) + ".tmp")
+    created = False
     try:
         with temp.open("x", encoding="utf-8") as output:
+            created = True
             json.dump(value, output, ensure_ascii=False, separators=(",", ":"))
             output.flush()
             os.fsync(output.fileno())
-        # Windows readers and antivirus scanners may briefly hold a handle
+        # External readers and antivirus scanners may briefly hold a handle
         # without FILE_SHARE_DELETE. A tiny bounded retry preserves atomic
         # replacement instead of leaving a stale "preparing" game claim.
         for attempt in range(6):
             try:
-                os.replace(temp, path)
+                _replace_record(temp, path)
                 break
             except OSError as error:
                 if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 5:
                     raise
                 time.sleep(min(.01 * (attempt + 1), .05))
     finally:
-        temp.unlink(missing_ok=True)
+        if created:
+            temp.unlink(missing_ok=True)
+
+
+def _windows_record_change(path, target=None):
+    """Publish/unlink with POSIX semantics while existing snapshots stay valid.
+
+    MoveFileEx (os.replace) rejects an open destination even when every reader
+    shares DELETE. The POSIX rename/disposition classes preserve open snapshots;
+    unsupported filesystems retain the ordinary atomic operation and its retry.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class AttributeTagInfo(ctypes.Structure):
+        _fields_ = [("FileAttributes", ctypes.c_uint32), ("ReparseTag", ctypes.c_uint32)]
+
+    class RenameInfo(ctypes.Structure):
+        _fields_ = [("Flags", ctypes.c_uint32), ("RootDirectory", ctypes.c_void_p),
+            ("FileNameLength", ctypes.c_uint32), ("FileName", ctypes.c_uint16 * 1)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    kernel.GetFileType.argtypes = [wintypes.HANDLE]
+    kernel.GetFileType.restype = wintypes.DWORD
+    kernel.GetFileInformationByHandleEx.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.GetFileInformationByHandleEx.restype = wintypes.BOOL
+    kernel.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.SetFileInformationByHandle.restype = wintypes.BOOL
+    # DELETE | FILE_READ_ATTRIBUTES; non-inheritable and never follow a leaf
+    # reparse point. Readers must still grant DELETE sharing; ACLs still apply.
+    handle = kernel.CreateFileW(str(path.absolute()), 0x10000 | 0x80, 1 | 2 | 4, None, 3, 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        info = AttributeTagInfo()
+        if not kernel.GetFileInformationByHandleEx(handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if kernel.GetFileType(handle) != 1 or info.FileAttributes & (0x10 | 0x400):
+            raise ValueError("Файл состояния окна перенаправлен.")
+        if target is None:
+            # FILE_DISPOSITION_DELETE | FILE_DISPOSITION_POSIX_SEMANTICS.
+            disposition = ctypes.c_uint32(1 | 2)
+            changed = kernel.SetFileInformationByHandle(handle, 21, ctypes.byref(disposition), ctypes.sizeof(disposition))
+        else:
+            # DWORD sizes and the UTF-16 byte count are independent of Python's
+            # wchar_t width; HANDLE retains its native pointer alignment.
+            name = str(target.absolute()).encode("utf-16-le")
+            buffer = ctypes.create_string_buffer(max(ctypes.sizeof(RenameInfo), RenameInfo.FileName.offset + len(name) + 2))
+            rename = RenameInfo.from_buffer(buffer)
+            rename.Flags = 1 | 2  # REPLACE_IF_EXISTS | POSIX_SEMANTICS, never IGNORE_READONLY.
+            rename.RootDirectory = None
+            rename.FileNameLength = len(name)
+            ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.FileName.offset, name, len(name))
+            changed = kernel.SetFileInformationByHandle(handle, 22, buffer, len(buffer))
+        if changed:
+            return True
+        error = ctypes.get_last_error()
+        if error in {1, 50, 87, 120}:  # Unsupported information class/API/filesystem.
+            return False
+        raise ctypes.WinError(error)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _replace_record(source, target):
+    if os.name == "nt" and _windows_record_change(source, target):
+        return
+    os.replace(source, target)
+
+
+def _unlink_record(path):
+    if os.name == "nt":
+        try:
+            if _windows_record_change(path):
+                return
+        except FileNotFoundError:
+            return
+    path.unlink(missing_ok=True)
 
 
 def _record_reader(path):
@@ -169,7 +253,7 @@ def remove_record(path):
     """
     for attempt in range(6):
         try:
-            path.unlink(missing_ok=True)
+            _unlink_record(path)
             return
         except OSError as error:
             if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 5:

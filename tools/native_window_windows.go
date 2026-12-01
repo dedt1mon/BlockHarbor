@@ -85,6 +85,8 @@ var (
 	postQuit          = user.NewProc("PostQuitMessage")
 	getClientRect     = user.NewProc("GetClientRect")
 	getWindowRect     = user.NewProc("GetWindowRect")
+	getWindowLong     = user.NewProc("GetWindowLongPtrW")
+	setWindowLong     = user.NewProc("SetWindowLongPtrW")
 	setWindowPos      = user.NewProc("SetWindowPos")
 	setWindowText     = user.NewProc("SetWindowTextW")
 	monitorFromWindow = user.NewProc("MonitorFromWindow")
@@ -336,6 +338,29 @@ func (h *host) resize() {
 		// Win64 passes a 16-byte RECT value indirectly (Microsoft x64 ABI).
 		comCall(h.controller, controllerBounds, uintptr(unsafe.Pointer(&rect)))
 	}
+}
+
+func (h *host) removeSystemCaption() bool {
+	// CreateWindowEx can add WS_CAPTION to an overlapped top-level window.
+	// Apply our frame to this process's newly created HWND before displaying it.
+	// SetWindowLongPtr caches frame data; SWP_FRAMECHANGED invokes NCCALCSIZE.
+	// https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setwindowlongptrw
+	// https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setwindowpos
+	const caption = uintptr(0x00C00000)
+	const controls = uintptr(0x000F0000)                    // THICKFRAME|SYSMENU|MINIMIZEBOX|MAXIMIZEBOX
+	style, _, _ := getWindowLong.Call(h.hwnd, ^uintptr(15)) // GWL_STYLE (-16)
+	if style&controls != controls {
+		return false
+	}
+	previous, _, _ := setWindowLong.Call(h.hwnd, ^uintptr(15), style&^caption)
+	if previous == 0 { // The verified previous style is nonzero.
+		return false
+	}
+	if ok, _, _ := setWindowPos.Call(h.hwnd, 0, 0, 0, 0, 0, 0x0037); ok == 0 {
+		return false // NOMOVE|NOSIZE|NOZORDER|NOACTIVATE|FRAMECHANGED
+	}
+	actual, _, _ := getWindowLong.Call(h.hwnd, ^uintptr(15))
+	return actual&caption == 0 && actual&controls == controls
 }
 
 func (h *host) settings() bool {
@@ -751,6 +776,11 @@ func runHost() int {
 	h.hwnd, _, _ = createWindow.Call(0x40000, uintptr(unsafe.Pointer(&className[0])), uintptr(unsafe.Pointer(&title[0])),
 		windowStyle, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, instance, 0)
 	if h.hwnd == 0 {
+		return 3
+	}
+	if !h.removeSystemCaption() {
+		h.exitCode = 3
+		destroyWindow.Call(h.hwnd)
 		return 3
 	}
 	showWindow.Call(h.hwnd, 5)

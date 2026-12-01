@@ -181,6 +181,49 @@ class DesktopNativeApiTests(unittest.TestCase):
             result = response.read()
             return (result if raw else json.loads(result)), response.headers
 
+    def test_state_observes_genuine_page_and_fit_handshakes_without_triggering_them(self):
+        self.frame._identity.return_value = (window.NATIVE_HOST_CLASS, "BlockHarbor", 320)
+        with self.assertRaises(HTTPError) as failure:
+            self.request("/api/state", auth=False)
+        self.assertEqual(failure.exception.code, 403)
+        original = self.app.window.registration_state
+
+        def observe():
+            self.assertFalse(self.app.lifecycle_lock._is_owned())
+            return original()
+
+        # Own-PID discovery already recorded an HWND. Read-only observation must
+        # still wait for the page's load event and its own authenticated fit.
+        with patch.object(self.app.window, "registration_state", side_effect=observe), \
+                patch.object(self.app.window, "_discover", side_effect=AssertionError("state must not discover a window")), \
+                patch.object(self.app.window, "adjust", side_effect=AssertionError("state must not register a window")):
+            state, _ = self.request("/api/state")
+            self.assertEqual(state["windowState"], {"pageOpened": False, "attached": False, "customChrome": False})
+            page = "c" * 24
+            self.request("/api/window", {"token": self.app.token, "event": "opened", "page": page})
+            state, _ = self.request("/api/state")
+            self.assertEqual(state["windowState"], {"pageOpened": True, "attached": False, "customChrome": False})
+            self.frame.set_icons.assert_not_called()
+            self.frame.constrain.assert_not_called()
+            self.frame.user.EnumWindows.assert_not_called()
+
+        self.request("/api/action", {"action": "fitWindow", "marker": self.app.window.marker})
+        state, _ = self.request("/api/state")
+        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": True, "customChrome": True})
+        self.assertTrue(all(type(value) is bool for value in state["windowState"].values()))
+        self.request("/api/window", {"token": self.app.token, "event": "closed", "page": page})
+        state, _ = self.request("/api/state")
+        self.assertFalse(state["windowState"]["pageOpened"])
+
+    def test_state_distinguishes_browser_fallback_and_stopped_host(self):
+        self.app.page_event("opened", "d" * 24)
+        self.request("/api/action", {"action": "fitWindow", "marker": self.app.window.marker})
+        state, _ = self.request("/api/state")
+        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": True, "customChrome": False})
+        self.app.window.stopped = True
+        state, _ = self.request("/api/state")
+        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": False, "customChrome": False})
+
     def test_window_route_requires_token_origin_and_issued_marker(self):
         data = {"action": "windowControl", "command": "minimize", "marker": self.app.window.marker, "hwnd": 999}
         for auth, origin in ((False, None), (True, "https://foreign.example")):

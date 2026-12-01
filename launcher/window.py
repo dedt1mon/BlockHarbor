@@ -472,6 +472,13 @@ class DesktopWindow:
         self._native_helper = False
         self._helper_fallback_used = False
 
+    def registration_state(self):
+        """Observe the frontend handshake without adopting or adjusting an HWND."""
+        with self.lock:
+            attached = bool(not self.stopped and not self.awaiting_registration
+                            and self.native and self.native.hwnd)
+            return {"attached": attached, "customChrome": bool(attached and self.custom_chrome)}
+
     def _discover(self):
         if not self.native or self.native.hwnd or not self.marker:
             return

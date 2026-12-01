@@ -278,7 +278,7 @@ jobs:
         shell: pwsh
         run: ./tools/ensure_ci_webview2.ps1
 
-      - name: Verify real clicks, themed setup and the packaged WebView2 window
+      - name: Verify real clicks, loaded WebView2 interface and native window controls
         timeout-minutes: 10
         shell: pwsh
         run: |

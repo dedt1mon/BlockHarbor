@@ -380,6 +380,13 @@ class App:
         return bool(pending and pending[0] == self.page and time.monotonic() >= pending[1]
                     and self.window.page_closed())
 
+    def window_state(self):
+        # Page load and native registration are separate frontend events. Read
+        # each owner under its own lock; observing state must never force a fit.
+        with self.lifecycle_lock:
+            opened = bool(self.page) and self.page_close is None
+        return {"pageOpened": opened, **self.window.registration_state()}
+
     def __del__(self):
         coordinator = getattr(self, "coordinator", None)
         if coordinator:
@@ -540,6 +547,7 @@ class App:
         estimated = automatic_heap()
         return {
             "appVersion": VERSION,
+            "windowState": self.window_state(),
             "capabilities": features.capabilities(),
             "experience": {"preferences": self.experience.preferences()},
             "notificationUnread": self.experience.notification_unread(),

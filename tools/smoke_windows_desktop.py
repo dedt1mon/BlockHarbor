@@ -122,6 +122,41 @@ def usable_restored_window(state, desktop_size):
             and min(bottom, height) - max(top, 0) >= 400)
 
 
+def frontend_ready(state):
+    """PID/window registration alone does not mean the page has loaded."""
+    window = state.get("windowState") if isinstance(state, dict) else None
+    return isinstance(window, dict) and all(window.get(key) is True
+        for key in ("pageOpened", "attached", "customChrome"))
+
+
+def native_content_pixels(width, height, bgr, dpi=96):
+    """Inspect the rendered main view below the static header and sidebar.
+
+    The fresh dark home has text and a detailed hero. A blank native surface or
+    the static HTML shell alone cannot satisfy these content measurements.
+    """
+    scale = max(1, dpi) / 96
+    css_width = width / scale
+    sidebar = 65 if css_width <= 720 else 184 if css_width <= 1030 else 226
+    left, top = round((sidebar + 30) * scale), round(140 * scale)
+    right, bottom = width - round(20 * scale), height - round(15 * scale)
+    count, dark, bright, colors = 0, 0, 0, set()
+    for y in range(max(0, top), min(height, bottom)):
+        for x in range(max(0, left), min(width, right)):
+            pixel = bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+            count += 1
+            dark += max(pixel) < 100
+            bright += min(pixel) > 180
+            colors.add(tuple(channel // 16 for channel in pixel))
+    return {"sampledPixels": count, "darkFraction": dark / count if count else 0,
+            "brightPixels": bright, "quantizedColors": len(colors)}
+
+
+def rendered_main_content(pixels):
+    return (pixels["sampledPixels"] > 0 and pixels["darkFraction"] >= 0.35
+            and pixels["brightPixels"] >= 200 and pixels["quantizedColors"] >= 24)
+
+
 def native_header_pixels(width, height, bgr, dpi=96):
     """Detect the observed pale browser caption and popup in the fresh dark UI.
 
@@ -423,7 +458,7 @@ class Native:
             self.user.SetWindowPos(window, wt.HWND(-1), 0, 0, 0, 0, 0x13)
             time.sleep(0.25)
         rect = wt.RECT()
-        assert self.user.GetWindowRect(window, ctypes.byref(rect))
+        assert self.user.GetWindowRect(window, ctypes.byref(rect)), "Native window bounds are unavailable"
         left, top = max(rect.left, 0), max(rect.top, 0)
         right, bottom = min(rect.right, self.user.GetSystemMetrics(0)), min(rect.bottom, self.user.GetSystemMetrics(1))
         width, height = right - left, bottom - top
@@ -439,8 +474,10 @@ class Native:
             pixels = ctypes.create_string_buffer(width * height * 4)
             assert self.gdi.GetDIBits(screen, bitmap, 0, height, pixels, info, 0) == height, "Desktop bitmap read failed"
             raw = pixels.raw
-            assert len(set(raw[::4])) > 5, "Desktop capture is blank"
+            # Save even a blank loading/error surface. Content validation belongs
+            # to the success gate, otherwise diagnostics lose the failed state.
             path.write_bytes(png_bytes(width, height, raw))
+            blue_values = len(set(raw[::4]))
             colors = {"background": bytes.fromhex("161510"), "accent": bytes.fromhex("78f4c5")}
             counts = {key: sum(raw[index:index + 3] == color for index in range(0, len(raw), 4)) for key, color in colors.items()}
             primary_accent = None
@@ -466,8 +503,10 @@ class Native:
                 "clientOrigin": [origin.x, origin.y], "clientSize": [client.right, client.bottom],
                 "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
                 "class": kind, "palettePixels": counts, "primaryAccentPixels": primary_accent,
+                "blueChannelValues": blue_values,
                 "dpi": dpi, "windowPlacement": self.window_state(window)["windowPlacement"],
                 "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
+                "nativeContentPixels": native_content_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
                 "inputState": self.input_state(window),
                 "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in self.controls(window)]}
 
@@ -498,6 +537,8 @@ class Native:
                     row.update(self.capture(window, self.output / f"failure-{process.pid}-{index}.png", focus=False))
                 except Exception as error:
                     row["captureError"] = type(error).__name__
+                    if isinstance(error, AssertionError):
+                        row["captureMessage"] = str(error)
         except Exception as error:
             diagnosis["diagnosticError"] = type(error).__name__
 
@@ -648,30 +689,49 @@ def desktop(native, installed, root, timer, output, report, version):
             with opener.open(Request(base + path, data=body, headers=headers), timeout=8) as response:
                 return json.loads(response.read())
 
-        assert call("api/state")["appVersion"] == version
-        fitted = call("api/action", {"action": "fitWindow", "marker": marker})
-        assert fitted.get("attached") and fitted.get("customChrome"), "Packaged host did not attach its HTML titlebar"
-        time.sleep(0.8)
+        def loaded():
+            if process.poll() is not None:
+                raise RuntimeError("Installed launcher exited before its frontend loaded")
+            state = call("api/state")
+            return state if frontend_ready(state) else None
+
+        # Only the page's own load event and fitWindow request can establish this
+        # state. Never attach on its behalf: PID discovery can precede WebView2.
+        frontend = timer.wait(loaded, "Native frontend did not load and attach its HTML titlebar", 30)
+        assert frontend["appVersion"] == version
         report["desktop"] = {"bundledRuntime": True, "isolatedData": True, "captionRemoved": True,
                              "gameLaunched": False, "steamPresent": False, "automaticUpdates": False,
                              "hostClass": NATIVE_HOST_CLASS, "packagedNativeHostVerified": True,
-                             "browserFallback": False, "windowStates": {}}
+                             "browserFallback": False, "frontendState": frontend["windowState"], "windowStates": {}}
 
         def restored():
             state = native.window_state(window)
             bounds = (native.user.GetSystemMetrics(0), native.user.GetSystemMetrics(1))
             return state if usable_restored_window(state, bounds) else None
 
-        def capture(name):
-            shot = native.capture(window, output / (name + ".png"))
+        def capture(name, *, wait_for_content=False):
+            attempted = False
+
+            def rendered():
+                nonlocal attempted
+                shot = native.capture(window, output / (name + ".png"), focus=not attempted)
+                attempted = True
+                if not wait_for_content or rendered_main_content(shot["nativeContentPixels"]):
+                    return shot
+                return None
+
+            shot = (timer.wait(rendered, "Native frontend loaded but its main view did not render", 15)
+                    if wait_for_content else rendered())
             report["captures"].append(shot)
+            assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
             assert shot["class"] == NATIVE_HOST_CLASS and shot["windowPlacement"], "Native helper placement is unavailable"
+            assert rendered_main_content(shot["nativeContentPixels"]), "Native launcher main view is blank or unrendered"
             assert shot["nativeHeaderPixels"]["topDarkFraction"] >= 0.9, "Native launcher has a pale browser-drawn caption"
             assert shot["nativeHeaderPixels"]["upperRightPaleFraction"] < 0.1, "Native launcher has a pale browser popup over its controls"
 
         states = report["desktop"]["windowStates"]
         states["normal"] = timer.wait(restored, "Native launcher has no usable normal window", 5)
-        capture("launcher-normal")
+        capture("launcher-normal", wait_for_content=True)
 
         def command(value):
             result = call("api/action", {"action": "windowControl", "command": value, "marker": marker})
@@ -724,6 +784,7 @@ def run(args, report):
             def capture(window, name):
                 shot = native.capture(window, args.output / (name + ".png"))
                 report["captures"].append(shot)
+                assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
                 assert shot["palettePixels"]["background"] > 1000, "Installer dark background is missing"
                 assert shot["palettePixels"]["accent"] > 20, "Installer BlockHarbor accent is missing"
                 assert (shot["primaryAccentPixels"] or 0) > 20, "Installer primary button theme is missing"

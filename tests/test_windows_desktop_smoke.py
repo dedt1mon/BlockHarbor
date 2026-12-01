@@ -151,6 +151,41 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(row["outer"], [-32000, -32000, -31800, -31900])
         self.assertTrue(row["iconic"])
         self.assertEqual(row["captureError"], "AssertionError")
+        self.assertEqual(row["captureMessage"], "Window is outside the visible desktop")
+
+    def test_failure_saves_blank_owned_surface_for_diagnosis(self):
+        native = smoke.Native.__new__(smoke.Native)
+        native.report, native.failure_pids = {}, set()
+        native.windows = Mock(return_value=[55])
+        native.marker = lambda _: self.marker
+        native.text = lambda *_, **__: smoke.NATIVE_HOST_CLASS
+        native.controls = lambda _: []
+        native.input_state = lambda _: {}
+        native.window_state = lambda _: {"outer": [0, 0, 100, 100], "windowPlacement": {"showCmd": 1}}
+
+        def rectangle(_, address):
+            value = ctypes.cast(address, ctypes.POINTER(wintypes.RECT)).contents
+            value.left, value.top, value.right, value.bottom = 0, 0, 100, 100
+            return True
+
+        def bitmap(_screen, _bitmap, _start, height, pixels, _info, _usage):
+            pixels.raw = bytes.fromhex("16151000") * 100 * height
+            return height
+
+        native.user = SimpleNamespace(GetWindowRect=rectangle, GetSystemMetrics=lambda _: 100,
+            GetDC=Mock(return_value=1), ReleaseDC=Mock(return_value=1), GetDlgItem=Mock(return_value=0),
+            GetClientRect=rectangle, ClientToScreen=Mock(return_value=True), GetDpiForWindow=lambda _: 96,
+            GetWindowLongPtrW=lambda *_: 0x160F0000)
+        native.gdi = SimpleNamespace(CreateCompatibleDC=Mock(return_value=2),
+            CreateCompatibleBitmap=Mock(return_value=3), SelectObject=Mock(return_value=4),
+            BitBlt=Mock(return_value=True), GetDIBits=bitmap, DeleteObject=Mock(), DeleteDC=Mock())
+        with tempfile.TemporaryDirectory() as temporary:
+            native.output = Path(temporary)
+            native.failure(SimpleNamespace(pid=1234, poll=lambda: None), "Desktop", browser=True)
+            row = native.report["failureDiagnostics"][0]["windows"][0]
+            self.assertEqual(row["blueChannelValues"], 1)
+            self.assertNotIn("captureError", row)
+            self.assertTrue((native.output / row["file"]).read_bytes().startswith(b"\x89PNG"))
 
     def test_window_placement_uses_desktop_abi_and_preserves_normal_bounds(self):
         self.assertEqual(ctypes.sizeof(smoke.WindowPlacement), 44)
@@ -190,6 +225,44 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                        {"outer": [0, 0, 1024, 100]}, {"outer": [800, 0, 1824, 720]}):
             with self.subTest(update=update):
                 self.assertFalse(smoke.usable_restored_window({**state, **update}, (1024, 720)))
+
+    def test_frontend_readiness_requires_page_open_and_actual_custom_attachment(self):
+        ready = {"pageOpened": True, "attached": True, "customChrome": True}
+        self.assertTrue(smoke.frontend_ready({"windowState": ready}))
+        self.assertFalse(smoke.frontend_ready({}))
+        self.assertFalse(smoke.frontend_ready({"windowState": None}))
+        for field in ready:
+            for incomplete in (False, None, 1, "true"):
+                with self.subTest(field=field, incomplete=incomplete):
+                    self.assertFalse(smoke.frontend_ready({"windowState": {**ready, field: incomplete}}))
+
+    def test_rendered_main_pixels_reject_blank_surface_and_static_shell(self):
+        width, height = 1024, 720
+        pixels = bytearray(bytes.fromhex("16151000") * width * height)
+        self.assertFalse(smoke.rendered_main_content(smoke.native_content_pixels(width, height, pixels)))
+        # A colourful native/static caption and sidebar do not prove #view rendered.
+        for y in range(0, 100):
+            for x in range(0, width):
+                offset = (y * width + x) * 4
+                pixels[offset:offset + 3] = bytes((x % 256, y % 256, (x + y) % 256))
+        for y in range(100, height):
+            for x in range(0, 184):
+                offset = (y * width + x) * 4
+                pixels[offset:offset + 3] = bytes((x % 256, y % 256, (x + y) % 256))
+        self.assertGreater(len(set(pixels[::4])), 5)
+        self.assertFalse(smoke.rendered_main_content(smoke.native_content_pixels(width, height, pixels)))
+        # Home-view text and a small detailed hero region provide rendered content.
+        for y in range(150, 160):
+            start = (y * width + 260) * 4
+            pixels[start:start + 40 * 4] = bytes.fromhex("ecf3f100") * 40
+        for y in range(250, 280):
+            for x in range(260, 520):
+                offset = (y * width + x) * 4
+                pixels[offset:offset + 3] = bytes((x % 256, y % 256, (x + y) % 256))
+        content = smoke.native_content_pixels(width, height, pixels)
+        self.assertTrue(smoke.rendered_main_content(content), content)
+        self.assertFalse(smoke.rendered_main_content(smoke.native_content_pixels(
+            width, height, bytes.fromhex("ffffff00") * width * height)))
 
     def test_dark_host_pixel_probe_rejects_browser_caption_and_translate_popup(self):
         for dpi in (96, 192):

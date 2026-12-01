@@ -454,21 +454,24 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(native.send.call_count, 3)
 
     def test_keyboard_waits_for_the_clicked_radio_to_receive_focus_without_reclicking(self):
-        native = self.click_native()
-        ready = {"guiThreadAvailable": True, "rootIsForeground": True, "focusHwnd": 55}
-        native.input_state.side_effect = [{**ready, "focusHwnd": 99}, ready, ready]
-        native.user.SendInput.return_value = 2
-        with patch.object(smoke.time, "sleep"):
-            native.key(10, 55, 0x28)
-        native.user.SendInput.assert_called_once()
-        count, events, size = native.user.SendInput.call_args.args
-        self.assertEqual(count, 2)
-        self.assertEqual(size, ctypes.sizeof(smoke.Input))
-        self.assertEqual([event.type for event in events], [1, 1])
-        self.assertEqual([event.ki.wVk for event in events], [0x28, 0x28])
-        self.assertEqual([event.ki.dwFlags for event in events], [0, 2])
-        native.user.SetForegroundWindow.assert_not_called()
-        self.assertEqual(native.report["installerKeys"][0]["controlHwnd"], 55)
+        for virtual_key, expected_flags in ((0x25, [1, 3]), (0x26, [1, 3]),
+                                          (0x27, [1, 3]), (0x28, [1, 3]), (0x20, [0, 2])):
+            with self.subTest(virtual_key=virtual_key):
+                native = self.click_native()
+                ready = {"guiThreadAvailable": True, "rootIsForeground": True, "focusHwnd": 55}
+                native.input_state.side_effect = [{**ready, "focusHwnd": 99}, ready, ready]
+                native.user.SendInput.return_value = 2
+                with patch.object(smoke.time, "sleep"):
+                    native.key(10, 55, virtual_key)
+                native.user.SendInput.assert_called_once()
+                count, events, size = native.user.SendInput.call_args.args
+                self.assertEqual(count, 2)
+                self.assertEqual(size, ctypes.sizeof(smoke.Input))
+                self.assertEqual([event.type for event in events], [1, 1])
+                self.assertEqual([event.ki.wVk for event in events], [virtual_key, virtual_key])
+                self.assertEqual([event.ki.dwFlags for event in events], expected_flags)
+                native.user.SetForegroundWindow.assert_not_called()
+                self.assertEqual(native.report["installerKeys"][0]["controlHwnd"], 55)
 
     def test_keyboard_rechecks_ownership_after_focus_arrives_and_never_types_on_timeout(self):
         native = self.click_native()
@@ -487,14 +490,16 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         native.user.SendInput.assert_not_called()
 
     def test_partial_keyboard_input_only_releases_the_inserted_key(self):
-        native = self.click_native()
-        native.input_state.return_value = {"guiThreadAvailable": True, "rootIsForeground": True, "focusHwnd": 55}
-        native.user.SendInput.side_effect = [1, 1]
-        with self.assertRaisesRegex(RuntimeError, "not fully inserted"):
-            native.key(10, 55, 0x20)
-        self.assertEqual([call.args[0] for call in native.user.SendInput.call_args_list], [2, 1])
-        release = ctypes.cast(native.user.SendInput.call_args.args[1], ctypes.POINTER(smoke.Input)).contents
-        self.assertEqual((release.type, release.ki.wVk, release.ki.dwFlags), (1, 0x20, 2))
+        for virtual_key, release_flags in ((0x28, 3), (0x20, 2)):
+            with self.subTest(virtual_key=virtual_key):
+                native = self.click_native()
+                native.input_state.return_value = {"guiThreadAvailable": True, "rootIsForeground": True, "focusHwnd": 55}
+                native.user.SendInput.side_effect = [1, 1]
+                with self.assertRaisesRegex(RuntimeError, "not fully inserted"):
+                    native.key(10, 55, virtual_key)
+                self.assertEqual([call.args[0] for call in native.user.SendInput.call_args_list], [2, 1])
+                release = ctypes.cast(native.user.SendInput.call_args.args[1], ctypes.POINTER(smoke.Input)).contents
+                self.assertEqual((release.type, release.ki.wVk, release.ki.dwFlags), (1, virtual_key, release_flags))
 
 
 if __name__ == "__main__":

@@ -593,12 +593,16 @@ Function un.RemoveDataPage
         Call un.UpdateUninstallSummary
         Abort
     ${EndIf}
+    ; Native dialog navigation follows creation order. Keep the two radios
+    ; contiguous: an enabled Static between them consumes the arrow key.
     ${NSD_CreateFirstRadioButton} 0 0 100% 18u "Удалить только приложение"
     Pop $RemoveAppRadio
-    ${NSD_CreateLabel} 12u 21u 94% 24u "Сборки, миры, настройки и загруженные компоненты останутся на компьютере."
-    Pop $0
     ${NSD_CreateAdditionalRadioButton} 0 48u 100% 18u "Удалить приложение и все локальные данные"
     Pop $RemoveDataRadio
+    ${NSD_CreateLabel} 12u 21u 94% 24u "Сборки, миры, настройки и загруженные компоненты останутся на компьютере."
+    Pop $0
+    ; End the radio group here so Up/Down wrap between the two choices.
+    ${NSD_AddStyle} $0 ${WS_GROUP}
     ${NSD_CreateLabel} 12u 69u 94% 36u "Безвозвратно: сборки, миры, резервные копии, скриншоты, скины, настройки, кэши, компоненты и локальные данные входа Prism."
     Pop $0
     Call un.CheckRegisteredInstall

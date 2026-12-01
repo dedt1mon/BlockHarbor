@@ -474,7 +474,11 @@ class Native:
         events = (Input * 2)()
         events[0].type = events[1].type = 1
         events[0].ki.wVk = events[1].ki.wVk = virtual_key
-        events[1].ki.dwFlags = 2
+        # Arrow-cluster keys are extended; without E0 Windows can interpret
+        # them as numeric-keypad keys whose meaning depends on NumLock.
+        key_flags = 1 if virtual_key in (0x25, 0x26, 0x27, 0x28) else 0
+        events[0].ki.dwFlags = key_flags
+        events[1].ki.dwFlags = key_flags | 2
         inserted = self.user.SendInput(2, events, ctypes.sizeof(Input))
         row["eventsInserted"] = inserted
         if inserted != 2:
@@ -1107,10 +1111,19 @@ def run(args, report):
             # Show the destructive option and confirmation, then go back and
             # actually remove only the app. Never invoke full cleanup in a UI smoke.
             native.click(app_only)
-            native.key(window, app_only, 0x28)  # native radio group: Down
             full = native.control(window, "Удалить приложение и все локальные данные")
-            timer.wait(lambda: native.send(full, 0xF0) == 1 and native.send(app_only, 0xF0) == 0,
-                       "Themed radio group did not respond to arrow navigation", 3)
+            # The group must move in both directions and wrap at either end;
+            # descriptive labels must not intercept native dialog navigation.
+            for source, key, selected, other in (
+                    (app_only, 0x28, full, app_only),  # Down
+                    (full, 0x26, app_only, full),      # Up
+                    (app_only, 0x26, full, app_only),  # Up wraps to the last radio
+                    (full, 0x28, app_only, full),      # Down wraps to the first radio
+                    (app_only, 0x28, full, app_only)):
+                native.key(window, source, key)
+                timer.wait(lambda: native.send(selected, 0xF0) == 1 and native.send(other, 0xF0) == 0
+                           and native.input_state(window)["focusHwnd"] == selected,
+                           "Themed radio group did not respond to arrow navigation", 3)
             native.key(window, full, 0x20)
             assert native.send(full, 0xF0) == 1, "Radio state changed incorrectly on Space"
             capture(window, "uninstall-full-selection")

@@ -352,6 +352,7 @@ jobs:
           # and retains opt-in, sanitized native startup milestones in its artifact folder.
           # Collapse the initial Windows text selection before checking field colours.
           # Directory text and Browse must remain visible after the group frame repaints.
+          # Keyboard checks wait for the clicked control's actual owned GUI focus.
           python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop
           if ($LASTEXITCODE -ne 0) { throw "Native Windows visual/desktop verification failed" }
 

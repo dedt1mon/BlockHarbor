@@ -443,6 +443,47 @@ class Native:
             Deadline(3).wait(lambda: bool(self.send(handle, 0xF0)) == checked,
                              "Native checkbox or radio did not reach its requested state", 3)
 
+    def key(self, window, control, virtual_key):
+        """Wait for the owned GUI to process the preceding click before typing."""
+        original_pid = wt.DWORD()
+        self.user.GetWindowThreadProcessId(window, ctypes.byref(original_pid))
+
+        def focused():
+            current_pid, control_pid = wt.DWORD(), wt.DWORD()
+            self.user.GetWindowThreadProcessId(window, ctypes.byref(current_pid))
+            self.user.GetWindowThreadProcessId(control, ctypes.byref(control_pid))
+            if (original_pid.value not in self.owned_pids or current_pid.value != original_pid.value
+                    or control_pid.value != original_pid.value
+                    or self.user.GetAncestor(control, 2) != window
+                    or self.text(window, kind=True) != "#32770" or self.text(control, kind=True) != "Button"
+                    or not self.user.IsWindowVisible(control) or not self.user.IsWindowEnabled(control)):
+                raise AssertionError("Installer keyboard target is no longer an owned visible button")
+            state = self.input_state(window)
+            return state if (state["guiThreadAvailable"] and state["rootIsForeground"]
+                             and state["focusHwnd"] == control) else None
+
+        row = {"controlId": self.user.GetDlgCtrlID(control), "controlHwnd": control, "virtualKey": virtual_key}
+        if self.report is not None:
+            self.report.setdefault("installerKeys", []).append(row)
+        # SendInput inserts events; the target thread may still be processing
+        # the click, especially when an already-selected radio does not change.
+        row["focused"] = Deadline(3).wait(focused, "Owned installer button did not receive keyboard focus", 3)
+        row["beforeInput"] = focused()
+        if not row["beforeInput"]:
+            raise AssertionError("Installer button lost keyboard focus before input")
+        events = (Input * 2)()
+        events[0].type = events[1].type = 1
+        events[0].ki.wVk = events[1].ki.wVk = virtual_key
+        events[1].ki.dwFlags = 2
+        inserted = self.user.SendInput(2, events, ctypes.sizeof(Input))
+        row["eventsInserted"] = inserted
+        if inserted != 2:
+            if inserted == 1:
+                # Release a possibly inserted key-down without replaying it.
+                release = events[1]
+                row["releaseInserted"] = self.user.SendInput(1, ctypes.byref(release), ctypes.sizeof(Input))
+            raise RuntimeError("Installer keyboard input was not fully inserted")
+
     def drag(self, window, start, end):
         """Exercise the real caption/resize input path of this owned host."""
         pid = wt.DWORD()
@@ -972,23 +1013,6 @@ def run(args, report):
                     assert not any(row["id"] in (1028, 1256, 1035, 1045) for row in native.controls(window)), "Legacy branding or white separator is visible"
                 return shot
 
-            def key(window, control, virtual_key):
-                # Keep actual keyboard input confined to this owned dialog and
-                # the exact checkbox/radio that the preceding mouse click owns.
-                assert native.user.GetAncestor(control, 2) == window
-                pid = wt.DWORD()
-                native.user.GetWindowThreadProcessId(window, ctypes.byref(pid))
-                assert pid.value in native.owned_pids
-                state = native.input_state(window)
-                assert state["rootIsForeground"] and state["focusHwnd"] == control
-                events = (Input * 2)()
-                events[0].type = events[1].type = 1
-                events[0].ki.wVk = events[1].ki.wVk = virtual_key
-                events[1].ki.dwFlags = 2
-                inserted = native.user.SendInput(2, events, ctypes.sizeof(Input))
-                assert inserted == 2, "Installer keyboard input was not inserted"
-                report.setdefault("installerKeys", []).append({"controlId": native.user.GetDlgCtrlID(control), "virtualKey": virtual_key})
-
             window = page(native, setup, timer, "Мастер установит")
             capture(window, "setup-welcome")
             native.click(native.user.GetDlgItem(window, 1))
@@ -1031,9 +1055,9 @@ def run(args, report):
             window = page(native, setup, timer, "Создать ярлык на рабочем столе")
             desktop_box = native.control(window, "Создать ярлык на рабочем столе")
             native.check(desktop_box, False)
-            key(window, desktop_box, 0x20)
+            native.key(window, desktop_box, 0x20)
             timer.wait(lambda: native.send(desktop_box, 0xF0) == 1, "Themed checkbox did not respond to Space", 3)
-            key(window, desktop_box, 0x20)
+            native.key(window, desktop_box, 0x20)
             timer.wait(lambda: native.send(desktop_box, 0xF0) == 0, "Themed checkbox did not toggle off with Space", 3)
             native.check(native.control(window, "Помочь закрепить на панели задач"), True)
             capture(window, "setup-shortcuts")
@@ -1083,11 +1107,11 @@ def run(args, report):
             # Show the destructive option and confirmation, then go back and
             # actually remove only the app. Never invoke full cleanup in a UI smoke.
             native.click(app_only)
-            key(window, app_only, 0x28)  # native radio group: Down
+            native.key(window, app_only, 0x28)  # native radio group: Down
             full = native.control(window, "Удалить приложение и все локальные данные")
             timer.wait(lambda: native.send(full, 0xF0) == 1 and native.send(app_only, 0xF0) == 0,
                        "Themed radio group did not respond to arrow navigation", 3)
-            key(window, full, 0x20)
+            native.key(window, full, 0x20)
             assert native.send(full, 0xF0) == 1, "Radio state changed incorrectly on Space"
             capture(window, "uninstall-full-selection")
             native.click(native.user.GetDlgItem(window, 1))

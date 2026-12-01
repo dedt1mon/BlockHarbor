@@ -33,7 +33,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Set up Go for the packaged executable reader
+      - name: Set up Go for the packaged executable and window policy
         uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -44,6 +44,8 @@ jobs:
         run: python -m unittest discover -s tests -q
       - name: Verify unsigned and Authenticode-layout payloads
         run: go test tools/bootstrap_payload.go tools/bootstrap_payload_test.go
+      - name: Verify native window navigation and Runtime selection policy
+        run: go test tools/native_window_policy.go tools/native_window_policy_test.go
       - name: Validate JavaScript syntax
         shell: bash
         run: |
@@ -265,7 +267,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Verify real clicks, themed setup and native window controls
+      - name: Prepare the Windows runner's WebView2 Runtime
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ensure_ci_webview2.ps1
+
+      - name: Verify real clicks, themed setup and the packaged WebView2 window
         timeout-minutes: 10
         shell: pwsh
         run: |

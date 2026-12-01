@@ -9,6 +9,7 @@ Windows release smoke as a separate required gate.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import ctypes
 from ctypes import wintypes as wt
 import json
@@ -23,6 +24,14 @@ import time
 import traceback
 from urllib.request import Request, ProxyHandler, build_opener
 import zlib
+
+if __package__:
+    from .windows_payload import read_payload
+else:
+    from windows_payload import read_payload
+
+
+NATIVE_HOST_CLASS = "BlockHarborWindow"
 
 
 class Deadline:
@@ -93,6 +102,52 @@ class GuiThreadInfo(ctypes.Structure):
                 ("rcCaret", ctypes.c_int32 * 4)]
 
 
+class WindowPlacement(ctypes.Structure):
+    # Desktop Win32 WINDOWPLACEMENT is 44 bytes on both x86 and x64.
+    _fields_ = [("length", ctypes.c_uint32), ("flags", ctypes.c_uint32),
+                ("showCmd", ctypes.c_uint32), ("ptMinPosition", ctypes.c_int32 * 2),
+                ("ptMaxPosition", ctypes.c_int32 * 2), ("rcNormalPosition", ctypes.c_int32 * 4)]
+
+
+def usable_restored_window(state, desktop_size):
+    """An unzoomed flag alone can also describe a minimized, off-screen window."""
+    if not state.get("visible") or state.get("iconic") or state.get("zoomed"):
+        return False
+    rect = state.get("outer")
+    if not rect or len(rect) != 4:
+        return False
+    left, top, right, bottom = rect
+    width, height = desktop_size
+    return (min(right, width) - max(left, 0) >= 640
+            and min(bottom, height) - max(top, 0) >= 400)
+
+
+def native_header_pixels(width, height, bgr, dpi=96):
+    """Detect the observed pale browser caption and popup in the fresh dark UI.
+
+    The centre band avoids caption text and buttons. The upper-right region
+    permits small light control glyphs but catches a large browser popup.
+    Bounds use the window DPI because GDI captures physical pixels.
+    """
+    scale = max(1, dpi) / 96
+
+    def fraction(bounds, predicate):
+        left, top, right, bottom = bounds
+        points = [bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+                  for y in range(max(0, top), min(height, bottom))
+                  for x in range(max(0, left), min(width, right))]
+        return sum(predicate(pixel) for pixel in points) / len(points) if points else 0
+
+    return {
+        "topDarkFraction": fraction((width * 35 // 100, round(8 * scale),
+                                     width * 65 // 100, round(24 * scale)),
+                                    lambda pixel: max(pixel) < 100),
+        "upperRightPaleFraction": fraction((width - round(200 * scale), round(8 * scale),
+                                            width - round(12 * scale), round(80 * scale)),
+                                           lambda pixel: min(pixel) >= 180),
+    }
+
+
 def mouse_click_inputs(x, y, bounds):
     """One real click at a physical pixel, including negative monitor origins."""
     left, top, width, height = bounds
@@ -125,6 +180,8 @@ class Native:
             "GetClassNameW": (ctypes.c_int, [wt.HWND, wt.LPWSTR, ctypes.c_int]),
             "GetWindowTextW": (ctypes.c_int, [wt.HWND, wt.LPWSTR, ctypes.c_int]),
             "GetWindowRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
+            "GetWindowPlacement": (wt.BOOL, [wt.HWND, ctypes.POINTER(WindowPlacement)]),
+            "GetDpiForWindow": (wt.UINT, [wt.HWND]),
             "GetAncestor": (wt.HWND, [wt.HWND, wt.UINT]),
             "GetForegroundWindow": (wt.HWND, []),
             "GetGUIThreadInfo": (wt.BOOL, [wt.DWORD, ctypes.POINTER(GuiThreadInfo)]),
@@ -230,7 +287,7 @@ class Native:
         def visit(handle, _):
             pid = wt.DWORD()
             self.user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
-            classes = ("Chrome_WidgetWin_1", "MozillaWindowClass") if native else ("#32770",)
+            classes = (NATIVE_HOST_CLASS, "Chrome_WidgetWin_1", "MozillaWindowClass") if native else ("#32770",)
             if (pid.value in allowed and self.user.IsWindowVisible(handle)
                     and self.text(handle, kind=True) in classes):
                 found.append(handle)
@@ -329,6 +386,22 @@ class Native:
                 "guiThreadAvailable": available, "activeHwnd": info.hwndActive or 0,
                 "focusHwnd": info.hwndFocus or 0, "captureHwnd": info.hwndCapture or 0}
 
+    def window_state(self, window):
+        rect = wt.RECT()
+        bounds = ([rect.left, rect.top, rect.right, rect.bottom]
+                  if self.user.GetWindowRect(window, ctypes.byref(rect)) else None)
+        placement = WindowPlacement()
+        placement.length = ctypes.sizeof(placement)
+        positioned = self.user.GetWindowPlacement(window, ctypes.byref(placement))
+        return {"outer": bounds, "iconic": bool(self.user.IsIconic(window)),
+                "zoomed": bool(self.user.IsZoomed(window)),
+                "visible": bool(self.user.IsWindowVisible(window)),
+                "windowPlacement": ({"showCmd": placement.showCmd, "flags": placement.flags,
+                    "minPosition": list(placement.ptMinPosition), "maxPosition": list(placement.ptMaxPosition),
+                    "normalRect": list(placement.rcNormalPosition)} if positioned else None),
+                "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
+                "inputState": self.input_state(window)}
+
     def marker(self, window):
         result = []
 
@@ -387,10 +460,14 @@ class Native:
         client, origin = wt.RECT(), wt.POINT(0, 0)
         self.user.GetClientRect(window, ctypes.byref(client))
         self.user.ClientToScreen(window, ctypes.byref(origin))
+        kind = self.text(window, kind=True)
+        dpi = self.user.GetDpiForWindow(window) or 96
         return {"file": path.name, "size": [width, height], "outer": [rect.left, rect.top, rect.right, rect.bottom],
                 "clientOrigin": [origin.x, origin.y], "clientSize": [client.right, client.bottom],
                 "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
-                "class": self.text(window, kind=True), "palettePixels": counts, "primaryAccentPixels": primary_accent,
+                "class": kind, "palettePixels": counts, "primaryAccentPixels": primary_accent,
+                "dpi": dpi, "windowPlacement": self.window_state(window)["windowPlacement"],
+                "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
                 "inputState": self.input_state(window),
                 "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in self.controls(window)]}
 
@@ -414,6 +491,9 @@ class Native:
                        "controls": [{key: value for key, value in control.items() if key != "hwnd"}
                                     for control in self.controls(window)]}
                 diagnosis["windows"].append(row)
+                # Preserve minimized/off-screen geometry even when no visible
+                # pixels can be captured. Do not activate the failed window.
+                row.update(self.window_state(window))
                 try:
                     row.update(self.capture(window, self.output / f"failure-{process.pid}-{index}.png", focus=False))
                 except Exception as error:
@@ -457,30 +537,68 @@ def assert_no_steam():
             raise RuntimeError("Desktop smoke requires a clean runner without Steam")
 
 
-def owned_app_address(native, window, marker):
-    """Read only the already-owned browser's launch URL, without logging it.
+def packaged_native_host(installed, local):
+    """Resolve the helper extracted from this exact installed portable payload."""
+    payload_hash = read_payload(installed).digest.hex()
+    app_cache = local / "BlockHarbor" / "app" / ("2.0-" + payload_hash[:16])
+    generation = (app_cache / "current").read_text(encoding="utf-8")
+    if not re.fullmatch(r"files-[A-Za-z0-9_-]+", generation):
+        raise RuntimeError("Installed runtime generation has an invalid name")
+    packaged = (app_cache / generation).resolve()
+    if not packaged.is_relative_to(app_cache.resolve()):
+        raise RuntimeError("Installed runtime generation is outside its payload cache")
+    receipt = json.loads((packaged / ".installed.json").read_text(encoding="utf-8"))
+    if receipt.get("Package") != payload_hash:
+        raise RuntimeError("Installed runtime receipt does not match this portable payload")
+    helper = packaged / "runtime" / "BlockHarborWindow.exe"
+    if not helper.is_file() or not helper.resolve().is_relative_to(packaged):
+        raise RuntimeError("Installed payload does not contain its native window helper")
+    return helper.resolve()
+
+
+def owned_app_address(native, window, marker, *, expected_executable=None):
+    """Read only the already-owned host's launch URL, without logging it.
 
     Normal application startup intentionally does not print its bearer URL.
     The PID comes from our own descendant HWND and the URL must carry that
-    window's independently registered, one-use marker.
+    window's independently registered, one-use marker. The native gate also
+    checks its executable against this release's extracted payload helper.
     """
     pid = wt.DWORD()
     native.user.GetWindowThreadProcessId(window, ctypes.byref(pid))
     if pid.value not in native.owned_pids:
-        raise RuntimeError("Refusing to inspect a browser process not owned by this smoke")
+        raise RuntimeError("Refusing to inspect a host process not owned by this smoke")
+    kind = native.text(window, kind=True)
+    if kind not in (NATIVE_HOST_CLASS, "Chrome_WidgetWin_1"):
+        raise RuntimeError("The owned window is not a supported application host")
+    if expected_executable is not None and kind != NATIVE_HOST_CLASS:
+        raise RuntimeError("The native smoke opened a browser fallback instead of the packaged host")
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = ("$ErrorActionPreference = 'Stop'; "
               "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
               "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = " + str(pid.value) + "'; "
-              "$p.CommandLine | ConvertTo-Json -Compress")
+              "$p | Select-Object ExecutablePath, CommandLine | ConvertTo-Json -Compress")
     result = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
                             capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=15)
     if result.returncode:
-        raise RuntimeError("Cannot inspect the smoke-owned browser launch address")
-    command = json.loads(result.stdout.lstrip("\ufeff"))
-    match = re.search(r"(http://127\.0\.0\.1:\d+/)\?window=([a-f0-9]{24})#([A-Za-z0-9_-]{32,128})(?=[\s\"]|$)", command or "")
-    if not match or match.group(2) != marker:
-        raise RuntimeError("The owned browser address does not match its registered window marker")
+        raise RuntimeError("Cannot inspect the smoke-owned host launch address")
+    try:
+        details = json.loads(result.stdout.lstrip("\ufeff"))
+        command, executable = details["CommandLine"], details["ExecutablePath"]
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError("Cannot read the smoke-owned host process details") from None
+    if expected_executable is not None and (not isinstance(executable, str)
+            or Path(executable).resolve() != Path(expected_executable).resolve()):
+        raise RuntimeError("The native window process is not this payload's packaged helper")
+    option = r"--url\s+" if kind == NATIVE_HOST_CLASS else r"--app="
+    address = r"http://127\.0\.0\.1:\d+/\?window=[a-f0-9]{24}#[A-Za-z0-9_-]{32,128}"
+    matches = list(re.finditer(r'(?:^|\s)' + option + r'(?P<quote>"?)(?P<url>' + address
+                              + r')(?P=quote)(?=\s|$)', command if isinstance(command, str) else ""))
+    if len(matches) != 1:
+        raise RuntimeError("The owned host has no unique loopback launch address")
+    match = re.fullmatch(r"(http://127\.0\.0\.1:\d+/)\?window=([a-f0-9]{24})#([A-Za-z0-9_-]{32,128})", matches[0]["url"])
+    if match.group(2) != marker:
+        raise RuntimeError("The owned host address does not match its registered window marker")
     return match.group(1), match.group(3)
 
 
@@ -490,10 +608,11 @@ def desktop(native, installed, root, timer, output, report, version):
     data.mkdir()
     # Use the application's settings contract before startup so no automatic
     # update or network-dependent game preparation is needed for this UI check.
-    with sqlite3.connect(data / "settings.sqlite3") as database:
-        database.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        database.executemany("INSERT INTO settings VALUES (?, ?)", [
-            ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "1")])
+    with closing(sqlite3.connect(data / "settings.sqlite3")) as database:
+        with database:
+            database.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            database.executemany("INSERT INTO settings VALUES (?, ?)", [
+                ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "1")])
     environment = dict(os.environ, LOCALAPPDATA=str(local))
     windows = Path(os.environ["SystemRoot"])
     environment["PATH"] = os.pathsep.join((str(windows / "System32"), str(windows)))
@@ -508,12 +627,16 @@ def desktop(native, installed, root, timer, output, report, version):
                 raise RuntimeError("Installed launcher exited before its desktop opened")
             for window in native.windows(process, native=True):
                 marker = native.marker(window)
-                if marker and not native.user.GetWindowLongPtrW(window, -16) & 0x00C00000:
+                if marker:
+                    if native.text(window, kind=True) != NATIVE_HOST_CLASS:
+                        raise AssertionError("Native desktop gate opened a browser fallback instead of packaged WebView2")
+                    assert not native.user.GetWindowLongPtrW(window, -16) & 0x00C00000, "Native helper has a system caption"
                     return window, marker
             return None
 
         window, marker = timer.wait(registered, "Native launcher did not attach its custom frame", 90)
-        base, token = owned_app_address(native, window, marker)
+        helper = packaged_native_host(installed, local)
+        base, token = owned_app_address(native, window, marker, expected_executable=helper)
         opener = build_opener(ProxyHandler({}))
 
         def call(path, body=None):
@@ -526,11 +649,29 @@ def desktop(native, installed, root, timer, output, report, version):
                 return json.loads(response.read())
 
         assert call("api/state")["appVersion"] == version
+        fitted = call("api/action", {"action": "fitWindow", "marker": marker})
+        assert fitted.get("attached") and fitted.get("customChrome"), "Packaged host did not attach its HTML titlebar"
         time.sleep(0.8)
-        report["captures"].append(native.capture(window, output / "launcher-normal.png"))
         report["desktop"] = {"bundledRuntime": True, "isolatedData": True, "captionRemoved": True,
                              "gameLaunched": False, "steamPresent": False, "automaticUpdates": False,
-                             "visualCaptionReview": "Inspect launcher screenshots for browser-drawn chrome; WS_CAPTION is verified separately."}
+                             "hostClass": NATIVE_HOST_CLASS, "packagedNativeHostVerified": True,
+                             "browserFallback": False, "windowStates": {}}
+
+        def restored():
+            state = native.window_state(window)
+            bounds = (native.user.GetSystemMetrics(0), native.user.GetSystemMetrics(1))
+            return state if usable_restored_window(state, bounds) else None
+
+        def capture(name):
+            shot = native.capture(window, output / (name + ".png"))
+            report["captures"].append(shot)
+            assert shot["class"] == NATIVE_HOST_CLASS and shot["windowPlacement"], "Native helper placement is unavailable"
+            assert shot["nativeHeaderPixels"]["topDarkFraction"] >= 0.9, "Native launcher has a pale browser-drawn caption"
+            assert shot["nativeHeaderPixels"]["upperRightPaleFraction"] < 0.1, "Native launcher has a pale browser popup over its controls"
+
+        states = report["desktop"]["windowStates"]
+        states["normal"] = timer.wait(restored, "Native launcher has no usable normal window", 5)
+        capture("launcher-normal")
 
         def command(value):
             result = call("api/action", {"action": "windowControl", "command": value, "marker": marker})
@@ -539,14 +680,16 @@ def desktop(native, installed, root, timer, output, report, version):
 
         command("minimize")
         timer.wait(lambda: native.user.IsIconic(window), "Native minimize did not minimize the launcher", 5)
-        native.user.ShowWindow(window, 9)  # Restore as the Windows shell would.
-        timer.wait(lambda: not native.user.IsIconic(window), "Windows could not restore the launcher", 5)
+        states["minimized"] = native.window_state(window)
+        native.send(window, 0x0112, 0xF120)  # WM_SYSCOMMAND / SC_RESTORE, as the native caption requests.
+        states["restoredAfterMinimize"] = timer.wait(restored, "Windows could not restore the launcher to a usable window", 5)
         command("maximize")
         timer.wait(lambda: native.user.IsZoomed(window), "Native maximize did not maximize the launcher", 5)
-        report["captures"].append(native.capture(window, output / "launcher-maximized.png"))
+        states["maximized"] = native.window_state(window)
+        capture("launcher-maximized")
         command("maximize")
-        timer.wait(lambda: not native.user.IsZoomed(window), "Native maximize toggle did not restore the launcher", 5)
-        report["captures"].append(native.capture(window, output / "launcher-restored.png"))
+        states["restoredAfterMaximize"] = timer.wait(restored, "Native maximize toggle did not restore a usable launcher window", 5)
+        capture("launcher-restored")
         command("close")
         timer.wait(lambda: not native.user.IsWindow(window), "Native close did not close the launcher", 15)
         timer.wait(lambda: process.poll() is not None, "Installed launcher did not shut down after closing its window", 20)

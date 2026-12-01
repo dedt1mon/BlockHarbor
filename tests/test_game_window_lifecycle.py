@@ -14,6 +14,7 @@ def native_frame():
     frame = window.NativeFrame.__new__(window.NativeFrame)
     frame.user = Mock()
     frame.user.IsIconic.return_value = False
+    frame.user.SendMessageTimeoutW.return_value = 1
     frame.user.LoadImageW.return_value = 0
     frame.user.GetWindowLongPtrW.return_value = 0  # Keep native chrome in lifecycle-only fixtures.
     frame.hwnd, frame.pid = None, 0
@@ -119,8 +120,11 @@ class RegisteredFrameLifecycleTests(unittest.TestCase):
         self.host.game_ended()
         self.assertEqual(
             self.frame.user.ShowWindow.call_args_list,
-            [call(77, 0), call(77, window.SW_RESTORE), call(77, 5)],
+            [call(77, 0), call(77, 5)],
         )
+        self.assertEqual(self.frame.user.SendMessageTimeoutW.call_count, 1)
+        self.assertEqual(self.frame.user.SendMessageTimeoutW.call_args.args[:6],
+                         (77, window.WM_SYSCOMMAND, window.SC_RESTORE, 0, 3, 1000))
         self.assertEqual(
             self.frame.user.SetForegroundWindow.call_args_list, [call(77), call(77)]
         )

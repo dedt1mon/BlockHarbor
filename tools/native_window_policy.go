@@ -1,0 +1,76 @@
+package main
+
+// This policy is shared with the Windows host and can be tested without Win32.
+import (
+	"errors"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var windowMarkerPattern = regexp.MustCompile(`^[a-f0-9]{24}$`)
+var windowTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{32,128}$`)
+var runtimeVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
+
+type launchAddress struct {
+	raw, origin, marker string
+}
+
+func parseLaunchAddress(raw string) (launchAddress, error) {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n\\") ||
+		u.Scheme != "http" || u.User != nil || u.Opaque != "" || u.Hostname() != "127.0.0.1" ||
+		u.Path != "/" || u.RawPath != "" || !windowTokenPattern.MatchString(u.Fragment) {
+		return launchAddress{}, errors.New("invalid local application address")
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port < 1 || port > 65535 || u.Host != "127.0.0.1:"+strconv.Itoa(port) {
+		return launchAddress{}, errors.New("invalid local application port")
+	}
+	marker := u.Query().Get("window")
+	if !windowMarkerPattern.MatchString(marker) || u.RawQuery != "window="+marker {
+		return launchAddress{}, errors.New("invalid local window marker")
+	}
+	return launchAddress{raw: raw, origin: "http://" + u.Host, marker: marker}, nil
+}
+
+type navigation uint8
+
+const (
+	cancelNavigation navigation = iota
+	allowNavigation
+	externalNavigation
+)
+
+func decideNavigation(address launchAddress, raw string, userInitiated bool) navigation {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 8192 || strings.ContainsAny(raw, "\x00\r\n\\") ||
+		u.User != nil || u.Opaque != "" || u.Hostname() == "" ||
+		(u.Scheme != "http" && u.Scheme != "https") {
+		return cancelNavigation
+	}
+	if u.Scheme+"://"+u.Host == address.origin {
+		// The launcher is one local document. Its JSON API must never become a
+		// top-level page or an OS-browser destination carrying the launch token.
+		if u.Path == "/" && u.RawPath == "" && (u.RawQuery == "" || u.RawQuery == "window="+address.marker) {
+			return allowNavigation
+		}
+		return cancelNavigation
+	}
+	if userInitiated {
+		return externalNavigation
+	}
+	return cancelNavigation
+}
+
+func stableRuntimeVersion(version string) bool {
+	// Microsoft appends Beta/Dev/Canary to preview browser version strings.
+	return runtimeVersionPattern.MatchString(version) && version != "0.0.0.0"
+}
+
+func fatalProcessFailure(kind int32) bool {
+	// COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED / RENDER_PROCESS_EXITED.
+	// https://learn.microsoft.com/microsoft-edge/webview2/concepts/process-related-events
+	return kind == 0 || kind == 1
+}

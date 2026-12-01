@@ -29,9 +29,11 @@ def owned_frame():
     frame._identity = Mock(return_value=("Chrome_WidgetWin_1", "BlockHarbor", 320))
     frame.user.GetPropW.return_value = 1
     frame.user.IsZoomed.return_value = False
+    frame.user.IsIconic.return_value = False
     frame.user.GetWindowLongPtrW.return_value = 0
     frame.user.SetWindowPos.return_value = 1
     frame.user.PostMessageW.return_value = 1
+    frame.user.SendMessageTimeoutW.return_value = 1
     frame.set_icons = Mock(return_value=True)
     frame.set_identity = Mock(return_value=True)
     frame.constrain = Mock()
@@ -44,12 +46,15 @@ class NativeWindowControlTests(unittest.TestCase):
 
     def test_controls_target_only_the_owned_hwnd_and_preserve_windows_semantics(self):
         self.frame.control("minimize")
-        self.frame.user.ShowWindow.assert_called_with(17, 6)
         self.frame.control("maximize")
-        self.frame.user.ShowWindow.assert_called_with(17, 3)
         self.frame.user.IsZoomed.return_value = True
         self.frame.control("maximize")
-        self.frame.user.ShowWindow.assert_called_with(17, window.SW_RESTORE)
+        commands = [item.args for item in self.frame.user.SendMessageTimeoutW.call_args_list]
+        self.assertEqual([item[2] for item in commands],
+                         [window.SC_MINIMIZE, window.SC_MAXIMIZE, window.SC_RESTORE])
+        self.assertTrue(all(item[:2] == (17, window.WM_SYSCOMMAND)
+                            and item[3:6] == (0, 3, 1000) for item in commands))
+        self.frame.user.ShowWindow.assert_not_called()
         self.frame.control("move")
         self.frame.user.ReleaseCapture.assert_called_once()
         self.frame.control("close")
@@ -68,6 +73,7 @@ class NativeWindowControlTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         self.frame.control(command)
         self.frame.user.ShowWindow.assert_not_called()
+        self.frame.user.SendMessageTimeoutW.assert_not_called()
         self.frame.user.PostMessageW.assert_not_called()
         self.frame.user.ReleaseCapture.assert_not_called()
         self.frame = owned_frame()
@@ -81,29 +87,16 @@ class NativeWindowControlTests(unittest.TestCase):
             with self.subTest(command=command), self.assertRaises(OSError):
                 self.frame.control(command)
 
-    def test_custom_caption_preserves_resizing_and_requires_actual_style_readback(self):
-        style = 0x16CF0000
-        without_caption = style & ~0x00C00000
-        self.frame.user.GetWindowLongPtrW.side_effect = [style, without_caption]
-        self.assertTrue(self.frame.app_chrome())
-        self.frame.user.SetWindowLongPtrW.assert_called_once_with(17, -16, without_caption)
-        self.assertEqual(without_caption & 0x000F0000, style & 0x000F0000)
-        self.frame.user.SetWindowPos.assert_called_once_with(17, None, 0, 0, 0, 0, 0x0037)
-
-    def test_unapplied_caption_style_keeps_native_controls_and_does_not_claim_success(self):
-        style = 0x16CF0000
-        self.frame.user.GetWindowLongPtrW.side_effect = [style, style]
+    def test_only_owned_helper_reports_custom_caption_without_modifying_browser_styles(self):
+        for kind in (window.NATIVE_HOST_CLASS, "Chrome_WidgetWin_1", "MozillaWindowClass", "Notepad"):
+            with self.subTest(kind=kind):
+                self.frame._identity.return_value = (kind, "BlockHarbor", 320)
+                self.assertEqual(self.frame.app_chrome(), kind == window.NATIVE_HOST_CLASS)
+        self.frame._identity.return_value = (window.NATIVE_HOST_CLASS, "BlockHarbor", 320)
+        self.frame.user.GetPropW.return_value = 0
         self.assertFalse(self.frame.app_chrome())
+        self.frame.user.SetWindowLongPtrW.assert_not_called()
         self.frame.user.SetWindowPos.assert_not_called()
-
-    def test_failed_frame_change_restores_the_original_caption(self):
-        style = 0x16CF0000
-        self.frame.user.GetWindowLongPtrW.side_effect = [style, style & ~0x00C00000]
-        self.frame.user.SetWindowPos.side_effect = [0, 1]
-        self.assertFalse(self.frame.app_chrome())
-        self.assertEqual(self.frame.user.SetWindowLongPtrW.call_args_list,
-                         [call(17, -16, style & ~0x00C00000), call(17, -16, style)])
-        self.assertEqual(self.frame.user.SetWindowPos.call_count, 2)
 
 
 class BrowserHandoffTests(unittest.TestCase):
@@ -130,10 +123,9 @@ class BrowserHandoffTests(unittest.TestCase):
 
     def test_late_authenticated_marker_registration_outlives_the_forwarding_process(self):
         self.frame.register = Mock(side_effect=lambda _: setattr(self.frame, "hwnd", 17) or True)
-        self.frame.app_chrome = Mock(return_value=True)
         with patch.object(window.time, "monotonic", return_value=125):
             self.assertTrue(self.host.adjust(self.host.marker))
-        self.assertTrue(self.host.custom_chrome)
+        self.assertFalse(self.host.custom_chrome)  # A browser handoff retains its own frame.
         with patch.object(window.time, "monotonic", return_value=1000):
             self.assertFalse(main.App.window_closed(self.app))
         self.frame.user.GetPropW.return_value = 0  # WM_CLOSE removed the owned window property.
@@ -199,21 +191,29 @@ class DesktopNativeApiTests(unittest.TestCase):
             self.request("/api/action", {**data, "marker": "b" * 24})
         self.assertEqual(failure.exception.code, 400)
         self.frame.user.ShowWindow.assert_not_called()
+        self.frame.user.SendMessageTimeoutW.assert_not_called()
         self.app.job["busy"] = True  # Caption controls remain usable during preparation.
         result, _ = self.request("/api/action", data)
         self.assertTrue(result["ok"])
-        self.frame.user.ShowWindow.assert_called_once_with(17, 6)
+        self.assertEqual(self.frame.user.SendMessageTimeoutW.call_count, 1)
+        self.assertEqual(self.frame.user.SendMessageTimeoutW.call_args.args[:6],
+                         (17, window.WM_SYSCOMMAND, window.SC_MINIMIZE, 0, 3, 1000))
 
     def test_fit_window_reports_custom_caption_only_after_native_setup_and_errors_surface(self):
-        self.frame.app_chrome = Mock(return_value=True)
+        self.frame._identity.return_value = (window.NATIVE_HOST_CLASS, "BlockHarbor", 320)
         result, _ = self.request("/api/action", {"action": "fitWindow", "marker": self.app.window.marker})
         self.assertEqual(result, {"attached": True, "customChrome": True})
-        self.frame.app_chrome.assert_called_once()
+        self.frame.user.SetWindowLongPtrW.assert_not_called()
         self.frame.user.PostMessageW.return_value = 0
         with self.assertRaises(HTTPError) as failure:
             self.request("/api/action", {"action": "windowControl", "command": "close", "marker": self.app.window.marker})
         self.assertEqual(failure.exception.code, 400)
         self.assertFalse(self.app.closing.is_set())
+
+    def test_fit_window_keeps_browser_fallback_caption_and_hides_the_html_caption(self):
+        result, _ = self.request("/api/action", {"action": "fitWindow", "marker": self.app.window.marker})
+        self.assertEqual(result, {"attached": True, "customChrome": False})
+        self.frame.user.SetWindowLongPtrW.assert_not_called()
 
     def test_downloads_control_is_authenticated_and_uses_native_folder_action(self):
         data = {"action": "windowControl", "command": "downloads", "marker": self.app.window.marker}

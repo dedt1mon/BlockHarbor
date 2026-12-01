@@ -20,6 +20,7 @@ from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from windows_resources import write_object
+from build_native_window import build_native_window
 from prepare_neoforge_bundle import prepare as prepare_neoforge_bundle, verify_staged
 from windows_signing import Signer
 from windows_payload import read_payload
@@ -198,6 +199,7 @@ def main():
         stage = Path(temp) / "distribution"
         stage.mkdir()
         install_archives(cache, stage)
+        build_native_window(args.go, cache, stage)
         prepare_neoforge_bundle(cache, stage)
         # Keep valid upstream signatures. Sign otherwise unsigned PE runtime
         # components before they become bytes inside the verified ZIP payload.

@@ -19,8 +19,12 @@ from . import lifecycle
 WIDTH, HEIGHT = 1360, 840
 HOST_REGISTRATION_GRACE = 30
 WINDOW_TITLE = "BlockHarbor"
-SW_RESTORE = 9
-# Browser windows retain their HICONs. Reuse the two handles for this process
+PROJECT = Path(__file__).resolve().parents[1]
+NATIVE_HOST_CLASS = "BlockHarborWindow"
+HOST_CLASSES = (NATIVE_HOST_CLASS, "Chrome_WidgetWin_1", "MozillaWindowClass")
+WM_SYSCOMMAND = 0x0112
+SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0xF020, 0xF030, 0xF120
+# Host windows retain their HICONs. Reuse the two handles for this process
 # lifetime; Windows releases them when the launcher exits.
 _WINDOW_ICONS = {}
 
@@ -89,9 +93,33 @@ def browser_executable():
     return next(browser_executables(), None)
 
 
+def native_host_executable():
+    """Use the packaged host only when its installed WebView2 runtime is available."""
+    if sys.platform != "win32":
+        return None
+    executable = PROJECT / "runtime" / "BlockHarborWindow.exe"
+    try:
+        if not executable.is_file():
+            return None
+        result = subprocess.run(
+            [str(executable), "--check-runtime"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        )
+        return executable if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
 def host_profile(base, executable):
-    """Never open one Chromium product's profile with another product."""
+    """Keep the WebView2 host and every browser product in separate profiles."""
     name = executable.name.lower()
+    if name == "blockharborwindow.exe":
+        return base.with_name("webview2-" + base.name)
     if name == "msedge.exe":
         return base  # Preserve existing isolated Edge installations.
     if name == "firefox.exe":
@@ -195,7 +223,7 @@ class NativeFrame:
         title = ctypes.create_unicode_buffer(512)
         pid = wintypes.DWORD()
         self.user.GetClassNameW(handle, kind, len(kind))
-        if kind.value not in ("Chrome_WidgetWin_1", "MozillaWindowClass"):
+        if kind.value not in HOST_CLASSES:
             return kind.value, "", 0
         self.user.GetWindowTextW(handle, title, len(title))
         self.user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
@@ -247,7 +275,7 @@ class NativeFrame:
         @self.enum_callback
         def match(handle, _):
             kind, _, owner = self._identity(handle)
-            if (owner == pid and kind in ("Chrome_WidgetWin_1", "MozillaWindowClass")
+            if (owner == pid and kind in HOST_CLASSES
                     and self.user.SetPropW(handle, prop, 1)):
                 self.hwnd, self.pid = handle, owner
                 self.frame_property, self.registration_marker = prop, marker
@@ -289,7 +317,7 @@ class NativeFrame:
     def set_icons(self):
         if not self.current():
             return False
-        icon_file = str(Path(__file__).resolve().parents[1] / "ui" / "icon.ico")
+        icon_file = str(PROJECT / "ui" / "icon.ico")
         sent = 0
         for kind, size in ((1, 256), (0, 32)):
             handle = _WINDOW_ICONS.get(size)
@@ -312,7 +340,7 @@ class NativeFrame:
             return False
         kind, _, pid = self._identity(self.hwnd)
         return (
-            kind in ("Chrome_WidgetWin_1", "MozillaWindowClass")
+            kind in HOST_CLASSES
             and pid == self.pid
             and self.frame_property
             and self.user.GetPropW(self.hwnd, self.frame_property) == 1
@@ -336,30 +364,28 @@ class NativeFrame:
         return True
 
     def app_chrome(self):
-        if not self.current():
-            return False
-        # Keep the resizable frame and native minimize/maximize semantics while
-        # the launcher provides its own caption and Downloads button.
-        style = self.user.GetWindowLongPtrW(self.hwnd, -16)
-        if not style:
-            return False
-        self.user.SetWindowLongPtrW(self.hwnd, -16, style & ~0x00C00000)
-        if self.user.GetWindowLongPtrW(self.hwnd, -16) & 0x00C00000:
-            return False
-        if self.user.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, 0x0037):
-            return True
-        # A failed frame change must leave working native controls in place.
-        self.user.SetWindowLongPtrW(self.hwnd, -16, style)
-        self.user.SetWindowPos(self.hwnd, None, 0, 0, 0, 0, 0x0037)
-        return False
+        # The packaged host owns its non-client rendering. Browser app windows
+        # can paint their own title bar even without WS_CAPTION, so retain their
+        # original frame and let the page hide its HTML caption on fallback.
+        return bool(self.current() and self._identity(self.hwnd)[0] == NATIVE_HOST_CLASS)
+
+    def _system_command(self, command):
+        result = ctypes.c_size_t()
+        # Follow the host's native caption path, including its frame bookkeeping.
+        # A different process's hung UI must never block the local API forever.
+        if not self.user.SendMessageTimeoutW(
+            self.hwnd, WM_SYSCOMMAND, command, 0, 3, 1000, ctypes.byref(result)
+        ):
+            raise OSError("Не удалось изменить состояние окна лаунчера.")
 
     def control(self, command):
         if not self.current():
             raise ValueError("Окно лаунчера ещё не готово.")
         if command == "minimize":
-            self.user.ShowWindow(self.hwnd, 6)
+            self._system_command(SC_MINIMIZE)
         elif command == "maximize":
-            self.user.ShowWindow(self.hwnd, SW_RESTORE if self.user.IsZoomed(self.hwnd) else 3)
+            restore = self.user.IsZoomed(self.hwnd) or self.user.IsIconic(self.hwnd)
+            self._system_command(SC_RESTORE if restore else SC_MAXIMIZE)
         elif command == "move":
             self.user.ReleaseCapture()
             if not self.user.PostMessageW(self.hwnd, 0x00A1, 2, 0):  # WM_NCLBUTTONDOWN / HTCAPTION
@@ -375,7 +401,10 @@ class NativeFrame:
         if not self.current():
             return False
         if self.user.IsIconic(self.hwnd):
-            self.user.ShowWindow(self.hwnd, SW_RESTORE)
+            try:
+                self._system_command(SC_RESTORE)
+            except OSError:
+                return False
         else:
             self.user.ShowWindow(self.hwnd, 5)  # SW_SHOW also restores a hidden frame.
         self.user.SetForegroundWindow(self.hwnd)
@@ -440,13 +469,15 @@ class DesktopWindow:
         self.opened_at = 0.0
         self.stopped = False
         self.custom_chrome = False
+        self._native_helper = False
+        self._helper_fallback_used = False
 
     def _discover(self):
         if not self.native or self.native.hwnd or not self.marker:
             return
         process = self.host_process
         # No title, PID enumeration or OS handle from the default browser is
-        # ever adopted here. The Popen is a dedicated app profile we created.
+        # ever adopted here. The Popen is our helper or dedicated browser profile.
         if process is not None and process.poll() is None:
             self.native.register_host(process.pid, self.marker)
         if self.native.hwnd and self.parked:
@@ -495,6 +526,19 @@ class DesktopWindow:
             if self.stopped:
                 return True
             self._discover()
+            if self._native_helper and self.awaiting_registration and self.host_process is not None:
+                code = self.host_process.poll()
+                if code is not None:
+                    # A successful probe does not guarantee asynchronous WebView2
+                    # environment/controller creation. Only an initialization
+                    # failure may replace this host; exit 0 remains a manual close.
+                    if code != 0 and not self._helper_fallback_used:
+                        return not self._recover_helper_startup()
+                    return True
+                if self.native and self.native.hwnd and not self.native.alive():
+                    # WM_DESTROY can precede process exit by one monitor tick.
+                    # Keep the server alive long enough to observe its exit code.
+                    return time.monotonic() - self.opened_at > HOST_REGISTRATION_GRACE
             if self.native and self.native.hwnd:
                 return not self.native.alive()
             if self.host_process is not None:
@@ -504,10 +548,33 @@ class DesktopWindow:
                 return code is not None and (code != 0 or time.monotonic() - self.opened_at > HOST_REGISTRATION_GRACE)
             return False
 
+    def _recover_helper_startup(self):
+        """Replace one failed, unregistered helper with a dedicated browser."""
+        self._helper_fallback_used = True
+        self._native_helper = False
+        self.awaiting_registration = self.custom_chrome = False
+        self.native, self.marker = None, ""
+        release, self.release_host = self.release_host, None
+        if release:
+            release()  # Close its JobObject before starting the replacement host.
+        parked = self.parked
+        try:
+            self.show(self.url)
+        except (OSError, RuntimeError):
+            # The failed process remains recorded if every browser launch failed;
+            # subsequent monitor ticks also report a terminal startup failure.
+            return False
+        finally:
+            self.parked = parked
+        return True
+
     def page_closed(self):
         """A fallback page owns no HWND. A native reload keeps its own frame."""
         with self.lock:
             self._discover()
+            if (self._helper_fallback_used and self.awaiting_registration
+                    and time.monotonic() - self.opened_at <= HOST_REGISTRATION_GRACE):
+                return False  # An old helper's close beacon must not kill the replacement.
             return not self.native or not self.native.hwnd or not self.native.alive()
 
     def game_ended(self):
@@ -534,7 +601,11 @@ class DesktopWindow:
                 return
             if self.native and self.native.hwnd and self.native.alive():
                 return  # A title/navigation transition is not a second app host.
-            candidates = browser_executables() if sys.platform == "win32" else ()
+            helper = native_host_executable() if sys.platform == "win32" and not self._helper_fallback_used else None
+            candidates = [helper] if helper else []
+            if sys.platform == "win32":
+                candidates.extend(browser_executables())
+            self.custom_chrome = False
             for exe in candidates:
                 try:
                     native = NativeFrame()
@@ -542,7 +613,14 @@ class DesktopWindow:
                     base, fragment = url.split("#", 1)
                     address = base + "?window=" + marker + "#" + fragment
                     profile = _private_profile(host_profile(self.profile, exe))
-                    if exe.name.lower() == "firefox.exe":
+                    if exe == helper:
+                        command = [
+                            str(exe),
+                            "--url", address,
+                            "--profile", str(profile),
+                            "--icon", str(PROJECT / "ui" / "icon.ico"),
+                        ]
+                    elif exe.name.lower() == "firefox.exe":
                         command = [
                             str(exe),
                             "-no-remote",
@@ -569,10 +647,11 @@ class DesktopWindow:
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
                 except (OSError, AttributeError):
-                    # An absent Win32 entry point or unavailable executable must not
-                    # give the fallback browser a native-window registration marker.
+                    # A failed candidate must not retain a registration marker;
+                    # the next dedicated host receives its own one-use marker.
                     self.awaiting_registration = False
                     self.native, self.marker = None, ""
                 else:
@@ -581,6 +660,7 @@ class DesktopWindow:
                     self.opened_at = time.monotonic()
                     self.awaiting_registration = True
                     self.native, self.marker = native, marker
+                    self._native_helper = exe == helper
                     return
         if sys.platform == "win32":
             raise RuntimeError("Не удалось открыть окно BlockHarbor. Установи или восстанови Microsoft Edge, Chrome, Brave или Chromium.")
@@ -590,7 +670,7 @@ class DesktopWindow:
             )
 
     def adjust(self, marker):
-        # Fallback browsers do not receive a window marker. An unrelated browser's HWND
+        # Only a dedicated host receives a marker. An unrelated browser's HWND
         # cannot be supplied to this endpoint; register() resolves the one-use caption.
         with self.lock:
             if self.stopped or not self.native or not self.marker or marker != self.marker:

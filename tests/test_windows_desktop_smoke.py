@@ -5,6 +5,7 @@ from ctypes import wintypes
 import json
 import struct
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,7 +20,7 @@ class NativeSmokeHelpersTests(unittest.TestCase):
     token = "T" * 64
 
     @staticmethod
-    def native(owned=True):
+    def native(owned=True, kind="Chrome_WidgetWin_1"):
         class User:
             def GetWindowThreadProcessId(self, window, value):
                 assert window == 55
@@ -28,13 +29,15 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         class Native:
             owned_pids = {1234} if owned else set()
             user = User()
+            text = Mock(return_value=kind)
 
         return Native()
 
     def test_real_chromium_app_command_is_scoped_to_owned_window_and_marker(self):
         command = ('"C:\\Program Files\\Browser\\chrome.exe" --user-data-dir="C:\\Temporary profile" '
                    '--app=http://127.0.0.1:54321/?window=' + self.marker + '#' + self.token + ' --no-first-run')
-        completed = subprocess.CompletedProcess([], 0, json.dumps(command), "")
+        completed = subprocess.CompletedProcess([], 0, json.dumps({
+            "ExecutablePath": r"C:\Program Files\Browser\chrome.exe", "CommandLine": command}), "")
         with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
                 patch.object(smoke.subprocess, "run", return_value=completed) as run:
             self.assertEqual(smoke.owned_app_address(self.native(), 55, self.marker),
@@ -44,6 +47,34 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertNotIn(self.token, repr(args))
         self.assertTrue(run.call_args.kwargs["capture_output"])
 
+    def test_native_host_url_requires_this_payload_executable_and_registered_marker(self):
+        helper = Path("packaged/runtime/BlockHarborWindow.exe").resolve()
+        command = ('"' + str(helper) + '" --url "http://127.0.0.1:54321/?window='
+                   + self.marker + '#' + self.token + '" --profile "C:\\Isolated profile" --icon icon.ico')
+        completed = subprocess.CompletedProcess([], 0, json.dumps({
+            "ExecutablePath": str(helper), "CommandLine": command}), "")
+        with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                patch.object(smoke.subprocess, "run", return_value=completed) as run:
+            self.assertEqual(smoke.owned_app_address(self.native(kind=smoke.NATIVE_HOST_CLASS), 55,
+                             self.marker, expected_executable=helper), ("http://127.0.0.1:54321/", self.token))
+        self.assertNotIn(self.token, repr(run.call_args))
+        self.assertIn("ExecutablePath", run.call_args.args[0][-1])
+
+        for kind, executable, arguments in (
+            ("Chrome_WidgetWin_1", str(helper), command),
+            (smoke.NATIVE_HOST_CLASS, str(helper.parent / "another.exe"), command),
+            (smoke.NATIVE_HOST_CLASS, str(helper), command.replace("--url", "--profile")),
+            (smoke.NATIVE_HOST_CLASS, str(helper), command + ' --url http://127.0.0.1:54321/?window='
+             + self.marker + '#' + self.token),
+        ):
+            with self.subTest(kind=kind, executable=executable), \
+                    patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                    patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0,
+                        json.dumps({"ExecutablePath": executable, "CommandLine": arguments}), "")):
+                with self.assertRaises(RuntimeError) as failure:
+                    smoke.owned_app_address(self.native(kind=kind), 55, self.marker, expected_executable=helper)
+                self.assertNotIn(self.token, str(failure.exception))
+
     def test_an_unowned_pid_or_mismatched_marker_cannot_supply_an_api_token(self):
         with patch.object(smoke.subprocess, "run") as run:
             with self.assertRaisesRegex(RuntimeError, "not owned"):
@@ -51,12 +82,34 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             run.assert_not_called()
         for address in ("http://example.com:80/?window=" + self.marker,
                         "http://127.0.0.1:54321/?window=" + "b" * 24):
-            completed = subprocess.CompletedProcess([], 0, json.dumps("chrome.exe --app=" + address + "#" + self.token), "")
+            completed = subprocess.CompletedProcess([], 0, json.dumps({
+                "ExecutablePath": "chrome.exe", "CommandLine": "chrome.exe --app=" + address + "#" + self.token}), "")
             with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
                     patch.object(smoke.subprocess, "run", return_value=completed):
                 with self.assertRaises(RuntimeError) as failure:
                     smoke.owned_app_address(self.native(), 55, self.marker)
                 self.assertNotIn(self.token, str(failure.exception))
+
+    def test_native_helper_resolution_requires_the_current_payload_receipt(self):
+        digest = bytes.fromhex("ab" * 32)
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(smoke, "read_payload", return_value=SimpleNamespace(digest=digest)):
+            local = Path(temporary)
+            cache = local / "BlockHarbor/app" / ("2.0-" + digest.hex()[:16])
+            generation = cache / "files-current"
+            helper = generation / "runtime/BlockHarborWindow.exe"
+            helper.parent.mkdir(parents=True)
+            helper.write_bytes(b"MZ")
+            (cache / "current").write_text("files-current", encoding="utf-8")
+            receipt = generation / ".installed.json"
+            receipt.write_text(json.dumps({"Package": digest.hex()}), encoding="utf-8")
+            self.assertEqual(smoke.packaged_native_host(Path("installed.exe"), local), helper.resolve())
+            receipt.write_text(json.dumps({"Package": "cd" * 32}), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "receipt"):
+                smoke.packaged_native_host(Path("installed.exe"), local)
+            (cache / "current").write_text("../files-elsewhere", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "invalid name"):
+                smoke.packaged_native_host(Path("installed.exe"), local)
 
     def test_native_bitmap_becomes_a_valid_png_with_correct_colour_order(self):
         data = smoke.png_bytes(2, 1, bytes.fromhex("1615100078f4c500"))
@@ -77,6 +130,7 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         native = SimpleNamespace(output=Path("diagnostics"), report={}, failure_pids=set(),
             windows=Mock(return_value=[100, 200]), marker=lambda window: self.marker if window == 200 else None,
             text=Mock(return_value="Chrome_WidgetWin_1"), controls=Mock(return_value=[]),
+            window_state=Mock(return_value={"outer": [0, 0, 1024, 720], "iconic": False}),
             capture=Mock(return_value={"file": "registered-window.png"}))
         process = SimpleNamespace(pid=1234, poll=lambda: None)
         smoke.Native.failure(native, process, "Desktop", browser=True)
@@ -85,6 +139,73 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(native.capture.call_args.args[0], 200)
         self.assertIs(native.capture.call_args.kwargs["focus"], False)
         self.assertEqual(len(native.report["failureDiagnostics"][0]["windows"]), 1)
+
+    def test_failure_retains_geometry_when_the_owned_window_is_offscreen(self):
+        native = SimpleNamespace(output=Path("diagnostics"), report={}, failure_pids=set(),
+            windows=Mock(return_value=[200]), marker=lambda _: self.marker,
+            text=Mock(return_value="Chrome_WidgetWin_1"), controls=Mock(return_value=[]),
+            window_state=Mock(return_value={"outer": [-32000, -32000, -31800, -31900], "iconic": True}),
+            capture=Mock(side_effect=AssertionError("Window is outside the visible desktop")))
+        smoke.Native.failure(native, SimpleNamespace(pid=1234, poll=lambda: None), "Desktop", browser=True)
+        row = native.report["failureDiagnostics"][0]["windows"][0]
+        self.assertEqual(row["outer"], [-32000, -32000, -31800, -31900])
+        self.assertTrue(row["iconic"])
+        self.assertEqual(row["captureError"], "AssertionError")
+
+    def test_window_placement_uses_desktop_abi_and_preserves_normal_bounds(self):
+        self.assertEqual(ctypes.sizeof(smoke.WindowPlacement), 44)
+
+        def rectangle(_, address):
+            rect = ctypes.cast(address, ctypes.POINTER(wintypes.RECT)).contents
+            rect.left, rect.top, rect.right, rect.bottom = -32000, -32000, -31800, -31900
+            return True
+
+        def placement(_, address):
+            value = ctypes.cast(address, ctypes.POINTER(smoke.WindowPlacement)).contents
+            self.assertEqual(value.length, 44)
+            value.showCmd, value.flags = 2, 0
+            value.ptMinPosition[:] = (-32000, -32000)
+            value.ptMaxPosition[:] = (-1, -1)
+            value.rcNormalPosition[:] = (10, 20, 1034, 740)
+            return True
+
+        native = SimpleNamespace(user=SimpleNamespace(
+            GetWindowRect=rectangle, GetWindowPlacement=placement, IsIconic=lambda _: True,
+            IsZoomed=lambda _: False, IsWindowVisible=lambda _: True, GetWindowLongPtrW=lambda *_: 0x160F0000),
+            input_state=lambda _: {})
+        state = smoke.Native.window_state(native, 55)
+        self.assertEqual(state["windowPlacement"]["normalRect"], [10, 20, 1034, 740])
+        self.assertEqual(state["windowPlacement"]["showCmd"], 2)
+        self.assertEqual(state["outer"], [-32000, -32000, -31800, -31900])
+        self.assertTrue(state["iconic"])
+        self.assertTrue(state["visible"])
+        native.user.GetWindowPlacement = lambda *_: False
+        self.assertIsNone(smoke.Native.window_state(native, 55)["windowPlacement"])
+
+    def test_restore_requires_normal_visible_and_usable_geometry(self):
+        state = {"outer": [0, 0, 1024, 720], "visible": True, "iconic": False, "zoomed": False}
+        self.assertTrue(smoke.usable_restored_window(state, (1024, 720)))
+        for update in ({"iconic": True}, {"zoomed": True}, {"visible": False},
+                       {"outer": [-32000, -32000, -31800, -31900]}, {"outer": None},
+                       {"outer": [0, 0, 1024, 100]}, {"outer": [800, 0, 1824, 720]}):
+            with self.subTest(update=update):
+                self.assertFalse(smoke.usable_restored_window({**state, **update}, (1024, 720)))
+
+    def test_dark_host_pixel_probe_rejects_browser_caption_and_translate_popup(self):
+        for dpi in (96, 192):
+            scale, width, height = dpi // 96, 1024 * (dpi // 96), 120 * (dpi // 96)
+            dark = bytes.fromhex("19181200") * width * height
+            native = smoke.native_header_pixels(width, height, dark, dpi)
+            self.assertEqual(native["topDarkFraction"], 1)
+            self.assertEqual(native["upperRightPaleFraction"], 0)
+            caption = bytearray(dark)
+            caption[:width * 30 * scale * 4] = bytes.fromhex("f0e0d000") * width * 30 * scale
+            self.assertLess(smoke.native_header_pixels(width, height, caption, dpi)["topDarkFraction"], 0.9)
+            popup = bytearray(dark)
+            for y in range(30 * scale, 110 * scale):
+                start = (y * width + width - 200 * scale) * 4
+                popup[start:start + 180 * scale * 4] = bytes.fromhex("ffffff00") * 180 * scale
+            self.assertGreater(smoke.native_header_pixels(width, height, popup, dpi)["upperRightPaleFraction"], 0.1)
 
     def test_real_mouse_input_has_windows_abi_and_handles_negative_monitor_origin(self):
         pointer_size = ctypes.sizeof(ctypes.c_void_p)

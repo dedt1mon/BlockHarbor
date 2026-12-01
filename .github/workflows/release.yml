@@ -39,6 +39,7 @@ jobs:
           go-version: '1.27.4'
           cache: false
       - name: Install dependencies
+        id: dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Verify Python behavior, download paths and shipped static assets
         run: python -m unittest discover -s tests -q
@@ -60,10 +61,13 @@ jobs:
           node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python tools/smoke_ui_layout.py
       - name: Check compact downloads, pagination, bell notifications and multiple launch controls
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_refinements.py --output artifacts/ui-refinements
       - name: Verify the selected add-ons dialog in Chromium
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
           git fetch --no-tags --depth=1 origin 7e19de48c9360a718e7bd9f98a2de0bd59ada67e
           python -u tools/smoke_ui_cart.py --baseline-ref 7e19de48c9360a718e7bd9f98a2de0bd59ada67e --verify-baseline --output artifacts/ui-cart/baseline
@@ -77,8 +81,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Verify background and warning installation in Chromium
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
       - name: Verify theme transitions, window ownership and native exports in Chromium
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_desktop.py --output artifacts/ui-desktop
       - name: Save desktop interface preview
         if: always()
@@ -133,6 +139,25 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: false
+
+      - name: Verify native data cleanup guards on Windows
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "blockharbor-go-cleanup.jsonl"
+          Push-Location tools/data_cleanup
+          try {
+            go test -count=1 -timeout=3m -json ./... | Tee-Object -FilePath $report
+            if ($LASTEXITCODE -ne 0) { throw "Native Windows cleanup regressions failed." }
+          } finally { Pop-Location }
+
+      - name: Save native cleanup test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-cleanup
+          path: ${{ runner.temp }}/blockharbor-go-cleanup.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Determine release version
         shell: pwsh

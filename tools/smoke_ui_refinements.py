@@ -727,10 +727,13 @@ def check_screens(page, api, output, width, height, case):
             last_action(api, "experiencePurgeScreenshots", id=api.active, batch=batch["id"], token=token)
             assert not api.trash and len(api.images) == 2
             assert not page.locator("#dialog").evaluate("el => el.open"), "Deleting a trash batch reopened a modal"
-            assert page.locator(".gallery-trash-batch").count() == 0
+            # Closing the shared dialog retains its hidden body until the next
+            # modal. Verify the user-facing state and refreshed trash controls.
+            assert page.locator(".gallery-trash-batch").is_hidden()
+            trash_button = page.locator('[data-experience="screenshotTrash"]')
+            assert trash_button.is_disabled() and trash_button.inner_text().strip() == "Удалённые"
             assert page.locator("#confirmScreenshotPurge, #confirmScreenshotDelete").count() == 0
-            if page.locator("#dialog").evaluate("el => el.open"):
-                page.locator("#dialogClose").click()
+            page.screenshot(path=str(output / f"{width}-screenshot-purged.png"))
 
     case["stage"] = "addon-filters-and-pagination"
     page.evaluate("navigate('addons')")

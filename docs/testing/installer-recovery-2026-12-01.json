@@ -1,0 +1,382 @@
+{
+  "observedAt": "2026-12-01",
+  "sourceBaseline": "cbea1a9cb9c13d7f78c8c4eaf3675af986f7b3ab",
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.14",
+    "network": "allowed; official publisher endpoints",
+    "runtimeCache": "previous isolated Mojang/Java/assets cache reused; new build directories",
+    "gameplayVerified": false
+  },
+  "runtimePreparation": [
+    {
+      "loader": "forge",
+      "minecraft": "1.7.10",
+      "id": "1.7.10-forge-10.13.4.1614-1.7.10",
+      "platform": {
+        "loader_version": "10.13.4.1614-1.7.10",
+        "java_major": 8
+      },
+      "install": "passed",
+      "repeatInstall": "passed",
+      "repeatSeconds": 1.232,
+      "seconds": 74.07,
+      "deletion": "passed",
+      "error": null
+    },
+    {
+      "loader": "forge",
+      "minecraft": "1.20.1",
+      "id": "1.20.1-forge-47.4.28",
+      "platform": {
+        "loader_version": "47.4.28",
+        "java_major": 17
+      },
+      "install": "passed",
+      "repeatInstall": "passed",
+      "repeatSeconds": 2.235,
+      "seconds": 51.1,
+      "deletion": "passed",
+      "error": null
+    },
+    {
+      "loader": "fabric",
+      "minecraft": "1.20.1",
+      "id": "fabric-loader-0.20.1-1.20.1",
+      "platform": {
+        "loader_version": "0.20.1",
+        "java_major": 17
+      },
+      "install": "passed",
+      "repeatInstall": "passed",
+      "repeatSeconds": 1.529,
+      "seconds": 60.15,
+      "deletion": "passed",
+      "error": null
+    },
+    {
+      "loader": "quilt",
+      "minecraft": "1.20.1",
+      "id": "quilt-loader-0.30.2-1.20.1",
+      "platform": {
+        "loader_version": "0.30.2",
+        "java_major": 17
+      },
+      "install": "passed",
+      "repeatInstall": "passed",
+      "repeatSeconds": 1.56,
+      "seconds": 53.86,
+      "deletion": "passed",
+      "error": null
+    }
+  ],
+  "officialInstallerArtifacts": [
+    {
+      "loader": "forge",
+      "minecraft": "1.5.2",
+      "coordinate": "1.5.2-7.8.1.738",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.5.2-7.8.1.738/forge-1.5.2-7.8.1.738-installer.jar",
+      "size": 2648103,
+      "sha1": "69cf98dbaa771545678fdb60b8a6a22019146dfb",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.5.2",
+      "inherits": null,
+      "profile_id": "1.5.2-Forge7.8.1.738",
+      "main": "net.minecraft.launchwrapper.Launch",
+      "libraries": 0,
+      "processors": 0,
+      "embedded": [
+        "minecraftforge-universal-1.5.2-7.8.1.738.jar"
+      ]
+    },
+    {
+      "loader": "forge",
+      "minecraft": "1.6.1",
+      "coordinate": "1.6.1-8.9.0.775",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.6.1-8.9.0.775/forge-1.6.1-8.9.0.775-installer.jar",
+      "size": 2539758,
+      "sha1": "3aa3f3155847fcf989bf2e3fb494e7d9cdeb592b",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.6.1",
+      "inherits": null,
+      "profile_id": "Forge8.9.0.775",
+      "main": "net.minecraft.launchwrapper.Launch",
+      "libraries": 0,
+      "processors": 0,
+      "embedded": [
+        "minecraftforge-universal-1.6.1-8.9.0.775.jar"
+      ]
+    },
+    {
+      "loader": "forge",
+      "minecraft": "1.7.10",
+      "coordinate": "1.7.10-10.13.4.1614-1.7.10",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-installer.jar",
+      "size": 3699647,
+      "sha1": "fccafccf8ad4ce6d9f008e786b48ff53172bf9de",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.7.10",
+      "inherits": "1.7.10",
+      "profile_id": "1.7.10-Forge10.13.4.1614-1.7.10",
+      "main": "net.minecraft.launchwrapper.Launch",
+      "libraries": 0,
+      "processors": 0,
+      "embedded": [
+        "forge-1.7.10-10.13.4.1614-1.7.10-universal.jar"
+      ]
+    },
+    {
+      "loader": "forge",
+      "minecraft": "1.12.2",
+      "coordinate": "1.12.2-14.23.5.2859",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.12.2-14.23.5.2859/forge-1.12.2-14.23.5.2859-installer.jar",
+      "size": 4681890,
+      "sha1": "6b3d5be8b58d5385fda9c4d285367f4cb6e697b2",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.12.2",
+      "inherits": "1.12.2",
+      "profile_id": "1.12.2-forge-14.23.5.2859",
+      "main": "net.minecraft.launchwrapper.Launch",
+      "libraries": 2,
+      "processors": 0,
+      "embedded": []
+    },
+    {
+      "loader": "forge",
+      "minecraft": "1.16.5",
+      "coordinate": "1.16.5-36.2.34",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.16.5-36.2.34/forge-1.16.5-36.2.34-installer.jar",
+      "size": 8030981,
+      "sha1": "ab306b654c44d659ce69da5d4f87590b66dc91e8",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.16.5",
+      "inherits": "1.16.5",
+      "profile_id": "1.16.5-forge-36.2.34",
+      "main": "cpw.mods.modlauncher.Launcher",
+      "libraries": 39,
+      "processors": 4,
+      "embedded": [
+        "maven/net/minecraftforge/forge/1.16.5-36.2.34/forge-1.16.5-36.2.34-universal.jar"
+      ]
+    },
+    {
+      "loader": "forge",
+      "minecraft": "1.20.1",
+      "coordinate": "1.20.1-47.4.28",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.28/forge-1.20.1-47.4.28-installer.jar",
+      "size": 8859760,
+      "sha1": "585dd6071897becaed3b09bff4c3d9559e0cbc75",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.20.1",
+      "inherits": "1.20.1",
+      "profile_id": "1.20.1-forge-47.4.28",
+      "main": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+      "libraries": 36,
+      "processors": 10,
+      "embedded": [
+        "maven/net/minecraftforge/forge/1.20.1-47.4.28/forge-1.20.1-47.4.28-universal.jar"
+      ]
+    },
+    {
+      "loader": "forge",
+      "minecraft": "1.21.1",
+      "coordinate": "1.21.1-52.1.20",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.21.1-52.1.20/forge-1.21.1-52.1.20-installer.jar",
+      "size": 9089841,
+      "sha1": "e8dad3b52d88cc33badf3597b9f5a502e53e89e4",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.21.1",
+      "inherits": "1.21.1",
+      "profile_id": "1.21.1-forge-52.1.20",
+      "main": "net.minecraftforge.bootstrap.ForgeBootstrap",
+      "libraries": 21,
+      "processors": 7,
+      "embedded": [
+        "maven/net/minecraftforge/forge/1.21.1-52.1.20/forge-1.21.1-52.1.20-universal.jar"
+      ]
+    },
+    {
+      "loader": "forge",
+      "minecraft": "26.3",
+      "coordinate": "26.3-66.1.9",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.9/forge-26.3-66.1.9-installer.jar",
+      "size": 8002520,
+      "sha1": "0cd4e36b0b33854cabbf7f7049d881a9a9f1fc23",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "26.3",
+      "inherits": "26.3",
+      "profile_id": "26.3-forge-66.1.9",
+      "main": "net.minecraftforge.bootstrap.ForgeBootstrap",
+      "libraries": 16,
+      "processors": 5,
+      "embedded": [
+        "maven/net/minecraftforge/forge/26.3-66.1.9/forge-26.3-66.1.9-universal.jar"
+      ]
+    },
+    {
+      "loader": "neoforge",
+      "minecraft": "1.21.1",
+      "coordinate": "21.1.267",
+      "url": "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.267/neoforge-21.1.267-installer.jar",
+      "size": 6992416,
+      "sha1": "4565232f0bf231d0edfe512b949664dc5ff88fd8",
+      "checksum_matches": true,
+      "zip_ok": true,
+      "target": "1.21.1",
+      "inherits": "1.21.1",
+      "profile_id": "neoforge-21.1.267",
+      "main": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+      "libraries": 70,
+      "processors": 10,
+      "embedded": []
+    }
+  ],
+  "metadataRecovery": [
+    {
+      "loader": "vanilla",
+      "minecraft": "rd-132211",
+      "repaired": true,
+      "sha1Matches": true,
+      "clientSha1": "393e8d4b4d708587e2accd7c5221db65365e1075",
+      "mainClass": "com.mojang.rubydung.RubyDung",
+      "libraries": 13
+    },
+    {
+      "loader": "vanilla",
+      "minecraft": "b1.7.3",
+      "repaired": true,
+      "sha1Matches": true,
+      "clientSha1": "43db9b498cb67058d2e12d394e6507722e71bb45",
+      "mainClass": "net.minecraft.launchwrapper.Launch",
+      "libraries": 13
+    },
+    {
+      "loader": "vanilla",
+      "minecraft": "1.5.2",
+      "repaired": true,
+      "sha1Matches": true,
+      "clientSha1": "465378c9dc2f779ae1d6e8046ebc46fb53a57968",
+      "mainClass": "net.minecraft.launchwrapper.Launch",
+      "libraries": 13
+    },
+    {
+      "loader": "vanilla",
+      "minecraft": "1.20.1",
+      "repaired": true,
+      "sha1Matches": true,
+      "clientSha1": "0c3ec587af28e5a785c0b4a7b8a30f9a8f78f838",
+      "mainClass": "net.minecraft.client.main.Main",
+      "libraries": 88
+    },
+    {
+      "loader": "vanilla",
+      "minecraft": "1.21.1",
+      "repaired": true,
+      "sha1Matches": true,
+      "clientSha1": "30c73b1c5da787909b2f73340419fdf13b9def88",
+      "mainClass": "net.minecraft.client.main.Main",
+      "libraries": 97
+    },
+    {
+      "loader": "vanilla",
+      "minecraft": "26.3",
+      "repaired": true,
+      "sha1Matches": true,
+      "clientSha1": "e877b6a07acd633fb3bb475002175cec036e7b87",
+      "mainClass": "net.minecraft.client.main.Main",
+      "libraries": 114
+    },
+    {
+      "loader": "fabric",
+      "minecraft": "1.14.4",
+      "repaired": true,
+      "loaderVersion": "0.20.1",
+      "inherits": "1.14.4",
+      "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+      "libraries": 8
+    },
+    {
+      "loader": "fabric",
+      "minecraft": "26.3",
+      "repaired": true,
+      "loaderVersion": "0.20.1",
+      "inherits": "26.3",
+      "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+      "libraries": 7
+    },
+    {
+      "loader": "quilt",
+      "minecraft": "1.14.4",
+      "repaired": true,
+      "loaderVersion": "0.30.2",
+      "inherits": "1.14.4",
+      "mainClass": "org.quiltmc.loader.impl.launch.knot.KnotClient",
+      "libraries": 11
+    },
+    {
+      "loader": "quilt",
+      "minecraft": "26.3",
+      "repaired": true,
+      "loaderVersion": "0.30.2",
+      "inherits": "26.3",
+      "mainClass": "org.quiltmc.loader.impl.launch.knot.KnotClient",
+      "libraries": 9
+    }
+  ],
+  "forgeValidation": [
+    {
+      "minecraft": "1.5.2",
+      "coordinate": "1.5.2-7.8.1.738",
+      "validatorPassed": true
+    },
+    {
+      "minecraft": "1.6.1",
+      "coordinate": "1.6.1-8.9.0.775",
+      "validatorPassed": true
+    },
+    {
+      "minecraft": "1.7.10",
+      "coordinate": "1.7.10-10.13.4.1614-1.7.10",
+      "validatorPassed": true
+    },
+    {
+      "minecraft": "1.12.2",
+      "coordinate": "1.12.2-14.23.5.2859",
+      "validatorPassed": true
+    },
+    {
+      "minecraft": "1.16.5",
+      "coordinate": "1.16.5-36.2.34",
+      "validatorPassed": true
+    },
+    {
+      "minecraft": "1.20.1",
+      "coordinate": "1.20.1-47.4.28",
+      "validatorPassed": true
+    },
+    {
+      "minecraft": "1.21.1",
+      "coordinate": "1.21.1-52.1.20",
+      "validatorPassed": true
+    },
+    {
+      "minecraft": "26.3",
+      "coordinate": "26.3-66.1.9",
+      "validatorPassed": true
+    }
+  ],
+  "limits": [
+    "No gameplay/GUI/network multiplayer verification.",
+    "Preparation uses a warm shared Minecraft cache, not a clean Windows install.",
+    "NeoForge21.1.267 artifact integrity only in this matrix; dedicated existing bundle/transfer regressions run separately.",
+    "No exhaustive validation of every historical/snapshot/loader release."
+  ]
+}

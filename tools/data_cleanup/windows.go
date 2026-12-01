@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -484,27 +485,87 @@ func (c *coordinator) prepare() error {
 	if err != nil {
 		return err
 	}
-	staged := "launcher-sessions/uninstall-" + c.gate + ".tmp"
-	f, err := c.root.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	return c.publishGate(data)
+}
+
+// publishGate runs only while all launch barriers are held. Windows implements
+// a rename by opening its destination directory with FILE_ADD_FILE. Our own
+// directory pin intentionally denies write/delete sharing, so Root.Rename would
+// fail with ERROR_SHARING_VIOLATION even when no launcher or game was running.
+// Do not weaken/release that pin to make a rename succeed. Registry readers and
+// operations are already excluded, bootstrap cannot start, and legacy owners
+// are locked: writing a new, exclusive update.json is serialized by those same
+// barriers. No personal file is removed until this complete record is flushed.
+// https://learn.microsoft.com/windows-hardware/drivers/ifs/set-file-information-processing
+func (c *coordinator) publishGate(data []byte) error {
+	return c.publishGateWith(data, flushGate)
+}
+
+func (c *coordinator) publishGateWith(data []byte, write func(gateWriter, []byte) error) error {
+	for _, name := range []string{"logs/startup.log", "launcher-sessions/operations.lock", "launcher-sessions/registry.lock"} {
+		if _, held := c.locks[name]; !held {
+			return fmt.Errorf("не удерживается барьер удаления %s", name)
+		}
+	}
+	if c.pins["launcher-sessions"] == nil {
+		return errors.New("каталог состояния удаления не закреплён")
+	}
+	const name = "launcher-sessions/update.json"
+	// Recheck immediately before replacing a stale gate. A live or malformed
+	// updater record is never silently discarded, even if prepare checked it.
+	if previous, err := readRecord(c.root, name); err == nil {
+		if err = checkUpdate(previous, processAlive); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if err = c.root.Remove(name); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// The parent is pinned, CREATE_NEW cannot follow an existing link, and the
+	// handle denies replacement until it is closed. A failed write deletes only
+	// this exact handle, never whichever file happens to occupy its pathname.
+	h, err := openNative(filepath.Join(c.canonical, filepath.FromSlash(name)), syscall.GENERIC_WRITE|deleteAccess,
+		syscall.FILE_SHARE_READ, syscall.CREATE_NEW, openReparse)
 	if err != nil {
 		return err
 	}
-	defer c.root.Remove(staged)
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
+	f := os.NewFile(uintptr(h), name)
+	if err = write(f, data); err != nil {
+		removeErr := markFileForDeletion(h)
+		closeErr := f.Close()
+		return errors.Join(err, removeErr, closeErr)
 	}
-	closeErr := f.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err := c.root.Rename(staged, "launcher-sessions/update.json"); err != nil {
+	if err = f.Close(); err != nil {
 		return err
 	}
 	c.gateWritten = true
+	return nil
+}
+
+type gateWriter interface {
+	Write([]byte) (int, error)
+	Sync() error
+}
+
+func flushGate(file gateWriter, data []byte) error {
+	n, err := file.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	return err
+}
+
+func markFileForDeletion(handle syscall.Handle) error {
+	disposition := byte(1)
+	ok, _, err := setFileInformation.Call(uintptr(handle), 4, uintptr(unsafe.Pointer(&disposition)), 1)
+	if ok == 0 {
+		return nativeError(err)
+	}
 	return nil
 }
 
@@ -717,22 +778,47 @@ func removeData(installDir string) (notice string, changed bool, result error) {
 	return "", changed, nil
 }
 
-func message(text string, errorMessage bool) {
+func message(owner uintptr, text string, errorMessage bool) {
 	title, _ := syscall.UTF16PtrFromString("Удаление BlockHarbor")
 	body, _ := syscall.UTF16PtrFromString(text)
 	flags := uintptr(0x40)
 	if errorMessage {
 		flags = 0x10
 	}
-	user.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
+	// The signed native theme is extracted beside this helper in NSIS's private
+	// temporary directory. Load only that exact sibling and system dependencies;
+	// neither the data being removed nor PATH can supply a theme DLL.
+	if executable, err := os.Executable(); err == nil {
+		name, pathErr := syscall.UTF16PtrFromString(filepath.Join(filepath.Dir(executable), "BlockHarborTheme.dll"))
+		if pathErr == nil {
+			module, _, _ := kernel.NewProc("LoadLibraryExW").Call(uintptr(unsafe.Pointer(name)), 0, 0x900)
+			if module != 0 {
+				if address, findErr := syscall.GetProcAddress(syscall.Handle(module), "BlockHarborThemeMessage"); findErr == nil {
+					// Keep the module loaded until process exit: its thread-local
+					// dialog hook and HWND subclasses must never point at freed code.
+					syscall.SyscallN(address, owner, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
+					return
+				}
+			}
+		}
+	}
+	// A damaged/missing theme must not hide a real cleanup failure.
+	user.NewProc("MessageBoxW").Call(owner, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
 }
 
 func main() {
 	remove := flag.Bool("remove-data", false, "Remove standard current-user data")
 	install := flag.String("install-dir", "", "Registered application directory")
+	owner := flag.Uint64("owner-window", 0, "Native uninstaller window for owned notices")
 	flag.Parse()
+	var parentPID uint32
+	window := uintptr(*owner)
+	user.NewProc("GetWindowThreadProcessId").Call(window, uintptr(unsafe.Pointer(&parentPID)))
+	if parentPID != uint32(os.Getppid()) {
+		window = 0
+	}
 	if !*remove || *install == "" || flag.NArg() != 0 {
-		message("Компонент удаления запускается только из деинсталлятора BlockHarbor.", true)
+		message(window, "Компонент удаления запускается только из деинсталлятора BlockHarbor.", true)
 		os.Exit(2)
 	}
 	notice, changed, err := removeData(*install)
@@ -741,10 +827,10 @@ func main() {
 		if changed {
 			prefix = "Удалены не все данные BlockHarbor. Часть файлов уже удалена, оставшиеся сохранены. "
 		}
-		message(prefix+"\n\n"+err.Error()+"\n\nЗакрой окна лаунчера и Minecraft и проверь доступ к папке. Если ошибка относится к состоянию сеанса, запусти и закрой актуальный BlockHarbor, затем повтори удаление.", true)
+		message(window, prefix+"\n\n"+err.Error()+"\n\nЯрлыки и регистрация приложения сохранены. Закрой окна лаунчера и Minecraft и проверь доступ к папке, затем повтори удаление.", true)
 		os.Exit(2)
 	}
 	if notice != "" {
-		message(notice, false)
+		message(window, notice, false)
 	}
 }

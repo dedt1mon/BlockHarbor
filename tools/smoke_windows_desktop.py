@@ -410,6 +410,46 @@ class Native:
             Deadline(3).wait(lambda: bool(self.send(handle, 0xF0)) == checked,
                              "Native checkbox or radio did not reach its requested state", 3)
 
+    def drag(self, window, start, end):
+        """Exercise the real caption/resize input path of this owned host."""
+        pid = wt.DWORD()
+        self.user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        marker = self.marker(window)
+        if (pid.value not in self.owned_pids or self.text(window, kind=True) != NATIVE_HOST_CLASS
+                or not marker or not self.user.IsWindowVisible(window)):
+            raise AssertionError("Expected our visible registered native host for mouse drag")
+        self.user.SetForegroundWindow(window)
+        Deadline(3).wait(lambda: self.user.GetForegroundWindow() == window,
+                         "Native host could not become foreground for mouse drag", 3)
+        point = wt.POINT(*start)
+        hit = self.user.WindowFromPoint(point)
+        if hit != window and self.user.GetAncestor(hit, 2) != window:
+            raise AssertionError("Native drag start is obscured by another window")
+        bounds = tuple(self.user.GetSystemMetrics(index) for index in (76, 77, 78, 79))
+
+        def insert(event):
+            if self.user.SendInput(1, ctypes.byref(event), ctypes.sizeof(Input)) != 1:
+                raise RuntimeError("Windows rejected native drag input")
+
+        insert(mouse_click_inputs(*start, bounds)[0])
+        down, up = Input(), Input()
+        down.mi.dwFlags, up.mi.dwFlags = 0x0002, 0x0004
+        try:
+            insert(down)
+            time.sleep(0.08)
+            for step in range(1, 9):
+                current_pid = wt.DWORD()
+                self.user.GetWindowThreadProcessId(window, ctypes.byref(current_pid))
+                if (current_pid.value != pid.value or self.marker(window) != marker
+                        or self.user.GetForegroundWindow() != window):
+                    raise AssertionError("The owned host changed during mouse drag")
+                x = round(start[0] + (end[0] - start[0]) * step / 8)
+                y = round(start[1] + (end[1] - start[1]) * step / 8)
+                insert(mouse_click_inputs(x, y, bounds)[0])
+                time.sleep(0.04)
+        finally:
+            insert(up)
+
     def input_state(self, window):
         """Record handles only; never inspect an unrelated foreground caption."""
         foreground = self.user.GetForegroundWindow()
@@ -484,7 +524,10 @@ class Native:
             primary = self.user.GetDlgItem(window, 1)
             button_rect = wt.RECT()
             if primary and self.user.GetWindowRect(primary, ctypes.byref(button_rect)):
-                primary_accent = sum(raw[(y * width + x) * 4:(y * width + x) * 4 + 3] == colors["accent"]
+                # The native theme paints normal / hover / pressed states;
+                # count only those exact brand colours inside the real button.
+                primary_colors = {colors["accent"], bytes.fromhex("9fffd7"), bytes.fromhex("61d8aa")}
+                primary_accent = sum(raw[(y * width + x) * 4:(y * width + x) * 4 + 3] in primary_colors
                     for y in range(max(0, button_rect.top - top), min(height, button_rect.bottom - top))
                     for x in range(max(0, button_rect.left - left), min(width, button_rect.right - left)))
         finally:
@@ -765,6 +808,41 @@ def desktop(native, installed, root, timer, output, report, version):
         states["normal"] = timer.wait(restored, "Native launcher has no usable normal window", 5)
         capture("launcher-normal", wait_for_content=True)
 
+        def rect():
+            value = wt.RECT()
+            if not native.user.GetWindowRect(window, ctypes.byref(value)):
+                raise RuntimeError("Native host lost its bounds")
+            return value.left, value.top, value.right, value.bottom
+
+        before = rect()
+        scale = native.user.GetDpiForWindow(window) / 96
+        caption = (before[0] + round(220 * scale), before[1] + round(24 * scale))
+        native.drag(window, caption, (caption[0] + 42, caption[1] + 28))
+        timer.wait(lambda: rect()[0] >= before[0] + 20 and rect()[1] >= before[1] + 12,
+                   "Dragging the real titlebar did not move the native window", 5)
+        states["dragged"] = native.window_state(window)
+        # CI's desktop may be only 1024px wide: restore the observed original
+        # bounds before reaching for its right edge. Movement was verified above
+        # exclusively from mouse input; this only keeps the resize target visible.
+        assert native.user.SetWindowPos(window, 0, before[0], before[1],
+                                        before[2] - before[0], before[3] - before[1], 0x14)
+        timer.wait(lambda: rect() == before, "Could not return the resize target to the desktop", 5)
+        before = rect()
+        edge = (before[2] - max(2, round(3 * scale)), before[3] - max(2, round(3 * scale)))
+        native.drag(window, edge, (edge[0] - 70, edge[1] - 50))
+        timer.wait(lambda: rect()[2] - rect()[0] < before[2] - before[0] - 20
+                   and rect()[3] - rect()[1] < before[3] - before[1] - 15,
+                   "Dragging the native bottom-right edge did not shrink the window", 5)
+        states["shrunk"] = native.window_state(window)
+        before = rect()
+        edge = (before[2] - max(2, round(3 * scale)), before[3] - max(2, round(3 * scale)))
+        native.drag(window, edge, (edge[0] + 40, edge[1] + 32))
+        timer.wait(lambda: rect()[2] - rect()[0] > before[2] - before[0] + 20
+                   and rect()[3] - rect()[1] > before[3] - before[1] + 15,
+                   "Dragging the native bottom-right edge did not enlarge the window", 5)
+        states["enlarged"] = native.window_state(window)
+        capture("launcher-dragged-resized", wait_for_content=True)
+
         def command(value):
             result = call("api/action", {"action": "windowControl", "command": value, "marker": marker})
             assert result.get("ok"), result
@@ -786,7 +864,7 @@ def desktop(native, installed, root, timer, output, report, version):
         timer.wait(lambda: not native.user.IsWindow(window), "Native close did not close the launcher", 15)
         timer.wait(lambda: process.poll() is not None, "Installed launcher did not shut down after closing its window", 20)
         assert process.returncode == 0, "Launcher exited unsuccessfully after native close"
-        report["desktop"]["windowControls"] = ["minimize", "maximize", "restore", "close"]
+        report["desktop"]["windowControls"] = ["drag", "shrink", "enlarge", "minimize", "maximize", "restore", "close"]
     except Exception:
         native.failure(process, "Installed launcher desktop", browser=True)
         raise
@@ -810,16 +888,52 @@ def run(args, report):
     with tempfile.TemporaryDirectory(prefix="bh-desktop-smoke-", dir=os.environ["RUNNER_TEMP"]) as temporary:
         root = Path(temporary)
         folder = root / "Проверка интерфейса"
-        setup = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve())]) + " /D=" + str(folder))
+        wizard_temp = root / "wizard-temp"
+        wizard_temp.mkdir()
+        wizard_environment = dict(os.environ, TEMP=str(wizard_temp), TMP=str(wizard_temp))
+        setup = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve())]) + " /D=" + str(folder), env=wizard_environment)
         uninstaller_process = None
+        wait_probes = []
         try:
-            def capture(window, name):
+            def capture(window, name, *, wizard=True):
                 shot = native.capture(window, args.output / (name + ".png"))
                 report["captures"].append(shot)
                 assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
                 assert shot["palettePixels"]["background"] > 1000, "Installer dark background is missing"
                 assert shot["palettePixels"]["accent"] > 20, "Installer BlockHarbor accent is missing"
-                assert (shot["primaryAccentPixels"] or 0) > 20, "Installer primary button theme is missing"
+                if wizard:
+                    assert (shot["primaryAccentPixels"] or 0) > 20, "Installer primary button theme is missing"
+                    buttons = []
+                    for control_id in (3, 1, 2):
+                        button = native.user.GetDlgItem(window, control_id)
+                        if button and native.user.IsWindowVisible(button):
+                            rectangle = wt.RECT()
+                            assert native.user.GetWindowRect(button, ctypes.byref(rectangle))
+                            bounds = [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom]
+                            assert bounds[0] >= shot["outer"][0] and bounds[2] <= shot["outer"][2]
+                            assert bounds[1] >= shot["outer"][1] and bounds[3] <= shot["outer"][3]
+                            if buttons:
+                                assert bounds[0] - buttons[-1]["bounds"][2] >= max(4, shot["dpi"] * 5 // 96), "Installer footer buttons overlap"
+                            buttons.append({"id": control_id, "bounds": bounds})
+                    shot["footerButtons"] = buttons
+                    assert not any(row["id"] in (1028, 1256, 1035, 1045) for row in native.controls(window)), "Legacy branding or white separator is visible"
+
+            def key(window, control, virtual_key):
+                # Keep actual keyboard input confined to this owned dialog and
+                # the exact checkbox/radio that the preceding mouse click owns.
+                assert native.user.GetAncestor(control, 2) == window
+                pid = wt.DWORD()
+                native.user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+                assert pid.value in native.owned_pids
+                state = native.input_state(window)
+                assert state["rootIsForeground"] and state["focusHwnd"] == control
+                events = (Input * 2)()
+                events[0].type = events[1].type = 1
+                events[0].ki.wVk = events[1].ki.wVk = virtual_key
+                events[1].ki.dwFlags = 2
+                inserted = native.user.SendInput(2, events, ctypes.sizeof(Input))
+                assert inserted == 2, "Installer keyboard input was not inserted"
+                report.setdefault("installerKeys", []).append({"controlId": native.user.GetDlgCtrlID(control), "virtualKey": virtual_key})
 
             window = page(native, setup, timer, "Мастер установит")
             capture(window, "setup-welcome")
@@ -828,7 +942,12 @@ def run(args, report):
             capture(window, "setup-directory")
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Создать ярлык на рабочем столе")
-            native.check(native.control(window, "Создать ярлык на рабочем столе"), False)
+            desktop_box = native.control(window, "Создать ярлык на рабочем столе")
+            native.check(desktop_box, False)
+            key(window, desktop_box, 0x20)
+            timer.wait(lambda: native.send(desktop_box, 0xF0) == 1, "Themed checkbox did not respond to Space", 3)
+            key(window, desktop_box, 0x20)
+            timer.wait(lambda: native.send(desktop_box, 0xF0) == 0, "Themed checkbox did not toggle off with Space", 3)
             native.check(native.control(window, "Помочь закрепить на панели задач"), True)
             capture(window, "setup-shortcuts")
             native.click(native.user.GetDlgItem(window, 1))
@@ -841,6 +960,8 @@ def run(args, report):
             native.click(native.user.GetDlgItem(window, 1))
             timer.wait(lambda: setup.poll() is not None, "Setup finish button did not exit", 20)
             assert setup.returncode == 0
+            timer.wait(lambda: not tuple(wizard_temp.rglob("BlockHarborTheme.dll")), "Setup retained its loaded theme DLL in the private temp directory", 10)
+            report["installerThemeDllReleased"] = True
             installed, uninstaller = folder / "BlockHarbor.exe", folder / "Uninstall.exe"
             assert installed.is_file() and uninstaller.is_file()
             assert digest(installed) == digest(args.portable)
@@ -848,14 +969,39 @@ def run(args, report):
             desktop(native, installed, root, timer, args.output, report, args.version)
             # _?= keeps NSIS on this exact executable/process for reliable GUI
             # ownership. NSIS documents that it must be the unquoted last arg.
-            uninstaller_process = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)]) + " _?=" + str(folder))
+            import sys
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\BlockHarbor", 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as registered:
+                protocol, kind = winreg.QueryValueEx(registered, "UninstallWaitProtocol")
+                assert protocol == 1 and kind == winreg.REG_DWORD
+            for _ in range(2):
+                wait_probes.append(subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"], stdin=subprocess.PIPE))
+            uninstaller_process = subprocess.Popen(subprocess.list2cmdline([str(uninstaller),
+                "/WAITPID=" + str(wait_probes[0].pid), "/WAITBOOTSTRAP=" + str(wait_probes[1].pid)]) + " _?=" + str(folder), env=wizard_environment)
+            # Keep both owners alive, then only bootstrap: the wizard must not
+            # enter while either process is still completing its normal exit.
+            for index in range(2):
+                before = time.monotonic()
+                while time.monotonic() - before < .6:
+                    assert uninstaller_process.poll() is None
+                    assert not native.windows(uninstaller_process), "Uninstaller ignored its live handoff owner"
+                    time.sleep(.1)
+                wait_probes[index].stdin.close()
+                wait_probes[index].wait(timeout=10)
+            report["uninstallHandoffWaitedForBothOwners"] = True
             window = page(native, uninstaller_process, timer, "Удалить только приложение")
             app_only = native.control(window, "Удалить только приложение")
             assert native.send(app_only, 0xF0) == 1, "Uninstaller did not default to retaining personal data"
             capture(window, "uninstall-choices")
             # Show the destructive option and confirmation, then go back and
             # actually remove only the app. Never invoke full cleanup in a UI smoke.
-            native.check(native.control(window, "Удалить приложение и все локальные данные"), True)
+            native.click(app_only)
+            key(window, app_only, 0x28)  # native radio group: Down
+            full = native.control(window, "Удалить приложение и все локальные данные")
+            timer.wait(lambda: native.send(full, 0xF0) == 1 and native.send(app_only, 0xF0) == 0,
+                       "Themed radio group did not respond to arrow navigation", 3)
+            key(window, full, 0x20)
+            assert native.send(full, 0xF0) == 1, "Radio state changed incorrectly on Space"
             capture(window, "uninstall-full-selection")
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, uninstaller_process, timer, "ВСЕ локальные данные")
@@ -866,12 +1012,22 @@ def run(args, report):
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, uninstaller_process, timer, "Будут удалены приложение BlockHarbor и его ярлыки")
             capture(window, "uninstall-preserve-confirmation")
-            native.click(native.user.GetDlgItem(window, 1))
+            # An owned open handle reproduces the app-in-use branch without
+            # starting a game. The warning must be themed and preserve files;
+            # releasing the handle lets the same Retry route complete safely.
+            with installed.open("rb"):
+                native.click(native.user.GetDlgItem(window, 1))
+                warning = page(native, uninstaller_process, timer, "BlockHarbor сейчас запущен или его файл используется")
+                capture(warning, "uninstall-app-in-use", wizard=False)
+                assert installed.is_file(), "Busy application was removed before Retry"
+            native.click(native.user.GetDlgItem(warning, 4))  # IDRETRY
             window = page(native, uninstaller_process, timer, "Приложение BlockHarbor и его ярлыки удалены", 90)
             capture(window, "uninstall-finish")
             native.click(native.user.GetDlgItem(window, 1))
             timer.wait(lambda: uninstaller_process.poll() is not None, "Uninstaller finish did not exit", 20)
             assert uninstaller_process.returncode == 0
+            timer.wait(lambda: not tuple(wizard_temp.rglob("BlockHarborTheme.dll")), "Uninstaller retained its loaded theme DLL in the private temp directory", 10)
+            report["uninstallerThemeDllReleased"] = True
             assert not installed.exists()
             assert (root / "data" / "settings.sqlite3").is_file(), "Application-only uninstall removed data"
             ensure_ci()  # Confirms install registration was removed too.
@@ -882,13 +1038,20 @@ def run(args, report):
             native.failure(uninstaller_process, "Uninstaller workflow")
             raise
         finally:
+            for probe in wait_probes:
+                if probe.stdin and not probe.stdin.closed:
+                    probe.stdin.close()
+                try:
+                    probe.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    kill_owned(probe)
             kill_owned(setup)
             kill_owned(uninstaller_process)
             uninstaller = folder / "Uninstall.exe"
             if (folder / "BlockHarbor.exe").exists() and uninstaller.exists():
                 # Only this exact new temporary install, never another registered app.
                 command = subprocess.list2cmdline([str(uninstaller), "/S"]) + " _?=" + str(folder)
-                subprocess.run(command, check=False, timeout=90)
+                subprocess.run(command, check=False, timeout=90, env=wizard_environment)
 
 
 def main():

@@ -23,6 +23,9 @@ from .store import clean_filename, input_profile
 
 COLORS = ("green", "blue", "purple", "orange", "rose")
 UI_THEMES = ("dark", "midnight", "violet", "light")
+THEME_COLORS = {"dark": "#101516", "midnight": "#0e1523", "violet": "#191420", "light": "#edf1f4"}
+ACCENT_COLORS = {"green": "#c5f478", "blue": "#9bcaff", "purple": "#c6afff", "orange": "#ffc285", "rose": "#ffabc5"}
+LIGHT_ACCENT_COLORS = {"green": "#36703c", "blue": "#235eae", "purple": "#7146af", "orange": "#965017", "rose": "#a43b66"}
 CACHE_BUDGET = 256 * 1024 * 1024
 SCREENSHOT_LIMIT = 120
 SCREENSHOT_MAX_BYTES = 32 * 1024 * 1024
@@ -69,7 +72,15 @@ class Experience:
         settings = self.store.settings()
         scale = settings.get("uiScale", "100")
         theme, accent = settings.get("uiTheme", "dark"), settings.get("uiAccent", "green")
-        return {"theme": theme if theme in UI_THEMES else "dark", "accent": accent if accent in COLORS else "green",
+        theme = theme if theme in UI_THEMES else "dark"
+        accent = accent if accent in COLORS else "green"
+        # Existing installations keep their colors; custom values are stored
+        # independently so an older window saving unrelated fields cannot erase them.
+        theme_color = settings.get("uiThemeColor", "")
+        accent_color = settings.get("uiAccentColor", "")
+        return {"theme": theme, "accent": accent,
+                "themeColor": theme_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", theme_color) else THEME_COLORS[theme],
+                "accentColor": accent_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", accent_color) else (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[accent],
                 "scale": int(scale) if scale in ("85", "90", "100", "110", "120") else 100,
                 "reducedMotion": settings.get("reducedMotion") == "1",
                 "checkUpdatesOnStart": settings.get("checkUpdatesOnStart", "1") == "1"}
@@ -78,7 +89,7 @@ class Experience:
         with self.store.connection() as db:
             wardrobe = [dict(row) for row in db.execute("SELECT * FROM wardrobe ORDER BY created DESC LIMIT 80")]
         return {"details": self.metadata(), "preferences": self.preferences(), "wardrobe": wardrobe,
-                "notificationUnread": self.notification_unread()}
+                **self.notification_state()}
 
     def _wardrobe_entries(self):
         with self.store.connection() as db:
@@ -149,9 +160,24 @@ class Experience:
         result.update(id=profile["id"], name=profile["name"], running=self._running(profile["id"]))
         return result
 
-    def notification_unread(self):
+    def notification_state(self):
+        # A single SELECT gives the bell and arrival one SQLite read snapshot.
+        # A concurrent notification cannot appear only in one half of the UI.
         with self.store.connection() as db:
-            return db.execute("SELECT COUNT(*) FROM notifications WHERE is_read=0").fetchone()[0]
+            row = db.execute("""
+                SELECT counts.unread, latest.id, latest.created, latest.message, latest.level, latest.is_read
+                FROM (SELECT COUNT(*) AS unread FROM notifications WHERE is_read=0) AS counts
+                LEFT JOIN (SELECT id,created,message,level,is_read FROM notifications ORDER BY id DESC LIMIT 1) AS latest ON 1=1
+            """).fetchone()
+        latest = ({"id": row["id"], "created": row["created"], "message": row["message"],
+                   "level": row["level"], "read": bool(row["is_read"])} if row["id"] is not None else None)
+        return {"notificationUnread": row["unread"], "notificationLatest": latest}
+
+    def notification_unread(self):
+        return self.notification_state()["notificationUnread"]
+
+    def notification_latest(self):
+        return self.notification_state()["notificationLatest"]
 
     def notifications(self):
         with self.store.connection() as db:
@@ -736,7 +762,8 @@ class Experience:
             if level not in ("info", "success", "error") or not isinstance(key, str) or not re.fullmatch(r"ui:[A-Za-z0-9:._-]{1,200}", key):
                 raise ValueError("Некорректный тип уведомления.")
             self.notify(message, level, event_key=key, deduplicate_recent=True)
-            return {"ok": True, "unread": self.notification_unread()}
+            notifications = self.notification_state()
+            return {"ok": True, "unread": notifications["notificationUnread"], "latest": notifications["notificationLatest"]}
         if action == "experienceReadNotifications":
             return self.read_notifications(p.get("throughId"))
         if action == "experienceClearNotifications":
@@ -758,6 +785,16 @@ class Experience:
                     if not isinstance(p[field], str) or p[field] not in choices:
                         raise ValueError("Неизвестные настройки оформления.")
                     values[setting] = p[field]
+                    if field == "theme":
+                        values["uiThemeColor"] = THEME_COLORS[p[field]]
+                    else:
+                        theme = p.get("theme", self.preferences()["theme"])
+                        values["uiAccentColor"] = (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[p[field]]
+            for field, setting in (("themeColor", "uiThemeColor"), ("accentColor", "uiAccentColor")):
+                if field in p:
+                    if not isinstance(p[field], str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", p[field]):
+                        raise ValueError("Укажи цвет в формате HEX: #RRGGBB.")
+                    values[setting] = p[field].lower()
             if "checkUpdatesOnStart" in p:
                 if type(p["checkUpdatesOnStart"]) is not bool:
                     raise ValueError("Неизвестный режим проверки обновлений.")

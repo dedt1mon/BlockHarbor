@@ -1,4 +1,4 @@
-"""Focused 2.6.24 palettes, gallery exports, desktop controls and download dock.
+"""Custom colors, gallery actions, settings, notifications and the compact download dock.
 
 Loads production UI against a deterministic local API fixture. The native frame
 and filesystem actions are represented by their real HTTP contracts; their OS
@@ -25,12 +25,15 @@ class DesktopAPI(FixtureAPI):
     def __init__(self):
         super().__init__()
         self.empty = False
+        self.uninstall_available = False
+        self.racing_notification = False
         self.images = super().feature("experienceGallery")["images"]
 
     def state(self):
         data = super().state()
         if self.empty:
             data.update(profiles=[], active=None)
+        data["uninstall"]["available"] = self.uninstall_available
         return data
 
     def feature(self, action):
@@ -39,6 +42,10 @@ class DesktopAPI(FixtureAPI):
         return super().feature(action)
 
     def action(self, data):
+        if data["action"] == "uninstallLauncher":
+            assert self.uninstall_available
+            self.actions.append(copy.deepcopy(data))
+            return {"ok": True, "closing": True, "message": "Открываем мастер удаления…"}
         if data["action"] == "experienceDeleteScreenshots":
             self.actions.append(copy.deepcopy(data))
             assert data["id"] == self.profile["id"]
@@ -95,20 +102,23 @@ def readable_surface(page, selector):
 
 
 def save_palette(page, theme, accent):
-    page.locator('.appearance-theme[data-palette="' + theme + '"]').click()
-    page.locator('.appearance-accent[data-color="' + accent + '"]').click()
+    page.locator("#themeColorHex").fill(theme)
+    page.locator("#accentColorHex").fill(accent)
     page.locator('[data-experience="savePreferences"]').click()
-    page.wait_for_function("([theme, accent]) => document.documentElement.dataset.theme === theme && document.documentElement.dataset.accent === accent",
-                           arg=[theme, accent])
+    page.wait_for_function("([theme, accent]) => state.experience.preferences.themeColor === theme && state.experience.preferences.accentColor === accent",
+                           arg=[theme.lower(), accent.lower()])
     settle(page)
 
 
 def check_palettes(page, api, output, label, exhaustive):
-    navigate(page, "settings", ".appearance-theme")
+    navigate(page, "settings", ".appearance-color")
+    assert page.locator('.appearance-theme, .appearance-accent, [name="uiTheme"], [name="uiAccent"]').count() == 0
+    assert page.locator('.appearance-settings input[type="color"]').count() == 2
     page.locator("#uiScale").select_option("120")
     page.locator("#reducedMotion").check()
     colors = []
-    for theme, accent in (("dark", "green"), ("midnight", "blue"), ("violet", "purple"), ("light", "green")):
+    choices = (("#182b2d", "#efc977"), ("#151b32", "#7bbaf7"), ("#2e2038", "#e0a4db"), ("#edf2f5", "#296cd3"))
+    for index, (theme, accent) in enumerate(choices):
         save_palette(page, theme, accent)
         colors.append(colors_and_contrast(page))
         assert all(ratio >= 4.5 for ratio in colors[-1]["contrast"].values()), colors[-1]
@@ -116,26 +126,37 @@ def check_palettes(page, api, output, label, exhaustive):
         assert page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)") == 18
         assert page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
         geometry(page)
-        if theme in ("midnight", "light"):
+        if index in (1, 3):
             page.locator(".appearance-settings").scroll_into_view_if_needed()
-            page.screenshot(path=str(output / (label + "-" + theme + "-settings.png")))
+            page.screenshot(path=str(output / (label + "-custom-" + str(index) + "-settings.png")))
     for surface in ("body", "panel", "field"):
         assert len({json.dumps(row[surface]) for row in colors}) == 4, (surface, colors)
     if exhaustive:
-        for accent in ("blue", "purple", "orange", "rose"):
-            save_palette(page, "light", accent)
+        for theme, accent in (("#666666", "#ffffff"), ("#ffffff", "#ffffff"), ("#00ff00", "#0033ff")):
+            save_palette(page, theme, accent)
             result = colors_and_contrast(page)
             assert all(ratio >= 4.5 for ratio in result["contrast"].values()), result
             colors.append(result)
+    # Exercise the color field as well as typed HEX, without an OS picker popup.
+    page.locator("#themeColorPicker").evaluate("el => { el.value='#182b2d'; el.dispatchEvent(new Event('input', {bubbles:true})); }")
+    assert page.locator("#themeColorHex").input_value() == "#182B2D"
+    page.locator("#accentColorHex").fill("#abc")
+    page.locator('[data-experience="savePreferences"]').click()
+    settle(page)
+    assert api.preferences["accentColor"] == "#aabbcc"
     expected = dict(api.preferences)
+    saved = sum(row["action"] == "experiencePreferences" for row in api.actions)
+    page.locator("#themeColorHex").fill("#12GGGG")
+    page.locator('[data-experience="savePreferences"]').click()
+    settle(page)
+    assert page.locator("#themeColorHex").get_attribute("aria-invalid") == "true"
+    assert sum(row["action"] == "experiencePreferences" for row in api.actions) == saved
     page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
-    assert page.locator("html").get_attribute("data-theme") == expected["theme"]
-    assert page.locator("html").get_attribute("data-accent") == expected["accent"]
-    navigate(page, "settings", ".appearance-theme")
-    assert page.locator('[name="uiTheme"]:checked').input_value() == expected["theme"]
-    assert page.locator('[name="uiAccent"]:checked').input_value() == expected["accent"]
+    navigate(page, "settings", ".appearance-color")
+    assert page.locator("#themeColorHex").input_value().lower() == expected["themeColor"]
+    assert page.locator("#accentColorHex").input_value().lower() == expected["accentColor"]
     return colors
 
 
@@ -145,38 +166,36 @@ def check_gallery(page, api, output, label):
     assert page.locator(".gallery-card").count() == page.locator(".gallery-card .gallery-download").count() == count
     assert page.locator(".gallery-card .gallery-delete").count() == count
     before = copy.deepcopy(api.images)
+    page.locator(".gallery-photo").first.click()
+    settle(page)
+    assert not page.locator("#dialog").evaluate("el => el.open"), "Clicking a photo opened the retired viewer"
+    assert page.locator('[data-experience="image"], .gallery-open').count() == 0
+    page.locator(".gallery-card input[type=checkbox]").first.check()
+    assert page.locator(".gallery-card").first.get_attribute("class").endswith("selected")
     page.locator(".gallery-card .gallery-download").first.click()
     settle(page)
     assert api.images == before, "Native export changed source screenshots"
-    page.locator(".gallery-open").first.click()
-    settle(page)
-    controls = page.locator("#dialogHeaderActions .gallery-icon")
-    assert controls.count() == 2
-    assert [row.get_attribute("data-experience") for row in controls.all()] == ["downloadScreenshot", "deleteScreenshot"]
-    assert page.locator("#dialogHeaderActions").inner_text().strip() == ""
-    assert page.locator("#dialogBody button").count() == 0
-    metrics = page.evaluate("""() => {
-      const buttons = [...document.querySelectorAll('#dialogHeaderActions .gallery-icon'), document.querySelector('#dialogClose')];
-      return buttons.map(button => {const r = button.getBoundingClientRect(); return {left:r.left, right:r.right, width:r.width, top:r.top,
-        reachable: document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)?.closest('button') === button};});
-    }""")
-    assert all(row["reachable"] and row["width"] <= 40 for row in metrics), metrics
-    assert all(a["right"] <= b["left"] + 1 for a, b in zip(metrics, metrics[1:])), metrics
-    page.locator('#dialogHeaderActions [data-experience="downloadScreenshot"]').click()
-    settle(page)
-    assert page.locator("#dialog").evaluate("el => el.open"), "Export unexpectedly closed the screenshot viewer"
     exports = [row for row in api.actions if row["action"] == "experienceDownloadScreenshot"]
-    assert len(exports) == 2 and all(row["name"] == before[0]["name"] and row["token"] == before[0]["token"] for row in exports), exports
-    assert api.images == before
-    geometry(page, True)
-    page.screenshot(path=str(output / (label + "-gallery-viewer.png")))
-    page.locator('#dialogHeaderActions [data-experience="deleteScreenshot"]').click()
+    assert len(exports) == 1 and exports[0]["name"] == before[0]["name"] and exports[0]["token"] == before[0]["token"]
+    metrics = page.locator(".gallery-card").first.evaluate("""el => [...el.querySelectorAll('.gallery-icon')].map(button => {
+      const r = button.getBoundingClientRect(); return {left:r.left, right:r.right, width:r.width, top:r.top,
+        reachable: document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)?.closest('button') === button};});""")
+    assert all(row["reachable"] and row["width"] <= 40 for row in metrics), metrics
+    assert metrics[0]["right"] <= metrics[1]["left"] + 1, metrics
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-gallery-actions.png")))
+    page.locator(".gallery-card .gallery-delete").first.click()
     settle(page)
     assert not page.locator("#dialog").evaluate("el => el.open")
     assert page.locator(".gallery-card").count() == count - 1
     api.empty = True
     page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    page.locator(".welcome-panel").wait_for()
+    assert "Привет, Мироходец!" in page.locator("#view").inner_text()
+    assert page.locator("#view button, #view select, #view a").count() == 0
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-empty-home.png")))
     navigate(page, "gallery", "#view .empty")
     assert page.locator("#view .empty").inner_text() == "У вас пока нет сборок"
     assert page.locator("#view button, #view select, #view a").count() == 0
@@ -184,7 +203,7 @@ def check_gallery(page, api, output, label):
     page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
-    return {"nativeExports": len(exports), "headerIcons": metrics, "emptyGallery": True}
+    return {"nativeExports": len(exports), "cardIcons": metrics, "emptyGallery": True, "welcomeHome": True}
 
 
 def check_native_controls(page, api):
@@ -230,7 +249,7 @@ def check_native_controls(page, api):
 
 
 def check_download_dock(page, api, output, label):
-    previous_theme = api.preferences["theme"]
+    previous_colors = dict(api.preferences)
     api.job.update(id="desktop-download", action="packInstall", busy=True, ok=True,
                    message="Скачиваем модпак…", contentTransfers={"tasks": [{
                        "id": "desktop-file", "category": "modpack", "state": "downloading",
@@ -238,8 +257,8 @@ def check_download_dock(page, api, output, label):
                    }]})
     panel = page.locator("#downloadProgress")
     observations = []
-    for theme in ("dark", "light"):
-        api.preferences["theme"] = theme
+    for theme in ("#101516", "#edf1f4"):
+        api.preferences["themeColor"] = theme
         page.evaluate("refresh()")
         page.evaluate("tick(true)")
         panel.wait_for(state="visible")
@@ -251,8 +270,10 @@ def check_download_dock(page, api, output, label):
           return {left:r.left,edge:r.right,center:(r.left+r.right)/2,width:r.width,top:r.top,bottom:innerHeight-r.bottom,height:r.height,
           mainCenter:(m.left+m.right)/2,mainLeft:m.left,mainRight:m.right,mainWidth:m.width,popover:el.matches(':popover-open')};}""")
         assert abs(bounds["center"] - bounds["mainCenter"]) <= 2 and 0 <= bounds["bottom"] <= 40, bounds
-        assert bounds["left"] >= bounds["mainLeft"] + 17 and bounds["edge"] <= bounds["mainRight"] - 17, bounds
-        assert bounds["width"] <= bounds["mainWidth"] - 35 and bounds["top"] >= 36 and bounds["popover"], bounds
+        assert bounds["left"] >= bounds["mainLeft"] + 15 and bounds["edge"] <= bounds["mainRight"] - 15, bounds
+        assert bounds["width"] <= min(480, bounds["mainWidth"] - 31) and bounds["top"] >= 36 and bounds["popover"], bounds
+        assert bounds["height"] <= 84, bounds
+        assert panel.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
         assert panel.locator("[data-download-cancel]").evaluate("""el => {const r=el.getBoundingClientRect();
           return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button') === el;}""")
         assert page.locator("#windowBar").evaluate("el => el.parentElement.id === 'dialog' && el.matches(':popover-open')")
@@ -263,13 +284,85 @@ def check_download_dock(page, api, output, label):
         page.screenshot(path=str(output / (label + "-" + theme + "-download-dock.png")))
         page.locator("#dialogClose").click()
         settle(page)
-    api.preferences["theme"] = previous_theme
+    api.preferences = previous_colors
     api.job.update(busy=False, message="Готово.", contentTransfers={"tasks": []})
     page.evaluate("refresh()")
     page.evaluate("tick(true)")
     panel.wait_for(state="hidden")
     settle(page)
     return observations
+
+
+def check_notification_arrival(page, api, output, label, animated):
+    navigate(page, "home", ".hero")
+    page.emulate_media(reduced_motion="no-preference" if animated else "reduce")
+    page.evaluate("state.experience.preferences.reducedMotion=false; ExperienceUI.preferences()")
+    assert page.locator("#notificationArrival").is_hidden(), "History replayed after refresh"
+    identifier = max((item["id"] for item in api.notifications), default=0) + 1
+    api.notifications.append({"id": identifier, "created": 1770000200, "message": "Сборка готова к путешествию!", "level": "success", "read": False})
+    page.evaluate("tick(true)")
+    pill = page.locator("#notificationArrival")
+    pill.wait_for(state="visible")
+    # Finish only the arrival animation so geometry is measured at its resting place.
+    pill.evaluate("el => el.getAnimations().filter(a => a.constructor.name === 'CSSAnimation').forEach(a => a.finish())")
+    a, b = pill.bounding_box(), page.locator(".notification-bell").bounding_box()
+    assert a["x"] >= 12 and a["x"] + a["width"] <= b["x"] - 4, (a, b)
+    assert abs(a["y"] + a["height"] / 2 - b["y"] - b["height"] / 2) <= 2, (a, b)
+    assert page.locator(".notification-dot").is_visible()
+    readable_surface(page, "#notificationArrival")
+    page.screenshot(path=str(output / (label + "-notification-arrival.png")))
+    if animated:
+        page.wait_for_function("document.querySelector('#notificationArrival').classList.contains('is-leaving')", timeout=6000)
+        transition = pill.evaluate("el => getComputedStyle(el).transitionProperty")
+        assert "transform" in transition, transition
+        pill.wait_for(state="hidden")
+    page.reload()
+    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    settle(page)
+    assert pill.is_hidden(), "Reload replayed a previously observed event"
+    assert page.locator(".notification-dot").is_visible(), "Reload lost unread history"
+    page.locator(".notification-bell").click()
+    settle(page)
+    assert "Сборка готова к путешествию!" in page.locator(".notification-history").inner_text()
+    page.locator("#dialogClose").click()
+    page.emulate_media(reduced_motion="reduce")
+    return {"leftOfBell": True, "historyPreserved": True, "replayedOnReload": False, "animation": animated}
+
+
+def check_settings_actions(page, api, output, label):
+    navigate(page, "settings", "#steamAutoStart")
+    consent = page.locator("#steamAutoStart")
+    assert not consent.is_checked(), "Steam started enabled without consent"
+    consent.check()
+    page.locator('[data-act="saveSettings"]').click()
+    settle(page)
+    assert api.steam_auto_start is True
+    page.reload()
+    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    navigate(page, "settings", "#steamAutoStart")
+    assert consent.is_checked(), "Saved Steam consent was lost on reload"
+    consent.uncheck()
+    page.locator('[data-act="saveSettings"]').click()
+    settle(page)
+    assert api.steam_auto_start is False
+    page.locator('[data-settings-section="uninstall"]').click()
+    page.locator(".uninstall-settings").wait_for()
+    assert page.locator('[data-act="uninstallLauncher"]').is_disabled()
+    assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsUninstallTab"
+    api.uninstall_available = True
+    page.evaluate("refresh()")
+    settle(page)
+    button = page.locator('[data-act="uninstallLauncher"]')
+    assert button.is_enabled()
+    readable_surface(page, '[data-act="uninstallLauncher"]')
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-uninstall-settings.png")))
+    button.click()
+    settle(page)
+    assert sum(row["action"] == "uninstallLauncher" for row in api.actions) == 1
+    assert page.evaluate("window.BlockHarborClosing === true")
+    assert button.is_disabled() and page.locator("#uninstallStatus").is_visible()
+    return {"consentDefaultOff": True, "consentPersisted": True, "nativeUninstallRequested": True}
 
 
 def main():
@@ -311,8 +404,12 @@ def main():
                         case["gallery"] = check_gallery(page, api, args.output, label)
                         case["stage"] = "download-dock"
                         case["dock"] = check_download_dock(page, api, args.output, label)
+                        case["stage"] = "notification-arrival"
+                        case["notificationArrival"] = check_notification_arrival(page, api, args.output, label, index == 0)
                         case["stage"] = "native-controls"
                         case["zoomPrevention"] = check_native_controls(page, api)
+                        case["stage"] = "settings-actions"
+                        case["settingsActions"] = check_settings_actions(page, api, args.output, label)
                         assert not popups and not downloads, {"popups": popups, "downloads": downloads}
                         assert not errors and not api.errors, {"javascript": errors, "api": api.errors}
                         case["result"] = "PASS"

@@ -182,8 +182,11 @@ class SteamBackgroundStartupTests(unittest.TestCase):
         with patch.object(friends.sys, "platform", "win32"), \
                 patch.object(friends, "_windows_steam", return_value=(False, executable)):
             self.assertTrue(friends.start_background())
-        self.spawn.assert_called_once_with([str(executable), "-silent"], cwd=executable.parent,
-            stdin=friends.subprocess.DEVNULL, stdout=friends.subprocess.DEVNULL, stderr=friends.subprocess.DEVNULL)
+        self.spawn.assert_called_once()
+        self.assertEqual(self.spawn.call_args.args[0], [str(executable), "-silent"])
+        self.assertEqual(self.spawn.call_args.kwargs["cwd"], executable.parent)
+        self.assertEqual(self.spawn.call_args.kwargs["stdin"], friends.subprocess.DEVNULL)
+        self.assertTrue(self.spawn.call_args.kwargs["close_fds"])
         self.browser.assert_not_called()
         self.shell.assert_not_called()
 
@@ -207,7 +210,8 @@ class SteamBackgroundStartupTests(unittest.TestCase):
         self.shell.assert_not_called()
 
     def test_optional_steam_failure_does_not_abort_app_startup(self):
-        app = SimpleNamespace(experience=Mock())
+        app = SimpleNamespace(experience=Mock(), store=Mock())
+        app.store.get.return_value = "1"
         with patch.object(friends, "start_background", side_effect=OSError("not available")):
             main.App.start_steam(app)
         self.assertEqual(app.experience.notify.call_args.args[1], "warning")
@@ -215,6 +219,57 @@ class SteamBackgroundStartupTests(unittest.TestCase):
         with patch.object(friends, "start_background", return_value=False):
             main.App.start_steam(app)
         app.experience.notify.assert_not_called()
+
+    def test_windows_startup_uses_hidden_show_state_and_silent_argument(self):
+        executable = self.root / "steam.exe"
+        executable.touch()
+        startup = SimpleNamespace(dwFlags=0, wShowWindow=99)
+        with patch.object(friends.sys, "platform", "win32"), \
+                patch.object(friends, "_windows_steam", return_value=(True, executable)), \
+                patch.object(friends.subprocess, "STARTUPINFO", return_value=startup, create=True), \
+                patch.object(friends.subprocess, "STARTF_USESHOWWINDOW", 1, create=True):
+            self.assertTrue(friends.start_background())
+        self.assertEqual(startup.dwFlags & 1, 1)
+        self.assertEqual(startup.wShowWindow, 0)
+        self.assertIs(self.spawn.call_args.kwargs["startupinfo"], startup)
+        self.assertEqual(self.spawn.call_args.args[0], [str(executable), "-silent"])
+
+
+class SteamConsentTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "data"
+        self.enterContext(patch("launcher.aliases.ensure_skin_support"))
+        self.app = main.App(self.root)
+        self.addCleanup(self.app.close)
+        self.launch = self.enterContext(patch.object(friends, "start_background"))
+
+    def test_missing_old_and_new_setting_never_grants_consent(self):
+        for value in (None, "0", "false", "true", "yes"):
+            if value is not None:
+                self.app.store.set("steamAutoStart", value)
+            self.app.start_steam()
+            self.assertFalse(self.app.state()["steamAutoStart"])
+        self.launch.assert_not_called()
+
+    def test_explicit_consent_is_persisted_and_can_be_revoked(self):
+        self.app.action("settings", {"steamAutoStart": True})
+        self.assertTrue(self.app.state()["steamAutoStart"])
+        # Saving consent changes the next startup, not foreground focus now.
+        self.launch.assert_not_called()
+        self.app.start_steam()
+        self.launch.assert_called_once()
+        self.app.action("settings", {})  # Old windows do not revoke or invent it.
+        self.assertTrue(self.app.state()["steamAutoStart"])
+        self.app.action("settings", {"steamAutoStart": False})
+        self.app.start_steam()
+        self.assertFalse(self.app.state()["steamAutoStart"])
+        self.launch.assert_called_once()
+
+    def test_strings_and_numbers_are_not_accepted_as_consent(self):
+        for value in ("false", "true", 1, 0, None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Steam"):
+                self.app.action("settings", {"steamAutoStart": value})
+        self.assertEqual(self.app.store.get("steamAutoStart", "0"), "0")
 
 
 if __name__ == "__main__":

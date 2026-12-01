@@ -19,7 +19,7 @@ Name "BlockHarbor"
 OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\BlockHarbor"
 InstallDirRegKey HKCU "${APP_REG}" "InstallLocation"
-BrandingText "BlockHarbor"
+BrandingText " "
 SetFont "Segoe UI" 9
 Icon "${ICON_FILE}"
 UninstallIcon "${ICON_FILE}"
@@ -56,7 +56,11 @@ Var RemoveDataRadio
 Var RegisteredUninstall
 Var UninstallSummary
 Var UninstallFinishText
-Var ThemeCleanup
+Var ThemeModule
+Var ThemeInitProc
+Var ThemeImageProc
+Var ThemeWaitProc
+Var ThemeCloseProc
 
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
@@ -123,168 +127,88 @@ UninstPage custom un.RemoveDataPage un.RemoveDataLeave
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "Russian"
 
-; Keep real Windows Button controls, their accessible names, keyboard handling,
-; focus and disabled states. BM_SETIMAGE changes only their rendered content;
-; the caption remains intact for assistive technology and mnemonics. Native
-; push buttons ignore WM_CTLCOLORBTN, so a colored text bitmap is necessary.
-; https://learn.microsoft.com/windows/win32/controls/bm-setimage
+; Paint the actual native controls, including check/radio states, focus, hover
+; and modal warnings. Keep exactly one explicit DLL reference. Direct function
+; pointers prevent System.dll from keeping additional LoadLibrary references.
 !macro BrandTheme PREFIX
+Function ${PREFIX}LoadTheme
+    Push $0
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\BlockHarborTheme.dll" "${THEME_DLL}"
+    File "/oname=$PLUGINSDIR\blockharbor-header.bmp" "${HEADER_BITMAP}"
+    !if "${PREFIX}" == ""
+        File "/oname=$PLUGINSDIR\blockharbor-portrait.bmp" "${WELCOME_BITMAP}"
+    !else
+        File "/oname=$PLUGINSDIR\blockharbor-portrait.bmp" "${UNINSTALL_BITMAP}"
+    !endif
+    ; Keep a reference for the lifetime of subclass callbacks. Restrict any DLL
+    ; dependencies to this private directory and system32.
+    System::Call 'kernel32::LoadLibraryExW(w "$PLUGINSDIR\BlockHarborTheme.dll", p 0, i 0x900) p .r0'
+    StrCpy $ThemeModule $0
+    ${If} $ThemeModule != 0
+        System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeInit") p .r0'
+        StrCpy $ThemeInitProc $0
+        System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeImage") p .r0'
+        StrCpy $ThemeImageProc $0
+        System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborWaitForExit") p .r0'
+        StrCpy $ThemeWaitProc $0
+        System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeShutdown") p .r0'
+        StrCpy $ThemeCloseProc $0
+        ${If} $ThemeInitProc == 0
+        ${OrIf} $ThemeImageProc == 0
+        ${OrIf} $ThemeWaitProc == 0
+        ${OrIf} $ThemeCloseProc == 0
+            System::Call 'kernel32::FreeLibrary(p $ThemeModule)'
+            StrCpy $ThemeModule 0
+        ${Else}
+            System::Call '::$ThemeInitProc(p 0)'
+        ${EndIf}
+    ${EndIf}
+    Pop $0
+FunctionEnd
+
 Function ${PREFIX}ThemeInit
-    StrCpy $ThemeCleanup 0
-    ; Documented on Windows 11; an unsupported attribute on older Windows is
-    ; harmless. Do not call private UxTheme ordinals or change system settings.
-    System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4)'
     Call ${PREFIX}ApplyTheme
 FunctionEnd
 
-Function ${PREFIX}ThemeButton
-    Exch $0
-    Push $1
-    Push $2
-    Push $3
-    Push $4
-    Push $5
-    Push $6
-    Push $7
-    Push $8
-    Push $9
-    Push $R0
-    Push $R1
-    System::Call 'user32::RemovePropW(p r0, w "BlockHarbor.button.bitmap") p .r1'
-    ${If} $1 != 0
-        SendMessage $0 0xF7 0 0
-        System::Call 'gdi32::DeleteObject(p r1)'
-    ${EndIf}
-    ${If} $ThemeCleanup == 1
-        Goto button_done
-    ${EndIf}
-    System::Call '*(i 0, i 0, i 0, i 0) p .r1'
-    System::Call 'user32::GetClientRect(p r0, p r1)'
-    System::Call '*$1(i, i, i .r2, i .r3)'
-    IntOp $2 $2 - 6
-    IntOp $3 $3 - 6
-    ${If} $2 < 1
-    ${OrIf} $3 < 1
-        System::Free $1
-        Goto button_done
-    ${EndIf}
-    System::Call '*$1(i 0, i 0, i r2, i r3)'
-    System::Call 'user32::GetDC(p r0) p .r4'
-    System::Call 'gdi32::CreateCompatibleDC(p r4) p .r5'
-    System::Call 'gdi32::CreateCompatibleBitmap(p r4, i r2, i r3) p .r6'
-    ${If} $6 == 0
-    ${OrIf} $5 == 0
-        System::Call 'gdi32::DeleteObject(p r6)'
-        System::Call 'gdi32::DeleteDC(p r5)'
-        System::Call 'user32::ReleaseDC(p r0, p r4)'
-        System::Free $1
-        Goto button_done
-    ${EndIf}
-    System::Call 'gdi32::SelectObject(p r5, p r6) p .r7'
-    ; GDI COLORREF is BBGGRR, while SetCtlColors above uses RRGGBB.
-    StrCpy $8 0x212019
-    StrCpy $9 0xECF3F1
-    System::Call 'user32::GetDlgCtrlID(p r0) i .R0'
-    ${If} $R0 == 1
-        StrCpy $8 0x78F4C5
-        StrCpy $9 0x1A2519
-    ${EndIf}
-    System::Call 'gdi32::CreateSolidBrush(i r8) p .r8'
-    System::Call 'user32::FillRect(p r5, p r1, p r8)'
-    System::Call 'gdi32::DeleteObject(p r8)'
-    System::Call 'gdi32::SetBkMode(p r5, i 1)'
-    System::Call 'gdi32::SetTextColor(p r5, i r9)'
-    SendMessage $0 ${WM_GETFONT} 0 0 $R0
-    System::Call 'gdi32::SelectObject(p r5, p R0) p .r9'
-    System::Call 'user32::GetWindowTextW(p r0, w .R1, i ${NSIS_MAX_STRLEN})'
-    System::Call 'user32::DrawTextW(p r5, w R1, i -1, p r1, i 0x8025)'
-    System::Call 'gdi32::SelectObject(p r5, p r9)'
-    System::Call 'gdi32::SelectObject(p r5, p r7)'
-    System::Call 'gdi32::DeleteDC(p r5)'
-    System::Call 'user32::ReleaseDC(p r0, p r4)'
-    System::Free $1
-    System::Call 'user32::GetWindowLongPtrW(p r0, i -16) p .R0'
-    IntOp $R0 $R0 | 0x8080 ; BS_BITMAP | BS_FLAT; preserve control type.
-    System::Call 'user32::SetWindowLongPtrW(p r0, i -16, p R0)'
-    SendMessage $0 0xF7 0 $6
-    System::Call 'user32::SetPropW(p r0, w "BlockHarbor.button.bitmap", p r6)'
-    button_done:
-    Pop $R1
-    Pop $R0
-    Pop $9
-    Pop $8
-    Pop $7
-    Pop $6
-    Pop $5
-    Pop $4
-    Pop $3
-    Pop $2
-    Pop $1
-    Pop $0
-FunctionEnd
-
-Function ${PREFIX}ThemeChildren
-    Exch $0
-    Push $1
-    Push $2
-    Push $3
-    System::Call 'user32::GetClassNameW(p r0, w .r1, i ${NSIS_MAX_STRLEN})'
-    ${If} $1 == "Button"
-        System::Call 'user32::GetWindowLongPtrW(p r0, i -16) p .r2'
-        IntOp $2 $2 & 0xF
-        ${If} $2 == 0
-        ${OrIf} $2 == 1
-            Push $0
-            Call ${PREFIX}ThemeButton
-        ${ElseIf} $ThemeCleanup != 1
-            ; UxTheme otherwise paints radio/checkbox text black over dark pages.
-            System::Call 'uxtheme::SetWindowTheme(p r0, w " ", w " ")'
-            SetCtlColors $0 "${BH_TEXT}" "${BH_BACKGROUND}"
-        ${EndIf}
-    ${ElseIf} $ThemeCleanup != 1
-        ${If} $1 == "Edit"
-        ${OrIf} $1 == "ListBox"
-            SetCtlColors $0 "${BH_TEXT}" "${BH_PANEL}"
-        ${ElseIf} $1 == "Static"
-        ${OrIf} $1 == "#32770"
-            SetCtlColors $0 "${BH_TEXT}" "${BH_BACKGROUND}"
-        ${ElseIf} $1 == "msctls_progress32"
-            System::Call 'uxtheme::SetWindowTheme(p r0, w " ", w " ")'
-            SendMessage $0 0x409 0 0x78F4C5 ; PBM_SETBARCOLOR
-            SendMessage $0 0x2001 0 0x212019 ; PBM_SETBKCOLOR
-        ${EndIf}
-    ${EndIf}
-    System::Call 'user32::GetWindow(p r0, i 5) p .r3' ; GW_CHILD
-    ${DoWhile} $3 != 0
-        Push $3
-        Call ${PREFIX}ThemeChildren
-        System::Call 'user32::GetWindow(p r3, i 2) p .r3' ; GW_HWNDNEXT
-    ${Loop}
-    Pop $3
-    Pop $2
-    Pop $1
-    Pop $0
-FunctionEnd
-
 Function ${PREFIX}ApplyTheme
-    StrCpy $ThemeCleanup 0
-    Push $HWNDPARENT
-    Call ${PREFIX}ThemeChildren
     Push $0
-    GetDlgItem $0 $HWNDPARENT 1028
-    SetCtlColors $0 /BRANDING "${BH_MUTED}" "${BH_BACKGROUND}"
+    ${If} $ThemeModule != 0
+        System::Call '::$ThemeInitProc(p $HWNDPARENT)'
+        GetDlgItem $0 $HWNDPARENT 1046
+        System::Call '::$ThemeImageProc(p r0, w "$PLUGINSDIR\blockharbor-header.bmp")'
+        System::Call '::$ThemeImageProc(p $mui.WelcomePage.Image, w "$PLUGINSDIR\blockharbor-portrait.bmp")'
+        System::Call '::$ThemeImageProc(p $mui.FinishPage.Image, w "$PLUGINSDIR\blockharbor-portrait.bmp")'
+    ${EndIf}
     Pop $0
 FunctionEnd
 
 Function ${PREFIX}FreeThemeButtons
-    StrCpy $ThemeCleanup 1
-    Push $HWNDPARENT
-    Call ${PREFIX}ThemeChildren
-    StrCpy $ThemeCleanup 0
+    ; Kept as the page leave callback: native child destruction now owns cleanup.
+    Return
+FunctionEnd
+
+Function ${PREFIX}CloseTheme
+    ${If} $ThemeModule != 0
+        ; Detach every live HWND and thread hook before dropping the final DLL
+        ; reference, so NSIS can remove its private temporary directory safely.
+        System::Call '::$ThemeCloseProc(p $HWNDPARENT)'
+        System::Call 'kernel32::FreeLibrary(p $ThemeModule)'
+        StrCpy $ThemeModule 0
+    ${EndIf}
 FunctionEnd
 !macroend
 !insertmacro BrandTheme ""
 !insertmacro BrandTheme "un."
+
+; Sections run on NSIS's worker thread. Attach its own native dialog theme
+; before showing a warning while preserving MessageBox's /SD and jump logic.
+!macro BHMessageBox FLAGS TEXT OPTIONS
+    ${If} $ThemeModule != 0
+        System::Call '::$ThemeInitProc(p 0)'
+    ${EndIf}
+    MessageBox ${FLAGS} "${TEXT}" ${OPTIONS}
+!macroend
 
 !macro SetupLock PREFIX
 Function ${PREFIX}AcquireSetupLock
@@ -293,8 +217,9 @@ Function ${PREFIX}AcquireSetupLock
     StrCpy $SetupMutex $0
     ${If} $0 == 0
     ${OrIf} $1 == 183
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Установка или удаление BlockHarbor уже выполняется. Дождись завершения этого окна." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "Установка или удаление BlockHarbor уже выполняется. Дождись завершения этого окна." "/SD IDOK"
         SetErrorLevel 2
+        Call ${PREFIX}CloseTheme
         Abort
     ${EndIf}
 FunctionEnd
@@ -331,7 +256,7 @@ Function ${PREFIX}RequireClosed
     !endif
     Return
     busy:
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "BlockHarbor сейчас запущен или его файл используется. Закрой лаунчер и Minecraft, затем нажми «Повторить». Если окно уже закрыто, дождись завершения фонового процесса." /SD IDCANCEL IDRETRY retry
+    !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "BlockHarbor сейчас запущен или его файл используется. Закрой лаунчер и Minecraft, затем нажми «Повторить». Если окно уже закрыто, дождись завершения фонового процесса." "/SD IDCANCEL IDRETRY retry"
     SetErrorLevel 2
     Abort
 FunctionEnd
@@ -342,6 +267,7 @@ FunctionEnd
 Function .onInit
     SetShellVarContext current
     SetRegView 64
+    Call LoadTheme
     Call AcquireSetupLock
     StrCpy $AutoUpdate 0
     ${GetParameters} $0
@@ -352,6 +278,7 @@ Function .onInit
         SetSilent silent
         IfFileExists "$INSTDIR\BlockHarbor.exe" automatic_target_ready
         SetErrorLevel 2
+        Call CloseTheme
         Abort
         automatic_target_ready:
     ${EndIf}
@@ -455,7 +382,7 @@ Function OpenInstalledShortcut
         Return
     ${EndIf}
     shortcut_missing:
-    MessageBox MB_OK|MB_ICONINFORMATION "Не удалось показать ярлык. Нажми Win, введи BlockHarbor и выбери закрепление в контекстном меню найденного приложения." /SD IDOK
+    !insertmacro BHMessageBox MB_OK|MB_ICONINFORMATION "Не удалось показать ярлык. Нажми Win, введи BlockHarbor и выбери закрепление в контекстном меню найденного приложения." "/SD IDOK"
 FunctionEnd
 
 Function LaunchBlockHarbor
@@ -467,7 +394,7 @@ Function LaunchBlockHarbor
         SetOutPath "$INSTDIR"
         Exec '"$INSTDIR\BlockHarbor.exe"'
     ${Else}
-        MessageBox MB_OK|MB_ICONINFORMATION "Установка завершена. Открой BlockHarbor обычным щелчком по ярлыку в меню «Пуск», чтобы игра работала с твоим Steam." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONINFORMATION "Установка завершена. Открой BlockHarbor обычным щелчком по ярлыку в меню «Пуск», чтобы игра работала с твоим Steam." "/SD IDOK"
     ${EndIf}
 FunctionEnd
 
@@ -475,6 +402,35 @@ Function .onInstFailed
     ${If} $PendingFile != ""
         Delete "$PendingFile"
     ${EndIf}
+    IfSilent 0 done
+    Call CloseTheme
+    done:
+FunctionEnd
+
+Function .onGUIEnd
+    Call CloseTheme
+FunctionEnd
+
+Function .onInstSuccess
+    IfSilent 0 done
+    Call CloseTheme
+    done:
+FunctionEnd
+
+Function un.onGUIEnd
+    Call un.CloseTheme
+FunctionEnd
+
+Function un.onUninstSuccess
+    IfSilent 0 done
+    Call un.CloseTheme
+    done:
+FunctionEnd
+
+Function un.onUninstFailed
+    IfSilent 0 done
+    Call un.CloseTheme
+    done:
 FunctionEnd
 
 Section "BlockHarbor" SEC_APP
@@ -488,7 +444,7 @@ Section "BlockHarbor" SEC_APP
     StrCpy $PendingFile "$INSTDIR\BlockHarbor.pending.exe"
     CopyFiles /SILENT "$PLUGINSDIR\BlockHarbor.exe" "$PendingFile"
     ${If} ${Errors}
-        MessageBox MB_OK|MB_ICONSTOP "Не удалось записать приложение в выбранную папку. Проверь свободное место и доступ к папке, затем повтори установку." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось записать приложение в выбранную папку. Проверь свободное место и доступ к папке, затем повтори установку." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -496,7 +452,7 @@ Section "BlockHarbor" SEC_APP
     ; Same-volume replacement keeps the old executable intact if Windows refuses.
     System::Call 'kernel32::MoveFileExW(w "$PendingFile", w "$INSTDIR\BlockHarbor.exe", i 9) i .r0'
     ${If} $0 == 0
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Не удалось обновить файл BlockHarbor. Закрой запущенное приложение и проверь доступ к папке установки." /SD IDCANCEL IDRETRY commit
+        !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Не удалось обновить файл BlockHarbor. Закрой запущенное приложение и проверь доступ к папке установки." "/SD IDCANCEL IDRETRY commit"
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -504,7 +460,7 @@ Section "BlockHarbor" SEC_APP
     ClearErrors
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     ${If} ${Errors}
-        MessageBox MB_OK|MB_ICONSTOP "Не удалось создать программу удаления. Повтори установку в доступную для записи папку." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось создать программу удаления. Повтори установку в доступную для записи папку." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -528,6 +484,7 @@ Section "BlockHarbor" SEC_APP
     ${EndIf}
 
     WriteRegStr HKCU "${APP_REG}" "InstallLocation" "$INSTDIR"
+    WriteRegDWORD HKCU "${APP_REG}" "UninstallWaitProtocol" 1
     WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayName" "BlockHarbor"
     WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayVersion" "${APP_VERSION}"
     WriteRegStr HKCU "${UNINSTALL_REG}" "Publisher" "BlockHarbor"
@@ -542,7 +499,7 @@ Section "BlockHarbor" SEC_APP
         WriteRegStr HKCU "${UNINSTALL_REG}" "URLInfoAbout" "${PROJECT_URL}"
     !endif
     ${If} ${Errors}
-        MessageBox MB_OK|MB_ICONSTOP "Не удалось завершить создание ярлыков или регистрацию приложения. Повтори установку под своей учётной записью Windows." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось завершить создание ярлыков или регистрацию приложения. Повтори установку под своей учётной записью Windows." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -552,11 +509,38 @@ SectionEnd
 Function un.onInit
     SetShellVarContext current
     SetRegView 64
+    Call un.LoadTheme
     Call un.AcquireSetupLock
+    Call un.WaitForLauncherExit
     ; There is deliberately no command-line switch for deleting personal data.
     ; Silent removal (including any upgrade tooling) always preserves it.
     StrCpy $RemoveData 0
     Call un.UpdateUninstallSummary
+FunctionEnd
+
+Function un.WaitForLauncherExit
+    ${GetParameters} $0
+    StrCpy $1 ""
+    StrCpy $2 ""
+    ClearErrors
+    ${GetOptions} $0 "/WAITPID=" $1
+    ClearErrors
+    ${GetOptions} $0 "/WAITBOOTSTRAP=" $2
+    ClearErrors
+    ${If} $1 == ""
+    ${AndIf} $2 == ""
+        Return
+    ${EndIf}
+    StrCpy $3 2
+    ${If} $ThemeModule != 0
+        System::Call '::$ThemeWaitProc(w r1, w r2) i .r3'
+    ${EndIf}
+    ${If} $3 != 0
+        !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "BlockHarbor ещё не завершил работу или Windows не разрешила проверить его завершение. Удаление не начато. Закрой лаунчер и Minecraft, затем открой программу удаления снова." "/SD IDOK"
+        SetErrorLevel 2
+        Call un.CloseTheme
+        Abort
+    ${EndIf}
 FunctionEnd
 
 Function un.CheckRegisteredInstall
@@ -646,7 +630,7 @@ Function un.RemoveLocalData
     ; Validate again immediately before extraction/launch, not just on the page.
     Call un.CheckRegisteredInstall
     ${If} $RegisteredUninstall != 1
-        MessageBox MB_OK|MB_ICONSTOP "Удаление остановлено: папка приложения не совпадает с текущей зарегистрированной установкой. Запусти удаление BlockHarbor через «Параметры → Приложения» Windows." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Удаление остановлено: папка приложения не совпадает с текущей зарегистрированной установкой. Запусти удаление BlockHarbor через «Параметры → Приложения» Windows." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -655,7 +639,7 @@ Function un.RemoveLocalData
     SetOutPath "$PLUGINSDIR"
     ${If} ${Errors}
     ${OrIf} $PLUGINSDIR == ""
-        MessageBox MB_OK|MB_ICONSTOP "Не удалось подготовить временную папку для очистки данных. Удаление остановлено. Проверь свободное место и доступ к временной папке Windows." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось подготовить временную папку для очистки данных. Удаление остановлено. Проверь свободное место и доступ к временной папке Windows." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -664,21 +648,21 @@ Function un.RemoveLocalData
     ClearErrors
     File /oname=BlockHarborDataCleanup.exe "${CLEANUP_EXE}"
     ${If} ${Errors}
-        MessageBox MB_OK|MB_ICONSTOP "Не удалось извлечь компонент очистки данных. Удаление остановлено. Проверь свободное место и повтори попытку." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось извлечь компонент очистки данных. Удаление остановлено. Проверь свободное место и повтори попытку." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}
     ClearErrors
-    ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --remove-data --install-dir "$INSTDIR"' $0
+    ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --remove-data --install-dir "$INSTDIR" --owner-window "$HWNDPARENT"' $0
     ${If} ${Errors}
-        MessageBox MB_OK|MB_ICONSTOP "Не удалось запустить компонент очистки данных. Удаление остановлено; ярлыки и регистрация приложения сохранены." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось запустить компонент очистки данных. Удаление остановлено; ярлыки и регистрация приложения сохранены." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}
     ${If} $0 != 0
         ; The helper has already displayed the specific error. Do not report a
         ; successful uninstall or unregister an installation after partial work.
-        MessageBox MB_OK|MB_ICONSTOP "Очистка данных не завершена. Удаление остановлено; ярлыки и регистрация приложения сохранены. Устрани причину из предыдущего сообщения и повтори попытку." /SD IDOK
+        DetailPrint "Очистка данных не завершена. Удаление остановлено; ярлыки и регистрация приложения сохранены."
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -696,7 +680,7 @@ Section "Uninstall"
     ClearErrors
     Delete "$INSTDIR\BlockHarbor.exe"
     ${If} ${Errors}
-        MessageBox MB_OK|MB_ICONSTOP "Не удалось удалить файл BlockHarbor. Закрой приложение и повтори удаление." /SD IDOK
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось удалить файл BlockHarbor. Закрой приложение и повтори удаление." "/SD IDOK"
         SetErrorLevel 2
         Abort
     ${EndIf}

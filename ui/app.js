@@ -194,7 +194,7 @@ async function flushBackgroundNotices() {
       const item = pendingNotices[0];
       const result = await act("experienceNotify", item);
       if (pendingNotices[0] === item) pendingNotices.shift();
-      window.ExperienceUI?.observeNotifications(result.unread);
+      window.ExperienceUI?.observeNotifications(result.unread, result.latest);
     }
     noticeRetryAt = 0;
   } catch {
@@ -210,7 +210,7 @@ function observeProgress(job) {
   backgroundNotice("bootstrap", startup ? {...startup, persist: true} : null);
   window.UpdatesUI?.observe(job.updater);
   window.BatchUI?.observe(job);
-  window.ExperienceUI?.observeNotifications(job.notificationUnread);
+  window.ExperienceUI?.observeNotifications(job.notificationUnread, job.notificationLatest);
 }
 function head(title, actions = "", sub = "") {
   return (
@@ -267,7 +267,8 @@ async function updateAppState(isCurrent = () => true) {
     // The full state reads this count after collecting the embedded job. Keep
     // both views coherent, including an event that arrived during that read.
     state = current.job && Number.isFinite(current.notificationUnread)
-      ? {...current, job: {...current.job, notificationUnread: current.notificationUnread}}
+      ? {...current, job: {...current.job, notificationUnread: current.notificationUnread,
+          ...(Object.hasOwn(current, "notificationLatest") ? {notificationLatest: current.notificationLatest} : {})}}
       : current;
     return true;
   } catch (error) {
@@ -296,11 +297,11 @@ async function navigateFresh(v, section = null) {
   if (request !== navigationRequest) return;
   // A job or newer refresh can supersede the fetched snapshot without
   // cancelling the user's still-current choice of destination.
-  if (section !== null) settingsSection = ["downloads", "support"].includes(section) ? section : "general";
+  if (section !== null) settingsSection = ["downloads", "support", "uninstall"].includes(section) ? section : "general";
   navigate(v);
 }
 function showSettingsSection(section) {
-  settingsSection = ["downloads", "support"].includes(section) ? section : "general";
+  settingsSection = ["downloads", "support", "uninstall"].includes(section) ? section : "general";
   navigate("settings");
 }
 function selectInfo(p) {
@@ -415,10 +416,7 @@ function homeBuildPicker() {
 function home() {
   const p = active();
   if (!p)
-    return emptyBuildView(
-      "Игровая панель",
-      "Чтобы запустить Minecraft, создай сборку или загрузи готовый ZIP из BlockHarbor.",
-    ) + '<section class="panel"><h3>Мой персонаж</h3><p>Настрой ник и скин в профиле лаунчера.</p><button type="button" class="btn" data-view="profile">' + ic("user") + 'Открыть профиль</button></section>';
+    return head("Игровая панель") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><span class="welcome-mark" aria-hidden="true">' + ic("cube") + '</span><p class="welcome-eyebrow">Твоя следующая история начинается здесь</p><h2 id="welcomeTitle">Привет, Мироходец!</h2><p class="welcome-lead">Меньше возни. Больше Minecraft.</p><p>BlockHarbor берёт подготовку игры на себя: версии, моды и нужные компоненты собираются в одном месте. Без рекламы и квеста «в какую папку это положить».</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>, чтобы создать свой мир приключений. Или выбери готовую в <strong>Каталоге сборок</strong> — и отправляйся исследовать.</p><p class="welcome-signoff">Удачи, Мироходец. Дальше — твоя история.</p></section>';
   return (
     head(
       "Игровая панель",
@@ -514,7 +512,7 @@ function buildRows(profiles) {
         ic("upload") +
         "<span>Выгрузить</span></button>" +
         (state.capabilities?.communitySharing === true ? `<button type="button" class="btn build-settings${window.PackHubUI?.isPublished(p.id) ? " is-published" : ""}" data-pack-share="${esc(p.id)}" title="${window.PackHubUI?.isPublished(p.id) ? "Управление публикацией" : "Поделиться сборкой"}" aria-label="${window.PackHubUI?.isPublished(p.id) ? "Опубликовано" : "Поделиться сборкой"} «${esc(p.name)}»">${ic(window.PackHubUI?.isPublished(p.id) ? "check" : "share")}<span>${window.PackHubUI?.isPublished(p.id) ? "Опубликовано" : "Поделиться"}</span></button>` : "") +
-        '<button type="button" class="build-remove" data-remove-build="' +
+        '<button type="button" class="btn danger build-remove" data-remove-build="' +
         esc(p.id) +
         '" aria-label="Удалить сборку «' +
         esc(p.name) +
@@ -765,7 +763,7 @@ function friendsView() {
     '<a class="btn" href="' + pages.steamInstall + '" target="_blank" rel="noopener noreferrer">' + ic("download") + 'Скачать Steam</a></div></section>' +
     '<section class="panel"><h3>Пригласить друга</h3>' +
     '<ol class="steam-steps"><li>В одиночном мире нажми <strong>Esc → Открыть для сети</strong>.</li>' +
-    "<li>Выбери <strong>Для друзей Steam</strong> или <strong>Только по приглашению</strong> и открой мир.</li>" +
+    "<li>Выбери <strong>Для друзей Steam</strong> и открой мир.</li>" +
     "<li>Нажми <strong>Пригласить друзей</strong> и выбери друга в оверлее Steam.</li></ol></section>" +
     '<section class="panel friends-join"><h3>Принять приглашение</h3>' +
     '<ol class="steam-steps"><li>Запусти сборку и дождись главного меню Minecraft.</li>' +
@@ -890,6 +888,7 @@ function generalSettings() {
     esc(state.clientId) +
     '"></label>' +
     "<p>Требуется регистрация приложения для Minecraft Services с redirect URI <code>http://localhost:43821/callback</code>.</p></div>" +
+    '<fieldset class="steam-startup-setting"><legend>Steam при запуске лаунчера</legend><label class="inline-check"><input id="steamAutoStart" type="checkbox"' + (state.steamAutoStart === true ? " checked" : "") + '>Я согласен открывать Steam вместе с BlockHarbor</label><p class="note">Steam запустится в фоне, без перехода к его окну.</p></fieldset>' +
     '<div class="actions">' +
     btn("saveSettings", "Сохранить настройки", "check", "main") +
     '<span id="authAction">' +
@@ -926,14 +925,18 @@ function updateSupportAmount() {
     button.setAttribute("aria-pressed", String(Number(button.dataset.supportAmount) === input.valueAsNumber));
   });
 }
+function uninstallSettings() {
+  const available = state.uninstall?.available === true;
+  return `<section class="panel stack settings-card uninstall-settings"><h3>Удалить BlockHarbor</h3><p>BlockHarbor закроется и откроет мастер удаления. В мастере ты выберешь, сохранить сборки и личные данные или удалить их вместе с приложением.</p>${available ? "" : `<p class="note">${esc(state.uninstall?.reason || "Мастер удаления доступен в установленной версии BlockHarbor для Windows.")}</p>`}<div class="actions"><button type="button" class="btn danger" data-act="uninstallLauncher" ${available ? "" : "disabled"}>${ic("trash")}Открыть мастер удаления</button></div><p id="uninstallStatus" role="status" hidden></p></section>`;
+}
 function settings() {
-  const sections = [["general", "settingsGeneralTab", "settings", "Основные"], ["downloads", "settingsDownloadsTab", "download", "Загрузки и обновления"], ["support", "settingsSupportTab", "star", "Улучшения и поддержка"]];
+  const sections = [["general", "settingsGeneralTab", "settings", "Основные"], ["downloads", "settingsDownloadsTab", "download", "Загрузки и обновления"], ["support", "settingsSupportTab", "star", "Улучшения и поддержка"], ["uninstall", "settingsUninstallTab", "trash", "Удалить BlockHarbor"]];
   const selected = sections.find(([key]) => key === settingsSection) || sections[0];
   return head("Настройки") +
     '<div class="tabs settings-tabs" role="tablist" aria-label="Разделы настроек">' +
     sections.map(([key, id, icon, title]) => `<button type="button" role="tab" id="${id}" aria-controls="settingsPanel" aria-selected="${key === selected[0]}" class="${key === selected[0] ? "on" : ""}" data-settings-section="${key}">${ic(icon)}${title}</button>`).join("") + '</div>' +
     '<section id="settingsPanel" role="tabpanel" aria-labelledby="' + selected[1] + '">' +
-    (selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>') + '</section>';
+    (selected[0] === "uninstall" ? uninstallSettings() : selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>') + '</section>';
 }
 function updateModeHelp() {
   const mode = $("#mode").value;
@@ -1575,6 +1578,22 @@ async function dispatch(action) {
       }
       await refresh();
       return notice("Успешно сохранено");
+    case "uninstallLauncher": {
+      if (state.uninstall?.available !== true) return;
+      const button = document.querySelector('[data-act="uninstallLauncher"]'), status = $("#uninstallStatus");
+      if (!button || button.disabled) return;
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      try {
+        const result = await act("uninstallLauncher");
+        if (result.closing === true) window.BlockHarborClosing = true;
+        if (status?.isConnected) { status.hidden = false; status.textContent = result.message || "Закрываем BlockHarbor и открываем мастер удаления…"; }
+      } catch (error) {
+        if (button.isConnected) { button.disabled = false; button.removeAttribute("aria-busy"); }
+        if (status?.isConnected) { status.hidden = false; status.textContent = error.message; }
+      }
+      return;
+    }
     case "signin":
       await saveSettings();
       return runJob("signin");
@@ -1639,6 +1658,7 @@ const saveSettings = () =>
     mode: $("#mode").value,
     clientId: $("#clientId").value,
     memory: $("#ram").value || "auto",
+    steamAutoStart: $("#steamAutoStart").checked,
   });
 document.addEventListener("change", async (e) => {
   if (e.target.id === "mode") return updateModeHelp();

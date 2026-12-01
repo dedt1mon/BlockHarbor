@@ -3,7 +3,9 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,170 @@ import (
 	"testing"
 	"unsafe"
 )
+
+func gateFixture(t *testing.T) (*coordinator, []byte) {
+	t.Helper()
+	root, dir := fixture(t)
+	c := &coordinator{root: root, canonical: dir, locks: map[string]syscall.Handle{}, pins: map[string]*directoryPin{}, gate: "aaaaaaaaaaaaaaaaaaaaaaaa"}
+	t.Cleanup(c.close)
+	for _, name := range []string{"logs", "launcher-sessions"} {
+		if err := c.pinDir(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"logs/startup.log", "launcher-sessions/operations.lock", "launcher-sessions/registry.lock"} {
+		if err := c.acquire(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own, err := currentIdentity(uint32(os.Getpid()))
+	if err != nil || own == nil {
+		t.Fatal(own, err)
+	}
+	data, err := json.Marshal(map[string]any{"format": 1, "session": c.gate, "helper": own, "purpose": "uninstall"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, data
+}
+
+func TestWindowsPublishGateKeepsDirectoryPinnedAndFlushesBeforeCleanup(t *testing.T) {
+	c, data := gateFixture(t)
+	writeFixture(t, c.root, "worlds/keep.txt", "personal data")
+	// These exact directory sharing permissions caused the user's renameat
+	// failure. Publication must work without dropping or weakening the pin.
+	if err := c.publishGate(data); err != nil {
+		t.Fatal("publication under pinned launcher-sessions:", err)
+	}
+	actual, err := readRecord(c.root, "launcher-sessions/update.json")
+	if err != nil || string(actual) != string(data) || !c.gateWritten {
+		t.Fatal("complete gate not published:", string(actual), err)
+	}
+	if err := os.Rename(filepath.Join(c.canonical, "launcher-sessions"), filepath.Join(c.canonical, "moved-sessions")); err == nil {
+		t.Fatal("publication weakened parent directory pin")
+	}
+	if alive := checkUpdate(actual, processAlive); alive == nil {
+		t.Fatal("published helper gate does not block another launch")
+	}
+	c.close()
+	if _, err := c.root.Stat("launcher-sessions/update.json"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("own gate left after aborted cleanup:", err)
+	}
+	if saved, err := c.root.ReadFile("worlds/keep.txt"); err != nil || string(saved) != "personal data" {
+		t.Fatal("publication touched personal files:", err)
+	}
+	// An interrupted/declined uninstall must not make the next launcher fail.
+	h, err := openNative(filepath.Join(c.canonical, "logs/startup.log"), syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, syscall.OPEN_EXISTING, 0)
+	if err != nil {
+		t.Fatal("bootstrap barrier leaked after abort:", err)
+	}
+	syscall.CloseHandle(h)
+}
+
+func TestWindowsPublishGateReplacesOnlyStaleState(t *testing.T) {
+	for _, state := range []string{"missing", "stale", "live", "malformed"} {
+		t.Run(state, func(t *testing.T) {
+			c, data := gateFixture(t)
+			previous := ""
+			switch state {
+			case "stale":
+				// Same PID and impossible birth time is stale, never a PID-only
+				// claim that could accidentally identify an unrelated process.
+				previous = `{"format":1,"session":"bbbbbbbbbbbbbbbbbbbbbbbb","helper":{"pid":` + strconv.Itoa(os.Getpid()) + `,"birth":"1"}}`
+			case "live":
+				previous = string(data)
+			case "malformed":
+				previous = `{"format":1,`
+			}
+			if previous != "" {
+				writeFixture(t, c.root, "launcher-sessions/update.json", previous)
+			}
+			err := c.publishGate(data)
+			blocked := state == "live" || state == "malformed"
+			if (err != nil) != blocked {
+				t.Fatalf("state %s: %v", state, err)
+			}
+			if blocked {
+				actual, readErr := c.root.ReadFile("launcher-sessions/update.json")
+				if readErr != nil || string(actual) != previous || c.gateWritten {
+					t.Fatal("live/invalid updater gate was overwritten:", readErr)
+				}
+			}
+		})
+	}
+}
+
+func TestWindowsFailedGateWriteIsRemovedAndCanRetry(t *testing.T) {
+	c, data := gateFixture(t)
+	writeFixture(t, c.root, "worlds/keep.txt", "personal data")
+	err := c.publishGateWith(data, func(file gateWriter, data []byte) error {
+		_, err := file.Write(data[:9])
+		if err != nil {
+			return err
+		}
+		return io.ErrShortWrite
+	})
+	if !errors.Is(err, io.ErrShortWrite) || c.gateWritten {
+		t.Fatal("partial write accepted:", err)
+	}
+	if _, err := c.root.Stat("launcher-sessions/update.json"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("partial gate survived failed write:", err)
+	}
+	if actual, err := c.root.ReadFile("worlds/keep.txt"); err != nil || string(actual) != "personal data" {
+		t.Fatal("failed publication touched personal files:", err)
+	}
+	if err := c.publishGate(data); err != nil {
+		t.Fatal("safe retry after failed publication:", err)
+	}
+}
+
+func TestWindowsPinnedGateCompletesFixtureCleanupAndReleasesEveryBarrier(t *testing.T) {
+	c, data := gateFixture(t)
+	for _, name := range []string{"activation-v10", "activation-v10/.session"} {
+		if err := c.pinDir(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.acquire("activation-v10/.session/owner.lock"); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, c.root, "instances/example/saves/world/level.dat", "fixture only")
+	writeFixture(t, c.root, "settings.json", "fixture only")
+	if err := c.publishGate(data); err != nil {
+		t.Fatal(err)
+	}
+	preserve := map[string]bool{"launcher-sessions/update.json": true}
+	for name := range c.locks {
+		preserve[name] = true
+	}
+	if err := removeProtected(c.root, preserve); err != nil {
+		t.Fatal("fixture data cleanup failed:", err)
+	}
+	if err := c.finish(); err != nil {
+		t.Fatal("gate/lock teardown failed:", err)
+	}
+	remaining, err := readDir(c.root, ".")
+	if err != nil || len(remaining) != 0 || len(c.locks) != 0 || len(c.pins) != 0 || c.gateWritten {
+		t.Fatal("cleanup left entries or held barriers:", remaining, err)
+	}
+	// A later fresh install/launch can create its state normally after success.
+	writeFixture(t, c.root, "logs/startup.log", "new launch")
+}
+
+func TestWindowsPublishGateRequiresAllBarriers(t *testing.T) {
+	for _, missing := range []string{"logs/startup.log", "launcher-sessions/operations.lock", "launcher-sessions/registry.lock"} {
+		t.Run(missing, func(t *testing.T) {
+			c, data := gateFixture(t)
+			c.releaseLock(missing)
+			if err := c.publishGate(data); err == nil {
+				t.Fatal("gate published without", missing)
+			}
+			if _, err := c.root.Stat("launcher-sessions/update.json"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("gate created despite a missing barrier:", err)
+			}
+		})
+	}
+}
 
 // These tests use temporary fixtures only. Cross-compilation is checked on other
 // platforms; executing this file requires a real Windows runner.

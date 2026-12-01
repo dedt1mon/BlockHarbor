@@ -43,6 +43,7 @@ class FixtureAPI:
         self.racing_notification = True
         self.preview_error = ""
         self.preferences = {"theme": "dark", "accent": "green", "scale": 100, "reducedMotion": True}
+        self.steam_auto_start = False
         self.notifications = [{"id": 1, "created": 1770000000, "message": "Срок действия ссылки на сборку истёк. Сборка автоматически удалена с сервера", "level": "info", "read": False}]
         self.notification_keys = set()
         self.job = {"id": "", "busy": False, "ok": True, "message": "", "gameRunning": False, "localGameRunning": False, "runningProfiles": [], "gameExit": None, "launcherCount": 1}
@@ -55,11 +56,17 @@ class FixtureAPI:
     def unread(self):
         return sum(not item["read"] for item in self.notifications)
 
+    @property
+    def latest(self):
+        return copy.deepcopy(max(self.notifications, key=lambda item: item["id"], default=None))
+
     def state(self):
         return {"appVersion": "audit", "capabilities": {"communitySharing": False}, "profiles": [self.profile, {**self.profile, "id": "profile-b", "name": "Вторая сборка", "loader": "quilt"}],
                 "deletedProfiles": [], "active": self.profile["id"], "contents": self.contents,
-                "experience": {"preferences": copy.deepcopy(self.preferences), "notificationUnread": self.unread},
-                "notificationUnread": self.unread, "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True, "message": "Готово"},
+                "experience": {"preferences": copy.deepcopy(self.preferences), "notificationUnread": self.unread, "notificationLatest": self.latest},
+                "notificationUnread": self.unread, "notificationLatest": self.latest, "steamAutoStart": self.steam_auto_start,
+                "uninstall": {"available": False, "reason": "Мастер удаления доступен в установленной версии для Windows."},
+                "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True, "message": "Готово"},
                 "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
                 "account": "", "memory": 4096, "autoMemory": True, "distanceSettings": True, "recommendedMemory": 4096, "clientId": "", "versions": ["1.20.1", "1.21.1"],
                 "job": {**self.job, "notificationUnread": self.unread}, "mode": "local", "gameRunning": False, "gameExit": None, "localGameRunning": False, "runningProfiles": [], "launcherCount": 1}
@@ -69,7 +76,7 @@ class FixtureAPI:
         if action == "experienceNotifications":
             return {"items": copy.deepcopy(list(reversed(self.notifications))), "unread": self.unread, "lastId": max((item["id"] for item in self.notifications), default=0)}
         if action == "experienceState":
-            return {"wardrobe": [], "preferences": copy.deepcopy(self.preferences), "notificationUnread": self.unread}
+            return {"wardrobe": [], "preferences": copy.deepcopy(self.preferences), "notificationUnread": self.unread, "notificationLatest": self.latest}
         if action == "experienceGallery":
             return {"images": [{"name": "Длинное-название-скриншота-" + str(i) + ".png", "image": "a" * 64, "token": "token-" + str(i), "modified": 1770000000, "size": 1024} for i in range(6)], "trash": [], "total": 6, "limit": 200}
         if action == "careState":
@@ -104,9 +111,13 @@ class FixtureAPI:
                 assert isinstance(data["text"], str)
             return {"ok": True, "saved": True, "message": "Файл сохранён в «Загрузки»."}
         if action == "experiencePreferences":
-            for key in ("theme", "accent", "scale", "reducedMotion", "checkUpdatesOnStart"):
+            for key in ("theme", "accent", "themeColor", "accentColor", "scale", "reducedMotion", "checkUpdatesOnStart"):
                 if key in data:
                     self.preferences[key] = copy.deepcopy(data[key])
+            return {"ok": True}
+        if action == "settings":
+            assert type(data["steamAutoStart"]) is bool
+            self.steam_auto_start = data["steamAutoStart"]
             return {"ok": True}
         if action == "experienceDownloadScreenshot":
             assert data["id"] == self.profile["id"]
@@ -122,7 +133,7 @@ class FixtureAPI:
                 identifier = max((item["id"] for item in self.notifications), default=0) + 1
                 self.notifications.append({"id": identifier, "created": 1770000000 + identifier,
                                            "message": data["message"], "level": data["level"], "read": False})
-            return {"ok": True, "unread": self.unread}
+            return {"ok": True, "unread": self.unread, "latest": self.latest}
         if action == "experienceReadNotifications":
             through = data["throughId"]
             self.reads.append(through)
@@ -184,7 +195,7 @@ class FixtureAPI:
                 if path == "/api/state":
                     result = self.state()
                 elif path == "/api/job":
-                    result = {**self.job, "notificationUnread": self.unread}
+                    result = {**self.job, "notificationUnread": self.unread, "notificationLatest": self.latest}
                 elif path == "/api/feature":
                     result = self.feature(first("action"))
                 elif path == "/api/action":

@@ -10,25 +10,57 @@
   let galleryRequest = 0;
   let notificationRequest = 0;
   let notificationObservation = 0;
-  const themes = [
-    ["dark", "Тёмная", "Спокойные зелёные оттенки"],
-    ["midnight", "Полночь", "Глубокие синие оттенки"],
-    ["violet", "Сумерки", "Мягкие фиолетовые оттенки"],
-    ["light", "Светлая", "Светлые поверхности и тёмный текст"],
-  ];
-  const accents = [["green", "Зелёный"], ["blue", "Синий"], ["purple", "Фиолетовый"], ["orange", "Оранжевый"], ["rose", "Розовый"]];
+  let latestNotificationId = null, arrivalTimer = null;
+  const arrivals = [];
   const query = (action, p = {}) => api("/api/feature?" + new URLSearchParams({action, ...p}));
   const date = (v) => v ? new Date(v * 1000).toLocaleString("ru-RU", {dateStyle:"short",timeStyle:"short"}) : "—";
   const media = (digest) => /^[a-f0-9]{64}$/.test(digest || "") ? "/api/media/" + digest + ".png" : "";
   const expButton = (action, text, icon = "settings", extra = "") => `<button type="button" class="btn" data-experience="${action}" ${extra}>${ic(icon)}${text}</button>`;
   function preferences() {
     const p = state.experience?.preferences || {};
-    document.documentElement.dataset.theme = themes.some(([id]) => id === p.theme) ? p.theme : "dark";
-    document.documentElement.dataset.accent = accents.some(([id]) => id === p.accent) ? p.accent : "green";
+    window.AppearanceColors.apply(p);
     document.documentElement.style.fontSize = (15 * (p.scale || 100) / 100) + "px";
     document.body.classList.toggle("reduced-motion", Boolean(p.reducedMotion));
   }
-  function observeNotifications(value) {
+  function clearArrival() {
+    if (arrivalTimer !== null) clearTimeout(arrivalTimer);
+    arrivalTimer = null;
+    arrivals.length = 0;
+    const pill = document.querySelector("#notificationArrival");
+    if (pill) { pill.hidden = true; pill.classList.remove("is-leaving"); }
+  }
+  function showArrival() {
+    const pill = document.querySelector("#notificationArrival"), bell = document.querySelector(".notification-bell");
+    if (!pill || !bell || arrivalTimer !== null || !arrivals.length) return;
+    const item = arrivals.shift();
+    pill.textContent = item.message;
+    pill.dataset.level = item.level;
+    pill.classList.remove("is-leaving");
+    pill.style.maxWidth = Math.max(110, Math.min(360, bell.getBoundingClientRect().left - 14)) + "px";
+    pill.hidden = false;
+    arrivalTimer = setTimeout(() => {
+      pill.classList.add("is-leaving");
+      arrivalTimer = setTimeout(() => {
+        pill.hidden = true;
+        arrivalTimer = null;
+        showArrival();
+      }, 360);
+    }, 4200);
+  }
+  function observeArrival(latest) {
+    if (latest === undefined) return;
+    const id = Number.isSafeInteger(latest?.id) && latest.id > 0 ? latest.id : 0;
+    // The first server snapshot is history, including after a page reload.
+    // Only a newer monotonic event may animate; polls and read ACKs never replay it.
+    if (latestNotificationId === null) { latestNotificationId = id; return; }
+    if (!id || id <= latestNotificationId) return;
+    latestNotificationId = id;
+    if (latest.read || !latest.message) return;
+    arrivals.push({message: String(latest.message), level: latest.level});
+    if (arrivals.length > 6) arrivals.shift();
+    showArrival();
+  }
+  function observeNotifications(value, latest) {
     if (!Number.isFinite(value)) return;
     notificationObservation++;
     const unread = Math.max(0, Math.trunc(value));
@@ -45,8 +77,10 @@
     }
     const refresh = document.querySelector("[data-notifications-refresh]");
     if (refresh) refresh.hidden = unread === 0;
+    observeArrival(latest);
   }
   async function notifications() {
+    clearArrival();
     const request = ++notificationRequest;
     const requestedAt = notificationObservation;
     modal("История уведомлений", '<section class="notification-panel"><p role="status">Загружаем уведомления…</p></section>', {
@@ -119,9 +153,31 @@
   }
   function settingsPanel() {
     const p = state.experience?.preferences || {};
-    const theme = themes.some(([id]) => id === p.theme) ? p.theme : "dark";
-    const accent = accents.some(([id]) => id === p.accent) ? p.accent : "green";
-    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><fieldset><legend>Тема</legend><div class="appearance-themes">${themes.map(([id, name, hint])=>`<label class="appearance-theme" data-palette="${id}"><input type="radio" name="uiTheme" value="${id}" ${theme===id?"checked":""}><span class="appearance-preview" aria-hidden="true"><span></span><span></span><span></span></span><span class="appearance-theme-copy"><strong>${name}</strong><small>${hint}</small></span></label>`).join("")}</div></fieldset><fieldset><legend>Цвет акцента</legend><div class="appearance-accents">${accents.map(([id, name])=>`<label class="appearance-accent" data-color="${id}"><input type="radio" name="uiAccent" value="${id}" ${accent===id?"checked":""}><span class="appearance-swatch" aria-hidden="true"></span><span>${name}</span></label>`).join("")}</div></fieldset><label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check"><input type="checkbox" id="reducedMotion" ${p.reducedMotion?"checked":""}>Уменьшить анимацию</label><div class="actions">${expButton("savePreferences","Сохранить оформление","check")}</div></section>`;
+    const colors = window.AppearanceColors.resolve(p);
+    const colorField = (key, title, hint) => `<fieldset class="appearance-color"><legend>${title}</legend><div class="appearance-color-fields"><input type="color" id="${key}Picker" value="${colors[key]}" data-color-picker="${key}" aria-label="${title}: выбрать оттенок"><label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="${key}Help"></label></div><small class="note" id="${key}Help">${hint}</small></fieldset>`;
+    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><p class="note">Выбери свой оттенок в цветовом поле или введи HEX-код. Изменения видны сразу; сохрани понравившееся оформление.</p>${colorField("themeColor", "Цвет темы", "Основной фон лаунчера. Текст и поверхности подстраиваются по контрасту.")}${colorField("accentColor", "Цвет акцента", "Кнопки, выделение и небольшие детали интерфейса.")}<label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check"><input type="checkbox" id="reducedMotion" ${p.reducedMotion?"checked":""}>Уменьшить анимацию</label><div class="actions">${expButton("savePreferences","Сохранить оформление","check")}</div></section>`;
+  }
+  function selectedColors({report = false} = {}) {
+    const colors = {};
+    for (const key of ["themeColor", "accentColor"]) {
+      const input = document.querySelector(`#${key}Hex`);
+      if (!input) return null;
+      const color = window.AppearanceColors.normalizeHex(input.value);
+      input.setCustomValidity(color ? "" : "Укажи HEX-код: #RRGGBB, например #24303A.");
+      input.setAttribute("aria-invalid", String(!color));
+      if (!color) { if (report) input.reportValidity(); return null; }
+      colors[key] = color;
+    }
+    return colors;
+  }
+  function previewColors(event) {
+    const input = event.target, key = input.dataset.colorPicker || input.dataset.colorHex;
+    if (!key) return;
+    if (input.dataset.colorPicker) document.querySelector(`#${key}Hex`).value = input.value.toUpperCase();
+    const color = window.AppearanceColors.normalizeHex(input.value);
+    if (color) document.querySelector(`#${key}Picker`).value = color;
+    const colors = selectedColors();
+    if (colors) window.AppearanceColors.apply(colors);
   }
   function wardrobe() {
     return `<section class="panel wardrobe-panel"><div class="wardrobe-heading"><h3>Гардероб</h3>${expButton("saveSkin","Сохранить текущий скин","plus")}</div><p id="gameWardrobeHint" class="note" hidden></p><div id="wardrobe" class="wardrobe-grid"><p class="note">Загружаем сохранённые скины…</p></div></section>`;
@@ -190,12 +246,12 @@
       data.images = result.images; data.trash = result.trash || [];
       for (const [name, token] of data.selected) if (!data.images.some(x=>x.name===name && x.token===token)) data.selected.delete(name);
       $("#galleryControls").innerHTML = `<label class="inline-check"><input type="checkbox" data-gallery-all ${!data.images.length?"disabled":""}>Выбрать все показанные</label><span id="gallerySelectionCount" aria-live="polite"></span><div class="actions">${expButton("deleteSelectedScreenshots","Удалить выбранные","trash",'disabled')}${expButton("screenshotTrash", "Удалённые" + (data.trash.length ? " · " + data.trash.reduce((n,x)=>n+x.count,0) : ""), "folder", !data.trash.length?"disabled":"")}</div>`;
-      el.innerHTML = data.images.length ? data.images.map(x=>`<figure class="gallery-card"><button type="button" class="gallery-open" data-experience="image" data-image="${x.image}" data-title="${esc(x.name)}" data-gallery-name="${esc(x.name)}" data-gallery-token="${x.token}" data-gallery-profile="${p.id}" aria-label="Открыть ${esc(x.name)}"><img src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"></button><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${x.token}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><div class="gallery-file-actions">${screenshotActions(p.id, x.name, x.token)}</div></div></figcaption></figure>`).join("") : '<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>';
+      el.innerHTML = data.images.length ? data.images.map(x=>`<figure class="gallery-card"><img class="gallery-photo" src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${x.token}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><div class="gallery-file-actions">${screenshotActions(p.id, x.name, x.token)}</div></div></figcaption></figure>`).join("") : '<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>';
       if (result.total > result.limit) el.insertAdjacentHTML("beforeend", `<p class="note gallery-limit">Показаны последние ${result.limit} снимков. Выбор относится только к ним; после удаления появятся следующие.</p>`);
       setGalleryBusy(p.id, data.busy);
     } catch(e) { if(el.isConnected && request === galleryRequest) el.textContent = e.message; }
   }
-  async function changeScreenshots(pid, action, payload, button, {images = [], reopenTrash = false} = {}) {
+  async function changeScreenshots(pid, action, payload, button, {images = []} = {}) {
     const data = galleryState(pid);
     if (data.busy) return;
     setGalleryBusy(pid, true);
@@ -211,7 +267,6 @@
     try {
       if (view === "gallery" && active()?.id === pid) await loadGallery();
     } finally { setGalleryBusy(pid, false); }
-    if (reopenTrash && currentDialog && button.isConnected && view === "gallery" && active()?.id === pid && !$("#dialog").open) screenshotTrash(pid);
     notice(error ? error.message : result.message, Boolean(error || result?.skipped?.length));
   }
   function deleteScreenshots(pid, images, button) {
@@ -236,7 +291,7 @@
   function purgeScreenshots(pid, batchId, token, button) {
     const batch = galleryState(pid).trash.find(item => item.id === batchId);
     if (!token || token !== batch?.token) return notice("Обнови галерею и выбери удалённые скриншоты заново.", true);
-    return changeScreenshots(pid, "experiencePurgeScreenshots", {batch: batchId, token}, button, {reopenTrash: true});
+    return changeScreenshots(pid, "experiencePurgeScreenshots", {batch: batchId, token}, button);
   }
   async function loadBuildErrors() {
     const list = $("#buildErrorsPanel [data-error-list]");
@@ -316,10 +371,7 @@
     if (action === "clearBuildErrors") return clearBuildErrors(el);
     if (action === "diagnostics") return diagnosticsBox(el.dataset.experienceProfile);
     if (action === "manageDiagnosticBuild") {await act("select", {id:el.dataset.experienceProfile}); closeDialog(); view="addons"; kind="mods"; return refresh();}
-    if (action === "savePreferences") { await act("experiencePreferences", {theme:document.querySelector('[name="uiTheme"]:checked').value,accent:document.querySelector('[name="uiAccent"]:checked').value,scale:Number($("#uiScale").value),reducedMotion:$("#reducedMotion").checked}); await refresh(); return notice("Оформление сохранено."); }
-    if (action === "image") return modal(el.dataset.title, `<img class="gallery-full" src="${media(el.dataset.image)}" alt="${esc(el.dataset.title)}">`, {
-      headerActions: screenshotActions(el.dataset.galleryProfile, el.dataset.galleryName, el.dataset.galleryToken),
-    });
+    if (action === "savePreferences") { const colors = selectedColors({report: true}); if (!colors) return; await act("experiencePreferences", {...colors,scale:Number($("#uiScale").value),reducedMotion:$("#reducedMotion").checked}); await refresh(); return notice("Оформление сохранено."); }
     if (action === "downloadScreenshot") return downloadScreenshot(el);
     if (action === "deleteScreenshot") return deleteScreenshots(el.dataset.galleryProfile, [{name:el.dataset.galleryName, token:el.dataset.galleryToken}], el);
     if (action === "deleteSelectedScreenshots") return deleteScreenshots(p.id, [...galleryState(p.id).selected].map(([name,token])=>({name,token})), el);
@@ -394,6 +446,12 @@
   }
   document.addEventListener("click",e=>{const el=e.target.closest("[data-experience]");if(!el||el.disabled)return;e.preventDefault();handle(el.dataset.experience,el).catch(e=>notice(e.message,true));});
   document.addEventListener("input",e=>{if(e.target.id==="buildSearch"){buildQuery=e.target.value;filterRows();}});
+  document.addEventListener("input", previewColors);
+  document.addEventListener("change", e => {
+    if (!e.target.dataset.colorHex) return;
+    const value = window.AppearanceColors.normalizeHex(e.target.value);
+    if (value) e.target.value = value.toUpperCase();
+  });
   document.addEventListener("change",e=>{if(e.target.id==="onlyFavorites"){onlyFavorites=e.target.checked;filterRows();}});
   document.addEventListener("change", e=>{
     const input=e.target, pid=active()?.id;
@@ -413,5 +471,5 @@
   document.addEventListener("dragover",e=>{if(view==="addons"&&Object.hasOwn(kinds,kind)&&e.dataTransfer?.types.includes("Files")){e.preventDefault();if($("#filePick"))$("#view").classList.add("drop-ready");}});
   document.addEventListener("dragleave",e=>{if(!e.relatedTarget)$("#view").classList.remove("drop-ready");});
   document.addEventListener("drop",e=>{if(view!=="addons"||!e.dataTransfer?.files.length)return;e.preventDefault();if(!Object.hasOwn(kinds,kind))return notice("Открой вкладку модов, шейдеров или ресурс-паков.",true);$("#view").classList.remove("drop-ready");const input=$("#filePick");if(!input)return notice("Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов.",true);input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change"));});
-  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){preferences();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
+  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){preferences();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
 })();

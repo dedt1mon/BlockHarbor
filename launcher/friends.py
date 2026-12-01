@@ -48,8 +48,16 @@ def start_background() -> bool:
                 break
     if exe is None:
         return False
+    options = {}
+    startup_type = getattr(subprocess, "STARTUPINFO", None)
+    if startup_type is not None:
+        startup = startup_type()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 0  # SW_HIDE; -silent also keeps Steam in its tray.
+        options["startupinfo"] = startup
     subprocess.Popen([str(exe), "-silent"], cwd=exe.parent, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     close_fds=True, **options)
     return True
 
 

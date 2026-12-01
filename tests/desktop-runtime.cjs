@@ -297,21 +297,21 @@ test("attached titlebar controls preserve their native marker and maximize acces
   assert.equal(h.maximize.attributes["aria-label"], "Восстановить окно");
   await h.ui.control("minimize");
   assert.equal(h.maximize.attributes["aria-label"], "Развернуть");
+  h.fire("resize");
+  await h.advance(120);
+  assert.equal(JSON.parse(h.calls.at(-1).options.body).command, "state");
+  assert.equal(h.maximize.attributes["aria-label"], "Развернуть");
 });
 
-test("titlebar dragging sends move only from the caption and double click sends maximize", async () => {
+test("caption mouse input is left to the native drag region without competing HTTP gestures", async () => {
   const h = harness();
   h.ui.attach({attached: true, customChrome: true, marker: MARKER});
-  assert.equal(h.fireBar("mousedown").defaultPrevented, true);
-  await flush();
-  assert.equal(JSON.parse(h.calls.at(-1).options.body).command, "move");
-  const before = h.calls.length;
+  assert.equal(h.fireBar("mousedown").defaultPrevented, false);
   h.fireBar("mousedown", {target: {closest: () => ({})}});
   h.fireBar("mousedown", {button: 2});
-  assert.equal(h.calls.length, before);
   h.fireBar("dblclick");
   await flush();
-  assert.equal(JSON.parse(h.calls.at(-1).options.body).command, "maximize");
+  assert.equal(h.calls.length, 0);
 });
 
 test("titlebar stays in the latest modal's top layer and returns to the body after closing", () => {

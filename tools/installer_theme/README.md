@@ -1,0 +1,70 @@
+# Native installer theme
+
+`theme.c` paints the existing NSIS/Win32 controls. It does not replace them with
+images, web views, or buttons with different accessibility roles. Captions,
+`Button` styles, default-button IDs, `BM_GETCHECK`, arrow/Space navigation,
+tab order, disabled states, and Windows dialog ownership remain native.
+
+The DLL supplies rounded, supersampled shapes and monitor-DPI text. Original
+three-times-resolution brand BMPs are scaled with `HALFTONE`; the wordmark uses
+Pillow's bundled scalable font instead of a 5×7 pixel font. The footer is laid
+out with explicit button gaps on each page and DPI/size change. Legacy NSIS
+branding and etched separator controls are hidden. System high-contrast mode
+retains native control painting.
+
+## Build
+
+`tools/build_installer.py --cc <compiler>` builds the x64 DLL, validates its PE
+architecture and DLL characteristic, and applies the same configured signer as
+the cleanup helper and setup executable. The Windows workflows install
+`mingw-w64-clang-x86_64-clang` and supply its `clang64/bin/clang.exe`. The result
+depends only on Windows system DLLs and the Windows Universal CRT.
+
+## Callback and module lifetime
+
+The GUI thread and NSIS's installation worker thread have separate CBT hooks.
+`BHMessageBox` attaches the calling thread before invoking a real NSIS
+`MessageBox`; its `/SD` defaults and Retry/Cancel control flow are preserved.
+Cleanup errors use the same theme from the helper process and an owned modal
+window. The generic duplicate error popup has been removed.
+
+NSIS holds exactly one explicit module reference and calls exports through
+`GetProcAddress` pointers. This prevents extra `System` plugin library
+references. `BlockHarborThemeShutdown` removes registered hooks and HWND
+subclasses before the script releases that reference. Each control also frees
+its private font/bitmap on `WM_NCDESTROY`.
+
+GUI shutdown runs from `.onGUIEnd`, which NSIS invokes after `DialogBox`
+returns; no theme window procedure remains on its call stack. Silent success
+and failure callbacks run after the installer thread function returns.
+Pre-GUI abort paths close the theme after their notice has returned. The
+cleanup helper retains its own DLL reference until process exit, which
+`ExecWait` observes before NSIS deletes its private temporary directory.
+
+## In-app uninstall handoff
+
+Successful install/update writes the DWORD
+`HKCU\Software\BlockHarbor\UninstallWaitProtocol=1`.
+
+`Uninstall.exe /WAITPID=<python> /WAITBOOTSTRAP=<bootstrap>` waits for both
+processes with `SYNCHRONIZE` access and one 30-second deadline. It neither
+terminates a process nor changes deletion scope. All existing running-game,
+registered-installation and cleanup safeguards still execute. No option
+authorizes full data deletion; `/S` always preserves personal data.
+
+## Verification
+
+The real Windows desktop smoke uses physical mouse and keyboard input to check
+checkbox/radio state, each footer's bounds and gaps, and a genuine
+`RequireClosed` warning caused by an owned open application-file handle. It
+captures that warning before releasing the handle and clicking Retry. Two
+temporary child processes verify the wait protocol. The smoke supplies a
+private `TEMP`/`TMP` and checks that its theme DLL is removed after both wizards
+exit, without inspecting or deleting unrelated temporary files.
+
+Relevant platform contracts:
+
+- [SetWindowSubclass](https://learn.microsoft.com/windows/win32/api/commctrl/nf-commctrl-setwindowsubclass)
+- [NSIS System plugin](https://nsis.sourceforge.io/Docs/System/System.html)
+- [NSIS GUI callback order](https://github.com/nsis-dev/nsis/blob/master/Source/exehead/Ui.c)
+- [WaitForMultipleObjects](https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-waitformultipleobjects)

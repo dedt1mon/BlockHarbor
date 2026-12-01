@@ -98,13 +98,36 @@ def build_cleanup(go, output):
         raise ValueError("The data cleanup helper must be a Windows x64 executable")
 
 
+def build_theme(cc, output):
+    """Compile the native control painter; only system Win32 DLLs are linked.
+
+    The Windows workflow supplies MSYS2 clang64's clang.exe explicitly. A GNU
+    compatible x64 Windows cross compiler can be supplied on other hosts.
+    """
+    subprocess.run(
+        [str(cc), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-shared",
+         "-Wl,--no-insert-timestamp", "-o", str(output),
+         str(TOOLS / "installer_theme" / "theme.c"),
+         "-lcomctl32", "-luxtheme", "-ldwmapi", "-lgdi32", "-luser32"],
+        check=True, cwd=TOOLS / "installer_theme",
+    )
+    built = output.read_bytes()
+    if len(built) < 128 or built[:2] != b"MZ":
+        raise ValueError("The installer theme is not a Windows DLL")
+    offset = struct.unpack_from("<I", built, 0x3C)[0]
+    if (offset + 24 > len(built) or built[offset:offset + 6] != b"PE\0\0\x64\x86"
+            or not struct.unpack_from("<H", built, offset + 22)[0] & 0x2000):
+        raise ValueError("The installer theme must be a Windows x64 DLL")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher", type=Path, required=True)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--version", default="2.6.25")
+    parser.add_argument("--version", default="2.6.26")
     parser.add_argument("--makensis", default="makensis", help="NSIS 3.13+ compiler")
     parser.add_argument("--go", default="go", help="Go 1.25+ compiler for the safe data cleanup helper")
+    parser.add_argument("--cc", default="gcc", help="GNU compatible Windows x64 C compiler (MSYS2 clang64 clang.exe on Windows)")
     parser.add_argument(
         "--nsisdir", type=Path, help="NSIS data directory for a portable compiler"
     )
@@ -140,14 +163,18 @@ def main():
         cleanup = Path(temp) / "BlockHarborDataCleanup.exe"
         build_cleanup(args.go, cleanup)
         signer.sign(cleanup)
+        theme = Path(temp) / "BlockHarborTheme.dll"
+        build_theme(args.cc, theme)
+        signer.sign(theme)
         defines = {
             "APP_VERSION": args.version,
             "LAUNCHER_EXE": launcher,
             "CLEANUP_EXE": cleanup,
+            "THEME_DLL": theme,
             "ICON_FILE": PROJECT / "ui/icon.ico",
             "OUT_FILE": staged,
             "PROJECT_URL": args.project_url,
-            "APP_SIZE": (size + cleanup.stat().st_size + 1023) // 1024 + 256,
+            "APP_SIZE": (size + cleanup.stat().st_size + theme.stat().st_size + 1023) // 1024 + 256,
         }
         defines.update(generate_artwork(Path(temp) / "artwork", args.version))
         if signer.enabled:

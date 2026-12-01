@@ -1,0 +1,96 @@
+/* User-selected colors. The small pure resolver is shared by the UI and tests. */
+(function (root, factory) {
+  const colors = factory();
+  if (typeof module === "object" && module.exports) module.exports = colors;
+  if (root) root.AppearanceColors = colors;
+})(typeof window === "object" ? window : null, () => {
+  "use strict";
+  const legacyThemes = {dark: "#101516", midnight: "#0e1523", violet: "#191420", light: "#edf1f4"};
+  const legacyAccents = {green: "#c5f478", blue: "#9bcaff", purple: "#c6afff", orange: "#ffc285", rose: "#ffabc5"};
+  const lightAccents = {green: "#36703c", blue: "#235eae", purple: "#7146af", orange: "#965017", rose: "#a43b66"};
+  function normalizeHex(value) {
+    if (typeof value !== "string") return null;
+    let hex = value.trim().replace(/^#/, "");
+    if (/^[a-f\d]{3}$/i.test(hex)) hex = [...hex].map(x => x + x).join("");
+    return /^[a-f\d]{6}$/i.test(hex) ? "#" + hex.toLowerCase() : null;
+  }
+  function rgb(hex) { return [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16)); }
+  function mix(first, second, amount) {
+    const a = rgb(first), b = rgb(second);
+    return "#" + a.map((channel, index) => Math.round(channel + (b[index] - channel) * amount).toString(16).padStart(2, "0")).join("");
+  }
+  function luminance(hex) {
+    const c = rgb(hex).map(channel => {
+      const value = channel / 255;
+      return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+    });
+    return c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
+  }
+  function contrast(first, second) {
+    const a = luminance(first), b = luminance(second);
+    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+  }
+  function readable(color, backgrounds, minimum = 4.5) {
+    const surfaces = Array.isArray(backgrounds) ? backgrounds : [backgrounds];
+    const score = candidate => Math.min(...surfaces.map(surface => contrast(candidate, surface)));
+    if (score(color) >= minimum) return color;
+    const end = score("#ffffff") >= score("#000000") ? "#ffffff" : "#000000";
+    if (score(end) < minimum) return end;
+    let low = 0, high = 1;
+    for (let i = 0; i < 20; i++) {
+      const amount = (low + high) / 2;
+      if (score(mix(color, end, amount)) >= minimum) high = amount;
+      else low = amount;
+    }
+    return mix(color, end, high);
+  }
+  function resolve(preferences = {}) {
+    return {
+      themeColor: normalizeHex(preferences.themeColor) || legacyThemes[preferences.theme] || legacyThemes.dark,
+      accentColor: normalizeHex(preferences.accentColor) || (preferences.theme === "light" ? lightAccents : legacyAccents)[preferences.accent] || (preferences.theme === "light" ? lightAccents.green : legacyAccents.green),
+    };
+  }
+  function palette(preferences) {
+    const {themeColor: base, accentColor: accent} = resolve(preferences);
+    const light = contrast("#000000", base) >= contrast("#ffffff", base);
+    const text = readable(light ? "#17212a" : "#f1f3ec", base, 7);
+    const surface = amount => readable(mix(base, "#ffffff", amount), text, 4.5);
+    const side = surface(light ? .4 : .015), card = surface(light ? .7 : .04), card2 = surface(light ? .25 : .065);
+    const surfaces = [base, side, card, card2];
+    const accentText = readable(accent, surfaces);
+    const muted = readable(mix(text, card, .36), surfaces);
+    const danger = readable(light ? "#a63832" : "#ffb5a9", surfaces);
+    const warning = readable(light ? "#875c10" : "#e9cd87", surfaces);
+    const info = readable(light ? "#2b6178" : "#93cbd9", surfaces);
+    const purple = readable(light ? "#6846a4" : "#c5aaef", surfaces);
+    const line = mix(card, text, .15), border = mix(card, text, .28);
+    const ink = readable("#172119", accent, 7);
+    const tint = (color, amount) => readable(mix(card, color, amount), color);
+    return {mode: light ? "light" : "dark", colors: {
+      "--bg": base, "--side": side, "--card": card, "--card2": card2,
+      "--text": text, "--muted": muted, "--line": line,
+      "--control-border": border, "--control-fill": surface(light ? .55 : .015),
+      "--control-hover": mix(card, text, .4), "--scrollbar-thumb": mix(card, text, .38),
+      "--button-fill": surface(light ? .2 : .075), "--button-hover": surface(light ? .1 : .11),
+      "--code-fill": mix(base, light ? "#ffffff" : "#000000", .1),
+      "--lime": accentText, "--accent-fill": accent, "--accent-rgb": rgb(accent).join(", "),
+      "--ink": ink, "--accent-hover": readable(mix(accent, light ? "#000000" : "#ffffff", .09), ink),
+      "--selection-fill": readable(mix(card, accentText, .065), [text, accentText]), "--selection-border": mix(line, accentText, .28),
+      "--focus-ring": readable(accent, surfaces, 3),
+      "--danger-text": danger, "--danger-fill": tint(danger, .08), "--danger-border": mix(line, danger, .35), "--danger-hover": tint(danger, .15),
+      "--warning-text": warning, "--warning-fill": tint(warning, .09), "--warning-border": mix(line, warning, .4),
+      "--info-text": info, "--info-fill": tint(info, .09),
+      "--purple-text": purple, "--purple-fill": tint(purple, .09),
+      "--backdrop": mix(base, "#000000", .5) + (light ? "99" : "d9"),
+    }};
+  }
+  function apply(preferences, element = document.documentElement) {
+    const resolved = palette(preferences);
+    element.dataset.theme = resolved.mode;
+    element.dataset.accent = "custom";
+    element.style.colorScheme = resolved.mode;
+    for (const [key, value] of Object.entries(resolved.colors)) element.style.setProperty(key, value);
+    return resolved;
+  }
+  return {normalizeHex, resolve, palette, apply, contrast};
+});

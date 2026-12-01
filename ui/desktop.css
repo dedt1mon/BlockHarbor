@@ -29,3 +29,5 @@ body.native-window .header-downloads { display: none; }
 #connectionState p { margin: 0; font-size: 13px; }
 .account-entry { margin-top: 20px; }
 .account-entry .actions { margin-top: 12px; }
+.native-window #windowBar { app-region: drag; -webkit-app-region: drag; }
+.native-window #windowBar button { app-region: no-drag; -webkit-app-region: no-drag; }

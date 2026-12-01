@@ -43,6 +43,7 @@ jobs:
         run: |
           for file in ui/*.js; do node --check "$file"; done
           node tests/window-lifecycle.cjs
+          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs
           node tests/ui-ordering.cjs
           node --test community-registry/worker.test.mjs
       - name: Installer payload and cleanup regressions
@@ -122,7 +123,7 @@ jobs:
         with:
           msystem: CLANG64
           update: true
-          install: mingw-w64-clang-x86_64-nsis
+          install: mingw-w64-clang-x86_64-nsis mingw-w64-clang-x86_64-clang
       - name: Build and exercise actual Windows installer
         if: ${{ !cancelled() && steps.portable.outcome == 'success' && steps.msys2.outcome == 'success' }}
         shell: pwsh
@@ -132,7 +133,8 @@ jobs:
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
           $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
-          python tools/build_installer.py --launcher "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --output "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --version $version --makensis $compiler --nsisdir $nsisRoot --go go --project-url 'https://github.com/dedt1mon/BlockHarbor'
+          $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
+          python tools/build_installer.py --launcher "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --output "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup and runtime smoke failed' }

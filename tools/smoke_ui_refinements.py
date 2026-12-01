@@ -81,6 +81,7 @@ class RefinementAPI(FixtureAPI):
         if action == "experienceState":
             result["wardrobe"] = [{"id": "skin-a", "name": "Исследователь", "model": "classic", "preview": "a" * 64},
                                   {"id": "skin-b", "name": "Строитель", "model": "slim", "preview": "b" * 64}]
+            result["gameWardrobe"] = {"supported": True, "ready": True, "hint": "В игре нажми Esc → «Сменить скин» (Change Skin)."}
         if action == "careState":
             result["snapshots"] = copy.deepcopy(self.snapshots)
         if action == "updateState":
@@ -597,7 +598,7 @@ def check_screens(page, api, output, width, height, case):
 
     case["stage"] = "support"
     tabs = page.locator(".settings-tabs [data-settings-section]")
-    assert tabs.evaluate_all("els => els.map(el => el.dataset.settingsSection)") == ["general", "downloads", "support"]
+    assert tabs.evaluate_all("els => els.map(el => el.dataset.settingsSection)") == ["general", "downloads", "support", "uninstall"]
     page.locator('[data-settings-section="support"]').click()
     amount = page.locator("#supportAmount")
     amount.wait_for(state="visible")
@@ -633,6 +634,12 @@ def check_screens(page, api, output, width, height, case):
     assert wardrobe["y"] >= character["y"] + character["height"], (character, wardrobe)
     assert abs(wardrobe["x"] - character["x"]) <= 1
     page.locator(".wardrobe-card").first.wait_for(state="visible")
+    for selector in ("#gameWardrobeHint", ".account-entry > p"):
+        assert page.locator(selector).evaluate("""el => {
+          const parent=el.parentElement, style=getComputedStyle(parent);
+          const available=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+          return Math.abs(el.getBoundingClientRect().width-available) <= 2 && getComputedStyle(el).maxWidth === 'none';
+        }"""), "Profile paragraph was constrained instead of using the panel width: " + selector
     heading = page.locator(".wardrobe-heading")
     case["wardrobeHeading"] = row_metrics(heading, ":scope > h3, :scope > button")
     assert heading.evaluate("""el => {const card=el.closest('.panel'), c=card.getBoundingClientRect(), s=getComputedStyle(card);
@@ -654,6 +661,7 @@ def check_screens(page, api, output, width, height, case):
     assert sum(row["action"] == "settings" for row in api.actions) == saved_settings, "Official-account shortcut saved a mode without the user's Save action"
     case["officialAccountShortcut"] = {"selectedMode": "prism", "persistedMode": saved_mode, "automaticallySaved": False}
     navigate(page, "friends", ".friends-panels")
+    assert "Только по приглашению" not in page.locator(".friends-panels").inner_text()
     assert page.locator('.friends-panels [data-act="checkSteam"]').count() == 0
     steam_download = page.locator('.steam-actions a[href="https://store.steampowered.com/about/"]')
     assert steam_download.is_visible() and steam_download.inner_text().strip() == "Скачать Steam"
@@ -716,6 +724,7 @@ def check_screens(page, api, output, width, height, case):
             settle(page)
             last_action(api, "experiencePurgeScreenshots", id=api.active, batch=batch["id"], token=token)
             assert not api.trash and len(api.images) == 2
+            assert not page.locator("#dialog").evaluate("el => el.open"), "Deleting a trash batch reopened a modal"
             assert page.locator(".gallery-trash-batch").count() == 0
             assert page.locator("#confirmScreenshotPurge, #confirmScreenshotDelete").count() == 0
             if page.locator("#dialog").evaluate("el => el.open"):

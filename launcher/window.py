@@ -393,7 +393,7 @@ class NativeFrame:
         elif command == "close":
             if not self.user.PostMessageW(self.hwnd, 0x0010, 0, 0):
                 raise OSError("Не удалось закрыть окно лаунчера.")
-        else:
+        elif command != "state":
             raise ValueError("Неизвестное действие окна.")
         return {"ok": True, "maximized": bool(self.user.IsZoomed(self.hwnd))}
 

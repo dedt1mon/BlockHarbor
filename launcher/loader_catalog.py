@@ -52,6 +52,7 @@ def _read_snapshot(cache: Path) -> dict:
                 and isinstance(entry.get("versions"), list)
                 and len(entry["versions"]) <= 10000
                 and all(version_ids.valid(v) for v in entry["versions"])
+                and _valid_release_maps(loader, entry)
                 and _timestamp(entry.get("fetchedAt")) >= _timestamp(bundled["providers"][loader]["fetchedAt"])
             ):
                 base = bundled["providers"][loader]
@@ -109,6 +110,60 @@ def _forge_game(coordinate: str) -> str | None:
     if separator and re.fullmatch(r"\d+(?:\.\d+)+(?:_pre\d+)?", slug):
         return slug.replace("_pre", "-pre")
     return None
+
+
+def _valid_release_maps(loader: str, entry: dict) -> bool:
+    """Ignore a damaged saved provider rather than passing broken pins to Java."""
+    releases = entry.get("releases", {})
+    preferred = entry.get("preferred", {})
+    if not isinstance(releases, dict) or not isinstance(preferred, dict) or len(releases) > 10000:
+        return False
+    total = 0
+    for version, pins in releases.items():
+        if not version_ids.valid(version) or not isinstance(pins, list):
+            return False
+        total += len(pins)
+        if total > 20000:
+            return False
+        for pin in pins:
+            if not version_ids.valid(pin):
+                return False
+            if loader == "forge" and _forge_game(pin) != version:
+                return False
+            if loader == "neoforge" and _neo_minecraft(pin) != version:
+                return False
+    return all(version_ids.valid(version) and version_ids.valid(pin)
+               and (loader != "forge" or _forge_game(pin) == version)
+               for version, pin in preferred.items())
+
+
+def _missing_forge_artifacts(entry: dict) -> set[str]:
+    records = entry.get("unavailableArtifacts", {})
+    if not isinstance(records, dict):
+        return set()
+    now = time.time()
+    return {pin for pin, row in records.items()
+            if version_ids.valid(pin) and isinstance(row, dict)
+            and row.get("status") in (404, 410)
+            and 0 <= now - _timestamp(row.get("checkedAt")) < _TTL}
+
+
+def remember_missing_forge(cache: Path, coordinate: str, status: int) -> None:
+    """Remember a definitive artifact response, never an outage or bad transfer."""
+    if status not in (404, 410) or not version_ids.valid(coordinate) or not _forge_game(coordinate):
+        return
+    with _LOCK:
+        snapshot = _read_snapshot(cache)
+        entry = snapshot["providers"]["forge"]
+        active = _missing_forge_artifacts(entry)
+        records = entry.get("unavailableArtifacts", {})
+        records = {pin: records[pin] for pin in active}
+        records[coordinate] = {"status": status, "checkedAt": datetime.now(timezone.utc).isoformat()}
+        entry["unavailableArtifacts"] = records
+        try:
+            _write_snapshot(cache, snapshot)
+        except OSError:
+            pass  # An unavailable optional catalog cache must not hide the real error.
 
 
 def _fetch_provider(loader: str) -> dict:
@@ -170,6 +225,10 @@ def refresh_catalog(cache: Path, *, force=False) -> dict:
                     previous = snapshot["providers"][loader]
                     snapshot["providers"][loader] = {**previous, **request.result()}
                     snapshot["providers"][loader].pop("refreshFailed", None)
+                    if force:
+                        # An explicit refresh lets a restored publisher artifact
+                        # be tried again without waiting for the short negative TTL.
+                        snapshot["providers"][loader].pop("unavailableArtifacts", None)
                     changed = True
                 except lifecycle.OperationCancelled:
                     raise
@@ -200,6 +259,14 @@ def _availability(snapshot: dict, version: str) -> dict:
             if supported is None else "Доступен для этой версии Minecraft."
         )
         archived = loader == "forge" and version in entry.get("manualVersions", ())
+        if loader == "forge" and supported:
+            pins = entry.get("releases", {}).get(version, [])
+            if pins and all(pin in _missing_forge_artifacts(entry) for pin in pins):
+                supported = False
+                message = (
+                    f"Опубликованные установщики Forge для Minecraft {version} не найдены на сервере. "
+                    "Обнови список версий, чтобы проверить их снова, или выбери другой доступный загрузчик."
+                )
         if archived:
             message = f"Архивный Forge для Minecraft {version} существует. Эта версия требует ручной установки патча в игровой JAR."
             supported = False
@@ -243,19 +310,20 @@ def meta_pin(cache: Path, version: str, loader: str) -> str | None:
     return pin if version in entry["versions"] and isinstance(pin, str) and re.fullmatch(r"\d+(?:\.\d+)+", pin) else None
 
 
-def forge_coordinate(cache: Path, version: str, requested: str | None = None) -> str:
+def forge_coordinate(cache: Path, version: str, requested: str | None = None, *, exclude=()) -> str:
     """Resolve a short marketing version to the actual (sometimes branch-suffixed) artifact."""
     version_ids.validate(version)
     if requested:
         version_ids.validate(requested)
     entry = _read_snapshot(cache)["providers"]["forge"]
+    unavailable = _missing_forge_artifacts(entry) | set(exclude)
 
     def choose(source):
         pins = source.get("releases", {}).get(version, [])
         preferred = source.get("preferred", {}).get(version)
         candidates = [preferred] if preferred and (not pins or preferred in pins) else []
         for candidate in [*candidates, *pins]:
-            if not version_ids.valid(candidate) or _forge_game(candidate) != version:
+            if not version_ids.valid(candidate) or _forge_game(candidate) != version or candidate in unavailable:
                 continue
             build = candidate.partition("-")[2]
             if requested is None or requested in (candidate, build, build.partition("-")[0]):
@@ -264,8 +332,23 @@ def forge_coordinate(cache: Path, version: str, requested: str | None = None) ->
 
     coordinate = choose(entry)
     if not coordinate:
-        coordinate = choose(_fetch_provider("forge"))
+        fetched = _fetch_provider("forge")
+        with _LOCK:
+            snapshot = _read_snapshot(cache)
+            resolved = {**snapshot["providers"]["forge"], **fetched}
+            snapshot["providers"]["forge"] = resolved
+            try:
+                _write_snapshot(cache, snapshot)
+            except OSError:
+                pass
+        coordinate = choose(resolved)
     if not coordinate:
+        if unavailable and any(_forge_game(pin) == version for pin in unavailable):
+            raise ValueError(
+                f"Не найден проверяемый установщик Forge для Minecraft {version}"
+                + (f" (загрузчик {requested})" if requested else "")
+                + ". Обнови список версий и повтори подготовку. Сохранённые сборки не изменены."
+            )
         if requested:
             raise ValueError(f"Forge {requested} отсутствует в каталоге Minecraft {version}.")
         raise ValueError(unsupported_message(version, "forge"))

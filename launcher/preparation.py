@@ -26,7 +26,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from . import lifecycle
+from . import forge_install, lifecycle
 from .io_errors import storage_message
 from .version import VERSION
 
@@ -359,7 +359,7 @@ def _error(url, error):
         error.reason, ssl.SSLCertVerificationError
     ):
         return f"Не удалось проверить сертификат {host}. Проверь системное время и настройки подключения."
-    if _neo_path(url) is not None:
+    if _neo_path(url) is not None or forge_install.coordinate(url) is not None:
         name = urlsplit(url).path.rsplit("/", 1)[-1]
         reason = error.reason if isinstance(error, URLError) else error
         if isinstance(reason, socket.gaierror):
@@ -514,6 +514,44 @@ def _installer_checksum(url, *, deadline):
                 raise DownloadError(_error(url, error), url=url,
                                     status_code=error.code if isinstance(error, HTTPError) else None) from None
             lifecycle.wait(min(0.5 * (attempt + 1), max(0, deadline - time.monotonic())))
+    raise AssertionError("unreachable")
+
+
+def _forge_checksum(url, *, deadline):
+    """Only the exact official Forge sidecar can authorize an installer cache."""
+    address = url + ".sha1"
+    for attempt in range(ATTEMPTS):
+        try:
+            output = io.BytesIO()
+            _, effective = _receive(address, output, 1024, deadline=deadline)
+            value = output.getvalue().decode("ascii").strip().lower()
+            if effective != address or not re.fullmatch(r"[a-f0-9]{40}", value):
+                raise _Incomplete("Forge не предоставил корректную контрольную сумму установщика.")
+            return value
+        except (HTTPError, URLError, HTTPException, TimeoutError, ConnectionError, _Incomplete, UnicodeError) as error:
+            if not _retry(error) or attempt + 1 == ATTEMPTS:
+                if isinstance(error, HTTPError) and error.code in (404, 410):
+                    # A missing sidecar alone does not prove a missing installer.
+                    # Only an exact artifact response can change catalog support.
+                    try:
+                        with urlopen(Request(url, headers=_HEADERS, method="HEAD"),
+                                     timeout=min(5, _remaining(deadline))):
+                            pass
+                    except HTTPError as missing:
+                        code = missing.code
+                        missing.close()
+                        if code in (404, 410):
+                            raise DownloadError(
+                                "Опубликованный установщик Forge не найден на сервере.",
+                                url=url, status_code=code,
+                            ) from None
+                    except (URLError, HTTPException, TimeoutError, ConnectionError, _Incomplete):
+                        pass
+                raise DownloadError(
+                    "Не удалось проверить установщик Forge. " + _error(address, error),
+                    url=address, status_code=error.code if isinstance(error, HTTPError) else None,
+                ) from None
+            lifecycle.wait(0.5 * (attempt + 1))
     raise AssertionError("unreachable")
 
 
@@ -803,6 +841,38 @@ class Download:
             return True
         return self.fetch(url, path, sha1, False, deadline=deadline)
 
+    def _fetch_forge_installer(self, url, path, sha1, *, overwrite=False):
+        deadline = time.monotonic() + INSTALLER_SECONDS
+        paths = self._installer_cache(url)
+        cached_digest = self._cached_installer_digest(paths[1], url) if paths else None
+        if sha1 is not None and not (isinstance(sha1, str) and re.fullmatch(r"[a-fA-F0-9]{40}", sha1)):
+            raise ValueError("Некорректная контрольная сумма установщика Forge.")
+        digest = sha1.lower() if sha1 else cached_digest
+        if not digest:
+            self.progress("Подготовка файлов Forge · проверяем контрольную сумму…")
+            digest = _forge_checksum(url, deadline=min(deadline, time.monotonic() + CHECKSUM_SECONDS))
+
+        def valid(candidate):
+            if not _valid(candidate, digest):
+                return False
+            try:
+                forge_install.validate(candidate, url)
+                return True
+            except ValueError:
+                return False
+
+        if not overwrite and valid(path):
+            return False
+        if paths:
+            cached, record = paths
+            self.progress("Подготовка файлов Forge · проверяем сохранённый установщик…")
+            if not valid(cached):
+                self.fetch(url, cached, digest, False, deadline=deadline, validator=forge_install.validate)
+            self._remember_installer_digest(record, url, digest)
+            self._copy_installer(cached, path, digest)
+            return True
+        return self.fetch(url, path, digest, False, deadline=deadline, validator=forge_install.validate)
+
     def close(self):
         with self._sessions_lock:
             sessions, self._sessions = tuple(self._sessions.values()), {}
@@ -862,7 +932,8 @@ class Download:
             if not _canonical_comparison_path(resolved).is_relative_to(_canonical_comparison_path(root)):
                 raise ValueError("Файл игры находится вне каталога установки.")
         installer = _neo_installer_url(url) if not lzma_compressed else None
-        if not installer and not overwrite and _valid(path, sha1):
+        forge = forge_install.coordinate(url) if not lzma_compressed else None
+        if not installer and not forge and not overwrite and _valid(path, sha1):
             return False
         self.progress.start()
         while not _THREADS.acquire(timeout=0.1):
@@ -871,6 +942,8 @@ class Download:
             lifecycle.check()
             if installer:
                 return self._fetch_installer(installer, path, sha1, overwrite=overwrite)
+            if forge:
+                return self._fetch_forge_installer(url, path, sha1, overwrite=overwrite)
             return self.fetch(url, path, sha1, lzma_compressed)
         except OSError as error:
             message = storage_message(error)
@@ -880,7 +953,7 @@ class Download:
         finally:
             _THREADS.release()
 
-    def fetch(self, url, path, sha1, compressed, *, deadline=None, partial=None):
+    def fetch(self, url, path, sha1, compressed, *, deadline=None, partial=None, validator=None):
         lifecycle.check()
         path.parent.mkdir(parents=True, exist_ok=True)
         relative = _neo_path(url)
@@ -979,6 +1052,11 @@ class Download:
                     raise _Incomplete("Архив загрузчика повреждён.")
                 if not sha1 and path.suffix.lower() == ".json":
                     json.loads(plain.read_bytes())
+                if validator is not None:
+                    try:
+                        validator(plain, url)
+                    except ValueError as error:
+                        raise _Incomplete(str(error)) from error
                 with lifecycle.guard():
                     os.replace(plain, path)
                 if resumable is not None:

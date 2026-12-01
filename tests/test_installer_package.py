@@ -19,11 +19,13 @@ SPEC.loader.exec_module(builder)
 
 class InstallerPackageTests(unittest.TestCase):
     @staticmethod
-    def native_binary(architecture=b"\x64\x86"):
+    def native_binary(architecture=b"\x64\x86", *, dll=False):
         binary = bytearray(512)
         binary[:2] = b"MZ"
         struct.pack_into("<I", binary, 0x3C, 0x80)
         binary[0x80:0x86] = b"PE\0\0" + architecture
+        if dll:
+            struct.pack_into("<H", binary, 0x80 + 22, 0x2000)
         struct.pack_into("<H", binary, 0x80 + 20, 240)
         struct.pack_into("<H", binary, 0x80 + 24, 0x20B)
         struct.pack_into("<I", binary, 0x80 + 24 + 60, 512)
@@ -179,6 +181,26 @@ class InstallerPackageTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Windows"):
                         builder.build_cleanup("go", output)
 
+    def test_native_theme_is_a_verified_windows_x64_dll(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "BlockHarborTheme.dll"
+            for binary, valid in ((self.native_binary(dll=True), True),
+                                  (self.native_binary(), False),
+                                  (self.native_binary(b"\x4c\x01", dll=True), False),
+                                  (b"not a DLL", False)):
+                with mock.patch.object(builder.subprocess, "run", side_effect=lambda *a, **k: output.write_bytes(binary)) as compiler:
+                    if valid:
+                        builder.build_theme("/tools/clang", output)
+                        command = compiler.call_args.args[0]
+                        self.assertEqual(command[0], "/tools/clang")
+                        self.assertIn("-shared", command)
+                        self.assertIn("-Werror", command)
+                        self.assertIn(str(builder.TOOLS / "installer_theme/theme.c"), command)
+                        self.assertTrue(compiler.call_args.kwargs["check"])
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Windows"):
+                            builder.build_theme("/tools/clang", output)
+
     def test_nsis_source_is_explicit_utf8_bom_even_on_non_russian_windows(self):
         source_text = 'Unicode true\nName "Установка BlockHarbor"\n'
         with tempfile.TemporaryDirectory() as temp:
@@ -205,6 +227,9 @@ class InstallerPackageTests(unittest.TestCase):
                 calls.append(command)
                 if command[1] == "build":
                     target = Path(command[command.index("-o") + 1])
+                elif "-shared" in command:
+                    self.assertEqual(command[0], "/tools/clang")
+                    target = Path(command[command.index("-o") + 1])
                 else:
                     self.assertIn("UTF8", command)
                     self.assertTrue(any(arg.endswith("INPUTCHARSET") for arg in command))
@@ -214,6 +239,7 @@ class InstallerPackageTests(unittest.TestCase):
                     definitions = dict(arg[2:].split("=", 1) for arg in command if arg.startswith(("-D", "/D")))
                     helper = Path(definitions["CLEANUP_EXE"])
                     self.assertEqual(helper.read_bytes(), self.native_binary())
+                    self.assertEqual(Path(definitions["THEME_DLL"]).read_bytes(), self.native_binary(dll=True))
                     self.assertEqual(helper.parent, Path(definitions["OUT_FILE"]).parent)
                     for name, dimensions in (("HEADER", (450, 171)), ("WELCOME", (492, 942)), ("UNINSTALL", (492, 942))):
                         artwork = Path(definitions[name + "_BITMAP"])
@@ -224,12 +250,12 @@ class InstallerPackageTests(unittest.TestCase):
                         self.assertEqual(struct.unpack_from("<HH", binary, 26), (1, 24))
                         self.assertEqual(struct.unpack_from("<I", binary, 2)[0], len(binary))
                     target = Path(definitions["OUT_FILE"])
-                target.write_bytes(self.native_binary())
+                target.write_bytes(self.native_binary(dll="-shared" in command))
 
-            argv = ["build_installer.py", "--launcher", str(launcher), "--output", str(output), "--go", "/tools/go", "--makensis", "/tools/makensis"]
+            argv = ["build_installer.py", "--launcher", str(launcher), "--output", str(output), "--go", "/tools/go", "--cc", "/tools/clang", "--makensis", "/tools/makensis"]
             with mock.patch.object(sys, "argv", argv), mock.patch.object(builder.subprocess, "run", side_effect=compile_step), mock.patch("builtins.print"):
                 builder.main()
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 3)
             self.assertEqual(output.read_bytes(), self.native_binary())
             self.assertEqual(launcher.read_bytes(), self.package())
 
@@ -267,27 +293,30 @@ class InstallerPackageTests(unittest.TestCase):
 
                 def sign(self, path):
                     path = Path(path)
-                    order.append("sign helper" if path.name == "BlockHarborDataCleanup.exe" else "sign setup")
+                    order.append({"BlockHarborDataCleanup.exe": "sign helper", "BlockHarborTheme.dll": "sign theme"}.get(path.name, "sign setup"))
                     path.write_bytes(path.read_bytes() + b"signed-final-bytes")
 
             def compile_step(command, **kwargs):
                 if command[1] == "build":
                     target = Path(command[command.index("-o") + 1])
+                elif "-shared" in command:
+                    target = Path(command[command.index("-o") + 1])
                 else:
                     order.append("compile setup")
                     definitions = dict(arg[2:].split("=", 1) for arg in command if arg.startswith(("-D", "/D")))
                     self.assertTrue(Path(definitions["CLEANUP_EXE"]).read_bytes().endswith(b"signed-final-bytes"))
+                    self.assertTrue(Path(definitions["THEME_DLL"]).read_bytes().endswith(b"signed-final-bytes"))
                     self.assertEqual(Path(definitions["LAUNCHER_EXE"]), launcher)
                     self.assertEqual(Path(definitions["BLOCKHARBOR_SIGN_SCRIPT"]), builder.TOOLS / "windows_signing.py")
                     self.assertEqual(Path(definitions["BLOCKHARBOR_SIGN_PYTHON"]), Path(sys.executable).resolve())
                     target = Path(definitions["OUT_FILE"])
-                target.write_bytes(self.native_binary())
+                target.write_bytes(self.native_binary(dll="-shared" in command))
 
             argv = ["build_installer.py", "--launcher", str(launcher), "--output", str(output), "--go", "go", "--makensis", "makensis"]
             with mock.patch.object(sys, "argv", argv), \
                     mock.patch.object(builder.Signer, "from_environment", return_value=ConfiguredSigner()), \
                     mock.patch.object(builder.subprocess, "run", side_effect=compile_step), mock.patch("builtins.print"):
                 builder.main()
-            self.assertEqual(order, ["verify portable", "sign helper", "compile setup", "sign setup"])
+            self.assertEqual(order, ["verify portable", "sign helper", "sign theme", "compile setup", "sign setup"])
             self.assertTrue(output.read_bytes().endswith(b"signed-final-bytes"))
             self.assertEqual(launcher.read_bytes(), self.package())

@@ -46,6 +46,7 @@ ABI_METHODS = {
     "ICoreWebView2Settings3": {"put_AreBrowserAcceleratorKeysEnabled": 24},
     "ICoreWebView2Settings5": {"put_IsPasswordAutosaveEnabled": 26, "put_IsGeneralAutofillEnabled": 28, "put_IsPinchZoomEnabled": 30},
     "ICoreWebView2Settings6": {"put_IsSwipeNavigationEnabled": 32},
+    "ICoreWebView2Settings9": {"put_IsNonClientRegionSupportEnabled": "settings9NonClientRegion"},
     "ICoreWebView2NavigationStartingEventArgs": {"get_Uri": 3, "get_IsUserInitiated": 4, "put_Cancel": 8},
     "ICoreWebView2NewWindowRequestedEventArgs": {"get_Uri": 3, "put_Handled": 6, "get_IsUserInitiated": 8},
     "ICoreWebView2NavigationCompletedEventArgs": {"get_IsSuccess": 3},

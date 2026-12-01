@@ -116,7 +116,9 @@ class GameTests(unittest.TestCase):
         base = game._manifest_path(self.cache, version)
         game._atomic_json(
             base,
-            {"javaVersion": {"component": "java-runtime-delta", "majorVersion": 21}},
+            {"id": version, "mainClass": "fixture.Main", "libraries": [],
+             "downloads": {"client": {"size": 4}},
+             "javaVersion": {"component": "java-runtime-delta", "majorVersion": 21}},
         )
         managed_java = str(
             self.cache / "runtime" / "java-runtime-delta" / "bin" / "java.exe"
@@ -124,7 +126,8 @@ class GameTests(unittest.TestCase):
 
         def fake_install(*args, **kwargs):
             game._atomic_json(
-                game._manifest_path(self.cache, installed), {"id": installed}
+                game._manifest_path(self.cache, installed),
+                {"id": installed, "inheritsFrom": version, "mainClass": "fixture.Forge", "libraries": []},
             )
             return installed
 

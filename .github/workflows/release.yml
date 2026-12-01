@@ -57,6 +57,7 @@ jobs:
           node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
           node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs tests/ui-warning-install.cjs
           node --test tests/desktop-runtime.cjs
+          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium
         run: python tools/smoke_ui_layout.py
@@ -210,7 +211,7 @@ jobs:
         with:
           msystem: CLANG64
           update: true
-          install: mingw-w64-clang-x86_64-nsis
+          install: mingw-w64-clang-x86_64-nsis mingw-w64-clang-x86_64-clang
 
       - name: Verify NSIS compiler and x64 installation stubs
         shell: pwsh
@@ -219,7 +220,9 @@ jobs:
         run: |
           $compiler = Join-Path $env:MSYS2_LOCATION "clang64\bin\makensis.exe"
           $nsisRoot = Join-Path $env:MSYS2_LOCATION "clang64\share\nsis"
+          $themeCompiler = Join-Path $env:MSYS2_LOCATION "clang64\bin\clang.exe"
           if (!(Test-Path $compiler)) { throw "NSIS compiler not found" }
+          if (!(Test-Path $themeCompiler)) { throw "Native theme compiler not found" }
           foreach ($required in @("Stubs\zlib-amd64-unicode", "Plugins\amd64-unicode\nsDialogs.dll")) {
             if (!(Test-Path (Join-Path $nsisRoot $required))) { throw "Missing NSIS x64 dependency: $required" }
           }
@@ -227,6 +230,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "NSIS compiler cannot start" }
           "NSIS_COMPILER=$compiler" >> $env:GITHUB_ENV
           "NSIS_HOME=$nsisRoot" >> $env:GITHUB_ENV
+          "THEME_COMPILER=$themeCompiler" >> $env:GITHUB_ENV
 
       - name: Build installer and verified update manifest
         shell: pwsh
@@ -236,7 +240,7 @@ jobs:
           $portable = Join-Path $env:RUNNER_TEMP "blockharbor-portable\BlockHarbor.exe"
           $setup = Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
           if (-not (Test-Path $env:NSIS_COMPILER)) { throw "Verified NSIS compiler not found" }
-          python tools/build_installer.py --launcher $portable --output $setup --version $env:RELEASE_VERSION --makensis $env:NSIS_COMPILER --nsisdir $env:NSIS_HOME --go go --project-url "https://github.com/dedt1mon/BlockHarbor"
+          python tools/build_installer.py --launcher $portable --output $setup --version $env:RELEASE_VERSION --makensis $env:NSIS_COMPILER --nsisdir $env:NSIS_HOME --go go --cc $env:THEME_COMPILER --project-url "https://github.com/dedt1mon/BlockHarbor"
           if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed" }
           Copy-Item $portable (Join-Path $release "BlockHarbor.exe")
           python tools/windows_signing.py report --output (Join-Path $release "BlockHarbor-signatures.json") $setup $portable

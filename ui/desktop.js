@@ -3,6 +3,7 @@
   "use strict";
   const bar = document.querySelector("#windowBar");
   let marker = "", native = false;
+  let resizeTimer = null;
   function connection(lost) {
     const panel = document.querySelector("#connectionState");
     if (panel) panel.hidden = !lost || Boolean(window.BlockHarborClosing);
@@ -83,6 +84,7 @@
         maximize.setAttribute("aria-label", maximize.title);
       }
     } catch (error) {
+      if (command === "state") return; // A caption label must not generate alerts.
       window.BlockHarborClosing = false;
       if (typeof notice === "function") notice(error.message, true);
     }
@@ -92,14 +94,17 @@
       const button = event.target.closest("[data-native-window]");
       if (button) control(button.dataset.nativeWindow);
     });
-    bar.addEventListener("mousedown", event => {
-      if (event.button === 0 && !event.target.closest("button")) {
-        event.preventDefault();
-        control("move");
+    // WebView2 handles CSS app-region locally on its own UI thread. Sending
+    // a drag over HTTP loses capture and can arrive after the mouse is released.
+    // Do not also handle dblclick here: native caption regions already do so.
+    window.addEventListener("resize", () => {
+      if (resizeTimer !== null) clearTimeout(resizeTimer);
+      if (native && !window.BlockHarborClosing) {
+        resizeTimer = setTimeout(() => {
+          resizeTimer = null;
+          control("state"); // Includes maximize/restore initiated by Windows.
+        }, 120);
       }
-    });
-    bar.addEventListener("dblclick", event => {
-      if (!event.target.closest("button")) control("maximize");
     });
     document.addEventListener("close", relocate, true);
     new MutationObserver(relocate).observe(document.body, {subtree: true, attributes: true, attributeFilter: ["open"]});

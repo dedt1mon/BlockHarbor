@@ -183,6 +183,7 @@ const (
 	controllerClose           = 24
 	controllerCore            = 25
 	controller2Background     = 27
+	settings9NonClientRegion  = 38
 	coreSettings              = 3
 	coreNavigate              = 5
 	coreNavigationStarting    = 7
@@ -422,6 +423,13 @@ func (h *host) resize() {
 	}
 	var rect rectangle
 	if ok, _, _ := getClientRect.Call(h.hwnd, uintptr(unsafe.Pointer(&rect))); ok != 0 && rect.right > 0 && rect.bottom > 0 {
+		// Leave the native resize border outside the child HWND. Otherwise the
+		// WebView receives edge input and the parent's NCHITTEST never runs.
+		border := frameBorder(h.hwnd)
+		rect.left += border
+		rect.top += border
+		rect.right -= border
+		rect.bottom -= border
 		// Win64 passes a 16-byte RECT value indirectly (Microsoft x64 ABI).
 		comCall(h.controller, controllerBounds, uintptr(unsafe.Pointer(&rect)))
 	}
@@ -482,6 +490,20 @@ func (h *host) settings() bool {
 			}
 			comCall(extended, 2)
 		}
+	}
+	// CSS app-region is handled on the native UI thread, without a loopback
+	// request or ReleaseCapture on Python's unrelated HTTP thread. It also
+	// provides double-click maximize, the caption menu and Windows snapping.
+	regions := comQuery(settings, "0528a73b-e92d-49f4-927a-e547dddaa37d")
+	if regions == 0 {
+		h.record("caption-regions-unavailable", eNoInterface)
+		return false
+	}
+	result = comCall(regions, settings9NonClientRegion, 1)
+	comCall(regions, 2)
+	if failed(result) {
+		h.record("caption-regions-failed", result)
+		return false
 	}
 	h.record("settings-ready", 0)
 	return true
@@ -631,6 +653,13 @@ func workArea(hwnd uintptr) (monitorInfo, bool) {
 	return info, ok != 0
 }
 
+func frameBorder(hwnd uintptr) int32 {
+	if maximized, _, _ := isZoomed.Call(hwnd); maximized != 0 {
+		return 0
+	}
+	return 6 * dpiForWindow(hwnd) / 96
+}
+
 func windowProcedure(hwnd, msg, wparam, lparam uintptr) uintptr {
 	h := activeHost
 	switch msg {
@@ -654,11 +683,10 @@ func windowProcedure(hwnd, msg, wparam, lparam uintptr) uintptr {
 		}
 		return 0
 	case wmNCHitTest:
-		if maximized, _, _ := isZoomed.Call(hwnd); maximized == 0 {
+		if border := frameBorder(hwnd); border > 0 {
 			var rect rectangle
 			if ok, _, _ := getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); ok != 0 {
 				x, y := int32(int16(lparam&0xFFFF)), int32(int16((lparam>>16)&0xFFFF))
-				border := 6 * dpiForWindow(hwnd) / 96
 				left, right := x < rect.left+border, x >= rect.right-border
 				top, bottom := y < rect.top+border, y >= rect.bottom-border
 				switch {
@@ -681,7 +709,7 @@ func windowProcedure(hwnd, msg, wparam, lparam uintptr) uintptr {
 				}
 			}
 		}
-		return 1 // HTCLIENT; web titlebar drag uses the authenticated host action.
+		return 1 // HTCLIENT; the WebView processes CSS caption regions natively.
 	case wmDPIChanged:
 		if lparam != 0 {
 			rect := (*rectangle)(unsafe.Pointer(lparam))

@@ -46,7 +46,7 @@
         <button class="nav" data-view="settings">
           <i data-icon="settings"></i><span>Настройки</span>
         </button>
-        <div class="appversion"><b></b> BlockHarbor <span>2.6.25</span></div>
+        <div class="appversion"><b></b> BlockHarbor <span>2.6.26</span></div>
       </div>
     </aside>
     <main>
@@ -55,7 +55,7 @@
           <span>Лаунчер</span><span class="slash">/</span
           ><strong id="crumb">Главная</strong>
         </div>
-        <div class="header-actions"><button class="icon-button header-downloads" data-act="openDownloads" aria-label="Открыть папку Загрузки" title="Открыть папку Загрузки"><i data-icon="folder"></i></button><button class="icon-button batch-toggle" data-batch-open aria-label="Установка дополнений" title="Установка дополнений" hidden><i data-icon="download"></i></button><button class="icon-button notification-bell" data-experience="notifications" aria-label="История уведомлений" title="История уведомлений"><i data-icon="bell"></i><span class="notification-dot" aria-hidden="true" hidden></span></button>
+        <div class="header-actions"><button class="icon-button header-downloads" data-act="openDownloads" aria-label="Открыть папку Загрузки" title="Открыть папку Загрузки"><i data-icon="folder"></i></button><button class="icon-button batch-toggle" data-batch-open aria-label="Установка дополнений" title="Установка дополнений" hidden><i data-icon="download"></i></button><span class="notification-anchor"><span id="notificationArrival" class="notification-arrival" role="status" aria-live="polite" aria-atomic="true" hidden></span><button class="icon-button notification-bell" data-experience="notifications" aria-label="История уведомлений" title="История уведомлений"><i data-icon="bell"></i><span class="notification-dot" aria-hidden="true" hidden></span></button></span>
         <button id="accountChip" class="account-chip" data-view="profile">
           <i data-icon="user"></i><span id="topUser">Мой профиль</span>
         </button>
@@ -115,6 +115,7 @@
     <script src="/batch-install.js"></script>
     <script src="/app.js"></script>
     <script src="/download-progress.js"></script>
+    <script src="/appearance.js"></script>
     <script src="/experience.js"></script>
     <script src="/build-care.js"></script>
     <script src="/updates.js"></script>

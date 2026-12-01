@@ -72,7 +72,9 @@ class NotificationTests(unittest.TestCase):
         service = Experience(self.store)
         result = service.handle("experienceNotify", {"message": "Не удалось сохранить параметры",
                                                        "level": "error", "eventKey": "ui:save:failed-1"})
-        self.assertEqual(result, {"ok": True, "unread": 1})
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["unread"], 1)
+        self.assertEqual(result["latest"], service.notifications()["items"][0])
         reopened = Experience(Store(self.store.root))
         history = reopened.handle("experienceNotifications", {})
         self.assertEqual(history["unread"], 1)
@@ -80,6 +82,45 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(history["items"][0]["message"], "Не удалось сохранить параметры")
         self.assertEqual(history["items"][0]["level"], "error")
         self.assertFalse(history["items"][0]["read"])
+
+    def test_latest_event_changes_even_when_unread_count_does_not(self):
+        service = Experience(self.store)
+        self.assertIsNone(service.notification_latest())
+        service.notify("Первое уведомление")
+        first = service.state()
+        service.read_notifications(first["notificationLatest"]["id"])
+        service.notify("Новое уведомление", "error")
+        second = service.state()
+        self.assertEqual(first["notificationUnread"], second["notificationUnread"])
+        self.assertGreater(second["notificationLatest"]["id"], first["notificationLatest"]["id"])
+        self.assertEqual(second["notificationLatest"]["message"], "Новое уведомление")
+        self.assertEqual(second["notificationLatest"]["level"], "error")
+        service.handle("experienceClearNotifications", {})
+        self.assertIsNone(service.notification_latest())
+        service.notify("После очистки")
+        self.assertGreater(service.notification_latest()["id"], second["notificationLatest"]["id"])
+
+    def test_notification_state_keeps_empty_unread_and_read_snapshots_coherent(self):
+        service = Experience(self.store)
+        empty = {"notificationUnread": 0, "notificationLatest": None}
+        self.assertEqual(service.notification_state(), empty)
+        service.notify("Первое")
+        first = service.notification_state()
+        self.assertEqual(first["notificationUnread"], 1)
+        self.assertFalse(first["notificationLatest"]["read"])
+        service.notify("Второе", "error")
+        service.read_notifications(first["notificationLatest"]["id"])
+        remaining = service.notification_state()
+        self.assertEqual(remaining["notificationUnread"], 1)
+        self.assertEqual(remaining["notificationLatest"]["message"], "Второе")
+        self.assertFalse(remaining["notificationLatest"]["read"])
+        service.read_notifications(remaining["notificationLatest"]["id"])
+        read = service.notification_state()
+        self.assertEqual(read["notificationUnread"], 0)
+        self.assertEqual(read["notificationLatest"]["id"], remaining["notificationLatest"]["id"])
+        self.assertTrue(read["notificationLatest"]["read"])
+        service.handle("experienceClearNotifications", {})
+        self.assertEqual(service.notification_state(), empty)
 
     def test_ui_event_retry_stays_deduplicated_after_restart_and_history_clear(self):
         params = {"message": "Скин сохранён", "level": "success", "eventKey": "ui:skin:saved-1"}

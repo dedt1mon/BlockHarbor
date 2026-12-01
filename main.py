@@ -46,6 +46,7 @@ from launcher import (
     skins,
     steam_network,
     staging,
+    uninstall,
     version_ids,
 )
 from launcher.memory import automatic_heap
@@ -87,6 +88,7 @@ STATIC = {
     "/icon.png": "icon.png",
     "/icon.svg": "icon.svg",
     "/experience.js": "experience.js",
+    "/appearance.js": "appearance.js",
     "/experience.css": "experience.css",
     "/build-care.js": "build-care.js",
     "/build-care.css": "build-care.css",
@@ -123,6 +125,7 @@ class App:
         self.cleanup_started = False
         self.cleanup_thread = None
         self.close_reason = None
+        self.uninstall_pending = False
         # A fresh bootstrap passes this only to its own Python child. Consuming
         # it here prevents a later window from replaying an inherited result.
         self.bootstrap_prepared = os.environ.pop("BLOCKHARBOR_BOOTSTRAP_PREPARED", "") == "1"
@@ -206,6 +209,10 @@ class App:
             db.execute("REPLACE INTO settings VALUES ('starterPending', '0')")
 
     def start_steam(self):
+        # An earlier release started Steam unconditionally. Missing consent is
+        # deliberately off for both new installations and migrated settings.
+        if self.store.get("steamAutoStart", "0") != "1":
+            return
         try:
             friends.start_background()
         except OSError:
@@ -452,6 +459,8 @@ class App:
 
     def require_mutations_allowed(self):
         self.scope.check()
+        if self.uninstall_pending:
+            raise ValueError("Открываем мастер удаления BlockHarbor. Дождись закрытия лаунчера.")
         if self.updates.pending and self.updates.pending.get("stage") in ("preparing", "launching"):
             raise ValueError("Подготавливается обновление BlockHarbor. Дождись установщика или отмени подготовку в центре загрузок.")
 
@@ -550,7 +559,9 @@ class App:
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
             "experience": {"preferences": self.experience.preferences()},
-            "notificationUnread": self.experience.notification_unread(),
+            **self.experience.notification_state(),
+            "steamAutoStart": settings.get("steamAutoStart", "0") == "1",
+            "uninstall": uninstall.availability(),
             "profiles": profiles,
             "deletedProfiles": s.deleted(),
             "active": pid,
@@ -861,7 +872,7 @@ class App:
             for row in all_tasks
             if row.get("category") in {"content", "modpack", "community"} and row.get("state") in active
         ]}
-        snapshot["notificationUnread"] = self.experience.notification_unread()
+        snapshot.update(self.experience.notification_state())
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
                                       "message": "Компоненты BlockHarbor подготовлены. Лаунчер готов к работе."}
                                      if self.bootstrap_prepared else None)
@@ -1272,10 +1283,27 @@ class App:
                 if not 1024 <= memory <= 32768:
                     raise ValueError("Можно выделить от 1024 до 32768 МБ памяти.")
             changed_client = client_id != s.get("clientId")
-            s.set_many({"memory": str(memory), "clientId": client_id, "mode": mode})
+            steam_auto = p.get("steamAutoStart", s.get("steamAutoStart", "0") == "1")
+            if not isinstance(steam_auto, bool):
+                raise ValueError("Подтверди выбор автоматического запуска Steam.")
+            s.set_many({"memory": str(memory), "clientId": client_id, "mode": mode,
+                        "steamAutoStart": "1" if steam_auto else "0"})
             if changed_client:
                 self.auth_generation += 1
                 self.account = None
+        elif action == "uninstallLauncher":
+            if not self.shutdown:
+                raise ValueError("Открой установленный BlockHarbor через его ярлык, чтобы запустить удаление.")
+            if not self._can_update():
+                raise ValueError("Закрой Minecraft и остальные окна BlockHarbor и дождись завершения загрузок перед удалением.")
+            # The native wizard opens only after these exact Python/bootstrap
+            # processes exit. It still performs its own full session checks and
+            # offers the normal, default-preserve choice; this does not delete data.
+            uninstall.launch()
+            self.uninstall_pending = True
+            self.later(0.5, self.request_close)
+            return {"ok": True, "closing": True,
+                    "message": "BlockHarbor закрывается. Сейчас откроется мастер удаления."}
         elif action == "logout":
             self.auth_generation += 1
             self.account = None

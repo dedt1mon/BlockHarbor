@@ -293,7 +293,7 @@ class ExperienceDiagnosticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.experience.handle("experiencePreferences", {"scale":500,"reducedMotion":False})
         self.experience.handle("experiencePreferences", {"scale":110,"reducedMotion":True})
-        self.assertEqual(self.experience.preferences(), {"theme":"dark","accent":"green","scale":110,"reducedMotion":True,"checkUpdatesOnStart":True})
+        self.assertEqual(self.experience.preferences(), {"theme":"dark","accent":"green","themeColor":"#101516","accentColor":"#c5f478","scale":110,"reducedMotion":True,"checkUpdatesOnStart":True})
         old = self.store.create("Old", "1.7.10", "forge")
         with self.assertRaises(ValueError):
             PerformanceProfiles(self.store).preview(old,"economy")

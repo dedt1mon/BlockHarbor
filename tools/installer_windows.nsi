@@ -90,6 +90,7 @@ Var ThemeCleanup
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить BlockHarbor"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchBlockHarbor
 !define MUI_FINISHPAGE_TITLE "BlockHarbor установлен"
+!define MUI_FINISHPAGE_TEXT_LARGE
 !define MUI_FINISHPAGE_TEXT "Открой BlockHarbor через меню «Пуск» или ярлык на рабочем столе.$\r$\n$\r$\nПри первом запуске лаунчер подготовит свои компоненты. После выбора сборки и нажатия «Играть» он загрузит подходящую Java и файлы Minecraft."
 
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
@@ -587,10 +588,10 @@ FunctionEnd
 
 Function un.UpdateUninstallSummary
     ${If} $RemoveData == 1
-        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor.$\r$\n$\r$\nСборки, миры, резервные копии, скриншоты, скины, настройки, кэши, компоненты и локальные данные входа Prism. Восстановить удалённые данные будет нельзя.$\r$\n$\r$\nНажми «Удалить», чтобы продолжить."
+        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor. Удаление данных нельзя отменить."
         StrCpy $UninstallFinishText "Приложение, ярлыки и выбранные локальные данные BlockHarbor удалены.$\r$\n$\r$\nТвои учётные записи Microsoft и Steam сохранены."
     ${Else}
-        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и его ярлыки.$\r$\n$\r$\nСборки, миры, резервные копии, скриншоты, скины, настройки и загруженные компоненты останутся в %LOCALAPPDATA%\BlockHarbor.$\r$\n$\r$\nНажми «Удалить», чтобы продолжить."
+        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и его ярлыки. Сборки, миры, настройки и остальные данные останутся в %LOCALAPPDATA%\BlockHarbor."
         StrCpy $UninstallFinishText "Приложение BlockHarbor и его ярлыки удалены.$\r$\n$\r$\nСборки, миры, настройки и загруженные компоненты сохранены в %LOCALAPPDATA%\BlockHarbor. Они будут доступны после повторной установки."
     ${EndIf}
 FunctionEnd

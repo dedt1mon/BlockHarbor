@@ -213,11 +213,16 @@ def check_native_controls(page, api):
     assert [row for row in api.actions if row["action"] == "windowControl"][-1]["command"] == "close"
     # A genuine browser fallback keeps Downloads available, without claiming
     # that it can minimize or close a native application frame.
+    native_registrations = sum(row["action"] == "fitWindow" for row in api.actions)
     page.evaluate("sessionStorage.removeItem('blockharbor-window')")
     page.goto(ORIGIN + "/#" + TOKEN)
+    # Startup removes its query/hash with replaceState. Navigating to this hash
+    # alone therefore reuses the attached document; reload to open browser mode.
+    page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
-    assert page.locator("#windowBar").is_hidden()
+    assert page.locator("#windowBar").is_hidden(), "A fresh browser document displayed native window controls"
+    assert sum(row["action"] == "fitWindow" for row in api.actions) == native_registrations, "Browser fallback registered a native window"
     page.locator('[data-act="openDownloads"]').click()
     settle(page)
     assert any(row["action"] == "openDownloads" for row in api.actions)

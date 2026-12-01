@@ -177,6 +177,38 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(struct.unpack(">IIBBBBB", chunks[b"IHDR"]), (2, 1, 8, 2, 0, 0, 0))
         self.assertEqual(zlib.decompress(chunks[b"IDAT"]), bytes.fromhex("00101516c5f478"))
 
+    def test_installer_accent_remains_present_while_primary_button_is_hovered_or_pressed(self):
+        background = bytes.fromhex("16151000") * 100
+        for state in ("78f4c500", "9fffd700", "61d8aa00"):
+            with self.subTest(state=state):
+                self.assertEqual(smoke.installer_palette_pixels(background + bytes.fromhex(state) * 32),
+                                 {"background": 100, "accent": 32})
+        self.assertEqual(smoke.installer_palette_pixels(background + bytes.fromhex("60b06000") * 32),
+                         {"background": 100, "accent": 0})
+
+    def test_installer_control_probe_distinguishes_visible_text_from_groupbox_overpaint(self):
+        width, height = 100, 40
+        bounds = [10, 5, 90, 35]
+        pixels = bytearray(bytes.fromhex("16151000") * width * height)
+        blank = smoke.installer_control_pixels(width, height, pixels, bounds)
+        self.assertEqual(blank["textPixels"], 0)
+        self.assertEqual(blank["darkPixels"], blank["samplePixels"])
+        # Bright borders outside the content cannot stand in for path/button text.
+        for y in range(5, 35):
+            for x in (10, 11, 88, 89):
+                pixels[(y * width + x) * 4:(y * width + x) * 4 + 4] = bytes.fromhex("ffffff00")
+        self.assertEqual(smoke.installer_control_pixels(width, height, pixels, bounds)["textPixels"], 0)
+        for y in range(15, 18):
+            for x in range(20, 40):
+                pixels[(y * width + x) * 4:(y * width + x) * 4 + 4] = bytes.fromhex("ecf3f100")
+        visible = smoke.installer_control_pixels(width, height, pixels, bounds)
+        self.assertEqual(visible["textPixels"], 60)
+        self.assertGreater(visible["darkPixels"], visible["samplePixels"] / 2)
+        native_white = smoke.installer_control_pixels(width, height, bytes.fromhex("ffffff00") * width * height, bounds)
+        self.assertEqual(native_white["darkPixels"], 0)
+        self.assertIsNone(smoke.installer_control_pixels(width, height, pixels, [-1, 0, 90, 35]))
+        self.assertIsNone(smoke.installer_control_pixels(width, height, pixels, [0, 0, 3, 3]))
+
     def test_failure_capture_never_inspects_an_unregistered_browser(self):
         native = SimpleNamespace(output=Path("diagnostics"), report={}, failure_pids=set(),
             windows=Mock(return_value=[100, 200]), marker=lambda window: self.marker if window == 200 else None,

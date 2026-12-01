@@ -85,6 +85,22 @@ static void line(HDC dc, int x1, int y1, int x2, int y2, COLORREF color, int wid
     DeleteObject(pen);
 }
 
+static void clipGroupControls(HWND group, HDC dc) {
+    /* A Win32 group box is a sibling of the controls it surrounds, not their
+     * parent. Its opaque backing bitmap must never repaint those controls,
+     * including when the group receives WM_PRINTCLIENT or a late WM_PAINT.
+     */
+    HWND parent = GetParent(group);
+    for (HWND sibling = GetWindow(parent, GW_CHILD); sibling;
+            sibling = GetWindow(sibling, GW_HWNDNEXT)) {
+        if (sibling == group || !IsWindowVisible(sibling)) continue;
+        RECT bounds;
+        if (!GetWindowRect(sibling, &bounds)) continue;
+        MapWindowPoints(NULL, group, (LPPOINT)&bounds, 2);
+        ExcludeClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+}
+
 /* Only the shapes are supersampled. Native text uses the control's Segoe UI
  * font and ClearType at the actual monitor DPI, not a rasterized text label.
  */
@@ -93,11 +109,20 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
     GetClientRect(window, &area);
     int width = area.right, height = area.bottom;
     if (width <= 0 || height <= 0) return;
+    DWORD kind = (DWORD)GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK;
+    BOOL group = !combo && kind == BS_GROUPBOX;
+    int saved = 0;
+    if (group) {
+        saved = SaveDC(target);
+        if (!saved) return;
+        clipGroupControls(window, target);
+    }
     HDC memory = CreateCompatibleDC(target);
     HBITMAP bitmap = CreateCompatibleBitmap(target, width * BH_SCALE, height * BH_SCALE);
     if (!memory || !bitmap) {
         if (bitmap) DeleteObject(bitmap);
         if (memory) DeleteDC(memory);
+        if (saved) RestoreDC(target, saved);
         return;
     }
     HGDIOBJ oldBitmap = SelectObject(memory, bitmap);
@@ -106,10 +131,8 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
     BOOL enabled = IsWindowEnabled(window);
     BOOL hovered = GetPropW(window, P_HOVER) != NULL;
     LRESULT state = combo ? 0 : SendMessageW(window, BM_GETSTATE, 0, 0);
-    DWORD kind = (DWORD)GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK;
     BOOL check = !combo && (kind == BS_CHECKBOX || kind == BS_AUTOCHECKBOX || kind == BS_3STATE || kind == BS_AUTO3STATE);
     BOOL radio = !combo && (kind == BS_RADIOBUTTON || kind == BS_AUTORADIOBUTTON);
-    BOOL group = !combo && kind == BS_GROUPBOX;
     int controlID = GetDlgCtrlID(window);
     BOOL primary = !combo && (controlID == IDOK || controlID == IDYES || controlID == IDRETRY);
     COLORREF foreground = enabled ? BH_TEXT : BH_DISABLED;
@@ -188,6 +211,7 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
         DrawFocusRect(target, &focus);
     }
     SelectObject(target, oldFont);
+    if (saved) RestoreDC(target, saved);
 }
 
 static void paintImage(HWND window, HDC target) {

@@ -32,6 +32,35 @@ else:
 
 
 NATIVE_HOST_CLASS = "BlockHarborWindow"
+INSTALLER_BACKGROUND = bytes.fromhex("161510")
+INSTALLER_ACCENTS = tuple(bytes.fromhex(value) for value in ("78f4c5", "9fffd7", "61d8aa"))
+
+
+def installer_palette_pixels(bgr):
+    """Recognize the exact normal, hover and pressed theme colours in a DIB."""
+    return {
+        "background": sum(bgr[index:index + 3] == INSTALLER_BACKGROUND for index in range(0, len(bgr), 4)),
+        "accent": sum(bgr[index:index + 3] in INSTALLER_ACCENTS for index in range(0, len(bgr), 4)),
+    }
+
+
+def installer_control_pixels(width, height, bgr, bounds, dpi=96):
+    """Check visible text on the screen, not a separately repainted control."""
+    left, top, right, bottom = bounds
+    padding = max(2, round(3 * dpi / 96))
+    if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+        return None
+    left, top, right, bottom = left + padding, top + padding, right - padding, bottom - padding
+    if right <= left or bottom <= top:
+        return None
+    text_pixels = dark_pixels = 0
+    for y in range(top, bottom):
+        for x in range(left, right):
+            pixel = bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+            text_pixels += min(pixel) >= 150
+            dark_pixels += max(pixel) <= 110
+    return {"samplePixels": (right - left) * (bottom - top),
+            "textPixels": text_pixels, "darkPixels": dark_pixels}
 
 
 class Deadline:
@@ -218,12 +247,16 @@ class Native:
             "GetWindowPlacement": (wt.BOOL, [wt.HWND, ctypes.POINTER(WindowPlacement)]),
             "GetDpiForWindow": (wt.UINT, [wt.HWND]),
             "GetAncestor": (wt.HWND, [wt.HWND, wt.UINT]),
+            "GetParent": (wt.HWND, [wt.HWND]),
             "GetForegroundWindow": (wt.HWND, []),
             "GetGUIThreadInfo": (wt.BOOL, [wt.DWORD, ctypes.POINTER(GuiThreadInfo)]),
             "WindowFromPoint": (wt.HWND, [wt.POINT]),
+            "RealChildWindowFromPoint": (wt.HWND, [wt.HWND, wt.POINT]),
             "SendInput": (wt.UINT, [wt.UINT, ctypes.POINTER(Input), ctypes.c_int]),
             "GetClientRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
+            "RedrawWindow": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT), wt.HANDLE, wt.UINT]),
             "ClientToScreen": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.POINT)]),
+            "ScreenToClient": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.POINT)]),
             "GetWindowLongPtrW": (ctypes.c_ssize_t, [wt.HWND, ctypes.c_int]),
             "GetDlgCtrlID": (ctypes.c_int, [wt.HWND]),
             "GetDlgItem": (wt.HWND, [wt.HWND, ctypes.c_int]),
@@ -518,18 +551,37 @@ class Native:
             # to the success gate, otherwise diagnostics lose the failed state.
             path.write_bytes(png_bytes(width, height, raw))
             blue_values = len(set(raw[::4]))
-            colors = {"background": bytes.fromhex("161510"), "accent": bytes.fromhex("78f4c5")}
-            counts = {key: sum(raw[index:index + 3] == color for index in range(0, len(raw), 4)) for key, color in colors.items()}
+            counts = installer_palette_pixels(raw)
             primary_accent = None
             primary = self.user.GetDlgItem(window, 1)
             button_rect = wt.RECT()
             if primary and self.user.GetWindowRect(primary, ctypes.byref(button_rect)):
                 # The native theme paints normal / hover / pressed states;
                 # count only those exact brand colours inside the real button.
-                primary_colors = {colors["accent"], bytes.fromhex("9fffd7"), bytes.fromhex("61d8aa")}
-                primary_accent = sum(raw[(y * width + x) * 4:(y * width + x) * 4 + 3] in primary_colors
+                primary_accent = sum(raw[(y * width + x) * 4:(y * width + x) * 4 + 3] in INSTALLER_ACCENTS
                     for y in range(max(0, button_rect.top - top), min(height, button_rect.bottom - top))
                     for x in range(max(0, button_rect.left - left), min(width, button_rect.right - left)))
+            controls = self.controls(window)
+            directory_controls = []
+            for control in controls:
+                if (control["id"], control["class"]) not in ((1019, "Edit"), (1001, "Button")):
+                    continue
+                bounds = wt.RECT()
+                if not self.user.GetWindowRect(control["hwnd"], ctypes.byref(bounds)):
+                    continue
+                rectangle = [bounds.left - left, bounds.top - top, bounds.right - left, bounds.bottom - top]
+                probe = installer_control_pixels(width, height, raw, rectangle, self.user.GetDpiForWindow(window) or 96)
+                point = wt.POINT((bounds.left + bounds.right) // 2, (bounds.top + bounds.bottom) // 2)
+                parent = self.user.GetParent(control["hwnd"])
+                parent_point = wt.POINT(point.x, point.y)
+                mapped = self.user.ScreenToClient(parent, ctypes.byref(parent_point))
+                # Cross-thread WindowFromPoint treats transparent group boxes as
+                # opaque. Use it for top-level ownership, then the API that skips
+                # group boxes to resolve the actual child inside this page.
+                hit_target = (mapped and self.user.GetAncestor(self.user.WindowFromPoint(point), 2) == window
+                    and self.user.RealChildWindowFromPoint(parent, parent_point) == control["hwnd"])
+                directory_controls.append({"id": control["id"], "bounds": rectangle, "pixels": probe,
+                    "hitTargetMatches": bool(hit_target)})
         finally:
             self.gdi.SelectObject(memory, previous)
             self.gdi.DeleteObject(bitmap)
@@ -546,12 +598,13 @@ class Native:
                 "clientOrigin": [origin.x, origin.y], "clientSize": [client.right, client.bottom],
                 "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
                 "class": kind, "palettePixels": counts, "primaryAccentPixels": primary_accent,
+                "directoryControls": directory_controls,
                 "blueChannelValues": blue_values,
                 "dpi": dpi, "windowPlacement": self.window_state(window)["windowPlacement"],
                 "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
                 "nativeContentPixels": native_content_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
                 "inputState": self.input_state(window),
-                "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in self.controls(window)]}
+                "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in controls]}
 
     def failure(self, process, stage, *, browser=False):
         """Preserve the real failed page before cleanup, without masking its error."""
@@ -895,8 +948,8 @@ def run(args, report):
         uninstaller_process = None
         wait_probes = []
         try:
-            def capture(window, name, *, wizard=True):
-                shot = native.capture(window, args.output / (name + ".png"))
+            def capture(window, name, *, wizard=True, focus=True):
+                shot = native.capture(window, args.output / (name + ".png"), focus=focus)
                 report["captures"].append(shot)
                 assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
                 assert shot["palettePixels"]["background"] > 1000, "Installer dark background is missing"
@@ -917,6 +970,7 @@ def run(args, report):
                             buttons.append({"id": control_id, "bounds": bounds})
                     shot["footerButtons"] = buttons
                     assert not any(row["id"] in (1028, 1256, 1035, 1045) for row in native.controls(window)), "Legacy branding or white separator is visible"
+                return shot
 
             def key(window, control, virtual_key):
                 # Keep actual keyboard input confined to this owned dialog and
@@ -939,7 +993,27 @@ def run(args, report):
             capture(window, "setup-welcome")
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Выбери папку для приложения")
-            capture(window, "setup-directory")
+            directory_controls = native.controls(window)
+            directory_edit = next(row["hwnd"] for row in directory_controls if row["id"] == 1019 and row["class"] == "Edit")
+            directory_text = ctypes.create_unicode_buffer(32768)
+            native.send(directory_edit, 0x000D, len(directory_text), ctypes.addressof(directory_text))
+            assert Path(directory_text.value).resolve() == folder.resolve(), "Installer directory field lost the selected path"
+            group = next(row["hwnd"] for row in directory_controls if row["id"] == 1020 and row["class"] == "Button")
+            # Repaint the group after its sibling edit/button. A visible HWND or
+            # WM_PRINTCLIENT alone would miss a group that paints over both.
+            native.user.SetForegroundWindow(window)
+            timer.wait(lambda: native.user.GetForegroundWindow() == window, "Installer directory is not foreground", 3)
+            assert native.user.RedrawWindow(window, None, None, 0x185)  # INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW
+            assert native.user.RedrawWindow(group, None, None, 0x105)  # INVALIDATE | ERASE | UPDATENOW
+            time.sleep(0.15)  # Let the compositor present this repaint without moving/reactivating the window.
+            directory_shot = capture(window, "setup-directory", focus=False)
+            for control_id in (1019, 1001):
+                probe = next((row for row in directory_shot["directoryControls"] if row["id"] == control_id), None)
+                assert probe and probe["pixels"], "Installer directory control is outside the visible page"
+                assert probe["hitTargetMatches"], "Installer directory control is covered by another control"
+                pixels = probe["pixels"]
+                assert pixels["textPixels"] >= max(8, round(8 * (directory_shot["dpi"] / 96) ** 2)), "Installer directory text is painted over"
+                assert pixels["darkPixels"] > pixels["samplePixels"] / 2, "Installer directory control lost its dark theme"
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Создать ярлык на рабочем столе")
             desktop_box = native.control(window, "Создать ярлык на рабочем столе")

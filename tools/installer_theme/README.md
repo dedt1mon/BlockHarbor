@@ -12,6 +12,11 @@ out with explicit button gaps on each page and DPI/size change. Legacy NSIS
 branding and etched separator controls are hidden. System high-contrast mode
 retains native control painting.
 
+Group boxes clip every visible sibling control out of their paint DC. Their
+rounded backing bitmap cannot cover the installation path or Browse button:
+Win32 group boxes surround sibling controls instead of owning child controls.
+The same exclusion applies to a late repaint and to `WM_PRINTCLIENT`.
+
 ## Build
 
 `tools/build_installer.py --cc <compiler>` builds the x64 DLL, validates its PE

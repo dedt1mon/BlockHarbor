@@ -909,10 +909,10 @@ def desktop(native, installed, root, timer, output, report, version):
         command("maximize")
         timer.wait(lambda: native.user.IsZoomed(window), "Native maximize did not maximize the launcher", 5)
         states["maximized"] = native.window_state(window)
-        capture("launcher-maximized")
+        capture("launcher-maximized", wait_for_content=True)
         command("maximize")
         states["restoredAfterMaximize"] = timer.wait(restored, "Native maximize toggle did not restore a usable launcher window", 5)
-        capture("launcher-restored")
+        capture("launcher-restored", wait_for_content=True)
         command("close")
         timer.wait(lambda: not native.user.IsWindow(window), "Native close did not close the launcher", 15)
         timer.wait(lambda: process.poll() is not None, "Installed launcher did not shut down after closing its window", 20)
@@ -998,6 +998,25 @@ def run(args, report):
             directory_text = ctypes.create_unicode_buffer(32768)
             native.send(directory_edit, 0x000D, len(directory_text), ctypes.addressof(directory_text))
             assert Path(directory_text.value).resolve() == folder.resolve(), "Installer directory field lost the selected path"
+
+            def check_directory(shot, *, normal_colours):
+                for control_id in (1019, 1001):
+                    probe = next((row for row in shot["directoryControls"] if row["id"] == control_id), None)
+                    assert probe and probe["pixels"], "Installer directory control is outside the visible page"
+                    assert probe["hitTargetMatches"], "Installer directory control is covered by another control"
+                    pixels = probe["pixels"]
+                    assert pixels["textPixels"] >= max(8, round(8 * (shot["dpi"] / 96) ** 2)), "Installer directory text is painted over"
+                    if normal_colours:
+                        assert pixels["darkPixels"] > pixels["samplePixels"] / 2, "Installer directory control lost its dark theme"
+
+            check_directory(capture(window, "setup-directory-selection"), normal_colours=False)
+            # NSIS initially selects the path. Windows paints that selection with
+            # the system highlight colour; inspect the normal field background
+            # with a collapsed selection, while retaining the exact path/text.
+            native.send(directory_edit, 0x00B1, 0, 0)  # EM_SETSEL
+            assert native.send(directory_edit, 0x00B0) == 0, "Installer path selection did not collapse"  # EM_GETSEL
+            native.send(directory_edit, 0x000D, len(directory_text), ctypes.addressof(directory_text))
+            assert Path(directory_text.value).resolve() == folder.resolve(), "Installer path changed after clearing its selection"
             group = next(row["hwnd"] for row in directory_controls if row["id"] == 1020 and row["class"] == "Button")
             # Repaint the group after its sibling edit/button. A visible HWND or
             # WM_PRINTCLIENT alone would miss a group that paints over both.
@@ -1007,13 +1026,7 @@ def run(args, report):
             assert native.user.RedrawWindow(group, None, None, 0x105)  # INVALIDATE | ERASE | UPDATENOW
             time.sleep(0.15)  # Let the compositor present this repaint without moving/reactivating the window.
             directory_shot = capture(window, "setup-directory", focus=False)
-            for control_id in (1019, 1001):
-                probe = next((row for row in directory_shot["directoryControls"] if row["id"] == control_id), None)
-                assert probe and probe["pixels"], "Installer directory control is outside the visible page"
-                assert probe["hitTargetMatches"], "Installer directory control is covered by another control"
-                pixels = probe["pixels"]
-                assert pixels["textPixels"] >= max(8, round(8 * (directory_shot["dpi"] / 96) ** 2)), "Installer directory text is painted over"
-                assert pixels["darkPixels"] > pixels["samplePixels"] / 2, "Installer directory control lost its dark theme"
+            check_directory(directory_shot, normal_colours=True)
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Создать ярлык на рабочем столе")
             desktop_box = native.control(window, "Создать ярлык на рабочем столе")

@@ -6,6 +6,7 @@ import json
 import struct
 import subprocess
 import tempfile
+import traceback
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,14 +23,17 @@ class NativeSmokeHelpersTests(unittest.TestCase):
     @staticmethod
     def native(owned=True, kind="Chrome_WidgetWin_1"):
         class User:
+            pid = 1234
+
             def GetWindowThreadProcessId(self, window, value):
                 assert window == 55
-                ctypes.cast(value, ctypes.POINTER(wintypes.DWORD)).contents.value = 1234
+                ctypes.cast(value, ctypes.POINTER(wintypes.DWORD)).contents.value = self.pid
 
         class Native:
             owned_pids = {1234} if owned else set()
             user = User()
             text = Mock(return_value=kind)
+            marker = Mock(return_value=NativeSmokeHelpersTests.marker)
 
         return Native()
 
@@ -46,6 +50,53 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertIn("ProcessId = 1234", args[-1])
         self.assertNotIn(self.token, repr(args))
         self.assertTrue(run.call_args.kwargs["capture_output"])
+        self.assertEqual(run.call_args.kwargs["timeout"], 60)
+        self.assertIn("-Property ExecutablePath,CommandLine -OperationTimeoutSec 30", args[-1])
+
+    def test_process_query_timeout_is_sanitized_and_not_retried(self):
+        failure = subprocess.TimeoutExpired(["private-command", self.token], 60,
+                                            output=self.token, stderr=self.token)
+        with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                patch.object(smoke.subprocess, "run", side_effect=failure) as run:
+            with self.assertRaisesRegex(RuntimeError, "after 60 seconds") as caught:
+                smoke.owned_app_address(self.native(), 55, self.marker)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["timeout"], 60)
+        self.assertTrue(caught.exception.__suppress_context__)
+        diagnostic = "".join(traceback.format_exception(caught.exception))
+        self.assertNotIn(self.token, diagnostic)
+        self.assertNotIn("private-command", diagnostic)
+
+    def test_process_query_revalidates_the_same_owned_window_before_returning_token(self):
+        helper = Path("packaged/runtime/BlockHarborWindow.exe").resolve()
+        command = ('"' + str(helper) + '" --url http://127.0.0.1:54321/?window='
+                   + self.marker + '#' + self.token)
+        completed = subprocess.CompletedProcess([], 0, json.dumps({
+            "ExecutablePath": str(helper), "CommandLine": command}), "")
+        for changed in ("pid", "destroyed", "ownership", "class", "marker"):
+            with self.subTest(changed=changed):
+                native = self.native(kind=smoke.NATIVE_HOST_CLASS)
+
+                def query(*_args, **_kwargs):
+                    if changed == "pid":
+                        native.user.pid = 4321
+                        native.owned_pids.add(4321)
+                    elif changed == "destroyed":
+                        native.user.pid = 0
+                    elif changed == "ownership":
+                        native.owned_pids.clear()
+                    elif changed == "class":
+                        native.text.return_value = "Chrome_WidgetWin_1"
+                    else:
+                        native.marker.return_value = "b" * 24
+                    return completed
+
+                with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                        patch.object(smoke.subprocess, "run", side_effect=query) as run:
+                    with self.assertRaisesRegex(RuntimeError, "window changed") as caught:
+                        smoke.owned_app_address(native, 55, self.marker, expected_executable=helper)
+                run.assert_called_once()
+                self.assertNotIn(self.token, str(caught.exception))
 
     def test_native_host_url_requires_this_payload_executable_and_registered_marker(self):
         helper = Path("packaged/runtime/BlockHarborWindow.exe").resolve()

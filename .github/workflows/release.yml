@@ -283,6 +283,7 @@ jobs:
         shell: pwsh
         run: |
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          # The smoke bounds process diagnostics separately from genuine frontend readiness.
           python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop
           if ($LASTEXITCODE -ne 0) { throw "Native Windows visual/desktop verification failed" }
 

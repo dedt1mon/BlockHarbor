@@ -617,12 +617,23 @@ def owned_app_address(native, window, marker, *, expected_executable=None):
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = ("$ErrorActionPreference = 'Stop'; "
               "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-              "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = " + str(pid.value) + "'; "
+              "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = " + str(pid.value) + "' "
+              "-Property ExecutablePath,CommandLine -OperationTimeoutSec 30; "
               "$p | Select-Object ExecutablePath, CommandLine | ConvertTo-Json -Compress")
-    result = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-                            capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=15)
+    # The process deadline includes cold PowerShell/module startup; the CIM
+    # operation has its own shorter limit. Neither changes frontend readiness.
+    try:
+        result = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+                                capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=60)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Timed out inspecting the smoke-owned host process after 60 seconds") from None
     if result.returncode:
         raise RuntimeError("Cannot inspect the smoke-owned host launch address")
+    current_pid = wt.DWORD()
+    native.user.GetWindowThreadProcessId(window, ctypes.byref(current_pid))
+    if (current_pid.value != pid.value or current_pid.value not in native.owned_pids
+            or native.text(window, kind=True) != kind or native.marker(window) != marker):
+        raise RuntimeError("The smoke-owned host window changed while inspecting its launch address")
     try:
         details = json.loads(result.stdout.lstrip("\ufeff"))
         command, executable = details["CommandLine"], details["ExecutablePath"]

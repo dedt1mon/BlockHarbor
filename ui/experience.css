@@ -196,12 +196,16 @@
 :root[data-theme="light"][data-accent="rose"] { --lime: #a43b66; --ink: #fff; --accent-hover: #8f3058; --accent-rgb: 164, 59, 102; }
 
 /* Older feature styles used literal dark colors; keep every surface readable. */
+/* Bind surface text to the active palette as well as its fill. This avoids
+   retaining an inherited color from the previous theme when a view is rebuilt. */
+:where(:root[data-theme]) :where(main, aside, .panel, .tile, .build-row, .file-row,
+  .gallery-card, .care-row, .care-world, .pack-card) { color: var(--text); }
 :root[data-theme] label { color: var(--text); }
 :root[data-theme] .nav:not(.sel) { color: var(--muted); }
 :root[data-theme] .nav:not(.sel):hover { color: var(--text); }
 :root[data-theme] .account-chip { color: var(--text); }
 :root[data-theme] .account-chip i { background: var(--selection-fill); border-color: var(--selection-border); }
-:where(:root[data-theme]) .btn { background: var(--button-fill); border-color: var(--control-border); }
+:where(:root[data-theme]) .btn { background: var(--button-fill); border-color: var(--control-border); color: var(--text); }
 :where(:root[data-theme]) .btn:hover:not(:disabled) { background: var(--button-hover); border-color: var(--control-hover); }
 :where(:root[data-theme]) .btn.main { background: var(--lime); border-color: var(--lime); color: var(--ink); }
 :where(:root[data-theme]) .btn.main:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }

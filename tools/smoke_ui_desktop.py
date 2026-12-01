@@ -58,9 +58,10 @@ def navigate(page, destination, selector):
 
 def colors_and_contrast(page):
     return page.evaluate("""() => {
-      const read = selector => {
+      const read = (selector, backgroundSelector = selector) => {
         const style = getComputedStyle(document.querySelector(selector));
-        return {text: style.color, background: style.backgroundColor, border: style.borderTopColor};
+        const surface = getComputedStyle(document.querySelector(backgroundSelector));
+        return {text: style.color, background: surface.backgroundColor, border: style.borderTopColor};
       };
       const luminance = value => {
         const parts = value.match(/[\\d.]+/g).slice(0, 3).map(Number).map(v => v / 255);
@@ -73,8 +74,9 @@ def colors_and_contrast(page):
       };
       const result = {theme: document.documentElement.dataset.theme, accent: document.documentElement.dataset.accent,
         body: read('body'), panel: read('.appearance-settings'), field: read('#uiScale'),
-        primary: read('[data-act="saveSettings"]')};
-      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'primary'].map(key => [key, contrast(result[key])]));
+        heading: read('.appearance-settings > h3', '.appearance-settings'),
+        primary: read('[data-act="saveSettings"]'), neutral: read('[data-experience="savePreferences"]')};
+      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'primary', 'neutral'].map(key => [key, contrast(result[key])]));
       return result;
     }""")
 

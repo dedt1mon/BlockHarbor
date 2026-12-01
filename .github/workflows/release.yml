@@ -265,7 +265,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Verify themed Windows setup, removal and native window controls
+      - name: Verify real clicks, themed setup and native window controls
         timeout-minutes: 10
         shell: pwsh
         run: |

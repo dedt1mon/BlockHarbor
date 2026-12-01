@@ -59,6 +59,55 @@ class ProcessEntry(ctypes.Structure):
                 ("exe", wt.WCHAR * 260)]
 
 
+class MouseInput(ctypes.Structure):
+    # Fixed Windows widths also make the INPUT layout verifiable on Linux.
+    _fields_ = [("dx", ctypes.c_int32), ("dy", ctypes.c_int32),
+                ("mouseData", ctypes.c_uint32), ("dwFlags", ctypes.c_uint32),
+                ("time", ctypes.c_uint32), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class KeyboardInput(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_uint16), ("wScan", ctypes.c_uint16),
+                ("dwFlags", ctypes.c_uint32), ("time", ctypes.c_uint32),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class HardwareInput(ctypes.Structure):
+    _fields_ = [("uMsg", ctypes.c_uint32), ("wParamL", ctypes.c_uint16), ("wParamH", ctypes.c_uint16)]
+
+
+class InputPayload(ctypes.Union):
+    _fields_ = [("mi", MouseInput), ("ki", KeyboardInput), ("hi", HardwareInput)]
+
+
+class Input(ctypes.Structure):
+    _anonymous_ = ("payload",)
+    _fields_ = [("type", ctypes.c_uint32), ("payload", InputPayload)]
+
+
+class GuiThreadInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("flags", ctypes.c_uint32),
+                ("hwndActive", wt.HWND), ("hwndFocus", wt.HWND),
+                ("hwndCapture", wt.HWND), ("hwndMenuOwner", wt.HWND),
+                ("hwndMoveSize", wt.HWND), ("hwndCaret", wt.HWND),
+                ("rcCaret", ctypes.c_int32 * 4)]
+
+
+def mouse_click_inputs(x, y, bounds):
+    """One real click at a physical pixel, including negative monitor origins."""
+    left, top, width, height = bounds
+    if not (width > 0 and height > 0 and left <= x < left + width and top <= y < top + height):
+        raise AssertionError("Native button is outside the virtual desktop")
+    # Target the centre of that physical pixel in the normalized 0..65535 range.
+    absolute_x = min(65535, ((x - left) * 2 + 1) * 65536 // (2 * width))
+    absolute_y = min(65535, ((y - top) * 2 + 1) * 65536 // (2 * height))
+    events = (Input * 3)()
+    events[0].mi = MouseInput(absolute_x, absolute_y, 0, 0xC001, 0, 0)  # MOVE | ABSOLUTE | VIRTUALDESK
+    events[1].mi.dwFlags = 0x0002  # LEFTDOWN
+    events[2].mi.dwFlags = 0x0004  # LEFTUP
+    return events
+
+
 class Native:
     def __init__(self, *, output=None, report=None):
         self.output, self.report = output, report
@@ -76,6 +125,11 @@ class Native:
             "GetClassNameW": (ctypes.c_int, [wt.HWND, wt.LPWSTR, ctypes.c_int]),
             "GetWindowTextW": (ctypes.c_int, [wt.HWND, wt.LPWSTR, ctypes.c_int]),
             "GetWindowRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
+            "GetAncestor": (wt.HWND, [wt.HWND, wt.UINT]),
+            "GetForegroundWindow": (wt.HWND, []),
+            "GetGUIThreadInfo": (wt.BOOL, [wt.DWORD, ctypes.POINTER(GuiThreadInfo)]),
+            "WindowFromPoint": (wt.HWND, [wt.POINT]),
+            "SendInput": (wt.UINT, [wt.UINT, ctypes.POINTER(Input), ctypes.c_int]),
             "GetClientRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
             "ClientToScreen": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.POINT)]),
             "GetWindowLongPtrW": (ctypes.c_ssize_t, [wt.HWND, ctypes.c_int]),
@@ -92,7 +146,6 @@ class Native:
                                       ctypes.c_int, ctypes.c_int, wt.UINT]),
             "SendMessageTimeoutW": (ctypes.c_ssize_t, [wt.HWND, wt.UINT, wt.WPARAM,
                  wt.LPARAM, wt.UINT, wt.UINT, ctypes.POINTER(ctypes.c_size_t)]),
-            "PostMessageW": (wt.BOOL, [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]),
             "GetSystemMetrics": (ctypes.c_int, [ctypes.c_int]),
             "GetDC": (wt.HDC, [wt.HWND]),
             "ReleaseDC": (ctypes.c_int, [wt.HWND, wt.HDC]),
@@ -211,17 +264,70 @@ class Native:
         return result.value
 
     def click(self, handle):
-        if not handle or not self.user.IsWindowEnabled(handle):
-            raise AssertionError("Expected an enabled native button")
-        # Posting lets an installation continue while the test polls its next page.
-        if not self.user.PostMessageW(handle, 0xF5, 0, 0):  # BM_CLICK
-            raise ctypes.WinError(ctypes.get_last_error())
+        root = self.user.GetAncestor(handle, 2) if handle else None  # GA_ROOT
+        pid = wt.DWORD()
+        if root:
+            self.user.GetWindowThreadProcessId(root, ctypes.byref(pid))
+        if (not root or pid.value not in self.owned_pids or self.text(root, kind=True) != "#32770"
+                or self.text(handle, kind=True) != "Button"
+                or not self.user.IsWindowVisible(handle) or not self.user.IsWindowEnabled(handle)):
+            raise AssertionError("Expected an owned visible enabled installer button")
+        row = {"controlId": self.user.GetDlgCtrlID(handle), "before": self.input_state(root)}
+        if self.report is not None:
+            self.report.setdefault("nativeClicks", []).append(row)
+        try:
+            # BM_CLICK can silently do nothing when a dialog is inactive. Use
+            # actual mouse input after verified activation, without attaching
+            # input queues or retrying a reused Next/Install/Finish button.
+            row["foregroundRequested"] = bool(self.user.SetForegroundWindow(root))
+            Deadline(3).wait(lambda: self.user.GetForegroundWindow() == root,
+                             "Owned installer dialog could not become foreground", 3)
+            rect = wt.RECT()
+            assert self.user.GetWindowRect(handle, ctypes.byref(rect))
+            assert rect.right > rect.left and rect.bottom > rect.top, "Native button has no visible area"
+            point = wt.POINT((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+            bounds = tuple(self.user.GetSystemMetrics(index) for index in (76, 77, 78, 79))
+            events = mouse_click_inputs(point.x, point.y, bounds)
+            row["activated"] = self.input_state(root)
+            current_pid = wt.DWORD()
+            self.user.GetWindowThreadProcessId(root, ctypes.byref(current_pid))
+            # Check the actual physical target immediately before injection; an
+            # overlapping or foreign window must never receive this click.
+            if (current_pid.value != pid.value or self.user.GetForegroundWindow() != root
+                    or self.user.GetAncestor(handle, 2) != root
+                    or not self.user.IsWindowVisible(handle) or not self.user.IsWindowEnabled(handle)
+                    or self.user.WindowFromPoint(point) != handle):
+                raise AssertionError("Owned installer button is not the unobscured foreground hit target")
+            sent = self.user.SendInput(len(events), events, ctypes.sizeof(Input))
+            row["eventsInserted"] = sent
+            if sent != len(events):
+                if sent == 2:  # A partial insert may leave the left button down.
+                    release = Input()
+                    release.mi.dwFlags = 0x0004
+                    try:
+                        row["releaseInserted"] = self.user.SendInput(1, ctypes.byref(release), ctypes.sizeof(Input))
+                    except Exception as error:
+                        row["releaseError"] = type(error).__name__
+                raise RuntimeError(f"Native mouse input inserted {sent} of {len(events)} events")
+        finally:
+            row["after"] = self.input_state(root)
 
     def check(self, handle, checked):
         if bool(self.send(handle, 0xF0)) != checked:  # BM_GETCHECK
             self.click(handle)
-            time.sleep(0.15)
-        assert bool(self.send(handle, 0xF0)) == checked
+            Deadline(3).wait(lambda: bool(self.send(handle, 0xF0)) == checked,
+                             "Native checkbox or radio did not reach its requested state", 3)
+
+    def input_state(self, window):
+        """Record handles only; never inspect an unrelated foreground caption."""
+        foreground = self.user.GetForegroundWindow()
+        info = GuiThreadInfo()
+        info.cbSize = ctypes.sizeof(info)
+        thread = self.user.GetWindowThreadProcessId(window, None)
+        available = bool(thread and self.user.GetGUIThreadInfo(thread, ctypes.byref(info)))
+        return {"foregroundHwnd": foreground or 0, "rootIsForeground": foreground == window,
+                "guiThreadAvailable": available, "activeHwnd": info.hwndActive or 0,
+                "focusHwnd": info.hwndFocus or 0, "captureHwnd": info.hwndCapture or 0}
 
     def marker(self, window):
         result = []
@@ -285,6 +391,7 @@ class Native:
                 "clientOrigin": [origin.x, origin.y], "clientSize": [client.right, client.bottom],
                 "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
                 "class": self.text(window, kind=True), "palettePixels": counts, "primaryAccentPixels": primary_accent,
+                "inputState": self.input_state(window),
                 "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in self.controls(window)]}
 
     def failure(self, process, stage, *, browser=False):

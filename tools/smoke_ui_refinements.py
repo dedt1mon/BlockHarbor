@@ -564,7 +564,9 @@ def check_screens(page, api, output, width, height, case):
     main = page.locator("main").bounding_box()
     assert abs(rect["x"] + rect["width"] / 2 - main["x"] - main["width"] / 2) <= 1, (rect, main)
     assert rect["x"] >= main["x"] + 17 and rect["width"] <= main["width"] - 35, (rect, main)
-    assert abs(height - rect["y"] - rect["height"] - 20) <= 1, rect
+    assert abs(height - rect["y"] - rect["height"] - 12) <= 1, rect
+    assert abs(rect["width"] - min(480, main["width"] - 32)) <= 1 and rect["height"] <= 84, rect
+    assert progress.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
     assert progress.locator("[data-download-cancel]").evaluate("""el => {
       const r=el.getBoundingClientRect();
       return document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)?.closest('button') === el;

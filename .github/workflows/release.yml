@@ -61,7 +61,7 @@ jobs:
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium
         run: python tools/smoke_ui_layout.py
-      - name: Check downloads, pagination, notifications and multiple launch controls
+      - name: Check compact downloads, pagination, bell notifications and multiple launch controls
         run: python -u tools/smoke_ui_refinements.py --output artifacts/ui-refinements
       - name: Verify the selected add-ons dialog in Chromium
         run: |

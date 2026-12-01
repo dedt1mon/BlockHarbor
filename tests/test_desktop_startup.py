@@ -5,13 +5,13 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import main
-from launcher import friends, game
+from launcher import friends, game, game_runs
 from launcher.store import Store
 
 
@@ -26,6 +26,24 @@ class FirstDesktopRunTests(unittest.TestCase):
         app = main.App(self.root)
         self.addCleanup(app.close)
         return app
+
+    def test_noncanonical_data_root_uses_one_owner_and_prepares_each_game_window(self):
+        intermediate = self.root.parent / "path-alias"
+        intermediate.mkdir()
+        supplied = intermediate / ".." / self.root.name
+        self.assertNotEqual(supplied, self.root)
+        app = main.App(supplied)
+        self.addCleanup(app.close)
+        pid = app.store.create("Проверка пути", "1.20.1", "forge")
+        source = app.store.folder(pid)
+        (source / "options.txt").write_bytes(b"kept settings")
+
+        self.assertEqual(game_runs.prepare(app.store.root, pid, source, 0), self.root / "instances" / pid)
+        extra = game_runs.prepare(app.store.root, pid, source, 1)
+        self.assertEqual(extra, self.root / "game-runs" / pid / "slot-1")
+        self.assertEqual((extra / "options.txt").read_bytes(), b"kept settings")
+        self.assertEqual(app.coordinator.root, self.root)
+        self.assertEqual(app.store.root, app.coordinator.root)
 
     def test_fresh_data_creates_one_forge_1201_profile_and_no_game_payload(self):
         app = self.app()
@@ -65,7 +83,9 @@ class FirstDesktopRunTests(unittest.TestCase):
     def test_old_minimal_database_migrates_without_replacing_its_build_or_settings(self):
         self.root.mkdir(parents=True)
         pid = "1" * 32
-        with sqlite3.connect(self.root / "settings.sqlite3") as db:
+        # sqlite3's transaction context commits but does not close the handle;
+        # keep this fixture releasable before Windows removes its temp folder.
+        with closing(sqlite3.connect(self.root / "settings.sqlite3")) as db, db:
             db.executescript("""
                 CREATE TABLE profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, loader TEXT NOT NULL);
                 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);

@@ -71,7 +71,8 @@ class OptionalSteamAppTests(unittest.TestCase):
         self.enterContext(patch("launcher.aliases.ensure_skin_support"))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        # Match the launch paths after Windows expands a short TEMP alias.
+        self.root = Path(directory.name).resolve()
         self.app = App(self.root)
         self.addCleanup(self.app.close)
 

@@ -221,11 +221,20 @@ jobs:
           python tools/windows_signing.py check
           if ($LASTEXITCODE -ne 0) { throw "Publisher signing is incomplete; refusing an unsigned fallback." }
 
-      - name: Verify native host SDK extraction on Windows
+      - name: Verify Python regressions and native paths on Windows
         shell: pwsh
         run: |
-          python -m unittest discover -s tests -p test_native_window_build.py -q
-          if ($LASTEXITCODE -ne 0) { throw "Native host SDK extraction checks failed on Windows." }
+          python -u tools/run_test_suite.py --output artifacts/tests-windows.json
+          if ($LASTEXITCODE -ne 0) { throw "Windows regression checks failed; refusing to package or publish." }
+
+      - name: Save Windows Python test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-tests
+          path: artifacts/tests-windows.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Build portable Windows x64 launcher
         shell: pwsh

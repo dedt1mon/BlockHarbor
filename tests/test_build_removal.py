@@ -17,7 +17,9 @@ class BuildRemovalTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        # Match the canonical directory contract used by game_runs fixtures;
+        # Windows TEMP may otherwise spell this same parent with its 8.3 alias.
+        self.root = Path(temp.name).resolve()
         self.app = App(self.root)
         self.addCleanup(self.app.close)
         self.store = self.app.store

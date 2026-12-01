@@ -16,7 +16,8 @@ class AppearanceTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.app = App(Path(temp.name))
+        # Match the launch paths after Windows expands a short TEMP alias.
+        self.app = App(Path(temp.name).resolve())
         self.addCleanup(self.app.close)
         self.store = self.app.store
         self.pid = self.store.create("Остров друзей", "1.20.1", "fabric")

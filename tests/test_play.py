@@ -17,7 +17,8 @@ class PlayTests(unittest.TestCase):
         networking.start()
         self.addCleanup(networking.stop)
         self.enterContext(patch("launcher.aliases.ensure_skin_support"))
-        self.root = Path(directory.name)
+        # Match the launch paths after Windows expands a short TEMP alias.
+        self.root = Path(directory.name).resolve()
         self.app = App(self.root)
         self.addCleanup(self.app.close)
         self.pid = self.app.store.create("Остров друзей", "1.20.1", "fabric")

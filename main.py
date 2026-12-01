@@ -118,6 +118,9 @@ def default_root():
 
 class App:
     def __init__(self, root):
+        # Share one canonical data root with every owner. A relative path or
+        # Windows 8.3 alias must not look like a redirected build later on.
+        root = Path(root).resolve()
         self.scope = lifecycle.CancellationScope()
         self.closing = self.scope.event
         self.lifecycle_lock = threading.RLock()

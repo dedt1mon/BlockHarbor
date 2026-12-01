@@ -43,7 +43,9 @@ class LoaderFilesTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        # Windows TEMP can contain an 8.3 user-directory alias. Match the
+        # resolved application root used by the real bundled-loader module.
+        self.root = Path(temporary.name).resolve()
         self.application = self.root / "application"
         self.bundle_manifest = self.application / "launcher" / "neoforge_bundle.json"
         # Each fixture controls its shipped application component, irrespective

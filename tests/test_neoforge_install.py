@@ -17,7 +17,8 @@ class NeoForgeInstallTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        # The adapter resolves its cache; expand Windows TEMP's 8.3 alias too.
+        self.root = Path(self.temporary.name).resolve()
         self.cache = self.root / "game-cache"
         self.cache.mkdir()
         self.jar = self.root / "neoforge-installer.jar"

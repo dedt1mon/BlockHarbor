@@ -23,7 +23,8 @@ class SharedLoaderCacheTests(unittest.TestCase):
 
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.store = Store(Path(directory) / "launcher")
+        # Installation receipts use canonical paths, including Windows TEMP.
+        self.store = Store(Path(directory).resolve() / "launcher")
         self.cache = self.store.root / "game-cache"
         self.pid = self.store.create("Исходная сборка", self.version, "neoforge")
         self.instance = self.store.folder(self.pid)

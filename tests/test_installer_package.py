@@ -278,7 +278,9 @@ class InstallerPackageTests(unittest.TestCase):
 
     def test_signed_installer_uses_final_signed_inputs_and_signs_before_publish(self):
         with tempfile.TemporaryDirectory() as tmp:
-            launcher = Path(tmp) / "BlockHarbor.exe"
+            # Windows TEMP can use an 8.3 parent name; the builder deliberately
+            # resolves the input before verifying and embedding its exact bytes.
+            launcher = Path(tmp).resolve() / "BlockHarbor.exe"
             self.write_package(launcher)
             output = Path(tmp) / "Setup.exe"
             order = []

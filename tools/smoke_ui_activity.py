@@ -1,6 +1,6 @@
 """Production Home activity rendering and polling with deterministic API history.
 
-Checks responsive 28/14/7-column geometry, all five flame thresholds, selected
+Checks responsive 20/10/5-column geometry, all five flame thresholds, selected
 build markers versus a global streak, midnight and launch updates without a
 page refresh, unavailable recovery and theme colors under the production CSP.
 Real Minecraft observation and durable day semantics have backend unit tests.
@@ -40,7 +40,7 @@ class ActivityAPI(FixtureAPI):
             return {"available": False}
         selected = profile or self.active
         all_days = set().union(*self.history.values())
-        dates = [self.today - timedelta(days=offset) for offset in range(27, -1, -1)]
+        dates = [self.today - timedelta(days=offset) for offset in range(19, -1, -1)]
         return {
             "available": True, "today": self.today.isoformat(), "profileId": selected,
             "days": [{"date": day.isoformat(), "played": day in self.history[selected],
@@ -97,8 +97,8 @@ def layout(page, expected_columns):
         calendar:rect(get('.play-activity__calendar')),counter:rect(get('.play-activity__streak')),
         rows:Object.values(rows),squares,overflow:widget.scrollWidth>widget.clientWidth+1};
     }""")
-    assert len(result["squares"]) == 28, result
-    assert result["rows"] == [expected_columns] * (28 // expected_columns), result
+    assert len(result["squares"]) == 20, result
+    assert result["rows"] == [expected_columns] * (20 // expected_columns), result
     assert result["widget"]["top"] >= result["actions"]["bottom"] + 12, result
     assert not result["overflow"], result
     for square in result["squares"]:
@@ -199,7 +199,7 @@ def check_unavailable_and_theme(page, api, output, label):
     assert page.locator(".play-activity__count, .play-activity__day").count() == 0
     api.available = True
     poll(page, api)
-    assert page.locator(".play-activity__day").count() == 28
+    assert page.locator(".play-activity__day").count() == 20
     api.preferences.update(themeColor="#eef2f3", surfaceColor="#dce6eb", textColor="#24333a", accentColor="#287f71")
     page.evaluate("refresh()")
     settle(page)
@@ -238,7 +238,7 @@ def main():
             browser = driver.chromium.launch(executable_path=args.browser, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             report["browser"] = browser.version
             try:
-                for width, height, scale, columns in ((1440, 900, 1, 28), (900, 720, 1, 14), (620, 760, 1, 7), (1280, 720, 2, 7), (360, 720, 1, 7)):
+                for width, height, scale, columns in ((1440, 900, 1, 20), (900, 720, 1, 10), (620, 760, 1, 5), (1280, 720, 2, 5), (360, 720, 1, 5)):
                     label = f"{width}x{height}-{int(scale * 100)}pct"
                     case = {"label": label, "result": "FAIL", "stage": "start"}
                     report["cases"].append(case)
@@ -258,7 +258,7 @@ def main():
                         assert not notifications(api), notifications(api)
                         case["stage"] = "layout"
                         case["layout"] = layout(page, columns)
-                        assert len(page.locator(".play-activity__day.is-played").all()) == 14
+                        assert len(page.locator(".play-activity__day.is-played").all()) == 10
                         if width == 360:
                             assert case["layout"]["counter"]["top"] >= case["layout"]["calendar"]["bottom"], case["layout"]
                         page.locator(".play-activity").scroll_into_view_if_needed()

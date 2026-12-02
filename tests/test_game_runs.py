@@ -35,6 +35,37 @@ class GameRunDirectoryTests(unittest.TestCase):
         self.assertFalse((self.root / "game-runs").exists())
         self.assertEqual(game_runs.folders(self.root, self.pid), [])
 
+    def test_batch_ui_hints_recheck_external_changes_and_ignore_redirected_paths(self):
+        second, redirected, bad_slot = "b" * 32, "c" * 32, "d" * 32
+        profiles = [self.pid, second, redirected, bad_slot, "e" * 32]
+        self.assertEqual(game_runs.profiles_with_folders(self.root, profiles), set())
+        target = self.prepare()
+        # Interrupted slots still contain user data and should expose the folder
+        # button, although a mutating caller must validate their full manifest.
+        interrupted = self.put(self.root / "game-runs" / second, "slot-2/" + game_runs.MARKER, b"{}")
+        external = self.root / "external"
+        self.put(external, "slot-1/" + game_runs.MARKER, b"{}")
+        (self.root / "game-runs" / redirected).symlink_to(external, target_is_directory=True)
+        invalid = self.root / "game-runs" / bad_slot
+        invalid.mkdir()
+        (invalid / "slot-1").symlink_to(external / "slot-1", target_is_directory=True)
+        self.put(invalid, "slot-128/" + game_runs.MARKER, b"{}")
+        with patch.object(game_runs, "_read_marker", side_effect=AssertionError("UI hints do not authorize access")):
+            self.assertEqual(game_runs.profiles_with_folders(self.root, profiles), {self.pid, second})
+        interrupted.unlink()
+        self.assertEqual(game_runs.profiles_with_folders(self.root, profiles), {self.pid})
+        (target / game_runs.MARKER).unlink()
+        self.assertEqual(game_runs.profiles_with_folders(self.root, profiles), set())
+        interrupted.write_bytes(b"{}")
+        self.assertEqual(game_runs.profiles_with_folders(self.root, profiles), {second})
+
+    def test_batch_ui_hints_reject_a_redirected_shared_parent(self):
+        external = self.root / "external"
+        self.put(external, self.pid + "/slot-1/" + game_runs.MARKER, b"{}")
+        (self.root / "game-runs").symlink_to(external, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            game_runs.profiles_with_folders(self.root, [self.pid])
+
     def test_additional_window_copies_inputs_without_worlds_logs_or_shared_inodes(self):
         included = {
             "mods/example.jar": b"jar", "config/mod.toml": b"configured",

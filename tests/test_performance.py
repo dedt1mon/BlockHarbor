@@ -111,6 +111,34 @@ class PerformanceTests(unittest.TestCase):
                 )
             )
 
+    def test_full_state_reuses_one_activity_and_notification_revision(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(App(Path(tmp))) as app:
+            pid = app.store.create("Selected build", "1.20.1", "vanilla")
+            app.experience.notify("Already visible")
+            read_notifications = app.experience.notification_state
+
+            def concurrent_arrival():
+                current = read_notifications()
+                app.experience.notify("Arrived during this response")
+                return current
+
+            with (
+                patch.object(app.store, "all", wraps=app.store.all) as profiles,
+                patch.object(app.play_activity, "snapshot", wraps=app.play_activity.snapshot) as activity,
+                patch.object(app.experience, "notification_state", side_effect=concurrent_arrival) as notifications,
+            ):
+                state = app.state()
+            self.assertEqual(profiles.call_count, 1)
+            self.assertEqual(activity.call_count, 1)
+            self.assertEqual(notifications.call_count, 1)
+            self.assertEqual(state["playActivity"]["profileId"], pid)
+            self.assertEqual(state["playActivity"], state["job"]["playActivity"])
+            for key in ("notificationUnread", "notificationLatest"):
+                self.assertEqual(state[key], state["job"][key])
+            self.assertEqual(state["notificationLatest"]["message"], "Already visible")
+            self.assertEqual(app.ui_job_snapshot()["notificationLatest"]["message"],
+                             "Arrived during this response")
+
 
 class DistanceSettingsTests(unittest.TestCase):
     def setUp(self):

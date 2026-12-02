@@ -209,9 +209,17 @@
 .memory-stepper > button:disabled { opacity: .35; cursor: default; }
 .memory-stepper > button > i { width: 14px; height: 14px; pointer-events: none; }
 .memory-stepper > [data-memory-step="1"] > i { transform: rotate(180deg); }
+.appearance-colors, .appearance-options, .appearance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; width: 100%; }
+.appearance-options { align-items: end; }
+.appearance-options > label { min-width: 0; }
+.appearance-options > .appearance-motion { min-height: var(--control-height); white-space: normal; line-height: 1.4; gap: 10px; }
+.appearance-motion > input { flex: 0 0 var(--checkbox-size); margin: 0; }
+.appearance-motion > span { min-width: 0; overflow-wrap: anywhere; }
+.appearance-actions { gap: 12px; align-items: stretch; }
+.appearance-actions > .btn { width: 100%; height: 100%; }
 .appearance-settings fieldset { min-width: 0; }
 .appearance-settings legend { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text); }
-.appearance-color-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 14px; }
+.appearance-color-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 90px), 1fr)); align-items: end; gap: 10px 14px; }
 .appearance-hex-label, .appearance-swatch-label { min-width: 0; font-size: 11px; line-height: 1.4; }
 .appearance-hex-label > .appearance-hex, .appearance-swatch-label > .appearance-swatch { margin: 6px 0 0; height: var(--control-height); min-height: var(--control-height); }
 .appearance-hex { font-family: Consolas, monospace; letter-spacing: .06em; }
@@ -235,6 +243,9 @@
 .appearance-hue::-moz-range-thumb { width: 10px; height: 16px; border: 2px solid #fff; border-radius: 5px; background: transparent; box-shadow: 0 0 0 1px #0009; }
 .appearance-color-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; font-size: 10px; color: var(--muted); }
 .appearance-color-status output { font-family: Consolas, monospace; font-size: 11px; color: var(--text); }
+@media (max-width: 480px) {
+  .appearance-colors, .appearance-options, .appearance-actions { grid-template-columns: minmax(0, 1fr); }
+}
 @media (forced-colors: active) {
   .appearance-swatch-fill, .appearance-color-square, .appearance-hue { forced-color-adjust: none; }
   .appearance-popover { border-color: ButtonText; }

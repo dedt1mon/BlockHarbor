@@ -107,7 +107,36 @@ def has_folders(root, pid):
     This is only permission to show the folder button. Mutation and wardrobe
     callers must still use the full ownership validation in folder()/folders().
     """
-    parent = _parent(root, pid)
+    return _has_folders(_parent(root, pid))
+
+
+def profiles_with_folders(root, profile_ids):
+    """Read-only UI hints for one response, without repeated shared-path scans.
+
+    Most installations have no additional-window directory at all. Validate
+    that shared parent once and return immediately when it is absent; existing
+    profile/slot paths still receive the same ordinary-file checks as the
+    single-profile hint. No result is cached across requests or used to allow
+    a launch, file mutation, or access to another profile's data.
+    """
+    root = Path(root).resolve()
+    _ordinary(root, directory=True)
+    parent = root / "game-runs"
+    if _ordinary(parent, directory=True, missing=True) is None:
+        return set()
+    result = set()
+    for pid in profile_ids:
+        try:
+            _valid_id(pid)
+            directory = parent / pid
+            if _ordinary(directory, directory=True, missing=True) is not None and _has_folders(directory):
+                result.add(pid)
+        except (OSError, ValueError):
+            continue  # One unavailable profile must not hide the other hints.
+    return result
+
+
+def _has_folders(parent):
     if not parent.exists():
         return False
     for directory in parent.iterdir():

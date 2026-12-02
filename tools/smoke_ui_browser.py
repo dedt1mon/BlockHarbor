@@ -604,7 +604,10 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#settingsDownloadsTab").get_attribute("aria-selected") == "true"
             assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsDownloadsTab"
             wait_for_ui(page, "document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
-            check("downloads-layout", lambda: settings_panel_geometry(page, ["#automaticUpdateHelp", "#automaticUpdateStatus"], downloads=True))
+            assert page.locator("#automaticUpdateHelp").count() == 0
+            assert page.locator("#automaticUpdates").get_attribute("aria-describedby") == "automaticUpdateSchedule"
+            assert page.locator("#automaticUpdateSchedule").is_visible()
+            check("downloads-layout", lambda: settings_panel_geometry(page, ["#automaticUpdateStatus"], downloads=True))
             page.evaluate("document.querySelector('main').scrollTop = 0")
             settle(page)
             page.screenshot(path=str(output / (stem + "-downloads.png")))

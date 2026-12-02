@@ -634,6 +634,8 @@ def check_screens(page, api, output, width, height, case):
     progress.wait_for(state="visible")
     assert progress.locator("progress").evaluate("el => el.value === 25 && el.max === 100")
     assert "25%" in progress.locator("[data-download-metric]").inner_text()
+    assert progress.locator("[data-download-details]").is_hidden(), "Pack progress still offers a downloads shortcut"
+    assert progress.locator("button:visible").count() == 1, "Only cancellation belongs in active pack download progress"
     assert page.locator("#notice").is_hidden()
     page.evaluate("modal('Ход установки', '<p>Проверяем постоянную панель загрузки.</p>')")
     settle(page)

@@ -1,14 +1,17 @@
 """Fresh desktop metadata is one-time; Steam startup never opens a browser."""
 
 import io
+import json
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
-from contextlib import closing, nullcontext, redirect_stdout
+from contextlib import closing, contextmanager, nullcontext, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib.request import ProxyHandler, Request, build_opener
 
 import main
 from launcher import friends, game, game_runs
@@ -154,7 +157,7 @@ class DesktopRunSequenceTests(unittest.TestCase):
                 app.closing.is_set.return_value = False
                 app.initialize_first_run.side_effect = lambda: calls.append("metadata")
                 app.window.show.side_effect = lambda _: calls.append("window")
-                app.start_steam.side_effect = lambda: calls.append("steam")
+                app.start_steam_in_background.side_effect = lambda: calls.append("steam-scheduled")
                 app.updates.start_auto.side_effect = lambda: calls.append("updates")
                 app.close.side_effect = lambda: calls.append("close")
                 server = Mock()
@@ -170,14 +173,88 @@ class DesktopRunSequenceTests(unittest.TestCase):
                         patch.object(main.threading, "Thread") as thread, redirect_stdout(io.StringIO()) as output:
                     main.run()
                 self.assertEqual(calls, ["metadata", "serve", "close"] if headless else
-                                 ["metadata", "window", "steam", "updates", "serve", "close"])
+                                 ["metadata", "window", "steam-scheduled", "updates", "serve", "close"])
+                app.start_steam.assert_not_called()
                 thread.return_value.start.assert_called_once()
                 thread.return_value.join.assert_called_once_with(timeout=2)
                 if headless:
                     self.assertIn("http://127.0.0.1:18291/#test-session", output.getvalue())
                     app.window.show.assert_not_called()
-                    app.start_steam.assert_not_called()
+                    app.start_steam_in_background.assert_not_called()
                     app.updates.start_auto.assert_not_called()
+
+    def test_slow_steam_discovery_does_not_block_http_and_close_prevents_late_spawn(self):
+        for stage in ("registry", "process"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                executable = root / "steam.exe"
+                executable.touch()
+                app = main.App(root / "data")
+                app.store.set("steamAutoStart", "1")
+                app.store.set("autoUpdate", "0")
+                entered, release = threading.Event(), threading.Event()
+
+                def slow_registry():
+                    if stage == "registry":
+                        entered.set()
+                        release.wait(5)
+                    return True, executable
+
+                @contextmanager
+                def slow_process_probe(_):
+                    if stage == "process":
+                        entered.set()
+                        release.wait(5)
+                    yield True
+
+                with main.Server(("127.0.0.1", 0), main.Handler) as server:
+                    server.app = app
+                    serving = threading.Thread(target=server.serve_forever, daemon=True)
+                    worker = None
+                    with (
+                        patch.object(friends, "sys", SimpleNamespace(platform="win32")),
+                        patch.object(friends, "_windows_steam", side_effect=slow_registry),
+                        patch.object(friends, "startup_guard", side_effect=slow_process_probe),
+                        patch.object(friends.subprocess, "Popen") as spawn,
+                    ):
+                        try:
+                            worker = app.start_steam_in_background()
+                            self.assertTrue(entered.wait(2))
+                            self.assertTrue(worker.is_alive())
+                            with app.lifecycle_lock:
+                                self.assertIn(worker, app.workers)
+                            self.assertIn(worker, app.scope.active_threads())
+                            # Start the real HTTP loop only after scheduling
+                            # Steam, as run() does. Its first state response must
+                            # arrive while the Windows lookup remains blocked.
+                            serving.start()
+                            request = Request(f"http://127.0.0.1:{server.server_port}/api/state",
+                                              headers={"Authorization": "Bearer " + app.token})
+                            with build_opener(ProxyHandler({})).open(request, timeout=2) as response:
+                                self.assertEqual(json.load(response)["appVersion"], main.VERSION)
+                            self.assertTrue(worker.is_alive())
+                            self.assertFalse(release.is_set())
+                            app.close(timeout=0.05)
+                            self.assertTrue(app.closing.is_set())
+                            self.assertTrue(app.closed.is_set())
+                            release.set()
+                            worker.join(2)
+                            self.assertFalse(worker.is_alive())
+                            spawn.assert_not_called()
+                            with app.lifecycle_lock:
+                                self.assertNotIn(worker, app.workers)
+                                self.assertEqual(app.timers, set())
+                        finally:
+                            release.set()
+                            if worker:
+                                worker.join(2)
+                            if serving.is_alive():
+                                server.shutdown()
+                                serving.join(2)
+                            app.close()
+                            # Bounded close can defer the shared lease until the
+                            # worker returns; ensure the fixture is releasable.
+                            app.coordinator.close()
 
 
 class SteamBackgroundStartupTests(unittest.TestCase):
@@ -317,6 +394,13 @@ class SteamConsentTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Steam"):
                 self.app.action("settings", {"steamAutoStart": value})
         self.assertEqual(self.app.store.get("steamAutoStart", "0"), "0")
+
+    def test_closed_app_does_not_schedule_optional_steam_work(self):
+        self.app.store.set("steamAutoStart", "1")
+        self.app.close()
+        self.assertIsNone(self.app.start_steam_in_background())
+        self.launch.assert_not_called()
+        self.assertEqual(self.app.timers, set())
 
 
 if __name__ == "__main__":

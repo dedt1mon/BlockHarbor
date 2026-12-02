@@ -19,17 +19,18 @@ function squares(html) {
   return Array.from(html.matchAll(/<span class="play-activity__day(?: is-played)?"[^>]*><\/span>/g), match => match[0]);
 }
 
-test("selected-build calendar has 28 ordered dates ending on local today", () => {
+test("selected-build calendar has 20 ordered dates ending on local today", () => {
   const html = render(activity());
   const items = squares(html);
-  assert.equal(items.length, 28);
-  assert.match(items[0], /data-date="2026-11-05"/);
+  assert.equal(items.length, 20);
+  assert.match(items[0], /data-date="2026-11-13"/);
   assert.match(items.at(-1), /data-date="2026-12-02"/);
   assert.equal(items.filter(item => item.includes('data-played="true"')).length, 1);
   assert.equal(items.filter(item => item.includes('aria-current="date"')).length, 1);
   assert.match(items.at(-1), /2 декабря 2026/);
   assert.match(items.at(-1), /сегодня: играл в этой сборке/);
   assert.match(html, /Дни в этой сборке/);
+  assert.match(html, /aria-label="Последние 20 дней в выбранной сборке"/);
   assert.match(html, /Серия Minecraft/);
   assert.match(html, /data-streak="1"/);
   assert.match(html, /1 день подряд/);
@@ -89,10 +90,10 @@ test("malformed and future dates cannot inject markup or invent additional squar
   const html = render(activity({ profileId: '<img src=x onerror="evil()">', days: [
     { date: '2026-12-02"><img src=x onerror="evil()">', played: true },
     { date: "2026-12-03", played: true }, { date: "2026-02-30", played: true },
-    { date: "2026-11-04", played: true }, { date: "2026-12-02", played: "true" },
+    { date: "2026-11-12", played: true }, { date: "2026-12-02", played: "true" },
     null, "2026-12-02", { date: "2026-12-02", played: false },
   ] }));
-  assert.equal(squares(html).length, 28);
+  assert.equal(squares(html).length, 20);
   assert.equal(squares(html).filter(item => item.includes('data-played="true"')).length, 0);
   assert.doesNotMatch(html, /<img|onerror|evil|style=|onclick=/);
   assert.match(squares(html).at(-1), /сегодня: ещё не играл/);
@@ -102,7 +103,7 @@ test("duplicate observed dates merge while leaving one square per day", () => {
   const html = render(activity({ days: [
     { date: "2026-12-02", played: true }, { date: "2026-12-02", played: false },
   ] }));
-  assert.equal(squares(html).length, 28);
+  assert.equal(squares(html).length, 20);
   assert.equal(squares(html).filter(item => item.includes('data-played="true"')).length, 1);
 });
 
@@ -149,7 +150,7 @@ test("a poll updates only an existing Home calendar, including unavailable recov
   assert.match(widget.outerHTML, /История дней временно недоступна/);
   assert.equal(update(activity({ streakDays: 10 })), true);
   assert.match(widget.outerHTML, /data-streak="10"/);
-  assert.equal(squares(widget.outerHTML).length, 28);
+  assert.equal(squares(widget.outerHTML).length, 20);
   widget = null;
   assert.equal(update(activity()), false);
 });

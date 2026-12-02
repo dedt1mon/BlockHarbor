@@ -95,6 +95,54 @@ def full_width_surface(page, selector):
     return bounds
 
 
+def check_appearance_layout(page):
+    """Measure the actual controls, including wrapped labels and equal button rows."""
+    layout = page.locator(".appearance-settings").evaluate("""panel => {
+      const rect = el => {const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
+      const style=getComputedStyle(panel),box=rect(panel),motion=panel.querySelector('.appearance-motion');
+      const elements=selector=>[...panel.querySelectorAll(selector)].map(rect);
+      return {viewport:innerWidth,content:{left:box.left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft),right:box.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight)},
+        colors:elements('.appearance-colors > fieldset'),keys:[...panel.querySelectorAll('[data-color-picker]')].map(el=>el.dataset.colorPicker),
+        options:elements('.appearance-options > label'),scale:rect(panel.querySelector('#uiScale')),
+        motion:{label:rect(motion),input:rect(motion.querySelector('input')),text:rect(motion.querySelector('span'))},
+        actions:rect(panel.querySelector('.appearance-actions')),buttons:elements('.appearance-actions > button')};
+    }""")
+    assert layout["keys"] == ["themeColor", "surfaceColor", "accentColor", "textColor"]
+    columns = 1 if layout["viewport"] <= 480 else 2
+    for group in (layout["colors"], layout["options"], layout["buttons"]):
+        for index, item in enumerate(group):
+            assert item["width"] > 0 and item["height"] > 0, layout
+            assert item["left"] >= layout["content"]["left"] - 1 and item["right"] <= layout["content"]["right"] + 1, layout
+            if index % columns:
+                previous = group[index - 1]
+                assert item["left"] > previous["right"] and abs(item["bottom"] - previous["bottom"]) <= 1, layout
+            elif index >= columns:
+                assert item["top"] >= group[index - columns]["bottom"], layout
+        if columns == 2:
+            assert abs(group[0]["width"] - group[1]["width"]) <= 1, layout
+    if columns == 2:
+        assert abs(layout["colors"][0]["top"] - layout["colors"][1]["top"]) <= 1, layout
+        assert abs(layout["colors"][2]["top"] - layout["colors"][3]["top"]) <= 1, layout
+        assert abs(layout["colors"][0]["left"] - layout["colors"][2]["left"]) <= 1, layout
+        assert layout["motion"]["label"]["left"] > layout["scale"]["right"], layout
+    motion = layout["motion"]
+    assert motion["input"]["right"] < motion["text"]["left"], layout
+    for item in (motion["input"], motion["text"]):
+        assert item["left"] >= motion["label"]["left"] - 1 and item["right"] <= motion["label"]["right"] + 1, layout
+        assert item["top"] >= motion["label"]["top"] - 1 and item["bottom"] <= motion["label"]["bottom"] + 1, layout
+    # Both buttons fill the available row, rather than leaving unused space.
+    buttons, actions = layout["buttons"], layout["actions"]
+    assert abs(actions["left"] - layout["content"]["left"]) <= 1 and abs(actions["right"] - layout["content"]["right"]) <= 1, layout
+    assert abs(buttons[0]["left"] - actions["left"]) <= 1, layout
+    assert abs(buttons[-1]["right"] - actions["right"]) <= 1, layout
+    if columns == 2:
+        assert abs(buttons[0]["top"] - buttons[1]["top"]) <= 1, layout
+        assert abs(buttons[0]["height"] - buttons[1]["height"]) <= 1, layout
+    else:
+        assert all(abs(button["width"] - actions["width"]) <= 1 for button in buttons), layout
+    return {"columns": columns, **layout}
+
+
 def check_live_layout(page, api, output, label):
     """Use trusted wheel input and resize the same Settings document both ways."""
     navigate(page, "settings", ".appearance-settings")
@@ -146,7 +194,7 @@ def check_live_layout(page, api, output, label):
         }"""), "A bottom Settings control cannot receive input: " + selector
 
     previous_size = None
-    for name, size in (("initial", original), ("small", {"width": 640, "height": 360}),
+    for name, size in (("initial", original), ("small", {"width": 640, "height": 360}), ("compact", {"width": 360, "height": 720}),
                        ("expanded", {"width": 1440, "height": 900}), ("restored", original)):
         if size == previous_size:
             continue
@@ -164,6 +212,7 @@ def check_live_layout(page, api, output, label):
             assert before["columns"] == 1, before
         if size["width"] == 1440:
             assert before["columns"] == 2, before
+        before["appearance"] = check_appearance_layout(page)
         geometry(page)
         maximum = before["scrollHeight"] - before["clientHeight"]
         after = None
@@ -326,10 +375,18 @@ def check_color_picker(page, key, restored_color, output, label):
     button.scroll_into_view_if_needed()
     dimensions = button.evaluate("""el => {
       const a=el.getBoundingClientRect(),b=document.querySelector('#'+el.dataset.colorPicker+'Hex').getBoundingClientRect();
-      return {swatch:{width:a.width,height:a.height,top:a.top},hex:{width:b.width,height:b.height,top:b.top}};
+      return {columns:getComputedStyle(el.closest('.appearance-color-fields')).gridTemplateColumns.split(' ').filter(track=>parseFloat(track)>0).length,
+        swatch:{width:a.width,height:a.height,top:a.top,bottom:a.bottom,left:a.left,right:a.right},
+        hex:{width:b.width,height:b.height,top:b.top,bottom:b.bottom,left:b.left,right:b.right}};
     }""")
-    for dimension in ("width", "height", "top"):
+    for dimension in ("width", "height"):
         assert abs(dimensions["swatch"][dimension] - dimensions["hex"][dimension]) <= 1, dimensions
+    if dimensions["columns"] == 2:
+        assert abs(dimensions["swatch"]["top"] - dimensions["hex"]["top"]) <= 1, dimensions
+        assert dimensions["hex"]["left"] > dimensions["swatch"]["right"], dimensions
+    else:
+        assert dimensions["hex"]["top"] > dimensions["swatch"]["bottom"], dimensions
+        assert abs(dimensions["swatch"]["left"] - dimensions["hex"]["left"]) <= 1, dimensions
     button.click()
     panel.wait_for(state="visible")
     assert button.get_attribute("aria-expanded") == "true"
@@ -428,6 +485,7 @@ def check_palettes(page, api, output, label, exhaustive):
         assert page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)") == 18
         assert page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
         assert api.preferences["reducedMotion"] is True
+        colors[-1]["appearanceLayout"] = check_appearance_layout(page)
         geometry(page)
         if index in (1, 3):
             page.locator(".appearance-settings").scroll_into_view_if_needed()
@@ -530,9 +588,10 @@ def check_appearance_reset(page, api, output, label):
     assert page.locator("#uiScale").input_value() == "100"
     assert not page.locator("#reducedMotion").is_checked()
     page.locator(".appearance-actions").scroll_into_view_if_needed()
+    layout = check_appearance_layout(page)
     geometry(page)
     page.screenshot(path=str(output / (label + "-appearance-defaults.png")))
-    return {"buttons": buttons, "swatchesAfterReload": swatches, "scale": 100, "reducedMotion": False, "persisted": True}
+    return {"buttons": buttons, "layout": layout, "swatchesAfterReload": swatches, "scale": 100, "reducedMotion": False, "persisted": True}
 
 
 def check_gallery(page, api, output, label):

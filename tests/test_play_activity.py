@@ -46,7 +46,7 @@ class PlayActivityTests(unittest.TestCase):
     def observe(self, profile=None, **fields):
         return self.activity.observe([{"profile": profile or self.first, "stage": "game", "processAlive": True, **fields}])
 
-    def test_new_feature_has_no_invented_history_and_28_dates_end_today(self):
+    def test_new_feature_has_no_invented_history_and_20_dates_end_today(self):
         # An old measured session or a touched Minecraft log is not a complete
         # calendar journal and must not silently backfill days on migration.
         with self.store.connection() as db:
@@ -58,8 +58,8 @@ class PlayActivityTests(unittest.TestCase):
         self.assertEqual(state["streakDays"], 0)
         self.assertEqual(state["totalDays"], 0)
         self.assertIsNone(state["flame"])
-        self.assertEqual(len(state["days"]), 28)
-        self.assertEqual(state["days"][0]["date"], "2026-11-05")
+        self.assertEqual(len(state["days"]), 20)
+        self.assertEqual(state["days"][0]["date"], "2026-11-13")
         self.assertEqual(state["days"][-1]["date"], "2026-12-02")
         self.assertFalse(any(row["played"] or row["anyPlayed"] for row in state["days"]))
 
@@ -202,9 +202,16 @@ class PlayActivityTests(unittest.TestCase):
             self.clock.advance(days=1)
         state = self.open().snapshot(self.first)
         self.assertEqual((state["streakDays"], state["flame"]), (100, "green"))
+        self.assertEqual(len(state["days"]), 20)
+        self.assertEqual(state["totalDays"], 100)
+        # The visible window does not truncate journals created in an earlier
+        # version, or cap a streak/flame at the number of rendered squares.
+        with self.store.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM play_activity_days").fetchone()[0], 100)
+        self.assertEqual(len(self.open().snapshot(self.first, days=100)["days"]), 100)
 
     def test_days_window_is_bounded(self):
-        for days in (0, -1, 367, True, "28"):
+        for days in (0, -1, 367, True, "20"):
             with self.subTest(days=days), self.assertRaises(ValueError):
                 self.activity.snapshot(self.first, days=days)
 

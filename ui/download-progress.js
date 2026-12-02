@@ -54,7 +54,7 @@
       title: catalog ? "Установка дополнений" : contentJob ? "Подготовка сборки" : pending?.title || "Загрузка файлов",
       message: contentJob ? job.message || "Установка файлов…" : pending?.message || "",
       metric: "", summary: "", value: null, maximum: 1,
-      details: catalog ? "batch" : contentJob || !pending ? "downloads" : "",
+      details: catalog ? "batch" : "",
       cancel: null,
     };
     if (task) {
@@ -141,7 +141,7 @@
     const details = find("[data-download-details]"), cancel = find("[data-download-cancel]");
     const batchVisible = Boolean(document.querySelector("#dialog[open] .batch-panel"));
     details.hidden = !model.details || model.details === "batch" && batchVisible;
-    details.textContent = model.details === "batch" ? "Подробнее" : "Открыть загрузки";
+    details.textContent = "Подробнее";
     cancel.hidden = !model.cancel;
     const key = cancelKey(model.cancel);
     cancel.disabled = Boolean(key && (cancelling === key || requestedCancellations.has(key) || model.cancel.requested));
@@ -162,10 +162,6 @@
     if (!target || target.disabled || !model) return;
     if (target.hasAttribute("data-download-details")) {
       if (model.details === "batch") window.BatchUI?.open();
-      else if (model.details) {
-        if (document.querySelector("#dialog")?.open) closeDialog();
-        await navigateFresh("settings", "downloads").catch(error => notice(error.message, true));
-      }
       return;
     }
     if (!target.hasAttribute("data-download-cancel") || !model.cancel) return;

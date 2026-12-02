@@ -8,7 +8,7 @@
 })(typeof window === "object" ? window : globalThis, () => {
   "use strict";
   const DAY = 86400000;
-  const WINDOW = 28;
+  const WINDOW = 20;
   const colors = [
     { threshold: 100, name: "green", title: "Зелёное" },
     { threshold: 75, name: "purple", title: "Фиолетовое" },
@@ -82,7 +82,7 @@
     }).join("");
     const summary = `${numberFormat.format(streak)} ${dayWord(streak)} подряд`;
     const detail = "Считается игра в любой сборке. Серия сбрасывается после целого дня без игры.";
-    return `<section class="play-activity" aria-label="Дни в Minecraft"><div class="play-activity__layout"><div class="play-activity__calendar"><div class="play-activity__label">Дни в этой сборке</div><div class="play-activity__days" role="list" aria-label="Последние 28 дней в выбранной сборке">${dates}</div></div><div class="play-activity__streak" title="${detail}"><div class="play-activity__label">Серия Minecraft</div><div class="play-activity__count" data-streak="${streak}"><strong aria-label="${escape(summary)}">${numberFormat.format(streak)} <span>${dayWord(streak)} подряд</span></strong>${flame(streak)}</div><span class="play-activity__sr">${detail}</span></div></div></section>`;
+    return `<section class="play-activity" aria-label="Дни в Minecraft"><div class="play-activity__layout"><div class="play-activity__calendar"><div class="play-activity__label">Дни в этой сборке</div><div class="play-activity__days" role="list" aria-label="Последние ${WINDOW} дней в выбранной сборке">${dates}</div></div><div class="play-activity__streak" title="${detail}"><div class="play-activity__label">Серия Minecraft</div><div class="play-activity__count" data-streak="${streak}"><strong aria-label="${escape(summary)}">${numberFormat.format(streak)} <span>${dayWord(streak)} подряд</span></strong>${flame(streak)}</div><span class="play-activity__sr">${detail}</span></div></div></section>`;
   }
 
   function update(activity) {

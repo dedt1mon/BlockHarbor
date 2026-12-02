@@ -6,6 +6,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from . import lifecycle
 from .steam_startup import startup_guard
 
 STEAM_FRIENDS = "steam://open/friends"
@@ -40,6 +41,7 @@ def start_background() -> bool:
     """Start an absent client quietly, leaving a running client's UI alone."""
     if sys.platform != "win32":
         return False
+    lifecycle.check()
     _, exe = _windows_steam()
     if exe is None:
         for variable in ("ProgramFiles(x86)", "ProgramFiles"):
@@ -50,7 +52,9 @@ def start_background() -> bool:
                 break
     if exe is None:
         return False
+    lifecycle.check()
     with startup_guard(exe) as absent:
+        lifecycle.check()
         if not absent:
             return False
         options = {}
@@ -60,9 +64,13 @@ def start_background() -> bool:
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = 0  # SW_HIDE; -silent also keeps Steam in its tray.
             options["startupinfo"] = startup
-        subprocess.Popen([str(exe), "-silent"], cwd=exe.parent, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         close_fds=True, **options)
+        # The native mutex still covers check plus CreateProcess. Cancellation
+        # is checked after potentially slow discovery, immediately at the spawn
+        # boundary; Steam remains an external client, not an owned helper.
+        with lifecycle.guard():
+            subprocess.Popen([str(exe), "-silent"], cwd=exe.parent, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             close_fds=True, **options)
         return True
 
 

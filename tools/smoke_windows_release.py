@@ -1,24 +1,36 @@
 """Real installer/packaged application smoke test on an ephemeral Windows CI runner."""
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
-import winreg
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.request import Request, ProxyHandler, build_opener
 from urllib.error import HTTPError
+from zipfile import ZipFile
 
-from windows_payload import read_payload
-from windows_signing import Signer
+if __package__:
+    from .windows_payload import read_payload
+    from .windows_signing import Signer
+else:
+    from windows_payload import read_payload
+    from windows_signing import Signer
 
 APP_REG = r"Software\BlockHarbor"
 UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
+DEVELOPMENT_ARCHIVE = "source/BlockHarbor-development.zip"
+DEVELOPMENT_ROOTS = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
+REQUIRED_DEVELOPMENT = frozenset({
+    "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
+    "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
+})
 
 
 def ensure_ci():
@@ -26,6 +38,8 @@ def ensure_ci():
             or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
             or os.getenv("GITHUB_REPOSITORY") != "dedt1mon/BlockHarbor"):
         raise RuntimeError("Run only on a clean official hosted Windows runner")
+    import winreg
+
     for key in (APP_REG, UNINSTALL_REG):
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0,
@@ -47,10 +61,87 @@ def install(setup, folder, *, upgrade=False):
 
 
 def check_registry(path, version):
+    import winreg
+
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG, 0,
                         winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
         assert winreg.QueryValueEx(key, "DisplayVersion")[0] == version
         assert Path(winreg.QueryValueEx(key, "InstallLocation")[0]).resolve() == path.resolve()
+
+
+def extract_development_sources(packaged, receipt):
+    """Restore test/build sources only for this hosted-runner acceptance gate.
+
+    The normal bootstrap keeps them archived. Extra development directories do
+    not replace its receipt members, and are never needed by the shipped UI.
+    """
+    packaged = Path(packaged).resolve()
+    source = packaged / DEVELOPMENT_ARCHIVE
+    entries = [row for row in receipt.get("Entries", []) if row.get("Name") == DEVELOPMENT_ARCHIVE]
+    if len(entries) != 1:
+        raise RuntimeError("Development archive must have exactly one verified receipt entry")
+    expected = entries[0]
+    if (type(expected.get("Size")) is not int or not 0 < expected["Size"] <= 64 * 1024**2
+            or not re.fullmatch(r"[a-f0-9]{64}", str(expected.get("Hash", "")))):
+        raise RuntimeError("Invalid development archive receipt")
+    info = source.lstat()
+    if (not stat.S_ISREG(info.st_mode) or source.is_symlink()
+            or getattr(info, "st_file_attributes", 0) & 0x400
+            or not source.resolve().is_relative_to(packaged)
+            or info.st_size != expected["Size"]):
+        raise RuntimeError("Missing, redirected or changed development archive")
+    with source.open("rb") as stream:
+        raw = stream.read(expected["Size"] + 1)
+    if len(raw) != expected["Size"] or hashlib.sha256(raw).hexdigest() != expected["Hash"]:
+        raise RuntimeError("Development archive failed SHA-256 verification")
+    with ZipFile(io.BytesIO(raw)) as archive:
+        members = archive.infolist()
+        if not 1 <= len(members) <= 10000 or sum(row.file_size for row in members) > 256 * 1024**2:
+            raise RuntimeError("Development archive exceeds acceptance limits")
+        paths, names = [], set()
+        for member in members:
+            path = PurePosixPath(member.filename)
+            parts = path.parts
+            if (len(parts) < 2 or member.orig_filename != member.filename
+                    or path.as_posix() != member.filename or parts[0] not in DEVELOPMENT_ROOTS
+                    or re.search(r'[\\:<>|?*\x00-\x1f]', member.filename)
+                    or any(part.startswith(".") or part.rstrip(" .") != part
+                           or part.casefold() in {"artifacts", "__pycache__"}
+                           or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", part, re.I)
+                           for part in parts)
+                    or path.suffix.casefold() == ".pyc"
+                    or not stat.S_ISREG(member.external_attr >> 16)
+                    or member.flag_bits & 1 or member.file_size > 32 * 1024**2):
+                raise RuntimeError("Unsafe development archive member: " + member.filename)
+            name = member.filename.casefold()
+            if name in names:
+                raise RuntimeError("Duplicate development archive member: " + member.filename)
+            names.add(name)
+            paths.append(parts)
+        if not REQUIRED_DEVELOPMENT <= {row.filename for row in members}:
+            raise RuntimeError("Development archive is missing required packaged acceptance scripts")
+        if any("/".join(parts[:index]).casefold() in names
+               for parts in paths for index in range(1, len(parts))):
+            raise RuntimeError("Conflicting development source file/directory paths")
+        roots = {parts[0] for parts in paths}
+        if any(os.path.lexists(packaged / name) for name in roots):
+            raise RuntimeError("Refusing to overwrite existing packaged development paths")
+        # Validate every member before touching the package, and let ZipFile
+        # verify each CRC while staging. A failed extraction publishes no roots.
+        with tempfile.TemporaryDirectory(prefix=".ci-development-", dir=packaged) as temporary:
+            staging = Path(temporary)
+            for member, parts in zip(members, paths):
+                target = staging.joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as incoming, target.open("xb") as outgoing:
+                    shutil.copyfileobj(incoming, outgoing)
+                if target.stat().st_size != member.file_size:
+                    raise RuntimeError("Incomplete development source member")
+            for name in sorted(roots):
+                if os.path.lexists(packaged / name):
+                    raise RuntimeError("Packaged development destination appeared during extraction")
+                (staging / name).rename(packaged / name)
+    return len(members)
 
 
 def test_runtime(installed, root, version):
@@ -140,6 +231,8 @@ def test_runtime(installed, root, version):
         assert packaged.is_relative_to(app_cache.resolve())
         receipt = json.loads((packaged / ".installed.json").read_text(encoding="utf-8"))
         assert receipt["Package"] == payload_hash.hex()
+        restored = extract_development_sources(packaged, receipt)
+        print(f"PASS: restored {restored} verified development files for packaged CI acceptance only")
         # Exercise the actual Windows path resolver and its missing-parent race
         # in the packaged runtime before any network-dependent preparation.
         subprocess.run([

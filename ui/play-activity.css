@@ -33,7 +33,7 @@
   overflow-wrap: anywhere;
 }
 .play-activity__days {
-  --activity-columns: 28;
+  --activity-columns: 20;
   display: grid;
   grid-template-columns: repeat(var(--activity-columns), minmax(0, .7rem));
   width: max-content;
@@ -110,15 +110,15 @@
 /* The query follows the hero's usable space, including text-scale changes.
    Media fallbacks cover browsers without container queries. */
 @media (max-width: 1180px) {
-  .play-activity__days { --activity-columns: 14; }
+  .play-activity__days { --activity-columns: 10; }
 }
 @container play-history (max-width: 37rem) {
-  .play-activity__days { --activity-columns: 14; }
+  .play-activity__days { --activity-columns: 10; }
 }
 @container play-history (max-width: 23rem) {
-  .play-activity__days { --activity-columns: 7; }
+  .play-activity__days { --activity-columns: 5; }
 }
 @media (max-width: 720px) {
-  .play-activity__days { --activity-columns: 7; }
+  .play-activity__days { --activity-columns: 5; }
   .play-activity__layout { padding: 11px 12px; }
 }

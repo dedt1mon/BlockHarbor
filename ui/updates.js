@@ -104,8 +104,7 @@
       : head("Загрузки и обновления", "", "Версии лаунчера, очередь файлов и результаты проверки.");
     return heading +
       `<div id="updatesScreen"><section class="panel updater-automatic">
-        <label class="updater-auto-control" for="automaticUpdates"><span><strong>Автоматически обновлять BlockHarbor</strong><span>Проверка при запуске и каждые 10 минут, пока открыт лаунчер.</span></span><input type="checkbox" id="automaticUpdates" role="switch" aria-describedby="automaticUpdateHelp" ${data?.autoEnabled ? "checked" : ""} ${data ? "" : "disabled"}></label>
-        <p id="automaticUpdateHelp" class="muted">Лаунчер скачает и проверит новую версию. Когда все игры, загрузки и операции завершатся и останется одно окно, BlockHarbor обновится и откроется снова. После обычного закрытия проверки и загрузки прекращаются.</p>
+        <label class="updater-auto-control" for="automaticUpdates"><span><strong>Автоматически обновлять BlockHarbor</strong><span id="automaticUpdateSchedule">Проверка при запуске и каждые 10 минут, пока открыт лаунчер.</span></span><input type="checkbox" id="automaticUpdates" role="switch" aria-describedby="automaticUpdateSchedule" ${data?.autoEnabled ? "checked" : ""} ${data ? "" : "disabled"}></label>
         <p id="automaticUpdateStatus" class="updater-auto-status" role="status"></p>
         <div id="updateRelease" class="updater-details" aria-live="polite">${releaseMarkup()}</div>
       </section><section class="panel transfer-panel"><div class="transfer-heading"><div><h2>Загрузки</h2><p class="muted">Файл появляется в сборке после проверки контрольной суммы.</p></div><div class="actions transfer-history-actions">${historyToggleMarkup()}${button("transferClear", "Очистить историю", "trash")}</div></div><div id="transferList">${data ? transfersMarkup() : '<p class="muted">Загружаем очередь…</p>'}</div></section></div>`;

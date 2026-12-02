@@ -16,6 +16,7 @@ import time
 _PROFILE = re.compile(r"[a-f0-9]{32}\Z")
 FLAMES = ((100, "green"), (75, "purple"), (50, "blue"), (25, "red"), (10, "orange"))
 OBSERVE_SECONDS = 30
+DISPLAY_DAYS = 20
 
 
 def flame_for_streak(days):
@@ -93,7 +94,7 @@ class PlayActivity:
                         and row.get("processAlive") is True)
             return self._record(profiles, moment)
 
-    def snapshot(self, profile_id=None, *, days=28):
+    def snapshot(self, profile_id=None, *, days=DISPLAY_DAYS):
         """Selected-build squares and the person's streak across all builds."""
         if type(days) is not int or not 1 <= days <= 366:
             raise ValueError("Неверное число дней истории.")

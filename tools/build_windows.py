@@ -27,6 +27,15 @@ from windows_payload import read_payload
 
 TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
+RUNTIME_DIRECTORIES = frozenset({"launcher", "ui", "bundled"})
+DEVELOPMENT_DIRECTORIES = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
+ROOT_DOCUMENTS = frozenset({
+    "README.md", "CHANGELOG.md", "THIRD_PARTY.md", "SECURITY.md", "SUPPORT.md",
+    "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "requirements.txt",
+    "LICENSE", "LICENSE.md", "LICENSE.txt", "NOTICE", "NOTICE.md", "NOTICE.txt",
+    "COPYING", "COPYING.md", "COPYING.txt",
+})
+DEVELOPMENT_ARCHIVE = "source/BlockHarbor-development.zip"
 
 
 def fetch(entry, cache):
@@ -125,12 +134,25 @@ def build_stub(go, stage):
         raise ValueError("Expected x64 Windows GUI executable")
 
 
+def _write_members(archive, files):
+    """Stable bytes independent of filesystem traversal order and file mtimes."""
+    names = [name.casefold() for name, _ in files]
+    if len(names) != len(set(names)):
+        raise ValueError("Duplicate payload member")
+    for name, path in sorted(files):
+        info = ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+        info.create_system = 3
+        info.compress_type = ZIP_DEFLATED
+        info.external_attr = 0o100644 << 16
+        archive.writestr(info, path.read_bytes(), compresslevel=8)
+
+
 def pack_program(stage, target):
     """Append the compressed runtime and application as one verified PE overlay."""
     # Do not publish an EXE which silently returns to the unavailable upstream
     # Maven servers because a pinned installer/library/source object was omitted.
     verify_staged(stage)
-    files = []
+    files, development = [], []
     for base in (stage, PROJECT):
         for path in base.rglob("*"):
             rel = path.relative_to(base)
@@ -145,17 +167,29 @@ def pack_program(stage, target):
                 continue
             if rel.as_posix() == "BlockHarbor.exe" or path.suffix == ".pyc":
                 continue
+            if base == PROJECT:
+                # Runtime files still receive the bootstrap's individual hash
+                # checks. Keep development sources together so a warm launch
+                # verifies one archive instead of opening hundreds of files.
+                # An unrelated build artifact must not silently enter the EXE.
+                if (path.suffix.casefold() == ".pyc"
+                        or any(part.casefold() in {"artifacts", "__pycache__"} for part in rel.parts)):
+                    continue
+                if rel.parts[0] in DEVELOPMENT_DIRECTORIES:
+                    development.append((rel.as_posix(), path))
+                    continue
+                if not (rel.parts[0] in RUNTIME_DIRECTORIES
+                        or rel.as_posix() == "main.py"
+                        or (len(rel.parts) == 1 and rel.name in ROOT_DOCUMENTS)):
+                    continue
             files.append((rel.as_posix(), path))
-    names = [name.casefold() for name, _ in files]
-    if len(names) != len(set(names)):
-        raise ValueError("Duplicate payload member")
-    with tempfile.TemporaryFile() as packed:
+    with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryFile() as packed:
+        source = Path(temporary) / "BlockHarbor-development.zip"
+        with ZipFile(source, "w") as archive:
+            _write_members(archive, development)
+        files.append((DEVELOPMENT_ARCHIVE, source))
         with ZipFile(packed, "w") as archive:
-            for name, path in sorted(files):
-                info = ZipInfo(name, (2026, 1, 1, 0, 0, 0))
-                info.compress_type = ZIP_DEFLATED
-                info.external_attr = 0o100644 << 16
-                archive.writestr(info, path.read_bytes(), compresslevel=8)
+            _write_members(archive, files)
         size = packed.tell()
         packed.seek(0)
         digest = sha256()

@@ -80,6 +80,8 @@ test("file percentages, bytes and speed come from active transfer counters", () 
   const h = harness();
   h.ui.observe(snapshot({contentTransfers: {tasks: [transfer()]}}));
   assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-details]"].hidden, true, "Downloads should not add a settings shortcut to progress");
+  assert.equal(h.fields["[data-download-cancel]"].hidden, false, "Transfer cancellation remains available");
   assert.equal(h.fields.progress.value, 1024);
   assert.equal(h.fields.progress.max, 4096);
   assert.equal(h.fields["[data-download-percent]"].textContent, "25%");
@@ -113,6 +115,8 @@ test("pack installation remains visible between files and hides after failure", 
   assert.equal(h.panel.hidden, false);
   assert.equal(h.fields.progress.value, undefined);
   assert.equal(h.fields["[data-download-cancel]"].hidden, true, "No unsupported job cancellation should be offered");
+  assert.equal(h.fields["[data-download-details]"].hidden, true);
+  assert.equal(h.fields[".download-progress-actions"].hidden, true, "Installation without cancellable transfers has no empty action row");
   h.ui.observe(snapshot({action: "packInstall", busy: false, ok: false, message: "Файл повреждён"}));
   assert.equal(h.panel.hidden, true);
   assert.deepEqual(h.notices, []);

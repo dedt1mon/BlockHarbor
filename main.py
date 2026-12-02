@@ -225,7 +225,17 @@ class App:
         try:
             friends.start_background()
         except OSError:
-            self.experience.notify("Не удалось запустить Steam автоматически. Открой его в разделе «Друзья».", "warning")
+            with lifecycle.guard():
+                self.experience.notify("Не удалось запустить Steam автоматически. Открой его в разделе «Друзья».", "warning")
+
+    def start_steam_in_background(self):
+        # Registry/process discovery is optional startup work. Use the existing
+        # tracked timer/activity path so HTTP can serve the first page without
+        # waiting for Windows, and X cancels any not-yet-committed Steam spawn.
+        try:
+            return self.later(0, self.start_steam)
+        except lifecycle.OperationCancelled:
+            return None
 
     def _recover_shared_state(self):
         # Another window could have crashed since this window was opened.
@@ -530,23 +540,29 @@ class App:
         s = self.store
         settings = s.settings()
         pid = settings.get("active")
-        job = self.ui_job_snapshot()
+        # A full response already reads the visible profile list below. Reuse
+        # one activity/notification snapshot throughout this response instead
+        # of rereading the same tables for its nested job and main-page state.
+        job = self.ui_job_snapshot(include_activity=False)
         profiles = s.all()
         details = self.experience.metadata()
+        try:
+            extra_folders = game_runs.profiles_with_folders(s.root, (row["id"] for row in profiles))
+        except (OSError, ValueError):
+            extra_folders = set()
         for profile in profiles:
             profile.update({key: value for key, value in details.get(profile["id"], {}).items() if key != "profile"})
             profile["steamNoticeAcknowledged"] = e4steam.notice_acknowledged(
                 settings, profile["id"], profile["version"], profile["loader"]
             )
-            try:
-                profile["extraGameFolders"] = game_runs.has_folders(s.root, profile["id"])
-            except (OSError, ValueError):
-                profile["extraGameFolders"] = False
+            profile["extraGameFolders"] = profile["id"] in extra_folders
         active = next(
             (profile for profile in profiles if profile["id"] == pid),
             profiles[0] if profiles else None,
         )
         pid = active["id"] if active else ""
+        activity = self._activity_state(pid, profiles=profiles)
+        job["playActivity"] = activity
         version, loader = (active["version"], active["loader"]) if active else ("", "")
         supported = bool(active and e4steam.support(version, loader))
         content = s.content(pid) if active else {kind: [] for kind in KINDS}
@@ -568,13 +584,13 @@ class App:
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
             "experience": {"preferences": self.experience.preferences()},
-            **self.experience.notification_state(),
+            **{key: job[key] for key in ("notificationUnread", "notificationLatest")},
             "steamAutoStart": settings.get("steamAutoStart", "0") == "1",
             "uninstall": uninstall.availability(),
             "profiles": profiles,
             "deletedProfiles": s.deleted(),
             "active": pid,
-            "playActivity": self._activity_state(pid),
+            "playActivity": activity,
             "contents": content,
             "steam": {
                 "supported": supported,
@@ -621,9 +637,10 @@ class App:
             "launcherCount": job["launcherCount"],
         }
 
-    def _activity_state(self, pid):
+    def _activity_state(self, pid, *, profiles=None):
         try:
-            profiles = self.store.all()
+            if profiles is None:
+                profiles = self.store.all()
             # Another window may archive this window's selected build. Match
             # state()'s visible fallback without changing its local selection.
             pid = next((row["id"] for row in profiles if row["id"] == pid),
@@ -878,7 +895,7 @@ class App:
                 sessions["runningCounts"][self.playing_id] = sessions["runningCounts"].get(self.playing_id, 0) + 1
             return {**self.job, **process, **sessions, "localGameRunning": process["gameRunning"], "updateAvailable": self.update_available()}
 
-    def ui_job_snapshot(self):
+    def ui_job_snapshot(self, *, include_activity=True):
         # UpdateService may call _can_update while holding its own lock. Read its
         # UI state only after job_snapshot releases jobs_lock, and never from
         # the internal job_snapshot used by that installation guard.
@@ -905,7 +922,8 @@ class App:
             if row.get("category") in {"content", "modpack", "community"} and row.get("state") in active
         ]}
         snapshot.update(self.experience.notification_state())
-        snapshot["playActivity"] = self._activity_state(self.store.get("active"))
+        if include_activity:
+            snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
                                       "message": "Компоненты BlockHarbor подготовлены. Лаунчер готов к работе."}
                                      if self.bootstrap_prepared else None)
@@ -2175,7 +2193,7 @@ def run():
                 print(url, flush=True)
             else:
                 app.window.show(url)
-                app.start_steam()
+                app.start_steam_in_background()
                 app.updates.start_auto()
             if not app.closing.is_set():
                 server.serve_forever(poll_interval=0.2)

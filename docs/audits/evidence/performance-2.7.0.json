@@ -1,0 +1,67 @@
+{
+  "baseline_commit": "4a4c8bad39089be8b93d6bd25cac066bc331f661",
+  "platform": "Linux",
+  "python": "3.12.16",
+  "started_at": "2026-12-02T22:11:22.989525+00:00",
+  "completed_at": "2026-12-02T22:11:30.224251+00:00",
+  "method": "Alternating sequential baseline/current pairs, three fresh-process runs for each profile count and variant, 100 state calls each; synthetic empty Vanilla profiles, no game or network. Includes requested 28-to-20 display window reduction. First response includes no warm-up; not EXE startup or download throughput.",
+  "coordination": "Measured after the full unittest suite completed, while the other agents paused builds and tests.",
+  "current_source_sha256": {
+    "main.py": "4b7803fa0036d46440b85dac5e980037f76e012fc52e6e449f7ce4d88c2a6f80",
+    "launcher/game_runs.py": "99fca3d4ee4c65b891c4d57bc900a01561e17454783ff7a206fc04467951f66d",
+    "launcher/play_activity.py": "35417cc0677244ee6cbf1776b5c2d7b03560a55994fac3d7b137518d53ebb638",
+    "launcher/friends.py": "2d74ac3394fad1fc112fc07ed522fbffb9feaf1341cc2197bef0a5dbd19be3f9"
+  },
+  "comparisons": [
+    {
+      "profiles": 1,
+      "before": {
+        "samples": 300,
+        "median_ms": 3.212,
+        "p95_ms": 3.847,
+        "first_response_median_ms": 4.541
+      },
+      "after": {
+        "samples": 300,
+        "median_ms": 2.527,
+        "p95_ms": 3.018,
+        "first_response_median_ms": 3.605
+      },
+      "median_reduction_percent": 21.3
+    },
+    {
+      "profiles": 100,
+      "before": {
+        "samples": 300,
+        "median_ms": 7.798,
+        "p95_ms": 9.258,
+        "first_response_median_ms": 9.061
+      },
+      "after": {
+        "samples": 300,
+        "median_ms": 2.716,
+        "p95_ms": 3.394,
+        "first_response_median_ms": 4.103
+      },
+      "median_reduction_percent": 65.2
+    }
+  ],
+  "payload_layout_measurement": {
+    "scope": "Project contribution only. For a fair comparison, local artifacts/unrelated files are excluded from the baseline too. Staged Python/runtime and pinned NeoForge payload are unchanged and excluded from both counts. No Windows launch timing is claimed.",
+    "before": {
+      "members": 422,
+      "installed_bytes": 15077868,
+      "packed_zip_bytes": 9909411
+    },
+    "after": {
+      "members": 137,
+      "installed_bytes": 12647714,
+      "packed_zip_bytes": 9889058
+    },
+    "development_files_preserved": 286,
+    "development_unpacked_bytes": 4707505,
+    "development_archive_bytes": 2277351,
+    "additional_unwanted_files_excluded": 10,
+    "measurement_note": "Same source tree and exclusions for both packaging rules, measured before this evidence document was added; the new document is another member inside the development ZIP. Staged runtime excluded from both counts."
+  }
+}

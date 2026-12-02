@@ -1,0 +1,145 @@
+"""The Windows release gate restores only verified development sources."""
+
+import hashlib
+import io
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from tools import smoke_windows_release as smoke
+
+
+class PackagedDevelopmentTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.counter = 0
+
+    def package(self, extra=(), *, missing=()):
+        self.counter += 1
+        root = self.root / str(self.counter)
+        (root / "source").mkdir(parents=True)
+        (root / "main.py").write_bytes(b"original runtime")
+        files = [(name, b"# packaged smoke script\n", stat.S_IFREG | 0o644)
+                 for name in sorted(smoke.REQUIRED_DEVELOPMENT - set(missing))]
+        files.extend(extra)
+        buffer = io.BytesIO()
+        with ZipFile(buffer, "w") as archive:
+            for name, contents, mode in files:
+                # Assign explicitly so Windows does not normalize malicious
+                # backslash names before the extraction gate can reject them.
+                info = ZipInfo()
+                info.filename = info.orig_filename = name
+                info.date_time = (2026, 1, 1, 0, 0, 0)
+                info.create_system = 3
+                info.external_attr = mode << 16
+                info.compress_type = ZIP_DEFLATED
+                archive.writestr(info, contents)
+        data = buffer.getvalue()
+        (root / smoke.DEVELOPMENT_ARCHIVE).write_bytes(data)
+        receipt = {"Entries": [{"Name": smoke.DEVELOPMENT_ARCHIVE,
+                                "Size": len(data), "Hash": hashlib.sha256(data).hexdigest()}]}
+        return root, receipt
+
+    def assert_runtime_untouched(self, root):
+        self.assertEqual((root / "main.py").read_bytes(), b"original runtime")
+        self.assertFalse(any(root.glob(".ci-development-*")))
+
+    def test_verified_sources_restore_all_development_roots_without_changing_runtime(self):
+        extra = [("docs/licenses/example.txt", b"upstream notice", stat.S_IFREG | 0o644),
+                 ("bridge/src/Bridge.java", b"bridge source", stat.S_IFREG | 0o644),
+                 ("community-registry/catalog.json", b"{}", stat.S_IFREG | 0o644)]
+        root, receipt = self.package(extra)
+        original = (root / smoke.DEVELOPMENT_ARCHIVE).read_bytes()
+        self.assertEqual(smoke.extract_development_sources(root, receipt), 7)
+        for name in smoke.REQUIRED_DEVELOPMENT:
+            self.assertEqual((root / name).read_bytes(), b"# packaged smoke script\n")
+        for name, contents, _ in extra:
+            self.assertEqual((root / name).read_bytes(), contents)
+        self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
+        self.assert_runtime_untouched(root)
+
+    def test_absent_archive_or_missing_required_script_never_skips_the_gate(self):
+        root, receipt = self.package()
+        (root / smoke.DEVELOPMENT_ARCHIVE).unlink()
+        with self.assertRaises(FileNotFoundError):
+            smoke.extract_development_sources(root, receipt)
+        for missing in smoke.REQUIRED_DEVELOPMENT:
+            with self.subTest(missing=missing):
+                root, receipt = self.package(missing=(missing,))
+                with self.assertRaisesRegex(RuntimeError, "missing required"):
+                    smoke.extract_development_sources(root, receipt)
+                self.assertFalse((root / "tools").exists())
+                self.assertFalse((root / "tests").exists())
+                self.assert_runtime_untouched(root)
+
+    def test_receipt_size_digest_and_unique_entry_are_required(self):
+        for change in ("missing", "duplicate", "size", "digest", "tamper"):
+            with self.subTest(change=change):
+                root, receipt = self.package()
+                row = receipt["Entries"][0]
+                if change == "missing":
+                    receipt["Entries"].clear()
+                elif change == "duplicate":
+                    receipt["Entries"].append(dict(row))
+                elif change == "size":
+                    row["Size"] += 1
+                elif change == "digest":
+                    row["Hash"] = "0" * 64
+                else:
+                    path = root / smoke.DEVELOPMENT_ARCHIVE
+                    data = bytearray(path.read_bytes())
+                    data[len(data) // 2] ^= 1
+                    path.write_bytes(data)
+                with self.assertRaises(RuntimeError):
+                    smoke.extract_development_sources(root, receipt)
+                self.assertFalse((root / "tools").exists())
+                self.assert_runtime_untouched(root)
+
+    def test_paths_cannot_escape_or_overwrite_runtime_or_include_hidden_artifacts(self):
+        names = ("../main.py", "main.py", "launcher/version.py", "runtime/python.exe",
+                 "/tools/absolute.py", "tools/../main.py", "tools//script.py", "tools/./script.py",
+                 r"tools\script.py", "tools/file:stream", "tools/CON.txt", "tools/trailing. ",
+                 "tools/.private/token", "tools/ARTIFACTS/token", "tools/__pycache__/cache.pyc",
+                 "tools/cache.PYC", "tools/bad\x00.py", "unknown/script.py")
+        for name in names:
+            with self.subTest(name=name):
+                root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])
+                with self.assertRaisesRegex(RuntimeError, "Unsafe"):
+                    smoke.extract_development_sources(root, receipt)
+                self.assertFalse((root / "tools").exists())
+                self.assert_runtime_untouched(root)
+
+    def test_symlinks_devices_and_directory_entries_are_rejected(self):
+        for mode in (stat.S_IFLNK | 0o777, stat.S_IFCHR | 0o600, stat.S_IFDIR | 0o755):
+            with self.subTest(mode=mode):
+                root, receipt = self.package([("tools/redirect", b"../main.py", mode)])
+                with self.assertRaisesRegex(RuntimeError, "Unsafe"):
+                    smoke.extract_development_sources(root, receipt)
+                self.assertFalse((root / "tools").exists())
+                self.assert_runtime_untouched(root)
+
+    def test_case_duplicates_and_file_directory_conflicts_fail_before_writes(self):
+        for names in (("tools/FILE.py", "tools/file.py"), ("tools/parent", "tools/parent/child.py")):
+            with self.subTest(names=names):
+                root, receipt = self.package([(name, b"source", stat.S_IFREG | 0o644) for name in names])
+                with self.assertRaisesRegex(RuntimeError, "Duplicate|Conflicting"):
+                    smoke.extract_development_sources(root, receipt)
+                self.assertFalse((root / "tools").exists())
+                self.assert_runtime_untouched(root)
+
+    def test_existing_destination_is_never_overwritten(self):
+        root, receipt = self.package()
+        existing = root / "tools"
+        existing.mkdir()
+        (existing / "keep.txt").write_bytes(b"preserve")
+        with self.assertRaisesRegex(RuntimeError, "overwrite"):
+            smoke.extract_development_sources(root, receipt)
+        self.assertEqual((existing / "keep.txt").read_bytes(), b"preserve")
+        self.assertFalse((root / "tests").exists())
+        self.assert_runtime_untouched(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

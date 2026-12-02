@@ -222,6 +222,42 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
         stale = project / "bundled" / "neoforge-21.1.267" / "objects" / entry["object"]
         stale.parent.mkdir(parents=True)
         stale.write_bytes(b"untrusted local smoke copy")
+        runtime = {
+            "main.py": b"entry point",
+            "launcher/service.py": b"runtime code",
+            "launcher/catalog.json": b"runtime catalog",
+            "ui/app.js": b"runtime interface",
+            "bundled/example/LICENSE.txt": b"bundled upstream license",
+            "THIRD_PARTY.md": b"runtime and development source locations",
+            "README.md": b"launcher documentation",
+            "requirements.txt": b"runtime dependencies",
+        }
+        development = {
+            "docs/addon-sources.md": b"corresponding source documentation",
+            "docs/licenses/example.txt": b"development license notice",
+            "tests/test_example.py": b"regression tests",
+            "tools/build_example.py": b"build script",
+            "bridge/src/main/java/Bridge.java": b"bridge source",
+            "community-registry/catalog.json": b"catalog source",
+        }
+        excluded = {
+            "artifacts/private-state.json": b"accidental build report",
+            "tools/artifacts/private-state.json": b"nested build report",
+            "docs/ARTIFACTS/private-state.json": b"Windows-cased build report",
+            "launcher/artifacts/cache.json": b"runtime build report",
+            "unrelated/private.json": b"unrelated local directory",
+            "secrets.txt": b"unexpected root file",
+            ".git/config": b"repository credentials",
+            ".github/workflows/private.yml": b"workflow credentials",
+            "tools/.private/token": b"hidden data",
+            "tools/__pycache__/build.cpython-313.pyc": b"cached bytecode",
+            "tools/build.PYC": b"Windows-cased bytecode",
+            "launcher/service.pyc": b"cached runtime bytecode",
+        }
+        for name, data in {**runtime, **development, **excluded}.items():
+            path = project / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
         (self.stage / "BlockHarbor.exe").write_bytes(b"test PE stub")
         target = self.root / "BlockHarbor.exe"
         with (patch.object(build_windows, "PROJECT", project),
@@ -231,6 +267,40 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
                 self.assertEqual(archive.read("bundled/bridge/bridge.jar"), bridge.read_bytes())
                 name = "bundled/neoforge-21.1.267/objects/" + entry["object"]
                 self.assertEqual(archive.read(name), self.payloads[entry["url"]])
+                for name, data in runtime.items():
+                    self.assertEqual(archive.read(name), data)
+                self.assertTrue(set(development).isdisjoint(archive.namelist()))
+                self.assertTrue(set(excluded).isdisjoint(archive.namelist()))
+                self.assertEqual(archive.read("bundled/neoforge-21.1.267/THIRD-PARTY-NOTICES.txt"),
+                                 (directory / "THIRD-PARTY-NOTICES.txt").read_bytes())
+                source = self.manifest["files"][-1]
+                self.assertEqual(archive.read("bundled/neoforge-21.1.267/objects/" + source["object"]),
+                                 self.payloads[source["url"]])
+                with zipfile.ZipFile(io.BytesIO(archive.read("source/BlockHarbor-development.zip"))) as sources:
+                    self.assertEqual(sources.namelist(), sorted(development))
+                    for name, data in development.items():
+                        self.assertEqual(sources.read(name), data)
+                    self.assertTrue(all(info.date_time == (2026, 1, 1, 0, 0, 0)
+                                        and info.create_system == 3 for info in sources.infolist()))
+            for path in project.rglob("*"):
+                if path.is_file():
+                    path.touch()
+            repeated = self.root / "repeated.exe"
+            build_windows.pack_program(self.stage, repeated)
+            self.assertEqual(repeated.read_bytes(), target.read_bytes(),
+                             "Runtime and development ZIP bytes must be stable across file mtimes")
+            with zipfile.ZipFile(io.BytesIO(), "w") as sources:
+                with self.assertRaisesRegex(ValueError, "Duplicate payload member"):
+                    build_windows._write_members(sources, [
+                        ("tests/EXAMPLE.py", bridge), ("tests/example.py", bridge),
+                    ])
+            collision = self.stage / "ui" / "app.js"
+            collision.parent.mkdir(parents=True)
+            collision.write_bytes(b"ambiguous staged runtime path")
+            with self.assertRaisesRegex(ValueError, "Duplicate payload member"):
+                build_windows.pack_program(self.stage, self.root / "duplicate-runtime.exe")
+            self.assertFalse((self.root / "duplicate-runtime.exe").exists())
+            collision.unlink()
             (directory / "objects" / self.manifest["files"][-1]["object"]).unlink()
             broken_target = self.root / "incomplete.exe"
             with self.assertRaisesRegex(bundle.BundleBuildError, "Missing or damaged staged"):

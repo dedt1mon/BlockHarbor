@@ -47,6 +47,9 @@ jobs:
         run: go test tools/bootstrap_payload.go tools/bootstrap_payload_test.go
       - name: Verify native window navigation and Runtime selection policy
         run: go test tools/native_window_policy.go tools/native_window_policy_test.go
+      - name: Verify full removal ownership and bounded shared-skin cleanup
+        working-directory: tools/data_cleanup
+        run: go test -count=1 -timeout=2m ./...
       - name: Validate JavaScript syntax
         shell: bash
         run: |
@@ -58,7 +61,7 @@ jobs:
           node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
           node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs tests/ui-warning-install.cjs
           node --test tests/desktop-runtime.cjs tests/ui-uninstall.cjs
-          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs
+          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs tests/ui-download-arrival.cjs
           node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
       - name: Verify shared UI geometry in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
@@ -83,7 +86,7 @@ jobs:
       - name: Verify background and warning installation in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
-      - name: Verify custom color pickers, build actions and desktop ownership in Chromium
+      - name: Verify saved colors under production CSP, memory controls and desktop ownership
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_desktop.py --output artifacts/ui-desktop
       - name: Save desktop interface preview
@@ -327,7 +330,7 @@ jobs:
         shell: pwsh
         run: ./tools/ensure_ci_webview2.ps1
 
-      - name: Verify rounded installer fields, classic window gestures and scrolling
+      - name: Verify installer fields, classic gestures and full data removal on Windows
         timeout-minutes: 10
         shell: pwsh
         run: |

@@ -884,11 +884,11 @@ function generalSettings() {
           "</option>",
       )
       .join("") +
-    '</select></label><p id="modeHelp"></p><label>Оперативная память для игры, МБ<input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="' +
+    '</select></label><p id="modeHelp"></p><div class="memory-setting"><label for="ram">Оперативная память для игры, МБ</label><div class="memory-field"><input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="' +
     (state.autoMemory ? "" : state.memory) +
     '" placeholder="Автоматически · ' +
     state.recommendedMemory +
-    '"></label><small class="note">Оставь поле пустым для автоматического выбора.</small>' +
+    '"><div class="memory-stepper"><button type="button" data-memory-step="1" aria-controls="ram" aria-label="Увеличить память на 256 МБ">' + ic("down") + '</button><button type="button" data-memory-step="-1" aria-controls="ram" aria-label="Уменьшить память на 256 МБ">' + ic("down") + '</button></div></div></div><small class="note">Оставь поле пустым для автоматического выбора.</small>' +
     '<div id="advancedAuth" class="stack"><label>Application (client) ID<input id="clientId" class="field" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="' +
     esc(state.clientId) +
     '"></label>' +
@@ -1758,6 +1758,7 @@ document.addEventListener("click", async (e) => {
       const build = state.profiles.find((p) => p.id === el.dataset.exportBuild);
       if (!build) return;
       return await withBuildRequest(build.id, async () => {
+        const arrival = window.DownloadArrivalUI?.capture(el);
         const progressId = "build-export:" + build.id;
         const preparationMessage = build.loader === "neoforge"
           ? "Готовим файлы NeoForge и ZIP «" + build.name + "»…"
@@ -1769,12 +1770,8 @@ document.addEventListener("click", async (e) => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({id: build.id, worlds: false, saveToDownloads: true}),
           });
-          if (!result.saved) throw Error("Лаунчер не подтвердил сохранение ZIP в «Загрузки».");
-          notice(result.loaderFiles
-            ? "ZIP сохранён в «Загрузки»: добавлены проверенные файлы NeoForge."
-            : build.loader === "neoforge"
-              ? "ZIP сохранён в «Загрузки». Файлы NeoForge будут загружены при первом запуске."
-              : "ZIP сохранён в «Загрузки»: " + result.name);
+          if (result.saved !== true) throw Error("Лаунчер не подтвердил сохранение ZIP в «Загрузки».");
+          window.DownloadArrivalUI?.complete(arrival);
         } finally { window.DownloadProgressUI?.end(progressId); }
       });
     }

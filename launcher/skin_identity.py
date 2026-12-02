@@ -2,8 +2,8 @@
 
 On the installed Windows data root, owner keys are backed up in the current
 user's Credential Manager. The private SQLite keeps its existing key format so
-older launcher releases remain compatible. The backup survives an application/
-data reinstall and is removable in Windows Credential Manager.
+older launcher releases remain compatible. App-only uninstall preserves the
+backup; explicit full removal clears it along with the app's local data.
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ class WindowsCredentials:
             raise OSError("Windows не разрешила сохранить ключ восстановления скина.")
 
     def delete(self, origin, name):
-        """Explicit credential removal; ordinary uninstall does not call this."""
+        """Explicit credential removal; app-only uninstall preserves the key."""
         if not self.api.CredDeleteW(self.target(origin, name), 1, 0) and ctypes.get_last_error() != 1168:
             raise OSError("Windows не разрешила удалить ключ восстановления скина.")
 

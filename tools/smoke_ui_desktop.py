@@ -25,6 +25,7 @@ DISPLAY_CASES = ((1280, 720, 1), (1366, 768, 1.25), (1920, 1080, 1.5), (1280, 72
 class DesktopAPI(FixtureAPI):
     def __init__(self, *, native=False):
         super().__init__()
+        self.preferences.update(themeColor="#1b2739", accentColor="#edbe5c")
         self.native = native
         self.empty = False
         self.uninstall_available = False
@@ -237,6 +238,80 @@ def save_palette(page, theme, accent):
     settle(page)
 
 
+def check_initial_swatches(page):
+    """Read both saved colors before clicking a picker or editing its HEX."""
+    observations = {}
+    for key in ("themeColor", "accentColor"):
+        value = page.locator(f"#{key}Hex").input_value().lower()
+        assert len(value) == 7 and value.startswith("#"), value
+        rgb = "rgb(" + ", ".join(str(int(value[start:start + 2], 16)) for start in (1, 3, 5)) + ")"
+        page.wait_for_function("""([key, expected]) => {
+          const fill=document.querySelector('#'+key+'Picker .appearance-swatch-fill');
+          return fill && getComputedStyle(fill).backgroundColor === expected;
+        }""", arg=[key, rgb], timeout=3000)
+        button = page.locator(f"#{key}Picker")
+        assert button.get_attribute("data-color-value") == value
+        assert button.get_attribute("aria-expanded") == "false"
+        observations[key] = {"hex": value, "rendered": rgb, "opened": False}
+    return observations
+
+
+def check_style_policy(page):
+    """Prove this browser rejects the old initial-style path, but permits CSSOM."""
+    result = page.evaluate("""() => {
+      const probe=document.createElement('div');
+      probe.hidden=true;
+      document.body.append(probe);
+      try {
+        probe.setAttribute('style','background-color: rgb(1, 2, 3)');
+        const inlineBlocked=getComputedStyle(probe).backgroundColor!=='rgb(1, 2, 3)';
+        probe.style.backgroundColor='rgb(7, 8, 9)';
+        return {inlineBlocked,cssomAllowed:getComputedStyle(probe).backgroundColor==='rgb(7, 8, 9)'};
+      } finally { probe.remove(); }
+    }""")
+    assert result == {"inlineBlocked": True, "cssomAllowed": True}, result
+    return result
+
+
+def check_memory_stepper(page, output, label):
+    field = page.locator("#ram")
+    up, down = page.locator('[data-memory-step="1"]'), page.locator('[data-memory-step="-1"]')
+    assert field.get_attribute("type") == "number"
+    assert [field.get_attribute(key) for key in ("min", "max", "step")] == ["1024", "32768", "256"]
+    assert page.locator('label[for="ram"]').inner_text() == "Оперативная память для игры, МБ"
+    field.fill("4096")
+    hover = []
+    for button in (up, down):
+        assert button.get_attribute("aria-label") and button.get_attribute("aria-controls") == "ram"
+        button.hover()
+        settle(page)
+        background = button.evaluate("el=>getComputedStyle(el).backgroundColor")
+        assert background == "rgba(0, 0, 0, 0)", background
+        hover.append(background)
+    up.click()
+    assert field.input_value() == "4352"
+    down.click()
+    assert field.input_value() == "4096"
+    field.focus()
+    page.keyboard.press("ArrowUp")
+    assert field.input_value() == "4352"
+    page.keyboard.press("ArrowDown")
+    assert field.input_value() == "4096"
+    field.fill("32768")
+    assert up.is_disabled() and down.is_enabled()
+    field.fill("1024")
+    assert down.is_disabled() and up.is_enabled()
+    field.fill("")
+    assert field.input_value() == "" and up.is_enabled() and down.is_enabled()
+    up.click()
+    assert field.input_value() == "1024"
+    field.fill("")
+    up.hover()
+    settle(page)
+    page.locator(".memory-setting").screenshot(path=str(output / (label + "-memory-hover.png")))
+    return {"hoverBackgrounds": hover, "step": 256, "keyboard": True, "bounds": [1024, 32768], "automaticValue": field.input_value()}
+
+
 def check_color_picker(page, key, restored_color, output, label):
     """Use the rendered square and native range keyboard input, never injected color events."""
     field = page.locator(f"#{key}Hex")
@@ -340,6 +415,7 @@ def check_palettes(page, api, output, label, exhaustive):
     for index, (theme, accent) in enumerate(choices):
         save_palette(page, theme, accent)
         colors.append(colors_and_contrast(page))
+        colors[-1]["swatchesAfterSave"] = check_initial_swatches(page)
         assert all(ratio >= 4.5 for ratio in colors[-1]["contrast"].values()), colors[-1]
         check_shell(page, api.native)
         if api.native:
@@ -383,6 +459,7 @@ def check_palettes(page, api, output, label, exhaustive):
     navigate(page, "settings", ".appearance-color")
     assert page.locator("#themeColorHex").input_value().lower() == expected["themeColor"]
     assert page.locator("#accentColorHex").input_value().lower() == expected["accentColor"]
+    colors[0]["swatchesAfterReload"] = check_initial_swatches(page)
     return colors
 
 
@@ -703,6 +780,10 @@ def main():
                         page.locator(".brand").screenshot(path=str(args.output / (label + "-brand.png")))
                         case["stage"] = "live-layout"
                         case["layout"] = check_live_layout(page, api, args.output, label)
+                        case["stage"] = "initial-settings-controls"
+                        case["contentSecurityPolicy"] = check_style_policy(page)
+                        case["initialSwatches"] = check_initial_swatches(page)
+                        case["memoryStepper"] = check_memory_stepper(page, args.output, label)
                         if not native:
                             case["stage"] = "palettes"
                             case["palettes"] = check_palettes(page, api, args.output, label, index == 0)

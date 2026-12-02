@@ -8,6 +8,7 @@ All production HTML, scripts and styles are loaded without an external network.
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
 import json
 import math
@@ -29,6 +30,23 @@ ORIGIN = "http://blockharbor.test"
 TOKEN = "ui-audit-fixture-token"
 LONG_NAME = "Сборка с длинным названием — исследование мира и совместная игра"
 SETTINGS_CASES = {(1920, 1080, 1), (1280, 720, 2)}
+
+
+def production_content_security_policy():
+    """Use the server's actual policy, without importing/starting the launcher."""
+    tree = ast.parse((ROOT / "main.py").read_text(encoding="utf-8"))
+    policies = [ast.literal_eval(node.args[1]) for node in ast.walk(tree)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "send_header" and len(node.args) >= 2
+                and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value == "Content-Security-Policy"]
+    assert len(policies) == 1, "Expected one production HTTP content security policy"
+    policy = policies[0]
+    assert "style-src 'self';" in policy and "'unsafe-inline'" not in policy
+    return policy
+
+
+PRODUCTION_CSP = production_content_security_policy()
 
 
 class FixtureAPI:
@@ -184,7 +202,8 @@ class FixtureAPI:
             if not path.startswith("/api/"):
                 file = UI / (path.lstrip("/") or "index.html")
                 assert file.is_file() and file.parent == UI, path
-                route.fulfill(body=file.read_bytes(), content_type=mimetypes.guess_type(file.name)[0] or "text/plain")
+                route.fulfill(body=file.read_bytes(), content_type=mimetypes.guess_type(file.name)[0] or "text/plain",
+                              headers={"Content-Security-Policy": PRODUCTION_CSP})
                 return
             if path.startswith("/api/window"):
                 if request.method == "POST":

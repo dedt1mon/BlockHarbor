@@ -5,6 +5,44 @@ The helper only operates on the current user's standard LocalAppData
 There is no configurable data-root argument. Personal data is preserved by
 default in the wizard and on every silent uninstall.
 
+## Shared-skin full removal (2.6.29)
+
+Explicit full removal also clears the current Windows user's generic
+`BlockHarbor/SharedSkin/v1/<origin-sha256>/<nickname>` credentials. App-only
+and silent uninstall, and cancellation before cleanup starts, preserve them.
+No credential or HTTP operation runs before registration/path validation,
+directory and EXE pins, bootstrap/session/legacy/game guards, and publication
+of the helper's own uninstall gate. A reparse point at the data root aborts
+full removal without following the target or touching credentials. A missing
+data root is recreated only at the fixed standard path to take the same
+barriers, then removed during successful cleanup.
+
+Before clearing local keys, the helper attempts authenticated `DELETE` against
+the fixed official HTTPS skin origin. Redirects are refused. Only validated
+keys from matching local credentials and completed SQLite snapshots are sent,
+with an eight-second shared network deadline and a three-second request limit.
+An unknown origin is cleared locally without contacting that origin or sending
+its key to the official service. A nickname alone never authorizes removal.
+
+Database reading loads `winsqlite3.dll` from System32 and uses UTF-8 file URIs
+with `mode=ro&immutable=1`. Parent and leaf identities remain pinned; regular
+bounded files with no journal/WAL/SHM are required. The helper never follows a
+rollback junction, repairs a database, or creates SQLite sidecars. It reads
+the main database and at most 24 backup snapshots, with a shared two-second
+SQLite progress deadline and bounded rows/field sizes. Go pointer conversions
+for SQLite open/prepare stay directly in `syscall.SyscallN` to retain the
+compiler's pointer lifetime guarantees.
+
+Remote failure does not prevent requested local deletion. Exit `0` means
+local cleanup completed and every discovered remote removal was confirmed;
+exit `3` means local cleanup completed but remote removal was not fully
+confirmed. NSIS accepts `3`, removes the application, and explains on the finish
+page that the shared record may remain. Lost keys, unknown origins, unreadable
+snapshots and connectivity failures cannot be presented as a released nickname.
+A local credential or file error returns `2`, stops further application and
+registration removal, and reports any work already completed. No other Windows
+credential namespace, Microsoft account or Steam account is deleted.
+
 ## Why the old gate publication failed
 
 The reported `renameat launcher-sessions/uninstall-*.tmp -> update.json`
@@ -38,4 +76,12 @@ paths, and link-safe tree removal. Windows tests also cover native directory
 pins, a live launcher byte lock, stale/live/malformed update gates, a failed
 partial gate write followed by a successful retry, release of the bootstrap
 barrier after an aborted removal, and a complete cleanup/teardown of an
-isolated temporary fixture. No test targets real user data.
+isolated temporary fixture. Shared-skin tests cover namespace and origin
+boundaries, fixed-origin requests with redirects refused, the common deadline,
+offline local cleanup, and rejection before any identity operation when a
+barrier is absent. Native tests use unique credential fixtures to verify actual
+WinCred round trips and replacement protection, plus read-only SQLite with
+Cyrillic paths, sidecar rejection, rollback junctions, missing roots and root
+creation races. No test targets real user data. Run `go test ./...` in this
+directory on Windows for the native cases; a portable run does not establish
+WinCred, SQLite ABI or actual NSIS behavior.

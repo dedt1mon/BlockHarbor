@@ -95,6 +95,7 @@ STATIC = {
     "/updates.js": "updates.js",
     "/updates.css": "updates.css",
     "/download-progress.js": "download-progress.js",
+    "/download-arrival.js": "download-arrival.js",
     "/download-progress.css": "download-progress.css",
     "/pack-hub.js": "pack-hub.js",
     "/pack-hub.css": "pack-hub.css",

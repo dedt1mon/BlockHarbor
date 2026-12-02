@@ -1,5 +1,8 @@
 # Подпись издателя Windows
 
+Практическая инструкция для Windows 11 и PowerShell 5.1.
+Условия сервисов и официальные ссылки проверены **02.12.2026**.
+
 Начиная с 2.6.24 сборка BlockHarbor подготовлена к Authenticode. **По умолчанию
 подпись выключена.** Изменение исходников само по себе не выдаёт сертификат,
 не подтверждает личность издателя и не создаёт репутацию SmartScreen.
@@ -9,6 +12,57 @@
 отпечаток сертификата и наличие временной метки. `mode: none` и `NotSigned`
 означают неподписанный выпуск. Если подпись явно включена, её ошибка останавливает
 сборку: автоматического выпуска неподписанного файла вместо подписанного нет.
+
+## С чего начать владельцу BlockHarbor
+
+Для текущего установщика EXE нужен публично доверенный **Code Signing /
+Authenticode** сертификат или сервис подписи. В Windows будет показано
+подтверждённое имя издателя — ФИО либо юридическое название/проверенное
+торговое имя. Название продукта `BlockHarbor` и ник `DedTimon` сами по себе
+не подтверждают личность.
+
+| Путь | Применимость к нынешнему проекту |
+| --- | --- |
+| Публичная CA + токен/HSM/cloud-провайдер Windows | Готовый технический путь через режим `store`. Сначала получить письменное подтверждение, что CA обслужит настоящего издателя из РФ. |
+| Azure Artifact Signing | Режим `artifact` уже поддержан в CI, но Public Trust недоступен издателям с местонахождением в РФ по текущему списку Microsoft; подробности ниже. |
+| Microsoft Store | Для MSIX Store подписывает пакет после сертификации. Для нынешнего EXE собственная Authenticode-подпись всё равно обязательна; смена упаковки и проверка доступности Partner Center — отдельная работа. |
+| SignPath Foundation | Заявка возможна лишь при выполнении условий OSS-программы. Текущий публичный репозиторий сам по себе этого не подтверждает. |
+
+Порядок действий:
+
+1. Определи, кто издатель: физическое лицо либо реальная организация. До оплаты
+   попроси выбранную CA письменно подтвердить выпуск для твоего типа заявителя,
+   страны и адреса; перечень документов; возможность оплаты; доставку токена
+   либо доступ к cloud HSM; продление и отзыв. У DigiCert, Sectigo или GlobalSign
+   наличие страницы заказа не подтверждает доступность услуги для заявителя
+   из РФ. Указывай действительные сведения.
+2. Уточни поддержку Windows SignTool через CSP/KSP и Windows certificate store,
+   RFC 3161 timestamp URL, доступность цепочки и проверки отзыва с твоего
+   Windows-хоста. Поддерживаемые варианты хранения ключей включают токен,
+   HSM и облачный HSM; пример — [документация DigiCert о provisioning](https://docs.digicert.com/en/certcentral/order-and-manage-certificates/manage-certificate-orders/identify-the-provisioning-method-on-a-code-signing-order.html).
+3. Пройди проверку издателя, получи сертификат и установи провайдер ключа по
+   инструкции CA. Закрытый ключ остаётся у провайдера/в токене; в GitHub и
+   сообщения его не передают.
+4. На подготовленном Windows-хосте выполни приведённую ниже сборку `store`.
+   Она подписывает вложенные компоненты до упаковки, а затем конечные EXE.
+5. Проверь отчёт и установку на отдельной чистой Windows-машине/VM с обычными
+   доверенными корнями. Публикуй прошедший проверку комплект вместе с
+   `BlockHarbor-signatures.json`, `BlockHarbor-update.json` и `SHA256SUMS.txt`.
+
+Различие Store/MSIX и Store/EXE описано в
+[вариантах подписи Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+и [требованиях Store к MSI/EXE](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/app-package-requirements).
+Публикация нынешнего EXE в Store не выдаёт ему бесплатную подпись Microsoft.
+
+**SignPath сейчас не является подтверждённым бесплатным решением для BlockHarbor.**
+В текущем репозитории есть лицензии сторонних компонентов, но отдельная
+OSI-лицензия на собственный код BlockHarbor не объявлена. Её выбор — решение
+автора. По [условиям Foundation](https://signpath.org/terms) нужны подходящая
+OSS-лицензия, соблюдение правил компонентов, проверяемая сборка, роли команды
+и одобрение выпуска. Сертификат принадлежит SignPath Foundation. Кроме того,
+Foundation ограничивает подпись чужих upstream-бинарников: нынешний этап
+подписывания runtime пришлось бы отдельно согласовать и адаптировать.
+Принятие заявки не гарантируется; эта инструкция не меняет лицензию проекта.
 
 ## Что необходимо предоставить издателю
 
@@ -22,9 +76,16 @@
 Владелец проекта самостоятельно оформляет Azure-подписку, проходит identity
 validation, создаёт Artifact Signing account и **Public Trust certificate
 profile**. Public Trust Test и Private Trust не предназначены для публичного
-выпуска этого приложения. Регион сервиса и возможность проверки физического
-лица/организации зависят от доступности Microsoft; язык пользователя её не
-определяет. Проверять доступность нужно до оформления сервиса.
+выпуска этого приложения.
+
+По [актуальному quickstart Microsoft](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
+на 02.12.2026 Public Trust доступен организациям в США, Канаде, ЕС,
+Великобритании, Австралии, Новой Зеландии, Японии, Южной Корее, Сингапуре,
+Швейцарии, Норвегии и Израиле; физическим лицам — в США и Канаде.
+**Россия не входит ни в один список.** Выбор другого Azure-региона не меняет
+местонахождение и документы издателя. Private Trust не заменяет публичное
+доверие Windows. Если реальный издатель отвечает требованиям поддерживаемой
+юрисдикции, продолжить можно после проверки его собственной доступности.
 
 Microsoft описывает необходимые account, identity validation, certificate
 profile и роль **Artifact Signing Certificate Profile Signer** в
@@ -94,28 +155,116 @@ runner. Публичная CA должна проверить личность �
 Владелец устанавливает драйвер/провайдер своей CA, делает выданный сертификат
 доступным в Windows certificate store и обеспечивает доступ процесса сборки к
 его закрытому ключу. Авторизация токена/HSM выполняется предусмотренным CA
-способом. Затем в окружении процесса задаются:
+способом. Подготовь Python и Go версий из `.github/workflows/release.yml`,
+Windows SDK с x64 SignTool и MSYS2 CLANG64 с пакетами
+`mingw-w64-clang-x86_64-nsis` и `mingw-w64-clang-x86_64-clang`.
+Нужен NSIS с AMD64 stubs/plugins; обычной 32-битной установки NSIS недостаточно.
+
+В PowerShell 5.1, открытом в корне репозитория, сначала посмотри доступные
+сертификаты. Публичные Subject и Thumbprint не являются закрытым ключом:
 
 ```powershell
-$env:BLOCKHARBOR_SIGN_MODE = 'store'
-$env:BLOCKHARBOR_SIGN_SUBJECT = '<точный Subject выданного сертификата>'
-$env:BLOCKHARBOR_SIGN_THUMBPRINT = '<40 шестнадцатеричных символов thumbprint>'
-$env:BLOCKHARBOR_SIGN_TIMESTAMP = '<RFC 3161 URL от вашей CA>'
-$env:BLOCKHARBOR_SIGN_STORE = 'My'
-$env:BLOCKHARBOR_SIGN_STORE_LOCATION = 'CurrentUser'
-# При необходимости: полный путь к установленному x64 signtool.exe
-$env:BLOCKHARBOR_SIGNTOOL = '<путь к signtool.exe>'
-python tools/windows_signing.py check
-python tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --version 2.6.24
+Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+    Select-Object Subject, Thumbprint, NotAfter, HasPrivateKey
 ```
 
-`BLOCKHARBOR_SIGN_STORE_LOCATION` также допускает `LocalMachine`; для обоих
+Затем выполни сборку. Введи thumbprint именно выданного CA сертификата и
+timestamp URL из инструкции этой CA; поправь `C:\msys64`, если MSYS2 установлен
+в другой каталог. Выходной каталог создаётся рядом с репозиторием и должен
+быть новым. `$ErrorActionPreference` сам по себе не проверяет коды native EXE
+в PowerShell 5.1, поэтому каждая внешняя команда проходит через явную проверку.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+function Invoke-BhCommand {
+    param([string]$Command, [string[]]$Arguments)
+    & $Command @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Command завершился с кодом $LASTEXITCODE"
+    }
+}
+
+$bhThumbprint = (Read-Host 'Thumbprint сертификата Code Signing').Replace(' ', '').ToUpperInvariant()
+if ($bhThumbprint -notmatch '^[0-9A-F]{40}$') { throw 'Нужен полный SHA-1 thumbprint из 40 символов' }
+$bhCertificate = Get-Item -LiteralPath ('Cert:\CurrentUser\My\' + $bhThumbprint)
+if (-not $bhCertificate.HasPrivateKey) { throw 'Сертификат не связан с доступным провайдером закрытого ключа' }
+
+$env:BLOCKHARBOR_SIGN_MODE = 'store'
+$env:BLOCKHARBOR_SIGN_SUBJECT = $bhCertificate.Subject
+$env:BLOCKHARBOR_SIGN_THUMBPRINT = $bhThumbprint
+$env:BLOCKHARBOR_SIGN_TIMESTAMP = Read-Host 'RFC 3161 timestamp URL от CA'
+$env:BLOCKHARBOR_SIGN_STORE = 'My'
+$env:BLOCKHARBOR_SIGN_STORE_LOCATION = 'CurrentUser'
+# SignTool выбирается из Windows SDK. При необходимости задай полный путь:
+# $env:BLOCKHARBOR_SIGNTOOL = 'C:\...\x64\signtool.exe'
+
+$bhMsysRoot = 'C:\msys64'
+$bhNsis = Join-Path $bhMsysRoot 'clang64\bin\makensis.exe'
+$bhNsisRoot = Join-Path $bhMsysRoot 'clang64\share\nsis'
+$bhCompiler = Join-Path $bhMsysRoot 'clang64\bin\clang.exe'
+foreach ($bhPath in @($bhNsis, $bhCompiler,
+    (Join-Path $bhNsisRoot 'Stubs\zlib-amd64-unicode'),
+    (Join-Path $bhNsisRoot 'Plugins\amd64-unicode\nsDialogs.dll'))) {
+    if (-not (Test-Path -LiteralPath $bhPath)) { throw "Не найден компонент сборки: $bhPath" }
+}
+
+Invoke-BhCommand 'python' @('-m', 'pip', 'install', '-r', 'requirements.txt')
+Invoke-BhCommand 'python' @('tools/windows_signing.py', 'check')
+$bhVersion = (Invoke-BhCommand 'python' @('-c', 'from launcher.version import VERSION; print(VERSION)') | Out-String).Trim()
+if ($bhVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Не удалось определить VERSION из исходников' }
+$bhOutput = Join-Path (Split-Path (Get-Location).Path -Parent) ('BlockHarbor-signed-{0}-{1}' -f $bhVersion, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+if (Test-Path -LiteralPath $bhOutput) { throw 'Выбери новый каталог результата' }
+$bhPortable = Join-Path $bhOutput 'portable'
+$bhRelease = Join-Path $bhOutput 'release'
+New-Item -ItemType Directory -Path $bhRelease -Force | Out-Null
+$bhPortableExe = Join-Path $bhPortable 'BlockHarbor.exe'
+$bhSetup = Join-Path $bhRelease ('BlockHarbor-Setup-{0}.exe' -f $bhVersion)
+
+Invoke-BhCommand 'python' @('tools/build_windows.py', '--output', $bhPortable)
+Invoke-BhCommand 'python' @('tools/build_installer.py', '--launcher', $bhPortableExe,
+    '--output', $bhSetup, '--version', $bhVersion, '--makensis', $bhNsis,
+    '--nsisdir', $bhNsisRoot, '--go', 'go', '--cc', $bhCompiler,
+    '--project-url', 'https://github.com/dedt1mon/BlockHarbor')
+Copy-Item -LiteralPath $bhPortableExe -Destination (Join-Path $bhRelease 'BlockHarbor.exe')
+Invoke-BhCommand 'python' @('tools/windows_signing.py', 'verify', $bhSetup, $bhPortableExe)
+Invoke-BhCommand 'python' @('tools/windows_signing.py', 'report', '--output',
+    (Join-Path $bhRelease 'BlockHarbor-signatures.json'), $bhSetup, $bhPortableExe)
+Invoke-BhCommand 'python' @('tools/release_update_manifest.py', '--version', $bhVersion,
+    '--installer', $bhSetup, '--output', (Join-Path $bhRelease 'BlockHarbor-update.json'))
+
+$bhFiles = @(('BlockHarbor-Setup-{0}.exe' -f $bhVersion), 'BlockHarbor.exe',
+    'BlockHarbor-update.json', 'BlockHarbor-signatures.json')
+$bhSums = foreach ($bhName in $bhFiles) {
+    $bhHash = (Get-FileHash -LiteralPath (Join-Path $bhRelease $bhName) -Algorithm SHA256).Hash.ToLowerInvariant()
+    '{0}  {1}' -f $bhHash, $bhName
+}
+[IO.File]::WriteAllLines((Join-Path $bhRelease 'SHA256SUMS.txt'), [string[]]$bhSums, [Text.UTF8Encoding]::new($false))
+Get-Content -LiteralPath (Join-Path $bhRelease 'BlockHarbor-signatures.json') -Raw -Encoding UTF8
+Write-Host "Проверенный комплект: $bhRelease"
+```
+
+`BLOCKHARBOR_SIGN_STORE_LOCATION` также допускает `LocalMachine`; в этом случае
+замени и путь выбора сертификата на `Cert:\LocalMachine\My`. Для обоих
 вариантов нужны корректные разрешения на ключ. `/sha1` здесь выбирает сертификат
 по thumbprint; алгоритм подписи файла и timestamp остаётся SHA-256. Скрипт не
 экспортирует ключ, не устанавливает доверенные корни и не генерирует сертификат.
 Hosted workflow этого репозитория поддерживает `none` и `artifact`; вариант
 `store` предназначен для внешне подготовленного владельцем Windows-хоста.
+Подключённый к твоему ПК USB-токен сам по себе не становится доступным
+GitHub-hosted runner.
+
+В отчёте ожидаются `mode: "store"` и для обоих EXE — `status: "Valid"`,
+`type: "Authenticode"`, `timestamp: true`, выбранные Subject и thumbprint.
+Команда `check` проверяет конфигурацию; реальная доступность ключа и доверие
+подтверждаются последующими `sign`/`verify` в сборке. При любой ошибке остановись
+на её причине: не переключай результат на `none` ради успешного завершения.
+
+На отдельной чистой Windows-машине/VM проверь свойства обоих EXE:
+**Цифровые подписи → Сведения**, издателя и результат проверки. Установи пакет,
+проверь запуск, обновление/сохранение данных и установленный `Uninstall.exe`.
+Для автоматизированного сценария в чистой тестовой среде предназначен
+`tools/smoke_windows_release.py`; он действительно устанавливает и удаляет
+приложение. После подписи и расчёта manifest/hash публикуемые EXE не редактируют.
 
 ## Порядок сборки и проверки
 
@@ -132,8 +281,10 @@ Hosted workflow этого репозитория поддерживает `none
 2. Runtime и исходники упаковываются в ZIP внутри Go bootstrap. Подписывается
    окончательный portable `BlockHarbor.exe`, затем снова проверяется его
    встроенный пакет.
-3. Builder проверяет portable, подписывает собственный cleanup helper и передаёт
-   в NSIS hook `!uninstfinalize`, который подписывает созданный uninstaller.
+3. Builder проверяет portable, подписывает собственные cleanup helper
+   (`BlockHarborDataCleanup.exe`) и DLL оформления (`BlockHarborTheme.dll`),
+   затем передаёт в NSIS hook `!uninstfinalize`, который подписывает созданный
+   uninstaller.
 4. Подписывается готовый Setup. Только после этого CI создаёт signature report,
    update manifest и SHA-256 для публикуемых байтов. После подписи EXE не меняются.
 5. Windows smoke устанавливает приложение в путь с кириллицей, проверяет копию
@@ -198,10 +349,11 @@ SmartScreen. Самоподписанный сертификат не решае
 все будущие сторонние файлы доверенными и не гарантирует прохождение Smart App
 Control для произвольной сборки модов.
 
-Официальные разъяснения, проверенные 01.12.2026:
+Официальные разъяснения, проверенные 02.12.2026:
 
 - [SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
-- [Варианты подписи и доступность Artifact Signing](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+- [Варианты подписи, включая различие Store/MSIX и Store/EXE](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+- [Текущий список стран для Artifact Signing Public Trust](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
 - [Smart App Control](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/smart-app-control)
 
 В среде разработки проверены чтение payload, порядок signing-операций и отказ

@@ -2178,6 +2178,36 @@ select.field:focus,
 }
 
 /* Shared asynchronous-operation UI. Counts and status changes never resize controls. */
+.download-arrival {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 10000;
+  display: flex;
+  width: 36px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--selection-border);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--lime);
+  box-shadow: 0 3px 12px #0003;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity;
+}
+.download-arrival svg { width: 28px; height: 20px; }
+.header-downloads.download-arrival-received,
+#windowBar button[data-native-window="downloads"].download-arrival-received {
+  color: var(--lime);
+  background: var(--selection-fill);
+  box-shadow: inset 0 0 0 1px var(--selection-border);
+}
+@media (forced-colors: active) {
+  .download-arrival { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .header-downloads.download-arrival-received,
+  #windowBar button[data-native-window="downloads"].download-arrival-received { outline: 1px solid Highlight; }
+}
 .notification-bell, .batch-toggle { position: relative; flex: none; }
 .notification-dot {
   position: absolute;

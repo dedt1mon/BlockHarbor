@@ -597,8 +597,8 @@ FunctionEnd
 
 Function un.UpdateUninstallSummary
     ${If} $RemoveData == 1
-        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor. Удаление данных нельзя отменить.$\r$\nКлючи восстановления общих скинов останутся в хранилище Windows."
-        StrCpy $UninstallFinishText "Приложение, ярлыки и выбранные локальные данные BlockHarbor удалены.$\r$\n$\r$\nТвои учётные записи Microsoft и Steam сохранены."
+        StrCpy $UninstallSummary "Удаляются BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor. Отменить удаление нельзя.$\r$\nКлючи общих скинов в Windows тоже будут удалены.$\r$\nБез связи с сервисом или прежнего ключа общая запись может остаться."
+        StrCpy $UninstallFinishText "Приложение, ярлыки, локальные данные и ключи общих скинов BlockHarbor удалены.$\r$\n$\r$\nТвои учётные записи Microsoft и Steam сохранены."
     ${Else}
         StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и его ярлыки. Сборки, миры, настройки и остальные данные останутся в %LOCALAPPDATA%\BlockHarbor."
         StrCpy $UninstallFinishText "Приложение BlockHarbor и его ярлыки удалены.$\r$\n$\r$\nСборки, миры, настройки и загруженные компоненты сохранены в %LOCALAPPDATA%\BlockHarbor. Они будут доступны после повторной установки."
@@ -628,16 +628,16 @@ Function un.RemoveDataPage
     Pop $0
     ; End the radio group here so Up/Down wrap between the two choices.
     ${NSD_AddStyle} $0 ${WS_GROUP}
-    ${NSD_CreateLabel} 12u 69u 94% 36u "Безвозвратно: сборки, миры, резервные копии, скриншоты, скины, настройки, кэши, компоненты и локальные данные входа Prism.$\r$\nКлючи восстановления общих скинов останутся в хранилище Windows."
+    ${NSD_CreateLabel} 12u 69u 94% 48u "Безвозвратно: сборки, миры, резервные копии, скриншоты, скины, настройки, компоненты и локальные данные входа.$\r$\nКлючи общих скинов в Windows тоже будут удалены.$\r$\nБез связи с сервисом или прежнего ключа общая запись может остаться."
     Pop $0
     Call un.CheckRegisteredInstall
     ${If} $RegisteredUninstall == 1
-        ${NSD_CreateLabel} 0 112u 100% 28u "Папка данных: %LOCALAPPDATA%\BlockHarbor.$\r$\nУчётные записи Microsoft и Steam сохранятся."
+        ${NSD_CreateLabel} 0 121u 100% 19u "Папка данных: %LOCALAPPDATA%\BlockHarbor.$\r$\nУчётные записи Microsoft и Steam сохранятся."
         Pop $0
     ${Else}
         StrCpy $RemoveData 0
         EnableWindow $RemoveDataRadio 0
-        ${NSD_CreateLabel} 0 112u 100% 28u "Полная очистка недоступна: эта папка не совпадает с зарегистрированной установкой BlockHarbor."
+        ${NSD_CreateLabel} 0 121u 100% 19u "Полная очистка недоступна: эта папка не совпадает с зарегистрированной установкой BlockHarbor."
         Pop $0
     ${EndIf}
     ${If} $RemoveData == 1
@@ -688,7 +688,12 @@ Function un.RemoveLocalData
         SetErrorLevel 2
         Abort
     ${EndIf}
-    ${If} $0 != 0
+    ${If} $0 == 3
+        ; Local full cleanup succeeded, but the authenticated remote DELETE
+        ; was not confirmed. Complete application removal and disclose that
+        ; outcome on the finish page; do not claim the nickname was released.
+        StrCpy $UninstallFinishText "Приложение, локальные данные и ключи общих скинов в Windows удалены.$\r$\n$\r$\nУдаление общей записи на сервере не подтверждено: сервис недоступен или нет прежнего ключа. Ник может оставаться занят для общего скина.$\r$\n$\r$\nУчётные записи Microsoft и Steam сохранены."
+    ${ElseIf} $0 != 0
         ; The helper has already displayed the specific error. Do not report a
         ; successful uninstall or unregister an installation after partial work.
         DetailPrint "Очистка данных не завершена. Удаление остановлено; ярлыки и регистрация приложения сохранены."

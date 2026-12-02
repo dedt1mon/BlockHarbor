@@ -755,5 +755,127 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 self.assertEqual((release.type, release.ki.wVk, release.ki.dwFlags), (1, virtual_key, release_flags))
 
 
+class FullUninstallFixtureSafetyTests(unittest.TestCase):
+    def test_credential_enumeration_is_scoped_and_frees_native_memory_on_rejection(self):
+        from launcher.skin_identity import _Credential
+        pointer = ctypes.POINTER(_Credential)
+        record = _Credential()
+        record.Type = 1
+        record.TargetName = "BlockHarbor/SharedSkin/v1/" + "a" * 64 + "/bhfixture"
+        records = (pointer * 1)(ctypes.pointer(record))
+
+        def enumerate_credentials(pattern, flags, count, result):
+            self.assertEqual((pattern, flags), ("BlockHarbor/SharedSkin/v1/*", 0))
+            ctypes.cast(count, ctypes.POINTER(ctypes.c_uint32)).contents.value = 1
+            ctypes.cast(result, ctypes.POINTER(ctypes.POINTER(pointer)))[0] = ctypes.cast(records, ctypes.POINTER(pointer))
+            return 1
+
+        api = SimpleNamespace(CredEnumerateW=Mock(side_effect=enumerate_credentials), CredFree=Mock())
+        vault = SimpleNamespace(api=api)
+        self.assertEqual(smoke.shared_skin_credential_targets(vault, _Credential), {record.TargetName})
+        self.assertEqual(api.CredFree.call_count, 1)
+        record.Type = 2
+        with self.assertRaisesRegex(RuntimeError, "Unexpected credential"):
+            smoke.shared_skin_credential_targets(vault, _Credential)
+        self.assertEqual(api.CredFree.call_count, 2)
+        self.assertEqual(api.CredEnumerateW.argtypes[-1], ctypes.POINTER(ctypes.POINTER(pointer)))
+        api.CredEnumerateW.side_effect = None
+        api.CredEnumerateW.return_value = 0
+        with patch.object(ctypes, "get_last_error", return_value=1168, create=True):
+            self.assertEqual(smoke.shared_skin_credential_targets(vault, _Credential), set())
+        with patch.object(ctypes, "get_last_error", return_value=5, create=True), self.assertRaises(RuntimeError):
+            smoke.shared_skin_credential_targets(vault, _Credential)
+        self.assertEqual(api.CredFree.call_count, 2)
+
+    def fixture(self, temporary):
+        folder = Path(temporary) / "BlockHarbor"
+        folder.mkdir()
+        marker, content = "owned.fixture", b"fixture ownership"
+        (folder / marker).write_bytes(content)
+        return folder, marker, content, smoke.full_uninstall_root_stamp(folder)
+
+    def test_exact_owned_root_is_read_only_and_accepted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder, marker, content, stamp = self.fixture(temporary)
+            smoke.require_owned_full_uninstall_root(folder, marker, content, stamp)
+            self.assertEqual((folder / marker).read_bytes(), content)
+            self.assertEqual(list(folder.iterdir()), [folder / marker])
+
+    def test_extra_user_data_and_changed_marker_are_rejected_without_deletion(self):
+        for change in ("extra-data", "marker-content", "marker-hardlink", "replaced-root"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                folder, marker, content, stamp = self.fixture(temporary)
+                if change == "extra-data":
+                    (folder / "personal-world").write_bytes(b"keep")
+                elif change == "marker-content":
+                    (folder / marker).write_bytes(b"unexpected data")
+                elif change == "marker-hardlink":
+                    (Path(temporary) / "other-marker").hardlink_to(folder / marker)
+                else:
+                    folder.rename(Path(temporary) / "original")
+                    folder.mkdir()
+                    (folder / marker).write_bytes(content)
+                with self.assertRaises(RuntimeError):
+                    smoke.require_owned_full_uninstall_root(folder, marker, content, stamp)
+                self.assertTrue((folder / marker).is_file())
+                if change == "extra-data":
+                    self.assertEqual((folder / "personal-world").read_bytes(), b"keep")
+
+    def test_root_and_marker_symlinks_are_rejected_without_touching_the_target(self):
+        for link_root in (True, False):
+            with self.subTest(root=link_root), tempfile.TemporaryDirectory() as temporary:
+                folder, marker, content, stamp = self.fixture(temporary)
+                target = Path(temporary) / "original"
+                try:
+                    if link_root:
+                        folder.rename(target)
+                        folder.symlink_to(target, target_is_directory=True)
+                    else:
+                        (folder / marker).rename(target)
+                        (folder / marker).symlink_to(target)
+                except OSError as error:
+                    self.skipTest("Creating symlinks is unavailable: " + type(error).__name__)
+                with self.assertRaises(RuntimeError):
+                    smoke.require_owned_full_uninstall_root(folder, marker, content, stamp)
+                self.assertEqual((target / marker if link_root else target).read_bytes(), content)
+
+    def test_native_text_measurement_uses_selected_font_and_releases_dc(self):
+        native = smoke.Native.__new__(smoke.Native)
+        native.text = Mock(side_effect=lambda _handle, kind=False: "Static" if kind else "Full removal\nAccounts preserved")
+        native.send = Mock(return_value=77)
+
+        def rectangle(_handle, pointer):
+            bounds = ctypes.cast(pointer, ctypes.POINTER(wintypes.RECT)).contents
+            bounds.left, bounds.top, bounds.right, bounds.bottom = 0, 0, 300, 90
+            return True
+
+        def measure(_dc, text, length, pointer, flags):
+            self.assertEqual((length, flags), (-1, 0xC10))
+            self.assertIn("Accounts preserved", text)
+            bounds = ctypes.cast(pointer, ctypes.POINTER(wintypes.RECT)).contents
+            self.assertEqual((bounds.right, bounds.bottom), (300, 0))
+            bounds.bottom = 45
+            return 45
+
+        native.user = SimpleNamespace(IsWindowVisible=Mock(return_value=True),
+            GetClientRect=Mock(side_effect=rectangle), GetWindowRect=Mock(side_effect=rectangle),
+            GetDlgCtrlID=Mock(return_value=1006), GetDC=Mock(return_value=12),
+            DrawTextW=Mock(side_effect=measure), ReleaseDC=Mock())
+        native.gdi = SimpleNamespace(SelectObject=Mock(return_value=88))
+        result = native.text_fit(55)
+        self.assertEqual(result["required"], [300, 45])
+        self.assertEqual(result["client"], [300, 90])
+        self.assertEqual([call.args for call in native.gdi.SelectObject.call_args_list], [(12, 77), (12, 88)])
+        native.user.ReleaseDC.assert_called_once_with(55, 12)
+        native.gdi.SelectObject.reset_mock(return_value=True)
+        native.gdi.SelectObject.return_value = 0
+        native.user.DrawTextW.reset_mock()
+        result = native.text_fit(55)
+        self.assertIsNone(result["required"])
+        self.assertIn("measurementUnavailable", result)
+        native.user.DrawTextW.assert_not_called()
+        self.assertEqual(native.user.ReleaseDC.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

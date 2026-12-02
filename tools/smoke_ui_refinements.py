@@ -482,6 +482,84 @@ def notice_in_history(page, api, message, level):
     assert page.locator("#notice").is_hidden(), "Operation outcome appeared as a popup"
 
 
+def begin_download_arrival(page, api):
+    """Observe a real save click without replacing its completion handler."""
+    page.wait_for_function("!savingNotice && pendingNotices.length === 0")
+    page.locator(".notification-bell").click()
+    page.locator(".notification-history").wait_for(state="visible")
+    page.wait_for_function("state.notificationUnread === 0")
+    page.locator("#dialogClose").click()
+    assert page.locator("#notificationArrival").is_hidden()
+    previous = {"notifications": copy.deepcopy(api.notifications),
+                "reducedMotion": api.preferences["reducedMotion"]}
+    api.preferences["reducedMotion"] = False
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("""() => {
+      state.experience.preferences.reducedMotion = false;
+      window.ExperienceUI.preferences();
+      window.__downloadReceiptObserver?.disconnect();
+      window.__downloadReceipts = [];
+      window.__downloadReceiptObserver = new MutationObserver(records => {
+        for (const mutation of records) for (const node of mutation.addedNodes) {
+          if (!node.matches?.('.download-arrival')) continue;
+          const receipt = {samples: [], hidden: node.getAttribute('aria-hidden'), done: false};
+          window.__downloadReceipts.push(receipt);
+          const sample = () => {
+            if (!node.isConnected) {
+              const folder = [...document.querySelectorAll('.header-downloads, [data-native-window="downloads"]')]
+                .find(el => el.getBoundingClientRect().width > 0);
+              const r = folder.getBoundingClientRect();
+              receipt.target = {x: Math.max(18, Math.min(innerWidth - 18, r.x + r.width/2)),
+                                y: Math.max(18, Math.min(innerHeight - 18, r.y + r.height/2))};
+              receipt.received = folder.classList.contains('download-arrival-received');
+              receipt.done = true;
+              return;
+            }
+            const r = node.getBoundingClientRect();
+            receipt.samples.push({x:r.x + r.width/2, y:r.y + r.height/2,
+              pointerEvents:getComputedStyle(node).pointerEvents});
+            requestAnimationFrame(sample);
+          };
+          sample();
+        }
+      });
+      window.__downloadReceiptObserver.observe(document.body, {childList:true});
+    }""")
+    return previous
+
+
+def check_download_arrival(page, api, previous, output, label):
+    page.wait_for_function("window.__downloadReceipts.length === 1 && window.__downloadReceipts[0].samples.length >= 5")
+    page.screenshot(path=str(output / (label + "-arrival.png")))
+    page.wait_for_function("window.__downloadReceipts[0].done")
+    receipt = page.evaluate("window.__downloadReceipts[0]")
+    assert receipt["received"] and receipt["hidden"] == "true", receipt
+    assert all(row["pointerEvents"] == "none" for row in receipt["samples"]), receipt
+    first, last, target = receipt["samples"][0], receipt["samples"][-1], receipt["target"]
+    distance = lambda a, b: ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5
+    assert distance(first, target) > 30, receipt
+    assert distance(first, last) > 20, "The envelope did not move"
+    assert distance(last, target) < max(16, distance(first, target) * 0.12), receipt
+    # Poll the real fixture receipt too: no success event may appear later in
+    # history, its arrival pill, or the red badge through notification syncing.
+    page.evaluate("tick(true)")
+    page.wait_for_function("!savingNotice && pendingNotices.length === 0")
+    assert api.notifications == previous["notifications"], "A file save created a notification"
+    assert page.locator(".notification-dot").is_hidden()
+    assert page.locator("#notificationArrival").is_hidden()
+    assert page.locator("#notice").is_hidden()
+    assert page.locator(".download-arrival").count() == 0
+    page.evaluate("window.__downloadReceiptObserver.disconnect()")
+    api.preferences["reducedMotion"] = previous["reducedMotion"]
+    page.evaluate("""reduced => {
+      state.experience.preferences.reducedMotion = reduced;
+      window.ExperienceUI.preferences();
+    }""", previous["reducedMotion"])
+    page.emulate_media(reduced_motion="reduce")
+    return {"frames": len(receipt["samples"]), "startDistance": distance(first, target),
+            "endDistance": distance(last, target), "received": True, "notificationCreated": False}
+
+
 def check_multiple_windows(page, api, output, width, case):
     """Exercise real Play clicks and live per-build counters through the HTTP API."""
     case["stage"] = "multiple-windows"
@@ -695,6 +773,14 @@ def check_screens(page, api, output, width, height, case):
 
     case["stage"] = "screenshots"
     navigate(page, "gallery", ".gallery-delete")
+    bell, folder = (page.locator(selector).bounding_box() for selector in (".notification-bell", ".header-downloads"))
+    assert bell["x"] + bell["width"] <= folder["x"], "The folder must follow the bell"
+    assert abs(bell["y"] - folder["y"]) <= 1, (bell, folder)
+    previous = begin_download_arrival(page, api)
+    screenshot = copy.deepcopy(api.images[0])
+    page.locator(".gallery-download").first.click()
+    case["screenshotArrival"] = check_download_arrival(page, api, previous, output, f"{width}-screenshot")
+    last_action(api, "experienceDownloadScreenshot", id=api.active, name=screenshot["name"], token=screenshot["token"])
     for cycle in range(2):
         first_image = copy.deepcopy(api.images[0])
         page.locator(".gallery-delete").first.click()
@@ -835,6 +921,7 @@ def check_screens(page, api, output, width, height, case):
     navigate(page, "builds", '[data-export-build="profile-a"]')
     publications_before = copy.deepcopy(api.publications)
     sharing_disabled(page, api)
+    previous = begin_download_arrival(page, api)
     case["nativeExport"] = {"expectedFilename": "blockharbor-profile-a.zip", "status": "waiting-for-native-receipt",
                             "coverage": "UI receipt and exact ZIP roundtrip; real OS saving is covered by API tests"}
     with page.expect_response(lambda reply: urlsplit(reply.url).path == "/api/build-export" and reply.request.method == "POST") as export_event:
@@ -843,6 +930,7 @@ def check_screens(page, api, output, width, height, case):
     receipt = reply.json()
     assert reply.status == 200 and receipt.get("saved") is True, receipt
     assert receipt["name"] == "blockharbor-profile-a.zip" and "download" not in receipt, receipt
+    case["exportArrival"] = check_download_arrival(page, api, previous, output, f"{width}-export")
     raw = api.native_exports[receipt["name"]]
     artifact = output / f"{width}-native-export.zip"
     artifact.write_bytes(raw)
@@ -860,7 +948,7 @@ def check_screens(page, api, output, width, height, case):
     assert not case["browserDownloads"] and not case["popups"], case["nativeExport"]
     assert not any(row["path"].startswith("/api/build-download/") for row in api.requests)
     assert not any(cookie["name"] == "bh_export" for cookie in page.context.cookies())
-    notice_in_history(page, api, "ZIP сохранён в «Загрузки»: " + receipt["name"], "success")
+    assert api.notifications == previous["notifications"], "Export created a delayed success notification"
     no_confirmation(page)
     with page.expect_file_chooser() as chooser_event:
         page.locator('[data-act="importBuild"]').click()

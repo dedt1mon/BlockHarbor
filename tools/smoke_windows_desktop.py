@@ -17,7 +17,9 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
+import stat
 import struct
 import subprocess
 import tempfile
@@ -37,6 +39,86 @@ CLASSIC_HOST_CLASS = "Chrome_WidgetWin_1"
 INSTALLER_BACKGROUND = bytes.fromhex("161510")
 INSTALLER_PANEL = bytes.fromhex("212019")
 INSTALLER_ACCENTS = tuple(bytes.fromhex(value) for value in ("78f4c5", "9fffd7", "61d8aa"))
+
+
+def known_local_app_data():
+    """Use the same current-user KnownFolder as the native full-removal helper."""
+    class Guid(ctypes.Structure):
+        _fields_ = [("data1", ctypes.c_uint32), ("data2", ctypes.c_uint16),
+                    ("data3", ctypes.c_uint16), ("data4", ctypes.c_ubyte * 8)]
+
+    folder_id = Guid(0xF1B32785, 0x6FBA, 0x4FCF,
+                     (ctypes.c_ubyte * 8)(0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91))
+    shell, ole = ctypes.WinDLL("shell32", use_last_error=True), ctypes.WinDLL("ole32")
+    shell.SHGetKnownFolderPath.argtypes = [ctypes.POINTER(Guid), ctypes.c_uint32,
+                                         ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    shell.SHGetKnownFolderPath.restype = ctypes.c_int32
+    ole.CoTaskMemFree.argtypes, ole.CoTaskMemFree.restype = [ctypes.c_void_p], None
+    value = ctypes.c_wchar_p()
+    result = shell.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(value))
+    try:
+        if result < 0 or not value:
+            raise RuntimeError("Windows did not return the current user's LocalAppData folder")
+        folder = Path(value.value)
+        if not folder.is_absolute() or not folder.is_dir():
+            raise RuntimeError("Windows returned an unavailable LocalAppData folder")
+        return folder
+    finally:
+        if value:
+            ole.CoTaskMemFree(value)
+
+
+def shared_skin_credential_targets(vault, credential_type):
+    """Read only names in the exact app namespace, freeing the WinCred array."""
+    pointer = ctypes.POINTER(credential_type)
+    array = ctypes.POINTER(pointer)()
+    count = ctypes.c_uint32()
+    proc = vault.api.CredEnumerateW
+    proc.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32),
+                     ctypes.POINTER(ctypes.POINTER(pointer))]
+    proc.restype = ctypes.c_int
+    if not proc("BlockHarbor/SharedSkin/v1/*", 0, ctypes.byref(count), ctypes.byref(array)):
+        if ctypes.get_last_error() == 1168:  # ERROR_NOT_FOUND: empty namespace.
+            return set()
+        raise RuntimeError("Could not inspect shared-skin credentials before the destructive fixture")
+    try:
+        if count.value > 4096 or (count.value and not array):
+            raise RuntimeError("Unexpected credential enumeration result")
+        targets = set()
+        for index in range(count.value):
+            if not array[index]:
+                raise RuntimeError("Unexpected empty credential record")
+            record = array[index].contents
+            if record.Type != 1 or not record.TargetName or not record.TargetName.startswith("BlockHarbor/SharedSkin/v1/"):
+                raise RuntimeError("Unexpected credential in the full-uninstall fixture namespace")
+            targets.add(record.TargetName)
+        return targets
+    finally:
+        if array:
+            vault.api.CredFree(array)
+
+
+def full_uninstall_root_stamp(folder):
+    info = folder.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or folder.is_symlink()
+            or getattr(info, "st_file_attributes", 0) & 0x400):
+        raise RuntimeError("Full-uninstall fixture root was replaced or redirected")
+    return info.st_dev, info.st_ino
+
+
+def require_owned_full_uninstall_root(folder, marker_name, marker_content, stamp):
+    """Refuse deletion if anything beyond our exclusively created fixture exists."""
+    if folder.name != "BlockHarbor" or full_uninstall_root_stamp(folder) != stamp:
+        raise RuntimeError("Full-uninstall fixture directory identity changed")
+    if {path.name for path in folder.iterdir()} != {marker_name}:
+        raise RuntimeError("Full-uninstall fixture contains unexpected data; refuse cleanup")
+    marker = folder / marker_name
+    info = marker.lstat()
+    if (not stat.S_ISREG(info.st_mode) or marker.is_symlink()
+            or getattr(info, "st_file_attributes", 0) & 0x400
+            or info.st_nlink != 1 or info.st_size != len(marker_content)
+            or marker.read_bytes() != marker_content):
+        raise RuntimeError("Full-uninstall fixture ownership marker changed")
 
 
 def installer_palette_pixels(bgr):
@@ -346,6 +428,8 @@ class Native:
             "RealChildWindowFromPoint": (wt.HWND, [wt.HWND, wt.POINT]),
             "SendInput": (wt.UINT, [wt.UINT, ctypes.POINTER(Input), ctypes.c_int]),
             "GetClientRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
+            "DrawTextW": (ctypes.c_int, [wt.HDC, wt.LPCWSTR, ctypes.c_int,
+                                         ctypes.POINTER(wt.RECT), wt.UINT]),
             "RedrawWindow": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT), wt.HANDLE, wt.UINT]),
             "ClientToScreen": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.POINT)]),
             "ScreenToClient": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.POINT)]),
@@ -473,6 +557,44 @@ class Native:
 
     def control(self, window, text):
         return next((row["hwnd"] for row in self.controls(window) if text in row["text"]), None)
+
+    def text_fit(self, handle):
+        """Measure the actual native label with its selected font and width."""
+        assert handle and self.user.IsWindowVisible(handle), "Disclosure label is not visible"
+        assert self.text(handle, kind=True) == "Static", "Disclosure must be a native text label"
+        client, outer = wt.RECT(), wt.RECT()
+        assert self.user.GetClientRect(handle, ctypes.byref(client))
+        assert self.user.GetWindowRect(handle, ctypes.byref(outer))
+        width, height = client.right - client.left, client.bottom - client.top
+        assert width > 0 and height > 0, "Disclosure label has no visible area"
+        caption = self.text(handle)
+        result = {"text": caption, "controlId": self.user.GetDlgCtrlID(handle),
+                  "client": [width, height],
+                  "outer": [outer.left, outer.top, outer.right, outer.bottom],
+                  "required": None}
+        font = self.send(handle, 0x0031)  # WM_GETFONT; same font used to paint Static.
+        if not font:
+            return {**result, "measurementUnavailable": "Control did not expose its selected font"}
+        dc = self.user.GetDC(handle)
+        assert dc, "Could not measure the native disclosure label"
+        previous = None
+        try:
+            previous = self.gdi.SelectObject(dc, font)
+            # GDI handles are process-private. Some Windows builds reject a
+            # font owned by the installer; never substitute our default font
+            # and report a false fit. Preserve bounds/text for capture review.
+            if not previous or previous == ctypes.c_void_p(-1).value:
+                return {**result, "measurementUnavailable": "Windows did not allow measuring the installer-owned font"}
+            measured = wt.RECT(0, 0, width, 0)
+            # DT_WORDBREAK | DT_CALCRECT | DT_NOPREFIX: calculate the complete
+            # wrapped text without changing the control, font or screen pixels.
+            required = self.user.DrawTextW(dc, caption, -1, ctypes.byref(measured), 0xC10)
+            assert required > 0, "Native disclosure text could not be measured"
+            return {**result, "required": [measured.right - measured.left, measured.bottom - measured.top]}
+        finally:
+            if previous and previous != ctypes.c_void_p(-1).value:
+                self.gdi.SelectObject(dc, previous)
+            self.user.ReleaseDC(handle, dc)
 
     def send(self, handle, message, wparam=0, lparam=0):
         result = ctypes.c_size_t()
@@ -1298,6 +1420,26 @@ def run(args, report):
         return
     timer = Deadline(args.timeout)
     report["interactiveDesktop"] = True
+    # The production helper deliberately ignores LOCALAPPDATA overrides. Its
+    # real KnownFolder and WinCred namespace may only be used on this guarded,
+    # fresh hosted runner, and both must be empty before creating our fixture.
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from launcher.skin_identity import WindowsCredentials, _Credential
+    vault = WindowsCredentials()
+    actual_data = known_local_app_data() / "BlockHarbor"
+    if os.path.lexists(actual_data):
+        raise RuntimeError("Full-uninstall smoke refused a pre-existing BlockHarbor data root")
+    if shared_skin_credential_targets(vault, _Credential):
+        raise RuntimeError("Full-uninstall smoke refused pre-existing shared-skin credentials")
+    # An unknown origin exercises local key deletion and the remote-incomplete
+    # finish page without sending any HTTP request or claiming a real nickname.
+    fixture_origin = "https://bh-smoke.test.invalid"
+    fixture_name = "bhsmoke" + secrets.token_hex(4)
+    fixture_key = secrets.token_hex(32)
+    fixture_target = vault.target(fixture_origin, fixture_name)
+    fixture_seeded = False
+    report["fullUninstallFixturePreflight"] = {"knownFolderRootAbsent": True, "credentialNamespaceEmpty": True}
     with tempfile.TemporaryDirectory(prefix="bh-desktop-smoke-", dir=os.environ["RUNNER_TEMP"]) as temporary:
         root = Path(temporary)
         folder = root / "Проверка интерфейса"
@@ -1305,6 +1447,7 @@ def run(args, report):
         wizard_temp.mkdir()
         wizard_environment = dict(os.environ, TEMP=str(wizard_temp), TMP=str(wizard_temp))
         setup = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve())]) + " /D=" + str(folder), env=wizard_environment)
+        reinstall_process = None
         uninstaller_process = None
         wait_probes = []
         try:
@@ -1335,6 +1478,29 @@ def run(args, report):
                     assert footer and footer["samplePixels"] > 500, "Warning footer is not visible"
                     assert footer["paleFraction"] < 0.08, "Warning retained a white native footer"
                 return shot
+
+            def check_disclosure(window, text, page_name):
+                handle = native.control(window, text)
+                assert handle, "Full removal lost its cleanup disclosure"
+                measured = native.text_fit(handle)
+                measured["page"] = page_name
+                # Keep the actual text and both bounds in the artifact even
+                # when a new translation or font makes the assertion fail.
+                report.setdefault("disclosureText", []).append(measured)
+                if measured["required"] is not None:
+                    assert measured["required"][0] <= measured["client"][0], "Uninstall disclosure overflows its label width"
+                    assert measured["required"][1] <= measured["client"][1], "Uninstall disclosure is clipped vertically"
+                return measured
+
+            purge_notice = "Ключи общих скинов в Windows тоже будут удалены."
+            remote_notice = "Без связи с сервисом или прежнего ключа общая запись может остаться."
+
+            def check_full_choices(window, page_name):
+                assert native.control(window, remote_notice), "Full removal must disclose possible remote retention"
+                description = check_disclosure(window, purge_notice, page_name)
+                note = check_disclosure(window, "Папка данных:", page_name + "-accounts")
+                assert "Учётные записи Microsoft и Steam сохранятся." in note["text"]
+                assert description["outer"][3] <= note["outer"][1], "Full-removal description overlaps the accounts note"
 
             window = page(native, setup, timer, "Мастер установит")
             capture(window, "setup-welcome")
@@ -1417,9 +1583,14 @@ def run(args, report):
             assert digest(installed) == digest(args.portable)
             check_registry(folder, args.version)
             desktop(native, installed, root, timer, args.output, report, args.version)
+            if os.path.lexists(actual_data) or shared_skin_credential_targets(vault, _Credential):
+                raise RuntimeError("Full-uninstall fixture environment changed before credential creation")
+            fixture_seeded = True
+            vault.remember(fixture_origin, fixture_name, fixture_key)
+            assert vault.read(fixture_origin, fixture_name) == [fixture_key], "Fixture credential was not saved intact"
+            assert shared_skin_credential_targets(vault, _Credential) == {fixture_target}, "Unexpected shared-skin credential appeared"
             # _?= keeps NSIS on this exact executable/process for reliable GUI
             # ownership. NSIS documents that it must be the unquoted last arg.
-            import sys
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\BlockHarbor", 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as registered:
                 protocol, kind = winreg.QueryValueEx(registered, "UninstallWaitProtocol")
@@ -1443,8 +1614,8 @@ def run(args, report):
             app_only = native.control(window, "Удалить только приложение")
             assert native.send(app_only, 0xF0) == 1, "Uninstaller did not default to retaining personal data"
             capture(window, "uninstall-choices")
-            # Show the destructive option and confirmation, then go back and
-            # actually remove only the app. Never invoke full cleanup in a UI smoke.
+            # First preview the destructive option, then actually remove only
+            # the app. A second isolated install below exercises full cleanup.
             native.click(app_only)
             full = native.control(window, "Удалить приложение и все локальные данные")
             # The group must move in both directions and wrap at either end;
@@ -1461,13 +1632,13 @@ def run(args, report):
                            "Themed radio group did not respond to arrow navigation", 3)
             native.key(window, full, 0x20)
             assert native.send(full, 0xF0) == 1, "Radio state changed incorrectly on Space"
-            recovery_notice = "Ключи восстановления общих скинов останутся в хранилище Windows."
-            assert native.control(window, recovery_notice), "Full removal must disclose the retained skin recovery keys"
             capture(window, "uninstall-full-selection")
+            check_full_choices(window, "uninstall-full-selection")
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, uninstaller_process, timer, "ВСЕ локальные данные")
-            assert native.control(window, recovery_notice), "Full removal confirmation lost the recovery-key disclosure"
             check_rounded_path(capture(window, "uninstall-full-confirmation"), 1000)
+            assert native.control(window, remote_notice), "Full removal confirmation lost the remote-retention disclosure"
+            check_disclosure(window, purge_notice, "uninstall-full-confirmation")
             native.click(native.user.GetDlgItem(window, 3))
             window = page(native, uninstaller_process, timer, "Удалить только приложение")
             native.check(native.control(window, "Удалить только приложение"), True)
@@ -1498,28 +1669,116 @@ def run(args, report):
             report["uninstallerThemeDllReleased"] = True
             assert not installed.exists()
             assert (root / "data" / "settings.sqlite3").is_file(), "Application-only uninstall removed data"
+            assert vault.read(fixture_origin, fixture_name) == [fixture_key], "Application-only uninstall removed or changed its protected skin key"
+            assert shared_skin_credential_targets(vault, _Credential) == {fixture_target}
+            assert not os.path.lexists(actual_data), "Application-only flow unexpectedly created the default data root"
             ensure_ci()  # Confirms install registration was removed too.
-            report.update(status="passed", installedPayloadMatchesPortable=True, personalDataRetained=True)
-            print("PASS: real installer, uninstaller and installed launcher screenshots; native caption and window controls")
+            report["appOnlyProtectedSkinKeyRetained"] = True
+
+            # Reinstall only the same temporary app. The helper will operate on
+            # the real KnownFolder, so create it exclusively and verify every
+            # entry immediately before clicking the destructive Remove button.
+            reinstall_process = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve()), "/S"])
+                + " /D=" + str(folder), env=wizard_environment)
+            timer.wait(lambda: reinstall_process.poll() is not None, "Silent reinstall for full removal did not finish", 150)
+            assert reinstall_process.returncode == 0
+            assert installed.is_file() and uninstaller.is_file()
+            assert digest(installed) == digest(args.portable)
+            check_registry(folder, args.version)
+            if os.path.lexists(actual_data) or shared_skin_credential_targets(vault, _Credential) != {fixture_target}:
+                raise RuntimeError("Full-uninstall fixture environment changed before creating its data root")
+            actual_data.mkdir()  # Never reuse an existing directory, link or junction.
+            marker_name = "native-full-uninstall-" + secrets.token_hex(12) + ".fixture"
+            marker_content = secrets.token_bytes(48)
+            with (actual_data / marker_name).open("xb") as marker:
+                marker.write(marker_content)
+            root_stamp = full_uninstall_root_stamp(actual_data)
+            require_owned_full_uninstall_root(actual_data, marker_name, marker_content, root_stamp)
+            report["actualFullUninstallFixtureOwned"] = True
+
+            uninstaller_process = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)])
+                + " _?=" + str(folder), env=wizard_environment)
+            window = page(native, uninstaller_process, timer, "Удалить только приложение")
+            assert native.send(native.control(window, "Удалить только приложение"), 0xF0) == 1
+            native.check(native.control(window, "Удалить приложение и все локальные данные"), True)
+            capture(window, "uninstall-full-actual-selection")
+            check_full_choices(window, "uninstall-full-actual-selection")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, uninstaller_process, timer, "ВСЕ локальные данные")
+            check_rounded_path(capture(window, "uninstall-full-actual-confirmation"), 1000)
+            assert native.control(window, remote_notice)
+            check_disclosure(window, purge_notice, "uninstall-full-actual-confirmation")
+            check_registry(folder, args.version)
+            assert known_local_app_data() / "BlockHarbor" == actual_data, "KnownFolder changed before full removal"
+            require_owned_full_uninstall_root(actual_data, marker_name, marker_content, root_stamp)
+            if (shared_skin_credential_targets(vault, _Credential) != {fixture_target}
+                    or vault.read(fixture_origin, fixture_name) != [fixture_key]):
+                raise RuntimeError("Full-uninstall fixture credential ownership changed; refuse removal")
+            native.click(native.user.GetDlgItem(window, 1))
+            remote_incomplete = "Удаление общей записи на сервере не подтверждено:"
+            window = page(native, uninstaller_process, timer, remote_incomplete, 90)
+            capture(window, "uninstall-full-remote-incomplete-finish")
+            finish_text = check_disclosure(window, remote_incomplete, "uninstall-full-remote-incomplete-finish")
+            assert "Приложение, локальные данные и ключи общих скинов в Windows удалены." in finish_text["text"]
+            assert "Ник может оставаться занят для общего скина." in finish_text["text"]
+            assert "Учётные записи Microsoft и Steam сохранены." in finish_text["text"]
+            assert not os.path.lexists(actual_data), "Full uninstall left its owned default data root"
+            assert vault.read(fixture_origin, fixture_name) == [], "Full uninstall left its protected skin key"
+            assert shared_skin_credential_targets(vault, _Credential) == set(), "Full uninstall left shared-skin credentials"
+            assert not installed.exists(), "Full uninstall left the application executable"
+            ensure_ci()
+            native.click(native.user.GetDlgItem(window, 1))
+            timer.wait(lambda: uninstaller_process.poll() is not None, "Full-uninstall finish did not exit", 20)
+            assert uninstaller_process.returncode == 0
+            timer.wait(lambda: not tuple(wizard_temp.rglob("BlockHarborTheme.dll")), "Full uninstaller retained its loaded theme DLL", 10)
+            report.update(status="passed", installedPayloadMatchesPortable=True, personalDataRetained=True,
+                          actualFullUninstall=True, actualFullDataRootRemoved=True,
+                          actualFullApplicationRemoved=True, actualFullRegistrationRemoved=True,
+                          actualFullProtectedSkinKeyRemoved=True, actualFullRemoteIncompleteDisclosed=True,
+                          actualFullExitCode=uninstaller_process.returncode, actualFullThemeDllReleased=True)
+            print("PASS: native setup, app-only and full uninstall; protected skin key cleanup; native caption and window controls")
         except Exception:
             native.failure(setup, "Installer workflow")
+            native.failure(reinstall_process, "Full-removal reinstall workflow")
             native.failure(uninstaller_process, "Uninstaller workflow")
             raise
         finally:
-            for probe in wait_probes:
-                if probe.stdin and not probe.stdin.closed:
-                    probe.stdin.close()
-                try:
-                    probe.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    kill_owned(probe)
-            kill_owned(setup)
-            kill_owned(uninstaller_process)
-            uninstaller = folder / "Uninstall.exe"
-            if (folder / "BlockHarbor.exe").exists() and uninstaller.exists():
-                # Only this exact new temporary install, never another registered app.
-                command = subprocess.list2cmdline([str(uninstaller), "/S"]) + " _?=" + str(folder)
-                subprocess.run(command, check=False, timeout=90, env=wizard_environment)
+            try:
+                for probe in wait_probes:
+                    if probe.stdin and not probe.stdin.closed:
+                        probe.stdin.close()
+                    try:
+                        probe.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        kill_owned(probe)
+                kill_owned(setup)
+                kill_owned(reinstall_process)
+                kill_owned(uninstaller_process)
+                uninstaller = folder / "Uninstall.exe"
+                if (folder / "BlockHarbor.exe").exists() and uninstaller.exists():
+                    # Only this exact new temporary install. Silent uninstall
+                    # defaults to app-only and must never purge the actual root.
+                    command = subprocess.list2cmdline([str(uninstaller), "/S"]) + " _?=" + str(folder)
+                    subprocess.run(command, check=False, timeout=90, env=wizard_environment)
+            finally:
+                # Never recursively clean the real data root here. A failed
+                # fixture can remain on the ephemeral runner for diagnostics.
+                # Delete only our unique credential, still holding exactly the
+                # secret we wrote; preserve anything unexpectedly changed.
+                if fixture_seeded:
+                    try:
+                        remaining = vault.read(fixture_origin, fixture_name)
+                        if remaining and remaining != [fixture_key]:
+                            raise RuntimeError("Fixture credential changed; automatic cleanup refused")
+                        if remaining:
+                            vault.delete(fixture_origin, fixture_name)
+                            assert not vault.read(fixture_origin, fixture_name)
+                        report["fixtureCredentialCleanup"] = "removed" if remaining else "already-absent"
+                    except Exception:
+                        report["fixtureCredentialCleanup"] = "failed-or-refused"
+                        if report.get("status") == "passed":
+                            report["status"] = "failed"
+                            raise
 
 
 def main():

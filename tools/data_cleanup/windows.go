@@ -656,7 +656,32 @@ func (c *coordinator) finish() error {
 	return c.root.Remove("logs")
 }
 
-func removeData(installDir string) (notice string, changed bool, result error) {
+func pinCleanupDataRoot(parent *os.Root, canonical string) (*directoryPin, error) {
+	return pinCleanupDataRootWith(parent, canonical, parent.Mkdir)
+}
+
+func pinCleanupDataRootWith(parent *os.Root, canonical string, create func(string, fs.FileMode) error) (*directoryPin, error) {
+	pin, err := pinDirectory(canonical, true, true)
+	if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) || errors.Is(err, syscall.ERROR_PATH_NOT_FOUND) {
+		// Credentials may outlive the entire data folder. Recreate only this
+		// fixed directory to take the normal launch barriers before removing
+		// them. A concurrent launch/reparse replacement is checked again.
+		if err = create("BlockHarbor", 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		pin, err = pinDirectory(canonical, true, true)
+	}
+	if err != nil { return nil, err }
+	if pin.info.FileAttributes&reparsePoint != 0 {
+		pin.close()
+		// Clearing Windows credentials also affects running portable launchers.
+		// Do not bypass their session guards by traversing an external target.
+		return nil, errors.New("стандартная папка данных является ссылкой. Полная очистка остановлена: её внешние данные и ключи сохранены. Можно удалить только приложение")
+	}
+	return pin, nil
+}
+
+func removeData(installDir string, skinReport *skinCleanupReport) (notice string, changed bool, result error) {
 	installed, err := registeredInstall(installDir)
 	if err != nil {
 		return "", false, err
@@ -702,20 +727,6 @@ func removeData(installDir string) (notice string, changed bool, result error) {
 		return "", false, err
 	}
 	canonical := filepath.Join(canonicalParent, "BlockHarbor")
-	pin, err := pinDirectory(canonical, true, true)
-	if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) || errors.Is(err, syscall.ERROR_PATH_NOT_FOUND) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("не удалось открыть стандартную папку данных: %w", err)
-	}
-	defer pin.close()
-	if pin.info.FileAttributes&reparsePoint != 0 {
-		if err := deletePinned(pin); err != nil {
-			return "", false, err
-		}
-		return "Стандартная папка BlockHarbor была ссылкой. Удалена только ссылка; файлы в её внешней целевой папке сохранены.", true, nil
-	}
 	executable, err := os.Executable()
 	if err != nil {
 		return "", false, err
@@ -724,6 +735,11 @@ func removeData(installDir string) (notice string, changed bool, result error) {
 	if err != nil || within(canonical, actualExe) {
 		return "", false, errors.New("компонент удаления должен выполняться из временной папки Windows")
 	}
+	pin, err := pinCleanupDataRoot(parent, canonical)
+	if err != nil {
+		return "", false, fmt.Errorf("не удалось открыть стандартную папку данных: %w", err)
+	}
+	defer pin.close()
 	root, err := parent.OpenRoot("BlockHarbor")
 	if err != nil {
 		return "", false, err
@@ -747,16 +763,21 @@ func removeData(installDir string) (notice string, changed bool, result error) {
 	for name := range c.locks {
 		preserve[name] = true
 	}
+	*skinReport, err = c.removeSkinIdentities()
+	changed = skinReport.CredentialsRemoved > 0 || skinReport.RemoteAttempted
+	if err != nil {
+		return "", changed, err
+	}
 	// NSIS itself is running its temporary uninstaller copy. If the registered
 	// program lies inside data, unlink its EXE and close our pin before walking its
 	// parent, including filesystems without immediate POSIX unlink semantics.
 	if program != syscall.InvalidHandle && within(canonical, installed) {
 		relative, err := filepath.Rel(canonical, filepath.Join(installed, "BlockHarbor.exe"))
 		if err != nil {
-			return "", false, err
+			return "", changed, err
 		}
 		if err := root.Remove(relative); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", false, err
+			return "", changed, err
 		}
 		syscall.CloseHandle(program)
 		program = syscall.InvalidHandle
@@ -821,16 +842,22 @@ func main() {
 		message(window, "Компонент удаления запускается только из деинсталлятора BlockHarbor.", true)
 		os.Exit(2)
 	}
-	notice, changed, err := removeData(*install)
+	skinReport := skinCleanupReport{RemoteComplete: true}
+	notice, changed, err := removeData(*install, &skinReport)
 	if err != nil {
 		prefix := "Удаление данных не начато. "
 		if changed {
-			prefix = "Удалены не все данные BlockHarbor. Часть файлов уже удалена, оставшиеся сохранены. "
+			prefix = "Удалены не все данные BlockHarbor. Часть данных уже могла быть удалена, оставшиеся сохранены. "
 		}
 		message(window, prefix+"\n\n"+err.Error()+"\n\nЯрлыки и регистрация приложения сохранены. Закрой окна лаунчера и Minecraft и проверь доступ к папке, затем повтори удаление.", true)
 		os.Exit(2)
 	}
 	if notice != "" {
 		message(window, notice, false)
+	}
+	if !skinReport.RemoteComplete {
+		// Local full removal succeeded. NSIS finishes application removal and
+		// displays the remote limitation on its final page, without a popup.
+		os.Exit(skinRemovalIncomplete)
 	}
 }

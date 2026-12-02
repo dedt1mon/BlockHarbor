@@ -89,7 +89,7 @@ class SkinIdentityTests(unittest.TestCase):
         self.assertEqual(self.vault.read(self.api.origin, "player"), [legacy])
         self.assertNotIn(legacy, json.dumps(skin_network.sharing_status(self.store, "Player")))
 
-    def test_complete_data_reinstall_recovers_same_owner_from_windows_vault(self):
+    def test_removed_database_recovers_same_owner_from_windows_vault(self):
         skin_network.synchronize(self.store, "Ded_Timon", self.png, api=self.api, now=1000)
         owner = self.api.owners["ded_timon"]
         shutil.rmtree(self.store.root)

@@ -196,6 +196,19 @@
 :root[data-theme="light"] .build-color-orange { --build-accent: #965017; }
 :root[data-theme="light"] .build-color-rose { --build-accent: #a43b66; }
 
+/* Keep only the RAM input's steppers in the launcher palette. Native number
+   input semantics still provide keyboard stepping, bounds and validation. */
+.memory-field { position: relative; margin-top: 6px; }
+.memory-field > #ram { padding-inline-end: 42px; appearance: textfield; -moz-appearance: textfield; }
+#ram::-webkit-inner-spin-button, #ram::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.memory-stepper { position: absolute; inset-block: 4px; inset-inline-end: 4px; width: 28px; display: grid; grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.memory-stepper > button { appearance: none; display: grid; place-items: center; min-width: 0; padding: 0; border: 0; border-radius: 4px; color: var(--muted); background: transparent; cursor: pointer; }
+.memory-stepper > button:hover:not(:disabled) { color: var(--text); background: transparent; }
+.memory-stepper > button:active:not(:disabled) { color: var(--lime); background: transparent; }
+.memory-stepper > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.memory-stepper > button:disabled { opacity: .35; cursor: default; }
+.memory-stepper > button > i { width: 14px; height: 14px; pointer-events: none; }
+.memory-stepper > [data-memory-step="1"] > i { transform: rotate(180deg); }
 .appearance-settings fieldset { min-width: 0; }
 .appearance-settings legend { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text); }
 .appearance-color-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 14px; }

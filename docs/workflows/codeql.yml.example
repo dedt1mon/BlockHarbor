@@ -1,0 +1,142 @@
+# PREPARED TEMPLATE ONLY: this file is outside .github/workflows and does not run.
+# CodeQL CLI's free automated-analysis terms require an OSI-licensed codebase.
+# BlockHarbor has not adopted such a license. Keep this template disabled unless
+# the owner confirms a separate applicable CodeQL / GitHub Code Security right.
+# See ../security-checks.md before moving this file to .github/workflows/codeql.yml.
+name: CodeQL (requires applicable analysis rights)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '11 3 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: CodeQL ${{ matrix.language }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            os: ubuntu-latest
+            build-mode: none
+          - language: javascript-typescript
+            os: ubuntu-latest
+            build-mode: none
+          - language: actions
+            os: ubuntu-latest
+            build-mode: none
+          - language: go
+            os: windows-latest
+            build-mode: manual
+          - language: c-cpp
+            os: windows-latest
+            build-mode: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Prepare the Windows C compiler before tracing builds
+        if: matrix.language == 'c-cpp'
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: CLANG64
+          update: true
+          cache: false
+          install: mingw-w64-clang-x86_64-clang
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+          dependency-caching: false
+          trap-caching: false
+      - name: Trace all three Windows Go programs
+        if: matrix.language == 'go'
+        shell: pwsh
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          GOAMD64: v1
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+          GOFLAGS: ''
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'codeql-native'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          # Separate explicit file lists are required: tools/ contains two mains
+          # and no root Go module. -a prevents a cache-only build escaping tracing.
+          go build -a -trimpath -buildvcs=false -o "$output\bootstrap.exe" tools/bootstrap_windows.go tools/bootstrap_payload.go
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrap build failed' }
+          go build -a -trimpath -buildvcs=false -o "$output\native-window.exe" tools/native_window_windows.go tools/native_window_policy.go
+          if ($LASTEXITCODE -ne 0) { throw 'Native window build failed' }
+          go -C tools/data_cleanup build -a -trimpath -buildvcs=false -o "$output\data-cleanup.exe" .
+          if ($LASTEXITCODE -ne 0) { throw 'Data cleanup build failed' }
+      - name: Trace the actual Win32 installer theme DLL
+        if: matrix.language == 'c-cpp'
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'BlockHarborTheme.dll'
+          & $compiler -std=c11 -O2 -Wall -Wextra -Werror -shared -Wl,--no-insert-timestamp -o $output tools/installer_theme/theme.c -lcomctl32 -luxtheme -ldwmapi -lgdi32 -luser32
+          if ($LASTEXITCODE -ne 0) { throw 'Win32 theme build failed' }
+      - name: Analyze and save local SARIF without uploading a CodeQL database
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          output: codeql-results
+          upload: never
+          upload-database: false
+      - name: Preserve generated findings even if later processing fails
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codeql-${{ matrix.language }}
+          path: codeql-results/*.sarif
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish-sarif:
+    needs: analyze
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      security-events: write
+    steps:
+      # Only reports from this same main-branch run; no checkout or scripts.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: codeql-*
+          merge-multiple: true
+          path: reports
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports

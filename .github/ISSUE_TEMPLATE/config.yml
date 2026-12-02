@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Возможная уязвимость
+    url: https://github.com/dedt1mon/BlockHarbor/blob/main/SECURITY.md
+    about: Порядок сообщения об уязвимости без раскрытия деталей в публичном issue.
+  - name: Поддержка и журналы
+    url: https://github.com/dedt1mon/BlockHarbor/blob/main/SUPPORT.md
+    about: Какие сведения нужны для воспроизведения ошибки и как подготовить журнал.

@@ -1,0 +1,55 @@
+name: Ошибка
+description: Помоги воспроизвести и исправить проблему в BlockHarbor.
+title: '[Ошибка]: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Для возможной уязвимости сначала прочитай [SECURITY.md](https://github.com/dedt1mon/BlockHarbor/blob/main/SECURITY.md).
+        Не публикуй токены, ключи скинов, конфигурацию аккаунтов и личные данные.
+  - type: input
+    id: version
+    attributes:
+      label: Версия BlockHarbor
+      description: Точная версия из интерфейса лаунчера или страницы выпуска.
+      placeholder: Например, 2.6.30
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows и установка
+      description: Версия Windows, установщик или переносимый EXE; для визуальной ошибки — масштаб экрана.
+      placeholder: Windows 11 x64, установщик, масштаб 125%
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести
+      description: Короткая последовательность действий с момента открытия лаунчера.
+      placeholder: |
+        1. Открыть …
+        2. Нажать …
+        3. Получить …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемый и фактический результат
+      description: Что должно произойти и что происходит на самом деле?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Снимок экрана или обезличенный фрагмент журнала
+      description: Для игровой ошибки добавь версию Minecraft и загрузчик; удали секреты и личные данные.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Перед отправкой
+      options:
+        - label: Я поискал похожее обращение и убрал из приложенных материалов секреты и личные данные.
+          required: true

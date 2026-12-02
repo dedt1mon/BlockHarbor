@@ -1,0 +1,23 @@
+name: Идея
+description: Предложи улучшение поведения или интерфейса BlockHarbor.
+title: '[Идея]: '
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу хочется решить?
+      description: Опиши ситуацию пользователя и то, что сейчас мешает.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Желаемое поведение
+      description: Как должен выглядеть удобный результат? Можно приложить эскиз или пример.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Варианты и дополнительный контекст
+      description: Как решаешь задачу сейчас? Какие ограничения стоит учитывать?

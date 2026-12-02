@@ -739,7 +739,34 @@ class Download:
         self.cache = Path(cache).resolve() if cache is not None else None
         self._sessions = {}
         self._sessions_lock = threading.Lock()
+        self._target_locks = {}
         self._preferred_neo_source = None
+
+    @contextmanager
+    def _target(self, resolved):
+        # launcher-lib schedules classifier entries independently but first
+        # downloads each one's base JAR to the same path. On Windows, hashing
+        # that path while another worker replaces it can fail with access
+        # denied. Keep validation and publication under one destination lock.
+        # This key only coordinates callers; it never rewrites the write path.
+        key = _canonical_comparison_path(resolved)
+        with self._sessions_lock:
+            entry = self._target_locks.setdefault(key, [threading.Lock(), 0])
+            entry[1] += 1
+        acquired = False
+        try:
+            while not entry[0].acquire(timeout=0.1):
+                lifecycle.check()
+            acquired = True
+            lifecycle.check()
+            yield
+        finally:
+            if acquired:
+                entry[0].release()
+            with self._sessions_lock:
+                entry[1] -= 1
+                if not entry[1]:
+                    del self._target_locks[key]
 
     def _installer_cache(self, url):
         if self.cache is None:
@@ -931,27 +958,33 @@ class Download:
             resolved = path.resolve()
             if not _canonical_comparison_path(resolved).is_relative_to(_canonical_comparison_path(root)):
                 raise ValueError("Файл игры находится вне каталога установки.")
+        else:
+            resolved = path.resolve()
         installer = _neo_installer_url(url) if not lzma_compressed else None
         forge = forge_install.coordinate(url) if not lzma_compressed else None
-        if not installer and not forge and not overwrite and _valid(path, sha1):
-            return False
-        self.progress.start()
-        while not _THREADS.acquire(timeout=0.1):
-            lifecycle.check()
         try:
-            lifecycle.check()
-            if installer:
-                return self._fetch_installer(installer, path, sha1, overwrite=overwrite)
-            if forge:
-                return self._fetch_forge_installer(url, path, sha1, overwrite=overwrite)
-            return self.fetch(url, path, sha1, lzma_compressed)
+            with self._target(resolved):
+                if not installer and not forge and not overwrite and _valid(path, sha1):
+                    return False
+                self.progress.start()
+                # Duplicate destinations wait without occupying transfer slots;
+                # unrelated files can still use the full download concurrency.
+                while not _THREADS.acquire(timeout=0.1):
+                    lifecycle.check()
+                try:
+                    lifecycle.check()
+                    if installer:
+                        return self._fetch_installer(installer, path, sha1, overwrite=overwrite)
+                    if forge:
+                        return self._fetch_forge_installer(url, path, sha1, overwrite=overwrite)
+                    return self.fetch(url, path, sha1, lzma_compressed)
+                finally:
+                    _THREADS.release()
         except OSError as error:
             message = storage_message(error)
             if message:
                 raise DownloadError(message) from error
             raise
-        finally:
-            _THREADS.release()
 
     def fetch(self, url, path, sha1, compressed, *, deadline=None, partial=None, validator=None):
         lifecycle.check()

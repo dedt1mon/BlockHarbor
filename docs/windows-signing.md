@@ -130,7 +130,10 @@ client secret приложения в репозиторий не передаю
 его из корня проекта:
 
 ```powershell
-python -c "from tools.windows_signing import signature_info; print(signature_info('publisher-sample.exe')['subject'])"
+$bhSignedSample = Read-Host 'Полный путь к своему подписанному пробному EXE'
+if (-not (Test-Path -LiteralPath $bhSignedSample -PathType Leaf)) { throw 'Подписанный EXE не найден' }
+python -c "import sys; from tools.windows_signing import signature_info; print(signature_info(sys.argv[1])['subject'])" $bhSignedSample
+if ($LASTEXITCODE -ne 0) { throw 'Не удалось прочитать встроенную подпись пробного EXE' }
 ```
 
 Не подставляйте вымышленный Subject и не отключайте проверку при несовпадении.

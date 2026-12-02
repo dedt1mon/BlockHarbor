@@ -70,7 +70,9 @@ def validate_installer(path):
     require(path.is_file() and not path.is_symlink(), "Installer is missing or redirected")
     require(path.stat().st_size == EXPECTED_SIZE, "Installer size differs from the pinned official release")
     raw = path.read_bytes()
-    require(hashlib.sha1(raw).hexdigest() == EXPECTED_SHA1, "Installer SHA-1 mismatch")
+    # SHA-1 exercises the publisher's protocol; the independent SHA-256 pin
+    # below still rejects a file that matches only the legacy digest.
+    require(hashlib.sha1(raw, usedforsecurity=False).hexdigest() == EXPECTED_SHA1, "Installer SHA-1 mismatch")
     require(hashlib.sha256(raw).hexdigest() == EXPECTED_SHA256, "Installer SHA-256 mismatch")
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         require(archive.testzip() is None, "Installer ZIP integrity check failed")

@@ -54,6 +54,41 @@ function appHarness({realRefresh = false} = {}) {
   return {context, polls, states, started, observed, unread, notices, run: code => vm.runInContext(code, context)};
 }
 
+test("live game days update only the selected build widget without rerendering the page", async () => {
+  const h = appHarness();
+  const renderedActivity = [];
+  h.context.window.PlayActivityUI = {update: snapshot => renderedActivity.push(JSON.stringify(snapshot))};
+  h.run("state.active = 'first'; view = 'home'");
+  const activity = {available: true, profileId: "first", today: "2026-12-02", streakDays: 1,
+    days: [{date: "2026-12-02", played: true, anyPlayed: true}]};
+  for (const snapshot of [activity, activity, {...activity, profileId: "second", streakDays: 9}]) {
+    const pending = h.run("tick()");
+    h.polls.at(-1).resolve(response({id: "", busy: false, playActivity: snapshot}));
+    await pending;
+  }
+  assert.equal(renderedActivity.length, 1, "Unchanged or another build's history replaced the widget");
+  assert.equal(h.run("state.playActivity.streakDays"), 1);
+  assert.equal(h.context.rendered, 0, "Live history reset the whole page");
+  assert.equal(h.context.refreshed, 0, "Live history required a full-state request");
+  h.run("view = 'settings'");
+  const pending = h.run("tick()");
+  h.polls.at(-1).resolve(response({id: "", busy: false, playActivity: {...activity, streakDays: 2}}));
+  await pending;
+  assert.equal(h.run("state.playActivity.streakDays"), 2);
+  assert.equal(renderedActivity.length, 1, "Background history touched the settings form");
+});
+
+test("an obsolete game-day poll cannot replace a newly accepted operation", async () => {
+  const h = appHarness();
+  h.run("state.active = 'first'");
+  const pending = h.run("tick()");
+  await h.run("runJob('installModrinth', {id:'first',items:[{project:'new-project'}]})");
+  h.polls[0].resolve(response({id: "old-job", busy: false,
+    playActivity: {available: true, profileId: "first", streakDays: 99}}));
+  await pending;
+  assert.equal(h.run("state.playActivity"), undefined);
+});
+
 for (const busy of [false, true]) {
   test(`an old ${busy ? "running" : "completed"} poll cannot replace a newly accepted job`, async () => {
     const h = appHarness();

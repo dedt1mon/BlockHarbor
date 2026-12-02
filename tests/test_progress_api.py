@@ -6,7 +6,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -114,6 +114,32 @@ class ProgressApiTests(unittest.TestCase):
         self.assertFalse(result["busy"])
         self.assertFalse(result["ok"])
         self.assertEqual(result["message"], "Не удалось проверить загруженный файл Java.")
+
+    def test_game_days_reach_live_poll_for_selected_build_without_a_full_refresh(self):
+        first = self.app.store.create("Первая", "1.21.1", "vanilla")
+        second = self.app.store.create("Вторая", "1.21.1", "fabric")
+        self.app.store.set("active", first)
+        self.assertEqual(self.call()["playActivity"]["streakDays"], 0)
+        game = Mock()
+        game.poll.return_value = None
+        self.app.play_activity.record_launch(first, game)
+        played = self.call()["playActivity"]
+        self.assertEqual(played["profileId"], first)
+        self.assertEqual(played["streakDays"], 1)
+        self.assertTrue(played["days"][-1]["played"])
+        self.app.store.set("active", second)
+        other = self.call()["playActivity"]
+        self.assertEqual(other["profileId"], second)
+        self.assertEqual(other["streakDays"], 1)
+        self.assertFalse(other["days"][-1]["played"])
+        self.assertTrue(other["days"][-1]["anyPlayed"])
+
+    def test_unavailable_activity_does_not_interrupt_game_progress(self):
+        with patch.object(self.app.play_activity, "snapshot", side_effect=OSError("Journal unavailable")):
+            snapshot = self.call()
+        self.assertEqual(snapshot["playActivity"], {"available": False})
+        self.assertIn("busy", snapshot)
+        self.assertIn("updater", snapshot)
 
     def test_cold_bootstrap_result_is_consumed_from_environment_per_app(self):
         with patch.dict(os.environ, {"BLOCKHARBOR_BOOTSTRAP_PREPARED": "1"}):

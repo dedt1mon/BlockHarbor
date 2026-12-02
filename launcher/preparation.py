@@ -613,7 +613,9 @@ def _valid(path, digest=None):
         return False
     if digest:
         with path.open("rb") as src:
-            result = hashlib.sha1()
+            # Match Mojang/Maven's protocol digest. This integrity comparison
+            # is not independent publisher authentication; source trust is separate.
+            result = hashlib.sha1(usedforsecurity=False)
             while block := src.read(1024 * 1024):
                 lifecycle.check()
                 result.update(block)
@@ -822,7 +824,9 @@ class Download:
             with source.open("rb") as src, tempfile.NamedTemporaryFile(
                     dir=target.parent, prefix=".blockharbor-download-", delete=False) as out:
                 temporary = Path(out.name)
-                checksum, count = hashlib.sha1(), 0
+                # Preserve the upstream SHA-1 contract while copying a checked
+                # cache entry; this digest does not create a new trust authority.
+                checksum, count = hashlib.sha1(usedforsecurity=False), 0
                 while block := src.read(1024 * 1024):
                     lifecycle.check()
                     count += len(block)

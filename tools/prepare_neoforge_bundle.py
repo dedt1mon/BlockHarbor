@@ -146,9 +146,11 @@ def load_manifest(path=DEFAULT_MANIFEST):
         raise BundleBuildError("Missing locked redistribution documentation")
     notice = documents["THIRD-PARTY-NOTICES.txt"]
     rendered = _documents(manifest)["THIRD-PARTY-NOTICES.txt"].encode("utf-8")
+    # SHA-1 is retained for the distribution's lock schema; the independent
+    # SHA-256 text lock below remains mandatory.
     if (not isinstance(notice, dict) or type(notice.get("size")) is not int
             or notice["size"] != len(rendered)
-            or notice.get("sha1") != hashlib.sha1(rendered).hexdigest()
+            or notice.get("sha1") != hashlib.sha1(rendered, usedforsecurity=False).hexdigest()
             or notice.get("sha256") != hashlib.sha256(rendered).hexdigest()):
         raise BundleBuildError("Redistribution notice hashes do not match the locked text")
     return manifest
@@ -161,7 +163,8 @@ def verified(path, entry):
         if (not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400
                 or info.st_size != entry["size"]):
             return False
-        sha1, sha256, count = hashlib.sha1(), hashlib.sha256(), 0
+        # Match the upstream SHA-1 field as well as the reviewed SHA-256 lock.
+        sha1, sha256, count = hashlib.sha1(usedforsecurity=False), hashlib.sha256(), 0
         with path.open("rb") as source:
             while block := source.read(1024 * 1024):
                 count += len(block)

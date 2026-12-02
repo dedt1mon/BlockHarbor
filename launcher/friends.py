@@ -6,6 +6,8 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from .steam_startup import startup_guard
+
 STEAM_FRIENDS = "steam://open/friends"
 STEAM_SETUP = "https://store.steampowered.com/about/"
 
@@ -35,7 +37,7 @@ def _windows_steam():
 
 
 def start_background() -> bool:
-    """Start the installed client quietly; never open a web page on app startup."""
+    """Start an absent client quietly, leaving a running client's UI alone."""
     if sys.platform != "win32":
         return False
     _, exe = _windows_steam()
@@ -48,17 +50,20 @@ def start_background() -> bool:
                 break
     if exe is None:
         return False
-    options = {}
-    startup_type = getattr(subprocess, "STARTUPINFO", None)
-    if startup_type is not None:
-        startup = startup_type()
-        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startup.wShowWindow = 0  # SW_HIDE; -silent also keeps Steam in its tray.
-        options["startupinfo"] = startup
-    subprocess.Popen([str(exe), "-silent"], cwd=exe.parent, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     close_fds=True, **options)
-    return True
+    with startup_guard(exe) as absent:
+        if not absent:
+            return False
+        options = {}
+        startup_type = getattr(subprocess, "STARTUPINFO", None)
+        if startup_type is not None:
+            startup = startup_type()
+            startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startup.wShowWindow = 0  # SW_HIDE; -silent also keeps Steam in its tray.
+            options["startupinfo"] = startup
+        subprocess.Popen([str(exe), "-silent"], cwd=exe.parent, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         close_fds=True, **options)
+        return True
 
 
 def open_steam() -> str:

@@ -397,6 +397,32 @@ class MultiGameTests(unittest.TestCase):
         self.assertEqual(self.first.store.get("active"), third)
         self.assertEqual(self.second.store.get("active"), self.two)
 
+    def test_live_calendar_follows_full_state_fallback_after_peer_archives_selected_build(self):
+        self.first.action("select", {"id": self.one})
+        self.second.action("select", {"id": self.two})
+        played = Mock()
+        played.poll.return_value = None
+        self.first.play_activity.record_launch(self.one, played)
+        for app, selected in ((self.first, self.one), (self.second, self.two)):
+            app.window.registration_state.return_value = {}
+            self.assertEqual(app.store.get("active"), selected)
+            self.assertEqual(app.state()["playActivity"]["profileId"], selected)
+            self.assertEqual(app.ui_job_snapshot()["playActivity"]["profileId"], selected)
+
+        self.second.action("deleteBuild", {"id": self.one})
+        current = self.first.state()
+        live = self.first.ui_job_snapshot()["playActivity"]
+        self.assertEqual(current["active"], self.two)
+        self.assertEqual(current["playActivity"]["profileId"], current["active"])
+        self.assertEqual(live["profileId"], current["active"])
+        for history in (current["playActivity"], live):
+            self.assertEqual(history["streakDays"], 1)
+            self.assertEqual(history["totalDays"], 1)
+            self.assertFalse(history["days"][-1]["played"])
+            self.assertTrue(history["days"][-1]["anyPlayed"])
+        self.assertEqual(self.first.store.get("active"), self.one, "Reading the fallback changed this window's selection")
+        self.assertEqual(self.second.store.get("active"), self.two)
+
     def test_simultaneous_games_and_exit_restore_only_their_own_window(self):
         left, right = Mock(), Mock()
         left.poll.return_value = right.poll.return_value = None

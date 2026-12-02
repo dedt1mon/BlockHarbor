@@ -187,7 +187,9 @@ def _entry_source(url, sha1):
 def _consume(source, entry, info, output=None):
     """Verify actual opened/copied bytes, including a concurrent source change."""
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    sha1, sha256, count = hashlib.sha1(), hashlib.sha256(), 0
+    # SHA-1 matches upstream metadata; the independent shipped SHA-256 lock
+    # remains mandatory. SHA-1 is not a publisher-authentication mechanism.
+    sha1, sha256, count = hashlib.sha1(usedforsecurity=False), hashlib.sha256(), 0
     try:
         descriptor = os.open(source, flags)
     except OSError as exc:

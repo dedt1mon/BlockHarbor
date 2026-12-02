@@ -176,15 +176,17 @@ class SkinIdentityTests(unittest.TestCase):
         self.assertEqual(state["state"], "conflict")
         self.assertTrue(state["canPlay"])
         self.assertNotIn(stranger, json.dumps(state))
-        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices, [], "A shared-skin ownership conflict must not warn about a usable local profile")
 
     def test_conflicted_player_without_png_gets_own_local_placeholder_not_foreign_texture(self):
         self.api.owners["player"] = "f" * 64
         with self.assertRaises(skin_network.SkinNetworkError):
             skin_network.synchronize(self.store, "Player", self.png, api=self.api, now=1000)
         instance = self.root / "no-png"
+        notices = []
         with patch.object(skin_network.aliases, "ensure_skin_support"):
-            result = skin_network.prepare_player(self.store, instance, "1.21.1", "neoforge", "Player")
+            result = skin_network.prepare_player(self.store, instance, "1.21.1", "neoforge", "Player",
+                                                 notify=lambda *a, **k: notices.append(a))
         self.assertFalse(result["shared"])
         self.assertTrue(result["conflict"])
         config = json.loads((instance / "CustomSkinLoader/CustomSkinLoader.json").read_text())
@@ -193,6 +195,30 @@ class SkinIdentityTests(unittest.TestCase):
         self.assertTrue((instance / "CustomSkinLoader/LauncherSkins/player/skin-Player.png").is_file())
         self.assertFalse((instance / "CustomSkinLoader/LauncherSkins/player/skin-Friend.png").exists())
         self.assertEqual(len(self.api.calls), 1)
+        self.assertEqual(notices, [])
+
+    def test_failed_local_fallback_during_conflict_still_notifies_without_changing_owner(self):
+        skin_network.synchronize(self.store, "Player", self.png, api=self.api, now=1000)
+        stranger = "f" * 64
+        self.api.owners["player"] = stranger
+        notices = []
+        with (patch.object(skin_network.aliases, "ensure_skin_support"),
+              patch.object(skin_network, "SkinAPI", return_value=self.api),
+              patch.object(skin_network.skins, "install_local_skin", side_effect=OSError("read-only game directory"))):
+            result = skin_network.prepare_player(self.store, self.root / "no-png", "1.21.1", "neoforge", "Player",
+                                                 notify=lambda *a, **k: notices.append((a, k)))
+        self.assertTrue(result["supported"])
+        self.assertFalse(result["shared"])
+        self.assertIn("Не удалось подготовить локальный вид персонажа", result["warning"])
+        self.assertNotIn(skin_network._CONFLICT, result["warning"])
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0][0], (result["warning"], "error"))
+        self.assertTrue(notices[0][1]["event_key"].startswith("skin-network:"))
+        self.assertEqual(self.api.owners["player"], stranger)
+        self.assertEqual(self.api.calls[-1][:2], ("DELETE", "Player"))
+        state = skin_network.sharing_status(self.store, "Player")
+        self.assertEqual(state["state"], "conflict")
+        self.assertTrue(state["canPlay"])
 
     def test_recovery_never_tries_keys_for_other_nickname_or_server(self):
         self.vault.remember(self.api.origin, "friend", "a" * 64)

@@ -254,7 +254,8 @@ def _minecraft_input(metadata, key):
 def _verified(path, artifact):
     if not path.is_file() or path.stat().st_size != artifact["size"]:
         return False
-    digest = hashlib.sha1()
+    # Mojang/Maven artifact metadata specifies SHA-1, not a signature scheme.
+    digest = hashlib.sha1(usedforsecurity=False)
     with path.open("rb") as source:
         while block := source.read(1024**2):
             lifecycle.check()
@@ -355,7 +356,8 @@ def adapt(command, *, downloader, cache, cwd=None):
         resources = Path(temporary)
         destination = resources / "maven" / "minecraft" / version / "client_mappings.txt"
         destination.parent.mkdir(parents=True)
-        digest = hashlib.sha1()
+        # Keep Mojang's mapping checksum when rechecking the copied resource.
+        digest = hashlib.sha1(usedforsecurity=False)
         with mapping_path.open("rb") as source, destination.open("wb") as target:
             while block := source.read(1024**2):
                 lifecycle.check()

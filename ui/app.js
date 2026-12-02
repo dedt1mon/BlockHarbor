@@ -432,7 +432,7 @@ function home() {
     '<button type="button" class="btn secondary" data-act="gameRunsFolder" title="Миры, снимки и настройки дополнительных окон Minecraft"' +
     (p.extraGameFolders || profileRunCount(p.id) > 1 ? "" : " hidden") + '>' +
     ic("folder") + "Папки окон</button>" +
-    "</div></div></div>" +
+    "</div>" + (window.PlayActivityUI?.render(state.playActivity) || "") + "</div></div>" +
     titleRow(
       "Дополнения сборки",
       '<button class="linkbtn" data-act="addons">Управление ' +
@@ -832,7 +832,7 @@ function profile() {
     '</div><div class="stack"><h3>Мой персонаж</h3>' +
     '<label>Ник в игре<input id="nick" class="field" maxlength="16" required pattern="[A-Za-z0-9_]{3,16}" spellcheck="false" autocomplete="off" placeholder="Твой ник" value="' +
     esc(draft.nickname) + '"></label>' +
-    (localMode() && ["conflict", "unavailable"].includes(state.skinSharing?.state)
+    (localMode() && state.skinSharing?.state === "unavailable"
       ? '<p id="skinSharingStatus" class="note skin-sharing-status" role="status"' +
         (draft.nickname.trim().toLowerCase() === (state.nickname || "Player").toLowerCase() ? '' : ' hidden') +
         '>' + esc(state.skinSharing.message) + '</p>'
@@ -893,7 +893,7 @@ function generalSettings() {
     esc(state.clientId) +
     '"></label>' +
     "<p>Требуется регистрация приложения для Minecraft Services с redirect URI <code>http://localhost:43821/callback</code>.</p></div>" +
-    '<fieldset class="steam-startup-setting"><legend>Steam при запуске лаунчера</legend><label class="inline-check"><input id="steamAutoStart" type="checkbox"' + (state.steamAutoStart === true ? " checked" : "") + '>Я согласен открывать Steam вместе с BlockHarbor</label><p class="note">Steam запустится в фоне, без перехода к его окну.</p></fieldset>' +
+    '<fieldset class="steam-startup-setting"><legend>Steam при запуске лаунчера</legend><label class="inline-check"><input id="steamAutoStart" type="checkbox"' + (state.steamAutoStart === true ? " checked" : "") + '>Я согласен открывать Steam вместе с BlockHarbor</label></fieldset>' +
     '<div class="actions">' +
     btn("saveSettings", "Сохранить настройки", "check", "main") +
     '<span id="authAction">' +
@@ -1322,6 +1322,11 @@ async function tick(wake = false) {
     if (Array.isArray(j.preparingProfiles)) state.preparingProfiles = j.preparingProfiles;
     if (typeof j.localGameRunning === "boolean") state.localGameRunning = j.localGameRunning;
     if (typeof j.launcherCount === "number") state.launcherCount = j.launcherCount;
+    if (j.playActivity && (j.playActivity.available === false || j.playActivity.profileId === state.active)) {
+      const activityChanged = JSON.stringify(state.playActivity) !== JSON.stringify(j.playActivity);
+      state.playActivity = j.playActivity;
+      if (activityChanged && view === "home") window.PlayActivityUI?.update(state.playActivity);
+    }
     state.job = j;
     // Only a post-acceptance snapshot can reach here. Keep a newly accepted
     // play disabled until that snapshot arrives, even if an older poll is busy.

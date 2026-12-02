@@ -25,7 +25,7 @@ DISPLAY_CASES = ((1280, 720, 1), (1366, 768, 1.25), (1920, 1080, 1.5), (1280, 72
 class DesktopAPI(FixtureAPI):
     def __init__(self, *, native=False):
         super().__init__()
-        self.preferences.update(themeColor="#1b2739", accentColor="#edbe5c")
+        self.preferences.update(themeColor="#1b2739", surfaceColor="#263649", accentColor="#edbe5c", textColor="#e4edf7")
         self.native = native
         self.empty = False
         self.uninstall_available = False
@@ -229,19 +229,24 @@ def readable_surface(page, selector):
     return result
 
 
-def save_palette(page, theme, accent):
-    page.locator("#themeColorHex").fill(theme)
-    page.locator("#accentColorHex").fill(accent)
+def save_palette(page, theme, accent, *, surface=None, text=None):
+    chosen = page.evaluate("([themeColor, accentColor]) => AppearanceColors.resolve({themeColor, accentColor})", [theme, accent])
+    if surface is not None:
+        chosen["surfaceColor"] = surface
+    if text is not None:
+        chosen["textColor"] = text
+    for key, value in chosen.items():
+        page.locator(f"#{key}Hex").fill(value)
     page.locator('[data-experience="savePreferences"]').click()
-    wait_for_ui(page, "([theme, accent]) => state.experience.preferences.themeColor === theme && state.experience.preferences.accentColor === accent",
-                           arg=[theme.lower(), accent.lower()])
+    wait_for_ui(page, "colors => Object.entries(colors).every(([key, value]) => state.experience.preferences[key] === value.toLowerCase())",
+                           arg=chosen)
     settle(page)
 
 
 def check_initial_swatches(page):
-    """Read both saved colors before clicking a picker or editing its HEX."""
+    """Read all four saved colors before clicking a picker or editing its HEX."""
     observations = {}
-    for key in ("themeColor", "accentColor"):
+    for key in ("themeColor", "surfaceColor", "accentColor", "textColor"):
         value = page.locator(f"#{key}Hex").input_value().lower()
         assert len(value) == 7 and value.startswith("#"), value
         rgb = "rgb(" + ", ".join(str(int(value[start:start + 2], 16)) for start in (1, 3, 5)) + ")"
@@ -371,7 +376,7 @@ def check_color_picker(page, key, restored_color, output, label):
     assert len(selected) == 7 and selected.startswith("#")
     assert button.get_attribute("data-color-value") == selected.lower()
     assert panel.locator("[data-color-output]").inner_text() == selected
-    assert page.evaluate("([key,value]) => document.documentElement.style.getPropertyValue(key==='themeColor'?'--bg':'--accent-fill') === value", [key, selected.lower()])
+    assert page.evaluate("([key,value]) => document.documentElement.style.getPropertyValue(({themeColor:'--bg',surfaceColor:'--card',accentColor:'--accent-fill',textColor:'--text'})[key]) === value", [key, selected.lower()])
     channels = [int(selected[start:start + 2], 16) for start in (1, 3, 5)]
     expected_swatch = "rgb(" + ", ".join(str(channel) for channel in channels) + ")"
     # Input state updates synchronously. The universal reduced-motion rule
@@ -406,8 +411,8 @@ def check_palettes(page, api, output, label, exhaustive):
     navigate(page, "settings", ".appearance-color")
     assert page.locator('.appearance-theme, .appearance-accent, [name="uiTheme"], [name="uiAccent"]').count() == 0
     assert page.locator('.appearance-settings input[type="color"]').count() == 0
-    assert page.locator('.appearance-settings button[data-color-picker]').count() == 2
-    assert page.locator("#reducedMotion").count() == 0
+    assert page.locator('.appearance-settings button[data-color-picker]').count() == 4
+    assert page.locator("#reducedMotion").is_checked()
     assert api.preferences["reducedMotion"] is True
     page.locator("#uiScale").select_option("120")
     colors = []
@@ -438,7 +443,9 @@ def check_palettes(page, api, output, label, exhaustive):
     save_palette(page, "#101516", "#c5f478")
     colors[0]["pickerChecks"] = [
         check_color_picker(page, "themeColor", "#182b2d", output, label),
+        check_color_picker(page, "surfaceColor", "#2c3c45", output, label),
         check_color_picker(page, "accentColor", "#efc977", output, label),
+        check_color_picker(page, "textColor", "#e3ecf5", output, label),
     ]
     assert page.locator("#themeColorHex").input_value().lower() == "#182b2d"
     page.locator("#accentColorHex").fill("#abc")
@@ -457,10 +464,75 @@ def check_palettes(page, api, output, label, exhaustive):
     wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
     navigate(page, "settings", ".appearance-color")
-    assert page.locator("#themeColorHex").input_value().lower() == expected["themeColor"]
-    assert page.locator("#accentColorHex").input_value().lower() == expected["accentColor"]
+    for key in ("themeColor", "surfaceColor", "accentColor", "textColor"):
+        assert page.locator(f"#{key}Hex").input_value().lower() == expected[key]
     colors[0]["swatchesAfterReload"] = check_initial_swatches(page)
+    colors[0]["independentColors"] = check_independent_colors(page, api)
+    colors[0]["reset"] = check_appearance_reset(page, api, output, label)
     return colors
+
+
+def check_independent_colors(page, api):
+    chosen = {"themeColor": "#172333", "surfaceColor": "#2b4050", "accentColor": "#c6d891", "textColor": "#e4edf5"}
+    save_palette(page, chosen["themeColor"], chosen["accentColor"], surface=chosen["surfaceColor"], text=chosen["textColor"])
+    before = page.evaluate("() => Object.fromEntries(['--bg','--side','--card','--card2','--text','--accent-fill'].map(key => [key, document.documentElement.style.getPropertyValue(key)]))")
+    page.locator("#themeColorHex").fill("#203346")
+    after = page.evaluate("() => Object.fromEntries(['--bg','--side','--card','--card2','--text','--accent-fill'].map(key => [key, document.documentElement.style.getPropertyValue(key)]))")
+    assert before["--bg"] != after["--bg"]
+    assert all(before[key] == after[key] for key in ("--side", "--card", "--card2", "--text", "--accent-fill")), (before, after)
+    page.locator("#textColorHex").fill("#bfd5ed")
+    assert page.evaluate("document.documentElement.style.getPropertyValue('--text')") == "#bfd5ed"
+    page.locator("#reducedMotion").uncheck()
+    assert not page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
+    page.locator('[data-experience="savePreferences"]').click()
+    wait_for_ui(page, "state.experience.preferences.reducedMotion === false && state.experience.preferences.textColor === '#bfd5ed'")
+    page.reload()
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
+    navigate(page, "settings", ".appearance-color")
+    assert not page.locator("#reducedMotion").is_checked()
+    assert api.preferences["textColor"] == "#bfd5ed"
+    return {"before": before, "mainOnly": after, "manualText": "#bfd5ed", "reducedMotionPersisted": False}
+
+
+def check_appearance_reset(page, api, output, label):
+    save = page.locator('[data-experience="savePreferences"]')
+    reset = page.locator('[data-experience="resetPreferences"]')
+    reset.scroll_into_view_if_needed()
+    buttons = page.locator(".appearance-actions").evaluate("""el => [...el.querySelectorAll('button')].map(button => {
+      const r=button.getBoundingClientRect();return {action:button.dataset.experience,left:r.left,right:r.right,top:r.top,bottom:r.bottom};
+    })""")
+    assert [item["action"] for item in buttons] == ["savePreferences", "resetPreferences"]
+    assert buttons[1]["top"] >= buttons[0]["top"]
+    if abs(buttons[1]["top"] - buttons[0]["top"]) < 1:
+        assert buttons[1]["left"] >= buttons[0]["right"]
+    page.locator("#uiScale").select_option("120")
+    page.locator("#reducedMotion").check()
+    save.click()
+    settle(page)
+    previous_unrelated = api.preferences.get("checkUpdatesOnStart")
+    # Defaults must remain usable even if an unsaved HEX is invalid.
+    page.locator("#themeColorHex").fill("#broken")
+    reset.click()
+    wait_for_ui(page, "state.experience.preferences.scale === 100 && state.experience.preferences.reducedMotion === false")
+    settle(page)
+    expected = {"themeColor": "#101516", "surfaceColor": "#192021", "accentColor": "#c5f478", "textColor": "#f1f3ec"}
+    assert all(api.preferences[key] == value for key, value in expected.items())
+    assert api.preferences.get("checkUpdatesOnStart") == previous_unrelated
+    assert page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)") == 15
+    assert not page.locator("#reducedMotion").is_checked()
+    assert not page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
+    assert all(page.locator(f"#{key}Hex").input_value().lower() == value for key, value in expected.items())
+    page.reload()
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
+    navigate(page, "settings", ".appearance-color")
+    swatches = check_initial_swatches(page)
+    assert all(swatches[key]["hex"] == value for key, value in expected.items())
+    assert page.locator("#uiScale").input_value() == "100"
+    assert not page.locator("#reducedMotion").is_checked()
+    page.locator(".appearance-actions").scroll_into_view_if_needed()
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-appearance-defaults.png")))
+    return {"buttons": buttons, "swatchesAfterReload": swatches, "scale": 100, "reducedMotion": False, "persisted": True}
 
 
 def check_gallery(page, api, output, label):
@@ -589,20 +661,34 @@ def check_build_controls_and_profile(page, api, output, label):
     api.skin_sharing = {"state": "conflict", "message": "Для этого ника сохранён другой ключ общего скина. Играть с этим ником и своим локальным скином можно.",
                        "canPlay": True, "recoverySaved": False}
     navigate(page, "profile", "#nick")
-    status = page.locator("#skinSharingStatus")
-    status.wait_for(state="visible")
+    assert page.locator("#skinSharingStatus").count() == 0, "A shared-skin ownership conflict still shows the removed warning"
     assert page.locator("#nick").input_value() == "Player"
     assert page.locator('[data-act="saveProfile"]').is_enabled(), "A shared-skin conflict blocked local profile saving"
+    page.locator("#nick").fill("NewWalker")
+    page.locator("#nick").fill("Player")
+    assert page.locator("#skinSharingStatus").count() == 0
+    page.screenshot(path=str(output / (label + "-profile-local-skin.png")))
+
+    api.skin_sharing = {"state": "unavailable", "message": "Не удалось передать скин друзьям. Игра запустится с локальным скином; передача повторится при следующем запуске.",
+                       "canPlay": True, "recoverySaved": True}
+    page.evaluate("refresh()")
+    settle(page)
+    status = page.locator("#skinSharingStatus")
+    status.wait_for(state="visible")
+    assert status.inner_text() == api.skin_sharing["message"], "A real skin-service outage lost its profile status"
+    assert page.locator("#nick").input_value() == "Player"
+    assert page.locator('[data-act="saveProfile"]').is_enabled(), "A cosmetic network outage blocked local profile saving"
     page.locator("#nick").fill("NewWalker")
     assert status.is_hidden(), "A previous nickname's sharing status leaked into an edited nickname"
     page.locator("#nick").fill("Player")
     assert status.is_visible()
-    page.screenshot(path=str(output / (label + "-profile-sharing-status.png")))
+    page.screenshot(path=str(output / (label + "-profile-skin-unavailable.png")))
     api.skin_sharing = {"state": "local", "message": "", "canPlay": True, "recoverySaved": True}
     page.evaluate("refresh()")
     settle(page)
     assert page.locator("#skinSharingStatus").count() == 0
-    return {"controls": controls, "sharingConflictAllowsLocalProfile": True}
+    return {"controls": controls, "sharingConflictAllowsLocalProfile": True,
+            "sharingConflictHidden": True, "unavailableSharingStatusVisible": True}
 
 
 def check_download_dock(page, api, output, label):

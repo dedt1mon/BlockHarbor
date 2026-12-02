@@ -162,6 +162,11 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(status["state"], "conflict")
         self.assertTrue(status["canPlay"])
         self.assertIn("Ник и локальный скин доступны для игры", status["message"])
+        with self.app.store.connection() as db:
+            errors = db.execute("SELECT message FROM notifications WHERE level='error'").fetchall()
+            skin_events = db.execute("SELECT event_key FROM notification_events WHERE event_key LIKE 'skin-network:%'").fetchall()
+        self.assertEqual(errors, [], "A harmless shared-skin conflict created an error notification during local launch")
+        self.assertEqual(skin_events, [])
 
     def test_crash_after_startup_is_reported_once_per_process(self):
         child = Mock()

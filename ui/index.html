@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/catalog-ux.css" />
     <link rel="stylesheet" href="/download-progress.css" />
     <link rel="stylesheet" href="/desktop.css" />
+    <link rel="stylesheet" href="/play-activity.css" />
   </head>
   <body>
     <div id="windowBar" popover="manual" hidden aria-label="Окно BlockHarbor">
@@ -27,18 +28,7 @@
     </div>
     <aside>
       <div class="brand">
-        <svg class="brand-mark" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true" focusable="false" shape-rendering="geometricPrecision">
-          <defs>
-            <clipPath id="brandCubeOutline">
-              <path d="M25 2 44.5 12.9Q45.5 13.45 45.5 14.6V33.4Q45.5 34.55 44.5 35.1L25 46Q24 46.6 23 46L3.5 35.1Q2.5 34.55 2.5 33.4V14.6Q2.5 13.45 3.5 12.9L23 2Q24 1.4 25 2Z" />
-            </clipPath>
-          </defs>
-          <g clip-path="url(#brandCubeOutline)">
-            <path fill="#21824a" d="M0 0h48v48H0z" />
-            <path fill="#3eb866" d="M0 0h24v48H0z" />
-            <path fill="#86eb8d" d="M-19 1 24 25 67 1v-25h-86z" />
-          </g>
-        </svg>
+        <img class="brand-mark" src="/icon.svg" width="40" height="40" alt="" aria-hidden="true" draggable="false" />
         <div>BlockHarbor</div>
       </div>
       <nav aria-label="Навигация">
@@ -57,7 +47,7 @@
         <button class="nav" data-view="settings">
           <i data-icon="settings"></i><span>Настройки</span>
         </button>
-        <div class="appversion"><b></b> BlockHarbor <span>2.6.29</span></div>
+        <div class="appversion"><b></b> BlockHarbor <span>2.6.30</span></div>
       </div>
     </aside>
     <main>
@@ -125,6 +115,7 @@
     <script src="/catalog.js"></script>
     <script src="/batch-install.js"></script>
     <script src="/download-arrival.js"></script>
+    <script src="/play-activity.js"></script>
     <script src="/app.js"></script>
     <script src="/download-progress.js"></script>
     <script src="/appearance.js"></script>

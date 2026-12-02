@@ -137,12 +137,16 @@ aside {
   width: 40px;
   height: 40px;
   flex: 0 0 auto;
+  image-rendering: auto;
 }
 .brand > div {
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 22px;
-  font-weight: 750;
-  letter-spacing: -1.25px;
-  line-height: 1.05;
+  font-weight: 700;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  letter-spacing: -.65px;
+  line-height: 1.2;
 }
 .nav {
   display: flex;

@@ -1,0 +1,124 @@
+/* Quiet calendar beneath the existing hero actions, without changing the
+   classic shell or the width of its heading. */
+.play-activity {
+  container: play-history / inline-size;
+  max-width: 100%;
+  margin-top: 18px;
+}
+.play-activity__layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 18px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--card);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+}
+.play-activity__calendar,
+.play-activity__streak {
+  min-width: 0;
+  max-width: 100%;
+}
+.play-activity__label {
+  margin-bottom: 9px;
+  font-size: .73rem;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.play-activity__days {
+  --activity-columns: 28;
+  display: grid;
+  grid-template-columns: repeat(var(--activity-columns), minmax(0, .7rem));
+  width: max-content;
+  max-width: 100%;
+  gap: 4px;
+}
+.play-activity__day {
+  display: block;
+  aspect-ratio: 1;
+  border: 1px solid var(--control-border);
+  border-radius: 3px;
+  background: transparent;
+}
+.play-activity__day.is-played {
+  border-color: var(--lime);
+  background: var(--lime);
+}
+.play-activity__day[aria-current="date"] {
+  outline: 1px solid var(--muted);
+  outline-offset: 1px;
+}
+.play-activity__count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+}
+.play-activity__count strong {
+  font-size: 1.1rem;
+  line-height: 1.3;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.play-activity__count strong > span {
+  font-size: .73rem;
+  font-weight: 500;
+}
+.play-activity__flame {
+  display: block;
+  width: 19px;
+  height: 24px;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.play-activity__flame-core { filter: brightness(1.6); }
+.play-activity__flame--orange { color: #f59e0b; }
+.play-activity__flame--red { color: #ef4444; }
+.play-activity__flame--blue { color: #3b82f6; }
+.play-activity__flame--purple { color: #a855f7; }
+.play-activity__flame--green { color: #22c55e; }
+.play-activity__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.play-activity--unavailable p {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--card);
+  font-size: .73rem;
+  line-height: 1.5;
+}
+/* The query follows the hero's usable space, including text-scale changes.
+   Media fallbacks cover browsers without container queries. */
+@media (max-width: 1180px) {
+  .play-activity__days { --activity-columns: 14; }
+}
+@container play-history (max-width: 37rem) {
+  .play-activity__days { --activity-columns: 14; }
+}
+@container play-history (max-width: 23rem) {
+  .play-activity__days { --activity-columns: 7; }
+}
+@media (max-width: 720px) {
+  .play-activity__days { --activity-columns: 7; }
+  .play-activity__layout { padding: 11px 12px; }
+}

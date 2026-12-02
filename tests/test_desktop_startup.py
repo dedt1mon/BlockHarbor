@@ -5,7 +5,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -186,6 +186,7 @@ class SteamBackgroundStartupTests(unittest.TestCase):
         self.browser = self.enterContext(patch.object(friends.webbrowser, "open"))
         self.shell = self.enterContext(patch.object(friends.os, "startfile", create=True))
         self.spawn = self.enterContext(patch.object(friends.subprocess, "Popen"))
+        self.guard = self.enterContext(patch.object(friends, "startup_guard", side_effect=lambda _: nullcontext(True)))
 
     def test_missing_client_never_opens_steam_protocol_or_installation_page(self):
         with patch.object(friends.sys, "platform", "win32"), \
@@ -227,6 +228,32 @@ class SteamBackgroundStartupTests(unittest.TestCase):
         locate.assert_not_called()
         self.spawn.assert_not_called()
         self.browser.assert_not_called()
+        self.shell.assert_not_called()
+        self.guard.assert_not_called()
+
+    def test_running_or_inconclusive_client_never_receives_another_start_command(self):
+        executable = self.root / "steam.exe"
+        executable.touch()
+        self.guard.side_effect = lambda _: nullcontext(False)
+        with patch.object(friends.sys, "platform", "win32"), \
+                patch.object(friends, "_windows_steam", return_value=(True, executable)):
+            for _ in range(4):
+                self.assertFalse(friends.start_background())
+        self.spawn.assert_not_called()
+        self.browser.assert_not_called()
+        self.shell.assert_not_called()
+
+    def test_reopening_launcher_only_starts_absent_steam_once(self):
+        executable = self.root / "steam.exe"
+        executable.touch()
+        self.guard.side_effect = [nullcontext(True), nullcontext(False), nullcontext(False)]
+        with patch.object(friends.sys, "platform", "win32"), \
+                patch.object(friends, "_windows_steam", return_value=(True, executable)):
+            self.assertTrue(friends.start_background())
+            self.assertFalse(friends.start_background())
+            self.assertFalse(friends.start_background())
+        self.spawn.assert_called_once()
+        self.assertEqual(self.spawn.call_args.args[0], [str(executable), "-silent"])
         self.shell.assert_not_called()
 
     def test_optional_steam_failure_does_not_abort_app_startup(self):

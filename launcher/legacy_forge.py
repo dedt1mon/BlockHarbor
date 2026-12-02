@@ -70,7 +70,9 @@ def profile(cache, installed, coordinate, metadata, status):
         "url": root + "-universal" + extension,
         "path": jar.relative_to(cache / "libraries").as_posix(),
         "size": len(payload),
-        "sha1": hashlib.sha1(payload).hexdigest(),
+        # launcher-lib's artifact schema requires SHA-1; this derived field
+        # describes the checked installer payload, not a new trust authority.
+        "sha1": hashlib.sha1(payload, usedforsecurity=False).hexdigest(),
     }
     if coordinate == "1.6.1-8.9.0.775":
         # Same entries and CRCs, but Forge recompressed the standalone JAR.

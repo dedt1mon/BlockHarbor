@@ -26,6 +26,9 @@ UI_THEMES = ("dark", "midnight", "violet", "light")
 THEME_COLORS = {"dark": "#101516", "midnight": "#0e1523", "violet": "#191420", "light": "#edf1f4"}
 ACCENT_COLORS = {"green": "#c5f478", "blue": "#9bcaff", "purple": "#c6afff", "orange": "#ffc285", "rose": "#ffabc5"}
 LIGHT_ACCENT_COLORS = {"green": "#36703c", "blue": "#235eae", "purple": "#7146af", "orange": "#965017", "rose": "#a43b66"}
+DEFAULT_APPEARANCE = {"uiTheme": "dark", "uiAccent": "green", "uiThemeColor": "#101516",
+                      "uiSurfaceColor": "#192021", "uiAccentColor": "#c5f478", "uiTextColor": "#f1f3ec",
+                      "uiScale": "100", "reducedMotion": "0"}
 CACHE_BUDGET = 256 * 1024 * 1024
 SCREENSHOT_LIMIT = 120
 SCREENSHOT_MAX_BYTES = 32 * 1024 * 1024
@@ -34,7 +37,7 @@ SCREENSHOT_TRASH = ".blockharbor-trash"
 
 class Experience:
     READ_ACTIONS = {"experienceState", "experienceGallery", "experienceNotifications", "buildErrors"}
-    ACTIONS = READ_ACTIONS | {"experienceSaveBuild", "experienceFavorite", "experiencePreferences", "experienceSaveSkin", "experienceUseSkin", "experienceDeleteSkin", "experienceClearNotifications", "experienceReadNotifications", "experienceNotify", "experienceShortcut", "experienceDownloadScreenshot", "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots", "experienceClearBuildErrors"}
+    ACTIONS = READ_ACTIONS | {"experienceSaveBuild", "experienceFavorite", "experiencePreferences", "experienceResetPreferences", "experienceSaveSkin", "experienceUseSkin", "experienceDeleteSkin", "experienceClearNotifications", "experienceReadNotifications", "experienceNotify", "experienceShortcut", "experienceDownloadScreenshot", "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots", "experienceClearBuildErrors"}
     JOBS = set()
 
     def __init__(self, store, *, running=None):
@@ -78,9 +81,15 @@ class Experience:
         # independently so an older window saving unrelated fields cannot erase them.
         theme_color = settings.get("uiThemeColor", "")
         accent_color = settings.get("uiAccentColor", "")
+        surface_color = settings.get("uiSurfaceColor", "")
+        text_color = settings.get("uiTextColor", "")
         return {"theme": theme, "accent": accent,
                 "themeColor": theme_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", theme_color) else THEME_COLORS[theme],
                 "accentColor": accent_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", accent_color) else (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[accent],
+                # Null means the established derived palette of an older
+                # installation. The UI resolves it before displaying a HEX.
+                "surfaceColor": surface_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", surface_color) else None,
+                "textColor": text_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", text_color) else None,
                 "scale": int(scale) if scale in ("85", "90", "100", "110", "120") else 100,
                 "reducedMotion": settings.get("reducedMotion") == "1",
                 "checkUpdatesOnStart": settings.get("checkUpdatesOnStart", "1") == "1"}
@@ -774,6 +783,9 @@ class Experience:
             return self._save_build(p)
         if action == "experienceFavorite":
             return self._favorite(p)
+        if action == "experienceResetPreferences":
+            self.store.set_many(DEFAULT_APPEARANCE)
+            return {"ok": True}
         if action == "experiencePreferences":
             if str(p.get("scale")) not in ("85", "90", "100", "110", "120") or type(p.get("reducedMotion")) is not bool:
                 raise ValueError("Неизвестные настройки интерфейса.")
@@ -790,7 +802,8 @@ class Experience:
                     else:
                         theme = p.get("theme", self.preferences()["theme"])
                         values["uiAccentColor"] = (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[p[field]]
-            for field, setting in (("themeColor", "uiThemeColor"), ("accentColor", "uiAccentColor")):
+            for field, setting in (("themeColor", "uiThemeColor"), ("surfaceColor", "uiSurfaceColor"),
+                                   ("accentColor", "uiAccentColor"), ("textColor", "uiTextColor")):
                 if field in p:
                     if not isinstance(p[field], str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", p[field]):
                         raise ValueError("Укажи цвет в формате HEX: #RRGGBB.")

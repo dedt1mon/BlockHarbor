@@ -352,12 +352,18 @@ def prepare_player(store, instance_dir, version, loader, nickname, image=None,
     except (OSError, ValueError) as exc:
         lifecycle.check()
         message = str(exc) if isinstance(exc, (SkinNetworkError, skins.SkinError)) else "Не удалось подготовить общие скины. Запуск игры продолжен."
-        if isinstance(exc, SkinNetworkError) and exc.code == "conflict" and image is None and mode == "local":
+        quiet_conflict = isinstance(exc, SkinNetworkError) and exc.code == "conflict"
+        if quiet_conflict and image is None and mode == "local":
             try:
                 _protect_local_appearance(instance_dir, nickname, model)
             except (OSError, ValueError):
-                message += " Не удалось подготовить локальный вид персонажа в этой сборке."
-        if notify:
+                lifecycle.check()
+                quiet_conflict = False
+                message = "Не удалось подготовить локальный вид персонажа в этой сборке. Запуск игры продолжен."
+        # A claimed shared nickname is an internal publishing state, not an
+        # unsolicited warning about the player's usable local nickname/skin.
+        # A failed local fallback is still a real error the player should see.
+        if notify and not quiet_conflict:
             event = hashlib.sha256((nickname + "\0" + message).encode()).hexdigest()[:24]
             notify(message, "error", event_key="skin-network:" + event + ":" + str(int(time.time()) // 600))
         return {"supported": True, "shared": False, "warning": message}

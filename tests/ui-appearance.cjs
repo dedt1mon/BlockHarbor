@@ -32,10 +32,18 @@ test("achromatic colors keep the last chosen hue and square coordinates stay wit
 });
 
 test("old theme and accent preferences retain their actual dark or light colors", () => {
-  assert.deepEqual(colors.resolve({theme: "midnight", accent: "blue"}), {themeColor: "#0e1523", accentColor: "#9bcaff"});
-  assert.deepEqual(colors.resolve({theme: "light", accent: "blue"}), {themeColor: "#edf1f4", accentColor: "#235eae"});
-  assert.deepEqual(colors.resolve({theme: "unknown", accent: "bad"}), {themeColor: "#101516", accentColor: "#c5f478"});
-  assert.deepEqual(colors.resolve({theme: "light", accent: "green", themeColor: "#203040", accentColor: "#ff5733"}), {themeColor: "#203040", accentColor: "#ff5733"});
+  for (const [saved, themeColor, accentColor] of [
+    [{theme: "midnight", accent: "blue"}, "#0e1523", "#9bcaff"],
+    [{theme: "light", accent: "blue"}, "#edf1f4", "#235eae"],
+    [{theme: "unknown", accent: "bad"}, "#101516", "#c5f478"],
+    [{theme: "light", accent: "green", themeColor: "#203040", accentColor: "#ff5733"}, "#203040", "#ff5733"],
+  ]) {
+    const resolved = colors.resolve(saved), rendered = colors.palette(saved).colors;
+    assert.equal(resolved.themeColor, themeColor);
+    assert.equal(resolved.accentColor, accentColor);
+    assert.equal(resolved.surfaceColor, rendered["--card"], "New panel picker initially displays the existing panel shade");
+    assert.equal(resolved.textColor, rendered["--text"], "New text picker initially displays the existing text shade");
+  }
 });
 
 test("the original background keeps its established surfaces with any manually chosen accent", () => {
@@ -55,6 +63,39 @@ test("the original background keeps its established surfaces with any manually c
   const standard = colors.palette({}).colors;
   assert.equal(standard["--selection-fill"], "#242e27", "Keep the requested subtle selection on the restored surfaces");
   assert.equal(standard["--selection-border"], "#566a47");
+  const reset = {themeColor: "#101516", surfaceColor: "#192021", accentColor: "#c5f478", textColor: "#f1f3ec"};
+  assert.deepEqual(colors.palette(reset), colors.palette({}), "Persisted Reset must restore the actual classic palette exactly");
+});
+
+test("the four selected colors are exact and the two background groups are independent", () => {
+  const selected = {themeColor: "#111b28", surfaceColor: "#283b49", accentColor: "#e4c56b", textColor: "#e3ecf5"};
+  const first = colors.palette(selected).colors;
+  for (const [field, variable] of Object.entries({themeColor: "--bg", surfaceColor: "--card", accentColor: "--accent-fill", textColor: "--text"})) {
+    assert.equal(first[variable], selected[field]);
+  }
+  const mainOnly = colors.palette({...selected, themeColor: "#314153"}).colors;
+  for (const variable of ["--side", "--card", "--card2", "--text", "--accent-fill"]) assert.equal(mainOnly[variable], first[variable], variable);
+  const panelOnly = colors.palette({...selected, surfaceColor: "#404833"}).colors;
+  assert.equal(panelOnly["--bg"], first["--bg"]);
+  assert.notEqual(panelOnly["--side"], first["--side"]);
+  assert.notEqual(panelOnly["--card"], first["--card"]);
+  assert.equal(panelOnly["--text"], first["--text"]);
+  const defaults = {themeColor: "#101516", surfaceColor: "#192021", accentColor: "#c5f478", textColor: "#f1f3ec"};
+  const changedMain = colors.palette({...defaults, themeColor: "#172a38"}).colors;
+  for (const variable of ["--side", "--card", "--card2", "--control-fill", "--button-fill"]) {
+    assert.equal(changedMain[variable], colors.palette(defaults).colors[variable], variable);
+  }
+});
+
+test("manual text remains exact while controls stay readable even for deliberately low-contrast choices", () => {
+  for (const textColor of ["#192021", "#ffffff", "#000000", "#e3b6d8"]) {
+    const palette = colors.palette({themeColor: "#192021", surfaceColor: "#192021", accentColor: "#192021", textColor}).colors;
+    assert.equal(palette["--text"], textColor);
+    for (const background of ["--control-fill", "--button-fill", "--button-hover"]) {
+      assert.ok(colors.contrast(textColor, palette[background]) >= 4.5, background);
+    }
+    assert.ok(colors.contrast(palette["--ink"], palette["--accent-fill"]) >= 4.5);
+  }
 });
 
 test("arbitrary colors retain the chosen base/accent and readable text on actual surfaces", () => {

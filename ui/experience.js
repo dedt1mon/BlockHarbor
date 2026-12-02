@@ -157,7 +157,7 @@
     const p = state.experience?.preferences || {};
     const colors = window.AppearanceColors.resolve(p);
     const colorField = (key, title, hint) => `<fieldset class="appearance-color"><legend>${title}</legend><div class="appearance-color-fields"><div class="appearance-swatch-label"><span>Оттенок</span><button type="button" class="field appearance-swatch" id="${key}Picker" data-color-picker="${key}" data-color-title="${title}" data-color-value="${colors[key]}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${key}Popover" aria-label="${title}: выбрать оттенок ${colors[key].toUpperCase()}"><span class="appearance-swatch-fill" aria-hidden="true"></span>${ic("down")}</button></div><label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="${key}Help"></label></div><small class="note" id="${key}Help">${hint}</small><div class="appearance-popover" id="${key}Popover" data-color-popover="${key}" role="dialog" aria-labelledby="${key}PopoverTitle" hidden><div class="appearance-popover-heading"><strong id="${key}PopoverTitle">${title}</strong><button type="button" class="appearance-color-close" data-color-close aria-label="Закрыть выбор цвета">${ic("close")}</button></div><div class="appearance-color-square" data-color-square="${key}" role="group" aria-label="Насыщенность и яркость"><span class="appearance-color-marker" aria-hidden="true"></span><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="s" aria-label="Насыщенность" aria-describedby="${key}ColorKeys"><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="v" aria-label="Яркость" aria-describedby="${key}ColorKeys"></div><span class="appearance-color-channel" id="${key}ColorKeys">Меняй значение стрелками. Tab переключает насыщенность, яркость и оттенок.</span><label class="appearance-hue-label">Оттенок<input type="range" class="appearance-hue" min="0" max="359" step="1" data-color-axis="h"></label><div class="appearance-color-status"><span data-color-coordinates></span><output data-color-output></output></div></div></fieldset>`;
-    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3>${colorField("themeColor", "Цвет темы", "Основной фон лаунчера. Текст и поверхности подстраиваются по контрасту.")}${colorField("accentColor", "Цвет акцента", "Кнопки, выделение и небольшие детали интерфейса.")}<label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><div class="actions">${expButton("savePreferences","Сохранить оформление","check")}</div></section>`;
+    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3>${colorField("themeColor", "Основной фон", "Рабочая область с главной страницей, сборками и настройками.")}${colorField("surfaceColor", "Панели и меню", "Боковое меню, карточки, панели и всплывающие окна.")}${colorField("accentColor", "Цвет акцента", "Кнопки, выделение и небольшие детали интерфейса.")}${colorField("textColor", "Цвет текста", "Основные надписи и текст интерфейса.")}<label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}>Уменьшить анимацию</label><div class="actions appearance-actions">${expButton("savePreferences","Сохранить оформление","check")}${expButton("resetPreferences","По умолчанию","refresh")}</div></section>`;
   }
   function mountColorPickers() {
     colorModels.clear();
@@ -193,7 +193,7 @@
   }
   function selectedColors({report = false} = {}) {
     const colors = {};
-    for (const key of ["themeColor", "accentColor"]) {
+    for (const key of ["themeColor", "surfaceColor", "accentColor", "textColor"]) {
       const input = document.querySelector(`#${key}Hex`);
       if (!input) return null;
       const color = window.AppearanceColors.normalizeHex(input.value);
@@ -479,7 +479,20 @@
     if (action === "clearBuildErrors") return clearBuildErrors(el);
     if (action === "diagnostics") return diagnosticsBox(el.dataset.experienceProfile);
     if (action === "manageDiagnosticBuild") {await act("select", {id:el.dataset.experienceProfile}); closeDialog(); view="addons"; kind="mods"; return refresh();}
-    if (action === "savePreferences") { const colors = selectedColors({report: true}); if (!colors) return; await act("experiencePreferences", {...colors,scale:Number($("#uiScale").value),reducedMotion:Boolean(state.experience?.preferences?.reducedMotion)}); await refresh(); return notice("Оформление сохранено."); }
+    if (action === "savePreferences" || action === "resetPreferences") {
+      const colors = action === "savePreferences" ? selectedColors({report: true}) : null;
+      if (action === "savePreferences" && !colors) return;
+      const buttons = [...document.querySelectorAll(".appearance-actions button")];
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        if (action === "resetPreferences") await act("experienceResetPreferences");
+        else await act("experiencePreferences", {...colors, scale:Number($("#uiScale").value), reducedMotion:$("#reducedMotion").checked});
+        await refresh();
+        return notice(action === "resetPreferences" ? "Оформление по умолчанию восстановлено." : "Оформление сохранено.");
+      } finally {
+        buttons.forEach(button => { if (button.isConnected) button.disabled = false; });
+      }
+    }
     if (action === "downloadScreenshot") return downloadScreenshot(el);
     if (action === "deleteScreenshot") return deleteScreenshots(el.dataset.galleryProfile, [{name:el.dataset.galleryName, token:el.dataset.galleryToken}], el);
     if (action === "deleteSelectedScreenshots") return deleteScreenshots(p.id, [...galleryState(p.id).selected].map(([name,token])=>({name,token})), el);
@@ -597,6 +610,7 @@
     if (event.target.id === "ram") updateMemoryStepper();
   });
   document.addEventListener("change", e => {
+    if (e.target.id === "reducedMotion") document.body.classList.toggle("reduced-motion", e.target.checked);
     if (!e.target.dataset.colorHex) return;
     const value = window.AppearanceColors.normalizeHex(e.target.value);
     if (value) e.target.value = value.toUpperCase();

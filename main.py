@@ -66,6 +66,7 @@ from launcher import build_errors
 from launcher.diagnostics import SessionMetrics, analyze, report_text
 from launcher.experience import Experience
 from launcher.performance_profiles import PerformanceProfiles
+from launcher.play_activity import PlayActivity
 from launcher.transfers import TransferManager
 from launcher.updates import UpdateService, version_key
 from launcher.pack_hub import PackHub
@@ -96,6 +97,8 @@ STATIC = {
     "/updates.css": "updates.css",
     "/download-progress.js": "download-progress.js",
     "/download-arrival.js": "download-arrival.js",
+    "/play-activity.js": "play-activity.js",
+    "/play-activity.css": "play-activity.css",
     "/download-progress.css": "download-progress.css",
     "/pack-hub.js": "pack-hub.js",
     "/pack-hub.css": "pack-hub.css",
@@ -188,6 +191,7 @@ class App:
         self.pending_world_backups = set()
         self.shutdown = None
         self.experience = Experience(self.store, running=self.profile_running)
+        self.play_activity = PlayActivity(self.store)
         self.transfers = TransferManager(self.store.root, namespace=self.coordinator.namespace)
         self.care = BuildCare(self.store, self.transfers, on_clone=self._clone_details, owner=self.coordinator.owner, recover=False)
         self.metrics = SessionMetrics(self.store)
@@ -479,7 +483,7 @@ class App:
         # responsive during downloads without acquiring the game-files lock.
         concurrent = {"diagnostics", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare",
                       "transferCancel", "transferClear", "updateCancelInstall", "updateAutomatic", "updateState", "experienceFavorite",
-                      "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
+                      "experiencePreferences", "experienceResetPreferences", "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
         if read or action in reads | concurrent:
             return self._feature_action(action, params, read=read)
         with self.coordinator.operation():
@@ -501,7 +505,7 @@ class App:
         if read and action not in reads:
             raise ValueError("Это действие требует запроса на изменение.")
         # Downloads are independent of Minecraft and must remain cancellable.
-        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
+        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceResetPreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
         if action in reads or action in {"packPreview", "shareCreate", "shareInvite", "shareInspect", "shareCompare"}:
             return service.handle(action, params)
         with self.lock:
@@ -570,6 +574,7 @@ class App:
             "profiles": profiles,
             "deletedProfiles": s.deleted(),
             "active": pid,
+            "playActivity": self._activity_state(pid),
             "contents": content,
             "steam": {
                 "supported": supported,
@@ -615,6 +620,18 @@ class App:
             "preparingProfiles": job["preparingProfiles"],
             "launcherCount": job["launcherCount"],
         }
+
+    def _activity_state(self, pid):
+        try:
+            profiles = self.store.all()
+            # Another window may archive this window's selected build. Match
+            # state()'s visible fallback without changing its local selection.
+            pid = next((row["id"] for row in profiles if row["id"] == pid),
+                       profiles[0]["id"] if profiles else "")
+            self.play_activity.observe(self.coordinator.active_runs)
+            return self.play_activity.snapshot(pid)
+        except (OSError, ValueError, sqlite3.Error):
+            return {"available": False}
 
     def release_catalog(self, raw=None):
         cached = json.loads(self.store.get("versions", "[]") if raw is None else raw)
@@ -679,6 +696,10 @@ class App:
             else:
                 self.games[run_id] = (process, profile["name"])
             self.coordinator.attach(run_id, process)
+            try:
+                self.play_activity.record_launch(profile["id"], process)
+            except (OSError, ValueError, sqlite3.Error):
+                pass  # An activity journal failure must not fail an already running game.
             self.game_exit = None
             self.game_started_at[run_id] = time.time()
             if self.closing.is_set():
@@ -762,6 +783,10 @@ class App:
         # Backup I/O lives in the normal worker, never in the state/poll endpoint.
         if self.closing.is_set():
             return
+        try:
+            self.play_activity.observe(self.coordinator.active_runs)
+        except (OSError, ValueError, sqlite3.Error):
+            pass
         if not self.lock.acquire(blocking=False):
             return
         try:
@@ -880,6 +905,7 @@ class App:
             if row.get("category") in {"content", "modpack", "community"} and row.get("state") in active
         ]}
         snapshot.update(self.experience.notification_state())
+        snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
                                       "message": "Компоненты BlockHarbor подготовлены. Лаунчер готов к работе."}
                                      if self.bootstrap_prepared else None)

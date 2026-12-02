@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from launcher.experience import ACCENT_COLORS, LIGHT_ACCENT_COLORS, THEME_COLORS, Experience
+from launcher.experience import ACCENT_COLORS, DEFAULT_APPEARANCE, LIGHT_ACCENT_COLORS, THEME_COLORS, Experience
 from launcher.store import Store
 
 
@@ -17,6 +17,7 @@ class InterfaceThemeTests(unittest.TestCase):
         self.store.set_many({"uiScale": "110", "reducedMotion": "1", "checkUpdatesOnStart": "0"})
         self.assertEqual(self.experience.preferences(), {
             "theme": "dark", "accent": "green", "themeColor": "#101516", "accentColor": "#c5f478",
+            "surfaceColor": None, "textColor": None,
             "scale": 110, "reducedMotion": True, "checkUpdatesOnStart": False,
         })
 
@@ -31,23 +32,28 @@ class InterfaceThemeTests(unittest.TestCase):
 
     def test_custom_colors_are_normalized_and_survive_service_restart(self):
         self.experience.handle("experiencePreferences", {
-            "themeColor": "#4F2A3C", "accentColor": "#93D7EC", "scale": 120, "reducedMotion": True,
+            "themeColor": "#4F2A3C", "surfaceColor": "#25313D", "accentColor": "#93D7EC",
+            "textColor": "#E5F0FF", "scale": 120, "reducedMotion": True,
         })
         preferences = Experience(Store(self.store.root)).preferences()
         self.assertEqual(preferences["themeColor"], "#4f2a3c")
         self.assertEqual(preferences["accentColor"], "#93d7ec")
+        self.assertEqual(preferences["surfaceColor"], "#25313d")
+        self.assertEqual(preferences["textColor"], "#e5f0ff")
         self.assertEqual(preferences["scale"], 120)
         self.assertTrue(preferences["reducedMotion"])
 
     def test_old_window_and_update_controls_preserve_custom_palette(self):
         self.experience.handle("experiencePreferences", {
-            "themeColor": "#e9f6fa", "accentColor": "#c46a3b", "scale": 100, "reducedMotion": False,
+            "themeColor": "#e9f6fa", "surfaceColor": "#f4f8fa", "accentColor": "#c46a3b",
+            "textColor": "#182638", "scale": 100, "reducedMotion": False,
         })
         self.experience.handle("experiencePreferences", {
             "scale": 90, "reducedMotion": True, "checkUpdatesOnStart": False,
         })
         preferences = self.experience.preferences()
         self.assertEqual((preferences["themeColor"], preferences["accentColor"]), ("#e9f6fa", "#c46a3b"))
+        self.assertEqual((preferences["surfaceColor"], preferences["textColor"]), ("#f4f8fa", "#182638"))
         self.assertEqual(preferences["scale"], 90)
         self.assertTrue(preferences["reducedMotion"])
         self.assertFalse(preferences["checkUpdatesOnStart"])
@@ -64,6 +70,8 @@ class InterfaceThemeTests(unittest.TestCase):
         for values in ({"theme": "custom"}, {"theme": None}, {"accent": "#fff"},
                        {"accent": []}, {"themeColor": "#fff"}, {"themeColor": "123456"},
                        {"themeColor": "#12345g"}, {"accentColor": None}, {"accentColor": []},
+                       {"surfaceColor": "#123"}, {"surfaceColor": None}, {"textColor": "red"},
+                       {"textColor": "#ffffff;"}, {"textColor": 42},
                        {"themeColor": "#123456", "accentColor": "#abcdef;"}):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 self.experience.handle("experiencePreferences", {
@@ -78,6 +86,30 @@ class InterfaceThemeTests(unittest.TestCase):
         self.assertEqual((preferences["themeColor"], preferences["accentColor"]), ("#191420", "#9bcaff"))
         self.assertEqual(preferences["scale"], 100)
         self.assertTrue(preferences["reducedMotion"])
+
+    def test_reset_restores_only_appearance_and_survives_restart(self):
+        self.store.set_many({"uiTheme": "light", "uiAccent": "blue", "uiThemeColor": "#123456",
+                             "uiSurfaceColor": "#304050", "uiTextColor": "#deeeef", "uiAccentColor": "#aabbcc",
+                             "uiScale": "120", "reducedMotion": "1", "checkUpdatesOnStart": "0",
+                             "steamAutoStart": "1", "nickname": "KeepPlayer", "ram": "8192"})
+        self.experience.handle("experienceResetPreferences", {})
+        values = Store(self.store.root).settings()
+        for key, value in DEFAULT_APPEARANCE.items():
+            self.assertEqual(values[key], value, key)
+        self.assertEqual({key: values[key] for key in ("checkUpdatesOnStart", "steamAutoStart", "nickname", "ram")},
+                         {"checkUpdatesOnStart": "0", "steamAutoStart": "1", "nickname": "KeepPlayer", "ram": "8192"})
+        self.assertEqual(self.experience.preferences(), {
+            "theme": "dark", "accent": "green", "themeColor": "#101516", "surfaceColor": "#192021",
+            "accentColor": "#c5f478", "textColor": "#f1f3ec", "scale": 100,
+            "reducedMotion": False, "checkUpdatesOnStart": False,
+        })
+
+    def test_invalid_saved_new_fields_preserve_automatic_legacy_appearance(self):
+        self.store.set_many({"uiThemeColor": "#123456", "uiSurfaceColor": "not a color", "uiTextColor": "#fff"})
+        preferences = self.experience.preferences()
+        self.assertEqual(preferences["themeColor"], "#123456")
+        self.assertIsNone(preferences["surfaceColor"])
+        self.assertIsNone(preferences["textColor"])
 
 
 if __name__ == "__main__":

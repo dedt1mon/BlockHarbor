@@ -1,11 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" shape-rendering="geometricPrecision">
-  <defs>
-    <pattern id="cube-faces" width="48" height="48" patternUnits="userSpaceOnUse">
-      <path fill="#21824a" d="M0 0h48v48H0z"/>
-      <path fill="#3eb866" d="M0 0h24v48H0z"/>
-      <path fill="#86eb8d" d="M-19 1 24 25 67 1v-25h-86z"/>
-    </pattern>
-  </defs>
-  <!-- One painted silhouette gives every outer edge the same antialiasing. -->
-  <path fill="url(#cube-faces)" d="M24 1 45.5 13v22L24 47 2.5 35V13z"/>
+  <!-- Direct vector faces avoid a resampled pattern or clipping mask at small
+       sizes. Soft outer turns and matching strokes join without hairline gaps. -->
+  <g stroke-width=".5" stroke-linejoin="round">
+    <path fill="#3eb866" stroke="#3eb866" d="M3 14 24 26v20Q23.5 46.3 22.9 45.9L4.3 35.3Q3 34.6 3 33.1Z"/>
+    <path fill="#21824a" stroke="#21824a" d="M24 26 45 14v19.1Q45 34.6 43.7 35.3L25.1 45.9Q24.5 46.3 24 46Z"/>
+    <path fill="#86eb8d" stroke="#86eb8d" d="M22.7 2.9Q24 2.1 25.3 2.9L43.7 13.4Q45 14.1 43.7 14.9L25.3 25.4Q24 26.2 22.7 25.4L4.3 14.9Q3 14.1 4.3 13.4Z"/>
+  </g>
 </svg>

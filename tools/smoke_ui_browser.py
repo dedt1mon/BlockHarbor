@@ -129,8 +129,12 @@ class FixtureAPI:
             if action == "saveDiagnostics":
                 assert isinstance(data["text"], str)
             return {"ok": True, "saved": True, "message": "Файл сохранён в «Загрузки»."}
+        if action == "experienceResetPreferences":
+            self.preferences.update(theme="dark", accent="green", themeColor="#101516", surfaceColor="#192021",
+                                    accentColor="#c5f478", textColor="#f1f3ec", scale=100, reducedMotion=False)
+            return {"ok": True}
         if action == "experiencePreferences":
-            for key in ("theme", "accent", "themeColor", "accentColor", "scale", "reducedMotion", "checkUpdatesOnStart"):
+            for key in ("theme", "accent", "themeColor", "surfaceColor", "accentColor", "textColor", "scale", "reducedMotion", "checkUpdatesOnStart"):
                 if key in data:
                     self.preferences[key] = copy.deepcopy(data[key])
             return {"ok": True}

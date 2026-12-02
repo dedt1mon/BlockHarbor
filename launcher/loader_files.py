@@ -77,7 +77,9 @@ def _hashes(path: Path, *, expected_size=None):
     info = path.stat()
     if not 0 < info.st_size <= MAX_FILE or expected_size is not None and info.st_size != expected_size:
         return None
-    sha1, sha256, size = hashlib.sha1(), hashlib.sha256(), 0
+    # Preserve the vendor SHA-1 field alongside the whole-object SHA-256;
+    # imported hashes alone never establish publisher identity (see apply).
+    sha1, sha256, size = hashlib.sha1(usedforsecurity=False), hashlib.sha256(), 0
     with path.open("rb") as source:
         if not os.path.samestat(info, os.fstat(source.fileno())):
             return None
@@ -355,7 +357,8 @@ def write_bundle(archive, plan):
     for key, (path, expected) in plan["files"].items():
         lifecycle.check()
         with path.open("rb") as source, archive.open(SECTION + "/objects/" + key, "w") as target:
-            size, sha1, sha256 = 0, hashlib.sha1(), hashlib.sha256()
+            # SHA-1 preserves vendor metadata; SHA-256 still checks the ZIP object.
+            size, sha1, sha256 = 0, hashlib.sha1(usedforsecurity=False), hashlib.sha256()
             while block := source.read(1024 * 1024):
                 lifecycle.check()
                 size += len(block)
@@ -450,7 +453,8 @@ def _copy_verified(source: Path, target: Path, expected):
         with source.open("rb") as src, tempfile.NamedTemporaryFile(
                 dir=target.parent, prefix=".blockharbor-download-", delete=False) as out:
             temporary = Path(out.name)
-            sha1, sha256, size = hashlib.sha1(), hashlib.sha256(), 0
+            # Recheck both stored digests; SHA-1 is the upstream-format checksum.
+            sha1, sha256, size = hashlib.sha1(usedforsecurity=False), hashlib.sha256(), 0
             while block := src.read(1024 * 1024):
                 lifecycle.check()
                 size += len(block)

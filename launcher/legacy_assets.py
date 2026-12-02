@@ -47,7 +47,8 @@ def _copy(source, root, relative, entry):
         with source.open("rb") as src, tempfile.NamedTemporaryFile(
                 dir=target.parent, prefix=".blockharbor-download-", delete=False) as out:
             temporary = Path(out.name)
-            count, checksum = 0, hashlib.sha1()
+            # Mojang's asset-index digest is a protocol checksum, not a signature.
+            count, checksum = 0, hashlib.sha1(usedforsecurity=False)
             while block := src.read(1024 * 1024):
                 lifecycle.check()
                 count += len(block)
@@ -86,8 +87,9 @@ def prepare(cache, metadata, instance, status):
     if not roots:
         return 0
     expected = metadata["assetIndex"].get("sha1")
+    # Preserve Mojang's SHA-1 index field; it does not authenticate its source.
     if (not isinstance(expected, str) or not re.fullmatch(r"[a-fA-F0-9]{40}", expected)
-            or hashlib.sha1(raw).hexdigest() != expected.lower()):
+            or hashlib.sha1(raw, usedforsecurity=False).hexdigest() != expected.lower()):
         raise ValueError("Контрольная сумма индекса ресурсов Minecraft не совпала.")
     objects = document.get("objects")
     if not isinstance(objects, dict) or len(objects) > 100000:

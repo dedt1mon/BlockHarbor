@@ -77,14 +77,14 @@
     }
     return mix(color, end, high);
   }
-  function resolve(preferences = {}) {
+  function legacyResolve(preferences = {}) {
     return {
       themeColor: normalizeHex(preferences.themeColor) || legacyThemes[preferences.theme] || legacyThemes.dark,
       accentColor: normalizeHex(preferences.accentColor) || (preferences.theme === "light" ? lightAccents : legacyAccents)[preferences.accent] || (preferences.theme === "light" ? lightAccents.green : legacyAccents.green),
     };
   }
-  function palette(preferences) {
-    const {themeColor: base, accentColor: accent} = resolve(preferences);
+  function legacyPalette(preferences) {
+    const {themeColor: base, accentColor: accent} = legacyResolve(preferences);
     const neutral = base === standardSurfaces["--bg"] ? standardSurfaces : {};
     const light = contrast("#000000", base) >= contrast("#ffffff", base);
     const text = neutral["--text"] || readable(light ? "#17212a" : "#f1f3ec", base, 7);
@@ -119,6 +119,62 @@
       "--purple-text": purple, "--purple-fill": tint(purple, .09),
       "--backdrop": mix(base, "#000000", .5) + (light ? "99" : "d9"),
       ...neutral,
+    }};
+  }
+  function resolve(preferences = {}) {
+    const previous = legacyPalette(preferences).colors;
+    return {
+      ...legacyResolve(preferences),
+      surfaceColor: normalizeHex(preferences.surfaceColor) || previous["--card"],
+      textColor: normalizeHex(preferences.textColor) || previous["--text"],
+    };
+  }
+  function palette(preferences = {}) {
+    const previous = legacyPalette(preferences);
+    const {themeColor: base, surfaceColor: card, accentColor: accent, textColor: text} = resolve(preferences);
+    // Existing installations retain their whole derived palette until these
+    // new fields are saved. Explicit choices then remain independent of the
+    // main background, even if they match the old automatically chosen HEX.
+    if (!normalizeHex(preferences.surfaceColor) && !normalizeHex(preferences.textColor)) return previous;
+    const light = contrast("#000000", base) >= contrast("#ffffff", base);
+    const lightPanels = contrast("#000000", card) >= contrast("#ffffff", card);
+    const classicSurface = card === standardSurfaces["--card"];
+    const classicPanels = classicSurface && text === standardSurfaces["--text"];
+    const side = classicSurface ? standardSurfaces["--side"] : readable(mix(card, "#000000", lightPanels ? .035 : .13), text);
+    const card2 = classicSurface ? standardSurfaces["--card2"] : readable(mix(card, "#ffffff", lightPanels ? .22 : .06), text);
+    const panelDefaults = classicPanels ? {...standardSurfaces} : {};
+    delete panelDefaults["--bg"];
+    delete panelDefaults["--backdrop"];
+    const surfaces = [base, side, card, card2];
+    const accentText = readable(accent, surfaces);
+    const surface = amount => readable(mix(card, "#ffffff", amount), text);
+    const muted = readable(mix(text, card, .36), surfaces);
+    const line = panelDefaults["--line"] || mix(card, text, .15);
+    const ink = readable("#172119", accent, 7);
+    const danger = readable(lightPanels ? "#a63832" : "#ffb5a9", surfaces);
+    const warning = readable(lightPanels ? "#875c10" : "#e9cd87", surfaces);
+    const info = readable(lightPanels ? "#2b6178" : "#93cbd9", surfaces);
+    const purple = readable(lightPanels ? "#6846a4" : "#c5aaef", surfaces);
+    const tint = (color, amount) => readable(mix(card, color, amount), color);
+    return {mode: light ? "light" : "dark", colors: {
+      "--bg": base, "--side": side, "--card": card, "--card2": card2,
+      // Respect the selected text exactly, including intentionally low contrast.
+      // Controls and semantic status colors remain derived independently.
+      "--text": text, "--muted": muted, "--line": line,
+      "--control-border": mix(card, text, .28), "--control-fill": surface(lightPanels ? .4 : .015),
+      "--control-hover": mix(card, text, .4), "--scrollbar-thumb": mix(card, text, .38),
+      "--button-fill": surface(lightPanels ? .2 : .075), "--button-hover": surface(lightPanels ? .1 : .11),
+      "--code-fill": readable(mix(card, "#000000", .1), text),
+      "--lime": accentText, "--accent-fill": accent, "--accent-rgb": rgb(accent).join(", "),
+      "--ink": ink, "--accent-hover": readable(mix(accent, lightPanels ? "#000000" : "#ffffff", .09), ink),
+      "--selection-fill": readable(mix(card, accentText, .065), [text, accentText]), "--selection-border": mix(line, accentText, .28),
+      "--focus-ring": readable(accent, surfaces, 3),
+      "--danger-text": danger, "--danger-fill": tint(danger, .08), "--danger-border": mix(line, danger, .35), "--danger-hover": tint(danger, .15),
+      "--warning-text": warning, "--warning-fill": tint(warning, .09), "--warning-border": mix(line, warning, .4),
+      "--info-text": info, "--info-fill": tint(info, .09),
+      "--purple-text": purple, "--purple-fill": tint(purple, .09),
+      "--backdrop": classicPanels && base === standardSurfaces["--bg"] ? standardSurfaces["--backdrop"] : mix(base, "#000000", .5) + (light ? "99" : "d9"),
+      ...panelDefaults,
     }};
   }
   function apply(preferences, element = document.documentElement) {

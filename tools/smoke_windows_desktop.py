@@ -894,7 +894,9 @@ def trusted_browser_profiles(environment, data):
     # is an ordinary dict and normally exposes upper-case keys instead.
     environment = {key.upper(): value for key, value in environment.items()}
     profiles = {}
-    base = Path(data).resolve() / "window-profile-window-0"
+    # The smoke creates fresh data and launches exactly one window. Its first
+    # allocated SessionCoordinator slot is 1; zero means not yet allocated.
+    base = Path(data).resolve() / "window-profile-window-1"
     for product in products:
         for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
             if not environment.get(key.upper()):

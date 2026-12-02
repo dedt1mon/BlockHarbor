@@ -2,7 +2,6 @@
 
 import ctypes
 from ctypes import wintypes
-import hashlib
 import json
 import struct
 import subprocess
@@ -15,6 +14,8 @@ from unittest.mock import Mock, patch
 import zlib
 
 from tools import smoke_windows_desktop as smoke
+from launcher.sessions import SessionCoordinator
+from launcher.window import DesktopWindow, host_profile
 
 
 class NativeSmokeHelpersTests(unittest.TestCase):
@@ -64,10 +65,18 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             data.mkdir()
             profiles = smoke.trusted_browser_profiles({"ProgramFiles": str(root / "Program Files")}, data)
             self.assertEqual(smoke.trusted_browser_profiles({"PROGRAMFILES": str(root / "Program Files")}, data), profiles)
-            fingerprint = hashlib.sha256(str(browser).casefold().encode()).hexdigest()[:12]
-            profile = data / ("chrome-" + fingerprint + "-window-profile-window-0")
+            # Obtain the first real session slot instead of duplicating a
+            # supposed default. Slot zero is only an unallocated sentinel.
+            coordinator = SessionCoordinator(data)
+            try:
+                frame = DesktopWindow(data, namespace="window-" + str(coordinator.slot))
+                profile = host_profile(frame.profile, browser)
+            finally:
+                coordinator.close()
             self.assertEqual(profiles, {browser: profile})
             profile.mkdir()
+            wrong_slot = profile.with_name(profile.name.rsplit("-", 1)[0] + "-0")
+            wrong_slot.mkdir()
             address = "http://127.0.0.1:54321/?window=" + self.marker + "#" + self.token
             for profile_argument in (f'"--user-data-dir={profile}"', f'--user-data-dir="{profile}"'):
                 command = f'"{browser}" {profile_argument} --app={address}'
@@ -81,6 +90,7 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             for executable, command in (
                     (str(root / "untrusted/chrome.exe"), valid),
                     (str(browser), valid.replace(str(profile), str(root / "personal profile"))),
+                    (str(browser), valid.replace(str(profile), str(wrong_slot))),
                     (str(browser), valid + f' "--user-data-dir={profile}"'),
                     (str(browser), valid + ' --user-data-dir'),
                     (str(browser), valid.replace("--app=", "--app-x="))):

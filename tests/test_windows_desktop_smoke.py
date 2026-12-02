@@ -112,19 +112,24 @@ class NativeSmokeHelpersTests(unittest.TestCase):
 
     def test_scroll_pixel_oracle_requires_main_change_stable_aside_and_a_true_return(self):
         width, height = 800, 600
+        viewport = [8, 31, 792, 592]
         before = bytes.fromhex("16151000") * width * height
         down = bytearray(before)
         for y in range(180, 250):
             start = (y * width + 260) * 4
             down[start:start + 200 * 4] = bytes.fromhex("ecf3f100") * 200
-        changed = smoke.scroll_pixel_change(width, height, before, down)
+        changed = smoke.scroll_pixel_change(width, height, before, down, viewport=viewport)
         self.assertGreater(changed["mainChanged"], 0.01)
         self.assertEqual(changed["asideChanged"], 0)
-        self.assertEqual(smoke.scroll_pixel_change(width, height, before, before)["mainChanged"], 0)
+        self.assertEqual(smoke.scroll_pixel_change(width, height, before, before, viewport=viewport)["mainChanged"], 0)
         foreign = bytes.fromhex("ffffff00") * width * height
-        self.assertGreater(smoke.scroll_pixel_change(width, height, before, foreign)["asideChanged"], 0.9)
+        self.assertGreater(smoke.scroll_pixel_change(width, height, before, foreign, viewport=viewport)["asideChanged"], 0.9)
+        caption = bytearray(before)
+        caption[:width * viewport[1] * 4] = bytes.fromhex("ffffff00") * width * viewport[1]
+        self.assertEqual(smoke.scroll_pixel_change(width, height, before, caption, viewport=viewport),
+                         {"mainChanged": 0, "asideChanged": 0})
         with self.assertRaises(ValueError):
-            smoke.scroll_pixel_change(width, height, before, down[:-4])
+            smoke.scroll_pixel_change(width, height, before, down[:-4], viewport=viewport)
 
     def classic_native(self):
         native = smoke.Native.__new__(smoke.Native)
@@ -172,30 +177,6 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     native.host_input(55, (200, 400), wheel=-480)
                 native.user.SendInput.assert_not_called()
-
-    def test_accessible_settings_is_unique_owned_in_sidebar_and_revalidated_after_query(self):
-        native = self.classic_native()
-        native.descendants.side_effect = lambda pid: native.owned_pids.add(2233)
-        rows = [{"pid": 2233, "bounds": [10, 400, 180, 440]}]
-        with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
-                patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(rows), "")) as run:
-            self.assertEqual(native.settings_button(55), (95, 420))
-        native.descendants.assert_called_once_with(1234)
-        native.user.SendInput.assert_not_called()
-        self.assertNotIn(self.token, repr(run.call_args))
-        for invalid in ([], rows * 2, [{"pid": 999, "bounds": [10, 400, 180, 440]}],
-                        [{"pid": 1234, "bounds": [600, 400, 800, 440]}]):
-            with self.subTest(rows=invalid), patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
-                    patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(invalid), "")):
-                with self.assertRaisesRegex(RuntimeError, "unique visible owned sidebar"):
-                    self.classic_native().settings_button(55)
-        native = self.classic_native()
-        native.marker.side_effect = [self.marker, "b" * 24]
-        with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
-                patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(rows), "")):
-            with self.assertRaisesRegex(RuntimeError, "window changed"):
-                native.settings_button(55)
-        native.user.SendInput.assert_not_called()
 
     def test_renderer_viewport_uses_the_owned_visible_child_and_rejects_ambiguous_geometry(self):
         def fixture():

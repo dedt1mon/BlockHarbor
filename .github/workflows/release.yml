@@ -338,6 +338,7 @@ jobs:
           # A held EXE must show Retry before removal; its modal footer must stay dark.
           # Classic shell ownership, live resizing and physical wheel input are required.
           # Its isolated profile must match the first allocated launcher session, slot 1.
+          # Scroll the live Home page in compact bounds using its owned renderer viewport.
           python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop
           if ($LASTEXITCODE -ne 0) { throw "Native Windows visual/desktop verification failed" }
 

@@ -236,18 +236,21 @@ def native_header_pixels(width, height, bgr, dpi=96, *, viewport=None):
     }
 
 
-def scroll_pixel_change(width, height, before, after, dpi=96):
+def scroll_pixel_change(width, height, before, after, dpi=96, *, viewport=None):
     """Observe scrolling in one fixed geometry, separately from the sidebar."""
     if len(before) != width * height * 4 or len(after) != len(before):
         raise ValueError("Scroll captures must have identical complete pixel buffers")
     scale = max(1, dpi) / 96
-    css_width = width / scale
+    origin_x, origin_y, end_x, end_y = viewport if viewport is not None else (0, 0, width, height)
+    if not (0 <= origin_x < end_x <= width and 0 <= origin_y < end_y <= height):
+        raise ValueError("Scroll capture requires its visible renderer viewport")
+    css_width, css_height = (end_x - origin_x) / scale, (end_y - origin_y) / scale
     sidebar = 65 if css_width <= 720 else 184 if css_width <= 1030 else 226
 
     def changed(left, top, right, bottom):
         samples = differences = 0
-        for y in range(max(0, round(top * scale)), min(height, round(bottom * scale)), 3):
-            for x in range(max(0, round(left * scale)), min(width, round(right * scale)), 3):
+        for y in range(max(origin_y, origin_y + round(top * scale)), min(end_y, origin_y + round(bottom * scale)), 3):
+            for x in range(max(origin_x, origin_x + round(left * scale)), min(end_x, origin_x + round(right * scale)), 3):
                 offset = (y * width + x) * 4
                 differences += max(abs(before[offset + channel] - after[offset + channel]) for channel in range(3)) > 12
                 samples += 1
@@ -255,8 +258,8 @@ def scroll_pixel_change(width, height, before, after, dpi=96):
             raise ValueError("Scroll capture has no usable application region")
         return differences / samples
 
-    return {"mainChanged": changed(sidebar + 28, 140, css_width - 30, height / scale - 30),
-            "asideChanged": changed(12, 85, sidebar - 12, height / scale - 90)}
+    return {"mainChanged": changed(sidebar + 28, 140, css_width - 30, css_height - 30),
+            "asideChanged": changed(12, 85, sidebar - 12, css_height - 90)}
 
 
 def mouse_click_inputs(x, y, bounds):
@@ -658,50 +661,6 @@ class Native:
                 release = events[2]
                 self.user.SendInput(1, ctypes.byref(release), ctypes.sizeof(Input))
             raise RuntimeError("Classic application mouse input was not fully inserted")
-
-    def settings_button(self, window):
-        """Read only one named accessible button in the already-owned HWND."""
-        identity = self.host_identity(window)
-        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        script = ("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
-                  "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
-                  "$root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]" + str(window) + "); "
-                  "$name=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'Настройки'); "
-                  "$type=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); "
-                  "$condition=[System.Windows.Automation.AndCondition]::new($name,$type); "
-                  "$rows=@(); foreach($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)){ "
-                  "$v=$item.Current; if(!$v.IsOffscreen -and $v.IsEnabled){ $r=$v.BoundingRectangle; "
-                  "$rows += [pscustomobject]@{pid=$v.ProcessId; bounds=@($r.Left,$r.Top,$r.Right,$r.Bottom)} }}; "
-                  "ConvertTo-Json -InputObject $rows -Compress")
-        try:
-            result = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-                                    capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=30)
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("Timed out locating the owned application's Settings button") from None
-        # Chromium accessibility nodes may be served by a renderer created
-        # after the first HWND discovery. Refresh only this verified browser's
-        # descendant tree before checking its accessible element's process.
-        self.descendants(identity[0])
-        if self.host_identity(window) != identity:
-            raise RuntimeError("The owned window changed during accessibility inspection")
-        if result.returncode:
-            raise RuntimeError("Cannot inspect the owned Settings navigation button")
-        try:
-            rows = json.loads(result.stdout.lstrip("\ufeff"))
-            if not isinstance(rows, list) or len(rows) != 1 or rows[0]["pid"] not in self.owned_pids:
-                raise ValueError
-            bounds = rows[0]["bounds"]
-            if len(bounds) != 4 or any(type(value) not in (int, float) for value in bounds):
-                raise ValueError
-            left, top, right, bottom = (round(value) for value in bounds)
-            rect = wt.RECT()
-            if (not self.user.GetWindowRect(window, ctypes.byref(rect))
-                    or not (rect.left <= left < right <= rect.right and rect.top <= top < bottom <= rect.bottom)
-                    or right - rect.left > round(250 * (self.user.GetDpiForWindow(window) or 96) / 96)):
-                raise ValueError
-        except (KeyError, ValueError, TypeError, OverflowError):
-            raise RuntimeError("Settings is not a unique visible owned sidebar button") from None
-        return (left + right) // 2, (top + bottom) // 2
 
     def input_state(self, window):
         """Record handles only; never inspect an unrelated foreground caption."""
@@ -1170,25 +1129,20 @@ def desktop(native, installed, root, timer, output, report, version):
                 raise RuntimeError("Native host lost its bounds")
             return value.left, value.top, value.right, value.bottom
 
-        settings_opened = False
-
         def verify_scroll(label):
-            nonlocal settings_opened
-            if not settings_opened:
-                native.host_input(window, native.settings_button(window), click=True)
-                settings_opened = True
             fixed_bounds = rect()
             dpi = native.user.GetDpiForWindow(window) or 96
             factor = dpi / 96
-            client, origin = wt.RECT(), wt.POINT(0, 0)
-            assert native.user.GetClientRect(window, ctypes.byref(client))
-            assert native.user.ClientToScreen(window, ctypes.byref(origin))
-            css_width = client.right / factor
+            renderer = native.renderer_viewport(window)
+            viewport = [renderer[0] - max(fixed_bounds[0], 0), renderer[1] - max(fixed_bounds[1], 0),
+                        renderer[2] - max(fixed_bounds[0], 0), renderer[3] - max(fixed_bounds[1], 0)]
+            css_width = (renderer[2] - renderer[0]) / factor
             sidebar = 65 if css_width <= 720 else 184 if css_width <= 1030 else 226
             # The main padding contains no select/number inputs that could
             # consume wheel changes. Move here before the baseline so a hover
             # change in the sidebar cannot stand in for scrolling.
-            point = (origin.x + round((sidebar + 8) * factor), origin.y + round(client.bottom * 0.6))
+            point = (renderer[0] + round((sidebar + 8) * factor),
+                     renderer[1] + round((renderer[3] - renderer[1]) * 0.6))
             native.host_input(window, point)
 
             def stable_snapshot(name, *, baseline=None, direction=None):
@@ -1200,36 +1154,37 @@ def desktop(native, installed, root, timer, output, report, version):
                     identity = native.host_identity(window)
                     assert identity[:2] == (original_pid.value, marker), "Scroll target changed"
                     shot = native.capture(window, output / (name + ".png"), focus=False)
+                    assert shot["rendererViewport"] == viewport, "Renderer geometry changed during the scrolling check"
                     width, height, pixels = native.last_capture_pixels
                     if previous is None:
                         previous = pixels
                         return None
-                    stability = scroll_pixel_change(width, height, previous, pixels, dpi)
+                    stability = scroll_pixel_change(width, height, previous, pixels, dpi, viewport=viewport)
                     previous = pixels
                     if stability["mainChanged"] > 0.001 or stability["asideChanged"] > 0.001:
                         return None
-                    difference = scroll_pixel_change(width, height, baseline, pixels, dpi) if baseline is not None else None
+                    difference = scroll_pixel_change(width, height, baseline, pixels, dpi, viewport=viewport) if baseline is not None else None
                     if difference is not None:
                         assert difference["asideChanged"] <= 0.003, "Wheel input changed the sidebar instead of scrolling main content"
                         if direction == "down" and difference["mainChanged"] < 0.01:
                             return None
                         if direction == "up" and difference["mainChanged"] > 0.003:
                             return None
-                    assert rendered_main_content(shot["nativeContentPixels"]), "Scrolled settings are blank or unrendered"
+                    assert rendered_main_content(shot["nativeContentPixels"]), "Scrolled Home content is blank or unrendered"
                     return shot, pixels, difference
 
-                result = timer.wait(observe, "Physical wheel input did not produce stable " + (direction or "initial") + " settings content", 12)
+                result = timer.wait(observe, "Physical wheel input did not produce stable " + (direction or "initial") + " Home content", 12)
                 report["captures"].append(result[0])
                 return result
 
-            initial, pixels, _ = stable_snapshot("launcher-settings-" + label)
+            initial, pixels, _ = stable_snapshot("launcher-home-" + label)
             native.host_input(window, point, wheel=-480)
-            down, _, changed = stable_snapshot("launcher-settings-" + label + "-down", baseline=pixels, direction="down")
+            down, _, changed = stable_snapshot("launcher-home-" + label + "-down", baseline=pixels, direction="down")
             native.host_input(window, point, wheel=480)
-            restored_shot, _, returned = stable_snapshot("launcher-settings-" + label + "-restored", baseline=pixels, direction="up")
+            restored_shot, _, returned = stable_snapshot("launcher-home-" + label + "-restored", baseline=pixels, direction="up")
             assert initial["size"] == down["size"] == restored_shot["size"], "Scroll snapshots changed geometry"
             report["desktop"].setdefault("physicalScrolling", []).append({
-                "afterResize": label, "wheelDelta": 480, "size": initial["size"],
+                "page": "home", "afterResize": label, "wheelDelta": 480, "size": initial["size"],
                 "down": changed, "restored": returned, "stableFramesRequired": 2})
 
         before = rect()
@@ -1247,9 +1202,14 @@ def desktop(native, installed, root, timer, output, report, version):
         timer.wait(lambda: rect() == before, "Could not return the resize target to the desktop", 5)
         before = rect()
         edge = (before[2] - max(2, round(3 * scale)), before[3] - max(2, round(3 * scale)))
-        native.drag(window, edge, (edge[0] - 70, edge[1] - 50))
-        timer.wait(lambda: rect()[2] - rect()[0] < before[2] - before[0] - 20
-                   and rect()[3] - rect()[1] < before[3] - before[1] - 15,
+        # Keep the fresh Home view taller than its viewport at both sizes,
+        # so wheel input must move real page content after each live resize.
+        target_width = min(before[2] - before[0] - 70, 900)
+        target_height = min(before[3] - before[1] - 50, 560)
+        native.drag(window, edge, (edge[0] - (before[2] - before[0] - target_width),
+                                   edge[1] - (before[3] - before[1] - target_height)))
+        timer.wait(lambda: rect()[2] - rect()[0] <= target_width
+                   and rect()[3] - rect()[1] <= target_height,
                    "Dragging the native bottom-right edge did not shrink the window", 5)
         states["shrunk"] = native.window_state(window)
         verify_scroll("shrunk")

@@ -169,7 +169,7 @@ jobs:
           go-version: '1.27.4'
           cache: false
 
-      - name: Verify native data cleanup guards on Windows
+      - name: Verify native cleanup, protected keys and Windows path aliases
         shell: pwsh
         run: |
           $report = Join-Path $env:RUNNER_TEMP "blockharbor-go-cleanup.jsonl"

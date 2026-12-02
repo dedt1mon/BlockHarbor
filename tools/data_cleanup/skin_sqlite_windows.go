@@ -181,7 +181,13 @@ func (c *coordinator) collectSkinDatabase(api *skinSQLite, name string, owners *
 		return errors.New("база ключей изменена")
 	}
 	actual, err := finalPath(handle)
-	if err != nil || !strings.EqualFold(actual, normalizePath(filename)) {
+	expected := normalizePath(filename)
+	if err == nil && !strings.EqualFold(actual, expected) {
+		// Expand DOS 8.3 components without resolving reparse targets. Keep
+		// the original read-only leaf handle pinned, as pinDirectory does.
+		expected, err = longNamePath(filename)
+	}
+	if err != nil || !strings.EqualFold(actual, expected) {
 		return errors.New("путь базы ключей изменён")
 	}
 	file, err := c.root.Open(name)

@@ -33,6 +33,11 @@ SQLite progress deadline and bounded rows/field sizes. Go pointer conversions
 for SQLite open/prepare stay directly in `syscall.SyscallN` to retain the
 compiler's pointer lifetime guarantees.
 
+Windows DOS 8.3 aliases are expanded for the database path comparison while
+the original file handle stays pinned. This only reconciles short and long
+names; it never resolves a junction on the expected side or replaces the
+subsequent volume/file identity check.
+
 Remote failure does not prevent requested local deletion. Exit `0` means
 local cleanup completed and every discovered remote removal was confirmed;
 exit `3` means local cleanup completed but remote removal was not fully

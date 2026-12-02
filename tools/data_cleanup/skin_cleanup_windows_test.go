@@ -194,12 +194,52 @@ func TestWindowsSQLiteSkinKeysAreReadOnlyBoundedAndSupportCyrillicPaths(t *testi
 	createSkinDatabaseFixture(t,filename,"CREATE TABLE skin_network_identity(origin TEXT,profile TEXT,username TEXT,token TEXT)")
 	before,err:=os.ReadFile(filename)
 	if err!=nil {t.Fatal(err)}
+	api, err := openSkinSQLite()
+	if err != nil {
+		t.Fatal("open read-only system SQLite", err)
+	}
+	if err := c.collectSkinDatabase(api, "settings.sqlite3", newSkinOwners()); err != nil {
+		api.close()
+		t.Fatal("read-only SQLite collection", err)
+	}
+	api.close()
 	owners:=newSkinOwners()
 	c.collectDatabaseSkinOwners(owners)
 	if owners.Incomplete || !reflect.DeepEqual(owners.Keys["ded_timon"],[]string{strings.Repeat("a",64)}) {t.Fatal("old SQLite owner not read",owners.Incomplete,len(owners.Keys))}
 	after,err:=os.ReadFile(filename)
 	entries,readErr:=os.ReadDir(dir)
 	if err!=nil || readErr!=nil || string(before)!=string(after) || len(entries)!=1 {t.Fatal("reading old key changed SQLite/files",err,readErr)}
+	t.Run("short ancestor", func(t *testing.T) {
+		longDir, err := canonicalDirectory(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shortDir := shortPathFixture(t, longDir)
+		shortRoot, err := os.OpenRoot(shortDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer shortRoot.Close()
+		short := &coordinator{root: shortRoot, canonical: shortDir, pins: map[string]*directoryPin{}, locks: map[string]syscall.Handle{}}
+		defer short.close()
+		api, err := openSkinSQLite()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer api.close()
+		owners := newSkinOwners()
+		if err := short.collectSkinDatabase(api, "settings.sqlite3", owners); err != nil {
+			t.Fatal("SQLite under short ancestor rejected", err)
+		}
+		if owners.Incomplete || !reflect.DeepEqual(owners.Keys["ded_timon"], []string{strings.Repeat("a", 64)}) {
+			t.Fatal("SQLite owner under short ancestor not read", owners.Incomplete, len(owners.Keys))
+		}
+		after, err := os.ReadFile(filename)
+		entries, readErr := os.ReadDir(dir)
+		if err != nil || readErr != nil || string(before) != string(after) || len(entries) != 1 {
+			t.Fatal("reading through short ancestor changed SQLite/files", err, readErr)
+		}
+	})
 	for _,suffix:=range []string{"-wal","-shm","-journal"} {
 		if err:=os.WriteFile(filename+suffix,[]byte("active or abandoned"),0600);err!=nil {t.Fatal(err)}
 		owners:=newSkinOwners();c.collectDatabaseSkinOwners(owners)

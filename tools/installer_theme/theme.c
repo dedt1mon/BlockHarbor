@@ -457,6 +457,49 @@ static void smoothFont(HWND window) {
     if (previous) DeleteObject(previous);
 }
 
+static void fitUninstallSummary(HWND window) {
+    if (!classIs(window, L"Static") || GetDlgCtrlID(window) != 1006) return;
+    HWND page = GetParent(window);
+    HWND controls[] = {GetDlgItem(page, 1029), GetDlgItem(page, 1000)};
+    if (!classIs(controls[0], L"Static") || !classIs(controls[1], L"Edit")
+            || !(GetWindowLongPtrW(controls[1], GWL_STYLE) & ES_READONLY)) return;
+    RECT area, pageArea, positions[2];
+    if (!GetClientRect(window, &area) || !GetClientRect(page, &pageArea)) return;
+    WCHAR text[2048];
+    int length = GetWindowTextLengthW(window);
+    if (length <= 0 || length >= 2048 || !GetWindowTextW(window, text, 2048)) return;
+    HFONT font = (HFONT)SendMessageW(window, WM_GETFONT, 0, 0);
+    if (!font) return;
+    HDC dc = GetDC(window);
+    if (!dc) return;
+    HGDIOBJ previous = SelectObject(dc, font);
+    if (!previous || previous == HGDI_ERROR) {
+        ReleaseDC(window, dc);
+        return;
+    }
+    RECT measured = {0, 0, area.right - area.left, 0};
+    int height = DrawTextW(dc, text, -1, &measured, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, previous);
+    ReleaseDC(window, dc);
+    if (!height) return;
+    height += px(window, 4);
+    int delta = height - (area.bottom - area.top);
+    if (delta <= 0) return;
+    for (int i = 0; i < 2; ++i) {
+        if (!GetWindowRect(controls[i], &positions[i])) return;
+        MapWindowPoints(NULL, page, (POINT *)&positions[i], 2);
+        if (positions[i].bottom + delta > pageArea.bottom) return;
+    }
+    // MUI reserves only three text lines here. Measure with the real font in
+    // this process; preserve readable size, path alignment and the footer.
+    // Only grow, so repeated theme/page callbacks cannot move the row twice.
+    if (!SetWindowPos(window, NULL, 0, 0, area.right - area.left, height,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) return;
+    for (int i = 0; i < 2; ++i)
+        SetWindowPos(controls[i], NULL, positions[i].left, positions[i].top + delta, 0, 0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 static BOOL CALLBACK themeChild(HWND window, LPARAM parameter) {
     (void)parameter;
     themeWindow(window);
@@ -467,6 +510,7 @@ static void themeWindow(HWND window) {
     if (!window || highContrast) return;
     SetWindowSubclass(window, controlProc, BH_SUBCLASS, 0);
     smoothFont(window);
+    fitUninstallSummary(window);
     if (classIs(window, L"#32770")) {
         BOOL dark = TRUE;
         DwmSetWindowAttribute(window, 20, &dark, sizeof(dark));

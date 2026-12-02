@@ -338,6 +338,7 @@ jobs:
           # Verify genuine frontend readiness and retain sanitized startup diagnostics.
           # Path and Browse must survive group repaint; normal colours follow deselection.
           # Owned keyboard focus, radio arrows and wraparound use real Windows input.
+          # Full-removal notices must fit above the rounded installation-path field.
           # A held EXE must show Retry before removal; its modal footer must stay dark.
           # Classic shell ownership, live resizing and physical wheel input are required.
           # Its isolated profile must match the first allocated launcher session, slot 1.

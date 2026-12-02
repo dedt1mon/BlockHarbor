@@ -393,6 +393,18 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 rounded = smoke.installer_field_corners(width, height, pixels, bounds, dpi)
                 self.assertEqual(rounded["cornerBackgroundFractions"], [1] * 4)
                 self.assertEqual(rounded["sidePanelFractions"], [1] * 2)
+                # Real HALFTONE output shifts a solid corner by +/-1. Vary the
+                # channels independently to exercise the per-channel bound.
+                dithered = bytearray(pixels)
+                excessive = bytearray(pixels)
+                for offset in range(0, len(pixels), 4):
+                    for channel in range(3):
+                        dithered[offset + channel] += 1 if (offset // 4 + channel) % 2 else -1
+                    excessive[offset] += 2
+                self.assertEqual(smoke.installer_field_corners(width, height, dithered, bounds, dpi), rounded)
+                outside_tolerance = smoke.installer_field_corners(width, height, excessive, bounds, dpi)
+                self.assertEqual(outside_tolerance["cornerBackgroundFractions"], [0] * 4)
+                self.assertEqual(outside_tolerance["sidePanelFractions"], [0] * 2)
                 self.assertEqual(smoke.installer_field_corners(width, height, square, bounds, dpi)["cornerBackgroundFractions"], [0] * 4)
                 erased = smoke.installer_field_corners(width, height, background * width * height, bounds, dpi)
                 self.assertEqual(erased["sidePanelFractions"], [0] * 2)

@@ -327,7 +327,7 @@ jobs:
         shell: pwsh
         run: ./tools/ensure_ci_webview2.ps1
 
-      - name: Verify installer controls, classic window gestures and scrolling
+      - name: Verify rounded installer fields, classic window gestures and scrolling
         timeout-minutes: 10
         shell: pwsh
         run: |

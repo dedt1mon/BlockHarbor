@@ -77,7 +77,11 @@ def installer_field_corners(width, height, bgr, bounds, dpi=96):
     def fraction(rectangle, colour):
         x0, y0, x1, y1 = rectangle
         samples = [(y * width + x) * 4 for y in range(y0, y1) for x in range(x0, x1)]
-        return sum(bgr[index:index + 3] == colour for index in samples) / len(samples)
+        # HALFTONE can dither an otherwise solid background by one level per
+        # channel. Keep the spatial gate strict; this tolerance cannot confuse
+        # the darker page background with the field's distinct panel colour.
+        return sum(all(abs(bgr[index + channel] - colour[channel]) <= 1 for channel in range(3))
+                   for index in samples) / len(samples)
 
     corners = [(left, top, left + size, top + size),
                (right - size, top, right, top + size),

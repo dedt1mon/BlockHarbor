@@ -86,10 +86,10 @@ jobs:
       - name: Verify background and warning installation in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
-      - name: Verify production CSP, saved colors, memory controls and desktop ownership
+      - name: Verify four independent colors, defaults, production CSP and desktop ownership
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_desktop.py --output artifacts/ui-desktop
-      - name: Verify calendar geometry, streak flames and live game-day polling
+      - name: Verify calendar geometry, streak flames and notification-free day polling
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_activity.py --output artifacts/ui-activity
       - name: Save game-day calendar previews

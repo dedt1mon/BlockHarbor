@@ -70,10 +70,19 @@ class ActivityAPI(FixtureAPI):
         super().route(route)
 
 
-def poll(page):
+def notifications(api):
+    return [row for row in api.actions if row["action"] == "experienceNotify"]
+
+
+def poll(page, api):
     wait_for_ui(page, "!activePoll")
+    before = len(notifications(api))
     page.evaluate("tick(true)")
     settle(page)
+    assert len(notifications(api)) == before, {
+        "message": "An automatic activity poll must not emit a notification",
+        "notifications": notifications(api)[before:],
+    }
 
 
 def layout(page, expected_columns):
@@ -111,7 +120,7 @@ def check_flames(page, api):
         (75, "purple", "rgb(168, 85, 247)"), (100, "green", "rgb(34, 197, 94)"),
     ):
         api.streak = streak
-        poll(page)
+        poll(page, api)
         assert page.locator(".play-activity__count").get_attribute("data-streak") == str(streak)
         flame = page.locator(".play-activity__flame")
         if color:
@@ -130,21 +139,21 @@ def check_live_days(page, api):
     # scene, focused action and other page nodes, without /api/state traffic.
     api.history[api.active].discard(api.today)
     api.streak = 99
-    poll(page)
+    poll(page, api)
     assert page.locator('.play-activity__day[aria-current="date"]').get_attribute("data-played") == "false"
     page.locator('[data-act="play"]').focus()
     page.evaluate("window.__activityHero=document.querySelector('.hero'); window.__activityScene=document.querySelector('#harborScene'); window.__activityFocus=document.activeElement")
     reads = sum(row["path"] == "/api/state" for row in api.requests)
     api.history[api.active].add(api.today)
     api.streak = 100
-    poll(page)
+    poll(page, api)
     assert page.locator('.play-activity__day[aria-current="date"]').get_attribute("data-played") == "true"
     assert page.locator(".play-activity__count").get_attribute("data-streak") == "100"
     assert page.evaluate("window.__activityHero===document.querySelector('.hero') && window.__activityScene===document.querySelector('#harborScene') && window.__activityFocus===document.activeElement")
     assert sum(row["path"] == "/api/state" for row in api.requests) == reads
     yesterday = api.today
     api.today += timedelta(days=1)
-    poll(page)
+    poll(page, api)
     current = page.locator('.play-activity__day[aria-current="date"]')
     assert current.get_attribute("data-date") == api.today.isoformat()
     assert current.get_attribute("data-played") == "false"
@@ -153,7 +162,7 @@ def check_live_days(page, api):
     assert sum(row["path"] == "/api/state" for row in api.requests) == reads
     api.history[api.active].add(api.today)
     api.streak = 101
-    poll(page)
+    poll(page, api)
     assert current.get_attribute("data-played") == "true"
     assert page.locator(".play-activity__count").get_attribute("data-streak") == "101"
     return {"launchPoll": True, "midnightPoll": True, "heroPreserved": True, "stateReads": 0}
@@ -176,19 +185,20 @@ def check_build_switch(page, api):
     # build's calendar when windows change the selected profile concurrently.
     previous = page.locator(".play-activity").inner_html()
     api.poll_profile, api.streak = "profile-a", 200
-    poll(page)
+    poll(page, api)
     assert page.locator(".play-activity").inner_html() == previous
     api.poll_profile, api.streak = None, int(streak)
     return {"selectedBuildChanged": True, "globalSeriesRetained": True, "staleProfileIgnored": True}
 
 
 def check_unavailable_and_theme(page, api, output, label):
+    before = len(notifications(api))
     api.available = False
-    poll(page)
+    poll(page, api)
     assert page.locator(".play-activity--unavailable").inner_text() == "История дней временно недоступна"
     assert page.locator(".play-activity__count, .play-activity__day").count() == 0
     api.available = True
-    poll(page)
+    poll(page, api)
     assert page.locator(".play-activity__day").count() == 28
     api.preferences.update(themeColor="#eef2f3", surfaceColor="#dce6eb", textColor="#24333a", accentColor="#287f71")
     page.evaluate("refresh()")
@@ -208,6 +218,7 @@ def check_unavailable_and_theme(page, api, output, label):
     page.evaluate("refresh()")
     settle(page)
     assert page.locator(".play-activity").count() == 0, "A welcome screen without builds must not invent a build calendar"
+    assert len(notifications(api)) == before, notifications(api)[before:]
     return {"unavailableRecovery": True, "theme": result, "emptyWelcome": True}
 
 
@@ -244,6 +255,7 @@ def main():
                         page.goto(ORIGIN + "/#" + TOKEN)
                         page.locator(".play-activity__days").wait_for()
                         settle(page)
+                        assert not notifications(api), notifications(api)
                         case["stage"] = "layout"
                         case["layout"] = layout(page, columns)
                         assert len(page.locator(".play-activity__day.is-played").all()) == 14
@@ -259,7 +271,6 @@ def main():
                         case["builds"] = check_build_switch(page, api)
                         case["stage"] = "unavailable-and-theme"
                         case["states"] = check_unavailable_and_theme(page, api, args.output, label)
-                        assert not [row for row in api.actions if row["action"] == "experienceNotify"], api.actions
                         assert not page.evaluate("window.__activityPolicy"), page.evaluate("window.__activityPolicy")
                         assert not errors and not api.errors, {"javascript": errors, "api": api.errors}
                         case["result"] = "PASS"

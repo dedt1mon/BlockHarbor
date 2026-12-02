@@ -701,7 +701,13 @@ def check_download_dock(page, api, output, label):
     panel = page.locator("#downloadProgress")
     observations = []
     for theme in ("#101516", "#edf1f4"):
-        api.preferences["themeColor"] = theme
+        # This sweep checks a coherent dark/light palette. Explicit text and
+        # panel colors are independent now, so do not carry white text from a
+        # previous dark selection into the forced light-background fixture.
+        api.preferences.update(page.evaluate(
+            "([themeColor, accentColor]) => AppearanceColors.resolve({themeColor, accentColor})",
+            [theme, previous_colors["accentColor"]],
+        ))
         page.evaluate("refresh()")
         page.evaluate("tick(true)")
         panel.wait_for(state="visible")

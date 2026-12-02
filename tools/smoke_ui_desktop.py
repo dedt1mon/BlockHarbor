@@ -496,7 +496,8 @@ def check_shell_controls(page, api):
 
 def check_build_controls_and_profile(page, api, output, label):
     navigate(page, "builds", ".build-row:not(.archived-build)")
-    controls = page.locator(".build-row:not(.archived-build)").first.evaluate("""row => {
+    selected_row = f'.build-row[data-profile="{api.profile["id"]}"]'
+    controls = page.locator(selected_row).evaluate("""row => {
       const selectors=['[data-build-settings]','[data-export-build]','[data-remove-build]'];
       return selectors.map(selector=>{const el=row.querySelector(selector),r=el.getBoundingClientRect();
         return {selector,height:r.height,top:r.top,bottom:r.bottom,visible:r.width>0 && r.height>0};});
@@ -504,7 +505,7 @@ def check_build_controls_and_profile(page, api, output, label):
     assert all(control["visible"] for control in controls), controls
     assert max(c["height"] for c in controls)-min(c["height"] for c in controls) < 1, controls
     assert max(c["top"] for c in controls)-min(c["top"] for c in controls) < 1, controls
-    readable_surface(page, ".build-row:not(.archived-build) [data-remove-build]")
+    readable_surface(page, selected_row + " [data-remove-build]")
     geometry(page)
     page.screenshot(path=str(output / (label + "-build-controls.png")))
 

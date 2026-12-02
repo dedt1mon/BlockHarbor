@@ -131,7 +131,8 @@ aside {
   gap: 10px;
   margin: 0 6px 47px;
 }
-.brand img {
+.brand img,
+.brand-mark {
   display: block;
   width: 40px;
   height: 40px;
@@ -1264,7 +1265,8 @@ dialog[open] > #notice {
   .brand > div {
     font-size: 20px;
   }
-  .brand img {
+  .brand img,
+  .brand-mark {
     width: 32px;
     height: 32px;
   }
@@ -1315,7 +1317,8 @@ dialog[open] > #notice {
     justify-content: center;
     padding: 14px 4px;
   }
-  .brand img {
+  .brand img,
+  .brand-mark {
     width: 36px;
     height: 36px;
   }
@@ -1602,9 +1605,11 @@ select option {
   align-items: flex-end;
 }
 
-.build-settings {
+.build-settings,
+.build-row:not(.archived-build) .build-remove {
   flex: none;
   min-height: var(--control-compact);
+  height: var(--control-compact);
   padding: 7px 11px;
   font-size: 13px;
 }

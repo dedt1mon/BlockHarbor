@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from http.client import HTTPException
@@ -18,7 +19,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from . import aliases, lifecycle, skins, skin_sync
+from . import aliases, lifecycle, skins, skin_sync, skin_identity
 from .community_catalog import ORIGIN
 from .version import VERSION
 
@@ -28,10 +29,18 @@ _LOCK = threading.RLock()
 _MAX_REPLY = 4096
 _REFRESH = 10 * 60
 _RETRY = 60
+_NETWORK_BUDGET = 6
+_CONFLICT = (
+    "Для этого ника сохранён другой ключ общего скина. Ник и локальный скин доступны для игры. "
+    "После переустановки BlockHarbor автоматически проверяет ключ в Windows и свои резервные копии. "
+    "Если прежний ключ удалён вместе со всеми копиями, восстановить общий скин по одному нику нельзя."
+)
 
 
 class SkinNetworkError(ValueError):
-    pass
+    def __init__(self, message, *, code="unavailable"):
+        super().__init__(message)
+        self.code = code
 
 
 class _NoRedirects(HTTPRedirectHandler):
@@ -42,7 +51,13 @@ class _NoRedirects(HTTPRedirectHandler):
 class SkinAPI:
     origin = ORIGIN
 
-    def request(self, method, name, token, pixels=None, model="classic"):
+    def request_before(self, deadline, method, name, token, pixels=None, model="classic"):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SkinNetworkError("Восстановление общего скина не завершилось вовремя. Ник и локальный скин доступны; передача повторится при следующем запуске.")
+        return self.request(method, name, token, pixels, model, timeout=min(_NETWORK_BUDGET, remaining))
+
+    def request(self, method, name, token, pixels=None, model="classic", *, timeout=_NETWORK_BUDGET):
         name = skins.validate_nickname(name)
         if not re.fullmatch(r"[a-f0-9]{64}", token):
             raise SkinNetworkError("Не удалось прочитать ключ общего скина.")
@@ -55,8 +70,9 @@ class SkinAPI:
                           method=method, data=pixels, headers=headers)
         try:
             # A cosmetic outage must not turn game preparation into a retry
-            # queue. No redirects (owner credentials) and one bounded attempt.
-            with lifecycle.response(build_opener(_NoRedirects()).open(request, timeout=6)) as response:
+            # queue. Recovery attempts share the first request's deadline.
+            # No redirects: ownership credentials must remain at this origin.
+            with lifecycle.response(build_opener(_NoRedirects()).open(request, timeout=timeout)) as response:
                 raw = response.read(_MAX_REPLY + 1)
             if len(raw) > _MAX_REPLY:
                 raise SkinNetworkError("Сервис скинов вернул слишком большой ответ.")
@@ -67,15 +83,16 @@ class SkinAPI:
         except HTTPError as exc:
             code = exc.code
             exc.close()
-            if code == 409:
-                reason = "Этот ник уже используется другим профилем BlockHarbor. Для общего скина выбери другой ник."
+            conflict = code == 409 or (code == 403 and method == "DELETE")
+            if conflict:
+                reason = _CONFLICT
             elif code == 429:
                 reason = "Общий скин не обновлён: достигнут лимит сервиса. Повтори позже."
             elif code in (401, 403):
                 reason = "Сервис отклонил ключ общего скина. Локальный скин сохранён."
             else:
                 reason = "Сервис общих скинов временно недоступен. Локальный скин сохранён."
-            raise SkinNetworkError(reason) from None
+            raise SkinNetworkError(reason, code="conflict" if conflict else "unavailable") from None
         except (OSError, HTTPException) as exc:
             lifecycle.check()
             raise SkinNetworkError("Не удалось передать скин друзьям. Игра запустится с локальным скином; передача повторится при следующем запуске.") from exc
@@ -141,18 +158,76 @@ def configure_receiver(instance_dir, nickname, *, local_profile=True, has_skin=F
     return config
 
 
+def _identity_schema(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS skin_network_identity (
+        origin TEXT NOT NULL, profile TEXT NOT NULL, token TEXT NOT NULL,
+        username TEXT NOT NULL DEFAULT '',
+        digest TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+        synced_at REAL NOT NULL DEFAULT 0, attempted_at REAL NOT NULL DEFAULT 0,
+        attempt_key TEXT NOT NULL DEFAULT '', last_status TEXT NOT NULL DEFAULT 'local',
+        last_message TEXT NOT NULL DEFAULT '', recovery_saved INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(origin,profile))""")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(skin_network_identity)")}
+    for name, declaration in (("last_status", "TEXT NOT NULL DEFAULT 'local'"),
+                              ("last_message", "TEXT NOT NULL DEFAULT ''"),
+                              ("recovery_saved", "INTEGER NOT NULL DEFAULT 0")):
+        if name not in columns:
+            db.execute("ALTER TABLE skin_network_identity ADD COLUMN " + name + " " + declaration)
+
+
+def initialize_identity(store):
+    """Back up saved owner keys on startup, without network or a game launch."""
+    with _LOCK, store.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        _identity_schema(db)
+    skin_identity.migrate(store)
+
+
+def sharing_status(store, nickname):
+    """Public UI status contains no credential, fingerprint or backup paths."""
+    result = {"state": "local", "message": "", "canPlay": True, "recoverySaved": False}
+    if not nickname:
+        return result
+    try:
+        name = skins.validate_nickname(nickname).lower()
+        with store.connection() as db:
+            row = db.execute("SELECT last_status,last_message,recovery_saved FROM skin_network_identity WHERE origin=? AND profile=?",
+                             (ORIGIN, name)).fetchone()
+        if row:
+            result.update(state=row["last_status"], message=row["last_message"],
+                          recoverySaved=bool(row["recovery_saved"]))
+    except (OSError, ValueError, sqlite3.Error):
+        pass
+    return result
+
+
 def _identity(store, origin, name):
     with store.connection() as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS skin_network_identity (
-            origin TEXT NOT NULL, profile TEXT NOT NULL, token TEXT NOT NULL,
-            username TEXT NOT NULL DEFAULT '',
-            digest TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
-            synced_at REAL NOT NULL DEFAULT 0, attempted_at REAL NOT NULL DEFAULT 0,
-            attempt_key TEXT NOT NULL DEFAULT '', PRIMARY KEY(origin,profile))""")
-        db.execute("INSERT OR IGNORE INTO skin_network_identity(origin,profile,token) VALUES (?,?,?)",
-                   (origin, name.lower(), secrets.token_hex(32)))
-        return dict(db.execute("SELECT * FROM skin_network_identity WHERE origin=? AND profile=?",
-                               (origin, name.lower())).fetchone())
+        db.execute("BEGIN IMMEDIATE")
+        _identity_schema(db)
+        profile = name.lower()
+        row = db.execute("SELECT * FROM skin_network_identity WHERE origin=? AND profile=?",
+                         (origin, profile)).fetchone()
+        if row is None:
+            recovered = skin_identity.recovery_keys(store, origin, profile)
+            key = recovered[0] if recovered else secrets.token_hex(32)
+            saved, protected = skin_identity.store_key(store, origin, profile, key)
+            db.execute("INSERT INTO skin_network_identity(origin,profile,token,recovery_saved) VALUES (?,?,?,?)",
+                       (origin, profile, saved, int(protected)))
+            row = db.execute("SELECT * FROM skin_network_identity WHERE origin=? AND profile=?",
+                             (origin, profile)).fetchone()
+        row = dict(row)
+        try:
+            row["token"] = skin_identity.read_key(row["token"])
+        except (OSError, ValueError, AttributeError) as exc:
+            raise SkinNetworkError("Не удалось прочитать ключ общего скина. Ник и локальный скин доступны для игры; сохранённые ключи не изменены.") from exc
+        return row
+
+
+def _set_status(store, origin, name, state, message=""):
+    with store.connection() as db:
+        db.execute("UPDATE skin_network_identity SET last_status=?,last_message=? WHERE origin=? AND profile=?",
+                   (state, message, origin, name.lower()))
 
 
 def synchronize(store, nickname, image=None, model="classic", *, api=None, now=None):
@@ -166,31 +241,93 @@ def synchronize(store, nickname, image=None, model="classic", *, api=None, now=N
     with _LOCK:
         # Independent launcher windows may be playing under different names.
         # Their owner keys must not rename each other's still-active record.
-        row = _identity(store, api.origin, name)
+        try:
+            row = _identity(store, api.origin, name)
+        except SkinNetworkError as exc:
+            _set_status(store, api.origin, name, exc.code, str(exc))
+            raise
         current = row["username"].lower() + ":" + row["digest"] + ":" + row["model"]
         if (pixels is not None and current == desired and 0 <= now-row["synced_at"] < _REFRESH):
             return {"shared": True, "cached": True}
         if pixels is None and not row["username"]:
+            if row["last_status"] == "conflict":
+                return {"shared": False, "cached": True, "warning": _CONFLICT, "conflict": True}
             return {"shared": False, "cached": True}
         if row["attempt_key"] == desired and 0 <= now-row["attempted_at"] < _RETRY:
             return {"shared": False, "deferred": True}
         with store.connection() as db:
             db.execute("UPDATE skin_network_identity SET attempted_at=?,attempt_key=? WHERE origin=? AND profile=?",
                        (now, desired, api.origin, row["profile"]))
-        if pixels is None:
-            result = api.request("DELETE", row["username"], row["token"])
-            if result.get("removed") is not True:
-                raise SkinNetworkError("Сервис не подтвердил снятие старого скина.")
-            name, model = "", ""
-        else:
-            result = api.request("PUT", name, row["token"], pixels, model)
-            if (result.get("username", "").lower() != name.lower()
-                    or result.get("sha256") != digest or result.get("model") != model):
-                raise SkinNetworkError("Сервис не подтвердил обновление общего скина.")
+        key = row["token"]
+        deadline = time.monotonic() + _NETWORK_BUDGET
+
+        def request(method, target, token, data=None):
+            lifecycle.check()
+            if time.monotonic() >= deadline:
+                raise SkinNetworkError("Восстановление общего скина не завершилось вовремя. Ник и локальный скин доступны; передача повторится при следующем запуске.")
+            bounded = getattr(api, "request_before", None)
+            return (bounded(deadline, method, target, token, data, model) if callable(bounded)
+                    else api.request(method, target, token, data, model))
+
+        try:
+            if pixels is None:
+                result = request("DELETE", row["username"], key)
+                if result.get("removed") is not True:
+                    raise SkinNetworkError("Сервис не подтвердил снятие старого скина.")
+                name, model = "", ""
+            else:
+                try:
+                    result = request("PUT", name, key, pixels)
+                except SkinNetworkError as exc:
+                    if exc.code != "conflict":
+                        raise
+                    # A reinstalled launcher may already have created a new
+                    # key. Only try secrets actually retained by this user.
+                    candidates = [candidate for candidate in skin_identity.recovery_keys(store, api.origin, row["profile"])
+                                  if candidate != key]
+                    for candidate in candidates:
+                        try:
+                            result = request("PUT", name, candidate, pixels)
+                            key = candidate
+                            break
+                        except SkinNetworkError as recovery_error:
+                            if recovery_error.code != "conflict":
+                                raise
+                    else:
+                        raise exc
+                if (result.get("username", "").lower() != name.lower()
+                        or result.get("sha256") != digest or result.get("model") != model):
+                    raise SkinNetworkError("Сервис не подтвердил обновление общего скина.")
+        except SkinNetworkError as exc:
+            _set_status(store, api.origin, row["profile"], exc.code, str(exc))
+            raise
         with store.connection() as db:
-            db.execute("UPDATE skin_network_identity SET username=?,digest=?,model=?,synced_at=? WHERE origin=? AND profile=?",
-                       (name, digest, model, now, api.origin, row["profile"]))
+            # Serialize vault merges with another window's startup backup.
+            db.execute("BEGIN IMMEDIATE")
+            saved, protected = skin_identity.store_key(store, api.origin, row["profile"], key, preferred=True)
+            db.execute("UPDATE skin_network_identity SET token=?,username=?,digest=?,model=?,synced_at=?,last_status=?,last_message='',recovery_saved=? WHERE origin=? AND profile=?",
+                       (saved, name, digest, model, now, "shared" if pixels is not None else "local",
+                        int(protected), api.origin, row["profile"]))
         return {"shared": pixels is not None, "cached": False}
+
+
+def _protect_local_appearance(instance_dir, nickname, model):
+    # A neutral, local-only texture covers just this exact nickname when the
+    # user has removed their PNG after a claim conflict. Other friends still
+    # receive shared skins. It is never uploaded or added to the wardrobe.
+    from PIL import Image, ImageDraw
+
+    pixels = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(pixels)
+    for rectangle, color in (((0, 0, 31, 15), (155, 169, 165, 255)),
+                             ((16, 16, 39, 31), (57, 78, 65, 255)),
+                             ((40, 16, 55, 31), (57, 78, 65, 255)),
+                             ((0, 16, 15, 31), (39, 49, 49, 255)),
+                             ((16, 48, 31, 63), (39, 49, 49, 255)),
+                             ((32, 48, 47, 63), (57, 78, 65, 255))):
+        draw.rectangle(rectangle, fill=color)
+    skins.install_local_skin(skins._encode_png(pixels), instance_dir, nickname, model)
+    configure_receiver(instance_dir, nickname, local_profile=True, has_skin=True)
 
 
 def prepare_player(store, instance_dir, version, loader, nickname, image=None,
@@ -209,10 +346,17 @@ def prepare_player(store, instance_dir, version, loader, nickname, image=None,
         # Online accounts use their authenticated Minecraft profile. Do not
         # claim an unauthenticated shared name on their behalf.
         result = synchronize(store, nickname, image, model) if mode == "local" else {"shared": False}
+        if result.get("conflict") and image is None:
+            _protect_local_appearance(instance_dir, nickname, model)
         return {"supported": True, **result}
     except (OSError, ValueError) as exc:
         lifecycle.check()
         message = str(exc) if isinstance(exc, (SkinNetworkError, skins.SkinError)) else "Не удалось подготовить общие скины. Запуск игры продолжен."
+        if isinstance(exc, SkinNetworkError) and exc.code == "conflict" and image is None and mode == "local":
+            try:
+                _protect_local_appearance(instance_dir, nickname, model)
+            except (OSError, ValueError):
+                message += " Не удалось подготовить локальный вид персонажа в этой сборке."
         if notify:
             event = hashlib.sha256((nickname + "\0" + message).encode()).hexdigest()[:24]
             notify(message, "error", event_key="skin-network:" + event + ":" + str(int(time.time()) // 600))

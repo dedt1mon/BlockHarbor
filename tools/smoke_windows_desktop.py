@@ -35,6 +35,7 @@ else:
 NATIVE_HOST_CLASS = "BlockHarborWindow"
 CLASSIC_HOST_CLASS = "Chrome_WidgetWin_1"
 INSTALLER_BACKGROUND = bytes.fromhex("161510")
+INSTALLER_PANEL = bytes.fromhex("212019")
 INSTALLER_ACCENTS = tuple(bytes.fromhex(value) for value in ("78f4c5", "9fffd7", "61d8aa"))
 
 
@@ -63,6 +64,32 @@ def installer_control_pixels(width, height, bgr, bounds, dpi=96):
             dark_pixels += max(pixel) <= 110
     return {"samplePixels": (right - left) * (bottom - top),
             "textPixels": text_pixels, "darkPixels": dark_pixels}
+
+
+def installer_field_corners(width, height, bgr, bounds, dpi=96):
+    """Distinguish a rounded native Edit from a square or overpainted field."""
+    left, top, right, bottom = bounds
+    size = max(1, round(2 * dpi / 96))
+    if (not 0 <= left < right <= width or not 0 <= top < bottom <= height
+            or right - left < size * 8 or bottom - top < size * 6):
+        return None
+
+    def fraction(rectangle, colour):
+        x0, y0, x1, y1 = rectangle
+        samples = [(y * width + x) * 4 for y in range(y0, y1) for x in range(x0, x1)]
+        return sum(bgr[index:index + 3] == colour for index in samples) / len(samples)
+
+    corners = [(left, top, left + size, top + size),
+               (right - size, top, right, top + size),
+               (left, bottom - size, left + size, bottom),
+               (right - size, bottom - size, right, bottom)]
+    middle = (top + bottom) // 2
+    # The side margins are inside the rounded field, outside any native text
+    # or selection. A completely blank/covered Edit must not pass as rounded.
+    sides = [(left + size, middle - size, left + size * 2, middle + size),
+             (right - size * 2, middle - size, right - size, middle + size)]
+    return {"cornerBackgroundFractions": [fraction(rectangle, INSTALLER_BACKGROUND) for rectangle in corners],
+            "sidePanelFractions": [fraction(rectangle, INSTALLER_PANEL) for rectangle in sides]}
 
 
 def message_footer_pixels(width, height, bgr, dpi=96):
@@ -744,7 +771,7 @@ class Native:
             controls = self.controls(window)
             directory_controls = []
             for control in controls:
-                if (control["id"], control["class"]) not in ((1019, "Edit"), (1001, "Button")):
+                if (control["id"], control["class"]) not in ((1019, "Edit"), (1000, "Edit"), (1001, "Button")):
                     continue
                 bounds = wt.RECT()
                 if not self.user.GetWindowRect(control["hwnd"], ctypes.byref(bounds)):
@@ -761,6 +788,8 @@ class Native:
                 hit_target = (mapped and self.user.GetAncestor(self.user.WindowFromPoint(point), 2) == window
                     and self.user.RealChildWindowFromPoint(parent, parent_point) == control["hwnd"])
                 directory_controls.append({"id": control["id"], "bounds": rectangle, "pixels": probe,
+                    "roundedCorners": installer_field_corners(width, height, raw, rectangle,
+                        self.user.GetDpiForWindow(window) or 96) if control["class"] == "Edit" else None,
                     "hitTargetMatches": bool(hit_target)})
         finally:
             self.gdi.SelectObject(memory, previous)
@@ -1319,7 +1348,17 @@ def run(args, report):
             native.send(directory_edit, 0x000D, len(directory_text), ctypes.addressof(directory_text))
             assert Path(directory_text.value).resolve() == folder.resolve(), "Installer directory field lost the selected path"
 
+            def check_rounded_path(shot, control_id):
+                probe = next((row for row in shot["directoryControls"] if row["id"] == control_id), None)
+                assert probe and probe["pixels"] and probe["roundedCorners"], "Native path field is outside the visible page"
+                assert probe["hitTargetMatches"], "Native path field is covered by another control"
+                assert probe["pixels"]["textPixels"] >= max(8, round(8 * (shot["dpi"] / 96) ** 2)), "Native path text is painted over"
+                corners = probe["roundedCorners"]
+                assert min(corners["cornerBackgroundFractions"]) >= 0.85, "Native path field still has square corners"
+                assert min(corners["sidePanelFractions"]) >= 0.85, "Native path field was erased or lost its panel background"
+
             def check_directory(shot, *, normal_colours):
+                check_rounded_path(shot, 1019)
                 for control_id in (1019, 1001):
                     probe = next((row for row in shot["directoryControls"] if row["id"] == control_id), None)
                     assert probe and probe["pixels"], "Installer directory control is outside the visible page"
@@ -1418,16 +1457,25 @@ def run(args, report):
                            "Themed radio group did not respond to arrow navigation", 3)
             native.key(window, full, 0x20)
             assert native.send(full, 0xF0) == 1, "Radio state changed incorrectly on Space"
+            recovery_notice = "Ключи восстановления общих скинов останутся в хранилище Windows."
+            assert native.control(window, recovery_notice), "Full removal must disclose the retained skin recovery keys"
             capture(window, "uninstall-full-selection")
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, uninstaller_process, timer, "ВСЕ локальные данные")
-            capture(window, "uninstall-full-confirmation")
+            assert native.control(window, recovery_notice), "Full removal confirmation lost the recovery-key disclosure"
+            check_rounded_path(capture(window, "uninstall-full-confirmation"), 1000)
             native.click(native.user.GetDlgItem(window, 3))
             window = page(native, uninstaller_process, timer, "Удалить только приложение")
             native.check(native.control(window, "Удалить только приложение"), True)
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, uninstaller_process, timer, "Будут удалены приложение BlockHarbor и его ярлыки")
-            capture(window, "uninstall-preserve-confirmation")
+            uninstall_edit = next(row["hwnd"] for row in native.controls(window)
+                                  if row["id"] == 1000 and row["class"] == "Edit")
+            assert native.user.GetWindowLongPtrW(uninstall_edit, -16) & 0x0800, "Uninstall path lost its read-only semantics"
+            native.send(uninstall_edit, 0x000D, len(directory_text), ctypes.addressof(directory_text))
+            assert Path(directory_text.value).resolve() == folder.resolve(), "Uninstall field no longer identifies the installed folder"
+            check_rounded_path(capture(window, "uninstall-preserve-confirmation"), 1000)
+            report["roundedPathFields"] = True
             # An owned open handle reproduces the app-in-use branch without
             # starting a game. The warning must be themed and preserve files;
             # releasing the handle lets the same Retry route complete safely.

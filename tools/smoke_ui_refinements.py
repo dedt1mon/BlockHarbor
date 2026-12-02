@@ -600,7 +600,7 @@ def check_screens(page, api, output, width, height, case):
 
     case["stage"] = "support"
     tabs = page.locator(".settings-tabs [data-settings-section]")
-    assert tabs.evaluate_all("els => els.map(el => el.dataset.settingsSection)") == ["general", "downloads", "support", "uninstall"]
+    assert tabs.evaluate_all("els => els.map(el => el.dataset.settingsSection)") == ["general", "downloads", "support"]
     page.locator('[data-settings-section="support"]').click()
     amount = page.locator("#supportAmount")
     amount.wait_for(state="visible")

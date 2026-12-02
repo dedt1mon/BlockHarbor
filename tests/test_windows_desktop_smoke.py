@@ -372,6 +372,39 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertIsNone(smoke.installer_control_pixels(width, height, pixels, [-1, 0, 90, 35]))
         self.assertIsNone(smoke.installer_control_pixels(width, height, pixels, [0, 0, 3, 3]))
 
+    def test_path_corner_probe_rejects_square_or_erased_fields_at_multiple_dpi(self):
+        for dpi in (96, 120, 144, 192):
+            with self.subTest(dpi=dpi):
+                scale = dpi / 96
+                width, height = round(120 * scale), round(50 * scale)
+                left, top, right, bottom = bounds = [round(n * scale) for n in (10, 10, 110, 33)]
+                radius = round(7 * scale)
+                background, panel = bytes.fromhex("16151000"), bytes.fromhex("21201900")
+                pixels = bytearray(background * width * height)
+                square = bytearray(pixels)
+                for y in range(top, bottom):
+                    for x in range(left, right):
+                        offset = (y * width + x) * 4
+                        square[offset:offset + 4] = panel
+                        cx = max(left + radius, min(x + 0.5, right - radius))
+                        cy = max(top + radius, min(y + 0.5, bottom - radius))
+                        if (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= radius ** 2:
+                            pixels[offset:offset + 4] = panel
+                rounded = smoke.installer_field_corners(width, height, pixels, bounds, dpi)
+                self.assertEqual(rounded["cornerBackgroundFractions"], [1] * 4)
+                self.assertEqual(rounded["sidePanelFractions"], [1] * 2)
+                self.assertEqual(smoke.installer_field_corners(width, height, square, bounds, dpi)["cornerBackgroundFractions"], [0] * 4)
+                erased = smoke.installer_field_corners(width, height, background * width * height, bounds, dpi)
+                self.assertEqual(erased["sidePanelFractions"], [0] * 2)
+                # A single rectangular corner is a regression, even if the
+                # other three and the field's centre still look correct.
+                for y in range(top, top + radius):
+                    for x in range(left, left + radius):
+                        offset = (y * width + x) * 4
+                        pixels[offset:offset + 4] = panel
+                self.assertEqual(smoke.installer_field_corners(width, height, pixels, bounds, dpi)["cornerBackgroundFractions"], [0, 1, 1, 1])
+        self.assertIsNone(smoke.installer_field_corners(30, 30, bytes(30 * 30 * 4), [-1, 0, 20, 20]))
+
     def test_message_footer_probe_rejects_a_white_panel_but_accepts_small_button_text(self):
         for scale in (1, 2):
             with self.subTest(scale=scale):

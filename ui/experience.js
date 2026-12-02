@@ -12,6 +12,8 @@
   let notificationObservation = 0;
   let latestNotificationId = null, arrivalTimer = null;
   const arrivals = [];
+  const colorModels = new Map();
+  let colorPopover = null, colorDrag = null;
   const query = (action, p = {}) => api("/api/feature?" + new URLSearchParams({action, ...p}));
   const date = (v) => v ? new Date(v * 1000).toLocaleString("ru-RU", {dateStyle:"short",timeStyle:"short"}) : "—";
   const media = (digest) => /^[a-f0-9]{64}$/.test(digest || "") ? "/api/media/" + digest + ".png" : "";
@@ -154,8 +156,8 @@
   function settingsPanel() {
     const p = state.experience?.preferences || {};
     const colors = window.AppearanceColors.resolve(p);
-    const colorField = (key, title, hint) => `<fieldset class="appearance-color"><legend>${title}</legend><div class="appearance-color-fields"><input type="color" id="${key}Picker" value="${colors[key]}" data-color-picker="${key}" aria-label="${title}: выбрать оттенок"><label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="${key}Help"></label></div><small class="note" id="${key}Help">${hint}</small></fieldset>`;
-    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><p class="note">Выбери свой оттенок в цветовом поле или введи HEX-код. Изменения видны сразу; сохрани понравившееся оформление.</p>${colorField("themeColor", "Цвет темы", "Основной фон лаунчера. Текст и поверхности подстраиваются по контрасту.")}${colorField("accentColor", "Цвет акцента", "Кнопки, выделение и небольшие детали интерфейса.")}<label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check"><input type="checkbox" id="reducedMotion" ${p.reducedMotion?"checked":""}>Уменьшить анимацию</label><div class="actions">${expButton("savePreferences","Сохранить оформление","check")}</div></section>`;
+    const colorField = (key, title, hint) => `<fieldset class="appearance-color"><legend>${title}</legend><div class="appearance-color-fields"><div class="appearance-swatch-label"><span>Оттенок</span><button type="button" class="field appearance-swatch" id="${key}Picker" data-color-picker="${key}" data-color-title="${title}" data-color-value="${colors[key]}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${key}Popover" aria-label="${title}: выбрать оттенок ${colors[key].toUpperCase()}"><span class="appearance-swatch-fill" style="background:${colors[key]}" aria-hidden="true"></span>${ic("down")}</button></div><label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="${key}Help"></label></div><small class="note" id="${key}Help">${hint}</small><div class="appearance-popover" id="${key}Popover" data-color-popover="${key}" role="dialog" aria-labelledby="${key}PopoverTitle" hidden><div class="appearance-popover-heading"><strong id="${key}PopoverTitle">${title}</strong><button type="button" class="appearance-color-close" data-color-close aria-label="Закрыть выбор цвета">${ic("close")}</button></div><div class="appearance-color-square" data-color-square="${key}" role="group" aria-label="Насыщенность и яркость"><span class="appearance-color-marker" aria-hidden="true"></span><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="s" aria-label="Насыщенность" aria-describedby="${key}ColorKeys"><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="v" aria-label="Яркость" aria-describedby="${key}ColorKeys"></div><span class="appearance-color-channel" id="${key}ColorKeys">Меняй значение стрелками. Tab переключает насыщенность, яркость и оттенок.</span><label class="appearance-hue-label">Оттенок<input type="range" class="appearance-hue" min="0" max="359" step="1" data-color-axis="h"></label><div class="appearance-color-status"><span data-color-coordinates></span><output data-color-output></output></div></div></fieldset>`;
+    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3>${colorField("themeColor", "Цвет темы", "Основной фон лаунчера. Текст и поверхности подстраиваются по контрасту.")}${colorField("accentColor", "Цвет акцента", "Кнопки, выделение и небольшие детали интерфейса.")}<label>Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><div class="actions">${expButton("savePreferences","Сохранить оформление","check")}</div></section>`;
   }
   function selectedColors({report = false} = {}) {
     const colors = {};
@@ -171,13 +173,85 @@
     return colors;
   }
   function previewColors(event) {
-    const input = event.target, key = input.dataset.colorPicker || input.dataset.colorHex;
+    const input = event.target, key = input.dataset.colorHex;
     if (!key) return;
-    if (input.dataset.colorPicker) document.querySelector(`#${key}Hex`).value = input.value.toUpperCase();
     const color = window.AppearanceColors.normalizeHex(input.value);
-    if (color) document.querySelector(`#${key}Picker`).value = color;
+    if (color) paintColorPicker(key, color);
     const colors = selectedColors();
     if (colors) window.AppearanceColors.apply(colors);
+  }
+  function paintColorPicker(key, color, model) {
+    const button = document.querySelector(`#${key}Picker`), panel = document.querySelector(`#${key}Popover`);
+    if (!button || !panel) return;
+    model ||= window.AppearanceColors.hexToHsv(color, colorModels.get(key)?.h);
+    colorModels.set(key, model);
+    button.dataset.colorValue = color;
+    button.querySelector(".appearance-swatch-fill").style.background = color;
+    button.setAttribute("aria-label", `${button.dataset.colorTitle}: выбрать оттенок ${color.toUpperCase()}`);
+    panel.style.setProperty("--picker-hue", `hsl(${model.h} 100% 50%)`);
+    const marker = panel.querySelector(".appearance-color-marker");
+    marker.style.left = model.s + "%";
+    marker.style.top = (100 - model.v) + "%";
+    for (const input of panel.querySelectorAll("[data-color-axis]")) {
+      const axis = input.dataset.colorAxis;
+      input.value = Math.round(model[axis]);
+      input.setAttribute("aria-valuetext", Math.round(model[axis]) + (axis === "h" ? "°" : "%"));
+    }
+    panel.querySelector("[data-color-coordinates]").textContent = `S ${Math.round(model.s)}% · V ${Math.round(model.v)}%`;
+    panel.querySelector("[data-color-output]").textContent = color.toUpperCase();
+  }
+  function applyColorModel(key, model) {
+    const hex = window.AppearanceColors.hsvToHex(model);
+    if (!hex) return;
+    document.querySelector(`#${key}Hex`).value = hex.toUpperCase();
+    paintColorPicker(key, hex, model);
+    const colors = selectedColors();
+    if (colors) window.AppearanceColors.apply(colors);
+  }
+  function endColorDrag() {
+    const drag = colorDrag;
+    colorDrag = null;
+    if (drag?.square.hasPointerCapture(drag.pointerId)) drag.square.releasePointerCapture(drag.pointerId);
+  }
+  function closeColorPicker(restoreFocus = false) {
+    if (!colorPopover) return;
+    const {button, panel} = colorPopover;
+    colorPopover = null;
+    endColorDrag();
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (restoreFocus && button.isConnected) button.focus({preventScroll: true});
+  }
+  function positionColorPicker() {
+    if (!colorPopover) return;
+    const {button, panel} = colorPopover;
+    if (!button.isConnected) return closeColorPicker();
+    const anchor = button.getBoundingClientRect(), popup = panel.getBoundingClientRect();
+    const width = document.documentElement.clientWidth, height = window.innerHeight;
+    if (anchor.bottom < 0 || anchor.top > height) return closeColorPicker();
+    const padding = 12, below = anchor.bottom + 8;
+    panel.style.left = Math.max(padding, Math.min(anchor.left, width - popup.width - padding)) + "px";
+    panel.style.top = Math.max(padding, Math.min(below + popup.height <= height - padding ? below : anchor.top - popup.height - 8, height - popup.height - padding)) + "px";
+  }
+  function toggleColorPicker(button) {
+    if (colorPopover?.button === button) return closeColorPicker();
+    closeColorPicker();
+    const key = button.dataset.colorPicker, panel = document.querySelector(`#${key}Popover`);
+    paintColorPicker(key, button.dataset.colorValue);
+    panel.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    colorPopover = {key, button, panel};
+    positionColorPicker();
+    panel.querySelector('[data-color-axis="s"]').focus({preventScroll: true});
+  }
+  function moveColorSquare(event) {
+    if (!colorDrag || event.pointerId !== colorDrag.pointerId) return;
+    const {square, key} = colorDrag, rect = square.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const model = {...colorModels.get(key)};
+    model.s = Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100));
+    model.v = Math.max(0, Math.min(100, (1 - (event.clientY - rect.top) / rect.height) * 100));
+    applyColorModel(key, model);
   }
   function wardrobe() {
     return `<section class="panel wardrobe-panel"><div class="wardrobe-heading"><h3>Гардероб</h3>${expButton("saveSkin","Сохранить текущий скин","plus")}</div><p id="gameWardrobeHint" class="note" hidden></p><div id="wardrobe" class="wardrobe-grid"><p class="note">Загружаем сохранённые скины…</p></div></section>`;
@@ -371,7 +445,7 @@
     if (action === "clearBuildErrors") return clearBuildErrors(el);
     if (action === "diagnostics") return diagnosticsBox(el.dataset.experienceProfile);
     if (action === "manageDiagnosticBuild") {await act("select", {id:el.dataset.experienceProfile}); closeDialog(); view="addons"; kind="mods"; return refresh();}
-    if (action === "savePreferences") { const colors = selectedColors({report: true}); if (!colors) return; await act("experiencePreferences", {...colors,scale:Number($("#uiScale").value),reducedMotion:$("#reducedMotion").checked}); await refresh(); return notice("Оформление сохранено."); }
+    if (action === "savePreferences") { const colors = selectedColors({report: true}); if (!colors) return; await act("experiencePreferences", {...colors,scale:Number($("#uiScale").value),reducedMotion:Boolean(state.experience?.preferences?.reducedMotion)}); await refresh(); return notice("Оформление сохранено."); }
     if (action === "downloadScreenshot") return downloadScreenshot(el);
     if (action === "deleteScreenshot") return deleteScreenshots(el.dataset.galleryProfile, [{name:el.dataset.galleryName, token:el.dataset.galleryToken}], el);
     if (action === "deleteSelectedScreenshots") return deleteScreenshots(p.id, [...galleryState(p.id).selected].map(([name,token])=>({name,token})), el);
@@ -445,6 +519,42 @@
     }
   }
   document.addEventListener("click",e=>{const el=e.target.closest("[data-experience]");if(!el||el.disabled)return;e.preventDefault();handle(el.dataset.experience,el).catch(e=>notice(e.message,true));});
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-color-picker]");
+    if (button?.dataset.colorPicker) { event.preventDefault(); return toggleColorPicker(button); }
+    if (colorPopover && event.target.closest("[data-color-close]")) closeColorPicker(true);
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!colorPopover) return;
+    if (!colorPopover.panel.contains(event.target) && !colorPopover.button.contains(event.target)) return closeColorPicker();
+    const square = event.target.closest("[data-color-square]");
+    if (!square || event.button !== 0 || event.isPrimary === false) return;
+    event.preventDefault();
+    square.querySelector('[data-color-axis="s"]').focus({preventScroll: true});
+    colorDrag = {square, key: square.dataset.colorSquare, pointerId: event.pointerId};
+    square.setPointerCapture(event.pointerId);
+    moveColorSquare(event);
+  });
+  document.addEventListener("pointermove", moveColorSquare);
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) document.addEventListener(type, event => {
+    if (colorDrag?.pointerId === event.pointerId) endColorDrag();
+  });
+  document.addEventListener("keydown", event => {
+    if (colorPopover && event.key === "Escape") { event.preventDefault(); closeColorPicker(true); }
+  });
+  document.addEventListener("focusin", event => {
+    if (colorPopover && !colorPopover.panel.contains(event.target) && !colorPopover.button.contains(event.target)) closeColorPicker();
+  });
+  document.addEventListener("scroll", event => {
+    if (colorPopover && !colorPopover.panel.contains(event.target)) positionColorPicker();
+  }, true);
+  window.addEventListener?.("resize", positionColorPicker);
+  document.addEventListener("input", event => {
+    const input = event.target, axis = input.dataset.colorAxis;
+    if (!["h", "s", "v"].includes(axis)) return;
+    const key = input.closest("[data-color-popover]")?.dataset.colorPopover;
+    if (key && colorModels.has(key)) applyColorModel(key, {...colorModels.get(key), [axis]: Number(input.value)});
+  });
   document.addEventListener("input",e=>{if(e.target.id==="buildSearch"){buildQuery=e.target.value;filterRows();}});
   document.addEventListener("input", previewColors);
   document.addEventListener("change", e => {
@@ -471,5 +581,5 @@
   document.addEventListener("dragover",e=>{if(view==="addons"&&Object.hasOwn(kinds,kind)&&e.dataTransfer?.types.includes("Files")){e.preventDefault();if($("#filePick"))$("#view").classList.add("drop-ready");}});
   document.addEventListener("dragleave",e=>{if(!e.relatedTarget)$("#view").classList.remove("drop-ready");});
   document.addEventListener("drop",e=>{if(view!=="addons"||!e.dataTransfer?.files.length)return;e.preventDefault();if(!Object.hasOwn(kinds,kind))return notice("Открой вкладку модов, шейдеров или ресурс-паков.",true);$("#view").classList.remove("drop-ready");const input=$("#filePick");if(!input)return notice("Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов.",true);input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change"));});
-  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){preferences();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
+  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){closeColorPicker();preferences();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
 })();

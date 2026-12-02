@@ -265,12 +265,44 @@ static void paintImage(HWND window, HDC target) {
     DeleteDC(memory);
 }
 
-static void roundField(HWND window) {
+static void paintFieldCorners(HWND window, HDC target) {
+    /* Keep the actual Edit control responsible for text, selection, scrolling
+     * and its caret. A window region only clips future drawing: it cannot
+     * reliably repaint the old rectangular backing left by the dialog/group
+     * behind an Edit. Paint the four corners explicitly, with the same smooth
+     * radius as the buttons, after the native control has painted itself.
+     */
+    if (!target) return;
     RECT area;
-    GetWindowRect(window, &area);
-    int radius = px(window, 10);
-    HRGN clip = CreateRoundRectRgn(0, 0, area.right - area.left + 1, area.bottom - area.top + 1, radius, radius);
-    if (!SetWindowRgn(window, clip, TRUE)) DeleteObject(clip);
+    GetClientRect(window, &area);
+    int width = area.right, height = area.bottom, radius = px(window, 7);
+    if (width < radius * 2 || height < radius * 2) return;
+    int saved = SaveDC(target);
+    if (!saved) return;
+    /* The native text margin is wider than the radius. Never copy over the
+     * middle of the field, including selected text and the insertion caret.
+     */
+    ExcludeClipRect(target, radius, 0, width - radius, height);
+    ExcludeClipRect(target, 0, radius, width, height - radius);
+    HDC memory = CreateCompatibleDC(target);
+    HBITMAP bitmap = CreateCompatibleBitmap(target, width * BH_SCALE, height * BH_SCALE);
+    if (!memory || !bitmap) {
+        if (bitmap) DeleteObject(bitmap);
+        if (memory) DeleteDC(memory);
+        RestoreDC(target, saved);
+        return;
+    }
+    HGDIOBJ oldBitmap = SelectObject(memory, bitmap);
+    RECT scaled = {0, 0, width * BH_SCALE, height * BH_SCALE};
+    FillRect(memory, &scaled, backgroundBrush);
+    rounded(memory, 0, 0, width, height, radius, BH_PANEL);
+    SetStretchBltMode(target, HALFTONE);
+    SetBrushOrgEx(target, 0, 0, NULL);
+    StretchBlt(target, 0, 0, width, height, memory, 0, 0, width * BH_SCALE, height * BH_SCALE, SRCCOPY);
+    SelectObject(memory, oldBitmap);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    RestoreDC(target, saved);
 }
 
 static void layoutWizard(HWND window) {
@@ -293,9 +325,18 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
     (void)subclass;
     (void)data;
     BOOL button = classIs(window, L"Button");
+    BOOL edit = classIs(window, L"Edit");
     BOOL combo = classIs(window, L"ComboBox") && ((GetWindowLongPtrW(window, GWL_STYLE) & 3) == CBS_DROPDOWNLIST);
     BOOL picture = classIs(window, L"Static") && ((GetWindowLongPtrW(window, GWL_STYLE) & SS_TYPEMASK) == SS_BITMAP);
     BOOL messageDialog = GetPropW(window, P_MESSAGE) != NULL;
+    if (edit && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
+        LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+        BOOL suppliedDC = message == WM_PRINTCLIENT || wparam != 0;
+        HDC dc = suppliedDC ? (HDC)wparam : GetDC(window);
+        paintFieldCorners(window, dc);
+        if (!suppliedDC && dc) ReleaseDC(window, dc);
+        return result;
+    }
     if (messageDialog && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
         PAINTSTRUCT paint;
         HDC dc = message == WM_PAINT ? BeginPaint(window, &paint) : (HDC)wparam;
@@ -354,8 +395,8 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         break;
     case WM_SIZE:
     case WM_DPICHANGED:
+    case WM_DPICHANGED_AFTERPARENT:
         layoutWizard(window);
-        if (classIs(window, L"Edit")) roundField(window);
         break;
     case WM_NCDESTROY: {
         HFONT font = (HFONT)RemovePropW(window, P_FONT);
@@ -373,6 +414,22 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         break;
     }
     LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+    if (edit) {
+        switch (message) {
+        case WM_SIZE: case WM_DPICHANGED: case WM_DPICHANGED_AFTERPARENT:
+            SendMessageW(window, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
+                MAKELPARAM(px(window, 8), px(window, 8)));
+            InvalidateRect(window, NULL, FALSE);
+            break;
+        case WM_SETFOCUS: case WM_KILLFOCUS: case WM_ENABLE: case WM_SETTEXT:
+        case EM_SETSEL: case EM_SETREADONLY: case EM_REPLACESEL:
+            /* These native messages may repaint synchronously without a
+             * WM_PAINT. Restore the corners in the next ordinary paint. */
+            InvalidateRect(window, NULL, FALSE);
+            break;
+        default: break;
+        }
+    }
     if (button || combo) {
         switch (message) {
         case WM_SETFOCUS: case WM_KILLFOCUS: case WM_ENABLE: case WM_SETTEXT:
@@ -430,7 +487,7 @@ static void themeWindow(HWND window) {
         SetWindowPos(window, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         if (classIs(window, L"Edit")) {
             SendMessageW(window, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(px(window, 8), px(window, 8)));
-            roundField(window);
+            InvalidateRect(window, NULL, FALSE);
         }
     }
     if (classIs(window, PROGRESS_CLASSW)) {

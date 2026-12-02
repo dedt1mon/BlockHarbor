@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 from PIL import Image
@@ -103,6 +104,16 @@ class SkinNetworkTests(unittest.TestCase):
             skin_network.prepare_player(self.store, self.instance, "1.21.1", "neoforge",
                                         "Player", self.png, mode="direct")
             publish.assert_not_called()
+
+    def test_http_conflict_is_about_shared_skin_ownership_not_a_forbidden_local_nickname(self):
+        error = HTTPError(skin_network.ORIGIN, 409, "Conflict", {}, io.BytesIO(b"{}"))
+        with patch.object(skin_network, "build_opener") as opener:
+            opener.return_value.open.side_effect = error
+            with self.assertRaises(skin_network.SkinNetworkError) as caught:
+                skin_network.SkinAPI().request("PUT", "Player", "a" * 64, self.png)
+        self.assertEqual(caught.exception.code, "conflict")
+        self.assertIn("Ник и локальный скин доступны для игры", str(caught.exception))
+        self.assertNotIn("выбери другой ник", str(caught.exception).lower())
 
 
 if __name__ == "__main__":

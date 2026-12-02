@@ -297,11 +297,11 @@ async function navigateFresh(v, section = null) {
   if (request !== navigationRequest) return;
   // A job or newer refresh can supersede the fetched snapshot without
   // cancelling the user's still-current choice of destination.
-  if (section !== null) settingsSection = ["downloads", "support", "uninstall"].includes(section) ? section : "general";
+  if (section !== null) settingsSection = ["downloads", "support"].includes(section) ? section : "general";
   navigate(v);
 }
 function showSettingsSection(section) {
-  settingsSection = ["downloads", "support", "uninstall"].includes(section) ? section : "general";
+  settingsSection = ["downloads", "support"].includes(section) ? section : "general";
   navigate("settings");
 }
 function selectInfo(p) {
@@ -416,7 +416,7 @@ function homeBuildPicker() {
 function home() {
   const p = active();
   if (!p)
-    return head("Игровая панель") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><span class="welcome-mark" aria-hidden="true">' + ic("cube") + '</span><p class="welcome-eyebrow">Твоя следующая история начинается здесь</p><h2 id="welcomeTitle">Привет, Мироходец!</h2><p class="welcome-lead">Меньше возни. Больше Minecraft.</p><p>BlockHarbor берёт подготовку игры на себя: версии, моды и нужные компоненты собираются в одном месте. Без рекламы и квеста «в какую папку это положить».</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>, чтобы создать свой мир приключений. Или выбери готовую в <strong>Каталоге сборок</strong> — и отправляйся исследовать.</p><p class="welcome-signoff">Удачи, Мироходец. Дальше — твоя история.</p></section>';
+    return head("Игровая панель") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><h2 id="welcomeTitle">Привет, Мироходец!</h2><p class="welcome-lead">Впереди — целый мир. А каким он станет, решать тебе.</p><p>Сегодня — уютный дом у реки и первая алмазная кирка. Завтра — замок над облаками, экспедиция в Незер или безумная сборка, где даже знакомый лес таит сюрпризы. Можно строить, исследовать, сражаться и терять счёт времени с друзьями. Главное — чтобы приключение начиналось в игре, а не в папках с файлами.</p><p>Поэтому BlockHarbor берёт подготовку на себя: версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «куда это всё положить». Меньше возни с настройкой — больше времени на то, ради чего ты запускаешь Minecraft.</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>, чтобы собрать приключение по своим правилам. Хочется сразу в путь? Выбирай готовую в <strong>Каталоге сборок</strong>, устраивайся поудобнее и отправляйся навстречу открытиям.</p><p class="welcome-signoff">Бери кирку, зови друзей и оставляй свой след. Удачи, Мироходец — этот мир ещё не видел твоих идей.</p></section>';
   return (
     head(
       "Игровая панель",
@@ -832,6 +832,11 @@ function profile() {
     '</div><div class="stack"><h3>Мой персонаж</h3>' +
     '<label>Ник в игре<input id="nick" class="field" maxlength="16" required pattern="[A-Za-z0-9_]{3,16}" spellcheck="false" autocomplete="off" placeholder="Твой ник" value="' +
     esc(draft.nickname) + '"></label>' +
+    (localMode() && ["conflict", "unavailable"].includes(state.skinSharing?.state)
+      ? '<p id="skinSharingStatus" class="note skin-sharing-status" role="status"' +
+        (draft.nickname.trim().toLowerCase() === (state.nickname || "Player").toLowerCase() ? '' : ' hidden') +
+        '>' + esc(state.skinSharing.message) + '</p>'
+      : "") +
     (localMode()
       ? ""
       : '<small class="note">При входе через Microsoft игра использует имя твоего Java-профиля. Этот ник используется в режиме «Локальный профиль».</small><label>Имя профиля Minecraft<input id="realName" class="field" maxlength="16" value="' +
@@ -930,13 +935,14 @@ function uninstallSettings() {
   return `<section class="panel stack settings-card uninstall-settings"><h3>Удалить BlockHarbor</h3><p>BlockHarbor закроется и откроет мастер удаления. В мастере ты выберешь, сохранить сборки и личные данные или удалить их вместе с приложением.</p>${available ? "" : `<p class="note">${esc(state.uninstall?.reason || "Мастер удаления доступен в установленной версии BlockHarbor для Windows.")}</p>`}<div class="actions"><button type="button" class="btn danger" data-act="uninstallLauncher" ${available ? "" : "disabled"}>${ic("trash")}Открыть мастер удаления</button></div><p id="uninstallStatus" role="status" hidden></p></section>`;
 }
 function settings() {
-  const sections = [["general", "settingsGeneralTab", "settings", "Основные"], ["downloads", "settingsDownloadsTab", "download", "Загрузки и обновления"], ["support", "settingsSupportTab", "star", "Улучшения и поддержка"], ["uninstall", "settingsUninstallTab", "trash", "Удалить BlockHarbor"]];
+  const sections = [["general", "settingsGeneralTab", "settings", "Основные"], ["downloads", "settingsDownloadsTab", "download", "Загрузки и обновления"], ["support", "settingsSupportTab", "star", "Улучшения и поддержка"]];
   const selected = sections.find(([key]) => key === settingsSection) || sections[0];
+  settingsSection = selected[0];
   return head("Настройки") +
     '<div class="tabs settings-tabs" role="tablist" aria-label="Разделы настроек">' +
     sections.map(([key, id, icon, title]) => `<button type="button" role="tab" id="${id}" aria-controls="settingsPanel" aria-selected="${key === selected[0]}" class="${key === selected[0] ? "on" : ""}" data-settings-section="${key}">${ic(icon)}${title}</button>`).join("") + '</div>' +
     '<section id="settingsPanel" role="tabpanel" aria-labelledby="' + selected[1] + '">' +
-    (selected[0] === "uninstall" ? uninstallSettings() : selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>') + '</section>';
+    (selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>' + uninstallSettings()) + '</section>';
 }
 function updateModeHelp() {
   const mode = $("#mode").value;
@@ -1638,7 +1644,11 @@ async function saveAppearance(destination = "profile") {
 }
 document.addEventListener("input", (e) => {
   if (e.target.id === "supportAmount") updateSupportAmount();
-  if (e.target.id === "nick") editCharacter("nickname", e.target.value);
+  if (e.target.id === "nick") {
+    editCharacter("nickname", e.target.value);
+    const sharing = $("#skinSharingStatus");
+    if (sharing) sharing.hidden = e.target.value.trim().toLowerCase() !== (state.nickname || "Player").toLowerCase();
+  }
   if (e.target.id === "realName") editCharacter("realName", e.target.value);
 });
 document.addEventListener("change", (e) => {

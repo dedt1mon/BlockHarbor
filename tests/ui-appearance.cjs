@@ -10,6 +10,27 @@ test("HEX input accepts the usual short/full forms and rejects CSS or non-color 
   }
 });
 
+test("the color square and hue slider round-trip actual RGB colors without changing the selected HEX", () => {
+  for (let r = 0; r <= 255; r += 17) for (let g = 0; g <= 255; g += 17) for (let b = 0; b <= 255; b += 17) {
+    const hex = "#" + [r, g, b].map(channel => channel.toString(16).padStart(2, "0")).join("");
+    assert.equal(colors.hsvToHex(colors.hexToHsv(hex)), hex);
+  }
+  for (const [h, hex] of [[0, "#ff0000"], [60, "#ffff00"], [120, "#00ff00"], [180, "#00ffff"], [240, "#0000ff"], [300, "#ff00ff"], [360, "#ff0000"], [-60, "#ff00ff"]]) {
+    assert.equal(colors.hsvToHex({h, s: 100, v: 100}), hex);
+  }
+});
+
+test("achromatic colors keep the last chosen hue and square coordinates stay within gamut", () => {
+  for (const hex of ["#000000", "#777777", "#ffffff"]) {
+    assert.equal(colors.hexToHsv(hex, 215).h, 215);
+    assert.equal(colors.hexToHsv(hex, -60).h, 300);
+  }
+  assert.equal(colors.hexToHsv("not a color"), null);
+  assert.equal(colors.hsvToHex({h: 180, s: -20, v: 120}), "#ffffff");
+  assert.equal(colors.hsvToHex({h: 180, s: 150, v: -20}), "#000000");
+  assert.equal(colors.hsvToHex({h: NaN, s: 100, v: 100}), null);
+});
+
 test("old theme and accent preferences retain their actual dark or light colors", () => {
   assert.deepEqual(colors.resolve({theme: "midnight", accent: "blue"}), {themeColor: "#0e1523", accentColor: "#9bcaff"});
   assert.deepEqual(colors.resolve({theme: "light", accent: "blue"}), {themeColor: "#edf1f4", accentColor: "#235eae"});

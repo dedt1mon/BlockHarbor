@@ -137,6 +137,32 @@ class PlayTests(unittest.TestCase):
             error = db.execute("SELECT message FROM notifications WHERE level='error'").fetchone()
         self.assertEqual(error["message"], "Не удалось загрузить скин")
 
+    def test_reinstalled_nickname_conflict_keeps_saved_profile_and_launches_local_game(self):
+        from PIL import Image
+        from launcher import skin_network
+
+        image = self.root / "saved-skin.png"
+        Image.new("RGBA", (64, 64), (48, 64, 80, 255)).save(image)
+        child = Mock()
+        child.poll.return_value = None
+        conflict = skin_network.SkinNetworkError(skin_network._CONFLICT, code="conflict")
+        with (
+            patch.object(self.app, "skin_path", return_value=image),
+            patch.object(skin_network.SkinAPI, "request", side_effect=conflict),
+            patch.object(game, "install"),
+            patch.object(game, "launch_local", return_value=child) as launch,
+        ):
+            self.app.action("play", {"id": self.pid, "nickname": "MyOldNickname"})
+            result = self.wait_for_job()
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["gameRunning"])
+        self.assertEqual(launch.call_args.args[2], "MyOldNickname")
+        self.assertEqual(self.app.store.get("nickname"), "MyOldNickname")
+        status = self.app.state()["skinSharing"]
+        self.assertEqual(status["state"], "conflict")
+        self.assertTrue(status["canPlay"])
+        self.assertIn("Ник и локальный скин доступны для игры", status["message"])
+
     def test_crash_after_startup_is_reported_once_per_process(self):
         child = Mock()
         child.poll.return_value = None

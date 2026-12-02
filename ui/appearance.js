@@ -24,6 +24,30 @@
     return /^[a-f\d]{6}$/i.test(hex) ? "#" + hex.toLowerCase() : null;
   }
   function rgb(hex) { return [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16)); }
+  function hexToHsv(value, previousHue = 0) {
+    const hex = normalizeHex(value);
+    if (!hex) return null;
+    const [r, g, b] = rgb(hex).map(channel => channel / 255);
+    const high = Math.max(r, g, b), low = Math.min(r, g, b), delta = high - low;
+    // Gray and black have no hue of their own. Retain the user's last hue so
+    // moving away from either edge of the square does not jump back to red.
+    let h = Number.isFinite(previousHue) ? previousHue : 0;
+    if (delta) {
+      if (high === r) h = 60 * (((g - b) / delta) % 6);
+      else if (high === g) h = 60 * ((b - r) / delta + 2);
+      else h = 60 * ((r - g) / delta + 4);
+    }
+    return {h: ((h % 360) + 360) % 360, s: high ? delta / high * 100 : 0, v: high * 100};
+  }
+  function hsvToHex({h, s, v}) {
+    if (![h, s, v].every(Number.isFinite)) return null;
+    h = ((h % 360) + 360) % 360 / 60;
+    s = Math.max(0, Math.min(100, s)) / 100;
+    v = Math.max(0, Math.min(100, v)) / 100;
+    const chroma = v * s, x = chroma * (1 - Math.abs(h % 2 - 1)), m = v - chroma;
+    const channels = [[chroma, x, 0], [x, chroma, 0], [0, chroma, x], [0, x, chroma], [x, 0, chroma], [chroma, 0, x]][Math.floor(h)];
+    return "#" + channels.map(channel => Math.round((channel + m) * 255).toString(16).padStart(2, "0")).join("");
+  }
   function mix(first, second, amount) {
     const a = rgb(first), b = rgb(second);
     return "#" + a.map((channel, index) => Math.round(channel + (b[index] - channel) * amount).toString(16).padStart(2, "0")).join("");
@@ -105,5 +129,5 @@
     for (const [key, value] of Object.entries(resolved.colors)) element.style.setProperty(key, value);
     return resolved;
   }
-  return {normalizeHex, resolve, palette, apply, contrast};
+  return {normalizeHex, hexToHsv, hsvToHex, resolve, palette, apply, contrast};
 });

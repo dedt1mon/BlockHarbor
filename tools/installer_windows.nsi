@@ -597,7 +597,7 @@ FunctionEnd
 
 Function un.UpdateUninstallSummary
     ${If} $RemoveData == 1
-        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor. Удаление данных нельзя отменить."
+        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor. Удаление данных нельзя отменить.$\r$\nКлючи восстановления общих скинов останутся в хранилище Windows."
         StrCpy $UninstallFinishText "Приложение, ярлыки и выбранные локальные данные BlockHarbor удалены.$\r$\n$\r$\nТвои учётные записи Microsoft и Steam сохранены."
     ${Else}
         StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и его ярлыки. Сборки, миры, настройки и остальные данные останутся в %LOCALAPPDATA%\BlockHarbor."
@@ -628,7 +628,7 @@ Function un.RemoveDataPage
     Pop $0
     ; End the radio group here so Up/Down wrap between the two choices.
     ${NSD_AddStyle} $0 ${WS_GROUP}
-    ${NSD_CreateLabel} 12u 69u 94% 36u "Безвозвратно: сборки, миры, резервные копии, скриншоты, скины, настройки, кэши, компоненты и локальные данные входа Prism."
+    ${NSD_CreateLabel} 12u 69u 94% 36u "Безвозвратно: сборки, миры, резервные копии, скриншоты, скины, настройки, кэши, компоненты и локальные данные входа Prism.$\r$\nКлючи восстановления общих скинов останутся в хранилище Windows."
     Pop $0
     Call un.CheckRegisteredInstall
     ${If} $RegisteredUninstall == 1

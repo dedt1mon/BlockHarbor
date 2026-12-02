@@ -28,6 +28,7 @@ class DesktopAPI(FixtureAPI):
         self.native = native
         self.empty = False
         self.uninstall_available = False
+        self.skin_sharing = {"state": "local", "message": "", "canPlay": True, "recoverySaved": False}
         self.racing_notification = False
         self.images = super().feature("experienceGallery")["images"]
 
@@ -36,6 +37,7 @@ class DesktopAPI(FixtureAPI):
         if self.empty:
             data.update(profiles=[], active=None)
         data["uninstall"]["available"] = self.uninstall_available
+        data["skinSharing"] = dict(self.skin_sharing)
         return data
 
     def feature(self, action):
@@ -235,12 +237,96 @@ def save_palette(page, theme, accent):
     settle(page)
 
 
+def check_color_picker(page, key, restored_color, output, label):
+    """Use the rendered square and native range keyboard input, never injected color events."""
+    field = page.locator(f"#{key}Hex")
+    button = page.locator(f"#{key}Picker")
+    panel = page.locator(f"#{key}Popover")
+    field.fill("#305070")
+    button.scroll_into_view_if_needed()
+    dimensions = button.evaluate("""el => {
+      const a=el.getBoundingClientRect(),b=document.querySelector('#'+el.dataset.colorPicker+'Hex').getBoundingClientRect();
+      return {swatch:{width:a.width,height:a.height,top:a.top},hex:{width:b.width,height:b.height,top:b.top}};
+    }""")
+    for dimension in ("width", "height", "top"):
+        assert abs(dimensions["swatch"][dimension] - dimensions["hex"][dimension]) <= 1, dimensions
+    button.click()
+    panel.wait_for(state="visible")
+    assert button.get_attribute("aria-expanded") == "true"
+    assert page.locator(".appearance-popover:visible").count() == 1
+
+    def popup_bounds():
+        bounds = panel.evaluate("""el => {
+          const r=el.getBoundingClientRect();
+          return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height,
+            viewportWidth:document.documentElement.clientWidth,viewportHeight:innerHeight};
+        }""")
+        assert bounds["left"] >= 0 and bounds["top"] >= 0, bounds
+        assert bounds["right"] <= bounds["viewportWidth"] + 1 and bounds["bottom"] <= bounds["viewportHeight"] + 1, bounds
+        return bounds
+
+    first_bounds = popup_bounds()
+    saturation = panel.locator('[data-color-axis="s"]')
+    brightness = panel.locator('[data-color-axis="v"]')
+    hue = panel.locator('[data-color-axis="h"]')
+    assert page.evaluate("document.activeElement.dataset.colorAxis") == "s"
+    previous_saturation = int(saturation.input_value())
+    page.keyboard.press("ArrowRight")
+    assert int(saturation.input_value()) == previous_saturation + 1
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.dataset.colorAxis") == "v"
+    previous_brightness = int(brightness.input_value())
+    page.keyboard.press("ArrowDown")
+    assert int(brightness.input_value()) == previous_brightness - 1
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.dataset.colorAxis") == "h"
+    before_hue = field.input_value()
+    page.keyboard.press("Home")
+    page.keyboard.press("ArrowRight")
+    assert hue.input_value() == "1" and field.input_value() != before_hue
+    square = panel.locator(f'[data-color-square="{key}"]').bounding_box()
+    assert square and square["width"] > 0 and square["height"] > 0, square
+    page.mouse.move(square["x"] + square["width"] * .4, square["y"] + square["height"] * .6)
+    page.mouse.down()
+    page.mouse.move(square["x"] + square["width"] * .72, square["y"] + square["height"] * .22, steps=4)
+    page.mouse.up()
+    assert abs(int(saturation.input_value()) - 72) <= 2
+    assert abs(int(brightness.input_value()) - 78) <= 2
+    selected = field.input_value()
+    assert len(selected) == 7 and selected.startswith("#")
+    assert button.get_attribute("data-color-value") == selected.lower()
+    assert panel.locator("[data-color-output]").inner_text() == selected
+    assert page.evaluate("([key,value]) => document.documentElement.style.getPropertyValue(key==='themeColor'?'--bg':'--accent-fill') === value", [key, selected.lower()])
+    swatch = button.locator(".appearance-swatch-fill").evaluate("el=>getComputedStyle(el).backgroundColor")
+    channels = [int(selected[start:start + 2], 16) for start in (1, 3, 5)]
+    assert swatch == "rgb(" + ", ".join(str(channel) for channel in channels) + ")", (swatch, selected)
+    page.keyboard.press("Escape")
+    assert panel.is_hidden() and button.get_attribute("aria-expanded") == "false"
+    assert button.evaluate("el=>document.activeElement===el"), "Escape did not return focus to the color field"
+
+    # Typed HEX updates the same picker, including after it has been closed.
+    field.fill(restored_color)
+    button.click()
+    panel.wait_for(state="visible")
+    assert panel.locator("[data-color-output]").inner_text() == restored_color.upper()
+    reopened_bounds = popup_bounds()
+    readable_surface(page, f"#{key}Popover")
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-" + key + "-picker.png")))
+    page.mouse.click(5, 5)
+    assert panel.is_hidden() and button.get_attribute("aria-expanded") == "false", "Clicking outside left the color picker open"
+    return {"equalFields": dimensions, "opened": first_bounds, "reopened": reopened_bounds,
+            "pointerSelected": selected, "keyboardChannels": ["s", "v", "h"], "escapeReturnedFocus": True, "outsideClosed": True}
+
+
 def check_palettes(page, api, output, label, exhaustive):
     navigate(page, "settings", ".appearance-color")
     assert page.locator('.appearance-theme, .appearance-accent, [name="uiTheme"], [name="uiAccent"]').count() == 0
-    assert page.locator('.appearance-settings input[type="color"]').count() == 2
+    assert page.locator('.appearance-settings input[type="color"]').count() == 0
+    assert page.locator('.appearance-settings button[data-color-picker]').count() == 2
+    assert page.locator("#reducedMotion").count() == 0
+    assert api.preferences["reducedMotion"] is True
     page.locator("#uiScale").select_option("120")
-    page.locator("#reducedMotion").check()
     colors = []
     choices = (("#182b2d", "#efc977"), ("#151b32", "#7bbaf7"), ("#2e2038", "#e0a4db"), ("#edf2f5", "#296cd3"))
     for index, (theme, accent) in enumerate(choices):
@@ -252,6 +338,7 @@ def check_palettes(page, api, output, label, exhaustive):
             colors[-1]["titlebar"] = readable_surface(page, "#windowBar")
         assert page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)") == 18
         assert page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
+        assert api.preferences["reducedMotion"] is True
         geometry(page)
         if index in (1, 3):
             page.locator(".appearance-settings").scroll_into_view_if_needed()
@@ -264,13 +351,17 @@ def check_palettes(page, api, output, label, exhaustive):
             result = colors_and_contrast(page)
             assert all(ratio >= 4.5 for ratio in result["contrast"].values()), result
             colors.append(result)
-    # Exercise the color field as well as typed HEX, without an OS picker popup.
-    page.locator("#themeColorPicker").evaluate("el => { el.value='#182b2d'; el.dispatchEvent(new Event('input', {bubbles:true})); }")
-    assert page.locator("#themeColorHex").input_value() == "#182B2D"
+    save_palette(page, "#101516", "#c5f478")
+    colors[0]["pickerChecks"] = [
+        check_color_picker(page, "themeColor", "#182b2d", output, label),
+        check_color_picker(page, "accentColor", "#efc977", output, label),
+    ]
+    assert page.locator("#themeColorHex").input_value().lower() == "#182b2d"
     page.locator("#accentColorHex").fill("#abc")
     page.locator('[data-experience="savePreferences"]').click()
     settle(page)
     assert api.preferences["accentColor"] == "#aabbcc"
+    assert api.preferences["reducedMotion"] is True
     expected = dict(api.preferences)
     saved = sum(row["action"] == "experiencePreferences" for row in api.actions)
     page.locator("#themeColorHex").fill("#12GGGG")
@@ -319,9 +410,15 @@ def check_gallery(page, api, output, label):
     page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
     page.locator(".welcome-panel").wait_for()
-    assert "Привет, Мироходец!" in page.locator("#view").inner_text()
+    assert page.locator(".welcome-panel").inner_text().startswith("Привет, Мироходец!")
+    assert page.locator(".welcome-mark, .welcome-eyebrow, .welcome-panel svg").count() == 0
     assert page.locator("#view button, #view select, #view a").count() == 0
     welcome = full_width_surface(page, ".welcome-panel")
+    assert page.locator(".welcome-panel > p").evaluate_all("""els => els.every(el => {
+      const parent=el.parentElement,style=getComputedStyle(parent),r=el.getBoundingClientRect();
+      const width=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+      return Math.abs(r.width-width)<1 && getComputedStyle(el).maxWidth==='none';
+    })"""), "The welcome copy is constrained to a narrow text column"
     geometry(page)
     page.screenshot(path=str(output / (label + "-empty-home.png")))
     navigate(page, "gallery", "#view .empty")
@@ -387,6 +484,39 @@ def check_shell_controls(page, api):
     settle(page)
     assert any(row["action"] == "openDownloads" for row in api.actions)
     return {**prevention, "geometry": caption, "browserFallbackDownloads": True}
+
+
+def check_build_controls_and_profile(page, api, output, label):
+    navigate(page, "builds", ".build-row:not(.archived-build)")
+    controls = page.locator(".build-row:not(.archived-build)").first.evaluate("""row => {
+      const selectors=['[data-build-settings]','[data-export-build]','[data-remove-build]'];
+      return selectors.map(selector=>{const el=row.querySelector(selector),r=el.getBoundingClientRect();
+        return {selector,height:r.height,top:r.top,bottom:r.bottom,visible:r.width>0 && r.height>0};});
+    }""")
+    assert all(control["visible"] for control in controls), controls
+    assert max(c["height"] for c in controls)-min(c["height"] for c in controls) < 1, controls
+    assert max(c["top"] for c in controls)-min(c["top"] for c in controls) < 1, controls
+    readable_surface(page, ".build-row:not(.archived-build) [data-remove-build]")
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-build-controls.png")))
+
+    api.skin_sharing = {"state": "conflict", "message": "Для этого ника сохранён другой ключ общего скина. Играть с этим ником и своим локальным скином можно.",
+                       "canPlay": True, "recoverySaved": False}
+    navigate(page, "profile", "#nick")
+    status = page.locator("#skinSharingStatus")
+    status.wait_for(state="visible")
+    assert page.locator("#nick").input_value() == "Player"
+    assert page.locator('[data-act="saveProfile"]').is_enabled(), "A shared-skin conflict blocked local profile saving"
+    page.locator("#nick").fill("NewWalker")
+    assert status.is_hidden(), "A previous nickname's sharing status leaked into an edited nickname"
+    page.locator("#nick").fill("Player")
+    assert status.is_visible()
+    page.screenshot(path=str(output / (label + "-profile-sharing-status.png")))
+    api.skin_sharing = {"state": "local", "message": "", "canPlay": True, "recoverySaved": True}
+    page.evaluate("refresh()")
+    settle(page)
+    assert page.locator("#skinSharingStatus").count() == 0
+    return {"controls": controls, "sharingConflictAllowsLocalProfile": True}
 
 
 def check_download_dock(page, api, output, label):
@@ -499,10 +629,15 @@ def check_settings_actions(page, api, output, label):
     page.locator('[data-act="saveSettings"]').click()
     settle(page)
     assert api.steam_auto_start is False
-    page.locator('[data-settings-section="uninstall"]').click()
+    assert page.locator('[data-settings-section="uninstall"]').count() == 0
     page.locator(".uninstall-settings").wait_for()
     assert page.locator('[data-act="uninstallLauncher"]').is_disabled()
-    assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsUninstallTab"
+    assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsGeneralTab"
+    assert page.locator(".uninstall-settings").evaluate("""el => {
+      const grid=el.previousElementSibling;
+      return grid?.classList.contains('settings-grid') && !el.nextElementSibling &&
+        el.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom;
+    }"""), "Uninstall must be the last section below both General settings cards"
     api.uninstall_available = True
     page.evaluate("refresh()")
     settle(page)
@@ -510,6 +645,7 @@ def check_settings_actions(page, api, output, label):
     assert button.is_enabled()
     readable_surface(page, '[data-act="uninstallLauncher"]')
     bounds = full_width_surface(page, ".uninstall-settings")
+    button.scroll_into_view_if_needed()
     geometry(page)
     page.screenshot(path=str(output / (label + "-uninstall-settings.png")))
     button.click()
@@ -555,6 +691,7 @@ def main():
                         page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
                         settle(page)
                         check_shell(page, native)
+                        page.locator(".brand").screenshot(path=str(args.output / (label + "-brand.png")))
                         case["stage"] = "live-layout"
                         case["layout"] = check_live_layout(page, api, args.output, label)
                         if not native:
@@ -562,6 +699,8 @@ def main():
                             case["palettes"] = check_palettes(page, api, args.output, label, index == 0)
                             case["stage"] = "gallery"
                             case["gallery"] = check_gallery(page, api, args.output, label)
+                            case["stage"] = "build-controls-and-profile"
+                            case["buildControlsAndProfile"] = check_build_controls_and_profile(page, api, args.output, label)
                         case["stage"] = "download-dock"
                         case["dock"] = check_download_dock(page, api, args.output, label)
                         if not native:

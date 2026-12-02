@@ -154,6 +154,7 @@ class App:
     def _initialize(self, root):
         fresh_data = not (Path(root) / "settings.sqlite3").exists()
         self.store = WindowStore(root, recover=False)
+        skin_network.initialize_identity(self.store)
         if fresh_data:
             self.store.set("starterPending", "1")
         self.window = DesktopWindow(root, namespace="window-" + str(self.coordinator.slot))
@@ -587,6 +588,8 @@ class App:
                 ),
             },
             "skinNetwork": bool(aliases.skin_release(version, loader)) or skin_sync.support(version, loader),
+            "skinSharing": skin_network.sharing_status(s, settings.get("nickname", ""))
+            if settings.get("mode", "local") == "local" else {"state": "official", "message": "", "canPlay": True, "recoverySaved": False},
             "skinSupport": bool(aliases.skin_release(version, loader)),
             "canUseFabricSkin": loader == "vanilla"
             and bool(aliases.skin_release(version, "fabric")),

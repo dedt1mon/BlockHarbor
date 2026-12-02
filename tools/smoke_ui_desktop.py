@@ -297,9 +297,17 @@ def check_color_picker(page, key, restored_color, output, label):
     assert button.get_attribute("data-color-value") == selected.lower()
     assert panel.locator("[data-color-output]").inner_text() == selected
     assert page.evaluate("([key,value]) => document.documentElement.style.getPropertyValue(key==='themeColor'?'--bg':'--accent-fill') === value", [key, selected.lower()])
-    swatch = button.locator(".appearance-swatch-fill").evaluate("el=>getComputedStyle(el).backgroundColor")
     channels = [int(selected[start:start + 2], 16) for start in (1, 3, 5)]
-    assert swatch == "rgb(" + ", ".join(str(channel) for channel in channels) + ")", (swatch, selected)
+    expected_swatch = "rgb(" + ", ".join(str(channel) for channel in channels) + ")"
+    # Input state updates synchronously. The universal reduced-motion rule
+    # still gives descendants a .01ms transition, completed on the next frame.
+    # Wait for the exact selected color; never accept the preceding drag point.
+    page.wait_for_function("""([key, color]) => {
+      const fill=document.querySelector('#'+key+'Picker .appearance-swatch-fill');
+      return fill && getComputedStyle(fill).backgroundColor===color;
+    }""", arg=[key, expected_swatch], timeout=3000)
+    swatch = button.locator(".appearance-swatch-fill").evaluate("el=>getComputedStyle(el).backgroundColor")
+    assert swatch == expected_swatch, (swatch, selected)
     page.keyboard.press("Escape")
     assert panel.is_hidden() and button.get_attribute("aria-expanded") == "false"
     assert button.evaluate("el=>document.activeElement===el"), "Escape did not return focus to the color field"

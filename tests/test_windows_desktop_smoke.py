@@ -197,6 +197,44 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 native.settings_button(55)
         native.user.SendInput.assert_not_called()
 
+    def test_renderer_viewport_uses_the_owned_visible_child_and_rejects_ambiguous_geometry(self):
+        def fixture():
+            native = self.classic_native()
+            native.controls = Mock(return_value=[{"hwnd": 77, "class": "Chrome_RenderWidgetHostHWND"}])
+            native.text.side_effect = lambda handle, kind=False: smoke.CLASSIC_HOST_CLASS if handle == 55 else "Chrome_RenderWidgetHostHWND"
+
+            def rectangle(handle, pointer):
+                rect = ctypes.cast(pointer, ctypes.POINTER(wintypes.RECT)).contents
+                rect.left, rect.top, rect.right, rect.bottom = ((0, 0, 1024, 720) if handle == 55 else (8, 31, 1016, 712))
+                return True
+
+            native.user.GetWindowRect.side_effect = rectangle
+            return native
+
+        native = fixture()
+        self.assertEqual(native.renderer_viewport(55), [8, 31, 1016, 712])
+        native.descendants.assert_called_once_with(1234)
+        for invalid in ("missing", "duplicate", "foreign-parent", "hidden", "changed-marker", "foreign-pid"):
+            with self.subTest(invalid=invalid):
+                native = fixture()
+                if invalid == "missing":
+                    native.controls.return_value = []
+                elif invalid == "duplicate":
+                    native.controls.return_value.append({"hwnd": 88, "class": "Chrome_RenderWidgetHostHWND"})
+                elif invalid == "foreign-parent":
+                    native.user.GetAncestor.return_value = 999
+                elif invalid == "hidden":
+                    native.user.IsWindowVisible.side_effect = lambda handle: handle == 55
+                elif invalid == "changed-marker":
+                    native.marker.side_effect = [self.marker, "b" * 24]
+                else:
+                    def pid(handle, pointer):
+                        ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD)).contents.value = 1234 if handle == 55 else 999
+                        return 10
+                    native.user.GetWindowThreadProcessId.side_effect = pid
+                with self.assertRaises(RuntimeError):
+                    native.renderer_viewport(55)
+
     def test_process_query_timeout_is_sanitized_and_not_retried(self):
         failure = subprocess.TimeoutExpired(["private-command", self.token], 60,
                                             output=self.token, stderr=self.token)
@@ -535,14 +573,22 @@ class NativeSmokeHelpersTests(unittest.TestCase):
     def test_classic_header_allows_its_real_caption_but_rejects_content_overlays(self):
         width, height = 1024, 180
         pixels = bytearray(bytes.fromhex("19181200") * width * height)
-        pixels[:width * 40 * 4] = bytes.fromhex("ffffff00") * width * 40
-        header = smoke.native_header_pixels(width, height, pixels, classic=True)
-        self.assertEqual(header["topDarkFraction"], 1)
+        # Actual classic frame: renderer starts at y=31; a normal notification
+        # has bright text at y=56..72. The former fixed 48px inset sampled it.
+        pixels[:width * 31 * 4] = bytes.fromhex("ffffff00") * width * 31
+        for y in range(58, 68):
+            for x in range(502, 650):
+                if x % 4 < 2:
+                    offset = (y * width + x) * 4
+                    pixels[offset:offset + 4] = bytes.fromhex("ecf3f100")
+        viewport = [8, 31, 1016, 180]
+        header = smoke.native_header_pixels(width, height, pixels, viewport=viewport)
+        self.assertGreaterEqual(header["topDarkFraction"], 0.9)
         self.assertEqual(header["upperRightPaleFraction"], 0)
         for y in range(60, 125):
             start = (y * width + width - 195) * 4
             pixels[start:start + 180 * 4] = bytes.fromhex("ffffff00") * 180
-        self.assertGreater(smoke.native_header_pixels(width, height, pixels, classic=True)["upperRightPaleFraction"], 0.5)
+        self.assertGreater(smoke.native_header_pixels(width, height, pixels, viewport=viewport)["upperRightPaleFraction"], 0.5)
 
     def test_real_mouse_input_has_windows_abi_and_handles_negative_monitor_origin(self):
         pointer_size = ctypes.sizeof(ctypes.c_void_p)

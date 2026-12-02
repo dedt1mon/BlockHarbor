@@ -204,17 +204,20 @@ def rendered_main_content(pixels):
             and pixels["brightPixels"] >= 200 and pixels["quantizedColors"] >= 24)
 
 
-def native_header_pixels(width, height, bgr, dpi=96, *, classic=False):
-    """Detect the observed pale browser caption and popup in the fresh dark UI.
+def native_header_pixels(width, height, bgr, dpi=96, *, viewport=None):
+    """Detect unrendered/covered HTML using its actual native viewport.
 
     The centre band avoids caption text and buttons. The upper-right region
     permits small light control glyphs but catches a large browser popup.
-    Bounds use the window DPI because GDI captures physical pixels.
+    A classic renderer HWND excludes Chromium's client-drawn caption, which
+    GetClientRect on the top-level window does not. Bounds use physical pixels.
     """
     scale = max(1, dpi) / 96
-    # A classic browser app owns a real caption above the HTML. Its system
-    # colour is allowed; large light overlays inside the application are not.
-    inset = round(48 * scale) if classic else 0
+    left, top, right, bottom = viewport if viewport is not None else (0, 0, width, height)
+    if not (0 <= left < right <= width and 0 <= top < bottom <= height) or (viewport is not None and
+            (right - left < round(220 * scale) or bottom - top < round(80 * scale))):
+        raise ValueError("Header probe requires a visible complete renderer viewport")
+    content_width = right - left
 
     def fraction(bounds, predicate):
         left, top, right, bottom = bounds
@@ -224,11 +227,11 @@ def native_header_pixels(width, height, bgr, dpi=96, *, classic=False):
         return sum(predicate(pixel) for pixel in points) / len(points) if points else 0
 
     return {
-        "topDarkFraction": fraction((width * 35 // 100, inset + round(8 * scale),
-                                     width * 65 // 100, inset + round(24 * scale)),
+        "topDarkFraction": fraction((left + content_width * 35 // 100, top + round(8 * scale),
+                                     left + content_width * 65 // 100, top + round(24 * scale)),
                                     lambda pixel: max(pixel) < 100),
-        "upperRightPaleFraction": fraction((width - round(200 * scale), inset + round(8 * scale),
-                                            width - round(12 * scale), inset + round(80 * scale)),
+        "upperRightPaleFraction": fraction((right - round(200 * scale), top + round(8 * scale),
+                                            right - round(12 * scale), top + round(80 * scale)),
                                            lambda pixel: min(pixel) >= 180),
     }
 
@@ -594,6 +597,37 @@ class Native:
             raise AssertionError("Expected the visible owned classic application window")
         return pid.value, marker, kind
 
+    def renderer_viewport(self, window):
+        """Get the sole large visible renderer child of this exact owned host."""
+        identity = self.host_identity(window)
+        self.descendants(identity[0])
+        outer = wt.RECT()
+        if not self.user.GetWindowRect(window, ctypes.byref(outer)):
+            raise RuntimeError("Classic application bounds are unavailable")
+        candidates = []
+        for row in self.controls(window):
+            if row["class"] != "Chrome_RenderWidgetHostHWND":
+                continue
+            child = row["hwnd"]
+            pid, bounds = wt.DWORD(), wt.RECT()
+            self.user.GetWindowThreadProcessId(child, ctypes.byref(pid))
+            if (pid.value not in self.owned_pids or self.user.GetAncestor(child, 2) != window
+                    or not self.user.IsWindowVisible(child)
+                    or self.text(child, kind=True) != "Chrome_RenderWidgetHostHWND"
+                    or not self.user.GetWindowRect(child, ctypes.byref(bounds))):
+                raise RuntimeError("Classic renderer is no longer an owned visible child")
+            if not (outer.left <= bounds.left < bounds.right <= outer.right
+                    and outer.top <= bounds.top < bounds.bottom <= outer.bottom):
+                raise RuntimeError("Classic renderer leaves its application's bounds")
+            if (bounds.right - bounds.left >= (outer.right - outer.left) // 2
+                    and bounds.bottom - bounds.top >= (outer.bottom - outer.top) // 2):
+                candidates.append([bounds.left, bounds.top, bounds.right, bounds.bottom])
+        if self.host_identity(window) != identity:
+            raise RuntimeError("The classic application changed during renderer inspection")
+        if len(candidates) != 1:
+            raise RuntimeError("Classic application has no unique visible renderer viewport")
+        return candidates[0]
+
     def host_input(self, window, point, *, click=False, wheel=0):
         """Physical input only after revalidating the same unobscured app HWND."""
         identity = self.host_identity(window)
@@ -781,6 +815,10 @@ class Native:
         self.user.ClientToScreen(window, ctypes.byref(origin))
         kind = self.text(window, kind=True)
         dpi = self.user.GetDpiForWindow(window) or 96
+        viewport = None
+        if kind == CLASSIC_HOST_CLASS:
+            renderer = self.renderer_viewport(window)
+            viewport = [renderer[0] - left, renderer[1] - top, renderer[2] - left, renderer[3] - top]
         return {"file": path.name, "size": [width, height], "outer": [rect.left, rect.top, rect.right, rect.bottom],
                 "clientOrigin": [origin.x, origin.y], "clientSize": [client.right, client.bottom],
                 "style": hex(self.user.GetWindowLongPtrW(window, -16) & 0xFFFFFFFF),
@@ -788,8 +826,9 @@ class Native:
                 "directoryControls": directory_controls,
                 "messageFooterPixels": message_footer_pixels(width, height, raw, dpi) if kind == "#32770" else None,
                 "blueChannelValues": blue_values,
+                "rendererViewport": viewport,
                 "dpi": dpi, "windowPlacement": self.window_state(window)["windowPlacement"],
-                "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi, classic=kind == CLASSIC_HOST_CLASS)
+                "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi, viewport=viewport)
                     if kind in (NATIVE_HOST_CLASS, CLASSIC_HOST_CLASS) else None,
                 "nativeContentPixels": native_content_pixels(width, height, raw, dpi)
                     if kind in (NATIVE_HOST_CLASS, CLASSIC_HOST_CLASS) else None,

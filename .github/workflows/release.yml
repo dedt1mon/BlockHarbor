@@ -244,22 +244,6 @@ jobs:
           python tools/windows_signing.py check
           if ($LASTEXITCODE -ne 0) { throw "Publisher signing is incomplete; refusing an unsigned fallback." }
 
-      - name: Verify Python regressions and native paths on Windows
-        shell: pwsh
-        run: |
-          # Include real concurrent session readers and atomic record replacement on Windows.
-          python -u tools/run_test_suite.py --output artifacts/tests-windows.json
-          if ($LASTEXITCODE -ne 0) { throw "Windows regression checks failed; refusing to package or publish." }
-
-      - name: Save Windows Python test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-windows-tests
-          path: artifacts/tests-windows.json
-          if-no-files-found: ignore
-          retention-days: 14
-
       - name: Build portable Windows x64 launcher
         shell: pwsh
         run: |
@@ -363,6 +347,23 @@ jobs:
         with:
           name: release-windows-desktop
           path: artifacts/windows-desktop
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify Python regressions and native paths on Windows
+        shell: pwsh
+        run: |
+          # Keep the complete suite mandatory after the early desktop check and before publication.
+          # Include real concurrent session readers and atomic record replacement on Windows.
+          python -u tools/run_test_suite.py --output artifacts/tests-windows.json
+          if ($LASTEXITCODE -ne 0) { throw "Windows regression checks failed; refusing to publish." }
+
+      - name: Save Windows Python test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-tests
+          path: artifacts/tests-windows.json
           if-no-files-found: ignore
           retention-days: 14
 

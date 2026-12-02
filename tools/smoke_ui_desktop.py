@@ -16,7 +16,7 @@ import shutil
 import sys
 import traceback
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle
+from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
 
 MARKER = "a" * 24
 DISPLAY_CASES = ((1280, 720, 1), (1366, 768, 1.25), (1920, 1080, 1.5), (1280, 720, 2))
@@ -76,7 +76,7 @@ def navigate(page, destination, selector):
 
 
 def check_shell(page, native):
-    page.wait_for_function("typeof DesktopUI === 'object'")
+    wait_for_ui(page, "typeof DesktopUI === 'object'")
     if native:
         page.locator("#windowBar").wait_for(state="visible")
         assert page.locator(".header-downloads").is_hidden()
@@ -117,13 +117,13 @@ def check_live_layout(page, api, output, label):
         # The main padding contains no select/number field that can consume a wheel.
         page.mouse.move(bounds["left"] + 7, bounds["top"] + bounds["height"] * .6)
         page.mouse.wheel(0, delta)
-        page.wait_for_function("expected => Math.abs(document.querySelector('main').scrollTop-expected) <= 2", arg=expected)
+        wait_for_ui(page, "expected => Math.abs(document.querySelector('main').scrollTop-expected) <= 2", arg=expected)
 
     def top():
         current = metrics()
         if current["scrollTop"] > 1:
             wheel(-current["scrollHeight"] - current["clientHeight"])
-            page.wait_for_function("document.querySelector('main').scrollTop <= 1")
+            wait_for_ui(page, "document.querySelector('main').scrollTop <= 1")
 
     def reach(selector):
         target = page.locator(selector)
@@ -135,7 +135,7 @@ def check_live_layout(page, api, output, label):
             wheel(bounds["top"] - bounds["mainTop"] - 12)
         elif bounds["bottom"] > bounds["mainBottom"]:
             wheel(bounds["bottom"] - bounds["mainBottom"] + 12)
-        page.wait_for_function("""selector => {
+        wait_for_ui(page, """selector => {
           const el=document.querySelector(selector),r=el.getBoundingClientRect(),m=document.querySelector('main').getBoundingClientRect();
           return r.top >= m.top && r.bottom <= m.bottom && r.left >= m.left && r.right <= m.right;
         }""", arg=selector)
@@ -152,7 +152,7 @@ def check_live_layout(page, api, output, label):
             continue
         if page.viewport_size != size:
             page.set_viewport_size(size)
-        page.wait_for_function("([w,h]) => innerWidth === w && innerHeight === h", arg=[size["width"], size["height"]])
+        wait_for_ui(page, "([w,h]) => innerWidth === w && innerHeight === h", arg=[size["width"], size["height"]])
         settle(page)
         check_shell(page, api.native)
         top()
@@ -169,11 +169,11 @@ def check_live_layout(page, api, output, label):
         after = None
         if maximum > 30:
             wheel(min(360, maximum))
-            page.wait_for_function("document.querySelector('main').scrollTop > 20")
+            wait_for_ui(page, "document.querySelector('main').scrollTop > 20")
             after = metrics()
             assert after["asideScroll"] == before["asideScroll"] and after["windowScroll"] == 0, after
             wheel(after["scrollHeight"] + after["clientHeight"])
-            page.wait_for_function("""() => {
+            wait_for_ui(page, """() => {
               const el=document.querySelector('main');return el.scrollTop >= el.scrollHeight-el.clientHeight-1;
             }""")
             wheel_checks += 1
@@ -233,7 +233,7 @@ def save_palette(page, theme, accent):
     page.locator("#themeColorHex").fill(theme)
     page.locator("#accentColorHex").fill(accent)
     page.locator('[data-experience="savePreferences"]').click()
-    page.wait_for_function("([theme, accent]) => state.experience.preferences.themeColor === theme && state.experience.preferences.accentColor === accent",
+    wait_for_ui(page, "([theme, accent]) => state.experience.preferences.themeColor === theme && state.experience.preferences.accentColor === accent",
                            arg=[theme.lower(), accent.lower()])
     settle(page)
 
@@ -245,7 +245,7 @@ def check_initial_swatches(page):
         value = page.locator(f"#{key}Hex").input_value().lower()
         assert len(value) == 7 and value.startswith("#"), value
         rgb = "rgb(" + ", ".join(str(int(value[start:start + 2], 16)) for start in (1, 3, 5)) + ")"
-        page.wait_for_function("""([key, expected]) => {
+        wait_for_ui(page, """([key, expected]) => {
           const fill=document.querySelector('#'+key+'Picker .appearance-swatch-fill');
           return fill && getComputedStyle(fill).backgroundColor === expected;
         }""", arg=[key, rgb], timeout=3000)
@@ -377,7 +377,7 @@ def check_color_picker(page, key, restored_color, output, label):
     # Input state updates synchronously. The universal reduced-motion rule
     # still gives descendants a .01ms transition, completed on the next frame.
     # Wait for the exact selected color; never accept the preceding drag point.
-    page.wait_for_function("""([key, color]) => {
+    wait_for_ui(page, """([key, color]) => {
       const fill=document.querySelector('#'+key+'Picker .appearance-swatch-fill');
       return fill && getComputedStyle(fill).backgroundColor===color;
     }""", arg=[key, expected_swatch], timeout=3000)
@@ -454,7 +454,7 @@ def check_palettes(page, api, output, label, exhaustive):
     assert page.locator("#themeColorHex").get_attribute("aria-invalid") == "true"
     assert sum(row["action"] == "experiencePreferences" for row in api.actions) == saved
     page.reload()
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
     navigate(page, "settings", ".appearance-color")
     assert page.locator("#themeColorHex").input_value().lower() == expected["themeColor"]
@@ -493,7 +493,7 @@ def check_gallery(page, api, output, label):
     assert page.locator(".gallery-card").count() == count - 1
     api.empty = True
     page.reload()
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     page.locator(".welcome-panel").wait_for()
     assert page.locator(".welcome-panel").inner_text().startswith("Привет, Мироходец!")
     assert page.locator(".welcome-mark, .welcome-eyebrow, .welcome-panel svg").count() == 0
@@ -511,7 +511,7 @@ def check_gallery(page, api, output, label):
     assert page.locator("#view button, #view select, #view a").count() == 0
     api.empty = False
     page.reload()
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
     return {"nativeExports": len(exports), "cardIcons": metrics, "emptyGallery": True, "welcomeHome": True, "welcomeBounds": welcome}
 
@@ -560,7 +560,7 @@ def check_shell_controls(page, api):
     # Startup removes its query/hash with replaceState. Navigating to this hash
     # alone therefore reuses the attached document; reload to open browser mode.
     page.reload()
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
     check_shell(page, False)
     zoom_prevention(page, False)
@@ -660,7 +660,7 @@ def check_notification_arrival(page, api, output, label, animated):
     # a fresh document so this assertion tests history, not that live arrival.
     historical_ids = [item["id"] for item in api.notifications]
     page.reload()
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
     navigate(page, "home", ".hero")
     page.emulate_media(reduced_motion="no-preference" if animated else "reduce")
@@ -681,12 +681,12 @@ def check_notification_arrival(page, api, output, label, animated):
     readable_surface(page, "#notificationArrival")
     page.screenshot(path=str(output / (label + "-notification-arrival.png")))
     if animated:
-        page.wait_for_function("document.querySelector('#notificationArrival').classList.contains('is-leaving')", timeout=6000)
+        wait_for_ui(page, "document.querySelector('#notificationArrival').classList.contains('is-leaving')", timeout=6000)
         transition = pill.evaluate("el => getComputedStyle(el).transitionProperty")
         assert "transform" in transition, transition
         pill.wait_for(state="hidden")
     page.reload()
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
     assert [item["id"] for item in api.notifications] == historical_ids + [identifier], "Reload duplicated the observed arrival"
     assert pill.is_hidden(), "Reload replayed a previously observed event"
@@ -708,7 +708,7 @@ def check_settings_actions(page, api, output, label):
     settle(page)
     assert api.steam_auto_start is True
     page.reload()
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     navigate(page, "settings", "#steamAutoStart")
     assert consent.is_checked(), "Saved Steam consent was lost on reload"
     consent.uncheck()
@@ -774,7 +774,7 @@ def main():
                       window.fetch=async (...args)=>{window.__pendingRequests++; try{return await original(...args);}finally{window.__pendingRequests--;}};""")
                     try:
                         page.goto(ORIGIN + "/?window=" + MARKER + "#" + TOKEN)
-                        page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+                        wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
                         settle(page)
                         check_shell(page, native)
                         page.locator(".brand").screenshot(path=str(args.output / (label + "-brand.png")))

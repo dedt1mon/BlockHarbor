@@ -86,7 +86,7 @@ jobs:
       - name: Verify background and warning installation in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_warning_install.py --output artifacts/ui-warning-install
-      - name: Verify saved colors under production CSP, memory controls and desktop ownership
+      - name: Verify production CSP, saved colors, memory controls and desktop ownership
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python -u tools/smoke_ui_desktop.py --output artifacts/ui-desktop
       - name: Save desktop interface preview

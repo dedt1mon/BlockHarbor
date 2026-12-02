@@ -13,7 +13,7 @@ import shutil
 import traceback
 from urllib.parse import parse_qs, urlsplit
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, assert_background_install, geometry, settle
+from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, assert_background_install, geometry, settle, wait_for_ui
 
 VIEWPORTS = ((1440, 900), (820, 700))
 WARNING = "Автор не подтвердил совместимость этой зависимости с выбранным выпуском Minecraft."
@@ -131,7 +131,7 @@ def assert_open(page):
 
 
 def assert_closed(page):
-    page.wait_for_function("!document.querySelector('#dialog').open")
+    wait_for_ui(page, "!document.querySelector('#dialog').open")
     assert page.locator("#downloadProgress").is_hidden(), "Completed install retained active download progress"
     assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
 
@@ -151,7 +151,7 @@ def start_ui(page, api):
     page.add_init_script("""window.__pendingRequests=0;const originalFetch=window.fetch;
       window.fetch=async(...args)=>{window.__pendingRequests++;try{return await originalFetch(...args);}finally{window.__pendingRequests--;}};""")
     page.goto(ORIGIN + "/#" + TOKEN)
-    page.wait_for_function("typeof state !== 'undefined' && state && window.BatchUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.BatchUI")
     settle(page)
     page.locator('aside [data-view="builds"]').click()
     settle(page)
@@ -496,7 +496,7 @@ def accepted_after_dialog_change(page, api, output, label, case, *, cart=False):
     api.hold_next_install = True
     case["stage"] = "request-pending"
     button.click()
-    page.wait_for_function("window.__pendingRequests > 0")
+    wait_for_ui(page, "window.__pendingRequests > 0")
     assert api.pending_install is not None and not api.installs()
     assert page.locator("#dialog").evaluate("el => el.open"), "The catalog closed before the server accepted installation"
     page.locator("#dialogClose").click()

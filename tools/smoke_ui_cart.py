@@ -15,7 +15,7 @@ import subprocess
 import traceback
 from urllib.parse import parse_qs, urlsplit
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, ROOT, TOKEN, geometry, settle
+from smoke_ui_browser import FixtureAPI, ORIGIN, ROOT, TOKEN, geometry, settle, wait_for_ui
 
 VIEWPORTS = ((1440, 900), (820, 700), (900, 500), (520, 760))
 
@@ -131,7 +131,7 @@ def measure(page, count):
 
 def open_cart(page, count, *, wait=True):
     page.locator("[data-cart-open]").click()
-    page.wait_for_function("n => document.querySelectorAll('.catalog-cart-items > li').length === n", arg=count)
+    wait_for_ui(page, "n => document.querySelectorAll('.catalog-cart-items > li').length === n", arg=count)
     if wait:
         settle(page)
     return measure(page, count)
@@ -155,7 +155,7 @@ def run_case(page, api, output, case, *, verify_baseline=False):
     page.add_init_script("""window.__pendingRequests=0;const originalFetch=window.fetch;
       window.fetch=async(...args)=>{window.__pendingRequests++;try{return await originalFetch(...args);}finally{window.__pendingRequests--;}};""")
     page.goto(ORIGIN + "/#" + TOKEN)
-    page.wait_for_function("typeof state !== 'undefined' && state && window.BatchUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.BatchUI")
     settle(page)
     page.locator('aside [data-view="builds"]').click()
     settle(page)
@@ -225,7 +225,7 @@ def run_case(page, api, output, case, *, verify_baseline=False):
     api.warning = ""
     for count in range(32, 1, -1):
         page.locator("[data-cart-remove]").last.click()
-        page.wait_for_function("n => document.querySelectorAll('.catalog-cart-items > li').length === n", arg=count-1)
+        wait_for_ui(page, "n => document.querySelectorAll('.catalog-cart-items > li').length === n", arg=count-1)
         settle(page)
     shrunk = measure(page, 1)
     case["shrunk"] = shrunk

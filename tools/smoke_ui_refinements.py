@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 import zipfile
 
-from smoke_ui_browser import FixtureAPI, TOKEN, geometry, settle, sharing_disabled
+from smoke_ui_browser import FixtureAPI, TOKEN, geometry, settle, sharing_disabled, wait_for_ui
 
 
 class RefinementAPI(FixtureAPI):
@@ -348,11 +348,11 @@ def no_confirmation(page):
 
 
 def complete_job(page, api):
-    page.wait_for_function("!activePoll")
+    wait_for_ui(page, "!activePoll")
     api.finish_job()
     page.evaluate("tick(true)")
     settle(page)
-    page.wait_for_function("state.job && !state.job.busy")
+    wait_for_ui(page, "state.job && !state.job.busy")
 
 
 def open_archive(page):
@@ -477,17 +477,17 @@ def pagination_position(page, catalog):
 
 
 def notice_in_history(page, api, message, level):
-    page.wait_for_function("!savingNotice && pendingNotices.length === 0")
+    wait_for_ui(page, "!savingNotice && pendingNotices.length === 0")
     assert any(row["message"] == message and row["level"] == level for row in api.notifications), api.notifications
     assert page.locator("#notice").is_hidden(), "Operation outcome appeared as a popup"
 
 
 def begin_download_arrival(page, api):
     """Observe a real save click without replacing its completion handler."""
-    page.wait_for_function("!savingNotice && pendingNotices.length === 0")
+    wait_for_ui(page, "!savingNotice && pendingNotices.length === 0")
     page.locator(".notification-bell").click()
     page.locator(".notification-history").wait_for(state="visible")
-    page.wait_for_function("state.notificationUnread === 0")
+    wait_for_ui(page, "state.notificationUnread === 0")
     page.locator("#dialogClose").click()
     assert page.locator("#notificationArrival").is_hidden()
     previous = {"notifications": copy.deepcopy(api.notifications),
@@ -529,9 +529,9 @@ def begin_download_arrival(page, api):
 
 
 def check_download_arrival(page, api, previous, output, label):
-    page.wait_for_function("window.__downloadReceipts.length === 1 && window.__downloadReceipts[0].samples.length >= 5")
+    wait_for_ui(page, "window.__downloadReceipts.length === 1 && window.__downloadReceipts[0].samples.length >= 5")
     page.screenshot(path=str(output / (label + "-arrival.png")))
-    page.wait_for_function("window.__downloadReceipts[0].done")
+    wait_for_ui(page, "window.__downloadReceipts[0].done")
     receipt = page.evaluate("window.__downloadReceipts[0]")
     assert receipt["received"] and receipt["hidden"] == "true", receipt
     assert all(row["pointerEvents"] == "none" for row in receipt["samples"]), receipt
@@ -543,7 +543,7 @@ def check_download_arrival(page, api, previous, output, label):
     # Poll the real fixture receipt too: no success event may appear later in
     # history, its arrival pill, or the red badge through notification syncing.
     page.evaluate("tick(true)")
-    page.wait_for_function("!savingNotice && pendingNotices.length === 0")
+    wait_for_ui(page, "!savingNotice && pendingNotices.length === 0")
     assert api.notifications == previous["notifications"], "A file save created a notification"
     assert page.locator(".notification-dot").is_hidden()
     assert page.locator("#notificationArrival").is_hidden()
@@ -571,7 +571,7 @@ def check_multiple_windows(page, api, output, width, case):
     observed = []
     for count in (1, 2):
         play.click()
-        page.wait_for_function("state.job && state.job.busy")
+        wait_for_ui(page, "state.job && state.job.busy")
         assert play.is_disabled(), "Another launch was accepted while preparation was busy"
         assert sum(row["action"] == "play" for row in api.actions) == count
         no_confirmation(page)
@@ -595,7 +595,7 @@ def check_multiple_windows(page, api, output, width, case):
     assert second.is_hidden(), "Another build inherited the running window counter"
     api.job["runningCounts"] = {"profile-a": 1}
     page.evaluate("tick(true)")
-    page.wait_for_function("state.runningCounts['profile-a'] === 1")
+    wait_for_ui(page, "state.runningCounts['profile-a'] === 1")
     assert first.inner_text() == "Открыто окон: 1" and first.is_visible()
     observed.append(1)
     navigate(page, "home", '[data-act="play"]')
@@ -605,7 +605,7 @@ def check_multiple_windows(page, api, output, width, case):
     api.job.update(runningCounts={}, preparingProfiles=[], runningProfiles=[],
                    gameRunning=False, localGameRunning=False)
     page.evaluate("tick(true)")
-    page.wait_for_function("!state.gameRunning && !activePoll")
+    wait_for_ui(page, "!state.gameRunning && !activePoll")
     assert play.is_enabled() and play.inner_text() == "Играть"
     assert counter.is_hidden()
     # Full-state refresh also retains access to the separate worlds after the
@@ -664,7 +664,7 @@ def check_screens(page, api, output, width, height, case):
     case["stage"] = "updates"
     navigate(page, "settings", "#settingsDownloadsTab")
     page.locator("#settingsDownloadsTab").click()
-    page.wait_for_function("document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
+    wait_for_ui(page, "document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
     check_layout(page)
     assert page.locator("#updatesScreen > .panel:not(.transfer-panel)").count() == 1
     assert page.locator("#updateChannel, .updater-channel, .updater-current").count() == 0
@@ -869,7 +869,7 @@ def check_screens(page, api, output, width, height, case):
     case["stage"] = "build-error-clear"
     page.evaluate("kind='errors';navigate('addons')")
     clear_errors = page.locator('[data-experience="clearBuildErrors"]')
-    page.wait_for_function("document.querySelector('[data-experience=clearBuildErrors]')?.disabled === false")
+    wait_for_ui(page, "document.querySelector('[data-experience=clearBuildErrors]')?.disabled === false")
     case["errorActions"] = row_metrics(page.locator(".build-error-actions"), ":scope > button")
     assert [row["text"] for row in case["errorActions"]] == ["Проверить сборку", "Очистить"]
     clear_errors.click()
@@ -902,7 +902,7 @@ def check_screens(page, api, output, width, height, case):
     assert len(api.snapshots) == 2 and delete_copy.is_enabled(), "Failed deletion removed a copy or left its button locked"
     notice_in_history(page, api, "Копия используется другой операцией.", "error")
     delete_copy.click()
-    page.wait_for_function("!document.querySelector('[data-care-delete-snapshot=\"copy-a\"]')")
+    wait_for_ui(page, "!document.querySelector('[data-care-delete-snapshot=\"copy-a\"]')")
     settle(page)
     assert len(api.snapshots) == 1 and page.locator(".care-point").count() == 1
     notice_in_history(page, api, "Резервная копия удалена.", "success")
@@ -984,7 +984,7 @@ def check_screens(page, api, output, width, height, case):
             purge.click()
             settle(page)
             last_action(api, "purgeBuild", id="profile-a")
-            page.wait_for_function("state.job && state.job.busy")
+            wait_for_ui(page, "state.job && state.job.busy")
             assert purge.is_disabled() and restore.is_disabled(), "Purge unlocked before the job completed"
             page.evaluate("render()")
             settle(page)
@@ -997,12 +997,12 @@ def check_screens(page, api, output, width, height, case):
     case["stage"] = "create-and-headers"
     api.steam_supported = False
     page.locator('[data-act="create"]').click()
-    page.wait_for_function("document.querySelector('[name=createBuildSubmit]') && !document.querySelector('[name=createBuildSubmit]').disabled")
+    wait_for_ui(page, "document.querySelector('[name=createBuildSubmit]') && !document.querySelector('[name=createBuildSubmit]').disabled")
     assert page.locator("#newForm #loader").input_value() == "forge", "A new build must initially select Forge"
     assert page.locator("#newForm #loader option").evaluate_all("options => options.map(option => option.value)") == ["forge", "fabric", "neoforge", "quilt", "vanilla"]
     assert page.locator("#loaderStatus").get_attribute("data-state") == "supported"
     assert page.locator("[name=createBuildSubmit]").evaluate("el => el.form.id") == "newForm"
-    page.wait_for_function("document.querySelector('#buildSteamStatus')?.textContent.includes('недоступно')")
+    wait_for_ui(page, "document.querySelector('#buildSteamStatus')?.textContent.includes('недоступно')")
     case["createActions"] = row_metrics(page.locator("#newForm .new-build-actions"), ":scope > button")
     case["initialLoader"] = "forge"
     case["loaderOrder"] = ["forge", "fabric", "neoforge", "quilt", "vanilla"]
@@ -1010,14 +1010,14 @@ def check_screens(page, api, output, width, height, case):
     assert page.locator("#dialogHeaderActions [name=createBuildSubmit]").count() == 0
     requests_before_refresh = len(api.requests)
     page.locator('#newForm [data-act="versions"]').click()
-    page.wait_for_function("!document.querySelector('[name=createBuildSubmit]').disabled")
+    wait_for_ui(page, "!document.querySelector('[name=createBuildSubmit]').disabled")
     settle(page)
     assert any(row["path"] == "/api/releases" for row in api.requests[requests_before_refresh:]), "Refresh versions did not reload its catalog"
     case["headers"]["new-build"] = header_metrics(page)
     page.screenshot(path=str(output / f"{width}-new-build.png"))
     page.locator("#buildName").fill("Сборка без лишних подтверждений")
     page.locator("#newForm [name=createBuildSubmit]").click()
-    page.wait_for_function("!document.querySelector('#dialog').open")
+    wait_for_ui(page, "!document.querySelector('#dialog').open")
     settle(page)
     last_action(api, "create", name="Сборка без лишних подтверждений", loader="forge", allowWithoutSteam=True)
     assert sum(row["action"] == "create" for row in api.actions) == 1
@@ -1070,7 +1070,7 @@ def check_screens(page, api, output, width, height, case):
           return document.elementFromPoint(r.x + r.width/2, r.y + r.height/2)?.closest('button') === el;}"""), selector + " is not reachable in the compact header"
     page.screenshot(path=str(output / f"{width}-header-640.png"))
     page.locator("[data-pack-prepare]").click()
-    page.wait_for_function("state.job && state.job.busy")
+    wait_for_ui(page, "state.job && state.job.busy")
     settle(page)
     last_action(api, "packPreview", project="pack-0", version="pack-release")
     last_action(api, "packInstall", token="preview-token", name="Небольшая сборка", allowWithoutSteam=True)
@@ -1143,7 +1143,7 @@ def main():
                 page.route(re.compile(r"^(?!" + re.escape(server.origin + "/") + r")"), block_external)
                 try:
                     page.goto(server.origin + "/#" + TOKEN)
-                    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
+                    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
                     check_screens(page, api, args.output, width, height, case)
                     assert not errors, "; ".join(errors)
                     assert not case["browserDownloads"] and not case["popups"], "Export opened a browser download or another page"

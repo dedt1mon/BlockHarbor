@@ -16,6 +16,7 @@ import mimetypes
 from pathlib import Path
 import shutil
 import sys
+import time
 import traceback
 from urllib.parse import parse_qs, urlsplit
 
@@ -248,14 +249,41 @@ class FixtureAPI:
             route.fulfill(status=500, json={"error": str(error)})
 
 
+def wait_for_ui(page, expression, *, arg=None, timeout=30000):
+    """Poll a trusted test predicate without Playwright's in-page eval.
+
+    wait_for_function's injected poller evaluates its source with eval, which
+    the production script-src correctly refuses. Direct CDP evaluation keeps
+    that policy enabled for application code and inline styles. All callers
+    need only completion, not a returned JSHandle; truthiness stays in JS so
+    DOM nodes, objects and arrays retain their browser meaning.
+    """
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+    deadline = time.monotonic() + timeout / 1000
+    predicate = """async arg => {
+      const candidate = (""" + expression + """);
+      return Boolean(await (typeof candidate === 'function' ? candidate(arg) : candidate));
+    }"""
+    while True:
+        if page.evaluate(predicate, arg):
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise PlaywrightTimeoutError(
+                f"Timed out after {timeout} ms waiting for UI predicate: {expression}")
+        # This bounded poll also lets the sync API service routed HTTP requests.
+        page.wait_for_timeout(min(50, remaining * 1000))
+
+
 def settle(page):
-    page.wait_for_function("window.__pendingRequests === 0")
+    wait_for_ui(page, "window.__pendingRequests === 0")
     page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
 
 
 def assert_background_install(page):
     """Accepted catalog work stays at the bottom center of the game panel."""
-    page.wait_for_function("!document.querySelector('#dialog').open")
+    wait_for_ui(page, "!document.querySelector('#dialog').open")
     assert page.locator(".batch-panel:visible").count() == 0, "Installation opened an unsolicited progress dialog"
     assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0, "Removed batch controls are still rendered"
     page.locator("#downloadProgress").wait_for(state="visible")
@@ -314,7 +342,7 @@ def geometry(page, dialog=False):
 def controls_fixture(page, css):
     page.bring_to_front()
     page.set_content('<!doctype html><html lang="ru"><meta charset="utf-8"><style>' + css + '</style><body class="reduced-motion">' + FIXTURE + '</body></html>')
-    page.wait_for_function("document.body.dataset.layoutResult")
+    wait_for_ui(page, "document.body.dataset.layoutResult")
     assert page.locator("body").get_attribute("data-layout-result") == "PASS", page.locator("body").get_attribute("data-layout-errors")
 
 
@@ -495,7 +523,7 @@ def open_select_picker(page, selector, output, stem):
     control.click()
     try:
         if page.evaluate("CSS.supports('appearance', 'base-select')"):
-            page.wait_for_function("selector => document.querySelector(selector).matches(':open')", arg=selector)
+            wait_for_ui(page, "selector => document.querySelector(selector).matches(':open')", arg=selector)
             page.screenshot(path=str(output / (stem + "-picker.png")))
             options = control.locator("option")
             for option in (options.first, options.last):
@@ -540,7 +568,7 @@ def settings_flows(page, api, output, label, results):
             # can therefore keep the previous document, dialog and preferences.
             page.goto("about:blank")
             page.goto(ORIGIN + "/#" + TOKEN)
-            page.wait_for_function("""scale => typeof state !== 'undefined' &&
+            wait_for_ui(page, """scale => typeof state !== 'undefined' &&
               state?.experience?.preferences?.scale === scale && window.ExperienceUI &&
               Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - 15 * scale / 100) < .01""",
                                    arg=app_scale)
@@ -571,7 +599,7 @@ def settings_flows(page, api, output, label, results):
             settle(page)
             assert page.locator("#settingsDownloadsTab").get_attribute("aria-selected") == "true"
             assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsDownloadsTab"
-            page.wait_for_function("document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
+            wait_for_ui(page, "document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
             check("downloads-layout", lambda: settings_panel_geometry(page, ["#automaticUpdateHelp", "#automaticUpdateStatus"], downloads=True))
             page.evaluate("document.querySelector('main').scrollTop = 0")
             settle(page)
@@ -601,7 +629,7 @@ def production_views(page, api, output, label):
     page.add_init_script("""window.__pendingRequests = 0; const originalFetch = window.fetch;
       window.fetch = async (...args) => { window.__pendingRequests++; try { return await originalFetch(...args); } finally { window.__pendingRequests--; } };""")
     page.goto(ORIGIN + "/#" + TOKEN)
-    page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI && window.BatchUI")
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI && window.BatchUI")
     settle(page)
     for destination in ("home", "builds", "friends", "profile", "settings", "gallery", "addons"):
         if destination == "addons":

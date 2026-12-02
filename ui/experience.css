@@ -210,13 +210,13 @@
 .steam-startup-setting input { flex: 0 0 var(--checkbox-size); margin-top: 2px; }
 .steam-startup-setting > p { margin: 8px 0 0; }
 .steam-startup-setting legend { font-size: 13px; margin-bottom: 12px; font-weight: 600; }
-.uninstall-settings { max-width: 850px; }
+.uninstall-settings { width: 100%; }
 .uninstall-settings p { max-width: none; }
-.welcome-panel { max-width: 850px; padding: clamp(24px, 5vw, 64px); border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at 10% 0, var(--selection-fill), transparent 75%), var(--card); }
+.welcome-panel { width: 100%; padding: clamp(24px, 5vw, 64px); border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at 10% 0, var(--selection-fill), transparent 75%), var(--card); }
 .welcome-mark { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; margin-bottom: 28px; border: 1px solid var(--selection-border); border-radius: 16px; color: var(--lime); background: var(--selection-fill); }
 .welcome-mark i, .welcome-mark svg { width: 30px; height: 30px; }
 .welcome-panel h2 { margin: 10px 0 16px; font-size: clamp(24px, 3vw, 38px); letter-spacing: -.035em; line-height: 1.15; }
-.welcome-panel p { font-size: 14px; line-height: 1.8; color: var(--muted); }
+.welcome-panel p { max-width: 80ch; font-size: 14px; line-height: 1.8; color: var(--muted); }
 .welcome-panel .welcome-eyebrow { margin: 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .welcome-panel .welcome-lead { margin: 0 0 24px; color: var(--text); font-size: 18px; }
 .welcome-panel strong { color: var(--text); font-weight: 600; }

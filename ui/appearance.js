@@ -8,6 +8,15 @@
   const legacyThemes = {dark: "#101516", midnight: "#0e1523", violet: "#191420", light: "#edf1f4"};
   const legacyAccents = {green: "#c5f478", blue: "#9bcaff", purple: "#c6afff", orange: "#ffc285", rose: "#ffabc5"};
   const lightAccents = {green: "#36703c", blue: "#235eae", purple: "#7146af", orange: "#965017", rose: "#a43b66"};
+  // Preserve the original surfaces when that background is selected. Accent
+  // colors and their contrast still follow the user's independent color field.
+  const standardSurfaces = {
+    "--bg": "#101516", "--side": "#121819", "--card": "#192021", "--card2": "#1d2626",
+    "--text": "#f1f3ec", "--muted": "#9ba9a5", "--line": "#2b3434",
+    "--control-border": "#3a4642", "--control-fill": "#101717", "--control-hover": "#52615b",
+    "--scrollbar-thumb": "#59695d", "--button-fill": "#273131", "--button-hover": "#303b38",
+    "--code-fill": "#0f1515", "--backdrop": "#060c0cd9",
+  };
   function normalizeHex(value) {
     if (typeof value !== "string") return null;
     let hex = value.trim().replace(/^#/, "");
@@ -52,10 +61,13 @@
   }
   function palette(preferences) {
     const {themeColor: base, accentColor: accent} = resolve(preferences);
+    const neutral = base === standardSurfaces["--bg"] ? standardSurfaces : {};
     const light = contrast("#000000", base) >= contrast("#ffffff", base);
-    const text = readable(light ? "#17212a" : "#f1f3ec", base, 7);
+    const text = neutral["--text"] || readable(light ? "#17212a" : "#f1f3ec", base, 7);
     const surface = amount => readable(mix(base, "#ffffff", amount), text, 4.5);
-    const side = surface(light ? .4 : .015), card = surface(light ? .7 : .04), card2 = surface(light ? .25 : .065);
+    const side = neutral["--side"] || surface(light ? .4 : .015);
+    const card = neutral["--card"] || surface(light ? .7 : .04);
+    const card2 = neutral["--card2"] || surface(light ? .25 : .065);
     const surfaces = [base, side, card, card2];
     const accentText = readable(accent, surfaces);
     const muted = readable(mix(text, card, .36), surfaces);
@@ -63,7 +75,7 @@
     const warning = readable(light ? "#875c10" : "#e9cd87", surfaces);
     const info = readable(light ? "#2b6178" : "#93cbd9", surfaces);
     const purple = readable(light ? "#6846a4" : "#c5aaef", surfaces);
-    const line = mix(card, text, .15), border = mix(card, text, .28);
+    const line = neutral["--line"] || mix(card, text, .15), border = mix(card, text, .28);
     const ink = readable("#172119", accent, 7);
     const tint = (color, amount) => readable(mix(card, color, amount), color);
     return {mode: light ? "light" : "dark", colors: {
@@ -82,6 +94,7 @@
       "--info-text": info, "--info-fill": tint(info, .09),
       "--purple-text": purple, "--purple-fill": tint(purple, .09),
       "--backdrop": mix(base, "#000000", .5) + (light ? "99" : "d9"),
+      ...neutral,
     }};
   }
   function apply(preferences, element = document.documentElement) {

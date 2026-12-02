@@ -110,10 +110,13 @@
     new MutationObserver(relocate).observe(document.body, {subtree: true, attributes: true, attributeFilter: ["open"]});
   }
   window.addEventListener("wheel", event => {
-    if (event.ctrlKey || event.metaKey) event.preventDefault();
+    // The classic app-window keeps the browser's familiar zoom gestures.
+    // Only the frameless native fallback owns zoom itself.
+    if (native && (event.ctrlKey || event.metaKey)) event.preventDefault();
   }, {passive: false, capture: true});
   window.addEventListener("keydown", event => {
-    if ((event.ctrlKey || event.metaKey) && ["+", "=", "-", "_", "0", "p", "s", "r"].includes(event.key.toLowerCase())
+    const modifier = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
+    if (modifier && (native && ["+", "=", "-", "_", "0"].includes(key) || ["p", "s", "r"].includes(key))
         || event.key === "F5") event.preventDefault();
   }, true);
   window.DesktopUI = {request, connection, control, relocate,

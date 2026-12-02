@@ -477,7 +477,8 @@ class DesktopWindow:
         with self.lock:
             attached = bool(not self.stopped and not self.awaiting_registration
                             and self.native and self.native.hwnd)
-            return {"attached": attached, "customChrome": bool(attached and self.custom_chrome)}
+            return {"attached": attached, "customChrome": bool(attached and self.custom_chrome),
+                    "shellKind": ("native" if self.custom_chrome else "classic") if attached else None}
 
     def _discover(self):
         if not self.native or self.native.hwnd or not self.marker:
@@ -598,6 +599,19 @@ class DesktopWindow:
                 return
             self.show(self.url)
 
+    def _host_candidates(self):
+        if sys.platform != "win32":
+            return
+        # Keep the classic framed app window from 2.6.23 as the normal host.
+        # Only probe WebView2 after every installed browser failed to start;
+        # a normal browser launch must not wait for or silently use the helper.
+        for executable in browser_executables():
+            yield executable, False
+        if not self._helper_fallback_used:
+            helper = native_host_executable()
+            if helper:
+                yield helper, True
+
     def show(self, url):
         with self.lock:
             if self.stopped:
@@ -608,19 +622,15 @@ class DesktopWindow:
                 return
             if self.native and self.native.hwnd and self.native.alive():
                 return  # A title/navigation transition is not a second app host.
-            helper = native_host_executable() if sys.platform == "win32" and not self._helper_fallback_used else None
-            candidates = [helper] if helper else []
-            if sys.platform == "win32":
-                candidates.extend(browser_executables())
             self.custom_chrome = False
-            for exe in candidates:
+            for exe, native_helper in self._host_candidates():
                 try:
                     native = NativeFrame()
                     marker = secrets.token_hex(12)
                     base, fragment = url.split("#", 1)
                     address = base + "?window=" + marker + "#" + fragment
                     profile = _private_profile(host_profile(self.profile, exe))
-                    if exe == helper:
+                    if native_helper:
                         command = [
                             str(exe),
                             "--url", address,
@@ -647,7 +657,6 @@ class DesktopWindow:
                             "--disable-background-mode",
                             "--disable-extensions",
                             "--noerrdialogs",
-                            "--disable-pinch",
                         ]
                     process = subprocess.Popen(
                         command,
@@ -667,7 +676,7 @@ class DesktopWindow:
                     self.opened_at = time.monotonic()
                     self.awaiting_registration = True
                     self.native, self.marker = native, marker
-                    self._native_helper = exe == helper
+                    self._native_helper = native_helper
                     return
         if sys.platform == "win32":
             raise RuntimeError("Не удалось открыть окно BlockHarbor. Установи или восстанови Microsoft Edge, Chrome, Brave или Chromium.")

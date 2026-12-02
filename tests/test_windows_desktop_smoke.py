@@ -2,6 +2,7 @@
 
 import ctypes
 from ctypes import wintypes
+import hashlib
 import json
 import struct
 import subprocess
@@ -52,6 +53,139 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertTrue(run.call_args.kwargs["capture_output"])
         self.assertEqual(run.call_args.kwargs["timeout"], 60)
         self.assertIn("-Property ExecutablePath,CommandLine -OperationTimeoutSec 30", args[-1])
+
+    def test_classic_gate_requires_a_known_browser_and_exact_private_profile(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            browser = root / "Program Files/Google/Chrome/Application/chrome.exe"
+            browser.parent.mkdir(parents=True)
+            browser.write_bytes(b"MZ")
+            data = root / "owned data"
+            data.mkdir()
+            profiles = smoke.trusted_browser_profiles({"ProgramFiles": str(root / "Program Files")}, data)
+            self.assertEqual(smoke.trusted_browser_profiles({"PROGRAMFILES": str(root / "Program Files")}, data), profiles)
+            fingerprint = hashlib.sha256(str(browser).casefold().encode()).hexdigest()[:12]
+            profile = data / ("chrome-" + fingerprint + "-window-profile-window-0")
+            self.assertEqual(profiles, {browser: profile})
+            profile.mkdir()
+            address = "http://127.0.0.1:54321/?window=" + self.marker + "#" + self.token
+            for profile_argument in (f'"--user-data-dir={profile}"', f'--user-data-dir="{profile}"'):
+                command = f'"{browser}" {profile_argument} --app={address}'
+                result = subprocess.CompletedProcess([], 0, json.dumps({
+                    "ExecutablePath": str(browser), "CommandLine": command}), "")
+                with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                        patch.object(smoke.subprocess, "run", return_value=result):
+                    self.assertEqual(smoke.owned_app_address(self.native(), 55, self.marker,
+                        expected_profiles=profiles), ("http://127.0.0.1:54321/", self.token))
+            valid = f'"{browser}" "--user-data-dir={profile}" --app={address}'
+            for executable, command in (
+                    (str(root / "untrusted/chrome.exe"), valid),
+                    (str(browser), valid.replace(str(profile), str(root / "personal profile"))),
+                    (str(browser), valid + f' "--user-data-dir={profile}"'),
+                    (str(browser), valid + ' --user-data-dir'),
+                    (str(browser), valid.replace("--app=", "--app-x="))):
+                with self.subTest(executable=executable, profile_argument=command.replace(self.token, "TOKEN")), \
+                        patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                        patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0,
+                            json.dumps({"ExecutablePath": executable, "CommandLine": command}), "")):
+                    with self.assertRaises(RuntimeError) as caught:
+                        smoke.owned_app_address(self.native(), 55, self.marker, expected_profiles=profiles)
+                    self.assertNotIn(self.token, str(caught.exception))
+
+    def test_wheel_input_is_real_signed_windows_input_and_rejects_zero(self):
+        for delta in (-480, 480):
+            events = smoke.mouse_wheel_inputs(300, 400, (0, 0, 1024, 768), delta)
+            self.assertEqual([event.mi.dwFlags for event in events], [0xC001, 0x0800])
+            self.assertEqual(ctypes.c_int32(events[1].mi.mouseData).value, delta)
+        with self.assertRaises(ValueError):
+            smoke.mouse_wheel_inputs(300, 400, (0, 0, 1024, 768), 0)
+
+    def test_scroll_pixel_oracle_requires_main_change_stable_aside_and_a_true_return(self):
+        width, height = 800, 600
+        before = bytes.fromhex("16151000") * width * height
+        down = bytearray(before)
+        for y in range(180, 250):
+            start = (y * width + 260) * 4
+            down[start:start + 200 * 4] = bytes.fromhex("ecf3f100") * 200
+        changed = smoke.scroll_pixel_change(width, height, before, down)
+        self.assertGreater(changed["mainChanged"], 0.01)
+        self.assertEqual(changed["asideChanged"], 0)
+        self.assertEqual(smoke.scroll_pixel_change(width, height, before, before)["mainChanged"], 0)
+        foreign = bytes.fromhex("ffffff00") * width * height
+        self.assertGreater(smoke.scroll_pixel_change(width, height, before, foreign)["asideChanged"], 0.9)
+        with self.assertRaises(ValueError):
+            smoke.scroll_pixel_change(width, height, before, down[:-4])
+
+    def classic_native(self):
+        native = smoke.Native.__new__(smoke.Native)
+        native.owned_pids, native.report = {1234}, {}
+        native.marker = Mock(return_value=self.marker)
+        native.text = Mock(return_value=smoke.CLASSIC_HOST_CLASS)
+        native.descendants = Mock()
+
+        def pid(_window, pointer):
+            ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD)).contents.value = 1234
+            return 10
+
+        def rectangle(_window, pointer):
+            rect = ctypes.cast(pointer, ctypes.POINTER(wintypes.RECT)).contents
+            rect.left, rect.top, rect.right, rect.bottom = 0, 0, 1024, 720
+            return True
+
+        native.user = SimpleNamespace(GetWindowThreadProcessId=Mock(side_effect=pid),
+            IsWindow=Mock(return_value=True), IsWindowVisible=Mock(return_value=True),
+            SetForegroundWindow=Mock(return_value=True), GetForegroundWindow=Mock(return_value=55),
+            WindowFromPoint=Mock(return_value=77), GetAncestor=Mock(return_value=55),
+            GetSystemMetrics=lambda index: {76: 0, 77: 0, 78: 1024, 79: 768}[index],
+            GetWindowRect=Mock(side_effect=rectangle), GetDpiForWindow=Mock(return_value=96),
+            SendInput=Mock(return_value=2))
+        return native
+
+    def test_physical_wheel_rechecks_owned_foreground_target_before_injection(self):
+        native = self.classic_native()
+        native.host_input(55, (200, 400), wheel=-480)
+        count, events, size = native.user.SendInput.call_args.args
+        self.assertEqual((count, size), (2, ctypes.sizeof(smoke.Input)))
+        self.assertEqual([event.mi.dwFlags for event in events], [0xC001, 0x0800])
+        self.assertEqual(ctypes.c_int32(events[1].mi.mouseData).value, -480)
+        for failure in ("unowned", "obscured", "reused-marker", "changed-class"):
+            with self.subTest(failure=failure):
+                native = self.classic_native()
+                if failure == "unowned":
+                    native.owned_pids.clear()
+                elif failure == "obscured":
+                    native.user.GetAncestor.return_value = 999
+                elif failure == "reused-marker":
+                    native.marker.side_effect = [self.marker, "b" * 24]
+                else:
+                    native.text.side_effect = [smoke.CLASSIC_HOST_CLASS, "Notepad"]
+                with self.assertRaises(AssertionError):
+                    native.host_input(55, (200, 400), wheel=-480)
+                native.user.SendInput.assert_not_called()
+
+    def test_accessible_settings_is_unique_owned_in_sidebar_and_revalidated_after_query(self):
+        native = self.classic_native()
+        native.descendants.side_effect = lambda pid: native.owned_pids.add(2233)
+        rows = [{"pid": 2233, "bounds": [10, 400, 180, 440]}]
+        with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(rows), "")) as run:
+            self.assertEqual(native.settings_button(55), (95, 420))
+        native.descendants.assert_called_once_with(1234)
+        native.user.SendInput.assert_not_called()
+        self.assertNotIn(self.token, repr(run.call_args))
+        for invalid in ([], rows * 2, [{"pid": 999, "bounds": [10, 400, 180, 440]}],
+                        [{"pid": 1234, "bounds": [600, 400, 800, 440]}]):
+            with self.subTest(rows=invalid), patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                    patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(invalid), "")):
+                with self.assertRaisesRegex(RuntimeError, "unique visible owned sidebar"):
+                    self.classic_native().settings_button(55)
+        native = self.classic_native()
+        native.marker.side_effect = [self.marker, "b" * 24]
+        with patch.dict(smoke.os.environ, {"SystemRoot": "C:\\Windows"}), \
+                patch.object(smoke.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(rows), "")):
+            with self.assertRaisesRegex(RuntimeError, "window changed"):
+                native.settings_button(55)
+        native.user.SendInput.assert_not_called()
 
     def test_process_query_timeout_is_sanitized_and_not_retried(self):
         failure = subprocess.TimeoutExpired(["private-command", self.token], 60,
@@ -230,6 +364,7 @@ class NativeSmokeHelpersTests(unittest.TestCase):
 
     def test_failure_capture_never_inspects_an_unregistered_browser(self):
         native = SimpleNamespace(output=Path("diagnostics"), report={}, failure_pids=set(),
+            verified_browser_windows={200},
             windows=Mock(return_value=[100, 200]), marker=lambda window: self.marker if window == 200 else None,
             text=Mock(return_value="Chrome_WidgetWin_1"), controls=Mock(return_value=[]),
             window_state=Mock(return_value={"outer": [0, 0, 1024, 720], "iconic": False}),
@@ -244,6 +379,7 @@ class NativeSmokeHelpersTests(unittest.TestCase):
 
     def test_failure_retains_geometry_when_the_owned_window_is_offscreen(self):
         native = SimpleNamespace(output=Path("diagnostics"), report={}, failure_pids=set(),
+            verified_browser_windows={200},
             windows=Mock(return_value=[200]), marker=lambda _: self.marker,
             text=Mock(return_value="Chrome_WidgetWin_1"), controls=Mock(return_value=[]),
             window_state=Mock(return_value={"outer": [-32000, -32000, -31800, -31900], "iconic": True}),
@@ -328,15 +464,19 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             with self.subTest(update=update):
                 self.assertFalse(smoke.usable_restored_window({**state, **update}, (1024, 720)))
 
-    def test_frontend_readiness_requires_page_open_and_actual_custom_attachment(self):
-        ready = {"pageOpened": True, "attached": True, "customChrome": True}
+    def test_frontend_readiness_requires_page_open_and_actual_classic_attachment(self):
+        ready = {"pageOpened": True, "attached": True, "customChrome": False, "shellKind": "classic"}
         self.assertTrue(smoke.frontend_ready({"windowState": ready}))
         self.assertFalse(smoke.frontend_ready({}))
         self.assertFalse(smoke.frontend_ready({"windowState": None}))
-        for field in ready:
+        for field in ("pageOpened", "attached"):
             for incomplete in (False, None, 1, "true"):
                 with self.subTest(field=field, incomplete=incomplete):
                     self.assertFalse(smoke.frontend_ready({"windowState": {**ready, field: incomplete}}))
+        for field, invalid in (("customChrome", (True, None, 0, "false")), ("shellKind", (None, "native", "browser"))):
+            for value in invalid:
+                with self.subTest(field=field, value=value):
+                    self.assertFalse(smoke.frontend_ready({"windowState": {**ready, field: value}}))
 
     def test_rendered_main_pixels_reject_blank_surface_and_static_shell(self):
         width, height = 1024, 720
@@ -381,6 +521,18 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 start = (y * width + width - 200 * scale) * 4
                 popup[start:start + 180 * scale * 4] = bytes.fromhex("ffffff00") * 180 * scale
             self.assertGreater(smoke.native_header_pixels(width, height, popup, dpi)["upperRightPaleFraction"], 0.1)
+
+    def test_classic_header_allows_its_real_caption_but_rejects_content_overlays(self):
+        width, height = 1024, 180
+        pixels = bytearray(bytes.fromhex("19181200") * width * height)
+        pixels[:width * 40 * 4] = bytes.fromhex("ffffff00") * width * 40
+        header = smoke.native_header_pixels(width, height, pixels, classic=True)
+        self.assertEqual(header["topDarkFraction"], 1)
+        self.assertEqual(header["upperRightPaleFraction"], 0)
+        for y in range(60, 125):
+            start = (y * width + width - 195) * 4
+            pixels[start:start + 180 * 4] = bytes.fromhex("ffffff00") * 180
+        self.assertGreater(smoke.native_header_pixels(width, height, pixels, classic=True)["upperRightPaleFraction"], 0.5)
 
     def test_real_mouse_input_has_windows_abi_and_handles_negative_monitor_origin(self):
         pointer_size = ctypes.sizeof(ctypes.c_void_p)

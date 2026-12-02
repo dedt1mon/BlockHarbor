@@ -198,31 +198,31 @@ class DesktopNativeApiTests(unittest.TestCase):
                 patch.object(self.app.window, "_discover", side_effect=AssertionError("state must not discover a window")), \
                 patch.object(self.app.window, "adjust", side_effect=AssertionError("state must not register a window")):
             state, _ = self.request("/api/state")
-            self.assertEqual(state["windowState"], {"pageOpened": False, "attached": False, "customChrome": False})
+            self.assertEqual(state["windowState"], {"pageOpened": False, "attached": False, "customChrome": False, "shellKind": None})
             page = "c" * 24
             self.request("/api/window", {"token": self.app.token, "event": "opened", "page": page})
             state, _ = self.request("/api/state")
-            self.assertEqual(state["windowState"], {"pageOpened": True, "attached": False, "customChrome": False})
+            self.assertEqual(state["windowState"], {"pageOpened": True, "attached": False, "customChrome": False, "shellKind": None})
             self.frame.set_icons.assert_not_called()
             self.frame.constrain.assert_not_called()
             self.frame.user.EnumWindows.assert_not_called()
 
         self.request("/api/action", {"action": "fitWindow", "marker": self.app.window.marker})
         state, _ = self.request("/api/state")
-        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": True, "customChrome": True})
-        self.assertTrue(all(type(value) is bool for value in state["windowState"].values()))
+        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": True, "customChrome": True, "shellKind": "native"})
+        self.assertTrue(all(type(state["windowState"][key]) is bool for key in ("pageOpened", "attached", "customChrome")))
         self.request("/api/window", {"token": self.app.token, "event": "closed", "page": page})
         state, _ = self.request("/api/state")
         self.assertFalse(state["windowState"]["pageOpened"])
 
-    def test_state_distinguishes_browser_fallback_and_stopped_host(self):
+    def test_state_distinguishes_classic_browser_and_stopped_host(self):
         self.app.page_event("opened", "d" * 24)
         self.request("/api/action", {"action": "fitWindow", "marker": self.app.window.marker})
         state, _ = self.request("/api/state")
-        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": True, "customChrome": False})
+        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": True, "customChrome": False, "shellKind": "classic"})
         self.app.window.stopped = True
         state, _ = self.request("/api/state")
-        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": False, "customChrome": False})
+        self.assertEqual(state["windowState"], {"pageOpened": True, "attached": False, "customChrome": False, "shellKind": None})
 
     def test_window_route_requires_token_origin_and_issued_marker(self):
         data = {"action": "windowControl", "command": "minimize", "marker": self.app.window.marker, "hwnd": 999}

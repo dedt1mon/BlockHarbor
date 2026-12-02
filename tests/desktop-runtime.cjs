@@ -257,8 +257,9 @@ test("expected native shutdown suppresses reconnect UI and further read retries"
   assert.equal(h.timers.size, 0);
 });
 
-test("Ctrl/Meta zoom gestures are blocked while ordinary wheel and typing remain usable", () => {
+test("frameless native zoom gestures are blocked while ordinary wheel and typing remain usable", () => {
   const h = harness();
+  h.ui.attach({attached: true, customChrome: true, marker: MARKER});
   assert.equal(h.windowEvents.get("wheel").options.passive, false);
   for (const modifier of ["ctrlKey", "metaKey"]) {
     assert.equal(h.fire("wheel", {[modifier]: true}).defaultPrevented, true);
@@ -273,7 +274,23 @@ test("Ctrl/Meta zoom gestures are blocked while ordinary wheel and typing remain
   assert.equal(h.fire("keydown", {key: "c", ctrlKey: true}).defaultPrevented, false);
 });
 
-test("browser fallback never exposes native controls or sends native minimize commands", async () => {
+test("classic app-window keeps zoom gestures without exposing duplicate window controls", () => {
+  const h = harness();
+  h.ui.attach({attached: true, customChrome: false, marker: MARKER});
+  for (const modifier of ["ctrlKey", "metaKey"]) {
+    assert.equal(h.fire("wheel", {[modifier]: true}).defaultPrevented, false);
+    for (const key of ["+", "=", "-", "_", "0"]) {
+      assert.equal(h.fire("keydown", {key, [modifier]: true}).defaultPrevented, false, key);
+    }
+  }
+  assert.equal(h.fire("wheel").defaultPrevented, false);
+  assert.equal(h.bar.hidden, true);
+  assert.equal(h.classes.has("native-window"), false);
+  assert.equal(h.fire("keydown", {key: "r", ctrlKey: true}).defaultPrevented, true);
+  assert.equal(h.fire("keydown", {key: "F5"}).defaultPrevented, true);
+});
+
+test("classic browser shell never exposes native controls or sends native minimize commands", async () => {
   const h = harness();
   h.ui.attach({attached: true, customChrome: false, marker: MARKER});
   await h.ui.control("minimize");

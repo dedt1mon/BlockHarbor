@@ -343,7 +343,7 @@ jobs:
         shell: pwsh
         run: ./tools/ensure_ci_webview2.ps1
 
-      - name: Verify native installer controls, WebView2 interface and window gestures
+      - name: Verify installer controls, classic window gestures and scrolling
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -352,6 +352,7 @@ jobs:
           # Path and Browse must survive group repaint; normal colours follow deselection.
           # Owned keyboard focus, radio arrows and wraparound use real Windows input.
           # A held EXE must show Retry before removal; its modal footer must stay dark.
+          # Classic shell ownership, live resizing and physical wheel input are required.
           python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop
           if ($LASTEXITCODE -ne 0) { throw "Native Windows visual/desktop verification failed" }
 

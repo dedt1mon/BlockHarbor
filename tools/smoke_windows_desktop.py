@@ -12,6 +12,7 @@ import argparse
 from contextlib import closing
 import ctypes
 from ctypes import wintypes as wt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,7 @@ else:
 
 
 NATIVE_HOST_CLASS = "BlockHarborWindow"
+CLASSIC_HOST_CLASS = "Chrome_WidgetWin_1"
 INSTALLER_BACKGROUND = bytes.fromhex("161510")
 INSTALLER_ACCENTS = tuple(bytes.fromhex(value) for value in ("78f4c5", "9fffd7", "61d8aa"))
 
@@ -169,8 +171,9 @@ def usable_restored_window(state, desktop_size):
 def frontend_ready(state):
     """PID/window registration alone does not mean the page has loaded."""
     window = state.get("windowState") if isinstance(state, dict) else None
-    return isinstance(window, dict) and all(window.get(key) is True
-        for key in ("pageOpened", "attached", "customChrome"))
+    return (isinstance(window, dict) and window.get("pageOpened") is True
+            and window.get("attached") is True and window.get("customChrome") is False
+            and window.get("shellKind") == "classic")
 
 
 def native_content_pixels(width, height, bgr, dpi=96):
@@ -201,7 +204,7 @@ def rendered_main_content(pixels):
             and pixels["brightPixels"] >= 200 and pixels["quantizedColors"] >= 24)
 
 
-def native_header_pixels(width, height, bgr, dpi=96):
+def native_header_pixels(width, height, bgr, dpi=96, *, classic=False):
     """Detect the observed pale browser caption and popup in the fresh dark UI.
 
     The centre band avoids caption text and buttons. The upper-right region
@@ -209,6 +212,9 @@ def native_header_pixels(width, height, bgr, dpi=96):
     Bounds use the window DPI because GDI captures physical pixels.
     """
     scale = max(1, dpi) / 96
+    # A classic browser app owns a real caption above the HTML. Its system
+    # colour is allowed; large light overlays inside the application are not.
+    inset = round(48 * scale) if classic else 0
 
     def fraction(bounds, predicate):
         left, top, right, bottom = bounds
@@ -218,13 +224,36 @@ def native_header_pixels(width, height, bgr, dpi=96):
         return sum(predicate(pixel) for pixel in points) / len(points) if points else 0
 
     return {
-        "topDarkFraction": fraction((width * 35 // 100, round(8 * scale),
-                                     width * 65 // 100, round(24 * scale)),
+        "topDarkFraction": fraction((width * 35 // 100, inset + round(8 * scale),
+                                     width * 65 // 100, inset + round(24 * scale)),
                                     lambda pixel: max(pixel) < 100),
-        "upperRightPaleFraction": fraction((width - round(200 * scale), round(8 * scale),
-                                            width - round(12 * scale), round(80 * scale)),
+        "upperRightPaleFraction": fraction((width - round(200 * scale), inset + round(8 * scale),
+                                            width - round(12 * scale), inset + round(80 * scale)),
                                            lambda pixel: min(pixel) >= 180),
     }
+
+
+def scroll_pixel_change(width, height, before, after, dpi=96):
+    """Observe scrolling in one fixed geometry, separately from the sidebar."""
+    if len(before) != width * height * 4 or len(after) != len(before):
+        raise ValueError("Scroll captures must have identical complete pixel buffers")
+    scale = max(1, dpi) / 96
+    css_width = width / scale
+    sidebar = 65 if css_width <= 720 else 184 if css_width <= 1030 else 226
+
+    def changed(left, top, right, bottom):
+        samples = differences = 0
+        for y in range(max(0, round(top * scale)), min(height, round(bottom * scale)), 3):
+            for x in range(max(0, round(left * scale)), min(width, round(right * scale)), 3):
+                offset = (y * width + x) * 4
+                differences += max(abs(before[offset + channel] - after[offset + channel]) for channel in range(3)) > 12
+                samples += 1
+        if not samples:
+            raise ValueError("Scroll capture has no usable application region")
+        return differences / samples
+
+    return {"mainChanged": changed(sidebar + 28, 140, css_width - 30, height / scale - 30),
+            "asideChanged": changed(12, 85, sidebar - 12, height / scale - 90)}
 
 
 def mouse_click_inputs(x, y, bounds):
@@ -242,10 +271,21 @@ def mouse_click_inputs(x, y, bounds):
     return events
 
 
+def mouse_wheel_inputs(x, y, bounds, delta):
+    if type(delta) is not int or not delta or delta % 120 or not -32760 <= delta <= 32760:
+        raise ValueError("Wheel input needs a bounded nonzero multiple of WHEEL_DELTA")
+    events = (Input * 2)()
+    events[0] = mouse_click_inputs(x, y, bounds)[0]
+    events[1].mi.mouseData = ctypes.c_uint32(delta).value
+    events[1].mi.dwFlags = 0x0800  # MOUSEEVENTF_WHEEL, processed by the actual browser.
+    return events
+
+
 class Native:
     def __init__(self, *, output=None, report=None):
         self.output, self.report = output, report
         self.failure_pids = set()
+        self.verified_browser_windows = set()
         self.user = ctypes.WinDLL("user32", use_last_error=True)
         self.gdi = ctypes.WinDLL("gdi32", use_last_error=True)
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -508,7 +548,8 @@ class Native:
         pid = wt.DWORD()
         self.user.GetWindowThreadProcessId(window, ctypes.byref(pid))
         marker = self.marker(window)
-        if (pid.value not in self.owned_pids or self.text(window, kind=True) != NATIVE_HOST_CLASS
+        kind = self.text(window, kind=True)
+        if (pid.value not in self.owned_pids or kind not in (NATIVE_HOST_CLASS, CLASSIC_HOST_CLASS)
                 or not marker or not self.user.IsWindowVisible(window)):
             raise AssertionError("Expected our visible registered native host for mouse drag")
         self.user.SetForegroundWindow(window)
@@ -533,7 +574,8 @@ class Native:
             for step in range(1, 9):
                 current_pid = wt.DWORD()
                 self.user.GetWindowThreadProcessId(window, ctypes.byref(current_pid))
-                if (current_pid.value != pid.value or self.marker(window) != marker
+                if (current_pid.value != pid.value or current_pid.value not in self.owned_pids
+                        or self.text(window, kind=True) != kind or self.marker(window) != marker
                         or self.user.GetForegroundWindow() != window):
                     raise AssertionError("The owned host changed during mouse drag")
                 x = round(start[0] + (end[0] - start[0]) * step / 8)
@@ -542,6 +584,90 @@ class Native:
                 time.sleep(0.04)
         finally:
             insert(up)
+
+    def host_identity(self, window):
+        pid = wt.DWORD()
+        self.user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        marker, kind = self.marker(window), self.text(window, kind=True)
+        if (pid.value not in self.owned_pids or kind != CLASSIC_HOST_CLASS or not marker
+                or not self.user.IsWindow(window) or not self.user.IsWindowVisible(window)):
+            raise AssertionError("Expected the visible owned classic application window")
+        return pid.value, marker, kind
+
+    def host_input(self, window, point, *, click=False, wheel=0):
+        """Physical input only after revalidating the same unobscured app HWND."""
+        identity = self.host_identity(window)
+        self.user.SetForegroundWindow(window)
+        Deadline(3).wait(lambda: self.user.GetForegroundWindow() == window,
+                         "Classic application could not become foreground", 3)
+        target = wt.POINT(*point)
+        hit = self.user.WindowFromPoint(target)
+        if (self.host_identity(window) != identity or self.user.GetForegroundWindow() != window
+                or (hit != window and self.user.GetAncestor(hit, 2) != window)):
+            raise AssertionError("Classic application input target is obscured or changed")
+        bounds = tuple(self.user.GetSystemMetrics(index) for index in (76, 77, 78, 79))
+        if click and wheel:
+            raise ValueError("A physical click and wheel action must be separate")
+        if click:
+            events = mouse_click_inputs(*point, bounds)
+        elif wheel:
+            events = mouse_wheel_inputs(*point, bounds, wheel)
+        else:
+            events = (Input * 1)()
+            events[0] = mouse_click_inputs(*point, bounds)[0]
+        inserted = self.user.SendInput(len(events), events, ctypes.sizeof(Input))
+        if self.report is not None:
+            self.report.setdefault("hostInputs", []).append({"action": "click" if click else "wheel" if wheel else "move",
+                                                             "wheelDelta": wheel, "eventsInserted": inserted})
+        if inserted != len(events):
+            if click and inserted == 2:
+                release = events[2]
+                self.user.SendInput(1, ctypes.byref(release), ctypes.sizeof(Input))
+            raise RuntimeError("Classic application mouse input was not fully inserted")
+
+    def settings_button(self, window):
+        """Read only one named accessible button in the already-owned HWND."""
+        identity = self.host_identity(window)
+        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        script = ("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
+                  "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
+                  "$root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]" + str(window) + "); "
+                  "$name=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'Настройки'); "
+                  "$type=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); "
+                  "$condition=[System.Windows.Automation.AndCondition]::new($name,$type); "
+                  "$rows=@(); foreach($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)){ "
+                  "$v=$item.Current; if(!$v.IsOffscreen -and $v.IsEnabled){ $r=$v.BoundingRectangle; "
+                  "$rows += [pscustomobject]@{pid=$v.ProcessId; bounds=@($r.Left,$r.Top,$r.Right,$r.Bottom)} }}; "
+                  "ConvertTo-Json -InputObject $rows -Compress")
+        try:
+            result = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+                                    capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=30)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Timed out locating the owned application's Settings button") from None
+        # Chromium accessibility nodes may be served by a renderer created
+        # after the first HWND discovery. Refresh only this verified browser's
+        # descendant tree before checking its accessible element's process.
+        self.descendants(identity[0])
+        if self.host_identity(window) != identity:
+            raise RuntimeError("The owned window changed during accessibility inspection")
+        if result.returncode:
+            raise RuntimeError("Cannot inspect the owned Settings navigation button")
+        try:
+            rows = json.loads(result.stdout.lstrip("\ufeff"))
+            if not isinstance(rows, list) or len(rows) != 1 or rows[0]["pid"] not in self.owned_pids:
+                raise ValueError
+            bounds = rows[0]["bounds"]
+            if len(bounds) != 4 or any(type(value) not in (int, float) for value in bounds):
+                raise ValueError
+            left, top, right, bottom = (round(value) for value in bounds)
+            rect = wt.RECT()
+            if (not self.user.GetWindowRect(window, ctypes.byref(rect))
+                    or not (rect.left <= left < right <= rect.right and rect.top <= top < bottom <= rect.bottom)
+                    or right - rect.left > round(250 * (self.user.GetDpiForWindow(window) or 96) / 96)):
+                raise ValueError
+        except (KeyError, ValueError, TypeError, OverflowError):
+            raise RuntimeError("Settings is not a unique visible owned sidebar button") from None
+        return (left + right) // 2, (top + bottom) // 2
 
     def input_state(self, window):
         """Record handles only; never inspect an unrelated foreground caption."""
@@ -607,6 +733,7 @@ class Native:
             pixels = ctypes.create_string_buffer(width * height * 4)
             assert self.gdi.GetDIBits(screen, bitmap, 0, height, pixels, info, 0) == height, "Desktop bitmap read failed"
             raw = pixels.raw
+            self.last_capture_pixels = (width, height, raw)
             # Save even a blank loading/error surface. Content validation belongs
             # to the success gate, otherwise diagnostics lose the failed state.
             path.write_bytes(png_bytes(width, height, raw))
@@ -662,8 +789,10 @@ class Native:
                 "messageFooterPixels": message_footer_pixels(width, height, raw, dpi) if kind == "#32770" else None,
                 "blueChannelValues": blue_values,
                 "dpi": dpi, "windowPlacement": self.window_state(window)["windowPlacement"],
-                "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
-                "nativeContentPixels": native_content_pixels(width, height, raw, dpi) if kind == NATIVE_HOST_CLASS else None,
+                "nativeHeaderPixels": native_header_pixels(width, height, raw, dpi, classic=kind == CLASSIC_HOST_CLASS)
+                    if kind in (NATIVE_HOST_CLASS, CLASSIC_HOST_CLASS) else None,
+                "nativeContentPixels": native_content_pixels(width, height, raw, dpi)
+                    if kind in (NATIVE_HOST_CLASS, CLASSIC_HOST_CLASS) else None,
                 "inputState": self.input_state(window),
                 "controls": [{key: value for key, value in row.items() if key != "hwnd"} for row in controls]}
 
@@ -678,7 +807,9 @@ class Native:
             # An unregistered browser may display the bearer launch URL in its
             # error chrome. Never inspect its controls or capture its pixels.
             # Installer diagnostics use only the setup-owned native dialogs.
-            windows = ([window for window in self.windows(process, native=True) if self.marker(window)]
+            windows = ([window for window in self.windows(process, native=True) if self.marker(window)
+                        and (self.text(window, kind=True) != CLASSIC_HOST_CLASS
+                             or window in getattr(self, "verified_browser_windows", set()))]
                        if browser else self.windows(process))
             for index, window in enumerate(dict.fromkeys(windows)):
                 # A timed-out window may be hung. Never synchronously activate,
@@ -754,7 +885,51 @@ def packaged_native_host(installed, local):
     return helper.resolve()
 
 
-def owned_app_address(native, window, marker, *, expected_executable=None):
+def trusted_browser_profiles(environment, data):
+    """Independent release gate for installed browsers and our fresh profiles."""
+    products = ("Google/Chrome/Application/chrome.exe", "BraveSoftware/Brave-Browser/Application/brave.exe",
+                "Chromium/Application/chrome.exe", "Vivaldi/Application/vivaldi.exe",
+                "Microsoft/Edge/Application/msedge.exe")
+    # os.environ is case-insensitive on Windows; the copied launch environment
+    # is an ordinary dict and normally exposes upper-case keys instead.
+    environment = {key.upper(): value for key, value in environment.items()}
+    profiles = {}
+    base = Path(data).resolve() / "window-profile-window-0"
+    for product in products:
+        for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            if not environment.get(key.upper()):
+                continue
+            directory = Path(environment[key.upper()]).resolve()
+            candidate = directory / product
+            if not candidate.is_file():
+                continue
+            executable = candidate.resolve()
+            if not executable.is_relative_to(directory):
+                raise RuntimeError("A browser installation is redirected outside its expected directory")
+            if executable in profiles:
+                continue
+            fingerprint = hashlib.sha256(str(executable).casefold().encode("utf-8")).hexdigest()[:12]
+            profile = (base if executable.name.lower() == "msedge.exe" else
+                       base.with_name(executable.stem.lower() + "-" + fingerprint + "-" + base.name))
+            profiles[executable] = profile
+    return profiles
+
+
+def chromium_argument(command, name):
+    """Accept both Windows quoting forms, reject duplicate/malformed switches."""
+    switch = re.escape(name)
+    if not isinstance(command, str) or len(re.findall(r'(?:^|\s)"?' + switch + r'(?:=|\s|$)', command)) != 1:
+        raise RuntimeError("The owned browser has no unique required application argument")
+    expression = (r'(?:^|\s)(?:"' + switch + r'=(?P<whole>[^"\r\n]+)"|'
+                  + switch + r'="(?P<quoted>[^"\r\n]+)"|'
+                  + switch + r'=(?P<plain>[^\s"]+))(?=\s|$)')
+    matches = list(re.finditer(expression, command))
+    if len(matches) != 1:
+        raise RuntimeError("The owned browser has an invalid application argument")
+    return next(value for value in matches[0].groupdict().values() if value is not None)
+
+
+def owned_app_address(native, window, marker, *, expected_executable=None, expected_profiles=None):
     """Read only the already-owned host's launch URL, without logging it.
 
     Normal application startup intentionally does not print its bearer URL.
@@ -771,6 +946,8 @@ def owned_app_address(native, window, marker, *, expected_executable=None):
         raise RuntimeError("The owned window is not a supported application host")
     if expected_executable is not None and kind != NATIVE_HOST_CLASS:
         raise RuntimeError("The native smoke opened a browser fallback instead of the packaged host")
+    if expected_profiles is not None and kind != CLASSIC_HOST_CLASS:
+        raise RuntimeError("The classic desktop gate did not open a browser application window")
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = ("$ErrorActionPreference = 'Stop'; "
               "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
@@ -799,12 +976,28 @@ def owned_app_address(native, window, marker, *, expected_executable=None):
     if expected_executable is not None and (not isinstance(executable, str)
             or Path(executable).resolve() != Path(expected_executable).resolve()):
         raise RuntimeError("The native window process is not this payload's packaged helper")
+    if expected_profiles is not None:
+        try:
+            expected_profile = expected_profiles.get(Path(executable).resolve()) if isinstance(executable, str) else None
+            if expected_profile is None:
+                raise RuntimeError("The classic window executable is not a trusted installed browser")
+            profile = Path(chromium_argument(command, "--user-data-dir"))
+            if (profile.resolve() != expected_profile or not profile.is_dir() or profile.is_symlink()
+                    or getattr(profile.lstat(), "st_file_attributes", 0) & 0x400):
+                raise RuntimeError("The classic browser is not using this smoke's isolated profile")
+            classic_address = chromium_argument(command, "--app")
+        except (OSError, ValueError, TypeError):
+            raise RuntimeError("The classic browser has invalid executable or profile details") from None
+    else:
+        classic_address = None
     option = r"--url\s+" if kind == NATIVE_HOST_CLASS else r"--app="
     address = r"http://127\.0\.0\.1:\d+/\?window=[a-f0-9]{24}#[A-Za-z0-9_-]{32,128}"
     matches = list(re.finditer(r'(?:^|\s)' + option + r'(?P<quote>"?)(?P<url>' + address
                               + r')(?P=quote)(?=\s|$)', command if isinstance(command, str) else ""))
     if len(matches) != 1:
         raise RuntimeError("The owned host has no unique loopback launch address")
+    if classic_address is not None and classic_address != matches[0]["url"]:
+        raise RuntimeError("The browser application address does not match its isolated launch")
     match = re.fullmatch(r"(http://127\.0\.0\.1:\d+/)\?window=([a-f0-9]{24})#([A-Za-z0-9_-]{32,128})", matches[0]["url"])
     if match.group(2) != marker:
         raise RuntimeError("The owned host address does not match its registered window marker")
@@ -834,6 +1027,9 @@ def desktop(native, installed, root, timer, output, report, version):
                      "VIRTUAL_ENV", "CONDA_PREFIX", "GOROOT", "GOPATH"):
         environment.pop(variable, None)
     assert_no_steam()
+    expected_profiles = trusted_browser_profiles(environment, data)
+    if not expected_profiles:
+        raise RuntimeError("Classic desktop smoke requires an installed supported browser")
     process = subprocess.Popen([str(installed), "--data", str(data)], env=environment)
     try:
         def registered():
@@ -842,13 +1038,14 @@ def desktop(native, installed, root, timer, output, report, version):
             for window in native.windows(process, native=True):
                 marker = native.marker(window)
                 if marker:
-                    if native.text(window, kind=True) != NATIVE_HOST_CLASS:
-                        raise AssertionError("Native desktop gate opened a browser fallback instead of packaged WebView2")
-                    assert not native.user.GetWindowLongPtrW(window, -16) & 0x00C00000, "Native helper has a system caption"
+                    if native.text(window, kind=True) != CLASSIC_HOST_CLASS:
+                        raise AssertionError("Classic desktop gate opened a different shell despite installed browsers")
+                    style = native.user.GetWindowLongPtrW(window, -16)
+                    assert style & 0x00C40000 == 0x00C40000, "Classic application lost its native caption or resize frame"
                     return window, marker
             return None
 
-        window, marker = timer.wait(registered, "Native launcher did not attach its custom frame", 90)
+        window, marker = timer.wait(registered, "Launcher did not register its classic application window", 90)
         original_pid = wt.DWORD()
         native.user.GetWindowThreadProcessId(window, ctypes.byref(original_pid))
 
@@ -862,9 +1059,9 @@ def desktop(native, installed, root, timer, output, report, version):
                 if (not native.user.IsWindow(window)
                         or current_pid.value != original_pid.value
                         or current_pid.value not in native.owned_pids
-                        or native.text(window, kind=True) != NATIVE_HOST_CLASS
+                        or native.text(window, kind=True) != CLASSIC_HOST_CLASS
                         or native.marker(window) != marker):
-                    raise RuntimeError("The original native host disappeared or changed before capture")
+                    raise RuntimeError("The original classic host disappeared or changed before capture")
                 shot = native.capture(window, output / (name + ".png"), focus=focus and not attempted)
                 attempted = True
                 if not wait_for_content or rendered_main_content(shot["nativeContentPixels"]):
@@ -875,18 +1072,18 @@ def desktop(native, installed, root, timer, output, report, version):
                     if wait_for_content else rendered())
             report["captures"].append(shot)
             assert shot["blueChannelValues"] > 5, "Desktop capture is blank"
-            assert shot["class"] == NATIVE_HOST_CLASS and shot["windowPlacement"], "Native helper placement is unavailable"
+            assert shot["class"] == CLASSIC_HOST_CLASS and shot["windowPlacement"], "Classic window placement is unavailable"
             assert rendered_main_content(shot["nativeContentPixels"]), "Native launcher main view is blank or unrendered"
-            assert shot["nativeHeaderPixels"]["topDarkFraction"] >= 0.9, "Native launcher has a pale browser-drawn caption"
-            assert shot["nativeHeaderPixels"]["upperRightPaleFraction"] < 0.1, "Native launcher has a pale browser popup over its controls"
+            assert shot["nativeHeaderPixels"]["topDarkFraction"] >= 0.9, "Classic launcher application header is unrendered or covered"
+            assert shot["nativeHeaderPixels"]["upperRightPaleFraction"] < 0.1, "Classic launcher has a pale browser popup over its application controls"
+            return shot
 
-        # Observe actual native paint before spawning the independent, potentially
-        # expensive cold PowerShell/CIM diagnostic. Authenticated frontend state
-        # and the exact payload/PID/marker checks still follow; no state is set
-        # on behalf of the page, and a replacement browser is always rejected.
-        capture("launcher-initial-render", wait_for_content=True, content_timeout=30, focus=False)
-        helper = packaged_native_host(installed, local)
-        base, token = owned_app_address(native, window, marker, expected_executable=helper)
+        # Keep verifying that this exact portable payload contains its fallback
+        # helper, but require the selected classic shell to use a trusted browser
+        # and this fresh data directory's isolated profile. A browser error page
+        # may expose its launch URL: do not capture until the page handshake.
+        packaged_native_host(installed, local)
+        base, token = owned_app_address(native, window, marker, expected_profiles=expected_profiles)
         opener = build_opener(ProxyHandler({}))
 
         def call(path, body=None):
@@ -906,12 +1103,16 @@ def desktop(native, installed, root, timer, output, report, version):
 
         # Only the page's own load event and fitWindow request can establish this
         # state. Never attach on its behalf: PID discovery can precede WebView2.
-        frontend = timer.wait(loaded, "Native frontend did not load and attach its HTML titlebar", 30)
+        frontend = timer.wait(loaded, "Classic frontend did not complete its actual page/window handshakes", 30)
         assert frontend["appVersion"] == version
-        report["desktop"] = {"bundledRuntime": True, "isolatedData": True, "captionRemoved": True,
+        native.verified_browser_windows.add(window)
+        capture("launcher-initial-render", wait_for_content=True, content_timeout=30, focus=False)
+        report["desktop"] = {"bundledRuntime": True, "isolatedData": True, "captionRemoved": False,
                              "gameLaunched": False, "steamPresent": False, "automaticUpdates": False,
-                             "hostClass": NATIVE_HOST_CLASS, "packagedNativeHostVerified": True,
-                             "browserFallback": False, "frontendState": frontend["windowState"], "windowStates": {}}
+                             "hostClass": CLASSIC_HOST_CLASS, "packagedNativeFallbackVerified": True,
+                             "trustedBrowserVerified": True, "isolatedBrowserProfileVerified": True,
+                             "shellKind": "classic", "browserFallback": False,
+                             "frontendState": frontend["windowState"], "windowStates": {}}
 
         def restored():
             state = native.window_state(window)
@@ -927,6 +1128,68 @@ def desktop(native, installed, root, timer, output, report, version):
             if not native.user.GetWindowRect(window, ctypes.byref(value)):
                 raise RuntimeError("Native host lost its bounds")
             return value.left, value.top, value.right, value.bottom
+
+        settings_opened = False
+
+        def verify_scroll(label):
+            nonlocal settings_opened
+            if not settings_opened:
+                native.host_input(window, native.settings_button(window), click=True)
+                settings_opened = True
+            fixed_bounds = rect()
+            dpi = native.user.GetDpiForWindow(window) or 96
+            factor = dpi / 96
+            client, origin = wt.RECT(), wt.POINT(0, 0)
+            assert native.user.GetClientRect(window, ctypes.byref(client))
+            assert native.user.ClientToScreen(window, ctypes.byref(origin))
+            css_width = client.right / factor
+            sidebar = 65 if css_width <= 720 else 184 if css_width <= 1030 else 226
+            # The main padding contains no select/number inputs that could
+            # consume wheel changes. Move here before the baseline so a hover
+            # change in the sidebar cannot stand in for scrolling.
+            point = (origin.x + round((sidebar + 8) * factor), origin.y + round(client.bottom * 0.6))
+            native.host_input(window, point)
+
+            def stable_snapshot(name, *, baseline=None, direction=None):
+                previous = None
+
+                def observe():
+                    nonlocal previous
+                    assert rect() == fixed_bounds, "Window geometry changed during the scrolling check"
+                    identity = native.host_identity(window)
+                    assert identity[:2] == (original_pid.value, marker), "Scroll target changed"
+                    shot = native.capture(window, output / (name + ".png"), focus=False)
+                    width, height, pixels = native.last_capture_pixels
+                    if previous is None:
+                        previous = pixels
+                        return None
+                    stability = scroll_pixel_change(width, height, previous, pixels, dpi)
+                    previous = pixels
+                    if stability["mainChanged"] > 0.001 or stability["asideChanged"] > 0.001:
+                        return None
+                    difference = scroll_pixel_change(width, height, baseline, pixels, dpi) if baseline is not None else None
+                    if difference is not None:
+                        assert difference["asideChanged"] <= 0.003, "Wheel input changed the sidebar instead of scrolling main content"
+                        if direction == "down" and difference["mainChanged"] < 0.01:
+                            return None
+                        if direction == "up" and difference["mainChanged"] > 0.003:
+                            return None
+                    assert rendered_main_content(shot["nativeContentPixels"]), "Scrolled settings are blank or unrendered"
+                    return shot, pixels, difference
+
+                result = timer.wait(observe, "Physical wheel input did not produce stable " + (direction or "initial") + " settings content", 12)
+                report["captures"].append(result[0])
+                return result
+
+            initial, pixels, _ = stable_snapshot("launcher-settings-" + label)
+            native.host_input(window, point, wheel=-480)
+            down, _, changed = stable_snapshot("launcher-settings-" + label + "-down", baseline=pixels, direction="down")
+            native.host_input(window, point, wheel=480)
+            restored_shot, _, returned = stable_snapshot("launcher-settings-" + label + "-restored", baseline=pixels, direction="up")
+            assert initial["size"] == down["size"] == restored_shot["size"], "Scroll snapshots changed geometry"
+            report["desktop"].setdefault("physicalScrolling", []).append({
+                "afterResize": label, "wheelDelta": 480, "size": initial["size"],
+                "down": changed, "restored": returned, "stableFramesRequired": 2})
 
         before = rect()
         scale = native.user.GetDpiForWindow(window) / 96
@@ -948,6 +1211,7 @@ def desktop(native, installed, root, timer, output, report, version):
                    and rect()[3] - rect()[1] < before[3] - before[1] - 15,
                    "Dragging the native bottom-right edge did not shrink the window", 5)
         states["shrunk"] = native.window_state(window)
+        verify_scroll("shrunk")
         before = rect()
         edge = (before[2] - max(2, round(3 * scale)), before[3] - max(2, round(3 * scale)))
         native.drag(window, edge, (edge[0] + 40, edge[1] + 32))
@@ -955,6 +1219,7 @@ def desktop(native, installed, root, timer, output, report, version):
                    and rect()[3] - rect()[1] > before[3] - before[1] + 15,
                    "Dragging the native bottom-right edge did not enlarge the window", 5)
         states["enlarged"] = native.window_state(window)
+        verify_scroll("enlarged")
         capture("launcher-dragged-resized", wait_for_content=True)
 
         def command(value):

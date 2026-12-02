@@ -1,8 +1,9 @@
-"""Custom colors, gallery actions, settings, notifications and the compact download dock.
+"""Classic desktop layout, real scrolling, custom colors and launcher actions.
 
 Loads production UI against a deterministic local API fixture. The native frame
 and filesystem actions are represented by their real HTTP contracts; their OS
-implementations have separate unit and Windows release checks.
+implementations have separate unit and Windows release checks. The classic
+browser shell is primary; the native custom-caption fallback is checked too.
 """
 from __future__ import annotations
 
@@ -22,8 +23,9 @@ DISPLAY_CASES = ((1280, 720, 1), (1366, 768, 1.25), (1920, 1080, 1.5), (1280, 72
 
 
 class DesktopAPI(FixtureAPI):
-    def __init__(self):
+    def __init__(self, *, native=False):
         super().__init__()
+        self.native = native
         self.empty = False
         self.uninstall_available = False
         self.racing_notification = False
@@ -42,6 +44,13 @@ class DesktopAPI(FixtureAPI):
         return super().feature(action)
 
     def action(self, data):
+        if data["action"] == "fitWindow":
+            result = super().action(data)
+            return {**result, "customChrome": self.native}
+        if data["action"] == "windowControl" and data["command"] == "state":
+            assert self.native and data["marker"] == MARKER
+            self.actions.append(copy.deepcopy(data))
+            return {"ok": True, "maximized": self.window_maximized}
         if data["action"] == "uninstallLauncher":
             assert self.uninstall_available
             self.actions.append(copy.deepcopy(data))
@@ -61,6 +70,122 @@ def navigate(page, destination, selector):
     page.locator('aside [data-view="' + destination + '"]').click()
     page.locator(selector).first.wait_for()
     settle(page)
+
+
+def check_shell(page, native):
+    page.wait_for_function("typeof DesktopUI === 'object'")
+    if native:
+        page.locator("#windowBar").wait_for(state="visible")
+        assert page.locator(".header-downloads").is_hidden()
+    else:
+        assert page.locator("#windowBar").is_hidden(), "Classic shell displayed a second titlebar"
+        assert page.locator(".header-downloads").is_visible(), "Classic shell lost its Downloads button"
+    assert page.locator("body").evaluate("el => el.classList.contains('native-window')") == native
+
+
+def full_width_surface(page, selector):
+    bounds = page.locator(selector).evaluate("""el => {
+      const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();
+      return {left:r.left,right:r.right,width:r.width,parentLeft:p.left,parentRight:p.right,parentWidth:p.width};
+    }""")
+    assert abs(bounds["left"] - bounds["parentLeft"]) <= 1 and abs(bounds["right"] - bounds["parentRight"]) <= 1, bounds
+    return bounds
+
+
+def check_live_layout(page, api, output, label):
+    """Use trusted wheel input and resize the same Settings document both ways."""
+    navigate(page, "settings", ".appearance-settings")
+    original = dict(page.viewport_size)
+    document_start = page.evaluate("performance.timeOrigin")
+    observations, wheel_checks = [], 0
+
+    def metrics():
+        return page.locator("main").evaluate("""el => {
+          const r=el.getBoundingClientRect(),a=document.querySelector('aside');
+          return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,
+            scrollTop:el.scrollTop,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight,
+            asideRight:a.getBoundingClientRect().right,asideScroll:a.scrollTop,windowScroll:scrollY,
+            columns:getComputedStyle(document.querySelector('.settings-grid')).gridTemplateColumns.split(' ').length};
+        }""")
+
+    def wheel(delta):
+        bounds = metrics()
+        expected = max(0, min(bounds["scrollHeight"] - bounds["clientHeight"], bounds["scrollTop"] + delta))
+        # The main padding contains no select/number field that can consume a wheel.
+        page.mouse.move(bounds["left"] + 7, bounds["top"] + bounds["height"] * .6)
+        page.mouse.wheel(0, delta)
+        page.wait_for_function("expected => Math.abs(document.querySelector('main').scrollTop-expected) <= 2", arg=expected)
+
+    def top():
+        current = metrics()
+        if current["scrollTop"] > 1:
+            wheel(-current["scrollHeight"] - current["clientHeight"])
+            page.wait_for_function("document.querySelector('main').scrollTop <= 1")
+
+    def reach(selector):
+        target = page.locator(selector)
+        bounds = target.evaluate("""el => {
+          const r=el.getBoundingClientRect(),m=document.querySelector('main').getBoundingClientRect();
+          return {top:r.top,bottom:r.bottom,mainTop:m.top,mainBottom:m.bottom};
+        }""")
+        if bounds["top"] < bounds["mainTop"]:
+            wheel(bounds["top"] - bounds["mainTop"] - 12)
+        elif bounds["bottom"] > bounds["mainBottom"]:
+            wheel(bounds["bottom"] - bounds["mainBottom"] + 12)
+        page.wait_for_function("""selector => {
+          const el=document.querySelector(selector),r=el.getBoundingClientRect(),m=document.querySelector('main').getBoundingClientRect();
+          return r.top >= m.top && r.bottom <= m.bottom && r.left >= m.left && r.right <= m.right;
+        }""", arg=selector)
+        assert target.is_enabled()
+        assert target.evaluate("""el => {
+          const r=el.getBoundingClientRect();
+          return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button') === el;
+        }"""), "A bottom Settings control cannot receive input: " + selector
+
+    previous_size = None
+    for name, size in (("initial", original), ("small", {"width": 640, "height": 360}),
+                       ("expanded", {"width": 1440, "height": 900}), ("restored", original)):
+        if size == previous_size:
+            continue
+        if page.viewport_size != size:
+            page.set_viewport_size(size)
+        page.wait_for_function("([w,h]) => innerWidth === w && innerHeight === h", arg=[size["width"], size["height"]])
+        settle(page)
+        check_shell(page, api.native)
+        top()
+        before = metrics()
+        assert abs(before["top"] - (36 if api.native else 0)) <= 1, before
+        assert abs(before["bottom"] - size["height"]) <= 1 and abs(before["right"] - size["width"]) <= 1, before
+        assert abs(before["asideRight"] - before["left"]) <= 1 and before["windowScroll"] == 0, before
+        if size["width"] == 640:
+            assert before["columns"] == 1, before
+        if size["width"] == 1440:
+            assert before["columns"] == 2, before
+        geometry(page)
+        maximum = before["scrollHeight"] - before["clientHeight"]
+        after = None
+        if maximum > 30:
+            wheel(min(360, maximum))
+            page.wait_for_function("document.querySelector('main').scrollTop > 20")
+            after = metrics()
+            assert after["asideScroll"] == before["asideScroll"] and after["windowScroll"] == 0, after
+            wheel(after["scrollHeight"] + after["clientHeight"])
+            page.wait_for_function("""() => {
+              const el=document.querySelector('main');return el.scrollTop >= el.scrollHeight-el.clientHeight-1;
+            }""")
+            wheel_checks += 1
+        # No locator.click/scroll_into_view: both controls must be reached by wheel.
+        reach('[data-act="saveSettings"]')
+        reach('[data-experience="savePreferences"]')
+        if name in {"small", "expanded"}:
+            page.screenshot(path=str(output / (label + "-settings-" + name + ".png")))
+        top()
+        observations.append({"step": name, "viewport": size, "before": before, "afterWheel": after,
+                             "bottomControlsReachable": True, "returnedToTop": metrics()["scrollTop"] <= 1})
+        previous_size = size
+    assert wheel_checks >= 1, "Settings never exercised actual wheel scrolling"
+    assert page.evaluate("performance.timeOrigin") == document_start, "Layout checks reloaded the document"
+    return {"sameDocument": True, "wheelChecks": wheel_checks, "steps": observations}
 
 
 def colors_and_contrast(page):
@@ -122,7 +247,9 @@ def check_palettes(page, api, output, label, exhaustive):
         save_palette(page, theme, accent)
         colors.append(colors_and_contrast(page))
         assert all(ratio >= 4.5 for ratio in colors[-1]["contrast"].values()), colors[-1]
-        colors[-1]["titlebar"] = readable_surface(page, "#windowBar")
+        check_shell(page, api.native)
+        if api.native:
+            colors[-1]["titlebar"] = readable_surface(page, "#windowBar")
         assert page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)") == 18
         assert page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
         geometry(page)
@@ -194,6 +321,7 @@ def check_gallery(page, api, output, label):
     page.locator(".welcome-panel").wait_for()
     assert "Привет, Мироходец!" in page.locator("#view").inner_text()
     assert page.locator("#view button, #view select, #view a").count() == 0
+    welcome = full_width_surface(page, ".welcome-panel")
     geometry(page)
     page.screenshot(path=str(output / (label + "-empty-home.png")))
     navigate(page, "gallery", "#view .empty")
@@ -203,15 +331,34 @@ def check_gallery(page, api, output, label):
     page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
-    return {"nativeExports": len(exports), "cardIcons": metrics, "emptyGallery": True, "welcomeHome": True}
+    return {"nativeExports": len(exports), "cardIcons": metrics, "emptyGallery": True, "welcomeHome": True, "welcomeBounds": welcome}
 
 
-def check_native_controls(page, api):
-    page.locator("#windowBar").wait_for(state="visible")
-    geometry = readable_surface(page, "#windowBar")
-    assert abs(geometry["top"]) <= 1 and abs(geometry["left"]) <= 1
-    assert geometry["height"] == 36 and abs(geometry["width"] - page.viewport_size["width"]) <= 1, geometry
-    assert page.locator(".header-downloads").is_hidden()
+def zoom_prevention(page, native):
+    prevention = page.evaluate("""() => {
+      const keyboard = ['+', '-', '0', '='].map(key => {const e = new KeyboardEvent('keydown', {key, ctrlKey:true, bubbles:true, cancelable:true}); document.dispatchEvent(e); return e.defaultPrevented;});
+      const zoom = new WheelEvent('wheel', {ctrlKey:true, deltaY:-100, bubbles:true, cancelable:true}); document.dispatchEvent(zoom);
+      const scroll = new WheelEvent('wheel', {deltaY:100, bubbles:true, cancelable:true}); document.dispatchEvent(scroll);
+      return {keyboard, zoom:zoom.defaultPrevented, scroll:scroll.defaultPrevented};
+    }""")
+    assert all(blocked == native for blocked in prevention["keyboard"]), prevention
+    assert prevention["zoom"] == native and not prevention["scroll"], prevention
+    return prevention
+
+
+def check_shell_controls(page, api):
+    check_shell(page, api.native)
+    prevention = zoom_prevention(page, api.native)
+    if not api.native:
+        assert not any(row["action"] == "windowControl" for row in api.actions), "Classic shell sent a custom-frame command"
+        before = sum(row["action"] == "openDownloads" for row in api.actions)
+        page.locator('.header-downloads[data-act="openDownloads"]').click()
+        settle(page)
+        assert sum(row["action"] == "openDownloads" for row in api.actions) == before + 1
+        return {**prevention, "classicShell": True, "headerDownloads": True}
+    caption = readable_surface(page, "#windowBar")
+    assert abs(caption["top"]) <= 1 and abs(caption["left"]) <= 1
+    assert caption["height"] == 36 and abs(caption["width"] - page.viewport_size["width"]) <= 1, caption
     for command in ("downloads", "minimize", "maximize", "maximize"):
         page.locator('#windowBar [data-native-window="' + command + '"]').click()
         settle(page)
@@ -220,13 +367,6 @@ def check_native_controls(page, api):
         if command == "maximize":
             assert page.locator('#windowBar [data-native-window="maximize"]').get_attribute("aria-label") == ("Восстановить окно" if api.window_maximized else "Развернуть")
     assert not api.window_maximized, "Maximize did not toggle back to normal state"
-    prevention = page.evaluate("""() => {
-      const keyboard = ['+', '-', '0', '='].map(key => {const e = new KeyboardEvent('keydown', {key, ctrlKey:true, bubbles:true, cancelable:true}); document.dispatchEvent(e); return e.defaultPrevented;});
-      const zoom = new WheelEvent('wheel', {ctrlKey:true, deltaY:-100, bubbles:true, cancelable:true}); document.dispatchEvent(zoom);
-      const scroll = new WheelEvent('wheel', {deltaY:100, bubbles:true, cancelable:true}); document.dispatchEvent(scroll);
-      return {keyboard, zoom:zoom.defaultPrevented, scroll:scroll.defaultPrevented};
-    }""")
-    assert all(prevention["keyboard"]) and prevention["zoom"] and not prevention["scroll"], prevention
     page.locator('#windowBar [data-native-window="close"]').click()
     settle(page)
     assert [row for row in api.actions if row["action"] == "windowControl"][-1]["command"] == "close"
@@ -240,12 +380,13 @@ def check_native_controls(page, api):
     page.reload()
     page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
     settle(page)
-    assert page.locator("#windowBar").is_hidden(), "A fresh browser document displayed native window controls"
+    check_shell(page, False)
+    zoom_prevention(page, False)
     assert sum(row["action"] == "fitWindow" for row in api.actions) == native_registrations, "Browser fallback registered a native window"
     page.locator('[data-act="openDownloads"]').click()
     settle(page)
     assert any(row["action"] == "openDownloads" for row in api.actions)
-    return {**prevention, "geometry": geometry, "browserFallbackDownloads": True}
+    return {**prevention, "geometry": caption, "browserFallbackDownloads": True}
 
 
 def check_download_dock(page, api, output, label):
@@ -271,16 +412,21 @@ def check_download_dock(page, api, output, label):
           mainCenter:(m.left+m.right)/2,mainLeft:m.left,mainRight:m.right,mainWidth:m.width,popover:el.matches(':popover-open')};}""")
         assert abs(bounds["center"] - bounds["mainCenter"]) <= 2 and 0 <= bounds["bottom"] <= 40, bounds
         assert bounds["left"] >= bounds["mainLeft"] + 15 and bounds["edge"] <= bounds["mainRight"] - 15, bounds
-        assert bounds["width"] <= min(480, bounds["mainWidth"] - 31) and bounds["top"] >= 36 and bounds["popover"], bounds
+        assert bounds["width"] <= min(480, bounds["mainWidth"] - 31) and bounds["top"] >= (36 if api.native else 0) and bounds["popover"], bounds
         assert bounds["height"] <= 84, bounds
         assert panel.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
         assert panel.locator("[data-download-cancel]").evaluate("""el => {const r=el.getBoundingClientRect();
           return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button') === el;}""")
-        assert page.locator("#windowBar").evaluate("el => el.parentElement.id === 'dialog' && el.matches(':popover-open')")
-        assert page.locator('#windowBar [data-native-window="close"]').evaluate("""el => {const r=el.getBoundingClientRect();
-          return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button') === el;}""")
-        observations.append({"theme": theme, "bounds": bounds, "surface": readable_surface(page, "#downloadProgress"),
-                             "titlebar": readable_surface(page, "#windowBar")})
+        if api.native:
+            assert page.locator("#windowBar").evaluate("el => el.parentElement.id === 'dialog' && el.matches(':popover-open')")
+            assert page.locator('#windowBar [data-native-window="close"]').evaluate("""el => {const r=el.getBoundingClientRect();
+              return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button') === el;}""")
+        else:
+            assert page.locator("#windowBar").is_hidden()
+        observation = {"theme": theme, "bounds": bounds, "surface": readable_surface(page, "#downloadProgress")}
+        if api.native:
+            observation["titlebar"] = readable_surface(page, "#windowBar")
+        observations.append(observation)
         page.screenshot(path=str(output / (label + "-" + theme + "-download-dock.png")))
         page.locator("#dialogClose").click()
         settle(page)
@@ -363,6 +509,7 @@ def check_settings_actions(page, api, output, label):
     button = page.locator('[data-act="uninstallLauncher"]')
     assert button.is_enabled()
     readable_surface(page, '[data-act="uninstallLauncher"]')
+    bounds = full_width_surface(page, ".uninstall-settings")
     geometry(page)
     page.screenshot(path=str(output / (label + "-uninstall-settings.png")))
     button.click()
@@ -370,7 +517,7 @@ def check_settings_actions(page, api, output, label):
     assert sum(row["action"] == "uninstallLauncher" for row in api.actions) == 1
     assert page.evaluate("window.BlockHarborClosing === true")
     assert button.is_disabled() and page.locator("#uninstallStatus").is_visible()
-    return {"consentDefaultOff": True, "consentPersisted": True, "nativeUninstallRequested": True}
+    return {"consentDefaultOff": True, "consentPersisted": True, "nativeUninstallRequested": True, "uninstallBounds": bounds}
 
 
 def main():
@@ -389,12 +536,13 @@ def main():
             browser = driver.chromium.launch(executable_path=args.browser, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             report["browser"] = browser.version
             try:
-                for index, (width, height, scale) in enumerate(DISPLAY_CASES):
-                    label = f"{width}x{height}-{int(scale * 100)}pct"
+                cases = [(*case, False) for case in DISPLAY_CASES] + [(1280, 720, 1, True), (1280, 720, 2, True)]
+                for index, (width, height, scale, native) in enumerate(cases):
+                    label = f"{width}x{height}-{int(scale * 100)}pct-" + ("native-fallback" if native else "classic")
                     case = {"label": label, "result": "FAIL", "stage": "start"}
                     report["cases"].append(case)
                     context = browser.new_context(viewport={"width": math.floor(width / scale), "height": math.floor(height / scale)}, device_scale_factor=scale, reduced_motion="reduce")
-                    page, api = context.new_page(), DesktopAPI()
+                    page, api = context.new_page(), DesktopAPI(native=native)
                     errors, popups, downloads = [], [], []
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.on("download", lambda download: downloads.append(download.suggested_filename))
@@ -406,18 +554,24 @@ def main():
                         page.goto(ORIGIN + "/?window=" + MARKER + "#" + TOKEN)
                         page.wait_for_function("typeof state !== 'undefined' && state && window.ExperienceUI")
                         settle(page)
-                        case["stage"] = "palettes"
-                        case["palettes"] = check_palettes(page, api, args.output, label, index == 0)
-                        case["stage"] = "gallery"
-                        case["gallery"] = check_gallery(page, api, args.output, label)
+                        check_shell(page, native)
+                        case["stage"] = "live-layout"
+                        case["layout"] = check_live_layout(page, api, args.output, label)
+                        if not native:
+                            case["stage"] = "palettes"
+                            case["palettes"] = check_palettes(page, api, args.output, label, index == 0)
+                            case["stage"] = "gallery"
+                            case["gallery"] = check_gallery(page, api, args.output, label)
                         case["stage"] = "download-dock"
                         case["dock"] = check_download_dock(page, api, args.output, label)
-                        case["stage"] = "notification-arrival"
-                        case["notificationArrival"] = check_notification_arrival(page, api, args.output, label, index == 0)
-                        case["stage"] = "native-controls"
-                        case["zoomPrevention"] = check_native_controls(page, api)
-                        case["stage"] = "settings-actions"
-                        case["settingsActions"] = check_settings_actions(page, api, args.output, label)
+                        if not native:
+                            case["stage"] = "notification-arrival"
+                            case["notificationArrival"] = check_notification_arrival(page, api, args.output, label, index == 0)
+                        case["stage"] = "window-controls"
+                        case["zoomPrevention"] = check_shell_controls(page, api)
+                        if not native:
+                            case["stage"] = "settings-actions"
+                            case["settingsActions"] = check_settings_actions(page, api, args.output, label)
                         assert not popups and not downloads, {"popups": popups, "downloads": downloads}
                         assert not errors and not api.errors, {"javascript": errors, "api": api.errors}
                         case["result"] = "PASS"

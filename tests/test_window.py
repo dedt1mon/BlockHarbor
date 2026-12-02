@@ -38,6 +38,7 @@ class DesktopWindowTests(unittest.TestCase):
     def test_standalone_scopes_profile_and_registers_only_its_issued_marker(self):
         with tempfile.TemporaryDirectory() as temp:
             host = window.DesktopWindow(temp)
+            self.helper.return_value = Path(temp) / "runtime" / "BlockHarborWindow.exe"
             api = Mock()
             api.hwnd = None
             api.app_chrome.return_value = False
@@ -63,10 +64,15 @@ class DesktopWindowTests(unittest.TestCase):
                     args,
                 )
                 self.assertIn("--window-size=1360,840", args)
+                self.assertNotIn("--disable-pinch", args)
+                self.helper.assert_not_called()
+                self.assertFalse(host._native_helper)
+                self.assertEqual(host.registration_state(), {"attached": False, "customChrome": False, "shellKind": None})
                 self.assertFalse(host.adjust("another-marker"))
                 api.register.assert_not_called()
                 self.assertTrue(host.adjust(host.marker))
                 self.assertFalse(host.custom_chrome)
+                self.assertEqual(host.registration_state(), {"attached": True, "customChrome": False, "shellKind": "classic"})
                 api.constrain.assert_called_with(opening=True)
                 self.assertTrue(host.adjust(host.marker))
                 api.constrain.assert_called_with(opening=False)
@@ -74,7 +80,7 @@ class DesktopWindowTests(unittest.TestCase):
                 host.show("http://127.0.0.1:7501/#test-token")
                 self.assertEqual(spawn.call_count, 1)
 
-    def test_available_helper_is_preferred_with_separate_profile_and_owned_lifetime(self):
+    def test_helper_without_a_browser_keeps_separate_profile_and_owned_lifetime(self):
         with tempfile.TemporaryDirectory() as temp:
             host = window.DesktopWindow(temp, namespace="instance-one")
             helper = Path(temp) / "runtime" / "BlockHarborWindow.exe"
@@ -86,7 +92,7 @@ class DesktopWindowTests(unittest.TestCase):
             native.app_chrome.return_value = True
             with (
                 patch.object(window.sys, "platform", "win32"),
-                patch.object(window, "browser_executables", return_value=[browser]),
+                patch.object(window, "browser_executables", return_value=[]),
                 patch.object(window, "NativeFrame", return_value=native),
                 patch.object(window.subprocess, "Popen", return_value=process) as spawn,
                 patch.object(window.lifecycle, "own_process", return_value=release) as own,
@@ -107,12 +113,15 @@ class DesktopWindowTests(unittest.TestCase):
                 self.assertFalse(spawn.call_args.kwargs.get("shell", False))
                 own.assert_called_once_with(process)
                 self.assertIs(host.host_process, process)
+                self.assertTrue(host._native_helper)
+                self.helper.assert_called_once()
                 self.assertTrue(host.awaiting_registration)
                 self.assertFalse(host.custom_chrome)
                 self.assertFalse(host.adjust("unrelated-marker"))
                 native.register.assert_not_called()
                 self.assertTrue(host.adjust(host.marker))
                 self.assertTrue(host.custom_chrome)
+                self.assertEqual(host.registration_state(), {"attached": True, "customChrome": True, "shellKind": "native"})
                 self.assertFalse(host.awaiting_registration)
                 native.constrain.assert_called_once_with(opening=True)
                 host.close()
@@ -122,7 +131,7 @@ class DesktopWindowTests(unittest.TestCase):
                 process.kill.assert_not_called()
                 default_browser.assert_not_called()
 
-    def test_helper_launch_failure_falls_back_to_framed_dedicated_browser(self):
+    def test_browser_launch_failure_uses_the_separate_owned_native_fallback(self):
         with tempfile.TemporaryDirectory() as temp:
             host = window.DesktopWindow(temp)
             host.custom_chrome = True  # Do not retain a former helper's UI state.
@@ -132,23 +141,27 @@ class DesktopWindowTests(unittest.TestCase):
             native = Mock()
             native.hwnd = None
             native.register.side_effect = lambda _: setattr(native, "hwnd", 20) or True
-            native.app_chrome.return_value = False
+            native.app_chrome.return_value = True
             with (
                 patch.object(window.sys, "platform", "win32"),
                 patch.object(window, "browser_executables", return_value=[browser]),
                 patch.object(window, "NativeFrame", return_value=native),
-                patch.object(window.subprocess, "Popen", side_effect=[OSError("cannot start helper"), Mock()]) as spawn,
-                patch.object(window.lifecycle, "own_process", return_value=lambda: None),
+                patch.object(window.subprocess, "Popen", side_effect=[OSError("cannot start browser"), Mock()]) as spawn,
+                patch.object(window.lifecycle, "own_process", return_value=lambda: None) as own,
                 patch.object(window.webbrowser, "open") as default_browser,
             ):
                 host.show("http://127.0.0.1:7501/#test-token")
-                self.assertEqual([item.args[0][0] for item in spawn.call_args_list], [str(helper), str(browser)])
-                self.assertIn("--user-data-dir=" + str(window.host_profile(host.profile, browser)),
-                              spawn.call_args.args[0])
-                self.assertIn("--app=http://127.0.0.1:7501/?window=" + host.marker + "#test-token",
-                              spawn.call_args.args[0])
+                self.assertEqual([item.args[0][0] for item in spawn.call_args_list], [str(browser), str(helper)])
+                self.assertEqual(spawn.call_args.args[0], [str(helper), "--url",
+                    "http://127.0.0.1:7501/?window=" + host.marker + "#test-token",
+                    "--profile", str(window.host_profile(host.profile, helper)),
+                    "--icon", str(window.PROJECT / "ui" / "icon.ico")])
+                own.assert_called_once_with(host.host_process)
+                self.assertTrue(host._native_helper)
+                self.assertEqual(host.registration_state()["shellKind"], None)
                 self.assertTrue(host.adjust(host.marker))
-                self.assertFalse(host.custom_chrome)
+                self.assertTrue(host.custom_chrome)
+                self.assertEqual(host.registration_state()["shellKind"], "native")
                 default_browser.assert_not_called()
 
     def test_browser_discovery_prefers_non_edge_and_keeps_edge_optional(self):
@@ -193,7 +206,58 @@ class DesktopWindowTests(unittest.TestCase):
                 self.assertNotEqual(window.host_profile(host.profile, chrome), window.host_profile(host.profile, brave))
                 self.assertIn("--user-data-dir=" + str(window.host_profile(host.profile, brave)), second)
                 self.assertIs(host.native, native)
+                self.helper.assert_not_called()
                 fallback.assert_not_called()
+
+    def test_all_failed_hosts_leave_no_registration_and_never_open_a_default_tab(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = window.DesktopWindow(temp)
+            browsers = [Path(temp) / "chrome.exe", Path(temp) / "brave.exe"]
+            helper = Path(temp) / "runtime" / "BlockHarborWindow.exe"
+            self.helper.return_value = helper
+            with (
+                patch.object(window.sys, "platform", "win32"),
+                patch.object(window, "browser_executables", return_value=browsers),
+                patch.object(window, "NativeFrame"),
+                patch.object(window.subprocess, "Popen", side_effect=OSError("cannot start host")) as spawn,
+                patch.object(window.lifecycle, "own_process") as own,
+                patch.object(window.webbrowser, "open") as default_browser,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "окно BlockHarbor"):
+                    host.show("http://127.0.0.1:7501/#test-token")
+                self.assertEqual([call.args[0][0] for call in spawn.call_args_list],
+                                 [str(path) for path in [*browsers, helper]])
+                self.helper.assert_called_once()
+                own.assert_not_called()
+                default_browser.assert_not_called()
+                self.assertIsNone(host.native)
+                self.assertIsNone(host.host_process)
+                self.assertEqual(host.marker, "")
+                self.assertFalse(host.awaiting_registration)
+                self.assertEqual(host.registration_state(), {"attached": False, "customChrome": False, "shellKind": None})
+
+    def test_started_classic_host_failure_never_silently_switches_shells(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = window.DesktopWindow(temp)
+            self.helper.return_value = Path(temp) / "runtime" / "BlockHarborWindow.exe"
+            frame, process, release = Mock(), Mock(), Mock()
+            frame.hwnd = None
+            process.poll.return_value = None
+            with (
+                patch.object(window.sys, "platform", "win32"),
+                patch.object(window, "browser_executables", return_value=[Path(temp) / "chrome.exe"]),
+                patch.object(window, "NativeFrame", return_value=frame),
+                patch.object(window.subprocess, "Popen", return_value=process) as spawn,
+                patch.object(window.lifecycle, "own_process", return_value=release),
+            ):
+                host.show("http://127.0.0.1:7501/#test-token")
+                process.poll.return_value = 3
+                self.assertTrue(host.closed())
+                self.assertTrue(host.closed())
+                spawn.assert_called_once()
+                self.helper.assert_not_called()
+                host.close()
+                release.assert_called_once()
 
     def test_firefox_dedicated_window_without_edge(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -317,7 +381,7 @@ class HelperStartupRecoveryTests(unittest.TestCase):
         self.frames[1].app_chrome.return_value = False
         self.enterContext(patch.object(window.sys, "platform", "win32"))
         self.probe = self.enterContext(patch.object(window, "native_host_executable", return_value=self.helper))
-        self.browsers = self.enterContext(patch.object(window, "browser_executables", return_value=[self.browser]))
+        self.browsers = self.enterContext(patch.object(window, "browser_executables", return_value=[]))
         self.enterContext(patch.object(window, "NativeFrame", side_effect=self.frames))
         self.spawn = self.enterContext(patch.object(window.subprocess, "Popen", side_effect=self.processes))
         self.enterContext(patch.object(window.lifecycle, "own_process", side_effect=self.releases))
@@ -325,6 +389,9 @@ class HelperStartupRecoveryTests(unittest.TestCase):
         self.default_browser = self.enterContext(patch.object(window.webbrowser, "open"))
         self.host.show(self.url)
         self.original_marker = self.host.marker
+        # Fallback recovery re-discovers browsers once; model one becoming
+        # available after the helper was chosen because discovery was empty.
+        self.browsers.return_value = [self.browser]
 
     def test_async_initialization_failure_releases_helper_and_falls_back_exactly_once(self):
         self.processes[0].poll.return_value = 3

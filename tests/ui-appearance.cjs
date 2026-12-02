@@ -17,6 +17,25 @@ test("old theme and accent preferences retain their actual dark or light colors"
   assert.deepEqual(colors.resolve({theme: "light", accent: "green", themeColor: "#203040", accentColor: "#ff5733"}), {themeColor: "#203040", accentColor: "#ff5733"});
 });
 
+test("the original background keeps its established surfaces with any manually chosen accent", () => {
+  const expected = {
+    "--bg": "#101516", "--side": "#121819", "--card": "#192021", "--card2": "#1d2626",
+    "--text": "#f1f3ec", "--muted": "#9ba9a5", "--line": "#2b3434",
+    "--control-border": "#3a4642", "--control-fill": "#101717", "--control-hover": "#52615b",
+    "--scrollbar-thumb": "#59695d", "--button-fill": "#273131", "--button-hover": "#303b38",
+    "--code-fill": "#0f1515", "--backdrop": "#060c0cd9",
+  };
+  for (const preferences of [{}, {theme: "dark", accent: "blue"}, {themeColor: "#101516", accentColor: "#ff0088"}]) {
+    const {mode, colors: palette} = colors.palette(preferences);
+    assert.equal(mode, "dark");
+    for (const [token, value] of Object.entries(expected)) assert.equal(palette[token], value, token);
+    assert.equal(palette["--accent-fill"], colors.resolve(preferences).accentColor);
+  }
+  const standard = colors.palette({}).colors;
+  assert.equal(standard["--selection-fill"], "#242e27", "Keep the requested subtle selection on the restored surfaces");
+  assert.equal(standard["--selection-border"], "#566a47");
+});
+
 test("arbitrary colors retain the chosen base/accent and readable text on actual surfaces", () => {
   const values = ["#000000", "#ffffff", "#101516", "#edf1f4", "#ff0000", "#00ff00", "#0000ff", "#f0e524", "#931bc8"];
   for (let channel = 0; channel <= 255; channel += 17) values.push("#" + channel.toString(16).padStart(2, "0").repeat(3));

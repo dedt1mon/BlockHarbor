@@ -330,7 +330,7 @@ jobs:
         shell: pwsh
         run: ./tools/ensure_ci_webview2.ps1
 
-      - name: Verify installer fields, classic gestures and full data removal on Windows
+      - name: Verify installer fields, complete removal notices and classic gestures on Windows
         timeout-minutes: 10
         shell: pwsh
         run: |

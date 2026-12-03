@@ -8,15 +8,18 @@ if its launcher was terminated. No account credentials or command lines are kept
 from __future__ import annotations
 
 import errno
+import ctypes
 import itertools
 import json
 import os
 import re
 import secrets
 import stat
+import sys
 import threading
 import time
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 from . import lifecycle
@@ -26,6 +29,55 @@ from .store import Store
 _PROFILE_ID = re.compile(r"[a-f0-9]{32}\Z")
 MAX_RUNS = 128
 _LEGACY_GUARD = "BlockHarborRunGuard/1"
+
+
+class _DarwinProcessInfo(ctypes.Structure):
+    # Public libproc PROC_PIDTBSDINFO ABI from Apple's bsd/sys/proc_info.h.
+    # Names and credentials are never retained or exported.
+    _fields_ = [
+        ("flags", ctypes.c_uint32), ("status", ctypes.c_uint32),
+        ("exit_status", ctypes.c_uint32), ("pid", ctypes.c_uint32),
+        ("parent_pid", ctypes.c_uint32), ("credentials", ctypes.c_uint32 * 7),
+        ("names", ctypes.c_char * 48), ("files_and_groups", ctypes.c_uint32 * 5),
+        ("nice", ctypes.c_int32), ("start_seconds", ctypes.c_uint64),
+        ("start_microseconds", ctypes.c_uint64),
+    ]
+
+
+@lru_cache(maxsize=1)
+def _darwin_pidinfo():
+    library = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    function = library.proc_pidinfo
+    function.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+                         ctypes.c_void_p, ctypes.c_int]
+    function.restype = ctypes.c_int
+    return function
+
+
+def _darwin_process_identity(pid):
+    if pid >= 2**31:
+        return None  # Darwin pid_t is signed, unlike the Windows DWORD above.
+    info = _DarwinProcessInfo()
+    try:
+        count = _darwin_pidinfo()(pid, 3, 0, ctypes.byref(info), ctypes.sizeof(info))
+        if count == ctypes.sizeof(info) and info.pid == pid:
+            if info.status == 5:  # SZOMB: an unreaped exit is no longer a game.
+                return None
+            if info.start_seconds and info.start_microseconds < 1_000_000:
+                return {"pid": pid, "birth": "darwin:%d:%d" % (
+                    info.start_seconds, info.start_microseconds)}
+    except (OSError, AttributeError):
+        pass
+    # A denied/short libproc read must not make a possibly running JVM disappear.
+    # Unlike /proc, kill(pid, 0) exists on macOS. Preserve conservative ownership
+    # if the creation timestamp is unavailable, just as on Windows/Linux.
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass
+    return {"pid": pid, "birth": "unknown"}
 
 
 def process_identity(pid):
@@ -56,6 +108,8 @@ def process_identity(pid):
             return {"pid": pid, "birth": birth}
         finally:
             kernel.CloseHandle(handle)
+    if sys.platform == "darwin":
+        return _darwin_process_identity(pid)
     try:
         raw = (Path("/proc") / str(pid) / "stat").read_text()
         fields = raw[raw.rfind(")") + 2:].split()

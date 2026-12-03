@@ -2,10 +2,12 @@ name: Build and publish Windows release
 
 on:
   push:
-    branches: [main, 'preview/**']
+    branches: [main, 'preview/**', 'feature/platform-installers-*']
     paths:
       - launcher/version.py
       - .github/workflows/release.yml
+      - tools/collect_platform_release.py
+      - tests/test_platform_release_collector.py
   workflow_dispatch:
 
 permissions:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   tests:
-    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
+    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,7 +44,15 @@ jobs:
         id: dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Verify Python behavior, concurrent download targets and shipped static assets
-        run: python -m unittest discover -s tests -q
+        run: python -u tools/run_test_suite.py --output artifacts/tests-linux.json
+      - name: Save Linux Python test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-linux-tests
+          path: artifacts/tests-linux.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Verify unsigned and Authenticode-layout payloads
         run: go test tools/bootstrap_payload.go tools/bootstrap_payload_test.go
       - name: Verify native window navigation and Runtime selection policy
@@ -56,14 +66,27 @@ jobs:
           for file in ui/*.js; do node --check "$file"; done
       - name: Window lifecycle, uninstall handoff, catalog retention and shared skins
         run: |
-          node tests/window-lifecycle.cjs
-          node --test tests/ui-pack-install.cjs
-          node --test tests/ui-build-import.cjs tests/ui-datapacks.cjs
-          node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
-          node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs tests/ui-warning-install.cjs
-          node --test tests/desktop-runtime.cjs tests/ui-uninstall.cjs
-          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs tests/ui-download-arrival.cjs tests/ui-play-activity.cjs
-          node --test community-registry/worker.test.mjs community-registry/skin-registry.test.mjs
+          node --test tests/*.cjs community-registry/*.test.mjs
+      - name: Verify build import, datapacks and legacy profile controls in Chromium
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          browser="$(command -v google-chrome)"
+          test -x "$browser"
+          python -u tools/smoke_build_import_ui.py --browser "$browser" --output artifacts/ui-build-import
+          python -u tools/smoke_datapacks_ui.py --browser "$browser" --output artifacts/ui-datapacks
+          python -u tools/smoke_legacy_profiles_ui.py --browser "$browser" --output artifacts/ui-legacy-profiles
+      - name: Save import, datapack and legacy profile previews
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-ui-import-datapacks-legacy
+          path: |
+            artifacts/ui-build-import
+            artifacts/ui-datapacks
+            artifacts/ui-legacy-profiles
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Verify shared UI geometry in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python tools/smoke_ui_layout.py
@@ -127,7 +150,7 @@ jobs:
           retention-days: 14
 
   windows-session-records:
-    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
+    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: windows-latest
     timeout-minutes: 8
     permissions:
@@ -151,19 +174,19 @@ jobs:
       - name: Verify Windows archive, path and acceptance fixtures before packaging
         shell: pwsh
         run: |
-          $patterns = @("test_import_transfer_auth.py", "test_datapacks.py", "test_pack_import_acceptance.py", "test_windows_perf_preparation.py", "test_windows_perf_runner.py", "test_windows_perf_ui.py")
+          $patterns = @("test_import_transfer_auth.py", "test_datapacks.py", "test_datapacks_api.py", "test_pack_import_acceptance.py", "test_windows_perf_preparation.py", "test_windows_perf_runner.py", "test_windows_perf_ui.py", "test_platform_acceptance.py", "test_platform_update_provider.py", "test_platform_release_collector.py", "test_sessions_macos.py", "test_flatpak_standalone.py")
           foreach ($pattern in $patterns) {
             python -m unittest discover -s tests -p $pattern -q
             if ($LASTEXITCODE -ne 0) { throw "Windows fixture regression failed: $pattern" }
           }
 
-
   release:
     needs: [tests, windows-session-records]
-    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
+    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
+      actions: read
       contents: write
       id-token: write
     env:
@@ -393,11 +416,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Publish GitHub Release
+      - name: Collect verified platform packages from this exact source commit
+        timeout-minutes: 36
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          python -u tools/collect_platform_release.py --repository "$env:GITHUB_REPOSITORY" --sha "$env:GITHUB_SHA" --branch "$env:GITHUB_REF_NAME" --version "$env:RELEASE_VERSION" --output $release --wait-seconds 2100
+          if ($LASTEXITCODE -ne 0) { throw "Platform provenance or native verification failed; refusing to publish." }
+
+      - name: Save verified release packages for platform regression
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-release-packages-${{ env.RELEASE_VERSION }}
+          path: |
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-Setup-${{ env.RELEASE_VERSION }}.exe
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor.exe
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-update.json
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-signatures.json
+            ${{ runner.temp }}/blockharbor-release/SHA256SUMS.txt
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-linux-x86_64-test.flatpak
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-testing-README.txt
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-evidence.zip
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-SHA256SUMS.txt
+            ${{ runner.temp }}/blockharbor-release/platform-release-assets.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_REF -ne "refs/heads/main" -and -not $env:GITHUB_REF.StartsWith("refs/heads/preview/")) { throw "Only main and preview branches may publish GitHub Releases." }
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
           $name = "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
           $files = @(
@@ -407,6 +460,19 @@ jobs:
             (Join-Path $release "BlockHarbor-signatures.json"),
             (Join-Path $release "SHA256SUMS.txt")
           )
+          $platformNames = @(Get-Content (Join-Path $release "platform-release-assets.json") -Raw | ConvertFrom-Json)
+          $expectedPlatformNames = @(
+            "BlockHarbor-$env:RELEASE_VERSION-linux-x86_64-test.flatpak",
+            "BlockHarbor-$env:RELEASE_VERSION-platform-testing-README.txt",
+            "BlockHarbor-$env:RELEASE_VERSION-platform-evidence.zip",
+            "BlockHarbor-$env:RELEASE_VERSION-platform-SHA256SUMS.txt"
+          )
+          if ($platformNames.Count -ne $expectedPlatformNames.Count -or @(Compare-Object $platformNames $expectedPlatformNames).Count -ne 0) { throw "Unexpected platform release asset allowlist." }
+          foreach ($platformName in $platformNames) {
+            $platformPath = Join-Path $release $platformName
+            if (-not (Test-Path -LiteralPath $platformPath -PathType Leaf)) { throw "Missing verified platform asset: $platformName" }
+            $files += $platformPath
+          }
           $notes = "docs/releases/v$env:RELEASE_VERSION.md"
           if (!(Test-Path $notes)) { throw "Missing release notes: $notes" }
           $releaseFlags = @("--latest")

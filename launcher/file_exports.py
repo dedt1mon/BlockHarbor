@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 
 from .store import clean_filename
+from . import platforms
 
 
 def _windows_downloads():
@@ -43,6 +44,17 @@ def downloads_directory():
 
 def _save_stream(filename, source):
     clean_filename(filename)
+    if platforms.flatpak():
+        from . import portals
+        candidate = portals.save_file(filename)
+        # Only the destination explicitly granted by SaveFile is writable.
+        # The native dialog handles the user's overwrite confirmation.
+        descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(descriptor, "wb") as target:
+            shutil.copyfileobj(source, target, 1024 * 1024)
+            target.flush()
+            os.fsync(target.fileno())
+        return candidate
     folder = downloads_directory()
     stem, suffix = Path(filename).stem, Path(filename).suffix
     for number in range(10000):
@@ -81,6 +93,9 @@ def save_stream_to_downloads(filename: str, source) -> Path:
 
 
 def open_downloads():
+    if platforms.flatpak():
+        from . import portals
+        return portals.open_directory()
     folder = downloads_directory()
     if sys.platform == "win32":
         os.startfile(str(folder))

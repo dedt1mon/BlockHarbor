@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import json
 import os
 import secrets
 import subprocess
@@ -526,6 +527,12 @@ class DesktopWindow:
             finally:
                 if release:
                     release()
+                for pipe in (getattr(process, "stdin", None), getattr(process, "stdout", None)):
+                    if pipe is not None:
+                        try:
+                            pipe.close()
+                        except OSError:
+                            pass
         return closed
 
     def closed(self):
@@ -534,6 +541,8 @@ class DesktopWindow:
             if self.stopped:
                 return True
             self._discover()
+            if isinstance(self.native, UnixFrame):
+                return not self.native.alive()  # Owned GTK/Cocoa has no browser handoff.
             if self._native_helper and self.awaiting_registration and self.host_process is not None:
                 code = self.host_process.poll()
                 if code is not None:
@@ -594,7 +603,7 @@ class DesktopWindow:
                 return  # Manual X never becomes a fresh window after game exit.
             # An unregistered frame could not have been hidden. Its first redirect
             # or title handshake may still be in progress; reuse that same window.
-            if self.parked and self.awaiting_registration:
+            if self.parked and self.awaiting_registration and not isinstance(self.native, UnixFrame):
                 self.parked = False
                 return
             self.show(self.url)
@@ -623,6 +632,9 @@ class DesktopWindow:
             if self.native and self.native.hwnd and self.native.alive():
                 return  # A title/navigation transition is not a second app host.
             self.custom_chrome = False
+            if sys.platform == "darwin" or sys.platform.startswith("linux"):
+                self._show_unix(url)
+                return
             for exe, native_helper in self._host_candidates():
                 try:
                     native = NativeFrame()
@@ -685,6 +697,50 @@ class DesktopWindow:
                 "Не удалось открыть окно. Выбери рабочий браузер по умолчанию или установи Chrome, Brave, Chromium, Vivaldi или Firefox."
             )
 
+    def _show_unix(self, url):
+        """Give an owned GTK/Cocoa child only its private authenticated origin."""
+        profile = _private_profile(self.profile)
+        marker = secrets.token_hex(12)
+        base, fragment = url.split("#", 1)
+        address = base + "?window=" + marker + "#" + fragment
+        command = ([sys.executable, "--desktop-host"] if getattr(sys, "frozen", False)
+                   else [sys.executable, "-m", "launcher.desktop_host"])
+        process = subprocess.Popen(command, cwd=PROJECT, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   text=True, encoding="utf-8", bufsize=1)
+        response = []
+        received = threading.Event()
+
+        def read_ready():
+            try:
+                response.append(process.stdout.readline(16385))
+            finally:
+                received.set()
+
+        threading.Thread(target=read_ready, daemon=True, name="desktop-host-ready").start()
+        try:
+            process.stdin.write(json.dumps({"url": address, "profile": str(profile),
+                                            "title": WINDOW_TITLE, "width": WIDTH, "height": HEIGHT}) + "\n")
+            process.stdin.flush()
+            if not received.wait(15) or not response or json.loads(response[0]).get("ready") is not True:
+                raise RuntimeError("Не удалось запустить системное окно BlockHarbor. Проверь установку приложения и графическую сессию.")
+        except (OSError, ValueError, RuntimeError, AttributeError):
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=1)
+            process.stdin.close()
+            process.stdout.close()
+            raise RuntimeError("Не удалось запустить системное окно BlockHarbor. Проверь установку приложения и графическую сессию.") from None
+        self.host_process = process
+        self.release_host = lifecycle.own_process(process)
+        self.opened_at = time.monotonic()
+        self.awaiting_registration = True
+        self.native, self.marker = UnixFrame(process, marker), marker
+        self._native_helper = False
+
     def adjust(self, marker):
         # Only a dedicated host receives a marker. An unrelated browser's HWND
         # cannot be supplied to this endpoint; register() resolves the one-use caption.
@@ -714,3 +770,64 @@ class DesktopWindow:
                 raise ValueError("Действие относится к другому окну лаунчера.")
             self._discover()
             return self.native.control(command)
+
+
+class UnixFrame:
+    """Control only our pipe-owned GTK/Cocoa process; never another app's window."""
+
+    def __init__(self, process, marker):
+        self.process, self.marker = process, marker
+        self.pid, self.hwnd = process.pid, None
+        self.owned_host = True
+        self.lock = threading.Lock()
+
+    def alive(self):
+        return self.process.poll() is None
+
+    def register(self, marker):
+        if marker != self.marker or not self.alive():
+            return False
+        self.hwnd = self.pid  # A logical attachment, never passed to an OS API.
+        return True
+
+    def register_host(self, pid, marker):
+        return pid == self.pid and self.register(marker)
+
+    def _send(self, command):
+        with self.lock:
+            if not self.alive():
+                return False
+            try:
+                self.process.stdin.write(json.dumps({"command": command}) + "\n")
+                self.process.stdin.flush()
+                return True
+            except (OSError, ValueError):
+                return False
+
+    def focus(self):
+        return self._send("focus")
+
+    def hide(self):
+        return self._send("hide")
+
+    def close(self):
+        return self._send("close")
+
+    def control(self, command):
+        if command == "state":
+            return {"ok": self.alive(), "native": False}
+        if command not in {"minimize", "maximize", "close"}:
+            raise ValueError("Неизвестное действие окна.")
+        return {"ok": self._send(command)}
+
+    def set_icons(self):
+        pass  # The application bundle / desktop entry owns its native icon.
+
+    def set_identity(self):
+        pass
+
+    def constrain(self, **_kwargs):
+        pass  # GTK and Cocoa own sizing and native decorations.
+
+    def app_chrome(self):
+        return False

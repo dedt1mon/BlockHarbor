@@ -20,7 +20,9 @@ from launcher.store import Store
 def pack_bytes(fmt=48, *, pack=None, files=None):
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("pack.mcmeta", json.dumps({"pack": pack or {"pack_format": fmt, "description": "Scope test"}}))
+        archive.writestr(zipfile.ZipInfo("pack.mcmeta"),
+                         json.dumps({"pack": pack or {"pack_format": fmt, "description": "Scope test"}}),
+                         compress_type=zipfile.ZIP_DEFLATED)
         for name, data in files or [("data/scope/function/hello.mcfunction", "say datapack-test")]:
             # ZipInfo normalizes backslashes on Windows. Preserve deliberately
             # malformed wire names so this still exercises the archive guard.
@@ -99,11 +101,12 @@ class DatapackTests(unittest.TestCase):
 
     def test_world_install_is_isolated_and_backup_restores_exact_world(self):
         before = (self.root / "saves/One/level.dat").read_bytes()
-        preview = self.preview()
+        raw = pack_bytes()
+        preview = self.preview(raw=raw)
         self.assertIn("One", preview["targetLabel"])
         self.assertFalse(preview["paxiConsentRequired"])
         result = self.service.install(preview["token"], backup=True)
-        self.assertEqual(pack_bytes(), self.installed().read_bytes())
+        self.assertEqual(raw, self.installed().read_bytes())
         self.assertFalse((self.root / "saves/Two/datapacks").exists())
         self.assertFalse((self.store.folder(self.other) / "saves/Other/datapacks").exists())
         self.assertFalse((self.root / "config/paxi").exists())

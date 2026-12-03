@@ -1,0 +1,225 @@
+{
+  "schema": 1,
+  "python": "3.13.17",
+  "architecture": "arm64",
+  "minimumMacOS": "15.0",
+  "resolved": "2026-12-03",
+  "packages": [
+    {
+      "name": "certifi",
+      "version": "2026.10.23",
+      "wheels": [
+        {
+          "file": "certifi-2026.10.23-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl",
+          "sha256": "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1",
+          "size": 135082
+        }
+      ]
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.5.2",
+      "wheels": [
+        {
+          "file": "charset_normalizer-3.5.2-cp313-cp313-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/91/da/3c5a7798c046df7d2d68ad653cf5b6c5a8bfee225055a843c6f2f42aac1a/charset_normalizer-3.5.2-cp313-cp313-macosx_10_13_universal2.whl",
+          "sha256": "6045373d5a89a5ec71afde535db987ca28e76dfa276c2d4c818265b375d4b055",
+          "size": 366626
+        },
+        {
+          "file": "charset_normalizer-3.5.2-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/fc/ad/d07d7862a62ffa6d79d68074d14823243dd235a77c45262acbf6adeb28bf/charset_normalizer-3.5.2-py3-none-any.whl",
+          "sha256": "b6b751274acb69d77b3323d6b7dbaa3c7fdfc1eb829b7eb61d262f32e1af9685",
+          "size": 68872
+        }
+      ]
+    },
+    {
+      "name": "idna",
+      "version": "3.20",
+      "wheels": [
+        {
+          "file": "idna-3.20-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl",
+          "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+          "size": 69583
+        }
+      ]
+    },
+    {
+      "name": "minecraft-launcher-lib",
+      "version": "8.0",
+      "wheels": [
+        {
+          "file": "minecraft_launcher_lib-8.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/4d/ff/ac903044f43558af87999dda35e7a3c31d278f766e83e484b24d572fdffe/minecraft_launcher_lib-8.0-py3-none-any.whl",
+          "sha256": "ff17960c62e21ca7e21329303ae56bdefc0246de3bc9a5e1578dfa8df6604746",
+          "size": 61631
+        }
+      ]
+    },
+    {
+      "name": "pillow",
+      "version": "13.0.0",
+      "wheels": [
+        {
+          "file": "pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+          "url": "https://files.pythonhosted.org/packages/98/c8/ccede3dcc4f274b80fb49199eed1ef34ba05566c8b71976b9d1f111da2e3/pillow-13.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+          "sha256": "f11a3c1358bb3c68012a7b1f41b223c3db9f7bfde90b481df028cfe1c3363313",
+          "size": 4852187
+        }
+      ]
+    },
+    {
+      "name": "requests",
+      "version": "2.34.2",
+      "wheels": [
+        {
+          "file": "requests-2.34.2-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl",
+          "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+          "size": 73075
+        }
+      ]
+    },
+    {
+      "name": "urllib3",
+      "version": "2.8.0",
+      "wheels": [
+        {
+          "file": "urllib3-2.8.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl",
+          "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+          "size": 135717
+        }
+      ]
+    },
+    {
+      "name": "pyinstaller",
+      "version": "6.22.3",
+      "wheels": [
+        {
+          "file": "pyinstaller-6.22.3-py3-none-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/ec/af/898f70947e27f8e65d55183c780e77112e023c0b4a6fba6255d4d563a27d/pyinstaller-6.22.3-py3-none-macosx_10_13_universal2.whl",
+          "sha256": "052f4a1cd4f81092ccb7a18fe8ebc9ecf832a5917317e39fb3775af4e959b253",
+          "size": 1071847
+        }
+      ]
+    },
+    {
+      "name": "pyinstaller-hooks-contrib",
+      "version": "2026.10",
+      "wheels": [
+        {
+          "file": "pyinstaller_hooks_contrib-2026.10-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/08/10/4a6d13adaa93d0bbcfea082a78965e970cae7a8bfa82ac1557a1dc8f1cba/pyinstaller_hooks_contrib-2026.10-py3-none-any.whl",
+          "sha256": "dfc3cde20a7ce6c92e803016e66eed4b7050467e2c5f886a3745d89b258c6d6d",
+          "size": 463652
+        }
+      ]
+    },
+    {
+      "name": "altgraph",
+      "version": "0.17.5",
+      "wheels": [
+        {
+          "file": "altgraph-0.17.5-py2.py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/a9/ba/000a1996d4308bc65120167c21241a3b205464a2e0b58deda26ae8ac21d1/altgraph-0.17.5-py2.py3-none-any.whl",
+          "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+          "size": 21228
+        }
+      ]
+    },
+    {
+      "name": "macholib",
+      "version": "1.16.4",
+      "wheels": [
+        {
+          "file": "macholib-1.16.4-py2.py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/c7/d1/a9f36f8ecdf0fb7c9b1e78c8d7af12b8c8754e74851ac7b94a8305540fc7/macholib-1.16.4-py2.py3-none-any.whl",
+          "sha256": "da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea",
+          "size": 38117
+        }
+      ]
+    },
+    {
+      "name": "packaging",
+      "version": "26.4",
+      "wheels": [
+        {
+          "file": "packaging-26.4-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+          "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+          "size": 140049
+        }
+      ]
+    },
+    {
+      "name": "setuptools",
+      "version": "84.2.1",
+      "wheels": [
+        {
+          "file": "setuptools-84.2.1-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl",
+          "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+          "size": 876263
+        }
+      ]
+    },
+    {
+      "name": "pyobjc-core",
+      "version": "13.1",
+      "wheels": [
+        {
+          "file": "pyobjc_core-13.1-cp313-cp313-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/72/7b/a7302a7acbca02a4ee074825ce03a4dafac769f2a7ab147d6eb45181a9b6/pyobjc_core-13.1-cp313-cp313-macosx_10_13_universal2.whl",
+          "sha256": "1afdf8c1b153c34f21fe1ec55638752bc319e44cc323b56c3ff330e8e2b4b80c",
+          "size": 773640
+        },
+        {
+          "file": "pyobjc_core-13.1-cp313-cp313t-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/fe/7a/7343c6026988200d957074a3b3a943848895690047c967ec1f516c0913f4/pyobjc_core-13.1-cp313-cp313t-macosx_10_13_universal2.whl",
+          "sha256": "91dfc1f50fa16753817eeb6b7fbd5de1290e3ebfe1bbfce677fe914de8365122",
+          "size": 816344
+        }
+      ]
+    },
+    {
+      "name": "pyobjc-framework-Cocoa",
+      "version": "13.1",
+      "wheels": [
+        {
+          "file": "pyobjc_framework_cocoa-13.1-cp313-cp313-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/f5/71/afdc9f7c89a5448538ce362c2d4d4592669fe2e13367be84cdd70a0d8ca1/pyobjc_framework_cocoa-13.1-cp313-cp313-macosx_10_13_universal2.whl",
+          "sha256": "a1c1de3cdb469d66a7514a4c038f41eb8410f8ae1bbaf5fc56a297cd1607bf7a",
+          "size": 391768
+        },
+        {
+          "file": "pyobjc_framework_cocoa-13.1-cp313-cp313t-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/64/90/92882da221ae4a8f00e4eb14512fb392158ba203275bb5926a27cbf486aa/pyobjc_framework_cocoa-13.1-cp313-cp313t-macosx_10_13_universal2.whl",
+          "sha256": "1316e2863994355be6d57cf63a7f370484adcfb068610e69d1c3d2640d6c5e66",
+          "size": 395764
+        }
+      ]
+    },
+    {
+      "name": "pyobjc-framework-WebKit",
+      "version": "13.1",
+      "wheels": [
+        {
+          "file": "pyobjc_framework_webkit-13.1-cp313-cp313-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/ae/9e/62449ae93482b06509076e33fa278ff0ff7de949217154cebe2f158f86c2/pyobjc_framework_webkit-13.1-cp313-cp313-macosx_10_13_universal2.whl",
+          "sha256": "c3a013c9fc1062c82580b08775f6ad021471f75405793db7716d30d910ad9b3a",
+          "size": 51170
+        },
+        {
+          "file": "pyobjc_framework_webkit-13.1-cp313-cp313t-macosx_10_13_universal2.whl",
+          "url": "https://files.pythonhosted.org/packages/82/ca/85c86b43cc36fa2b8947b7e041ee5ed0118d8cd3d519601f7f24d84af3cc/pyobjc_framework_webkit-13.1-cp313-cp313t-macosx_10_13_universal2.whl",
+          "sha256": "05d6f3f8f6e729a073ed9baf5d5b44bfd8a626e7f6bbe171e1b9632735bb6f23",
+          "size": 51694
+        }
+      ]
+    }
+  ]
+}

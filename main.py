@@ -40,6 +40,7 @@ from launcher import (
     lifecycle,
     loader_catalog,
     modrinth,
+    platforms,
     preparation,
     room_bridge,
     skin_sync,
@@ -119,10 +120,7 @@ MIME = {
 
 
 def default_root():
-    return (
-        Path(os.getenv("LOCALAPPDATA") or (Path.home() / ".local" / "share"))
-        / "BlockHarbor"
-    )
+    return platforms.data_root()
 
 
 class App:
@@ -213,7 +211,8 @@ class App:
                                    commit_changes=self.care._transaction)
         self.updates = UpdateService(self.store, self.transfers, VERSION, can_install=self._can_update, request_shutdown=self._shutdown_for_update,
                                      namespace=self.coordinator.namespace, install_guard=self.coordinator.update_guard, handoff_metadata=self.coordinator.handoff,
-                                     cancel_handoff=self.coordinator.cancel_update)
+                                     cancel_handoff=self.coordinator.cancel_update,
+                                     managed_update=platforms.external_updates() if platforms.flatpak() or sys.platform == "darwin" else None)
         self.features = (self.care, self.experience, self.performance, self.packs, self.sharing, self.community, self.updates)
         self.initial_recovery = False
         self.coordinator.recover = self._recover_shared_state
@@ -2413,6 +2412,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run():
+    if sys.argv[1:] == ["--desktop-host"]:
+        from launcher.desktop_host import main as desktop_host_main
+        raise SystemExit(desktop_host_main())
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, default=default_root())
     parser.add_argument("--no-browser", action="store_true")

@@ -51,7 +51,12 @@ _MOD_NOTICES = {
 
 
 def availability(version="1.12.2"):
-    supported = version == CATALOG["minecraft"] and RELEASE_READY
+    platform_reason = ""
+    try:
+        pinned_runtime.platform_id()
+    except ValueError as exc:
+        platform_reason = str(exc)
+    supported = version == CATALOG["minecraft"] and RELEASE_READY and not platform_reason
     return {"id": "cleanroom", "name": "Cleanroom · экспериментально", "supported": supported,
             "visible": supported, "experimental": True, "minecraft": CATALOG["minecraft"],
             "loaderVersion": CATALOG["loaderVersion"], "javaVersion": CATALOG["java"]["version"],
@@ -59,7 +64,7 @@ def availability(version="1.12.2"):
             "components": [{"name": item["title"], "version": item["version"], "sha256": item["sha256"]}
                            for item in managed_mods()],
             "pending": [] if supported else list(PENDING_CHECKS), "stale": False,
-            "message": (("Закреплённая экспериментальная связка для Minecraft 1.12.2: "
+            "message": platform_reason or (("Закреплённая экспериментальная связка для Minecraft 1.12.2: "
                          + ", ".join(item["title"] + " " + item["version"] for item in managed_mods()) + ".") if supported else
                         "Cleanroom пока проходит проверку. Создание в обычном окне станет доступно после "
                         "проверки графики, сохранения, повторного открытия мира и выбранных модов на Windows.")}
@@ -271,6 +276,7 @@ def _game_files(cache, profile, progress, callbacks):
 def prepare(cache, instance, status=lambda _message: None):
     """Prepare/repair the pinned candidate, independently of release visibility."""
     from . import game
+    target_platform = pinned_runtime.platform_id()
     cache, instance = Path(cache).resolve(), Path(instance).absolute()
     pinned_runtime.contained(instance, RECEIPT)
     receipt = _read_receipt(instance)
@@ -291,7 +297,7 @@ def prepare(cache, instance, status=lambda _message: None):
         mods = [(spec, fetched(spec)) for spec in managed_mods()]
         java = pinned_runtime.ensure(cache, CATALOG["java"],
                                      lambda spec, path: _download(spec, path, transfers, progress), progress)
-        profile = profile_from_installer(installer, pinned_runtime.platform_id())
+        profile = profile_from_installer(installer, target_platform)
         installed = profile["id"]
         # Extract just the publisher's universal JAR, after authenticating the
         # enclosing installer. No scripts, native installer or processors run.
@@ -406,6 +412,8 @@ def create_test_profile(store, care, name, *, source_pid=None, status=lambda _me
 
     if type(prepare_runtime) is not bool:
         raise ValueError("Некорректный режим подготовки тестового профиля.")
+    if prepare_runtime:
+        pinned_runtime.platform_id()
     input_profile(name, "1.12.2", "cleanroom")
     with care.lock:
         review = migration_preview(store, care, source_pid) if source_pid else None

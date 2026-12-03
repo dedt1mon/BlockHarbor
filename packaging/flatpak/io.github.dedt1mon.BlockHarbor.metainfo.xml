@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.dedt1mon.BlockHarbor</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>BlockHarbor</name>
+  <summary>Minecraft Java Edition launcher</summary>
+  <summary xml:lang="ru">Лаунчер Minecraft Java Edition</summary>
+  <description>
+    <p>Manage separate Minecraft builds, import supported modpacks, and keep world backups.</p>
+    <p>This package belongs to the BlockHarbor testing channel. Linux desktop and Steam Deck acceptance results are published separately.</p>
+  </description>
+  <launchable type="desktop-id">io.github.dedt1mon.BlockHarbor.desktop</launchable>
+  <url type="homepage">https://github.com/dedt1mon/BlockHarbor</url>
+  <url type="bugtracker">https://github.com/dedt1mon/BlockHarbor/issues</url>
+  <developer id="io.github.dedt1mon"><name>DedTimon</name></developer>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="2.7.2" date="2026-12-03"/></releases>
+</component>

@@ -163,11 +163,20 @@ def run(config):
     def native_method(protocol, selector):
         return objc.signature(protocol_signature(protocols[protocol], selector))
 
+    # PyObjC 13 validates formal protocols before binding new methods to their
+    # class. Reading a selector's signature there caches metadata without its
+    # class, losing the ABI of incoming blocks. Bind the typed implementation
+    # first, then validate its inherited methods in the final delegate class.
+    # The metadata owner must already exist in the Objective-C runtime when the
+    # implementation's native trampolines are created.
+    class BlockHarborMacHostMetadata(NSObject):
+        pass
+
     for selector, (argument, value_type) in BLOCK_CALLBACKS.items():
-        objc.registerMetaDataForSelector(b"BlockHarborMacHostDelegate", selector.encode("ascii"),
+        objc.registerMetaDataForSelector(b"BlockHarborMacHostMetadata", selector.encode("ascii"),
                                          block_metadata(argument, value_type))
 
-    class BlockHarborMacHostDelegate(NSObject, protocols=list(protocols.values())):
+    class BlockHarborMacHostCallbacks(BlockHarborMacHostMetadata):
         @native_method("NSApplicationDelegate", "applicationShouldTerminateAfterLastWindowClosed:")
         def applicationShouldTerminateAfterLastWindowClosed_(self, application):
             return True
@@ -294,6 +303,9 @@ def run(config):
             alert.addButtonWithTitle_("OK")
             alert.addButtonWithTitle_("Отмена")
             completion(str(field.stringValue()) if alert.runModal() == NSAlertFirstButtonReturn else None)
+
+    class BlockHarborMacHostDelegate(BlockHarborMacHostCallbacks, protocols=list(protocols.values())):
+        pass
 
     delegate = BlockHarborMacHostDelegate.alloc().init()
     window.setDelegate_(delegate)

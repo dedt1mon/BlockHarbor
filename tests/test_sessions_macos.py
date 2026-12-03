@@ -36,13 +36,15 @@ class DarwinProcessIdentityTests(unittest.TestCase):
         signal.assert_not_called()
 
     def test_darwin_route_does_not_read_proc_files(self):
-        with patch.object(sessions.sys, "platform", "darwin"), \
+        with patch.object(sessions.os, "name", "posix"), \
+                patch.object(sessions.sys, "platform", "darwin"), \
                 patch.object(sessions, "_darwin_pidinfo", return_value=self.response()), \
                 patch.object(sessions.Path, "read_text", side_effect=AssertionError("/proc read")):
             self.assertEqual(sessions.process_identity(1234)["birth"], "darwin:1800000000:123456")
 
     def test_reused_pid_is_not_the_previous_game(self):
-        with patch.object(sessions.sys, "platform", "darwin"), \
+        with patch.object(sessions.os, "name", "posix"), \
+                patch.object(sessions.sys, "platform", "darwin"), \
                 patch.object(sessions, "_darwin_pidinfo", return_value=self.response(microseconds=123457)):
             self.assertFalse(sessions.process_alive({"pid": 1234, "birth": "darwin:1800000000:123456"}))
             self.assertTrue(sessions.process_alive({"pid": 1234, "birth": "darwin:1800000000:123457"}))

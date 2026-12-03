@@ -21,12 +21,18 @@ class PlatformDataRootTests(unittest.TestCase):
             self.assertIsNone(platforms.external_updates())
 
     def test_linux_uses_absolute_sandbox_data_path_and_preserves_legacy_fallback(self):
-        with patch.object(platforms.sys, "platform", "linux"), patch.object(platforms.Path, "home", return_value=Path("/test/home")):
-            with patch.dict(os.environ, {"XDG_DATA_HOME": "/test/home/.var/app/io.github.dedt1mon.BlockHarbor/data", "LOCALAPPDATA": "/not-linux"}):
-                self.assertEqual(main.default_root(), Path("/test/home/.var/app/io.github.dedt1mon.BlockHarbor/data/BlockHarbor"))
-            for invalid in ("", "relative-data"):
-                with patch.dict(os.environ, {"XDG_DATA_HOME": invalid, "LOCALAPPDATA": "/not-linux"}):
-                    self.assertEqual(main.default_root(), Path("/test/home/.local/share/BlockHarbor"))
+        with tempfile.TemporaryDirectory() as temporary:
+            # Mocking sys.platform does not change pathlib's host path flavour.
+            # Use a real absolute host path so this also exercises XDG on Windows.
+            home = Path(temporary).resolve()
+            sandbox = home / ".var" / "app" / platforms.APP_ID / "data"
+            with patch.object(platforms.sys, "platform", "linux"), \
+                    patch.object(platforms.Path, "home", return_value=home):
+                with patch.dict(os.environ, {"XDG_DATA_HOME": str(sandbox), "LOCALAPPDATA": "/not-linux"}):
+                    self.assertEqual(main.default_root(), sandbox / "BlockHarbor")
+                for invalid in ("", "relative-data"):
+                    with patch.dict(os.environ, {"XDG_DATA_HOME": invalid, "LOCALAPPDATA": "/not-linux"}):
+                        self.assertEqual(main.default_root(), home / ".local" / "share" / "BlockHarbor")
 
     def test_mac_uses_writable_application_support_not_bundle_or_other_platform_root(self):
         with patch.object(platforms.sys, "platform", "darwin"), \

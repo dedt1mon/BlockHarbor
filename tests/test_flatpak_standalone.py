@@ -8,6 +8,7 @@ import socket
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import smoke_flatpak_standalone as smoke
@@ -79,13 +80,39 @@ class StandaloneFlatpakTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             smoke.signing_configuration(self.root, "blockharbor-origin")
 
-    def test_live_loopback_server_is_rejected_then_closed_server_is_accepted(self):
+    def test_live_loopback_server_is_rejected(self):
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen(1)
+            server.settimeout(2)
+            url = "http://127.0.0.1:" + str(server.getsockname()[1]) + "/"
+            with self.assertRaises(ValueError):
+                smoke.stopped_loopback(url)
+            # Drain and close our accepted peer before closing the listener.
+            # An unaccepted Windows connection can make the next probe time out.
+            connection, _ = server.accept()
+            with connection:
+                connection.settimeout(2)
+                self.assertEqual(connection.recv(1), b"")
+
+    def test_only_connection_refused_proves_the_repository_stopped(self):
+        url = "http://127.0.0.1:12345/"
+        with patch.object(smoke.socket, "create_connection", side_effect=ConnectionRefusedError):
+            smoke.stopped_loopback(url)
+        for error in (TimeoutError("no reply"), PermissionError("blocked"), OSError("network failure")):
+            with self.subTest(error=type(error).__name__), \
+                    patch.object(smoke.socket, "create_connection", side_effect=error), \
+                    self.assertRaises(type(error)):
+                smoke.stopped_loopback(url)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Native closed-port probe is part of the Linux Flatpak gate.")
+    def test_closed_linux_loopback_listener_is_accepted(self):
+        # Test the real network refusal on the platform that runs this installer.
+        # Other platforms still test the live socket and strict error policy above.
         with socket.socket() as server:
             server.bind(("127.0.0.1", 0))
             server.listen(1)
             url = "http://127.0.0.1:" + str(server.getsockname()[1]) + "/"
-            with self.assertRaises(ValueError):
-                smoke.stopped_loopback(url)
         smoke.stopped_loopback(url)
 
     def test_external_or_ambiguous_origin_is_never_probed(self):

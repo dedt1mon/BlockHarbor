@@ -3,6 +3,10 @@ name: Flatpak test package and update channel
 on:
   push:
     branches: ['feature/platform-installers-*']
+    paths-ignore:
+      - docs/**
+      - README.md
+      - CHANGELOG.md
   workflow_dispatch:
     inputs:
       publish_test_channel:

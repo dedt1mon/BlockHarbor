@@ -7,6 +7,7 @@ successful gameplay, actual update delivery, GPU support, or a tested device.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -86,7 +87,7 @@ def database_snapshot(root):
     if not database.is_file():
         return {"present": False, "tables": {}}
     result = {}
-    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=3) as db:
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=3)) as db, db:
         db.execute("PRAGMA query_only = ON")
         db.execute("BEGIN")
         known = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}

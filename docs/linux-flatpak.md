@@ -41,8 +41,23 @@ Discover/центр приложений или `flatpak update io.github.dedt1m
 
 ## Что проверяет автоматическая сборка
 
-Workflow `.github/workflows/flatpak.yml` запускается для веток
-`feature/platform-installers-*` и вручную. На одноразовом Ubuntu runner он:
+На этапе подготовки 2.7.2 workflow `.github/workflows/flatpak.yml` и платформенный
+код находятся в `feature/platform-installers-20261203`. Стабильная ветка `main`
+пока сохраняет Windows 2.7.1 без этих изменений. Рабочий путь проверки сейчас —
+push в ветку `feature/platform-installers-*`, затем просмотр соответствующего
+запуска **Flatpak test package and update channel** в GitHub Actions. Он создаёт
+внутренний артефакт и не запускает `publish-test`.
+
+В YAML также объявлен `workflow_dispatch`, но для кнопки **Run workflow** файл
+workflow должен присутствовать в default branch репозитория. Перед описанной
+ниже ручной публикацией сначала требуется интегрировать туда платформенные
+изменения вместе со скриптами сборки, manifest и runtime-кодом; перенос одного
+YAML не подготовит рабочий установщик. После интеграции можно выбрать нужную
+ветку в **Actions → Flatpak test package and update channel → Run workflow**.
+Это условие ручного запуска, а не сообщение о состоявшейся интеграции или
+публикации. См. [инструкцию GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+
+На одноразовом Ubuntu runner workflow:
 
 1. Устанавливает Flatpak/Builder и официальный GNOME runtime.
 2. Создаёт временный GPG-ключ только для локального измерения.
@@ -54,14 +69,24 @@ Workflow `.github/workflows/flatpak.yml` запускается для вето�
 5. Собирает вторую версию в **тот же** репозиторий с **тем же** ключом/ID/веткой,
    выполняет `flatpak update`, проверяет новый commit, прежний origin,
    фактическую метку загруженного пакета и неизменность тестовых файлов.
-6. Открывает настоящий установленный GTK/WebKit host, проверяет загрузку
+6. Запускает настоящий установленный backend через `--no-browser --data` с новым
+   временным каталогом внутри private cache. Проверяет авторизацию `/api/state`,
+   версию, Flatpak-провайдер обновлений, стартовую сборку и SQLite; побайтово
+   сверяет production HTML/JS/CSS с исходниками. После SIGINT проверяет освобождение
+   собственного сеанса и сохранённые данные. Результат — `flatpak-backend-smoke.json`;
+   токен, полный URL и содержимое настроек в отчёт не попадают.
+7. Открывает настоящий установленный GTK/WebKit host, проверяет загрузку
    loopback-страницы, выполнение JavaScript и штатное завершение окна.
-7. После остановки HTTP-сервера создаёт **другую, пустую установку Flatpak**
+8. После остановки HTTP-сервера создаёт **другую, пустую установку Flatpak**
    через отдельный `FLATPAK_USER_DIR`, устанавливает подписанный GNOME runtime
    из Flathub, затем выполняет обычный `flatpak install` для самого `.flatpak`.
    Проверяет commit, сохранённую проверку GPG и чтение `package-info.json`
    процессом из нового sandbox. Результат — `flatpak-standalone-install-smoke.json`.
-8. Сохраняет `.flatpak`, архив репозитория, дескрипторы и JSON с результатом.
+9. Сохраняет `.flatpak`, архив репозитория, дескрипторы и JSON с результатом.
+
+Наличие шага в workflow не является результатом проверки: учитывается его JSON
+из конкретного завершившегося запуска. Backend smoke не проверяет native rendering,
+OAuth или Minecraft; эти границы отдельно указаны в его отчёте.
 
 Проверочные `.flatpakref` указывают на loopback-сервер CI, который завершается
 вместе с заданием. Они являются частью отчёта; это **не ссылка рабочего канала
@@ -83,6 +108,10 @@ standalone-установки допускает загрузку официал
 
 ## Постоянный тестовый канал
 
+**Рабочий публичный канал пока не опубликован.** Постоянный издательский ключ и
+фактический HTTPS-адрес должны быть настроены сопровождающим проекта. Локальный
+CI install→update и готовый отдельный `.flatpak` этого состояния не меняют.
+
 Публичный этап workflow требует постоянную издательскую идентичность и настоящий
 HTTPS-хостинг. Он не создаёт временный ключ вместо отсутствующего постоянного.
 Для этого подготовлены GitHub Pages и архив истории в отдельном prerelease
@@ -92,20 +121,41 @@ HTTPS-хостинг. Он не создаёт временный ключ вм�
 
 | Настройка | Назначение |
 | --- | --- |
-| Variable `BLOCKHARBOR_FLATPAK_REPO_URL` | Постоянный HTTPS URL Pages, заканчивающийся `/flatpak-test/` |
-| Variable `BLOCKHARBOR_FLATPAK_GPG_FINGERPRINT` | Полный fingerprint постоянного ключа подписи |
-| Secret `BLOCKHARBOR_FLATPAK_GPG_KEY_BASE64` | Закрытый ключ, предоставленный издателем для подписи |
+| Variable `BLOCKHARBOR_FLATPAK_REPO_URL` | Точный `<Pages base URL>/flatpak-test/`, с завершающим `/`, без логина, пароля, query и fragment |
+| Variable `BLOCKHARBOR_FLATPAK_GPG_FINGERPRINT` | Полный fingerprint постоянного GPG-ключа подписи: 40 или 64 hex-символа, не короткий key ID |
+| Secret `BLOCKHARBOR_FLATPAK_GPG_KEY_BASE64` | Base64 экспортированного закрытого GPG-ключа, соответствующего fingerprint; публичного `.gpg` недостаточно |
 | Secret `BLOCKHARBOR_FLATPAK_GPG_PASSPHRASE` | Пароль ключа |
 | GitHub Pages | Источник GitHub Actions; действующий адрес проверяется до публикации |
 
 Секреты вводятся в настройках GitHub, не в переписке и не в исходном коде.
-Первый ручной запуск выбирает `publish_test_channel=true` и
-`initialize_repository=true`. Следующие выбирают `initialize_repository=false`:
-они восстанавливают предыдущий OSTree-репозиторий и проверяют прежние ID, ветку,
-URL, fingerprint и целостность. Изменение идентичности останавливает сборку.
+Для запуска нужны права записи в репозиторий и разрешение deployment в environment
+`github-pages` из выбранной ветки. Перед ручным запуском должно быть выполнено
+условие default branch из предыдущего раздела. Оба input по умолчанию выключены;
+публикация требует явного `publish_test_channel=true` и успешного `local-update`.
+
+Для **первой** публикации, когда prerelease `flatpak-test-channel` ещё отсутствует,
+выбирают `initialize_repository=true`. Workflow создаёт новый подписанный репозиторий
+с постоянным ключом. При наличии этого prerelease первый режим намеренно прекращает
+работу: он не переинициализирует существующий канал.
+
+Для последующих публикаций выбирают `initialize_repository=false`. Workflow
+загружает `BlockHarbor-flatpak-repository.tar.gz` из того же prerelease и передаёт
+его сборщику через `--previous-repo-archive`. Без прежнего архива этот режим
+не создаёт пустую замену. Сборщик проверяет `ostree fsck` и совпадение
+`blockharbor-channel.json`: app ID, `test`, `x86_64`, collection ID
+`io.github.dedt1mon.BlockHarbor.Test`, URL, fingerprint и `localTestOnly=false`.
+Поэтому архив локальной CI-проверки с временным ключом и loopback URL нельзя
+использовать как начальную историю публичного канала.
+
+Архив следующего состояния и установочные файлы сохраняются в prerelease **до**
+deployment Pages. Сопровождающий сохраняет постоянный ключ отдельно и не удаляет
+prerelease с историей: следующие обновления используют оба. Публикуется только
+публичный GPG-ключ; временный keyring runner удаляется. Смена ключа, URL или
+идентичности приложения требует отдельного плана миграции и не проходит как
+обычное обновление.
 
 После успешной публикации реальная ссылка для тестировщика имеет вид
-`<настроенный URL>/io.github.dedt1mon.BlockHarbor.flatpakref`. До появления
+`<BLOCKHARBOR_FLATPAK_REPO_URL>io.github.dedt1mon.BlockHarbor.flatpakref`. До появления
 опубликованного репозитория такой адрес не размещают как кнопку скачивания.
 
 ## Приёмка Ubuntu, Fedora KDE и Steam Deck

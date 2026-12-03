@@ -18,7 +18,7 @@ class PlatformAcceptanceTests(unittest.TestCase):
         self.base = Path(self.temporary.name).resolve()
         self.root = self.base / "fresh"
         acceptance.initialize(self.root)
-        with sqlite3.connect(self.root / "settings.sqlite3") as db:
+        with contextlib.closing(sqlite3.connect(self.root / "settings.sqlite3")) as db, db:
             db.executescript("""
                 CREATE TABLE profiles(id TEXT PRIMARY KEY, name TEXT, version TEXT, loader TEXT);
                 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);
@@ -54,7 +54,7 @@ class PlatformAcceptanceTests(unittest.TestCase):
 
     def test_changed_setting_is_detected_without_reporting_its_value(self):
         before = acceptance.snapshot(self.root)
-        with sqlite3.connect(self.root / "settings.sqlite3") as db:
+        with contextlib.closing(sqlite3.connect(self.root / "settings.sqlite3")) as db, db:
             db.execute("UPDATE settings SET value='4096' WHERE key='memory'")
         result = acceptance.compare(before, acceptance.snapshot(self.root))
         self.assertFalse(result["databaseUnchanged"])

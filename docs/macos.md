@@ -93,8 +93,20 @@ Installer или Apple Distribution не подходит для этого пу
 ### GitHub Actions
 
 `.github/workflows/macos.yml` создаёт внутренний артефакт при изменении файлов упаковки
-на `main` или `feature/platform-installers-*`. Ручной `workflow_dispatch` позволяет
-выбрать подписанный кандидат. Этот workflow **никогда не публикует GitHub Release**.
+на `main` или `feature/platform-installers-*`. Этот workflow **никогда не публикует
+GitHub Release**.
+
+Для ручного запуска через **Actions → Build internal Apple Silicon DMG → Run workflow**
+файл `macos.yml` с `workflow_dispatch` должен сначала находиться в основной ветке
+репозитория (`main`): это [условие GitHub для ручного запуска](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+Пока рецептура есть только в `feature/platform-installers-*`, внутреннюю сборку
+запускает push изменений в файлах, перечисленных в `on.push.paths`; наличие успешного
+такого прогона не означает, что кнопка ручного запуска уже доступна.
+
+После включения workflow в `main` владелец выбирает проверяемую ветку в **Branch**
+и режим `internal` либо `notarized-candidate`. До этого подписанный кандидат можно
+собрать на своём Mac командой из предыдущего раздела. Назначать другую ветку
+репозитория основной или менять канал Windows-релиза ради ручного запуска не требуется.
 
 Для режима `notarized-candidate` владелец задаёт переменную
 `BLOCKHARBOR_MACOS_SIGN_IDENTITY` с полным именем Developer ID Application и секреты:

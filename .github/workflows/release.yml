@@ -2,7 +2,7 @@ name: Build and publish Windows release
 
 on:
   push:
-    branches: [main, 'preview/**']
+    branches: [main, 'preview/**', 'feature/platform-installers-*']
     paths:
       - launcher/version.py
       - .github/workflows/release.yml
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   tests:
-    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
+    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -127,7 +127,7 @@ jobs:
           retention-days: 14
 
   windows-session-records:
-    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
+    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: windows-latest
     timeout-minutes: 8
     permissions:
@@ -151,7 +151,7 @@ jobs:
 
   release:
     needs: [tests, windows-session-records]
-    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
+    if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -384,11 +384,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Save verified Windows packages for platform regression
+        if: startsWith(github.ref, 'refs/heads/feature/platform-installers-')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-platform-candidate-${{ env.RELEASE_VERSION }}
+          path: |
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-Setup-${{ env.RELEASE_VERSION }}.exe
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor.exe
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-update.json
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-signatures.json
+            ${{ runner.temp }}/blockharbor-release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if ($env:GITHUB_REF -ne "refs/heads/main" -and -not $env:GITHUB_REF.StartsWith("refs/heads/preview/")) { throw "Only main and preview branches may publish GitHub Releases." }
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
           $name = "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
           $files = @(

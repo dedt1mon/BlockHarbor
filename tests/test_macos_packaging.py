@@ -178,6 +178,22 @@ class MacOSRecipeTests(unittest.TestCase):
 
 
 class CocoaProtocolTests(unittest.TestCase):
+    def test_delegate_signature_comes_from_its_runtime_protocol(self):
+        class Protocol:
+            def descriptionForInstanceMethod_(self, selector):
+                self.observed = selector
+                return selector, b"B@:@"
+        protocol = Protocol()
+        self.assertEqual(macos_window.protocol_signature(protocol, "applicationShouldTerminateAfterLastWindowClosed:"), b"B@:@")
+        self.assertEqual(protocol.observed, b"applicationShouldTerminateAfterLastWindowClosed:")
+
+    def test_missing_native_protocol_method_fails_instead_of_guessing_its_abi(self):
+        class Protocol:
+            def descriptionForInstanceMethod_(self, selector):
+                return None
+        with self.assertRaises(RuntimeError):
+            macos_window.protocol_signature(Protocol(), "unknown:")
+
     def test_private_webkit_store_is_stable_but_separate_between_profiles(self):
         self.assertEqual(macos_window.store_identifier("/data/a"), macos_window.store_identifier("/data/a"))
         self.assertNotEqual(macos_window.store_identifier("/data/a"), macos_window.store_identifier("/data/b"))

@@ -51,6 +51,21 @@ def read_commands(stream, dispatch):
         dispatch("close")
 
 
+def protocol_signature(protocol, selector):
+    """Use the installed OS protocol's ABI, including BOOL and block encodings.
+
+    PyObjC 13 validates formal conformance exactly. With several protocols on one
+    class, relying on NSObject's fallback metadata can infer a different signature.
+    Explicit runtime signatures retain that validation instead of bypassing it.
+    """
+    encoded = selector.encode("ascii")
+    description = protocol.descriptionForInstanceMethod_(encoded)
+    if (not description or description[0] != encoded
+            or not isinstance(description[1], bytes) or not description[1]):
+        raise RuntimeError("Required native delegate selector is unavailable.")
+    return description[1]
+
+
 def run(config):
     if sys.platform != "darwin":
         raise RuntimeError("The Cocoa desktop host requires macOS.")
@@ -120,27 +135,36 @@ def run(config):
         except (AttributeError, TypeError, ValueError):
             return False
 
-    class Delegate(NSObject, protocols=[
-        objc.protocolNamed("WKNavigationDelegate"), objc.protocolNamed("WKUIDelegate"),
-        objc.protocolNamed("NSWindowDelegate"), objc.protocolNamed("NSApplicationDelegate"),
-        objc.protocolNamed("WKDownloadDelegate"),
-    ]):
+    protocols = {name: objc.protocolNamed(name) for name in (
+        "WKNavigationDelegate", "WKUIDelegate", "NSWindowDelegate",
+        "NSApplicationDelegate", "WKDownloadDelegate",
+    )}
+
+    def native_method(protocol, selector):
+        return objc.signature(protocol_signature(protocols[protocol], selector))
+
+    class Delegate(NSObject, protocols=list(protocols.values())):
+        @native_method("NSApplicationDelegate", "applicationShouldTerminateAfterLastWindowClosed:")
         def applicationShouldTerminateAfterLastWindowClosed_(self, application):
             return True
 
+        @native_method("NSWindowDelegate", "windowWillClose:")
         def windowWillClose_(self, notification):
             app.terminate_(None)
 
+        @native_method("WKNavigationDelegate", "webView:didFailProvisionalNavigation:withError:")
         def webView_didFailProvisionalNavigation_withError_(self, webview, navigation, error):
             # NSError.localizedDescription/userInfo can contain the authenticated
             # URL. Only the domain/code are diagnostic, never credentials.
             print(json.dumps({"event": "navigation-error", "phase": "provisional",
                               "domain": str(error.domain()), "code": int(error.code())}), flush=True)
 
+        @native_method("WKNavigationDelegate", "webView:didFailNavigation:withError:")
         def webView_didFailNavigation_withError_(self, webview, navigation, error):
             print(json.dumps({"event": "navigation-error", "phase": "navigation",
                               "domain": str(error.domain()), "code": int(error.code())}), flush=True)
 
+        @native_method("WKNavigationDelegate", "webView:decidePolicyForNavigationAction:decisionHandler:")
         def webView_decidePolicyForNavigationAction_decisionHandler_(self, webview, action, decision):
             address = str(action.request().URL().absoluteString())
             download_url = address.removeprefix("blob:")
@@ -155,6 +179,7 @@ def run(config):
             if action.navigationType() == WKNavigationTypeLinkActivated:
                 open_external(address)
 
+        @native_method("WKNavigationDelegate", "webView:decidePolicyForNavigationResponse:decisionHandler:")
         def webView_decidePolicyForNavigationResponse_decisionHandler_(self, webview, response, decision):
             address = str(response.response().URL().absoluteString())
             if not allowed_navigation(address.removeprefix("blob:"), origin):
@@ -163,12 +188,15 @@ def run(config):
             decision(WKNavigationResponsePolicyAllow if response.canShowMIMEType()
                      else WKNavigationResponsePolicyDownload)
 
+        @native_method("WKNavigationDelegate", "webView:navigationAction:didBecomeDownload:")
         def webView_navigationAction_didBecomeDownload_(self, webview, action, download):
             download.setDelegate_(self)
 
+        @native_method("WKNavigationDelegate", "webView:navigationResponse:didBecomeDownload:")
         def webView_navigationResponse_didBecomeDownload_(self, webview, response, download):
             download.setDelegate_(self)
 
+        @native_method("WKDownloadDelegate", "download:decideDestinationUsingResponse:suggestedFilename:completionHandler:")
         def download_decideDestinationUsingResponse_suggestedFilename_completionHandler_(
                 self, download, response, filename, completion):
             panel = NSSavePanel.savePanel()
@@ -179,6 +207,7 @@ def run(config):
             panel.beginSheetModalForWindow_completionHandler_(
                 window, lambda result: completion(panel.URL() if result == NSModalResponseOK else None))
 
+        @native_method("WKUIDelegate", "webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:")
         def webView_createWebViewWithConfiguration_forNavigationAction_windowFeatures_(
                 self, webview, web_configuration, action, features):
             address = str(action.request().URL().absoluteString())
@@ -188,6 +217,7 @@ def run(config):
                 open_external(address)
             return None
 
+        @native_method("WKUIDelegate", "webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:")
         def webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler_(
                 self, webview, parameters, frame, completion):
             if not same_frame(frame):
@@ -201,6 +231,7 @@ def run(config):
             panel.beginSheetModalForWindow_completionHandler_(
                 window, lambda response: completion(panel.URLs() if response == NSModalResponseOK else None))
 
+        @native_method("WKUIDelegate", "webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:")
         def webView_runJavaScriptAlertPanelWithMessage_initiatedByFrame_completionHandler_(
                 self, webview, message, frame, completion):
             if same_frame(frame):
@@ -211,6 +242,7 @@ def run(config):
                 alert.runModal()
             completion()
 
+        @native_method("WKUIDelegate", "webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:")
         def webView_runJavaScriptConfirmPanelWithMessage_initiatedByFrame_completionHandler_(
                 self, webview, message, frame, completion):
             if not same_frame(frame):
@@ -223,6 +255,7 @@ def run(config):
             alert.addButtonWithTitle_("Отмена")
             completion(alert.runModal() == NSAlertFirstButtonReturn)
 
+        @native_method("WKUIDelegate", "webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:")
         def webView_runJavaScriptTextInputPanelWithPrompt_defaultText_initiatedByFrame_completionHandler_(
                 self, webview, prompt, default, frame, completion):
             if not same_frame(frame):

@@ -818,13 +818,7 @@ function profile() {
   const draft = characterDraft();
   const pick = btn("pickSkin", "Выбрать скин игрока", "image");
   return (
-    head(
-      "Профиль",
-      hasBuild
-        ? ""
-        : btn("create", "Новая сборка", "plus", "main") +
-            btn("importBuild", "Загрузить сборку", "download"),
-    ) +
+    head("Профиль") +
     '<div class="profile-panels"><section class="panel side-panel"><div class="skin-stage" id="skinStage">' +
     (state.skin || draft.file
       ? '<img id="skinPreview" alt="Персонаж с выбранным скином">'

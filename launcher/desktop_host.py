@@ -85,12 +85,15 @@ def main():
     except Exception as exc:
         # Never print config, URL, cookies, or exception arguments containing a
         # private URL. Native diagnostics go to the launcher's private host log.
-        print('{"ready":false,"error":"Не удалось запустить системное окно BlockHarbor."}', flush=True)
-        # Stack frames identify a missing toolkit/selector in CI without
-        # printing exception arguments, which could contain a private URL.
+        # Emit bounded, sanitized frames before the failure reply: the parent
+        # may reap the failed child as soon as it receives ready=false.
         import traceback
-        print("Desktop host: " + type(exc).__name__, file=sys.stderr)
-        print("".join(traceback.format_tb(exc.__traceback__)), file=sys.stderr)
+        frames = [{"file": Path(frame.f_code.co_filename).name,
+                   "line": line, "function": frame.f_code.co_name}
+                  for frame, line in traceback.walk_tb(exc.__traceback__)]
+        print(json.dumps({"event": "desktop-host-error", "type": type(exc).__name__,
+                          "frames": frames[-20:]}), file=sys.stderr, flush=True)
+        print('{"ready":false,"error":"Не удалось запустить системное окно BlockHarbor."}', flush=True)
         return 1
 
 

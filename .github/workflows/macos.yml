@@ -54,6 +54,10 @@ jobs:
           python -m unittest discover -s tests -p 'test_macos_packaging.py' -v
           python -m unittest discover -s tests -p 'test_sessions_macos.py' -v
           python -m unittest discover -s tests -p 'test_session*.py' -q
+      - name: Verify native Cocoa initialization before packaging
+        run: |
+          python tools/smoke_macos_bundle.py --source-initialization \
+            --output "$RUNNER_TEMP/macos-source-initialization.json"
       - name: Prepare publisher keychain only for signed candidates
         if: env.MACOS_BUILD_MODE == 'notarized-candidate'
         env:
@@ -86,6 +90,7 @@ jobs:
             ${{ runner.temp }}/BlockHarbor-macOS/*.dmg
             ${{ runner.temp }}/BlockHarbor-macOS/*.json
             ${{ runner.temp }}/BlockHarbor-macOS/SHA256SUMS.txt
+            ${{ runner.temp }}/macos-source-initialization.json
           if-no-files-found: warn
           retention-days: 14
       - name: Remove temporary publisher keychain

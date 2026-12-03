@@ -19,15 +19,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
-def smoke(app, output):
+def smoke(app, output, *, source_initialization=False):
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise RuntimeError("Run the frozen host smoke test on Apple Silicon macOS.")
-    executable = Path(app) / "Contents" / "MacOS" / "BlockHarbor"
+    command = ([sys.executable, str(Path(__file__).resolve().parents[1] / "main.py"), "--desktop-host"]
+               if source_initialization else [str(Path(app) / "Contents" / "MacOS" / "BlockHarbor"), "--desktop-host"])
     loaded = threading.Event()
     requests = []
     native_events = []
     diagnostics = deque(maxlen=200)
-    report = {"schema": 1, "status": "RUNNING", "scope": "frozen-cocoa-host-only",
+    report = {"schema": 1, "status": "RUNNING",
+              "scope": "source-cocoa-initialization-only" if source_initialization else "frozen-cocoa-host-only",
               "architecture": platform.machine(), "macOS": platform.mac_ver()[0],
               "checks": {}, "notValidated": ["native file selection", "Microsoft sign-in", "Minecraft",
                                              "physical GPU", "clean Mac Gatekeeper", "launcher update"]}
@@ -57,7 +59,7 @@ def smoke(app, output):
         profile = Path(temporary) / "window-profile"
         profile.mkdir()
         replies = queue.Queue()
-        process = subprocess.Popen([str(executable), "--desktop-host"], stdin=subprocess.PIPE,
+        process = subprocess.Popen(command, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         def listen():
             for line in process.stdout:
@@ -89,11 +91,17 @@ def smoke(app, output):
                 raise RuntimeError("Frozen Cocoa host did not report readiness within 30 seconds.") from None
             if ready.get("ready") is not True:
                 raise RuntimeError("Frozen Cocoa host reported a startup failure.")
-            report["checks"].update(frozenDesktopDispatch="PASS", nativeWindowReady="PASS")
-            report["stage"] = "loopback-javascript"
-            if not loaded.wait(timeout=30):
-                raise RuntimeError("Frozen Cocoa host did not render its loopback JavaScript page.")
-            report["checks"]["loopbackJavaScript"] = "PASS"
+            report["checks"]["sourceDesktopDispatch" if source_initialization else "frozenDesktopDispatch"] = "PASS"
+            report["checks"]["nativeWindowReady"] = "PASS"
+            if not source_initialization:
+                report["stage"] = "loopback-javascript"
+                if not loaded.wait(timeout=30):
+                    raise RuntimeError("Frozen Cocoa host did not render its loopback JavaScript page.")
+                report["checks"]["loopbackJavaScript"] = "PASS"
+            else:
+                # The system Python executable has its own Info.plist/ATS policy.
+                # Rendering is tested separately using the final app bundle.
+                report["checks"]["loopbackJavaScript"] = "NOT_RUN"
             report["stage"] = "window-commands-and-exit"
             for command in ("hide", "focus", "minimize", "focus", "maximize", "close"):
                 process.stdin.write(json.dumps({"command": command}) + "\n")
@@ -108,8 +116,13 @@ def smoke(app, output):
             raise
         finally:
             if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
+                try:
+                    # ready=false is a failure handshake; preserve diagnostics
+                    # emitted immediately afterwards before terminating a hang.
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
             report["exitCode"] = process.returncode
             try:
                 process.stdin.close()
@@ -131,7 +144,9 @@ def smoke(app, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", required=True, type=Path)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--app", type=Path)
+    target.add_argument("--source-initialization", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    print(json.dumps(smoke(args.app, args.output), indent=2))
+    print(json.dumps(smoke(args.app, args.output, source_initialization=args.source_initialization), indent=2))

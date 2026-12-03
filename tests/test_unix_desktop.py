@@ -47,14 +47,47 @@ class DesktopOriginTests(unittest.TestCase):
         self.assertEqual(list(desktop_host.commands(io.StringIO("x" * (desktop_host.MAX_MESSAGE + 1)))), ["close"])
 
     def test_invalid_host_configuration_fails_without_printing_private_url(self):
-        output = io.StringIO()
+        output, diagnostics = io.StringIO(), io.StringIO()
         value = {"url": "https://example.com/#DO_NOT_LOG_TOKEN", "profile": "/tmp"}
         with patch.object(desktop_host.sys, "stdin", io.StringIO(json.dumps(value) + "\n")), \
-                contextlib.redirect_stdout(output):
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
             self.assertEqual(desktop_host.main(), 1)
         self.assertFalse(json.loads(output.getvalue())["ready"])
-        self.assertNotIn("DO_NOT_LOG_TOKEN", output.getvalue())
-        self.assertNotIn("example.com", output.getvalue())
+        self.assertNotIn("DO_NOT_LOG_TOKEN", output.getvalue() + diagnostics.getvalue())
+        self.assertNotIn("example.com", output.getvalue() + diagnostics.getvalue())
+
+    def test_native_failure_flushes_sanitized_frames_before_failure_reply(self):
+        events = []
+
+        class RecordingStream(io.StringIO):
+            def __init__(self, label):
+                super().__init__()
+                self.label = label
+
+            def flush(self):
+                events.append((self.label, self.getvalue()))
+
+        output, diagnostics = RecordingStream("reply"), RecordingStream("diagnostics")
+        native = types.ModuleType("launcher.macos_window")
+
+        def failing_native(config):
+            raise TypeError("Native failure for " + config["url"])
+
+        native.run = failing_native
+        with tempfile.TemporaryDirectory() as directory:
+            value = {"url": "http://127.0.0.1:42391/#DO_NOT_LOG_TOKEN", "profile": directory}
+            with patch.object(desktop_host.sys, "platform", "darwin"), \
+                    patch.object(desktop_host.sys, "stdin", io.StringIO(json.dumps(value) + "\n")), \
+                    patch.dict(sys.modules, {"launcher.macos_window": native}), \
+                    contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
+                self.assertEqual(desktop_host.main(), 1)
+        self.assertEqual(events[0][0], "diagnostics")
+        self.assertEqual(events[-1][0], "reply")
+        report = json.loads(diagnostics.getvalue())
+        self.assertEqual(report["type"], "TypeError")
+        self.assertEqual(report["frames"][-1]["function"], "failing_native")
+        self.assertNotIn("DO_NOT_LOG_TOKEN", output.getvalue() + diagnostics.getvalue())
+        self.assertNotIn("127.0.0.1", output.getvalue() + diagnostics.getvalue())
 
     def test_flatpak_auth_uses_portal_and_never_falls_back_to_host_commands(self):
         gio = types.SimpleNamespace(AppInfo=types.SimpleNamespace(launch_default_for_uri=Mock(return_value=True)))

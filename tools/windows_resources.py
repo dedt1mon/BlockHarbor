@@ -6,10 +6,23 @@ relocates data RVAs and includes the resulting .rsrc section in the native EXE.
 
 from __future__ import annotations
 
+import ast
 import struct
 from pathlib import Path
 
-VERSION = (2, 6, 24, 0)
+def _application_version():
+    source = Path(__file__).resolve().parents[1] / "launcher" / "version.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    value = next(ast.literal_eval(node.value) for node in tree.body
+                 if isinstance(node, ast.Assign)
+                 and any(isinstance(target, ast.Name) and target.id == "VERSION" for target in node.targets))
+    parts = value.split(".")
+    if len(parts) != 3 or any(not part.isascii() or not part.isdecimal() or int(part) > 65535 for part in parts):
+        raise ValueError("The application version must fit the Windows version resource.")
+    return (*map(int, parts), 0)
+
+
+VERSION = _application_version()
 
 
 def _aligned(data):

@@ -1,0 +1,181 @@
+{
+  "format": "BlockHarborNativeBtaAcceptance/1",
+  "date": "2026-12-03",
+  "result": "PASS_SCOPED",
+  "scope": "Linux software-rendered native client; isolated official BTA 8.0.1 import, create/save/quit/relaunch/reopen only",
+  "officialArchive": {
+    "filename": "bta.v8.0.1.mmc.zip",
+    "sha256": "22fca951e22f9572e2e23437ce828bb67424f773eb913082e2e36aa917764236",
+    "size": 23480724
+  },
+  "recipeSha256": "fa9aad60f0bcda7a96ae0b97b9c05fa791f94ce9fa9d00fc7264b864b419d3ad",
+  "sourcesAtLaunch": {
+    "launcher/bta.py": "8508a9a0c5b010774481d2b870a67bae971572944097eeff5e6dae1c23e479a7",
+    "launcher/bta_catalog.json": "0472345abb99c221573bdd579022bc89ae26ad6ada199418ee70601a7ee2c98b",
+    "launcher/game.py": "79b3968d388e7bb705fe76ec38aebadea74179ce9101de1046e7d738802e8555",
+    "launcher/build_import.py": "9227af80da3ca2a6c01f16e2d63cc1c4b19f3ca6669393aa2270be2d670363fd",
+    "launcher/pack_sources.py": "8bbcf6bd441cabb824a930f130bd21bc56d59fdd8301f0430086c0304a025b36"
+  },
+  "environment": {
+    "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "display": "Xorg dummy 1280x720; game window 854x480",
+    "rendering": "Mesa llvmpipe; LIBGL_ALWAYS_SOFTWARE=1",
+    "audio": "ALSOFT_DRIVERS=null test environment; audible output NOT_RUN",
+    "usernameMode": "local test account; online skins/authentication NOT_RUN",
+    "runtimeCache": "Previously downloaded, independently hash-verified artifacts were reused. This native cycle is a clean profile import, not a completely empty runtime-cache download."
+  },
+  "launches": [
+    {
+      "time": 1796306464.5431745,
+      "event": "launch",
+      "pid": 154
+    },
+    {
+      "time": 1796306810.9513364,
+      "event": "launch",
+      "pid": 496
+    }
+  ],
+  "checks": {
+    "officialProfileImport": "PASS",
+    "firstMenuResources": "PASS",
+    "soundFilesPinnedPrepared": 271,
+    "missingSoundDownloadBanner": "ABSENT_ON_FINAL_RECIPE",
+    "createWorld": "PASS",
+    "placeBlock": "PASS",
+    "firstSaveAndQuit": "PASS",
+    "firstJvmExitCode": 0,
+    "distinctSecondJvm": "PASS",
+    "reopenSameWorld": "PASS",
+    "persistentBlockAndHotbar": "PASS",
+    "persistentCoordinates": [
+      -307.5,
+      141.0,
+      291.5
+    ],
+    "secondSaveAndQuit": "PASS_OBSERVED_MENU_AND_SHUTDOWN_LOG",
+    "secondJvmExitCode": "NOT_RECORDED_BY_HARNESS",
+    "windows11": "NOT_RUN",
+    "physicalGpu": "NOT_RUN",
+    "audibleAudio": "NOT_RUN",
+    "coldRuntimeDownload": "PASS in separate bta-cold-runtime-import-2026-12-03.json: 36 real HTTPS runtime downloads, 2 real sound cache misses; downloaded runtime bytes match native reference"
+  },
+  "worldAfterSecondQuit": {
+    "levelName": "BTAFinal",
+    "seed": 2253149140963066204,
+    "lastPlayed": 1796307097256,
+    "daylightCycle": 1,
+    "playerPosition": null,
+    "sha256": "88e2e79b20cbce48c807b2011af6f49d750847ab9eab3614cc24dacff9ae0108"
+  },
+  "limitations": [
+    "No claim of all MultiMC/Prism profile compatibility",
+    "No Windows, physical GPU, multiplayer or audible audio acceptance",
+    "Second process exit code was not separately polled before harness stop; normal Shutting Down log and disappeared game window are retained"
+  ],
+  "evidence": [
+    {
+      "file": "bta/first-menu.png",
+      "sha256": "8737b95e0317e299b7731488899a0181057dff064ee9e5e849d8d334513460b6",
+      "size": 108850,
+      "scope": "Final recipe first native menu: textures/text, no missing sound download banner",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/first-menu.png"
+    },
+    {
+      "file": "bta/placed-brick.png",
+      "sha256": "fcfe1e081f8679b8aaa3bdb8fe540286139721e67377b39907d7a295d2e0766c",
+      "size": 182617,
+      "scope": "Placed Clay Bricks in first JVM world",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/placed-brick.png"
+    },
+    {
+      "file": "bta/saved-world-list.png",
+      "sha256": "19372536161d987ac070ae5a56a194a1ef87d6787276710b71cdf1abd5110243",
+      "size": 14629,
+      "scope": "Second JVM shows persisted BTAFinal world",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/saved-world-list.png"
+    },
+    {
+      "file": "bta/reopened-brick.png",
+      "sha256": "927db783b0b92f7aba294ddc56953ef76412b98e599d1744c3734c2b3295630c",
+      "size": 200060,
+      "scope": "Second JVM reopened same world: placed block, hotbar and coordinates preserved",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/reopened-brick.png"
+    },
+    {
+      "file": "bta/final-title.png",
+      "sha256": "9c2387ab0d4a2d6d99d1bdbc47ae0aaa59d7bfbc2457df157bf9d9f27286cb74",
+      "size": 266501,
+      "scope": "Second world saved and returned to title",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/final-title.png"
+    },
+    {
+      "file": "bta/final-quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Window disappeared after Quit Game",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/final-quit.png"
+    },
+    {
+      "file": "bta/report.json",
+      "sha256": "78b3fbda98e7312a7afd90d3ba8d15c8b9f3774f68ab69fbbef374adc4682110",
+      "size": 14113,
+      "scope": "Raw native harness evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/report.json"
+    },
+    {
+      "file": "bta/xorg.log",
+      "sha256": "335acce92a4ba5635ed7f2fa90b0009773309f0af8845df718c893ed04564a53",
+      "size": 57491,
+      "scope": "Raw native harness evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/xorg.log"
+    },
+    {
+      "file": "bta/logs/latest.log",
+      "sha256": "4ee3ac11d9d558938c7fd6d7a083151937e3ffad2fc2360f3e2ca3350f8bb130",
+      "size": 4595,
+      "scope": "Actual client log; final and previous JVMs",
+      "sourcePath": "/workspace/scratch/78379a9fb193/bta-runtime/instances/035b3e35c16e4a758a7c18f83c795f3b/logs/latest.log"
+    },
+    {
+      "file": "bta/logs/2026-12-03-1.log.gz",
+      "sha256": "404985bec9a88f5331527d8ec6826de9915ff0233d23c2cf06c11efd1b27b4ee",
+      "size": 1688,
+      "scope": "Actual client log; final and previous JVMs",
+      "sourcePath": "/workspace/scratch/78379a9fb193/bta-runtime/instances/035b3e35c16e4a758a7c18f83c795f3b/logs/2026-12-03-1.log.gz"
+    },
+    {
+      "file": "bta/logs/launcher-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "scope": "Actual client log; final and previous JVMs",
+      "sourcePath": "/workspace/scratch/78379a9fb193/bta-runtime/instances/035b3e35c16e4a758a7c18f83c795f3b/logs/launcher-stderr.log"
+    },
+    {
+      "file": "bta/harness.log",
+      "sha256": "280070b11420db056960222333534b9d0da021e68f9895ede20716567a0cf059",
+      "size": 100528,
+      "scope": "Raw import/install/launch and native input events",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final.log"
+    },
+    {
+      "file": "bta/harness.py",
+      "sha256": "6904a4286f9ea132cd9629a3f06e6971b7c19deea9c7fafb5e77b10947ea174e",
+      "size": 6279,
+      "scope": "Test-only native Xorg/XTest harness source",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta_client_final.py"
+    }
+  ],
+  "releaseGateChanged": false,
+  "sourceChangesSinceRun": {
+    "launcher/bta.py": {
+      "scope": "Preview sound-label formatting and correction of the TransferManager destination root to game-cache. Native launch command and downloaded runtime bytes are unchanged.",
+      "verification": "The label-only intermediate change was reconstructed against the exact original source SHA256. The later download-root change is validated by real cold runtime import and file-for-file equivalence in the two referenced follow-up reports.",
+      "additionalChange": "TransferManager root corrected to game-cache so empty-cache downloads remain within allowed destination. Actual cold import and runtime equivalence verified separately."
+    }
+  },
+  "followupReports": [
+    "bta-final-import-equivalence-2026-12-03.json",
+    "bta-cold-runtime-import-2026-12-03.json"
+  ]
+}

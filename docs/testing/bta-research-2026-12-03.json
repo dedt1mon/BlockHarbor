@@ -1,0 +1,418 @@
+{
+  "checkedAt": "2026-12-03",
+  "scope": "One official Better than Adventure! 8.0.1 MultiMC/Prism instance; no arbitrary MultiMC support",
+  "sources": [
+    "https://www.betterthanadventure.net/downloads/",
+    "https://www.betterthanadventure.net/installation-guide/",
+    "https://api.github.com/repos/Better-than-Adventure/bta-website-src/contents/themes/btaTheme/layouts/shortcodes/releases.html",
+    "https://api.github.com/repos/adoptium/temurin17-binaries/releases/tags/jdk-17.0.19%2B10",
+    "https://api.betterthanadventure.net/MinecraftResources/"
+  ],
+  "archive": {
+    "url": "https://downloads.betterthanadventure.net/bta-client/release/v8.0.1/bta.v8.0.1.mmc.zip",
+    "size": 23480724,
+    "sha256": "22fca951e22f9572e2e23437ce828bb67424f773eb913082e2e36aa917764236",
+    "verifiedDownload": true
+  },
+  "members": {
+    "pathmap.json": {
+      "size": 340,
+      "sha256": "6c1c3d30ca5e9281fa068b411c24f0f534fb2c6e4c74e6ec12361b6e6719ccea",
+      "canonicalSha256": "0c2044762c2befeb439f8cc5feeebfff3150ce95769350114d2d8de24c7e4c78"
+    },
+    "v8_0_1.png": {
+      "size": 222581,
+      "sha256": "0a087b6fc6421ea1f3ec6b348a6985d216c78613a8ec235119f6c5f41ebad535"
+    },
+    "mmc-pack.json": {
+      "size": 795,
+      "sha256": "26f55054aaa00a7299b65c3aaf8b7626d5329a9d147860bb18c3593e24e192d4",
+      "canonicalSha256": "c3113ff010e7d087e09d5228b8f9448dd214d381bcf16546f145f960ef4e36cd"
+    },
+    "instance.cfg": {
+      "size": 333,
+      "sha256": "d6ce4b69fab1ea06a460c1f7b0281b72f9d9d60615ab339521bcd2112a93a99f"
+    },
+    "patches/custom.jarmod.bta.json": {
+      "size": 337,
+      "sha256": "6fcd4c1f6072ec46c2ae521542edfcf18737006426de24b1004adeafacd89160",
+      "canonicalSha256": "86240b523425031f7e3308a04ab01a739a2519503ceb1b9f9831878550b6dd98"
+    },
+    "patches/org.lwjgl.json": {
+      "size": 45691,
+      "sha256": "5e251d9f0553b9348abfee4647b4f6101781f53e639495fa4f6b8a2efca19acc",
+      "canonicalSha256": "41cd302c5a9fa2f6229d19c789c4d6049ccc46144168d1514ca5ae41667b6c63"
+    },
+    "patches/net.minecraft.json": {
+      "size": 3018,
+      "sha256": "53dec287f6f5a0a7a5d6261e92ad29907f52e5238dc2269ebf26a53f7b4737b7",
+      "canonicalSha256": "b957e5d99ab97572ccbd0108138f9278128399ff9247046d9b4de8e34870bb05"
+    },
+    "jarmods/bta.jar": {
+      "size": 25788464,
+      "sha256": "66d1c754ce8521ad4631ef4a22f3c91373ea89cb03517da6779ce86a30d10eec"
+    }
+  },
+  "java": [
+    {
+      "platform": "linux-x64",
+      "name": "OpenJDK17U-jre_x64_linux_hotspot_17.0.19_10.tar.gz",
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.19%2B10/OpenJDK17U-jre_x64_linux_hotspot_17.0.19_10.tar.gz",
+      "size": 46671975,
+      "sha256": "adb5a2364baa51de1ef91bb9911f5a61d24b045fe1d6647cb8050272a3a8ee75",
+      "format": "tar.gz",
+      "root": "jdk-17.0.19+10-jre",
+      "verifiedDownload": true,
+      "executed": true
+    },
+    {
+      "platform": "windows-x64",
+      "name": "OpenJDK17U-jre_x64_windows_hotspot_17.0.19_10.zip",
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.19%2B10/OpenJDK17U-jre_x64_windows_hotspot_17.0.19_10.zip",
+      "size": 43775068,
+      "sha256": "79a598e1fbb4e16582d92c4ee22280a3c4d72fd52606e1e46b1223c0fe53b0da",
+      "format": "zip",
+      "root": "jdk-17.0.19+10-jre",
+      "verifiedDownload": true,
+      "executed": false
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "com.deepoove:codehighlight:1.0.3",
+      "url": "https://repo.maven.apache.org/maven2/com/deepoove/codehighlight/1.0.3/codehighlight-1.0.3.jar",
+      "size": 158674,
+      "sha256": "ec8bee9ba150d484fda4246cb051727bceb64e9c5e87cd71e089cc27ddf06d73",
+      "verifiedDownload": true
+    },
+    {
+      "name": "com.formdev:flatlaf:3.1.1",
+      "url": "https://repo.maven.apache.org/maven2/com/formdev/flatlaf/3.1.1/flatlaf-3.1.1.jar",
+      "size": 790619,
+      "sha256": "264ef9528627510ca20f3c680c4e3ac0129bcac235b8d4d9f014261f3cd6d56f",
+      "verifiedDownload": true
+    },
+    {
+      "name": "com.github.Better-than-Adventure:bta-brigadier:1.0.2",
+      "url": "https://jitpack.io/com/github/Better-than-Adventure/bta-brigadier/1.0.2/bta-brigadier-1.0.2.jar",
+      "size": 80075,
+      "sha256": "5d8b3604ce6a57d8660d5f184e1d13d95ee418873cdf1525b957e65679b7ab1b",
+      "verifiedDownload": true
+    },
+    {
+      "name": "com.github.Better-than-Adventure:legacy-lwjgl3:1.0.6",
+      "url": "https://jitpack.io/com/github/Better-than-Adventure/legacy-lwjgl3/1.0.6/legacy-lwjgl3-1.0.6.jar",
+      "size": 163063,
+      "sha256": "aad9a7229bc8d59152b69ca9076080ff73538acdcb2d71c15f49166678786e95",
+      "verifiedDownload": true
+    },
+    {
+      "name": "com.github.JnCrMx:discord-game-sdk4j:v0.5.5",
+      "url": "https://jitpack.io/com/github/JnCrMx/discord-game-sdk4j/v0.5.5/discord-game-sdk4j-v0.5.5.jar",
+      "size": 204352,
+      "sha256": "a34471f0f7f35759f5d8270a8f8785c4c6b818125ca33a8ab0e1167bd53a6e0d",
+      "verifiedDownload": true
+    },
+    {
+      "name": "com.google.code.gson:gson:2.10.1",
+      "url": "https://libraries.minecraft.net/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+      "size": 283367,
+      "sha256": "4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593",
+      "verifiedDownload": true
+    },
+    {
+      "name": "it.unimi.dsi:fastutil:8.5.15",
+      "url": "https://libraries.minecraft.net/it/unimi/dsi/fastutil/8.5.15/fastutil-8.5.15.jar",
+      "size": 23730770,
+      "sha256": "cffeb6673bdf1e6e4377d684df2f55ac359cf5cf6df613e05e62deeea500936a",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-api:2.19.0",
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar",
+      "size": 317566,
+      "sha256": "5ccb24ad9f92e768d0bc456d3061a737951262df803e004d2cad096b75a88d60",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-core:2.19.0",
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar",
+      "size": 1864386,
+      "sha256": "b4a1796fab7bfc36df015c1b4052459147997e8d215a7199d71d05f9e747e4f4",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-slf4j2-impl:2.19.0",
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar",
+      "size": 27721,
+      "sha256": "825605eacb2d5605b105c53d4108c18125e0f82f62960d0be583278b9c524f3c",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-common:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/1.8.20/kotlin-stdlib-common-1.8.20.jar",
+      "size": 221491,
+      "sha256": "fa20188abaa8ecf1d0035e93a969b071f10e45a1c8378c314521eade73f75fd5",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar",
+      "size": 963,
+      "sha256": "af1ec40c3b951afdcc0c2a0173c7b81763c5281c2d5bafbf0a8544a24c5dcc0c",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar",
+      "size": 969,
+      "sha256": "e398b67977622718bf18ff99b739c7d9da060f33fb458a2e25203221c16af010",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.8.20/kotlin-stdlib-1.8.20.jar",
+      "size": 1670469,
+      "sha256": "4395647b1961d9fb730a34e8dbe56c293157bc0759004cca63d9b5ee6653e5c7",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.jetbrains:annotations:24.0.0",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/24.0.0/annotations-24.0.0.jar",
+      "size": 30539,
+      "sha256": "ff112f54ce874b8ae899cfd68f0315d96c9f406a338b8eca80c76d10e2e5a2f7",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.joml:joml-primitives:1.10.0",
+      "url": "https://repo.maven.apache.org/maven2/org/joml/joml-primitives/1.10.0/joml-primitives-1.10.0.jar",
+      "size": 107579,
+      "sha256": "2d621bb19703bfd966bf8cc66dc76ff90fe3aaca4b83598ae372ce37b37cdcc6",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.joml:joml:1.10.7",
+      "url": "https://repo.maven.apache.org/maven2/org/joml/joml/1.10.7/joml-1.10.7.jar",
+      "size": 778679,
+      "sha256": "7adf695452b2f9e63cb13bf10ca61cd3fb0dc891a61d7f846fbbf5ab4728cac6",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-freetype-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-linux.jar",
+      "size": 1245129,
+      "sha256": "9fc63518a27b8ff1ab78196343710ce28e8000ce88f60be851a2d3db5beab8e9",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-freetype-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-windows.jar",
+      "size": 1035586,
+      "sha256": "022e59514b1ecb45249413ae62ad094971d7ac88c0dce9a32c627d06a3c01a1f",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-freetype:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3.jar",
+      "size": 450896,
+      "sha256": "e1a7ab07106349d9a8a68f6860b7b73b353c502b81e662aca77f931c6fdd3de8",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-glfw-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar",
+      "size": 118478,
+      "sha256": "b8306062b17741f34269088751421f1ac21a597bfbbd0c6c61226301cde744b8",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-glfw-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-windows.jar",
+      "size": 166368,
+      "sha256": "98155b451dfc6f585089dec77a12f9c05789c4dceb8da472f9d308160101a70d",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-glfw:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar",
+      "size": 135546,
+      "sha256": "bedc757fd2b1b255146db26b74b9cbd1fcf5644b89b47b104fa721c741604259",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-jemalloc-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-linux.jar",
+      "size": 206779,
+      "sha256": "4e4a13d7015d42605bbcf7ef9faead46deac6409e4377a8ed4aea815f14634b3",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-jemalloc-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-windows.jar",
+      "size": 180344,
+      "sha256": "9949c8e49998bd0c878d842884011f1383e2851005091e0b2bcf7b7671b848eb",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-jemalloc:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar",
+      "size": 43896,
+      "sha256": "e99e31269e6678a4bfc62ef24c50a481c01cbdd004861ece9a59ba12768c6516",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar",
+      "size": 114627,
+      "sha256": "e663738c519a06f6d659882fa8e4e09af7f10e921929ee5cc54a7587f62ed4c9",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar",
+      "size": 165442,
+      "sha256": "5ee63a19187efe5bb8747fd24f7b13257db348df5ad641113a3695e43f213959",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-openal-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-linux.jar",
+      "size": 573224,
+      "sha256": "9030fed928a71eac2fdf4ce1643cc4ec724d8710e3b437bdce750bdc9e982b2a",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-openal-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-windows.jar",
+      "size": 698720,
+      "sha256": "e3da7c3db25c81db8d425ef1e3dbfa15000b040d669f008b0813c94333ac96c8",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-openal:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3.jar",
+      "size": 110586,
+      "sha256": "ae0e82767cacf08921f578fba9d84753ddeb00ceada0510a2b4a882be28fbf95",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-opengl-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-linux.jar",
+      "size": 80463,
+      "sha256": "d823a92c6a2810b5112da304dcc6abcd4cb102706f74f7e934a223cea2051250",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-opengl-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-windows.jar",
+      "size": 101535,
+      "sha256": "f45e5f60596b03b2e3d8b98a123c855ebd0b5154c8155dc2a56b890ccc907477",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-opengl:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar",
+      "size": 929192,
+      "sha256": "5062da750e5f7ec89e27e8b67b7d40fa8c4b16890159e35f828116ce6c8eca1e",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-stb-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-linux.jar",
+      "size": 231820,
+      "sha256": "c4489068ddc6dc44b103071943f801a2d076634d4b74db470927f84a308219e1",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-stb-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-windows.jar",
+      "size": 261297,
+      "sha256": "d12ab866fe1169e924ac5b4d6bb7767ae7842a9fc8652798682c0069bb73fcf2",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-stb:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3.jar",
+      "size": 120283,
+      "sha256": "0cff7aa46ea9d70fcc20857015293ea80fbf21adcac34600c84da9b81a44ca93",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-tinyfd-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-linux.jar",
+      "size": 44192,
+      "sha256": "a076fa05a4d174762eab5852ee72c29d14ab10a5654f27fb00664ef1b52c0c05",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-tinyfd-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-windows.jar",
+      "size": 130253,
+      "sha256": "02285911f1c881735fa4d0eb141ffeaafd9a2bb9349d98f7c1fb8a9cb49c0f58",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl-tinyfd:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3.jar",
+      "size": 13400,
+      "sha256": "ee0515054ee19a3f4088426fee9d879eb2ee657b07e5064e4e2c851f6adcf14b",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.lwjgl:lwjgl:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+      "size": 785029,
+      "sha256": "dc9c7b2d48e8396d68895f8902ffa01e46253de44dfe927533ff09457ebfeec4",
+      "verifiedDownload": true
+    },
+    {
+      "name": "org.slf4j:slf4j-api:2.0.7",
+      "url": "https://libraries.minecraft.net/org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar",
+      "size": 63635,
+      "sha256": "5d6298b93a1905c32cda6478808ac14c2d4a47e91535e53c41f7feeb85d946f4",
+      "verifiedDownload": true
+    },
+    {
+      "name": "com.mojang:minecraft:b1.7.3:client",
+      "url": "https://launcher.mojang.com/v1/objects/43db9b498cb67058d2e12d394e6507722e71bb45/client.jar",
+      "size": 1465375,
+      "sha256": "af1fa04b8006d3ef78c7e24f8de4aa56f439a74d7f314827529062d5bab6db4c",
+      "verifiedDownload": true
+    }
+  ],
+  "mergedClient": {
+    "size": 38554452,
+    "sha256": "06a4e3c072bdbe99fa1f4eb0b7c8c8789696f316a0f7dff34034a41d0e6a2585"
+  },
+  "clientAcceptance": "Recorded separately by the native client acceptance harness; see the Point 4 runtime report",
+  "limitations": [
+    "Windows native client and physical audio output are not asserted by artifact verification",
+    "Cloud client acceptance uses software Mesa and a null audio device; those details are recorded in the runtime report",
+    "The full pinned sound set is prepared during import; subsequent Play does not change user options or sound overrides"
+  ],
+  "catalogSha256": "0472345abb99c221573bdd579022bc89ae26ad6ada199418ee70601a7ee2c98b",
+  "sounds": {
+    "index": {
+      "url": "https://api.betterthanadventure.net/MinecraftResources/",
+      "sha256": "fed5ff541b2bb2401962f21e2b43caec4afeedc8feba975255521b13ea953589",
+      "publisherEntries": 287,
+      "uniqueFiles": 271,
+      "downloadBytes": 116209344,
+      "aliasPairs": 16
+    },
+    "allUniqueFilesVerified": true,
+    "publisherIntegrity": "MD5 and size checked against official HTTPS index; downloaded bytes then pinned by SHA-256",
+    "uniqueFiles": 271,
+    "downloadBytes": 116209344,
+    "productionTransferProbe": {
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/grass1.ogg",
+      "passed": true
+    },
+    "paths": "resources/minecraft/sounds; official prefix remapping, 16 identical aliases collapsed"
+  },
+  "unitTests": {
+    "command": "python -m unittest tests.test_bta -v",
+    "passed": 27,
+    "failed": 0
+  }
+}

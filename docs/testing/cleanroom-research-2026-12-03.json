@@ -1,0 +1,102 @@
+{
+  "format": "BlockHarborCleanroomResearch/2",
+  "checkedAt": "2026-12-03",
+  "recipe": {
+    "format": 1,
+    "recipeId": "cleanroom-1122-20261203-r2",
+    "minecraft": "1.12.2",
+    "loaderVersion": "0.7.17-alpha",
+    "sources": {
+      "cleanroom": "https://github.com/CleanroomMC/Cleanroom/releases/tag/0.7.17-alpha",
+      "guide": "https://cleanroommc.com/wiki/end-user-guide/preparing-your-modpack",
+      "celeritas": "https://github.com/kappa-maintainer/Celeritas-auto-build/releases/tag/commit-6191532a17275246858a56b44c793d7e88b08c1c-20261202T184140",
+      "java": "https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2",
+      "fugue": "https://github.com/CleanroomMC/Fugue/releases/tag/0.25.5",
+      "scalar": "https://github.com/CleanroomMC/Scalar/releases/tag/2.11.1"
+    },
+    "installer": {
+      "name": "cleanroom-0.7.17-alpha-installer.jar",
+      "url": "https://github.com/CleanroomMC/Cleanroom/releases/download/0.7.17-alpha/cleanroom-0.7.17-alpha-installer.jar",
+      "size": 15338035,
+      "sha256": "f5e918581c57745953567caf4a52bd58fe1ed50b0e3a37e4f3003a68651b4837"
+    },
+    "universal": {
+      "name": "cleanroom-0.7.17-alpha-universal.jar",
+      "url": "https://github.com/CleanroomMC/Cleanroom/releases/download/0.7.17-alpha/cleanroom-0.7.17-alpha-universal.jar",
+      "size": 12805481,
+      "sha256": "7fdfba81edf5c789b5afc894719debbd91e32a06d22b33ac4eb691ea2e0b902c"
+    },
+    "celeritas": {
+      "version": "2.6.0-dev",
+      "sourceCommit": "6191532a17275246858a56b44c793d7e88b08c1c",
+      "distribution": "Cleanroom guide linked autobuild; not an upstream stable release",
+      "name": "01-celeritas-forge-mc12.2-2.6.0-dev.jar",
+      "url": "https://github.com/kappa-maintainer/Celeritas-auto-build/releases/download/commit-6191532a17275246858a56b44c793d7e88b08c1c-20261202T184140/01-celeritas-forge-mc12.2-2.6.0-dev.jar",
+      "size": 1937052,
+      "sha256": "378f5920aaeeaa8d7df15386a5f6571a46da0fa07d99ba3766b6c0169f875c75"
+    },
+    "java": {
+      "id": "temurin-25.0.5.1+2",
+      "version": "25.0.5.1",
+      "major": 25,
+      "platforms": {
+        "windows-x64": {
+          "name": "OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+          "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+          "size": 58599439,
+          "sha256": "3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25",
+          "format": "zip",
+          "root": "jdk-25.0.5.1+2-jre"
+        },
+        "linux-x64": {
+          "name": "OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+          "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+          "size": 61751939,
+          "sha256": "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf",
+          "format": "tar.gz",
+          "root": "jdk-25.0.5.1+2-jre"
+        }
+      }
+    },
+    "requiredMods": [
+      {
+        "id": "fugue",
+        "title": "Fugue",
+        "version": "0.25.5",
+        "name": "+Fugue-0.25.5.jar",
+        "url": "https://github.com/CleanroomMC/Fugue/releases/download/0.25.5/%2BFugue-0.25.5.jar",
+        "size": 313503,
+        "sha256": "002bc5dd1e9ba954e8eb6bd14a85a6dc32525ae90c2613aa577c67067c820af3",
+        "source": "https://github.com/CleanroomMC/Fugue/releases/tag/0.25.5"
+      },
+      {
+        "id": "scalar",
+        "title": "Scalar Legacy",
+        "version": "2.11.1",
+        "name": "scalar-1.12.2-2.11.1.jar",
+        "url": "https://github.com/CleanroomMC/Scalar/releases/download/2.11.1/scalar-1.12.2-2.11.1.jar",
+        "size": 25467221,
+        "sha256": "60fbbc4125a71748147eb6890b5132c5afb075a6e144639b0416c77b4a597750",
+        "source": "https://github.com/CleanroomMC/Scalar/releases/tag/2.11.1"
+      }
+    ]
+  },
+  "installerProfileSha256": "1f511526f598f3e32039a91d5b7858c6162eab2b1e740a9254dd7fa6220e720d",
+  "installerProfileLibraries": 217,
+  "selectedPlatformLibraries": {
+    "linux-x64": 132,
+    "windows-x64": 130
+  },
+  "releaseAvailability": false,
+  "observations": {
+    "93ReviewedCleanroomTagsAllAlpha": true,
+    "celeritasIsGuideLinkedAutobuildNotStableUpstreamRelease": true,
+    "installerExecuted": false,
+    "r1PreparationAndOfflineFileVerification": "PASS",
+    "r1Client": "FAIL_MISSING_GUIDE_COMPONENTS",
+    "r2ClientWorldSaveReopen": "PASS_LINUX_SOFTWARE_OPENGL",
+    "windowsNativeAcceptance": "NOT_RUN",
+    "hardwareBenchmark": "NOT_RUN"
+  },
+  "nativeClientReport": "cleanroom-client-linux-2026-12-03.json"
+}

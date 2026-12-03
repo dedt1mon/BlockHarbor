@@ -602,13 +602,28 @@ def inspect_archive(path, *, curseforge_api=None):
         with path.open("rb") as source:
             build_archive._directory_limit(source)
             with zipfile.ZipFile(source) as archive:
-                manifest, members = _preflight(archive)
-                if manifest == "blockharbor.json":
-                    result = _blockharbor(archive, members)
-                elif manifest == "modrinth.index.json":
-                    result = _modrinth(archive, members)
+                # MultiMC archives may use .minecraft, which deliberately
+                # fails the normal pack-path policy. The BTA adapter owns a
+                # separate bounded preflight and accepts one reviewed recipe.
+                names = archive.namelist()
+                # An ordinary archive may legitimately carry a similarly
+                # named configuration file. Its root manifest takes priority;
+                # that adapter still rejects any extraneous root controls.
+                special = not any(name in _MANIFESTS for name in names) and any(
+                    len(name.rstrip("/").split("/")) <= 2
+                    and name.rstrip("/").split("/")[-1].casefold() in {"mmc-pack.json", "instance.cfg"}
+                    for name in names)
+                if special:
+                    from . import bta
+                    result = bta.inspect_archive(archive)
                 else:
-                    result = _curseforge(archive, members, curseforge if curseforge_api is None else curseforge_api)
+                    manifest, members = _preflight(archive)
+                    if manifest == "blockharbor.json":
+                        result = _blockharbor(archive, members)
+                    elif manifest == "modrinth.index.json":
+                        result = _modrinth(archive, members)
+                    else:
+                        result = _curseforge(archive, members, curseforge if curseforge_api is None else curseforge_api)
         current = path.stat()
         if (current.st_size, current.st_mtime_ns, current.st_ino) != (st.st_size, st.st_mtime_ns, st.st_ino):
             raise ValueError("Архив изменился во время чтения. Выбери его заново.")

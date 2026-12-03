@@ -80,6 +80,8 @@ const loaders = {
   neoforge: "NeoForge",
   quilt: "Quilt",
   vanilla: "Vanilla",
+  bta: "Better than Adventure",
+  cleanroom: "Cleanroom · экспериментально",
 };
 const kinds = {
   mods: ["Моды", "plug", ""],
@@ -650,6 +652,8 @@ function addons() {
     '<div class="build-settings-bar"><div class="tags build-settings-info">' + selectInfo(p) +
     '</div><div class="build-settings-actions" role="group" aria-label="Действия сборки">' +
     btn("folder", "Папка сборки", "folder") +
+    (p.version === "1.12.2" && p.loader === "forge" && state.capabilities?.cleanroom === true
+      ? btn("cleanroomCopy", "Тестовая копия Cleanroom", "copy") : "") +
     "</div></div>" +
     '<div class="tabs" aria-label="Содержимое сборки">' + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "datapacks" ? "on" : "") + '" data-kind="datapacks">Датапаки</button><button class="' + (kind === "worlds" ? "on" : "") + '" data-kind="worlds">Миры и копии</button><button class="' + (kind === "errors" ? "on" : "") + '" data-kind="errors">Ошибки сборки</button></div>' +
     (kind === "errors"
@@ -658,6 +662,8 @@ function addons() {
       ? (window.DatapacksUI?.render(p) || '<div class="empty">Подготавливаем датапаки…</div>')
       : kind === "worlds"
       ? (window.BuildCareUI?.worlds(p) || '<div class="empty">Подготавливаем список миров…</div>')
+      : p.loader === "bta"
+      ? '<section class="panel"><h2>Официальный профиль Better than Adventure</h2><p>В этой версии поддерживается готовый официальный профиль BTA. Установка дополнительных модов, шейдеров и современных ресурс-паков для него пока недоступна.</p><p>Сохранения и резервные копии доступны в разделе «Миры и копии» этой сборки.</p></section>'
       : '<div class="splitbar"><p>' + desc[kind] + '</p><div class="actions">' + btn("add", "Добавить файл", "plus") + btn("openCatalog", "Скачать", "download", "main") + '</div></div>' +
         (window.BuildCareUI?.content(p, kind, state.contents[kind]) || '<div class="empty">Подготавливаем управление содержимым…</div>'));
 }
@@ -1093,14 +1099,26 @@ function updateBuildLoaderUI(form) {
   const version = form.querySelector("#version").value;
   const select = form.querySelector("#loader"), selected = select.value;
   const rows = data.version === version ? data.report?.loaders || [] : [];
+  const cleanroom = rows.find(item => item.id === "cleanroom");
+  const experimental = select.querySelector('option[value="cleanroom"]');
+  if (version === "1.12.2" && cleanroom?.supported === true && cleanroom?.visible === true) {
+    if (!experimental) {
+      const option = document.createElement("option");
+      option.value = "cleanroom";
+      option.textContent = loaders.cleanroom;
+      select.append(option);
+    }
+  } else if (experimental) {
+    experimental.remove();
+  }
   for (const option of select.options) {
     const row = rows.find(item => item.id === option.value);
     option.disabled = row?.supported === false;
     option.textContent = loaders[option.value] + (option.value === "vanilla" ? " · без модов" : "") +
       (row?.manual ? " · требуется ручная установка" : option.disabled ? " · недоступен" : "");
   }
-  select.value = selected;
-  const row = rows.find(item => item.id === selected);
+  select.value = selected === "cleanroom" && !select.querySelector('option[value="cleanroom"]') ? "forge" : selected;
+  const row = rows.find(item => item.id === select.value);
   const unsupported = row?.supported === false;
   const unknown = !row || row.supported === null;
   const status = form.querySelector("#loaderStatus");
@@ -1108,11 +1126,11 @@ function updateBuildLoaderUI(form) {
   status.textContent = data.loading
     ? "Проверяем загрузчики для Minecraft " + version + "…"
     : unsupported
-      ? row.message || loaders[selected] + " недоступен для Minecraft " + version + ". Выбери другой загрузчик или Vanilla."
+      ? row.message || loaders[select.value] + " недоступен для Minecraft " + version + ". Выбери другой загрузчик или Vanilla."
       : unknown
         ? data.error ? data.error + " При установке лаунчер проверит совместимость ещё раз."
           : row?.message || "Совместимость загрузчика пока не подтверждена. Проверим её при установке."
-        : row.message || (loaders[selected] + " доступен для Minecraft " + version + ".");
+        : row.message || (loaders[select.value] + " доступен для Minecraft " + version + ".");
   form.querySelector("#buildVanillaChoice").hidden = !unsupported;
   form.elements.namedItem("createBuildSubmit").disabled = data.loading || data.submitting || unsupported || pendingBuild?.form === form;
 }
@@ -1213,6 +1231,7 @@ function createBox(preferredLoader = "forge") {
       releaseOptions(state.versions, "1.20.1") +
       '</select></label><label>Загрузчик<select class="field" id="loader">' +
       Object.entries(loaders)
+        .filter(([key]) => !["bta", "cleanroom"].includes(key))
         .map(
           ([k, v]) =>
             '<option value="' +
@@ -1464,6 +1483,31 @@ async function dispatch(action) {
     case "folder":
       await act("folder", { id: state.active });
       return;
+    case "cleanroomCopy": {
+      const source = active();
+      if (!source || source.version !== "1.12.2" || source.loader !== "forge" || state.capabilities?.cleanroom !== true) return;
+      modal("Тестовая копия Cleanroom", '<form id="cleanroomCopyForm" class="stack"><p>Моды, настройки и миры сборки «' + esc(source.name) + '» будут скопированы в отдельную сборку. Проверяй совместимость и открывай миры в этой копии.</p><label>Название копии<input class="field" name="copyName" maxlength="48" required value="' + esc((source.name + " · Cleanroom тест").slice(0, 48)) + '"></label><div id="cleanroomCopyStatus" class="note" role="status">Проверяем состав сборки…</div><p class="note">Открытие мира и сохранение проверяются отдельно. Совместимость всех старых модов не гарантируется.</p><button class="btn main" type="submit" disabled>Создать тестовую копию</button></form>', {contentSized: true});
+      const form = $("#cleanroomCopyForm");
+      const review = await api("/api/cleanroom/migration?" + new URLSearchParams({id: source.id}));
+      if (!form.isConnected || !$("#dialog").open) return;
+      form.querySelector("#cleanroomCopyStatus").innerHTML = '<p>В тестовой копии будут установлены: ' + review.components.map(item => esc(item.name + " " + item.version)).join(" · ") + '.</p><p>Проверено модов: ' + esc(review.mods.length) + '. Миров для копирования: ' + esc(review.worlds.length) + '.</p>' +
+        (review.issues.length ? '<ul>' + review.issues.map(issue => '<li><strong>' + esc(issue.file) + '</strong>: ' + esc(issue.message) + '</li>').join("") + '</ul>' : '<p>Известных проблем из проверенного списка не найдено. Это не заменяет запуск и проверку в игре.</p>');
+      form.querySelector('button[type="submit"]').disabled = false;
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = form.querySelector('button[type="submit"]');
+        if (button.disabled || !form.isConnected) return;
+        button.disabled = true;
+        try {
+          await runJob("cleanroomCopy", {id: source.id, name: form.elements.namedItem("copyName").value, fingerprint: review.fingerprint});
+          if (form.isConnected && $("#dialog").open) closeDialog();
+        } catch (error) {
+          notice(error.message, true);
+          if (form.isConnected) button.disabled = false;
+        }
+      });
+      return;
+    }
     case "gameRunsFolder":
       await act("gameRunsFolder", { id: state.active });
       return;

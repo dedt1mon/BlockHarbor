@@ -1,0 +1,2667 @@
+{
+  "schema": 1,
+  "release": "8.0.1",
+  "minecraft": "b1.7.3",
+  "installed": "blockharbor-bta-8.0.1",
+  "lwjgl": "3.3.3",
+  "sourceUrl": "https://www.betterthanadventure.net/downloads/",
+  "archive": {
+    "url": "https://downloads.betterthanadventure.net/bta-client/release/v8.0.1/bta.v8.0.1.mmc.zip",
+    "size": 23480724,
+    "sha256": "22fca951e22f9572e2e23437ce828bb67424f773eb913082e2e36aa917764236"
+  },
+  "members": {
+    "pathmap.json": {
+      "size": 340,
+      "sha256": "6c1c3d30ca5e9281fa068b411c24f0f534fb2c6e4c74e6ec12361b6e6719ccea",
+      "canonicalSha256": "0c2044762c2befeb439f8cc5feeebfff3150ce95769350114d2d8de24c7e4c78"
+    },
+    "v8_0_1.png": {
+      "size": 222581,
+      "sha256": "0a087b6fc6421ea1f3ec6b348a6985d216c78613a8ec235119f6c5f41ebad535"
+    },
+    "mmc-pack.json": {
+      "size": 795,
+      "sha256": "26f55054aaa00a7299b65c3aaf8b7626d5329a9d147860bb18c3593e24e192d4",
+      "canonicalSha256": "c3113ff010e7d087e09d5228b8f9448dd214d381bcf16546f145f960ef4e36cd"
+    },
+    "instance.cfg": {
+      "size": 333,
+      "sha256": "d6ce4b69fab1ea06a460c1f7b0281b72f9d9d60615ab339521bcd2112a93a99f"
+    },
+    "patches/custom.jarmod.bta.json": {
+      "size": 337,
+      "sha256": "6fcd4c1f6072ec46c2ae521542edfcf18737006426de24b1004adeafacd89160",
+      "canonicalSha256": "86240b523425031f7e3308a04ab01a739a2519503ceb1b9f9831878550b6dd98"
+    },
+    "patches/org.lwjgl.json": {
+      "size": 45691,
+      "sha256": "5e251d9f0553b9348abfee4647b4f6101781f53e639495fa4f6b8a2efca19acc",
+      "canonicalSha256": "41cd302c5a9fa2f6229d19c789c4d6049ccc46144168d1514ca5ae41667b6c63"
+    },
+    "patches/net.minecraft.json": {
+      "size": 3018,
+      "sha256": "53dec287f6f5a0a7a5d6261e92ad29907f52e5238dc2269ebf26a53f7b4737b7",
+      "canonicalSha256": "b957e5d99ab97572ccbd0108138f9278128399ff9247046d9b4de8e34870bb05"
+    },
+    "jarmods/bta.jar": {
+      "size": 25788464,
+      "sha256": "66d1c754ce8521ad4631ef4a22f3c91373ea89cb03517da6779ce86a30d10eec"
+    }
+  },
+  "java": {
+    "id": "temurin-17.0.19+10",
+    "version": "17.0.19",
+    "major": 17,
+    "platforms": {
+      "linux-x64": {
+        "name": "OpenJDK17U-jre_x64_linux_hotspot_17.0.19_10.tar.gz",
+        "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.19%2B10/OpenJDK17U-jre_x64_linux_hotspot_17.0.19_10.tar.gz",
+        "size": 46671975,
+        "sha256": "adb5a2364baa51de1ef91bb9911f5a61d24b045fe1d6647cb8050272a3a8ee75",
+        "format": "tar.gz",
+        "root": "jdk-17.0.19+10-jre"
+      },
+      "windows-x64": {
+        "name": "OpenJDK17U-jre_x64_windows_hotspot_17.0.19_10.zip",
+        "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.19%2B10/OpenJDK17U-jre_x64_windows_hotspot_17.0.19_10.zip",
+        "size": 43775068,
+        "sha256": "79a598e1fbb4e16582d92c4ee22280a3c4d72fd52606e1e46b1223c0fe53b0da",
+        "format": "zip",
+        "root": "jdk-17.0.19+10-jre"
+      }
+    }
+  },
+  "base": {
+    "name": "com.mojang:minecraft:b1.7.3:client",
+    "url": "https://launcher.mojang.com/v1/objects/43db9b498cb67058d2e12d394e6507722e71bb45/client.jar",
+    "relative": "b1.7.3-client.jar",
+    "size": 1465375,
+    "sha1": "43db9b498cb67058d2e12d394e6507722e71bb45",
+    "platform": "any",
+    "sha256": "af1fa04b8006d3ef78c7e24f8de4aa56f439a74d7f314827529062d5bab6db4c",
+    "path": "components/bta/8.0.1/base.jar"
+  },
+  "libraries": [
+    {
+      "name": "com.deepoove:codehighlight:1.0.3",
+      "url": "https://repo.maven.apache.org/maven2/com/deepoove/codehighlight/1.0.3/codehighlight-1.0.3.jar",
+      "sha1": "ced62053cab89cbc6f2e30183eeeba2c0aea173d",
+      "size": 158674,
+      "platform": "any",
+      "sha256": "ec8bee9ba150d484fda4246cb051727bceb64e9c5e87cd71e089cc27ddf06d73",
+      "path": "libraries/com/deepoove/codehighlight/1.0.3/codehighlight-1.0.3.jar"
+    },
+    {
+      "name": "com.formdev:flatlaf:3.1.1",
+      "url": "https://repo.maven.apache.org/maven2/com/formdev/flatlaf/3.1.1/flatlaf-3.1.1.jar",
+      "sha1": "6a416d43bbd91fd5632ba6b5d023c49027e92cf5",
+      "size": 790619,
+      "platform": "any",
+      "sha256": "264ef9528627510ca20f3c680c4e3ac0129bcac235b8d4d9f014261f3cd6d56f",
+      "path": "libraries/com/formdev/flatlaf/3.1.1/flatlaf-3.1.1.jar"
+    },
+    {
+      "name": "com.github.Better-than-Adventure:bta-brigadier:1.0.2",
+      "url": "https://jitpack.io/com/github/Better-than-Adventure/bta-brigadier/1.0.2/bta-brigadier-1.0.2.jar",
+      "sha1": "62a793e236961c71f4fd7c570131ee574f519954",
+      "size": 80075,
+      "platform": "any",
+      "sha256": "5d8b3604ce6a57d8660d5f184e1d13d95ee418873cdf1525b957e65679b7ab1b",
+      "path": "libraries/com/github/Better-than-Adventure/bta-brigadier/1.0.2/bta-brigadier-1.0.2.jar"
+    },
+    {
+      "name": "com.github.Better-than-Adventure:legacy-lwjgl3:1.0.6",
+      "url": "https://jitpack.io/com/github/Better-than-Adventure/legacy-lwjgl3/1.0.6/legacy-lwjgl3-1.0.6.jar",
+      "sha1": "197b169ea79d3bc50547bc3209a39cdd5176770b",
+      "size": 163063,
+      "platform": "any",
+      "sha256": "aad9a7229bc8d59152b69ca9076080ff73538acdcb2d71c15f49166678786e95",
+      "path": "libraries/com/github/Better-than-Adventure/legacy-lwjgl3/1.0.6/legacy-lwjgl3-1.0.6.jar"
+    },
+    {
+      "name": "com.github.JnCrMx:discord-game-sdk4j:v0.5.5",
+      "url": "https://jitpack.io/com/github/JnCrMx/discord-game-sdk4j/v0.5.5/discord-game-sdk4j-v0.5.5.jar",
+      "sha1": "328d6cf2f06e374eb22ba6f20b47d7847f4361d2",
+      "size": 204352,
+      "platform": "any",
+      "sha256": "a34471f0f7f35759f5d8270a8f8785c4c6b818125ca33a8ab0e1167bd53a6e0d",
+      "path": "libraries/com/github/JnCrMx/discord-game-sdk4j/v0.5.5/discord-game-sdk4j-v0.5.5.jar"
+    },
+    {
+      "name": "com.google.code.gson:gson:2.10.1",
+      "url": "https://libraries.minecraft.net/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+      "sha1": "b3add478d4382b78ea20b1671390a858002feb6c",
+      "size": 283367,
+      "platform": "any",
+      "sha256": "4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593",
+      "path": "libraries/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar"
+    },
+    {
+      "name": "it.unimi.dsi:fastutil:8.5.15",
+      "url": "https://libraries.minecraft.net/it/unimi/dsi/fastutil/8.5.15/fastutil-8.5.15.jar",
+      "sha1": "1e885b40c9563ab0d3899b871fd0b30e958705dc",
+      "size": 23730770,
+      "platform": "any",
+      "sha256": "cffeb6673bdf1e6e4377d684df2f55ac359cf5cf6df613e05e62deeea500936a",
+      "path": "libraries/it/unimi/dsi/fastutil/8.5.15/fastutil-8.5.15.jar"
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-api:2.19.0",
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar",
+      "sha1": "ea1b37f38c327596b216542bc636cfdc0b8036fa",
+      "size": 317566,
+      "platform": "any",
+      "sha256": "5ccb24ad9f92e768d0bc456d3061a737951262df803e004d2cad096b75a88d60",
+      "path": "libraries/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar"
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-core:2.19.0",
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar",
+      "sha1": "3b6eeb4de4c49c0fe38a4ee27188ff5fee44d0bb",
+      "size": 1864386,
+      "platform": "any",
+      "sha256": "b4a1796fab7bfc36df015c1b4052459147997e8d215a7199d71d05f9e747e4f4",
+      "path": "libraries/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar"
+    },
+    {
+      "name": "org.apache.logging.log4j:log4j-slf4j2-impl:2.19.0",
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar",
+      "sha1": "5c04bfdd63ce9dceb2e284b81e96b6a70010ee10",
+      "size": 27721,
+      "platform": "any",
+      "sha256": "825605eacb2d5605b105c53d4108c18125e0f82f62960d0be583278b9c524f3c",
+      "path": "libraries/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-common:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/1.8.20/kotlin-stdlib-common-1.8.20.jar",
+      "sha1": "5eddaaf234c8c49d03eebeb6a14feb7f90faca71",
+      "size": 221491,
+      "platform": "any",
+      "sha256": "fa20188abaa8ecf1d0035e93a969b071f10e45a1c8378c314521eade73f75fd5",
+      "path": "libraries/org/jetbrains/kotlin/kotlin-stdlib-common/1.8.20/kotlin-stdlib-common-1.8.20.jar"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar",
+      "sha1": "3aa51faf20aae8b31e1a4bc54f8370673d7b7df4",
+      "size": 963,
+      "platform": "any",
+      "sha256": "af1ec40c3b951afdcc0c2a0173c7b81763c5281c2d5bafbf0a8544a24c5dcc0c",
+      "path": "libraries/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar",
+      "sha1": "73576ddf378c5b4f1f6b449fe6b119b8183fc078",
+      "size": 969,
+      "platform": "any",
+      "sha256": "e398b67977622718bf18ff99b739c7d9da060f33fb458a2e25203221c16af010",
+      "path": "libraries/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar"
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib:1.8.20",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.8.20/kotlin-stdlib-1.8.20.jar",
+      "sha1": "e72fc5e03ec6c064c678a6bd0d955c88d55b0c4a",
+      "size": 1670469,
+      "platform": "any",
+      "sha256": "4395647b1961d9fb730a34e8dbe56c293157bc0759004cca63d9b5ee6653e5c7",
+      "path": "libraries/org/jetbrains/kotlin/kotlin-stdlib/1.8.20/kotlin-stdlib-1.8.20.jar"
+    },
+    {
+      "name": "org.jetbrains:annotations:24.0.0",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/24.0.0/annotations-24.0.0.jar",
+      "sha1": "69b8b443c437fdeefa8d20c18d257b94836a92b9",
+      "size": 30539,
+      "platform": "any",
+      "sha256": "ff112f54ce874b8ae899cfd68f0315d96c9f406a338b8eca80c76d10e2e5a2f7",
+      "path": "libraries/org/jetbrains/annotations/24.0.0/annotations-24.0.0.jar"
+    },
+    {
+      "name": "org.joml:joml-primitives:1.10.0",
+      "url": "https://repo.maven.apache.org/maven2/org/joml/joml-primitives/1.10.0/joml-primitives-1.10.0.jar",
+      "sha1": "b3ae3ae0dfee0bf5aef9f7964205cca0f3c6ea07",
+      "size": 107579,
+      "platform": "any",
+      "sha256": "2d621bb19703bfd966bf8cc66dc76ff90fe3aaca4b83598ae372ce37b37cdcc6",
+      "path": "libraries/org/joml/joml-primitives/1.10.0/joml-primitives-1.10.0.jar"
+    },
+    {
+      "name": "org.joml:joml:1.10.7",
+      "url": "https://repo.maven.apache.org/maven2/org/joml/joml/1.10.7/joml-1.10.7.jar",
+      "sha1": "f8c3f2e7db281bde099342dd36133de4bbba390c",
+      "size": 778679,
+      "platform": "any",
+      "sha256": "7adf695452b2f9e63cb13bf10ca61cd3fb0dc891a61d7f846fbbf5ab4728cac6",
+      "path": "libraries/org/joml/joml/1.10.7/joml-1.10.7.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-freetype-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-linux.jar",
+      "sha1": "149070a5480900347071b7074779531f25a6e3dc",
+      "size": 1245129,
+      "platform": "linux",
+      "sha256": "9fc63518a27b8ff1ab78196343710ce28e8000ce88f60be851a2d3db5beab8e9",
+      "path": "libraries/org/lwjgl/lwjgl-freetype-natives-linux/3.3.3/lwjgl-freetype-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-freetype-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-windows.jar",
+      "sha1": "81091b006dbb43fab04c8c638e9ac87c51b4096d",
+      "size": 1035586,
+      "platform": "windows",
+      "sha256": "022e59514b1ecb45249413ae62ad094971d7ac88c0dce9a32c627d06a3c01a1f",
+      "path": "libraries/org/lwjgl/lwjgl-freetype-natives-windows/3.3.3/lwjgl-freetype-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-freetype:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3.jar",
+      "sha1": "a0db6c84a8becc8ca05f9dbfa985edc348a824c7",
+      "size": 450896,
+      "platform": "any",
+      "sha256": "e1a7ab07106349d9a8a68f6860b7b73b353c502b81e662aca77f931c6fdd3de8",
+      "path": "libraries/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-glfw-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar",
+      "sha1": "a03684c5e4b1b1dbbe0d29dbbdc27b985b6840f2",
+      "size": 118478,
+      "platform": "linux",
+      "sha256": "b8306062b17741f34269088751421f1ac21a597bfbbd0c6c61226301cde744b8",
+      "path": "libraries/org/lwjgl/lwjgl-glfw-natives-linux/3.3.3/lwjgl-glfw-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-glfw-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-windows.jar",
+      "sha1": "e449e28b4891fc423c54c85fbc5bb0b9efece67a",
+      "size": 166368,
+      "platform": "windows",
+      "sha256": "98155b451dfc6f585089dec77a12f9c05789c4dceb8da472f9d308160101a70d",
+      "path": "libraries/org/lwjgl/lwjgl-glfw-natives-windows/3.3.3/lwjgl-glfw-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-glfw:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar",
+      "sha1": "efa1eb78c5ccd840e9f329717109b5e892d72f8e",
+      "size": 135546,
+      "platform": "any",
+      "sha256": "bedc757fd2b1b255146db26b74b9cbd1fcf5644b89b47b104fa721c741604259",
+      "path": "libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-jemalloc-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-linux.jar",
+      "sha1": "4f86728bf449b1dd61251c4e0ac01df1389cb51e",
+      "size": 206779,
+      "platform": "linux",
+      "sha256": "4e4a13d7015d42605bbcf7ef9faead46deac6409e4377a8ed4aea815f14634b3",
+      "path": "libraries/org/lwjgl/lwjgl-jemalloc-natives-linux/3.3.3/lwjgl-jemalloc-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-jemalloc-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-windows.jar",
+      "sha1": "426222fc027602a5f21b9c0fe79cde6a4c7a011f",
+      "size": 180344,
+      "platform": "windows",
+      "sha256": "9949c8e49998bd0c878d842884011f1383e2851005091e0b2bcf7b7671b848eb",
+      "path": "libraries/org/lwjgl/lwjgl-jemalloc-natives-windows/3.3.3/lwjgl-jemalloc-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-jemalloc:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar",
+      "sha1": "b543467b7ff3c6920539a88ee602d34098628be5",
+      "size": 43896,
+      "platform": "any",
+      "sha256": "e99e31269e6678a4bfc62ef24c50a481c01cbdd004861ece9a59ba12768c6516",
+      "path": "libraries/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar",
+      "sha1": "1713758e3660ba66e1e954396fd18126038b33c0",
+      "size": 114627,
+      "platform": "linux",
+      "sha256": "e663738c519a06f6d659882fa8e4e09af7f10e921929ee5cc54a7587f62ed4c9",
+      "path": "libraries/org/lwjgl/lwjgl-natives-linux/3.3.3/lwjgl-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar",
+      "sha1": "a5ed18a2b82fc91b81f40d717cb1f64c9dcb0540",
+      "size": 165442,
+      "platform": "windows",
+      "sha256": "5ee63a19187efe5bb8747fd24f7b13257db348df5ad641113a3695e43f213959",
+      "path": "libraries/org/lwjgl/lwjgl-natives-windows/3.3.3/lwjgl-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-openal-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-linux.jar",
+      "sha1": "3037360cc4595079bea240af250b6d1a527e0905",
+      "size": 573224,
+      "platform": "linux",
+      "sha256": "9030fed928a71eac2fdf4ce1643cc4ec724d8710e3b437bdce750bdc9e982b2a",
+      "path": "libraries/org/lwjgl/lwjgl-openal-natives-linux/3.3.3/lwjgl-openal-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-openal-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-windows.jar",
+      "sha1": "cf83862ae95d98496b26915024c7e666d8ab1c8f",
+      "size": 698720,
+      "platform": "windows",
+      "sha256": "e3da7c3db25c81db8d425ef1e3dbfa15000b040d669f008b0813c94333ac96c8",
+      "path": "libraries/org/lwjgl/lwjgl-openal-natives-windows/3.3.3/lwjgl-openal-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-openal:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3.jar",
+      "sha1": "daada81ceb5fc0c291fbfdd4433cb8d9423577f2",
+      "size": 110586,
+      "platform": "any",
+      "sha256": "ae0e82767cacf08921f578fba9d84753ddeb00ceada0510a2b4a882be28fbf95",
+      "path": "libraries/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-opengl-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-linux.jar",
+      "sha1": "62c70a4b00ca5391882b0f4b787c1588d24f1c86",
+      "size": 80463,
+      "platform": "linux",
+      "sha256": "d823a92c6a2810b5112da304dcc6abcd4cb102706f74f7e934a223cea2051250",
+      "path": "libraries/org/lwjgl/lwjgl-opengl-natives-linux/3.3.3/lwjgl-opengl-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-opengl-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-windows.jar",
+      "sha1": "e6c1eec8be8a71951b830a4d69efc01c6531900c",
+      "size": 101535,
+      "platform": "windows",
+      "sha256": "f45e5f60596b03b2e3d8b98a123c855ebd0b5154c8155dc2a56b890ccc907477",
+      "path": "libraries/org/lwjgl/lwjgl-opengl-natives-windows/3.3.3/lwjgl-opengl-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-opengl:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar",
+      "sha1": "02f6b0147078396a58979125a4c947664e98293a",
+      "size": 929192,
+      "platform": "any",
+      "sha256": "5062da750e5f7ec89e27e8b67b7d40fa8c4b16890159e35f828116ce6c8eca1e",
+      "path": "libraries/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-stb-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-linux.jar",
+      "sha1": "fd1271ccd9d85eff2fa31f3fd543e02ccfaf5041",
+      "size": 231820,
+      "platform": "linux",
+      "sha256": "c4489068ddc6dc44b103071943f801a2d076634d4b74db470927f84a308219e1",
+      "path": "libraries/org/lwjgl/lwjgl-stb-natives-linux/3.3.3/lwjgl-stb-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-stb-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-windows.jar",
+      "sha1": "1d9facdf6541de114b0f963be33505b7679c78cb",
+      "size": 261297,
+      "platform": "windows",
+      "sha256": "d12ab866fe1169e924ac5b4d6bb7767ae7842a9fc8652798682c0069bb73fcf2",
+      "path": "libraries/org/lwjgl/lwjgl-stb-natives-windows/3.3.3/lwjgl-stb-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-stb:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3.jar",
+      "sha1": "25dd6161988d7e65f71d5065c99902402ee32746",
+      "size": 120283,
+      "platform": "any",
+      "sha256": "0cff7aa46ea9d70fcc20857015293ea80fbf21adcac34600c84da9b81a44ca93",
+      "path": "libraries/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-tinyfd-natives-linux:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-linux.jar",
+      "sha1": "d8d58daa0c3e5fd906fee96f5fddbcbc07cc308b",
+      "size": 44192,
+      "platform": "linux",
+      "sha256": "a076fa05a4d174762eab5852ee72c29d14ab10a5654f27fb00664ef1b52c0c05",
+      "path": "libraries/org/lwjgl/lwjgl-tinyfd-natives-linux/3.3.3/lwjgl-tinyfd-natives-linux-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-tinyfd-natives-windows:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-windows.jar",
+      "sha1": "a6697981b0449a5087c1d546fc08b4f73e8f98c9",
+      "size": 130253,
+      "platform": "windows",
+      "sha256": "02285911f1c881735fa4d0eb141ffeaafd9a2bb9349d98f7c1fb8a9cb49c0f58",
+      "path": "libraries/org/lwjgl/lwjgl-tinyfd-natives-windows/3.3.3/lwjgl-tinyfd-natives-windows-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl-tinyfd:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3.jar",
+      "sha1": "82d755ca94b102e9ca77283b9e2dc46d1b15fbe5",
+      "size": 13400,
+      "platform": "any",
+      "sha256": "ee0515054ee19a3f4088426fee9d879eb2ee657b07e5064e4e2c851f6adcf14b",
+      "path": "libraries/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3.jar"
+    },
+    {
+      "name": "org.lwjgl:lwjgl:3.3.3",
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+      "sha1": "29589b5f87ed335a6c7e7ee6a5775f81f97ecb84",
+      "size": 785029,
+      "platform": "any",
+      "sha256": "dc9c7b2d48e8396d68895f8902ffa01e46253de44dfe927533ff09457ebfeec4",
+      "path": "libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar"
+    },
+    {
+      "name": "org.slf4j:slf4j-api:2.0.7",
+      "url": "https://libraries.minecraft.net/org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar",
+      "sha1": "41eb7184ea9d556f23e18b5cb99cad1f8581fc00",
+      "size": 63635,
+      "platform": "any",
+      "sha256": "5d6298b93a1905c32cda6478808ac14c2d4a47e91535e53c41f7feeb85d946f4",
+      "path": "libraries/org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar"
+    }
+  ],
+  "mainClass": "net.minecraft.client.Minecraft",
+  "gameArguments": [
+    "--username",
+    "${auth_player_name}",
+    "--session",
+    "${auth_session}",
+    "--gameDir",
+    "${game_directory}",
+    "--uuid",
+    "${auth_uuid}"
+  ],
+  "jvmArguments": [
+    "-XX:+UseG1GC",
+    "-Dsun.rmi.dgc.server.gcInterval=2147483646",
+    "-XX:+UnlockExperimentalVMOptions",
+    "-XX:G1NewSizePercent=20",
+    "-XX:G1ReservePercent=20",
+    "-XX:MaxGCPauseMillis=50",
+    "-XX:G1HeapRegionSize=32M"
+  ],
+  "merged": {
+    "size": 38554452,
+    "sha256": "06a4e3c072bdbe99fa1f4eb0b7c8c8789696f316a0f7dff34034a41d0e6a2585"
+  },
+  "sounds": [
+    {
+      "sourcePath": "btamusic/nether/nether1.ogg",
+      "path": "resources/minecraft/sounds/btamusic/nether/nether1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/nether/nether1.ogg",
+      "size": 3569315,
+      "md5": "cd3ef5cbdcecec7d33ede283fcae8a89",
+      "sha256": "e4ff541258c101be096c53c0cf22797df417a58eb632329afe5ecb5e9df24053"
+    },
+    {
+      "sourcePath": "btamusic/nether/nether2.ogg",
+      "path": "resources/minecraft/sounds/btamusic/nether/nether2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/nether/nether2.ogg",
+      "size": 2582527,
+      "md5": "670661a373ad65d4894010e209fc1493",
+      "sha256": "4ee838070772081512eb984c85e12b2de76a7a8d5c99829f632ffcf2b99a25eb"
+    },
+    {
+      "sourcePath": "btamusic/nether/nether3.ogg",
+      "path": "resources/minecraft/sounds/btamusic/nether/nether3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/nether/nether3.ogg",
+      "size": 2077852,
+      "md5": "c8c3e3d40e6eff32d1d7d920874d5336",
+      "sha256": "81b164541b64b4aa497f73dc6bfc195d01456c6f5fa92e0a1a02a307d741a9ba"
+    },
+    {
+      "sourcePath": "btamusic/nether/nether4.ogg",
+      "path": "resources/minecraft/sounds/btamusic/nether/nether4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/nether/nether4.ogg",
+      "size": 2422899,
+      "md5": "54999f58f63a8f88f46e6004d947ff9c",
+      "sha256": "7378a767ad5d3ecff1e8ba1d840c32b62ef56261489dc2719d7cd34707965173"
+    },
+    {
+      "sourcePath": "btamusic/nether/nether5.ogg",
+      "path": "resources/minecraft/sounds/btamusic/nether/nether5.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/nether/nether5.ogg",
+      "size": 2765103,
+      "md5": "d353d7b79347c774f7b54354b4caa158",
+      "sha256": "d6e9467d3e78eb41522f1b23d06ac43bafc401f74a131e18329da23f3ea9ba9e"
+    },
+    {
+      "sourcePath": "btamusic/nether/nether6.ogg",
+      "path": "resources/minecraft/sounds/btamusic/nether/nether6.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/nether/nether6.ogg",
+      "size": 1689806,
+      "md5": "81dba0b0d2c074e2079c37c01784c5a6",
+      "sha256": "f163f346e6a14ff365b1295608cb0bd1d7c3d1cb8424dd0fc2a4143f21ecb7dc"
+    },
+    {
+      "sourcePath": "btamusic/nether/nether7.ogg",
+      "path": "resources/minecraft/sounds/btamusic/nether/nether7.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/nether/nether7.ogg",
+      "size": 3589593,
+      "md5": "6ffedee7c7cf4ddcf7d1e032b0ee32a0",
+      "sha256": "1ce54e58ecc1947ebadddde23b226093f9fd2bb314e0f56749ca4f68fb5ef7d5"
+    },
+    {
+      "sourcePath": "btamusic/overworld/bright.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/bright.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/bright.ogg",
+      "size": 2638316,
+      "md5": "f23d02ac31854e0656ba17992806152b",
+      "sha256": "0af796e8e4f03ec645f48056d717e029c41688dcb3114e86d6bdb25ed4bc0432"
+    },
+    {
+      "sourcePath": "btamusic/overworld/dreamscape.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/dreamscape.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/dreamscape.ogg",
+      "size": 3664987,
+      "md5": "bf04413e47e9aedb744cf3cdc488302c",
+      "sha256": "f89807bf566faf8147e10607754782ee38d4865642a1ca70e04de7048183de9a"
+    },
+    {
+      "sourcePath": "btamusic/overworld/home.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/home.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/home.ogg",
+      "size": 1906696,
+      "md5": "1ac2cb900be57fc6fec57d3cdef3d0c5",
+      "sha256": "f449ac1c863150de0ba5dc615789df13da166d3104dcd2af2442519d9c846cca"
+    },
+    {
+      "sourcePath": "btamusic/overworld/marigold.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/marigold.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/marigold.ogg",
+      "size": 2709667,
+      "md5": "bbd4441ecf700614921410410ddecc23",
+      "sha256": "a6a0063a17b130455dcf2013c32df8e8b1f834a1aded4ab8609d4a9d85fcbed7"
+    },
+    {
+      "sourcePath": "btamusic/overworld/nostalgia.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/nostalgia.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/nostalgia.ogg",
+      "size": 3216367,
+      "md5": "7f5106404fe8b8a5558cca7c2d8e188f",
+      "sha256": "4bd563a29cd8d188e9d40e2643820b9042bddaf916b8eafaaa28e342ce0a73d3"
+    },
+    {
+      "sourcePath": "btamusic/overworld/rose.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/rose.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/rose.ogg",
+      "size": 1817886,
+      "md5": "21ae28f356775c6c87c64d12cd51dfe8",
+      "sha256": "516bd3ee7475e496cc3ada299470385d0f412c861e6de799e0d443ad57c9de32"
+    },
+    {
+      "sourcePath": "btamusic/overworld/shine.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/shine.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/shine.ogg",
+      "size": 1908628,
+      "md5": "dbdf5a88b40e3bd3ebb98ecd23184f67",
+      "sha256": "b94ab0389ac0ebe41347b0e65930d658a3a4cb12b19426053534bff5c452ea30"
+    },
+    {
+      "sourcePath": "btamusic/overworld/sugarcane.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/sugarcane.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/sugarcane.ogg",
+      "size": 2860711,
+      "md5": "a7d0314afdb1031e41077dd3574d7ecb",
+      "sha256": "2858daed39c4f02a175d034e9d7269a40b7215437123a4859451c88a72c53ff6"
+    },
+    {
+      "sourcePath": "btamusic/overworld/unknown.ogg",
+      "path": "resources/minecraft/sounds/btamusic/overworld/unknown.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/overworld/unknown.ogg",
+      "size": 3600745,
+      "md5": "4a6ed66aa17589298bfd5f7520c61f8d",
+      "sha256": "6cd27803d9bdaa47d0ed6a5720b3e68feee800603afbd17d14a70d9dcfb44689"
+    },
+    {
+      "sourcePath": "btamusic/underground/cavegame.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/cavegame.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/cavegame.ogg",
+      "size": 2938620,
+      "md5": "ed7baa7db1aa323ba4efa139d1eda4cd",
+      "sha256": "a5d309842bf03ce6bedf24b56c1de71a3424dfa9e0fdb20525caf21fdfb85c02"
+    },
+    {
+      "sourcePath": "btamusic/underground/fog.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/fog.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/fog.ogg",
+      "size": 3684506,
+      "md5": "b8186d330620b2d6a2862d88a445fbbb",
+      "sha256": "e2e1590d352252ea6f0d5fcf982d43f1dc35742c6a7930b7adece7193df3c6a7"
+    },
+    {
+      "sourcePath": "btamusic/underground/gold.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/gold.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/gold.ogg",
+      "size": 2666259,
+      "md5": "8cbd7e72bda89f00d140e6954a0d5065",
+      "sha256": "cebb28c633b6f42a4defa9a218711e7930b01f78ba5effa81db9694ac3849d0c"
+    },
+    {
+      "sourcePath": "btamusic/underground/iron.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/iron.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/iron.ogg",
+      "size": 2077852,
+      "md5": "c8c3e3d40e6eff32d1d7d920874d5336",
+      "sha256": "81b164541b64b4aa497f73dc6bfc195d01456c6f5fa92e0a1a02a307d741a9ba"
+    },
+    {
+      "sourcePath": "btamusic/underground/lonely.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/lonely.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/lonely.ogg",
+      "size": 3589593,
+      "md5": "6ffedee7c7cf4ddcf7d1e032b0ee32a0",
+      "sha256": "1ce54e58ecc1947ebadddde23b226093f9fd2bb314e0f56749ca4f68fb5ef7d5"
+    },
+    {
+      "sourcePath": "btamusic/underground/moss.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/moss.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/moss.ogg",
+      "size": 1689806,
+      "md5": "81dba0b0d2c074e2079c37c01784c5a6",
+      "sha256": "f163f346e6a14ff365b1295608cb0bd1d7c3d1cb8424dd0fc2a4143f21ecb7dc"
+    },
+    {
+      "sourcePath": "btamusic/underground/mystery.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/mystery.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/mystery.ogg",
+      "size": 2765103,
+      "md5": "d353d7b79347c774f7b54354b4caa158",
+      "sha256": "d6e9467d3e78eb41522f1b23d06ac43bafc401f74a131e18329da23f3ea9ba9e"
+    },
+    {
+      "sourcePath": "btamusic/underground/perlinhalls.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/perlinhalls.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/perlinhalls.ogg",
+      "size": 2422899,
+      "md5": "54999f58f63a8f88f46e6004d947ff9c",
+      "sha256": "7378a767ad5d3ecff1e8ba1d840c32b62ef56261489dc2719d7cd34707965173"
+    },
+    {
+      "sourcePath": "btamusic/underground/torchlight.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/torchlight.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/torchlight.ogg",
+      "size": 2582527,
+      "md5": "670661a373ad65d4894010e209fc1493",
+      "sha256": "4ee838070772081512eb984c85e12b2de76a7a8d5c99829f632ffcf2b99a25eb"
+    },
+    {
+      "sourcePath": "btamusic/underground/untitled.ogg",
+      "path": "resources/minecraft/sounds/btamusic/underground/untitled.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/btamusic/underground/untitled.ogg",
+      "size": 3569315,
+      "md5": "cd3ef5cbdcecec7d33ede283fcae8a89",
+      "sha256": "e4ff541258c101be096c53c0cf22797df417a58eb632329afe5ecb5e9df24053"
+    },
+    {
+      "sourcePath": "music/calm1.ogg",
+      "path": "resources/minecraft/sounds/music/calm1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/music/calm1.ogg",
+      "size": 2530812,
+      "md5": "3c5b792652b43e9876b7e7b19c0b376b",
+      "sha256": "e4a8945cceea9765b5541617423404cc48069cab2bce34bb44e76c1413ae26e5"
+    },
+    {
+      "sourcePath": "music/calm2.ogg",
+      "path": "resources/minecraft/sounds/music/calm2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/music/calm2.ogg",
+      "size": 1976731,
+      "md5": "056778e3465b292531ecd952a0cb555d",
+      "sha256": "1627b63a2529370b5fc87fe8a6faf16c364d913ec78e748827ae9b57f138ae5b"
+    },
+    {
+      "sourcePath": "music/calm3.ogg",
+      "path": "resources/minecraft/sounds/music/calm3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/music/calm3.ogg",
+      "size": 2232651,
+      "md5": "ff32c2bfea9a23555713ca1d0739ee06",
+      "sha256": "25984ac6655998148d10ab249ef2724f4cf1638aa67dbd0471fde0939d8db368"
+    },
+    {
+      "sourcePath": "newmusic/hal1.ogg",
+      "path": "resources/minecraft/sounds/music/hal1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/hal1.ogg",
+      "size": 1972217,
+      "md5": "dc9b5348e613189736447b92b3f991ab",
+      "sha256": "8ccf58af8af93a6dc97ac0f8c05dedaee0b7ee7e555cf4f75d973c47bea4994d"
+    },
+    {
+      "sourcePath": "newmusic/hal2.ogg",
+      "path": "resources/minecraft/sounds/music/hal2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/hal2.ogg",
+      "size": 1754429,
+      "md5": "7b491f17cf6098030e26204b6ecab322",
+      "sha256": "ef489e0e0f6d2b38c5a7ce77a5aea8a6513872bdd0a1421a5bca94474c6620e9"
+    },
+    {
+      "sourcePath": "newmusic/hal3.ogg",
+      "path": "resources/minecraft/sounds/music/hal3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/hal3.ogg",
+      "size": 1923269,
+      "md5": "6745db3dbf029bab122985e98a2c44b0",
+      "sha256": "2642662e7fdd7ecea15c59d8f48e012831317a075b8ac4cd3642cf5415a2fb1e"
+    },
+    {
+      "sourcePath": "newmusic/hal4.ogg",
+      "path": "resources/minecraft/sounds/music/hal4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/hal4.ogg",
+      "size": 2558252,
+      "md5": "f04c3aa89e0a6fe3e3b7ab89ff871288",
+      "sha256": "7cd5e5908c5c06ece08336742e28921130cf0fb6cffc4968309509b945de236a"
+    },
+    {
+      "sourcePath": "newmusic/nuance1.ogg",
+      "path": "resources/minecraft/sounds/music/nuance1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/nuance1.ogg",
+      "size": 156322,
+      "md5": "c56f9d01105e759126dcfe26ff2fa82d",
+      "sha256": "0ebe569d1356041e77250e8aa325210df4bbe6eb3170b7ee2fe959cebf2071e0"
+    },
+    {
+      "sourcePath": "newmusic/nuance2.ogg",
+      "path": "resources/minecraft/sounds/music/nuance2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/nuance2.ogg",
+      "size": 219029,
+      "md5": "7bed95b9e0d3287eb63a4d68e1d72ce4",
+      "sha256": "2133f1bf1d04d0fd3ca22fa29096571294e275d3d304bc1cb3318d3ac903433f"
+    },
+    {
+      "sourcePath": "newmusic/piano1.ogg",
+      "path": "resources/minecraft/sounds/music/piano1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/piano1.ogg",
+      "size": 542805,
+      "md5": "23eb40576faa108751c379f72e555d99",
+      "sha256": "0bfc170ab3395cbd55307cb38314713c3eed442fe35acb7299d052a11c967387"
+    },
+    {
+      "sourcePath": "newmusic/piano2.ogg",
+      "path": "resources/minecraft/sounds/music/piano2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/piano2.ogg",
+      "size": 824333,
+      "md5": "013c85f341b9f11f757cb670046e9526",
+      "sha256": "349da439a36b5285e9162c6d300d76d1db9028f4d5048fd5f912af177e2663d1"
+    },
+    {
+      "sourcePath": "newmusic/piano3.ogg",
+      "path": "resources/minecraft/sounds/music/piano3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newmusic/piano3.ogg",
+      "size": 2665984,
+      "md5": "9c6f5ff238d09572a8c17a1618f323ce",
+      "sha256": "a47cf88c0fdfe5de1e3f2cd8a1f1b955b474622e1b3b07269783f9755f902b05"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave1.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave1.ogg",
+      "size": 33948,
+      "md5": "3ece0ee18abc244c541d8f7a279bd0b6",
+      "sha256": "1a1c3ea102275ecea6521ba7212b2403dbbda1f2b5d3ae6c9f06201c93c2e8de"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave10.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave10.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave10.ogg",
+      "size": 22725,
+      "md5": "958abbfce938a55e3ba83ee3719fb4e7",
+      "sha256": "32b41dfc267327b418273ef69fa4132d2a517a49f14a0280747a4bc53e2bacf4"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave11.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave11.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave11.ogg",
+      "size": 36963,
+      "md5": "f44bca02f1eb168885248673d4e2ef3f",
+      "sha256": "f86545beb8e89327c5600ed1b3d28fdc08a89c95afc8a9cd7818bdda570fcdaa"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave12.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave12.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave12.ogg",
+      "size": 21193,
+      "md5": "0349d3c29a54db1a9ef482b7cf47a3f7",
+      "sha256": "255f98ac90fc31841a5df5291203061d4bb1a8c878f88c396530f17845d41184"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave13.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave13.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave13.ogg",
+      "size": 29512,
+      "md5": "48a54696666769be49b6311c770d8d16",
+      "sha256": "509c9516d7086b7ae85753ed888c466332c251578604946dcc32e41b3d7816a8"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave2.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave2.ogg",
+      "size": 48741,
+      "md5": "2f348a8d18d90a5032aaba1892c1fa37",
+      "sha256": "86589a436adeedaf4ef6584d7bd6bef4ff31a70fa7ed4c4323a6d9292c042292"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave3.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave3.ogg",
+      "size": 50958,
+      "md5": "f6eaa5c5998c6a904fc705676b14207d",
+      "sha256": "8fb59144400fb9d512b35fa3d63be080c447dc9c1717c073c1b4fa0d38ae92df"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave4.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave4.ogg",
+      "size": 49499,
+      "md5": "a18aacd51a2e45e18a9faf5a01bc55b2",
+      "sha256": "d54c4c5037edb082750394697f70320d88999ca21d0c510bfb558dd0caed65c5"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave5.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave5.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave5.ogg",
+      "size": 67196,
+      "md5": "7ebd615d6a5e8f5f95cae835f84abd6a",
+      "sha256": "f210f15abce8ffe6805fcf68dbfa92e46933293d8eaf9bfed58a347f7f3f4aaa"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave6.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave6.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave6.ogg",
+      "size": 42176,
+      "md5": "755b7d3ea7522bb3048f47c6aec771ea",
+      "sha256": "f97030e0c8f8f0e28ebb489eef652c3261bc0e46c011f5b31bc3d5b9f5228925"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave7.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave7.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave7.ogg",
+      "size": 45278,
+      "md5": "d134cc6c6f0fc7a9e697120f7921a3f3",
+      "sha256": "5db5d586a86d92ab701af6fd9be47cb4d89c8390488da94c7f2bce4b73bd5019"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave8.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave8.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave8.ogg",
+      "size": 49295,
+      "md5": "bed62e055cac8eab8fb9c69630a71fb7",
+      "sha256": "eb308c43743e3520d2d1350e8ea0cf34e4489aec1c1ff3625d5202588b39c513"
+    },
+    {
+      "sourcePath": "newsound/ambient/cave/cave9.ogg",
+      "path": "resources/minecraft/sounds/ambient/cave/cave9.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/cave/cave9.ogg",
+      "size": 27096,
+      "md5": "0799884c94daca240ad3440f1a7b6a56",
+      "sha256": "d71c83205a6afc85be92d763629297b336deb4a904c77802283e709095b24083"
+    },
+    {
+      "sourcePath": "newsound/ambient/weather/rain1.ogg",
+      "path": "resources/minecraft/sounds/ambient/weather/rain1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/weather/rain1.ogg",
+      "size": 13185,
+      "md5": "1c0be88ce58f8f17ed40bd488930fbc0",
+      "sha256": "5828b3955af49344778533612c804c967078ec1a9f349d65250023f920a52ade"
+    },
+    {
+      "sourcePath": "newsound/ambient/weather/rain2.ogg",
+      "path": "resources/minecraft/sounds/ambient/weather/rain2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/weather/rain2.ogg",
+      "size": 13301,
+      "md5": "5a3cfe1f17bfc3b8e2e57821574dd56f",
+      "sha256": "3f19f2a6383dabb9b51ab2d4ddbf423fe16fc53336a267de6eafc9a69b77eb92"
+    },
+    {
+      "sourcePath": "newsound/ambient/weather/rain3.ogg",
+      "path": "resources/minecraft/sounds/ambient/weather/rain3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/weather/rain3.ogg",
+      "size": 13322,
+      "md5": "b4517d1eff30e3457f6a045913c62cdc",
+      "sha256": "7fa8cf62bb46906c38980ec246e51eee8dfb857f3e51373ca20b2c04397054e3"
+    },
+    {
+      "sourcePath": "newsound/ambient/weather/rain4.ogg",
+      "path": "resources/minecraft/sounds/ambient/weather/rain4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/weather/rain4.ogg",
+      "size": 13955,
+      "md5": "089d289985e9940f2a42a15717c487fc",
+      "sha256": "3cab2d8ff2cb3412ca136a6802b9c0cfe32caa4f1f58b61d9dfd5744b71ede6f"
+    },
+    {
+      "sourcePath": "newsound/ambient/weather/thunder1.ogg",
+      "path": "resources/minecraft/sounds/ambient/weather/thunder1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/weather/thunder1.ogg",
+      "size": 24468,
+      "md5": "e3f653a86e4e70caba0f91c34a3b3f96",
+      "sha256": "a361a1586e1c3d410e9062939d0ff568aa14849ceb2b7dde5fca20ab24a73ff8"
+    },
+    {
+      "sourcePath": "newsound/ambient/weather/thunder2.ogg",
+      "path": "resources/minecraft/sounds/ambient/weather/thunder2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/weather/thunder2.ogg",
+      "size": 25571,
+      "md5": "d41fa1c93bce305de4d60ea9a7ab3ec4",
+      "sha256": "c6618caf8747f96ae355ac1199bab35e8b7da65ddc3000dd9093fe4ee78f6d96"
+    },
+    {
+      "sourcePath": "newsound/ambient/weather/thunder3.ogg",
+      "path": "resources/minecraft/sounds/ambient/weather/thunder3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/ambient/weather/thunder3.ogg",
+      "size": 27653,
+      "md5": "33c60c5b6100d9760f6ac54633adc88c",
+      "sha256": "236cf94a65827ac9cfa5740caa84aaf2240877366819be6770d6324cedc21467"
+    },
+    {
+      "sourcePath": "newsound/damage/fallbig1.ogg",
+      "path": "resources/minecraft/sounds/damage/fallbig1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/damage/fallbig1.ogg",
+      "size": 11207,
+      "md5": "6d2033d97dcc67398494efccee1ed23e",
+      "sha256": "9223cd4835cb054988d507fbf9c6a03be96dcd5079ab5c148818994800ac0238"
+    },
+    {
+      "sourcePath": "newsound/damage/fallbig2.ogg",
+      "path": "resources/minecraft/sounds/damage/fallbig2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/damage/fallbig2.ogg",
+      "size": 8766,
+      "md5": "9602009890285f72c507549c8c560a32",
+      "sha256": "01b520d5b7826af6ae3c78db247d6c363dc728207ac624c6758e0b1f33278c19"
+    },
+    {
+      "sourcePath": "newsound/damage/fallsmall.ogg",
+      "path": "resources/minecraft/sounds/damage/fallsmall.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/damage/fallsmall.ogg",
+      "size": 7640,
+      "md5": "3d958017398199c90103196d9f23cd71",
+      "sha256": "81067dd35c1e8cb2d58907a349ef3835c66de7e4c6cf0f0bd3682a28983bf966"
+    },
+    {
+      "sourcePath": "newsound/damage/hurtflesh1.ogg",
+      "path": "resources/minecraft/sounds/damage/hurtflesh1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/damage/hurtflesh1.ogg",
+      "size": 8981,
+      "md5": "d36755f0215c18cc8bee55b0848fbd7b",
+      "sha256": "9ab7f37abc60aa1111809131ddabddb2dd1b51a905acf1076ee23c50c512b8e5"
+    },
+    {
+      "sourcePath": "newsound/damage/hurtflesh2.ogg",
+      "path": "resources/minecraft/sounds/damage/hurtflesh2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/damage/hurtflesh2.ogg",
+      "size": 9818,
+      "md5": "a5bfa299533efdbf244d966ab4214d02",
+      "sha256": "b146bcf1052df301e26b72c9942cabc50a8590d488c08518e11037f825c98468"
+    },
+    {
+      "sourcePath": "newsound/damage/hurtflesh3.ogg",
+      "path": "resources/minecraft/sounds/damage/hurtflesh3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/damage/hurtflesh3.ogg",
+      "size": 10390,
+      "md5": "f40ec4894418a2f07dfed6d0261eed32",
+      "sha256": "787ecab6f53d415d60870143abe6ec54355e4213e093f0e50e1987b01e80c4d1"
+    },
+    {
+      "sourcePath": "newsound/fire/fire.ogg",
+      "path": "resources/minecraft/sounds/fire/fire.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/fire/fire.ogg",
+      "size": 28689,
+      "md5": "6379f1022c7104ab6286bf9abf1c9a21",
+      "sha256": "d7c0af67c93206baaefe10e1d55968412b1e1367858b2d940366abcee4e794cc"
+    },
+    {
+      "sourcePath": "newsound/fire/ignite.ogg",
+      "path": "resources/minecraft/sounds/fire/ignite.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/fire/ignite.ogg",
+      "size": 7000,
+      "md5": "ed9196d93774f6d8b42aeacb1533f834",
+      "sha256": "10fe6637d8fa3a9256d367b16f89e9b6313d28e8a3d7ffc9d8136a202512a4ea"
+    },
+    {
+      "sourcePath": "newsound/liquid/lava.ogg",
+      "path": "resources/minecraft/sounds/liquid/lava.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/liquid/lava.ogg",
+      "size": 45349,
+      "md5": "65987daa908b4ae2d23779c3d1efd829",
+      "sha256": "018aad624cd42452fb62de54d5e5481635534729d73c3400616bb49d50d3c69a"
+    },
+    {
+      "sourcePath": "newsound/liquid/lavapop.ogg",
+      "path": "resources/minecraft/sounds/liquid/lavapop.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/liquid/lavapop.ogg",
+      "size": 5609,
+      "md5": "34e7c4ca1c8fb666fb38913578e5fb5e",
+      "sha256": "36ea4ed27e7ccee174e560e89bb5b1686d49f98136463b9ca1bccfa0d6c37f71"
+    },
+    {
+      "sourcePath": "newsound/liquid/splash.ogg",
+      "path": "resources/minecraft/sounds/liquid/splash.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/liquid/splash.ogg",
+      "size": 11333,
+      "md5": "a997aba3fc7ae137999399abe76d417a",
+      "sha256": "7a04c68c956f4fe67935e6665666e603de918f64683a79f9e5d5700e6a4c2765"
+    },
+    {
+      "sourcePath": "newsound/liquid/water.ogg",
+      "path": "resources/minecraft/sounds/liquid/water.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/liquid/water.ogg",
+      "size": 36329,
+      "md5": "a5f7aa838b59f7359bdec1a7593adf21",
+      "sha256": "80903e62e3081674799acb05f34991042ef4a053822075f720870b76bc3a306a"
+    },
+    {
+      "sourcePath": "newsound/mob/chicken1.ogg",
+      "path": "resources/minecraft/sounds/mob/chicken1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/chicken1.ogg",
+      "size": 7956,
+      "md5": "2f38f21c181439a4d70736571e47e3d2",
+      "sha256": "5396aa9aebab2533f5b0df30f37280672c614499da4d1c73c553696afad62d2a"
+    },
+    {
+      "sourcePath": "newsound/mob/chicken2.ogg",
+      "path": "resources/minecraft/sounds/mob/chicken2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/chicken2.ogg",
+      "size": 9476,
+      "md5": "3b5a1c6705f8626f652efec8d8d4a739",
+      "sha256": "0ab57724579519794592587f5118cb33219eb3c9e01ebdaed5f44785995e143e"
+    },
+    {
+      "sourcePath": "newsound/mob/chicken3.ogg",
+      "path": "resources/minecraft/sounds/mob/chicken3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/chicken3.ogg",
+      "size": 7080,
+      "md5": "e6deb6c2c82117592f81dbecae44fd44",
+      "sha256": "f7117947467cd443b6b4db869044fc0ca401dcdd130082805912ed4336ec5fe2"
+    },
+    {
+      "sourcePath": "newsound/mob/chickenhurt1.ogg",
+      "path": "resources/minecraft/sounds/mob/chickenhurt1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/chickenhurt1.ogg",
+      "size": 7740,
+      "md5": "5e41d54c596f30baf150d9aa97e9057c",
+      "sha256": "f8db356a0f474ac9b907485c760314fb8ad963fc2b1aa97ad01efe42e5f063b3"
+    },
+    {
+      "sourcePath": "newsound/mob/chickenhurt2.ogg",
+      "path": "resources/minecraft/sounds/mob/chickenhurt2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/chickenhurt2.ogg",
+      "size": 6177,
+      "md5": "097d55249dfc2fdc80e3049bf46de016",
+      "sha256": "b76ce1f898495f4d178e552ac63d18ba86661317c3f5fa42e425e51abb330f8a"
+    },
+    {
+      "sourcePath": "newsound/mob/chickenplop.ogg",
+      "path": "resources/minecraft/sounds/mob/chickenplop.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/chickenplop.ogg",
+      "size": 4680,
+      "md5": "2b3b198b37014113a91f143582f035e7",
+      "sha256": "89b7ceb1d18d2c3d3d462a8409db0e6db34e0dc29b8164ccbb211bd1be72e390"
+    },
+    {
+      "sourcePath": "newsound/mob/cow1.ogg",
+      "path": "resources/minecraft/sounds/mob/cow1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/cow1.ogg",
+      "size": 13214,
+      "md5": "84ca50c44594763fed1925ff76d0bae1",
+      "sha256": "5179706ef6f6afe0fa548568b8221c9967d31d0b3579ee7d5b6ff4fab4d4b09e"
+    },
+    {
+      "sourcePath": "newsound/mob/cow2.ogg",
+      "path": "resources/minecraft/sounds/mob/cow2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/cow2.ogg",
+      "size": 13372,
+      "md5": "15eea6bcdf1af1cabeb482bf9064a738",
+      "sha256": "748c848476f631946c329b451a2f841f2f1aa5c2ed418f89f87eb9ae597ad076"
+    },
+    {
+      "sourcePath": "newsound/mob/cow3.ogg",
+      "path": "resources/minecraft/sounds/mob/cow3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/cow3.ogg",
+      "size": 16616,
+      "md5": "2f16f4328c7aa9ae3e52a8f5c7ec1370",
+      "sha256": "70883b349cbbdfab28dc354def4cc604585c3023395b094713f8f095f7699cb0"
+    },
+    {
+      "sourcePath": "newsound/mob/cow4.ogg",
+      "path": "resources/minecraft/sounds/mob/cow4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/cow4.ogg",
+      "size": 12233,
+      "md5": "ddfab3556f824591b28a8a31fee5de55",
+      "sha256": "e578c5ac24d6c931a24f4c8506739310a5aaf0feac2758dc7f60ea79aaa551e8"
+    },
+    {
+      "sourcePath": "newsound/mob/cowhurt1.ogg",
+      "path": "resources/minecraft/sounds/mob/cowhurt1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/cowhurt1.ogg",
+      "size": 6616,
+      "md5": "b1f06cd47f607e47b84804c200fbacdb",
+      "sha256": "42fdeeb8399a471796ae1c74713aed0da91ff038fd8f5d85cc2cb3db3b8b5ed8"
+    },
+    {
+      "sourcePath": "newsound/mob/cowhurt2.ogg",
+      "path": "resources/minecraft/sounds/mob/cowhurt2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/cowhurt2.ogg",
+      "size": 6542,
+      "md5": "e78c29909e8f631fce122825364f2703",
+      "sha256": "7e02494277841c6cadc677df078ce81876cc8652a734179dc54d75d5ac4f8c1e"
+    },
+    {
+      "sourcePath": "newsound/mob/cowhurt3.ogg",
+      "path": "resources/minecraft/sounds/mob/cowhurt3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/cowhurt3.ogg",
+      "size": 6739,
+      "md5": "45645f47b2262b18301111696bbce259",
+      "sha256": "3a3d0416e0aa63b3314b499f36a3334a23e945029a8ebfb3a357948c87db6ffe"
+    },
+    {
+      "sourcePath": "newsound/mob/creeper1.ogg",
+      "path": "resources/minecraft/sounds/mob/creeper1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/creeper1.ogg",
+      "size": 6647,
+      "md5": "72cc54467d41fcf4ad384e08be1d738c",
+      "sha256": "a5f3b96b194f124b1c4fcd7d0f1754c62c35705ff936c8d6c054fdecb00604f3"
+    },
+    {
+      "sourcePath": "newsound/mob/creeper2.ogg",
+      "path": "resources/minecraft/sounds/mob/creeper2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/creeper2.ogg",
+      "size": 6768,
+      "md5": "69bcbfedaae3849d5cf49053522f00a0",
+      "sha256": "1154ea9daaffcc5a96220732b8be5ffedfaf90341dd1d9ac98e91b172070fc96"
+    },
+    {
+      "sourcePath": "newsound/mob/creeper3.ogg",
+      "path": "resources/minecraft/sounds/mob/creeper3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/creeper3.ogg",
+      "size": 6787,
+      "md5": "238dd8e1dd106b5ae58c0c87c9b5c567",
+      "sha256": "ffcc84fa087b845dfc5a3c980753f294fb6beceb28117f64119ca466718f97b9"
+    },
+    {
+      "sourcePath": "newsound/mob/creeper4.ogg",
+      "path": "resources/minecraft/sounds/mob/creeper4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/creeper4.ogg",
+      "size": 7111,
+      "md5": "9e4786b0007d732fc10bf2cba2a850d0",
+      "sha256": "72dbbc987301c203ceb1a9f41fd229e2ec65e151d08efc7651b58bebfab57885"
+    },
+    {
+      "sourcePath": "newsound/mob/creeperdeath.ogg",
+      "path": "resources/minecraft/sounds/mob/creeperdeath.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/creeperdeath.ogg",
+      "size": 13005,
+      "md5": "6d3de4efcdf64cc437b0d888b8cfc742",
+      "sha256": "f5373a0dad28c21d52349be7c1d06403e198bdef6054dd86fd3a9efb0d450123"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/affectionate scream.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/affectionate scream.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/affectionate%20scream.ogg",
+      "size": 9367,
+      "md5": "1f949fe333924fddb13d217bd8b3978b",
+      "sha256": "bfc0660825d8b843e7efbdf03c0f45677e4a94a5059748851284895c03b8385d"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/charge.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/charge.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/charge.ogg",
+      "size": 13415,
+      "md5": "83399c9e5db6dc6f8981ef3604b8eba8",
+      "sha256": "a32bd38cfff32eec72480793fa50520bec898fd33626f6de3fa47cf778adc1db"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/death.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/death.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/death.ogg",
+      "size": 26853,
+      "md5": "4c550795b03a9e933595e3f72b7d13d6",
+      "sha256": "999ae12476dc0e077fa3b49e0ea3cb35b608e070cb72135f692da7831ca68a1a"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/fireball4.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/fireball4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/fireball4.ogg",
+      "size": 8535,
+      "md5": "f9f497fa44810d2b76afb2a5769fa9d2",
+      "sha256": "d88d1eea0f64ebbe1eae9faf2826ad26298d0f1844f1f94ff98b5b5a51b33f89"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/moan1.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/moan1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/moan1.ogg",
+      "size": 7986,
+      "md5": "897af0775ca56e57b58f7d334b8b68c1",
+      "sha256": "ff215e12398bab7a86f775dcaa365c2176c601fc467d4b1c9b3e09cac62bb32d"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/moan2.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/moan2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/moan2.ogg",
+      "size": 8909,
+      "md5": "72a2b6d49b07967fc81f73a47c2871a5",
+      "sha256": "b39c036b1f17500a8cc488a0dfd4dc0fb4bc8b42e0094a34534fed34e9192f74"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/moan3.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/moan3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/moan3.ogg",
+      "size": 8925,
+      "md5": "ebc1d348c059c7c22989321c93b9e9be",
+      "sha256": "64e6be9a3d7cd973c9b1601afeb2fe05c116b4ef00e27eb658b16c5dd83430b9"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/moan4.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/moan4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/moan4.ogg",
+      "size": 9393,
+      "md5": "dd1418a8f3482e14eb5c4fa1e661db2c",
+      "sha256": "048fd373a7aacfc694bfc0c55732212448379d8329d00a2a5c6e9a8d3e309981"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/moan5.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/moan5.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/moan5.ogg",
+      "size": 14107,
+      "md5": "546bbd8094a1d6d0e6be81879dc35f5f",
+      "sha256": "0f447ab71dda002e561338034fc77ef614426293bae93e9204ad3126f2b81424"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/moan6.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/moan6.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/moan6.ogg",
+      "size": 18305,
+      "md5": "f799d0cc0a8844350896253c5c6dd6c0",
+      "sha256": "5d6343ffc03c11fd2dfe5abf1f24c762109187b72f83a3c7ec7c2e9716ab056f"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/moan7.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/moan7.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/moan7.ogg",
+      "size": 9222,
+      "md5": "cdb5cecd75d08175d1b8cb0c08849209",
+      "sha256": "306864e7d1f290489ed73241b69c8af8cdea7f12b4c36be61d2a9b6264136bdb"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/scream1.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/scream1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/scream1.ogg",
+      "size": 10828,
+      "md5": "303126cf5b228b35877aebf262c1f491",
+      "sha256": "109d6ebea55ddccfa3054b1876ae8663ab2efef62f825e9630100807ec6c4c03"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/scream2.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/scream2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/scream2.ogg",
+      "size": 11455,
+      "md5": "014516daca377b325f0d454262cca931",
+      "sha256": "ecb73ac0f886a2ab3aa62ab1fa9bfca23c0552726b4e5615d0db5b3511fd68c9"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/scream3.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/scream3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/scream3.ogg",
+      "size": 9399,
+      "md5": "9eee6f024bcf5c4f5e99d5634f5a7a4a",
+      "sha256": "58ec87b2b24a2e4eb09894f090a95a14e64f3a1a4192b31c3adb85248b6f2c84"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/scream4.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/scream4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/scream4.ogg",
+      "size": 12220,
+      "md5": "f3ded7e942341bd028470a23e241f637",
+      "sha256": "039aed69cd4b2aa4b3c8f1e9db0214bd63be6d2c426c6546485bbd3566f57093"
+    },
+    {
+      "sourcePath": "newsound/mob/ghast/scream5.ogg",
+      "path": "resources/minecraft/sounds/mob/ghast/scream5.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/scream5.ogg",
+      "size": 11650,
+      "md5": "081d30b0db5663baf08839a12a7e9e9e",
+      "sha256": "0124311f75e3282034d5ba15d7ce3c354925bc1c68ab31985d8452fe58a82aba"
+    },
+    {
+      "sourcePath": "newsound/mob/pig1.ogg",
+      "path": "resources/minecraft/sounds/mob/pig1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/pig1.ogg",
+      "size": 5645,
+      "md5": "41b791e4fe623f3fb1d33d7f38cfa834",
+      "sha256": "a6d53f56193788d32344d615db34d203f3060aa579ca7a572738178db94c9faf"
+    },
+    {
+      "sourcePath": "newsound/mob/pig2.ogg",
+      "path": "resources/minecraft/sounds/mob/pig2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/pig2.ogg",
+      "size": 6798,
+      "md5": "4698666eb67526fd7a31934cbb002959",
+      "sha256": "46a7eb96fb0eb120419d894b9b9d003a3ec6dc1e5ea12a5b8b1e09bd624bcc76"
+    },
+    {
+      "sourcePath": "newsound/mob/pig3.ogg",
+      "path": "resources/minecraft/sounds/mob/pig3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/pig3.ogg",
+      "size": 5602,
+      "md5": "cb4cab6fc125b7c20909747d9cf3fee3",
+      "sha256": "172d6d666dd6c4506ed6313bbe3d8f0baea506f981d669509da0d1946568d26b"
+    },
+    {
+      "sourcePath": "newsound/mob/pigdeath.ogg",
+      "path": "resources/minecraft/sounds/mob/pigdeath.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/pigdeath.ogg",
+      "size": 13694,
+      "md5": "c4bf284291a19627530c17ce39bc292b",
+      "sha256": "3fe52ae493581b67313461f95d2119a36cf346de2ff846946cd2e224a5228171"
+    },
+    {
+      "sourcePath": "newsound/mob/player/fem_hurt.ogg",
+      "path": "resources/minecraft/sounds/mob/player/fem_hurt.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/player/fem_hurt.ogg",
+      "size": 7866,
+      "md5": "3fd628c39d653db4bb2c668f4c33577a",
+      "sha256": "9b493376df59f44969015c5207282086a48abc191dfecc357d88953328aebb07"
+    },
+    {
+      "sourcePath": "newsound/mob/player/masc_hurt.ogg",
+      "path": "resources/minecraft/sounds/mob/player/masc_hurt.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/player/masc_hurt.ogg",
+      "size": 11499,
+      "md5": "8f62aef203619d7203dece5cd9f4c56e",
+      "sha256": "f087f1373227cdfa745bd43d977492fd875cf193b41dec6837ba331e74c0a818"
+    },
+    {
+      "sourcePath": "newsound/mob/player/neutral_hurt.ogg",
+      "path": "resources/minecraft/sounds/mob/player/neutral_hurt.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/player/neutral_hurt.ogg",
+      "size": 7716,
+      "md5": "19fd3ebe4b5f0fb71aac502893380144",
+      "sha256": "ea34f021b7d3aedc07026740acbee24be649aa17cf7439d23843d6267184fee2"
+    },
+    {
+      "sourcePath": "newsound/mob/sheep1.ogg",
+      "path": "resources/minecraft/sounds/mob/sheep1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/sheep1.ogg",
+      "size": 9784,
+      "md5": "a4327048f0e9fbcce822cbc178d7dda5",
+      "sha256": "3138381f5a3d51a6bb9f61b36e45afb0e769281433d4b4e4b7b0191471edb74c"
+    },
+    {
+      "sourcePath": "newsound/mob/sheep2.ogg",
+      "path": "resources/minecraft/sounds/mob/sheep2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/sheep2.ogg",
+      "size": 8875,
+      "md5": "215054e44f42ca46ddb6c18a268323e3",
+      "sha256": "3a81accff735f48eb4ddb631ae74e903d619f0f0803a792f895a149d7be082d9"
+    },
+    {
+      "sourcePath": "newsound/mob/sheep3.ogg",
+      "path": "resources/minecraft/sounds/mob/sheep3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/sheep3.ogg",
+      "size": 9150,
+      "md5": "43eeee811fbffb585889d7e3b3a44181",
+      "sha256": "0147bcae0c1907b6a2f34c7f1c4c848424f8f558c9960a38c20198a917b601c8"
+    },
+    {
+      "sourcePath": "newsound/mob/skeleton1.ogg",
+      "path": "resources/minecraft/sounds/mob/skeleton1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeleton1.ogg",
+      "size": 8727,
+      "md5": "0d5d86d78dee03eb3cd3cccb71edde6a",
+      "sha256": "7543f97233eb091dd2aa7a6705b88dd060105e845e9b8489b4aff2d844efb4c3"
+    },
+    {
+      "sourcePath": "newsound/mob/skeleton2.ogg",
+      "path": "resources/minecraft/sounds/mob/skeleton2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeleton2.ogg",
+      "size": 8485,
+      "md5": "254ab96cfa1946ea3b15b412bf27a7e3",
+      "sha256": "ae40502715776c3dc36b232a81f5f973fe8f70a0e2cf5dcba328e9b002db8e80"
+    },
+    {
+      "sourcePath": "newsound/mob/skeleton3.ogg",
+      "path": "resources/minecraft/sounds/mob/skeleton3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeleton3.ogg",
+      "size": 8161,
+      "md5": "341325723b78864b17755a3054294642",
+      "sha256": "c7dee0f2702ebfa1e6ed08b50fd753906d9c22fc79c8f4582de2d229b2d33552"
+    },
+    {
+      "sourcePath": "newsound/mob/skeletondeath.ogg",
+      "path": "resources/minecraft/sounds/mob/skeletondeath.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeletondeath.ogg",
+      "size": 8264,
+      "md5": "0585d38c1e3d01cbd92abc77e2b9e400",
+      "sha256": "5ea5e1cc0edf0b6093210a7440a5cec43f8a9ef906e258795fe4160a1a102ec5"
+    },
+    {
+      "sourcePath": "newsound/mob/skeletonhurt1.ogg",
+      "path": "resources/minecraft/sounds/mob/skeletonhurt1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeletonhurt1.ogg",
+      "size": 7180,
+      "md5": "68f3df96fae1e996d6e00bb49564ab43",
+      "sha256": "e1cb8cb6a5d8dc85243c16b9bdaafe9b44f9503e53607a61a937ffa66908636f"
+    },
+    {
+      "sourcePath": "newsound/mob/skeletonhurt2.ogg",
+      "path": "resources/minecraft/sounds/mob/skeletonhurt2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeletonhurt2.ogg",
+      "size": 7414,
+      "md5": "88e2fe8894d0046b945307d1ba2f6ead",
+      "sha256": "0591a9b410107d7f1eb6b2406dd3c1e1c76095f7c1b675b42ad6d97b087bf123"
+    },
+    {
+      "sourcePath": "newsound/mob/skeletonhurt3.ogg",
+      "path": "resources/minecraft/sounds/mob/skeletonhurt3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeletonhurt3.ogg",
+      "size": 8046,
+      "md5": "44ff212c9f31161d83b443dafc9f2cdc",
+      "sha256": "216ae23e644725fadafdfa1b329d0ac7741013447cc9e8f9bcf6d84bd51a4fe0"
+    },
+    {
+      "sourcePath": "newsound/mob/skeletonhurt4.ogg",
+      "path": "resources/minecraft/sounds/mob/skeletonhurt4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/skeletonhurt4.ogg",
+      "size": 7758,
+      "md5": "19b0f799d332a5ac273f0a460e67a703",
+      "sha256": "9dfaae48099c2cd82b1687c56ab79ba3c09e74302b901840dc1c34a9dbe919db"
+    },
+    {
+      "sourcePath": "newsound/mob/slime1.ogg",
+      "path": "resources/minecraft/sounds/mob/slime1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/slime1.ogg",
+      "size": 6281,
+      "md5": "1b2bd0628b2fa45807efe7d676d8842f",
+      "sha256": "0dbc30393e8527033e3bc74c277f6ef712e803d861ea1ca9bad91d33321781fc"
+    },
+    {
+      "sourcePath": "newsound/mob/slime2.ogg",
+      "path": "resources/minecraft/sounds/mob/slime2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/slime2.ogg",
+      "size": 5506,
+      "md5": "d8db29f4cb842c9675b5641fedfc9bb3",
+      "sha256": "41132e31f04d56f52e21fffb764f9a242e7a23a585bd6e50e6251eda3016305e"
+    },
+    {
+      "sourcePath": "newsound/mob/slime3.ogg",
+      "path": "resources/minecraft/sounds/mob/slime3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/slime3.ogg",
+      "size": 5335,
+      "md5": "cbeb35747239c724f661285002f9719c",
+      "sha256": "120796709985182d1b823670d0a2bfda367a7fbfcd585771caa535c65bd6ec01"
+    },
+    {
+      "sourcePath": "newsound/mob/slime4.ogg",
+      "path": "resources/minecraft/sounds/mob/slime4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/slime4.ogg",
+      "size": 5408,
+      "md5": "838ad4dfb175cab7a710ef9027979fb9",
+      "sha256": "32ba6331a560f3ae199c2521dbef8f489ef3d8e314e2f6b52dc04805b58ceea7"
+    },
+    {
+      "sourcePath": "newsound/mob/slime5.ogg",
+      "path": "resources/minecraft/sounds/mob/slime5.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/slime5.ogg",
+      "size": 4854,
+      "md5": "7b519cb5ddcbe3a6de0a9496ac84f7df",
+      "sha256": "def8113c8f9cf78525fdcd0b516b0d4d4684a2ffc3ff00ebc7261d79a7a8173b"
+    },
+    {
+      "sourcePath": "newsound/mob/slimeattack1.ogg",
+      "path": "resources/minecraft/sounds/mob/slimeattack1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/slimeattack1.ogg",
+      "size": 7806,
+      "md5": "b030b6f653d805ec329d95f93158a977",
+      "sha256": "a953ff5cf25dfccae2a7dce104663671143150ea149ce4f6b157b9ccc6d8a74c"
+    },
+    {
+      "sourcePath": "newsound/mob/slimeattack2.ogg",
+      "path": "resources/minecraft/sounds/mob/slimeattack2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/slimeattack2.ogg",
+      "size": 7391,
+      "md5": "e40d69dab5f85ed13d9bdbf6440e2745",
+      "sha256": "5941ed2db72663d081148649e0b5f75a3b8b057794145edc3399f56a5d24f569"
+    },
+    {
+      "sourcePath": "newsound/mob/spider1.ogg",
+      "path": "resources/minecraft/sounds/mob/spider1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/spider1.ogg",
+      "size": 9045,
+      "md5": "d1f0441052e765bf6983bc2acdf21f12",
+      "sha256": "12bdac5ab8b092987b3e090bc11563af39f7e81e6a1cda905ca72582e66583dc"
+    },
+    {
+      "sourcePath": "newsound/mob/spider2.ogg",
+      "path": "resources/minecraft/sounds/mob/spider2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/spider2.ogg",
+      "size": 7405,
+      "md5": "7d889caf99ba2641b1d432263173c3b3",
+      "sha256": "fc21014580e7501e400a3679617e7ab0d5b9729b6bbb4cb356d0ad0d0bc5c94b"
+    },
+    {
+      "sourcePath": "newsound/mob/spider3.ogg",
+      "path": "resources/minecraft/sounds/mob/spider3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/spider3.ogg",
+      "size": 7709,
+      "md5": "96769475cf7451538d7a6dd41e4e66e3",
+      "sha256": "a6a41a152090fa334a63ce48132bd82123c541817cac46700702ba6cfb28adca"
+    },
+    {
+      "sourcePath": "newsound/mob/spider4.ogg",
+      "path": "resources/minecraft/sounds/mob/spider4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/spider4.ogg",
+      "size": 6343,
+      "md5": "8f50467f58e9d46394bb43c426d35e55",
+      "sha256": "0b8cd1e6db3a92fe03934249934ca739a38509d517388d26e3ab2c10cbc1d7dc"
+    },
+    {
+      "sourcePath": "newsound/mob/spiderdeath.ogg",
+      "path": "resources/minecraft/sounds/mob/spiderdeath.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/spiderdeath.ogg",
+      "size": 14380,
+      "md5": "ac0db69e1bd5e25f43803f7fd250c4c0",
+      "sha256": "0ad281aa0a056f015c392bbec569ca1f9fbc985f24d4c34bbdc3414ca95fb752"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/bark1.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/bark1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/bark1.ogg",
+      "size": 5398,
+      "md5": "b0a6adab856421673df612065bde0e0a",
+      "sha256": "7a7c717c1477513ff7fda28d9dcc86713a4374583893d2b1581b1995078c71f3"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/bark2.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/bark2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/bark2.ogg",
+      "size": 5447,
+      "md5": "cadce3cfbed47578628b93dffcdeb467",
+      "sha256": "46d29a911a558e1ba7fe06030f354d9606607636c536f06ed60964148b29ac69"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/bark3.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/bark3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/bark3.ogg",
+      "size": 5645,
+      "md5": "e955d97060ba53f4e1a1fb2daa924eb4",
+      "sha256": "66c643cb2fe191f6c37e9a0c0b2852de8ce8e118a42306a79ca20675f781582c"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/death.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/death.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/death.ogg",
+      "size": 7474,
+      "md5": "898e166c67fff6f15650378c7c3eb7b9",
+      "sha256": "eaf00c1d455786d235767e452489f8eb399f5f289a49b2bd5cd7fc6ca5628cf1"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/growl1.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/growl1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/growl1.ogg",
+      "size": 12761,
+      "md5": "79047b00ebbfe42e6f2800805d3ec888",
+      "sha256": "0389ada7c74a150982e4b93b42c413780a672874f407f992bdfb6ffc35281f34"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/growl2.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/growl2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/growl2.ogg",
+      "size": 10311,
+      "md5": "6f46766a7a699ade4a53cf2882e72000",
+      "sha256": "52cc0f0e9bff46189af5673ddda8fc441da03a722ac7b10e67df07173dc0eae1"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/growl3.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/growl3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/growl3.ogg",
+      "size": 13663,
+      "md5": "77f523d9f66da611de71fd2e2358b779",
+      "sha256": "5d4815bb97d6aa66be74f9d778615af6a25b548f3cda5860272583effe7a1bf5"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/howl1.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/howl1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/howl1.ogg",
+      "size": 16994,
+      "md5": "014c9804e80160d7b2bf6b5e14b9c69a",
+      "sha256": "e20b0d4dc8a13d955c5c2e7a94683b6340be4f34986b470bb268ac339a4d168f"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/howl2.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/howl2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/howl2.ogg",
+      "size": 18136,
+      "md5": "1c06c8f597b671fb69248cde519b1662",
+      "sha256": "4b59670d8d061e624fab66b71a164c170c36360628b894a2baca496a6568d757"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/hurt1.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/hurt1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/hurt1.ogg",
+      "size": 6164,
+      "md5": "7473399df576489d521b89019c661382",
+      "sha256": "149b2042d2e00721eedf6b4561d5dacdeab24069fc572a4b498953b297cb38fe"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/hurt2.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/hurt2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/hurt2.ogg",
+      "size": 6082,
+      "md5": "db5a03424e1fef98902ba389d3eedeae",
+      "sha256": "2f1e5cb0cd10ea9518cd3edaed4a93c2cdcd4ac80e7e91f41d6d9e2d088c7b2e"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/hurt3.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/hurt3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/hurt3.ogg",
+      "size": 6381,
+      "md5": "0e8ae1204db06d4aee9860cd8d6e8eab",
+      "sha256": "e75590c84aadfe8491a006ad90b34d4b7ef6705db6ea25b6fc3ea04c415ccd53"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/panting.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/panting.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/panting.ogg",
+      "size": 7380,
+      "md5": "3c21f43f06bfd397ad40c8f88adf55e7",
+      "sha256": "876d6c695624352260cf125664d889891104aed72021e95b6b2fb330930d5878"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/shake.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/shake.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/shake.ogg",
+      "size": 13502,
+      "md5": "956253779e5714197a3c7ba2c875dfab",
+      "sha256": "56fc1b38d8e73d23e899e078ac89a08a8c82b8ef3af45dfefb4637d219c3bdfb"
+    },
+    {
+      "sourcePath": "newsound/mob/wolf/whine.ogg",
+      "path": "resources/minecraft/sounds/mob/wolf/whine.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/wolf/whine.ogg",
+      "size": 7846,
+      "md5": "f3852029a5e53352e3f9451373b3486e",
+      "sha256": "c21e827bbc0abb4ca079f4dd677bd3c7e5f0df428cbb414883fb6db8600d1286"
+    },
+    {
+      "sourcePath": "newsound/mob/zombie1.ogg",
+      "path": "resources/minecraft/sounds/mob/zombie1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombie1.ogg",
+      "size": 16877,
+      "md5": "fb6272ad9aa7413ccbb3a66bcaeea5f1",
+      "sha256": "b1f2b64cc2639c869d57955aabf9d46206ae7a8def97ebb68865b1743c5528e2"
+    },
+    {
+      "sourcePath": "newsound/mob/zombie2.ogg",
+      "path": "resources/minecraft/sounds/mob/zombie2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombie2.ogg",
+      "size": 15423,
+      "md5": "9bf4c9bc2c75b9c9cbbd25076b084a89",
+      "sha256": "626e0f7a5bb15fb82729bf7d1abee398bda35fdce29f369d554061c96be38d1c"
+    },
+    {
+      "sourcePath": "newsound/mob/zombie3.ogg",
+      "path": "resources/minecraft/sounds/mob/zombie3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombie3.ogg",
+      "size": 19806,
+      "md5": "a49258df6eebe3570db6fec61782ffa9",
+      "sha256": "d0e981ec22dd8a6927d1621c990b182789a712f30ad00108ab4f01f974fe6383"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiedeath.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiedeath.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiedeath.ogg",
+      "size": 9836,
+      "md5": "0bbc25b9b5c4c154912c0898672f553d",
+      "sha256": "052cce2dea9fec085c9bd1c1541b60b6f1b9f2f5f5b69014e1e7310c761d3c30"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiehurt1.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiehurt1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiehurt1.ogg",
+      "size": 11047,
+      "md5": "809d53e973b82e8ce8304c7ae82aa23d",
+      "sha256": "fd2cbce6b58ab65e3dba73b2aa8d86b6e5753fd5c8d543e1b691e5c364bc4a6e"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiehurt2.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiehurt2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiehurt2.ogg",
+      "size": 11005,
+      "md5": "8cf8f39df3389c73e668e92ef190a4f1",
+      "sha256": "e91a2ace7d09d3bce417c5694308bc63243541ec23dce15d004432f32f5fdec8"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpig1.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpig1.ogg",
+      "size": 8536,
+      "md5": "c2154aaaadf2a405e6ab9f5d1591ee60",
+      "sha256": "57fdeea11f34b97d7a3c894d2db69d60ba078dca94a7ec23b5b73e92c2fddd8c"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpig2.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpig2.ogg",
+      "size": 10038,
+      "md5": "7e6c74c3481f493c6d7a99655b78c837",
+      "sha256": "7e0b4bf25a0f5d3cc7ea192c0b51bdc37b21b365b3a2d102e08834b7ecbb27f6"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpig3.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpig3.ogg",
+      "size": 5916,
+      "md5": "978026d54c3e9a6ec09d03fb54196083",
+      "sha256": "bdd44aca52225f2cc3a7034b46bd393d6d147df28ebe3a3bc460e3c99378e545"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpig4.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpig4.ogg",
+      "size": 7066,
+      "md5": "bdb6f14cfd2edd0368676a1920a171fd",
+      "sha256": "17487cce5ff083b47eee1a6de6994451033dbb5fef4b2a1b9cdfaa71e60f32e1"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpigangry1.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpigangry1.ogg",
+      "size": 8946,
+      "md5": "557c4ba7827d47920eb3200ebbc24f11",
+      "sha256": "1d1514b285a32d30472942791757adc3d892cde8c4c1ee0cc9f410f0e65b9b72"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpigangry2.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpigangry2.ogg",
+      "size": 5789,
+      "md5": "a80ac7f16404554b9896a6f687954e98",
+      "sha256": "8010ee10e882f2edc472995e1b64514cf47f999ce45c2297db5f045b52c7340a"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpigangry3.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpigangry3.ogg",
+      "size": 9061,
+      "md5": "6b59f001fff81e8c1336d80c440ee510",
+      "sha256": "ae9f09525815c565eeccb455172e3788b168dea9e3599d1f937a505cc850c2c0"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpigangry4.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpigangry4.ogg",
+      "size": 9925,
+      "md5": "61671fd7dbec5cdeb677feaf5e2c0746",
+      "sha256": "07fe9793a277d07944a5c4951670786760c2afa11607e93864659c9cae71e9f1"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpigdeath.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigdeath.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpigdeath.ogg",
+      "size": 10357,
+      "md5": "37e136a3ed95cbb939c5d8ad3943167c",
+      "sha256": "1a5030004c1fc20f7af95253651bdc2e24df6c0034dc6bb17d6dec53b038185f"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpighurt1.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpighurt1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpighurt1.ogg",
+      "size": 6935,
+      "md5": "32c765734c55553c845b0ecb55fa28c3",
+      "sha256": "e28d1459b24673a8922a039a94acad1e051fc47dc2932407daa99ce5c49b56c4"
+    },
+    {
+      "sourcePath": "newsound/mob/zombiepig/zpighurt2.ogg",
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpighurt2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/zombiepig/zpighurt2.ogg",
+      "size": 6245,
+      "md5": "92b576af1cc7aad33c38f050866c167e",
+      "sha256": "05b632aab1c50232259f218119a82618ed35634d196280dbb25fecd145f62e55"
+    },
+    {
+      "sourcePath": "newsound/note/bass.ogg",
+      "path": "resources/minecraft/sounds/note/bass.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/bass.ogg",
+      "size": 5479,
+      "md5": "40ac9797b328aeefdceb406db0c2a665",
+      "sha256": "7a9581ad340672efc6a77bf990175fb2a725fec400c39417cac783452562b247"
+    },
+    {
+      "sourcePath": "newsound/note/bassattack.ogg",
+      "path": "resources/minecraft/sounds/note/bassattack.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/bassattack.ogg",
+      "size": 5574,
+      "md5": "408dc5a7734cf2371435640d138f6191",
+      "sha256": "7261568b63fea6a5763335479d16980329ae0c8db35f1b743eb86005d1a12150"
+    },
+    {
+      "sourcePath": "newsound/note/bd.ogg",
+      "path": "resources/minecraft/sounds/note/bd.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/bd.ogg",
+      "size": 3850,
+      "md5": "560f4aedfacd52e82d2222a767b1cade",
+      "sha256": "829e1ff33546ef3de4e1e1a38ca3e0dc8a582227c284052868963333ed790686"
+    },
+    {
+      "sourcePath": "newsound/note/celesta.ogg",
+      "path": "resources/minecraft/sounds/note/celesta.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/celesta.ogg",
+      "size": 14858,
+      "md5": "ac749c0e1498c0ceca8f26862d68b3bc",
+      "sha256": "1c2c788e68eb40cdd1b962d57be4ec2d92ca2733293d96b9d84a718137533311"
+    },
+    {
+      "sourcePath": "newsound/note/chant.ogg",
+      "path": "resources/minecraft/sounds/note/chant.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/chant.ogg",
+      "size": 19971,
+      "md5": "2a215d86b70893c586debb6ef8bc25b4",
+      "sha256": "404974167583cf848273b9734e8a05ed1c94573004520620e06f02a1594e251d"
+    },
+    {
+      "sourcePath": "newsound/note/chip_triangle.ogg",
+      "path": "resources/minecraft/sounds/note/chip_triangle.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/chip_triangle.ogg",
+      "size": 10533,
+      "md5": "1e420bb66b8599b2c13f3cf45813e147",
+      "sha256": "6975f41279be1bd9c3b876c22515915f0fdc01194cd75b631802780758e66745"
+    },
+    {
+      "sourcePath": "newsound/note/drum_steel.ogg",
+      "path": "resources/minecraft/sounds/note/drum_steel.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/drum_steel.ogg",
+      "size": 13726,
+      "md5": "dbf20ee024ab0422faa4aeb60b48195d",
+      "sha256": "6f1ed2d70157b4dd0f0c4c35157a88e419397fd98927aef864013b5385fc3f63"
+    },
+    {
+      "sourcePath": "newsound/note/guitar_electric.ogg",
+      "path": "resources/minecraft/sounds/note/guitar_electric.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/guitar_electric.ogg",
+      "size": 20604,
+      "md5": "31365b21bee9ab16c44a33c5cd3edda9",
+      "sha256": "06fc4102a82d2b1ccfbf478d131095c8bc2784160066206b5e206756145a80f2"
+    },
+    {
+      "sourcePath": "newsound/note/harp.ogg",
+      "path": "resources/minecraft/sounds/note/harp.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/harp.ogg",
+      "size": 6137,
+      "md5": "f259743e170ec25e1acd275c42f495ff",
+      "sha256": "d775e11718dba8dd601e76bee5958aa02ed0d56c26481881d4c28226f7bd4477"
+    },
+    {
+      "sourcePath": "newsound/note/hat.ogg",
+      "path": "resources/minecraft/sounds/note/hat.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/hat.ogg",
+      "size": 3880,
+      "md5": "363d753f51bfee2912d7e2c0ff93d30f",
+      "sha256": "8139400f63c0bc7114e960826a11bb1cd561e8f0c01dce077dbc6424ae51ab6c"
+    },
+    {
+      "sourcePath": "newsound/note/pling.ogg",
+      "path": "resources/minecraft/sounds/note/pling.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/pling.ogg",
+      "size": 6274,
+      "md5": "5e0a5ea2841f4d371d6ca345b6a3f3fb",
+      "sha256": "d7e3638d4c0fba4614f24ba94d6380935ae2341536d76989e44f00ffd94a1459"
+    },
+    {
+      "sourcePath": "newsound/note/snare.ogg",
+      "path": "resources/minecraft/sounds/note/snare.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/snare.ogg",
+      "size": 3969,
+      "md5": "e24592d6131011296e30c0d5025c66bb",
+      "sha256": "a2a5168e70548dcddd5015204cec586365e611854e83bf634b42f2a6ddd8c3b7"
+    },
+    {
+      "sourcePath": "newsound/note/wood_block.ogg",
+      "path": "resources/minecraft/sounds/note/wood_block.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/note/wood_block.ogg",
+      "size": 19788,
+      "md5": "7b9acaec2ad9527ce80888b8667c2346",
+      "sha256": "0e9394beac28012d2a98180efff969e173b7f580d685e879242729410d3bd1cd"
+    },
+    {
+      "sourcePath": "newsound/portal/portal.ogg",
+      "path": "resources/minecraft/sounds/portal/portal.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/portal/portal.ogg",
+      "size": 25153,
+      "md5": "566f88b6fccd8aa1719d62a8711f396b",
+      "sha256": "e99e597079059f33b1e926728c99ff145eb36097de77c0f66ee87236c0fddcda"
+    },
+    {
+      "sourcePath": "newsound/portal/travel.ogg",
+      "path": "resources/minecraft/sounds/portal/travel.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/portal/travel.ogg",
+      "size": 54283,
+      "md5": "ac26326f964b9cef2bc8fb6d99ba266a",
+      "sha256": "2a78858744fa32d2ee9531b666dc9b2d89866bf69a6a2bb8b9436092a8127768"
+    },
+    {
+      "sourcePath": "newsound/portal/trigger.ogg",
+      "path": "resources/minecraft/sounds/portal/trigger.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/portal/trigger.ogg",
+      "size": 24992,
+      "md5": "20ba6aa820f0682e0dda8671504887e8",
+      "sha256": "58ec8b9d6c81c738b300073456e13fe898d80d415ef5439f5f94454c11092603"
+    },
+    {
+      "sourcePath": "newsound/random/achievement1.ogg",
+      "path": "resources/minecraft/sounds/random/achievement1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/achievement1.ogg",
+      "size": 19680,
+      "md5": "4145c4e2e1a174ce1ae17c4667eca4d1",
+      "sha256": "c0bd89d39e5e1e257b25eb1cd8141a9be21631656ba590cd4c8cdfb9619211a2"
+    },
+    {
+      "sourcePath": "newsound/random/achievement2.ogg",
+      "path": "resources/minecraft/sounds/random/achievement2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/achievement2.ogg",
+      "size": 19248,
+      "md5": "5aeb4f48e5a27ec4b11c107f480fa455",
+      "sha256": "775eb955404b1116a3e877e3293924df514f575fa1f6d3673c7e00be93459596"
+    },
+    {
+      "sourcePath": "newsound/random/bite.ogg",
+      "path": "resources/minecraft/sounds/random/bite.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/bite.ogg",
+      "size": 13693,
+      "md5": "0ced303770ff8acde004b8cf42d30129",
+      "sha256": "1ed5dbeaae5a7d9d7f56f11247996b541341251009e4cfc40bf2ccaa4cffd6aa"
+    },
+    {
+      "sourcePath": "newsound/random/bite_extended.ogg",
+      "path": "resources/minecraft/sounds/random/bite_extended.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/bite_extended.ogg",
+      "size": 15212,
+      "md5": "57f3aaa234475e2426fb3b111e9d5a25",
+      "sha256": "e586fc4a66f948607df5bd78a834a4e6fa63e889c9532a8135d72f133c09c800"
+    },
+    {
+      "sourcePath": "newsound/random/bow.ogg",
+      "path": "resources/minecraft/sounds/random/bow.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/bow.ogg",
+      "size": 8589,
+      "md5": "16a225a7865af86ce1f307017d689d85",
+      "sha256": "19ed7cc7a5af71dffe247df4024b51ad305f118780e1685783778fdf5b948b14"
+    },
+    {
+      "sourcePath": "newsound/random/breath.ogg",
+      "path": "resources/minecraft/sounds/random/breath.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/breath.ogg",
+      "size": 14331,
+      "md5": "2869a41e66d4cb2bb6ccb0b12a9c1bad",
+      "sha256": "d72a45fe2628a78366289e9d6abfd43b910bbda97c1b961b58a40b37d2175e35"
+    },
+    {
+      "sourcePath": "newsound/random/click.ogg",
+      "path": "resources/minecraft/sounds/random/click.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/click.ogg",
+      "size": 7046,
+      "md5": "24380287b7e3ae908657d8c3fa3a0fba",
+      "sha256": "f69421ba05229236c7a4efbc9a5e18c4aeb0621feb95471241ef0063c21b865a"
+    },
+    {
+      "sourcePath": "newsound/random/door_close.ogg",
+      "path": "resources/minecraft/sounds/random/door_close.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/door_close.ogg",
+      "size": 9796,
+      "md5": "949ec43275058474d730fb161f181f71",
+      "sha256": "8bff296afc952e4c66a15c5b3693dec0f26365a1a40396f262e7f4326446588b"
+    },
+    {
+      "sourcePath": "newsound/random/door_open.ogg",
+      "path": "resources/minecraft/sounds/random/door_open.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/door_open.ogg",
+      "size": 9987,
+      "md5": "16ff5f05b28ba175a45c2979fb896fd5",
+      "sha256": "98f55537af8c616f5f9de4472596e9f972b776adedcd59dbe660c6d4aaedb2c0"
+    },
+    {
+      "sourcePath": "newsound/random/drr.ogg",
+      "path": "resources/minecraft/sounds/random/drr.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/drr.ogg",
+      "size": 12966,
+      "md5": "eaf06bfa43b53649befe4484e54477dd",
+      "sha256": "2f177dd9e7b9a710ee2e04d75bf3cb51864d04e03dafb859c730c1965f476fb0"
+    },
+    {
+      "sourcePath": "newsound/random/equip.ogg",
+      "path": "resources/minecraft/sounds/random/equip.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/equip.ogg",
+      "size": 9445,
+      "md5": "87cd53dc3497b15e66323a1f375b0182",
+      "sha256": "32983a0b4cb629b289fb1597dda002658cae5e8902d48384a85843efb7c1bc7a"
+    },
+    {
+      "sourcePath": "newsound/random/explode.ogg",
+      "path": "resources/minecraft/sounds/random/explode.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/explode.ogg",
+      "size": 12808,
+      "md5": "d528bc2d958328d733e3a6a9ca5937d2",
+      "sha256": "5d996493c8829e5126cc25e4c16f6c06f1a0cff88f79abdff213e7179a111481"
+    },
+    {
+      "sourcePath": "newsound/random/fizz.ogg",
+      "path": "resources/minecraft/sounds/random/fizz.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/fizz.ogg",
+      "size": 17002,
+      "md5": "d4b06dc25e55ad3ce69c72c342bda6fa",
+      "sha256": "32c42c9c46b99b40191ab10dca9096ff7d7fc05f69276b418a4ae244f08e319e"
+    },
+    {
+      "sourcePath": "newsound/random/fuse.ogg",
+      "path": "resources/minecraft/sounds/random/fuse.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/fuse.ogg",
+      "size": 29271,
+      "md5": "bd5a237c3d2b68429bd1da660e58f81c",
+      "sha256": "4cf9560e566bcf200f61e460e47cd18f6002304a28d376c6ba2139ec96628828"
+    },
+    {
+      "sourcePath": "newsound/random/glass1.ogg",
+      "path": "resources/minecraft/sounds/random/glass1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/glass1.ogg",
+      "size": 7443,
+      "md5": "1832c03eb299b2f84942734439c3ea31",
+      "sha256": "ac96668c1b15115e362b2d7d033c46df1575535da06cbcb8bed2fa3b740ab446"
+    },
+    {
+      "sourcePath": "newsound/random/glass2.ogg",
+      "path": "resources/minecraft/sounds/random/glass2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/glass2.ogg",
+      "size": 7532,
+      "md5": "612f3ca1656aa4741ee9fc7c767964bd",
+      "sha256": "7288bb874add42719964c87a232c2897f3e965e33ca55652b4744b4fad87fcea"
+    },
+    {
+      "sourcePath": "newsound/random/glass3.ogg",
+      "path": "resources/minecraft/sounds/random/glass3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/glass3.ogg",
+      "size": 7592,
+      "md5": "7c8bef779e27d868a76881bd1f11737f",
+      "sha256": "062c3175b3ab2b7e44b52a10bb9ff60eb6c01f5b19f165e90df0ab0c215b07d6"
+    },
+    {
+      "sourcePath": "newsound/random/hurt.ogg",
+      "path": "resources/minecraft/sounds/random/hurt.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/hurt.ogg",
+      "size": 11499,
+      "md5": "8f62aef203619d7203dece5cd9f4c56e",
+      "sha256": "f087f1373227cdfa745bd43d977492fd875cf193b41dec6837ba331e74c0a818"
+    },
+    {
+      "sourcePath": "newsound/random/page.ogg",
+      "path": "resources/minecraft/sounds/random/page.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/page.ogg",
+      "size": 14351,
+      "md5": "a946822c38183d8d71994ad4271a49bc",
+      "sha256": "467e8bd5e6ef51c06046f8f43c88eaf6a5044bb5b6384dfb8896d114fc27f491"
+    },
+    {
+      "sourcePath": "newsound/random/pop.ogg",
+      "path": "resources/minecraft/sounds/random/pop.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/pop.ogg",
+      "size": 4193,
+      "md5": "bd278ade20aea29b140b31f0c70759c3",
+      "sha256": "5e3baf518a0104760dc06a2e0088b377433997b46511c1730db0e3ba6f2b0ca7"
+    },
+    {
+      "sourcePath": "newsound/random/splash.ogg",
+      "path": "resources/minecraft/sounds/random/splash.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/splash.ogg",
+      "size": 11333,
+      "md5": "a997aba3fc7ae137999399abe76d417a",
+      "sha256": "7a04c68c956f4fe67935e6665666e603de918f64683a79f9e5d5700e6a4c2765"
+    },
+    {
+      "sourcePath": "newsound/random/whoosh_in.ogg",
+      "path": "resources/minecraft/sounds/random/whoosh_in.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/whoosh_in.ogg",
+      "size": 14689,
+      "md5": "d86d558fd84986795cea119535ca5483",
+      "sha256": "5a83b4760f612835f40010989c93cf81a1fee03f513eb022811d4060df051712"
+    },
+    {
+      "sourcePath": "newsound/random/whoosh_out.ogg",
+      "path": "resources/minecraft/sounds/random/whoosh_out.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/whoosh_out.ogg",
+      "size": 12902,
+      "md5": "40df22b6a735055abcd041abff04eac9",
+      "sha256": "936e0bee136764c9abc1d5860e1d6efe191aefd284351f9a24a722824dcaf789"
+    },
+    {
+      "sourcePath": "newsound/random/wood click.ogg",
+      "path": "resources/minecraft/sounds/random/wood click.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/random/wood%20click.ogg",
+      "size": 4385,
+      "md5": "eb7c9930988fc5a3461e23f059445533",
+      "sha256": "7dce4248fec6971e31c9a5fa644b3a93449eeab010c79cf732d24ba95887d0ba"
+    },
+    {
+      "sourcePath": "newsound/step/cloth1.ogg",
+      "path": "resources/minecraft/sounds/step/cloth1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/cloth1.ogg",
+      "size": 4832,
+      "md5": "1dcad8cfe89774102ad3dd284a2f6d6d",
+      "sha256": "8a716f2a3cbfb5d330d3aa9999ff56f0636cf388991caa06d866576989c9f36e"
+    },
+    {
+      "sourcePath": "newsound/step/cloth2.ogg",
+      "path": "resources/minecraft/sounds/step/cloth2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/cloth2.ogg",
+      "size": 4862,
+      "md5": "04136fa704ddf7b6a0d5101adb0de640",
+      "sha256": "139fc234e51f7825fcdedf10c93d8d60c59df9b4955334f409a624e4b3e6bfbb"
+    },
+    {
+      "sourcePath": "newsound/step/cloth3.ogg",
+      "path": "resources/minecraft/sounds/step/cloth3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/cloth3.ogg",
+      "size": 4897,
+      "md5": "62459d5e2818252fc2ecdf2c18dcdcbc",
+      "sha256": "ac49293ab32aa3154eb5c1251e3175a55d28f9e6866bf74fa76c2cefdf6cc40e"
+    },
+    {
+      "sourcePath": "newsound/step/cloth4.ogg",
+      "path": "resources/minecraft/sounds/step/cloth4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/cloth4.ogg",
+      "size": 4844,
+      "md5": "db6deee4c221859885a69a10fb062467",
+      "sha256": "09d5879722c54c86d39d83df919f7f712ed92044ffb5b0a6757b9fc2e02281a3"
+    },
+    {
+      "sourcePath": "newsound/step/crystal_1.ogg",
+      "path": "resources/minecraft/sounds/step/crystal_1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/crystal_1.ogg",
+      "size": 30992,
+      "md5": "e0ff4954f664bfe74897d2bb08aee724",
+      "sha256": "63583808e3c81fc618c50fb4b58f9d885ef4bee16f926fadc1b366864a419129"
+    },
+    {
+      "sourcePath": "newsound/step/crystal_2.ogg",
+      "path": "resources/minecraft/sounds/step/crystal_2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/crystal_2.ogg",
+      "size": 29505,
+      "md5": "fd270ee9b2e855b1eefd0e259551fca0",
+      "sha256": "befb8ebd376b8422121e2b6e444dbed0584aec04516e29f23d541c5ae7ad8861"
+    },
+    {
+      "sourcePath": "newsound/step/crystal_3.ogg",
+      "path": "resources/minecraft/sounds/step/crystal_3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/crystal_3.ogg",
+      "size": 29755,
+      "md5": "2ca60c11c055e6d82554fe34598da883",
+      "sha256": "be6cb9543dea7538b55f0a738f1c881ed8652ef9e7073d46e217e32102263afd"
+    },
+    {
+      "sourcePath": "newsound/step/crystal_4.ogg",
+      "path": "resources/minecraft/sounds/step/crystal_4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/crystal_4.ogg",
+      "size": 29673,
+      "md5": "75fc89cfe854928661cb2b6e451f813e",
+      "sha256": "846998d1025dd5343bbfaba01f83c04ef3801550d5e5f5ed38144940ba35bee3"
+    },
+    {
+      "sourcePath": "newsound/step/crystal_5.ogg",
+      "path": "resources/minecraft/sounds/step/crystal_5.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/crystal_5.ogg",
+      "size": 29756,
+      "md5": "0bb92201381e9ab85f505adca9dbc042",
+      "sha256": "8ef9283d6a866185cdc12a1343ae1835a8efe0c7b6831b4d3dc4f7f9fdfe75be"
+    },
+    {
+      "sourcePath": "newsound/step/crystal_6.ogg",
+      "path": "resources/minecraft/sounds/step/crystal_6.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/crystal_6.ogg",
+      "size": 29408,
+      "md5": "ae2e99aca2112c9b3e1ad9acbcc9bfe3",
+      "sha256": "1e591fdd1192ddcfb3cfdebfe8744df80d1154b5ab931fc8a80a34d764b5dccb"
+    },
+    {
+      "sourcePath": "newsound/step/grass1.ogg",
+      "path": "resources/minecraft/sounds/step/grass1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/grass1.ogg",
+      "size": 7468,
+      "md5": "98bd0e0359aac0eeae8ca703f0bcc574",
+      "sha256": "3619fdb8f8aad57a48d45e02a3e8be90a9ca5d0ab8c8802961c78fd59c1f84fa"
+    },
+    {
+      "sourcePath": "newsound/step/grass2.ogg",
+      "path": "resources/minecraft/sounds/step/grass2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/grass2.ogg",
+      "size": 7691,
+      "md5": "a4269cb765813cc0b66c44eca7c497a2",
+      "sha256": "b0763cf2c5b4d49602cb143e457b6206b6b101113a525795ef9c622ae31149df"
+    },
+    {
+      "sourcePath": "newsound/step/grass3.ogg",
+      "path": "resources/minecraft/sounds/step/grass3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/grass3.ogg",
+      "size": 7194,
+      "md5": "df515774818fcb13fb54b10f0a99d44d",
+      "sha256": "9ac02803710f8556be3501d021ca2120d121339fa07f0a18a0b63ba5547508fd"
+    },
+    {
+      "sourcePath": "newsound/step/grass4.ogg",
+      "path": "resources/minecraft/sounds/step/grass4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/grass4.ogg",
+      "size": 7163,
+      "md5": "98738c7818c4e5d96d6b746c4adc675c",
+      "sha256": "dd73335714e52237ef6ebc05035418367b4785cfef749b5ea1cd9b6b1c523b93"
+    },
+    {
+      "sourcePath": "newsound/step/gravel1.ogg",
+      "path": "resources/minecraft/sounds/step/gravel1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/gravel1.ogg",
+      "size": 6851,
+      "md5": "9f3935893ce70145ae7f5e7331e294cb",
+      "sha256": "55a610c8739c045a65343b8447c6b95c1e54465939aab666001af2d4869c1e83"
+    },
+    {
+      "sourcePath": "newsound/step/gravel2.ogg",
+      "path": "resources/minecraft/sounds/step/gravel2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/gravel2.ogg",
+      "size": 7501,
+      "md5": "a773996fb9190a29908ca74ebd6f9bcd",
+      "sha256": "60ebf0ed49f258a62adb9849386b2795f7e409d21ff958a803eb0727d7e98913"
+    },
+    {
+      "sourcePath": "newsound/step/gravel3.ogg",
+      "path": "resources/minecraft/sounds/step/gravel3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/gravel3.ogg",
+      "size": 6905,
+      "md5": "ac4a92eb3e8f0f349c87e3ea83075823",
+      "sha256": "ab5e4b408d1eca44546e86c11f5fcc66d3a4c035910ab14736f952d1e8ce98fd"
+    },
+    {
+      "sourcePath": "newsound/step/gravel4.ogg",
+      "path": "resources/minecraft/sounds/step/gravel4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/gravel4.ogg",
+      "size": 6728,
+      "md5": "644465befd41420e4b869d49558d271a",
+      "sha256": "fd4aa7553a4f99fe435b2df57bf9ec1040ee2409d09fbd15dbc7049f0e261ddb"
+    },
+    {
+      "sourcePath": "newsound/step/permafrost1.ogg",
+      "path": "resources/minecraft/sounds/step/permafrost1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/permafrost1.ogg",
+      "size": 10430,
+      "md5": "fb8ff79d90e0e7b0292ab995382903e3",
+      "sha256": "b501b4fcae1834d3b8a86b05c7c993add92f53ed550f3127f561db3eb1150412"
+    },
+    {
+      "sourcePath": "newsound/step/permafrost2.ogg",
+      "path": "resources/minecraft/sounds/step/permafrost2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/permafrost2.ogg",
+      "size": 9853,
+      "md5": "17f585793c189419e4385ff28fb8aa98",
+      "sha256": "a411ea51d7d8c246d212ac628752181407220ddfadceb049a9e2643abd6d2f36"
+    },
+    {
+      "sourcePath": "newsound/step/permafrost3.ogg",
+      "path": "resources/minecraft/sounds/step/permafrost3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/permafrost3.ogg",
+      "size": 10411,
+      "md5": "867b654019f6710f3f8a8c8dd43bc632",
+      "sha256": "21dac9c364ed2c1b09a9e866ebcb0d11019708c88738222b6b1273cdad7e0638"
+    },
+    {
+      "sourcePath": "newsound/step/permafrost4.ogg",
+      "path": "resources/minecraft/sounds/step/permafrost4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/permafrost4.ogg",
+      "size": 9851,
+      "md5": "5b318ce140771bbc62dc68242b5e24ab",
+      "sha256": "a9c07a2289119c9fbf42d92aa22a4a4c1715ebe18911c89cab7a18da02a8511e"
+    },
+    {
+      "sourcePath": "newsound/step/sand1.ogg",
+      "path": "resources/minecraft/sounds/step/sand1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/sand1.ogg",
+      "size": 5543,
+      "md5": "d1d8197ffc1ef5fc1519fd053976fe66",
+      "sha256": "1260ef32a374eb6ca23da821764886b67d655bd2ee34a71a1520e90c308aa63e"
+    },
+    {
+      "sourcePath": "newsound/step/sand2.ogg",
+      "path": "resources/minecraft/sounds/step/sand2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/sand2.ogg",
+      "size": 5553,
+      "md5": "c251b5e611cb5a4da22e7e58b2963435",
+      "sha256": "74ef2fa1b6c52356ffa9bce77c826681be52d73f0deaa423e87694a2fd79fffd"
+    },
+    {
+      "sourcePath": "newsound/step/sand3.ogg",
+      "path": "resources/minecraft/sounds/step/sand3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/sand3.ogg",
+      "size": 5552,
+      "md5": "5a0716cd10f59a1de7a9f70d843d69e5",
+      "sha256": "0441e996d75a0d2d67cec2ef60251f2a9cde6e15299589db79f4690ea8cc580e"
+    },
+    {
+      "sourcePath": "newsound/step/sand4.ogg",
+      "path": "resources/minecraft/sounds/step/sand4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/sand4.ogg",
+      "size": 5491,
+      "md5": "a43f1c804733864e25ca67cc645e95f5",
+      "sha256": "42ac91167d26014e04fa8c50435d655e2b0c6168f319c9c99ea7377b4df912a5"
+    },
+    {
+      "sourcePath": "newsound/step/snow1.ogg",
+      "path": "resources/minecraft/sounds/step/snow1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/snow1.ogg",
+      "size": 6532,
+      "md5": "246bb0ace989af2b492c055b1d55cf26",
+      "sha256": "f7e03bb5bcc487cea313bfd72ded4cfd4e215b82228cf9744760f61da4c496bb"
+    },
+    {
+      "sourcePath": "newsound/step/snow2.ogg",
+      "path": "resources/minecraft/sounds/step/snow2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/snow2.ogg",
+      "size": 6567,
+      "md5": "1545455944217e6467c30bc9cf0ba0f6",
+      "sha256": "a0d603f69ad58662e688d74b9ca2f345eebc0938b4af954f16840adf436fe8d9"
+    },
+    {
+      "sourcePath": "newsound/step/snow3.ogg",
+      "path": "resources/minecraft/sounds/step/snow3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/snow3.ogg",
+      "size": 6540,
+      "md5": "02a9f2786ae1487a583495db000551a8",
+      "sha256": "ae97513c5bcac9d08f5c8bcbaf55b7a3112134603c141b5de70e15a06c77e325"
+    },
+    {
+      "sourcePath": "newsound/step/snow4.ogg",
+      "path": "resources/minecraft/sounds/step/snow4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/snow4.ogg",
+      "size": 6501,
+      "md5": "8db68cc6dce4b8e01fc10385f2eac7bd",
+      "sha256": "c7918a0b58c45a6f0d29fa990bbd31a7b482ef61387c83a02eb7f70b672e4761"
+    },
+    {
+      "sourcePath": "newsound/step/stone1.ogg",
+      "path": "resources/minecraft/sounds/step/stone1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/stone1.ogg",
+      "size": 6695,
+      "md5": "3b2cb7bfa7f55c3a9556be1b82cd321d",
+      "sha256": "97f2a8a73b6f577b85c1a162c31810c7aff1ad1f34564dfdacebb64b26d1c7c6"
+    },
+    {
+      "sourcePath": "newsound/step/stone2.ogg",
+      "path": "resources/minecraft/sounds/step/stone2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/stone2.ogg",
+      "size": 6728,
+      "md5": "b9419adb326a59074ec4e7339766bf78",
+      "sha256": "98a5c3197845526e6ca9e8a669ffda843cfae3f5c7ac842ee6aac8896bae03b2"
+    },
+    {
+      "sourcePath": "newsound/step/stone3.ogg",
+      "path": "resources/minecraft/sounds/step/stone3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/stone3.ogg",
+      "size": 6627,
+      "md5": "cb411f6c50a705fdb3f833dbd95a24ad",
+      "sha256": "19273f0e7e25b459ea29511dcbc4f7f209c04cea2fd1c34a16250737469ca51c"
+    },
+    {
+      "sourcePath": "newsound/step/stone4.ogg",
+      "path": "resources/minecraft/sounds/step/stone4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/stone4.ogg",
+      "size": 6516,
+      "md5": "304f934dd37198cf30c3ab5d56475953",
+      "sha256": "b164e7324510480abac9518090e48439123ea05ebc48970e48fc59406729a197"
+    },
+    {
+      "sourcePath": "newsound/step/wood1.ogg",
+      "path": "resources/minecraft/sounds/step/wood1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/wood1.ogg",
+      "size": 6541,
+      "md5": "4c58a8df862c333551e49ecd6f7bb57d",
+      "sha256": "cb6071c83a7f19ee555e9d661dc9e564c77ad9fcf2d1a6848aab21bc3b1c0289"
+    },
+    {
+      "sourcePath": "newsound/step/wood2.ogg",
+      "path": "resources/minecraft/sounds/step/wood2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/wood2.ogg",
+      "size": 6294,
+      "md5": "bd13ba3ef643026bcc104fe937381b5a",
+      "sha256": "59edca84840951f2d6f0ad9ff5fd439a6dc916b2cc50164569b94ee107b4bc3f"
+    },
+    {
+      "sourcePath": "newsound/step/wood3.ogg",
+      "path": "resources/minecraft/sounds/step/wood3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/wood3.ogg",
+      "size": 6604,
+      "md5": "0efdd06219119dbab7e9c30b3be30a42",
+      "sha256": "cf6be2314c08ea3fd311bdaebe14d0c73ca189bbbda09f96d26a3dea7e711cf6"
+    },
+    {
+      "sourcePath": "newsound/step/wood4.ogg",
+      "path": "resources/minecraft/sounds/step/wood4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/wood4.ogg",
+      "size": 6817,
+      "md5": "1a24bde5e714d1ce7d76b948ebfdb4ef",
+      "sha256": "de868b3119b03ad42cbe502805e895a5fd8565f059f991f542b4ee68d6556bfe"
+    },
+    {
+      "sourcePath": "newsound/tile/bubble_1.ogg",
+      "path": "resources/minecraft/sounds/tile/bubble_1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/bubble_1.ogg",
+      "size": 90191,
+      "md5": "80b7dad3c36fded398bf849a0a884d71",
+      "sha256": "edc34ea3697dced1b80ae017268761a314e9295dc2890a0f78f1cccbbb85a4ca"
+    },
+    {
+      "sourcePath": "newsound/tile/bubble_2.ogg",
+      "path": "resources/minecraft/sounds/tile/bubble_2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/bubble_2.ogg",
+      "size": 124629,
+      "md5": "f53552202baa63dad80202cdad364a58",
+      "sha256": "7941ea4e1b1bd3666366b77135040844f98771d76b44e1e83cc02b9d95a0fa09"
+    },
+    {
+      "sourcePath": "newsound/tile/bubble_3.ogg",
+      "path": "resources/minecraft/sounds/tile/bubble_3.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/bubble_3.ogg",
+      "size": 118787,
+      "md5": "9721f1dcfa2a4f24b6b298b08d55183f",
+      "sha256": "9949c522427468c5e75bb91a9cc59694718050ba165a8b9636546a975ee33957"
+    },
+    {
+      "sourcePath": "newsound/tile/bubble_4.ogg",
+      "path": "resources/minecraft/sounds/tile/bubble_4.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/bubble_4.ogg",
+      "size": 72992,
+      "md5": "6854dc84cb9926a61b17acbaaea13a19",
+      "sha256": "b1fac2d9883752ed7e5fd8af0ae16b698ebda3e78c951383b3f3c69cb4da35bc"
+    },
+    {
+      "sourcePath": "newsound/tile/crumble_1.ogg",
+      "path": "resources/minecraft/sounds/tile/crumble_1.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/crumble_1.ogg",
+      "size": 120141,
+      "md5": "ddfd58ce1cb1853c68cf461830a177d8",
+      "sha256": "3d23fa162dfdd6537838113e1c012402fdf66cfb0b51b48f24b7c05660b7b4bd"
+    },
+    {
+      "sourcePath": "newsound/tile/crumble_2.ogg",
+      "path": "resources/minecraft/sounds/tile/crumble_2.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/crumble_2.ogg",
+      "size": 166731,
+      "md5": "7fad15975581fd9a0a343c3efc91027d",
+      "sha256": "8e6144e31ab6eef501e5ad906c97fdc8c2a1b532f5c6f86d1e8012fbbdeaaf7e"
+    },
+    {
+      "sourcePath": "newsound/tile/deepboom.ogg",
+      "path": "resources/minecraft/sounds/tile/deepboom.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/deepboom.ogg",
+      "size": 906712,
+      "md5": "29ab7a8e025f90cc073ada552843b0be",
+      "sha256": "c2647b31d006e00f65f38436355ed5b3cd04a18116723be063064352c90bbe51"
+    },
+    {
+      "sourcePath": "newsound/tile/deepcrumble.ogg",
+      "path": "resources/minecraft/sounds/tile/deepcrumble.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/deepcrumble.ogg",
+      "size": 110554,
+      "md5": "bc2e9eec950459c46dd43845f35f980a",
+      "sha256": "a6ce12f862919d320c60bf71e62572f377afef144d8079978dfc1b3d6a7c7b11"
+    },
+    {
+      "sourcePath": "newsound/tile/deepquietboom.ogg",
+      "path": "resources/minecraft/sounds/tile/deepquietboom.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/deepquietboom.ogg",
+      "size": 600715,
+      "md5": "2025f5fc37be95c465ce6db635051997",
+      "sha256": "0853dfb4a6ead6f7d99db003bd3d4cea89761ae764347074b2dd62afda50746e"
+    },
+    {
+      "sourcePath": "newsound/tile/piston/in.ogg",
+      "path": "resources/minecraft/sounds/tile/piston/in.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/piston/in.ogg",
+      "size": 5900,
+      "md5": "a4830d8a188502771dc44dfcb9d28d8e",
+      "sha256": "8cb549c666fea3e34101a5765907009696a76d32104012ed547adb2e9130ce66"
+    },
+    {
+      "sourcePath": "newsound/tile/piston/out.ogg",
+      "path": "resources/minecraft/sounds/tile/piston/out.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/piston/out.ogg",
+      "size": 6059,
+      "md5": "f340d0277465b1647ce628e996db37dc",
+      "sha256": "ab7a8f3ab45c2375bc7412b496ee80a94e79fa14a226d838e2dd38c6c8c0f91c"
+    },
+    {
+      "sourcePath": "newsound/tile/scrape.ogg",
+      "path": "resources/minecraft/sounds/tile/scrape.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/tile/scrape.ogg",
+      "size": 18494,
+      "md5": "d681a2d6d2de47b58b5713b07aa6778c",
+      "sha256": "5dd75b08e69cac186a2003e4c265be6aae1883f8e36294b531a7bc2821872fd3"
+    },
+    {
+      "sourcePath": "streaming/11.mus",
+      "path": "resources/minecraft/sounds/record/11.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/11.mus",
+      "size": 591997,
+      "md5": "bf102695d3074b5b6f3cc28046b9b41b",
+      "sha256": "546b47bae3185a96b33b5c82b0b7926c3574c583345edc0ada61d85b1483506f"
+    },
+    {
+      "sourcePath": "streaming/13.mus",
+      "path": "resources/minecraft/sounds/record/13.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/13.mus",
+      "size": 1071028,
+      "md5": "3471b8f3704e8e9e0dff0771c39dbff9",
+      "sha256": "34f8b6009ecd8467459c102dfcc5ae450d0109d5b28b7a8d67dd1eada9fa52e3"
+    },
+    {
+      "sourcePath": "streaming/13.ogg",
+      "path": "resources/minecraft/sounds/record/13.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/13.ogg",
+      "size": 1071028,
+      "md5": "9c04974c5fd267665a46e92c60a22ef9",
+      "sha256": "6ffa34f875e05882d39b191e4608794ef009b4444cd95b940de682e1d631a93a"
+    },
+    {
+      "sourcePath": "streaming/blocks.mus",
+      "path": "resources/minecraft/sounds/record/blocks.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/blocks.mus",
+      "size": 2587419,
+      "md5": "488a635cb6def616fe3fcb521930b337",
+      "sha256": "1be5e48004e53ae5ca7cb3f38340c4de22a4ef842aee7ae2c1460913b35cde1d"
+    },
+    {
+      "sourcePath": "streaming/cat.mus",
+      "path": "resources/minecraft/sounds/record/cat.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/cat.mus",
+      "size": 1286636,
+      "md5": "f7bb2af3106f0b76ee24025d2ee32574",
+      "sha256": "e16455a7b74a548ad69c580b47ba6edede62a32746323ab759c7206b088b582e"
+    },
+    {
+      "sourcePath": "streaming/cat.ogg",
+      "path": "resources/minecraft/sounds/record/cat.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/cat.ogg",
+      "size": 1286636,
+      "md5": "968cde0f808270ba4c96e9d35c99cd17",
+      "sha256": "cfdcd419da8ab1aac21804f04c674a58bce6a417845e669bf5d49080f28147d5"
+    },
+    {
+      "sourcePath": "streaming/chirp.mus",
+      "path": "resources/minecraft/sounds/record/chirp.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/chirp.mus",
+      "size": 1379756,
+      "md5": "bd152210534fbcfd3201c82ca0b3d35c",
+      "sha256": "dcca5b9b5dc10cab811cb984a5a62a51e960b4991a35015b3c79d233d3056df8"
+    },
+    {
+      "sourcePath": "streaming/dog.ogg",
+      "path": "resources/minecraft/sounds/record/dog.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/dog.ogg",
+      "size": 1594724,
+      "md5": "f7d795f47a49cbdfc3ba5153b7dc24bc",
+      "sha256": "3a49adde3c9a8bf5d3d4bfdb590901cf62269f9a53c14cb32cded973f24dba6a"
+    },
+    {
+      "sourcePath": "streaming/far.mus",
+      "path": "resources/minecraft/sounds/record/far.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/far.mus",
+      "size": 1285938,
+      "md5": "ff6186ec1a3d0df4b05c2a12bfc1341e",
+      "sha256": "870c83212cba5d163bbd7a2b21b276fc991db57d4e28465d59699595cd9ad19a"
+    },
+    {
+      "sourcePath": "streaming/mall.mus",
+      "path": "resources/minecraft/sounds/record/mall.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/mall.mus",
+      "size": 1430016,
+      "md5": "c15f0bb698564fef5369bd538b82425a",
+      "sha256": "1b95e25acf1b7e2750d182e028c713cc3984a0b59dedfc05783975161210a704"
+    },
+    {
+      "sourcePath": "streaming/mellohi.mus",
+      "path": "resources/minecraft/sounds/record/mellohi.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/mellohi.mus",
+      "size": 663709,
+      "md5": "1cb4ee79cde191a7ab33ababcd03e303",
+      "sha256": "8ab9266b24111ab9486bc05bfe4263191a35a2d57710db4babc8d711fab9b56b"
+    },
+    {
+      "sourcePath": "streaming/stal.mus",
+      "path": "resources/minecraft/sounds/record/stal.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/stal.mus",
+      "size": 1180789,
+      "md5": "9f7a1a1727e03ba20e55b6f6a128b80c",
+      "sha256": "efa2f263e5af30292cb54a22249169900e07605d5a4772d1c6ded3ee00ec23a9"
+    },
+    {
+      "sourcePath": "streaming/strad.mus",
+      "path": "resources/minecraft/sounds/record/strad.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/strad.mus",
+      "size": 1558180,
+      "md5": "5a3b5c1e6c4f72d7de4cedea0d858fa2",
+      "sha256": "061992b208e2cba642bbfadf43b5e6c2028339e6282a611c753ad698c3b21be4"
+    },
+    {
+      "sourcePath": "streaming/wait.ogg",
+      "path": "resources/minecraft/sounds/record/wait.ogg",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/wait.ogg",
+      "size": 1845255,
+      "md5": "a4f993288ccfb05d6eae5754e89bf4c5",
+      "sha256": "b32cab460783407dc80cb6605ccacf7eb145571410d8b8b692e077173452a6a8"
+    },
+    {
+      "sourcePath": "streaming/ward.mus",
+      "path": "resources/minecraft/sounds/record/ward.mus",
+      "url": "https://api.betterthanadventure.net/MinecraftResources/streaming/ward.mus",
+      "size": 1987588,
+      "md5": "b64f3eddf67ee955fe1cb57581bf0cc4",
+      "sha256": "16f3c275248463d689de3ecdcc8af78edf128ab7fe90ee2087df5c837a141135"
+    }
+  ],
+  "soundIndex": {
+    "url": "https://api.betterthanadventure.net/MinecraftResources/",
+    "sha256": "fed5ff541b2bb2401962f21e2b43caec4afeedc8feba975255521b13ea953589",
+    "publisherEntries": 287,
+    "uniqueFiles": 271,
+    "downloadBytes": 116209344,
+    "aliasPairs": 16
+  }
+}

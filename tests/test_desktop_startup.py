@@ -166,7 +166,8 @@ class DesktopRunSequenceTests(unittest.TestCase):
                 context = Mock()
                 context.__enter__ = Mock(return_value=server)
                 context.__exit__ = Mock(return_value=False)
-                args = SimpleNamespace(data=Path("test-data"), profile=None, no_browser=headless)
+                args = SimpleNamespace(data=Path("test-data"), profile=None, no_browser=headless,
+                                       prepare_legacy_acceptance=False, legacy_forge_source=None)
                 with patch.object(main.argparse.ArgumentParser, "parse_args", return_value=args), \
                         patch.object(main, "App", return_value=app), \
                         patch.object(main, "Server", return_value=context), \

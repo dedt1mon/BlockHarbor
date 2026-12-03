@@ -3,7 +3,7 @@
 // Loaded only after choosing an archive. No startup requests, timers or scans.
 (() => {
   const ACTIVE = new Set(["installing", "cancelling"]);
-  const LABELS = {blockharbor: "BlockHarbor ZIP", modrinth: "Modrinth .mrpack", curseforge: "CurseForge ZIP"};
+  const LABELS = {blockharbor: "BlockHarbor ZIP", modrinth: "Modrinth .mrpack", curseforge: "CurseForge ZIP", bta: "Официальный профиль BTA"};
   const SOURCE_HOSTS = new Set(["modrinth.com", "www.modrinth.com", "cdn.modrinth.com", "cdn-raw.modrinth.com", "curseforge.com", "www.curseforge.com", "edge.forgecdn.net", "mediafilez.forgecdn.net", "github.com", "raw.githubusercontent.com", "gitlab.com"]);
   const PAGE_SIZE = 50;
   const MAX_ARCHIVE = 8 * 1024 ** 3;
@@ -158,7 +158,9 @@
     const meta = [LABELS[String(data.format).toLowerCase()] || data.format, "Minecraft " + data.minecraft, (loaders[data.loader] || data.loader || "Загрузчик не указан") + (data.loaderVersion ? " " + data.loaderVersion : "")];
     ctx.host.querySelector("[data-import-meta]").textContent = meta.filter(Boolean).join(" · ");
     const warnings = Array.isArray(data.warnings) ? data.warnings : [];
-    ctx.host.querySelector("[data-import-warnings]").innerHTML = warnings.map(value => `<p>${esc(typeof value === "string" ? value : value.message || "")}</p>`).join("");
+    const components = data.format === "bta" && Array.isArray(data.components)
+      ? '<p><strong>Компоненты профиля:</strong> ' + data.components.slice(0, 12).map(value => esc(typeof value === "string" ? value : [value.name, value.version].filter(Boolean).join(" "))).join(" · ") + '</p><p>После установки запускай сборку обычной кнопкой «Играть». Prism устанавливать не нужно.</p>' : "";
+    ctx.host.querySelector("[data-import-warnings]").innerHTML = components + warnings.map(value => `<p>${esc(typeof value === "string" ? value : value.message || "")}</p>`).join("");
     paintFiles(ctx);
     paintProgress(ctx);
   }

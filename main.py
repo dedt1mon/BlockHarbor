@@ -7,6 +7,7 @@ import hmac
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -1346,6 +1347,14 @@ class App:
             if self.job_snapshot()["busy"]:
                 raise ValueError("Дождись завершения текущей операции.")
             loader_catalog.require_supported(s.root / "game-cache", version, loader)
+            if loader == "cleanroom":
+                from launcher import cleanroom
+
+                def create_cleanroom(status):
+                    result = cleanroom.create_profile(s, self.care, name, status=status)
+                    return {"ok": True, "message": "Создана отдельная тестовая сборка Cleanroom.", "profileId": result["id"]}
+
+                return self.start_job(create_cleanroom, cancellable=True)
             if e4steam.support(version, loader):
 
                 def create_with_steam(status):
@@ -1368,6 +1377,29 @@ class App:
             pid = s.create(name, version, loader)
             if allow_without_steam:
                 e4steam.acknowledge_notice(s, pid, version, loader)
+        elif action == "cleanroomCopy":
+            from launcher import cleanroom
+
+            source = s.profile(p["id"])
+            if (source["version"], source["loader"]) != ("1.12.2", "forge"):
+                raise ValueError("Для тестовой копии Cleanroom выбери сборку Forge 1.12.2.")
+            cleanroom.require_ready(source["version"])
+            if self.job_snapshot()["busy"]:
+                raise ValueError("Дождись завершения текущей операции.")
+            self.require_profile_idle(source["id"])
+            name, _, _ = input_profile(p.get("name"), "1.12.2", "cleanroom")
+            expected = p.get("fingerprint")
+            if not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
+                raise ValueError("Сначала проверь состав исходной сборки перед созданием тестовой копии.")
+
+            def copy_cleanroom(status):
+                if cleanroom.migration_preview(s, self.care, source["id"])["fingerprint"] != expected:
+                    raise ValueError("Исходная сборка изменилась после проверки. Открой создание тестовой копии заново.")
+                result = cleanroom.create_profile(s, self.care, name, source_pid=source["id"], status=status)
+                return {"ok": True, "message": "Тестовая копия Cleanroom готова. Моды и миры находятся в отдельной сборке.",
+                        "profileId": result["id"], "migration": result.get("migration")}
+
+            return self.start_job(copy_cleanroom, profile=source["id"], cancellable=True)
         elif action == "purgeBuild":
             pid = p["id"]
 
@@ -1645,6 +1677,8 @@ class App:
             if pro["id"] in self.care.recovery_errors:
                 raise ValueError(self.care.recovery_errors[pro["id"]])
             mode = s.get("mode", "local")
+            if pro["loader"] in ("bta", "cleanroom") and mode == "prism":
+                raise ValueError("Этот профиль запускается встроенным движком BlockHarbor. Выбери локальный или прямой режим запуска в настройках; Prism для него не нужен.")
             session = self.account
             if mode == "direct" and not session:
                 raise ValueError("Войди в Microsoft в настройках выбранного режима.")
@@ -2006,6 +2040,24 @@ class Handler(BaseHTTPRequestHandler):
                         self.app.store.root / "game-cache", version, refresh=q.get("refresh") == ["1"]
                     )
                 self.reply(200, result)
+            elif u.path == "/api/cleanroom/migration":
+                from launcher import cleanroom
+
+                q = parse_qs(u.query, keep_blank_values=True)
+                pid = q.get("id", [None])[0]
+                cleanroom.require_ready("1.12.2")
+                if self.app.job_snapshot()["busy"]:
+                    raise ValueError("Дождись завершения текущей операции.")
+                self.app.require_profile_idle(pid)
+                with lifecycle.bind(self.app.scope), self.app.coordinator.operation():
+                    result = cleanroom.migration_preview(self.app.store, self.app.care, pid)
+                runtime = cleanroom.availability("1.12.2")
+                result["components"] = [
+                    {"name": "Cleanroom", "version": runtime["loaderVersion"]},
+                    {"name": "Temurin Java", "version": cleanroom.CATALOG["java"]["id"].removeprefix("temurin-")},
+                    *runtime["components"],
+                ]
+                self.reply(200, result)
             elif u.path == "/api/card":
                 store = self.app.store
                 real = self.app.player_name()
@@ -2365,7 +2417,17 @@ def run():
     parser.add_argument("--data", type=Path, default=default_root())
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--profile", help="Open a build from its desktop shortcut")
+    parser.add_argument("--prepare-legacy-acceptance", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--legacy-forge-source", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.prepare_legacy_acceptance:
+        if args.data.resolve() == default_root().resolve():
+            raise ValueError("Для проверки специальных профилей укажи отдельную тестовую папку через --data.")
+        from launcher import legacy_acceptance
+        legacy_acceptance.prepare_data(args.data, source_pid=args.legacy_forge_source)
+        return
+    if args.legacy_forge_source:
+        raise ValueError("Источник тестовой копии используется только с --prepare-legacy-acceptance.")
     app = App(args.data)
     monitor = None
     try:

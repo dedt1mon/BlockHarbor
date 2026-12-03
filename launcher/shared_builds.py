@@ -84,6 +84,8 @@ def validate_descriptor(value):
     if not isinstance(value, dict) or value.get("format") != "BlockHarborSharedBuild" or type(value.get("formatVersion")) is not int or value["formatVersion"] != 1:
         raise ValueError("Неизвестный формат описания сборки.")
     name, minecraft, loader = input_profile(value.get("name"), value.get("minecraft"), value.get("loader"))
+    if loader in ("bta", "cleanroom"):
+        raise ValueError("Перенос этого специального профиля через описание сборки пока не поддерживается.")
     rows = value.get("files")
     if not isinstance(rows, list) or len(rows) > MAX_ROWS:
         raise ValueError("В описании сборки слишком много файлов.")

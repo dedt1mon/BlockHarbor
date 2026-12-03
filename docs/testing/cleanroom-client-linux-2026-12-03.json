@@ -1,0 +1,311 @@
+{
+  "format": "BlockHarborCleanroomClientValidation/1",
+  "checkedAt": "2026-12-03T14:08:44.087606+00:00",
+  "result": "PASS",
+  "scope": "Linux x86_64 native client; Xorg dummy display; Mesa25.0.7 llvmpipe softwareOpenGL4.5; nullOpenAL driver",
+  "recipe": {
+    "format": 1,
+    "recipeId": "cleanroom-1122-20261203-r2",
+    "minecraft": "1.12.2",
+    "loaderVersion": "0.7.17-alpha",
+    "sources": {
+      "cleanroom": "https://github.com/CleanroomMC/Cleanroom/releases/tag/0.7.17-alpha",
+      "guide": "https://cleanroommc.com/wiki/end-user-guide/preparing-your-modpack",
+      "celeritas": "https://github.com/kappa-maintainer/Celeritas-auto-build/releases/tag/commit-6191532a17275246858a56b44c793d7e88b08c1c-20261202T184140",
+      "java": "https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2",
+      "fugue": "https://github.com/CleanroomMC/Fugue/releases/tag/0.25.5",
+      "scalar": "https://github.com/CleanroomMC/Scalar/releases/tag/2.11.1"
+    },
+    "installer": {
+      "name": "cleanroom-0.7.17-alpha-installer.jar",
+      "url": "https://github.com/CleanroomMC/Cleanroom/releases/download/0.7.17-alpha/cleanroom-0.7.17-alpha-installer.jar",
+      "size": 15338035,
+      "sha256": "f5e918581c57745953567caf4a52bd58fe1ed50b0e3a37e4f3003a68651b4837"
+    },
+    "universal": {
+      "name": "cleanroom-0.7.17-alpha-universal.jar",
+      "url": "https://github.com/CleanroomMC/Cleanroom/releases/download/0.7.17-alpha/cleanroom-0.7.17-alpha-universal.jar",
+      "size": 12805481,
+      "sha256": "7fdfba81edf5c789b5afc894719debbd91e32a06d22b33ac4eb691ea2e0b902c"
+    },
+    "celeritas": {
+      "version": "2.6.0-dev",
+      "sourceCommit": "6191532a17275246858a56b44c793d7e88b08c1c",
+      "distribution": "Cleanroom guide linked autobuild; not an upstream stable release",
+      "name": "01-celeritas-forge-mc12.2-2.6.0-dev.jar",
+      "url": "https://github.com/kappa-maintainer/Celeritas-auto-build/releases/download/commit-6191532a17275246858a56b44c793d7e88b08c1c-20261202T184140/01-celeritas-forge-mc12.2-2.6.0-dev.jar",
+      "size": 1937052,
+      "sha256": "378f5920aaeeaa8d7df15386a5f6571a46da0fa07d99ba3766b6c0169f875c75"
+    },
+    "java": {
+      "id": "temurin-25.0.5.1+2",
+      "version": "25.0.5.1",
+      "major": 25,
+      "platforms": {
+        "windows-x64": {
+          "name": "OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+          "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+          "size": 58599439,
+          "sha256": "3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25",
+          "format": "zip",
+          "root": "jdk-25.0.5.1+2-jre"
+        },
+        "linux-x64": {
+          "name": "OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+          "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+          "size": 61751939,
+          "sha256": "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf",
+          "format": "tar.gz",
+          "root": "jdk-25.0.5.1+2-jre"
+        }
+      }
+    },
+    "requiredMods": [
+      {
+        "id": "fugue",
+        "title": "Fugue",
+        "version": "0.25.5",
+        "name": "+Fugue-0.25.5.jar",
+        "url": "https://github.com/CleanroomMC/Fugue/releases/download/0.25.5/%2BFugue-0.25.5.jar",
+        "size": 313503,
+        "sha256": "002bc5dd1e9ba954e8eb6bd14a85a6dc32525ae90c2613aa577c67067c820af3",
+        "source": "https://github.com/CleanroomMC/Fugue/releases/tag/0.25.5"
+      },
+      {
+        "id": "scalar",
+        "title": "Scalar Legacy",
+        "version": "2.11.1",
+        "name": "scalar-1.12.2-2.11.1.jar",
+        "url": "https://github.com/CleanroomMC/Scalar/releases/download/2.11.1/scalar-1.12.2-2.11.1.jar",
+        "size": 25467221,
+        "sha256": "60fbbc4125a71748147eb6890b5132c5afb075a6e144639b0416c77b4a597750",
+        "source": "https://github.com/CleanroomMC/Scalar/releases/tag/2.11.1"
+      }
+    ]
+  },
+  "sources": {
+    "launcher/cleanroom.py": "253af292c90e771cdb287abbc0563999ddec877513fa4f34c69101922e98c4cc",
+    "launcher/cleanroom_catalog.json": "ac81cfb6e2f4b8dd7a847b59b919673635c314a4b995ffa877525351766dfca5",
+    "launcher/pinned_runtime.py": "25ea3a24e4d1d41cb6ac52ba8f1dac02be62fd760ec3c46a5b64a8eb753486df",
+    "launcher/game.py": "79b3968d388e7bb705fe76ec38aebadea74179ce9101de1046e7d738802e8555"
+  },
+  "sourceChangesSinceRun": {
+    "launcher/cleanroom.py": {
+      "nativeRunSha256": "253af292c90e771cdb287abbc0563999ddec877513fa4f34c69101922e98c4cc",
+      "currentSha256": "5c6c5076be40ed9cf526b500be28f588838d98588348542d248a22cc32f464d7",
+      "originalSourceReconstructionMatches": true,
+      "reason": "Cold-cache acceptance discovered an overly narrow TransferManager root. Destinations cleanroom-objects and runtime-pinned are within game-cache but outside the old cleanroom-transfers subdirectory.",
+      "diff": "--- native-run/launcher/cleanroom.py\n+++ current/launcher/cleanroom.py\n@@ -277,9 +277,7 @@\n     instance.mkdir(parents=True, exist_ok=True)\n     require_idle_files(instance)\n     with game._install_lock(cache), preparation.job(status, cache=cache) as progress, ExitStack() as stack:\n-        transfer_root = pinned_runtime.contained(cache, \"cleanroom-transfers\")\n-        transfer_root.mkdir(parents=True, exist_ok=True)\n-        transfers = TransferManager(transfer_root)\n+        transfers = TransferManager(cache)\n         stack.callback(transfers.close)\n         objects = pinned_runtime.contained(cache, \"cleanroom-objects\")\n         objects.mkdir(exist_ok=True)\n",
+      "containmentChecksChanged": false,
+      "runtimePinsOrLaunchMetadataChanged": false,
+      "nativeClientRerunAfterChange": false,
+      "separateVerification": "postRunVerification"
+    }
+  },
+  "cases": [
+    {
+      "name": "pinnedRuntimePreparation",
+      "status": "PASS",
+      "scope": "Prepared native run reused preverified distribution artifacts; cold TransferManager path was not covered until the separate postRunVerification regression."
+    },
+    {
+      "name": "firstNativeClientLaunchAndMenu",
+      "status": "PASS"
+    },
+    {
+      "name": "createAndRenderWorld",
+      "status": "PASS"
+    },
+    {
+      "name": "saveWorldAndQuitFirstJVM",
+      "status": "PASS",
+      "evidence": "Firstcomplete log contains stoppingclient and completedshutdownhooks; processconfirmedexitedbeforesecondlaunch; exactfirstexitcode wasnotcaptured."
+    },
+    {
+      "name": "secondJVMReopensSameWorld",
+      "status": "PASS"
+    },
+    {
+      "name": "persistedGameruleReadBySecondClient",
+      "status": "PASS",
+      "value": "doDaylightCycle=false"
+    },
+    {
+      "name": "NBTWorldIdentityAndPlayerPositionPreserved",
+      "status": "PASS"
+    },
+    {
+      "name": "secondJVMNormalExit",
+      "status": "PASS",
+      "exitCode": 0
+    },
+    {
+      "name": "allProbeProcessesClosed",
+      "status": "PASS"
+    }
+  ],
+  "launches": [
+    {
+      "time": 1796306371.6397338,
+      "event": "launch",
+      "pid": 1071
+    },
+    {
+      "time": 1796306679.3091044,
+      "event": "launch",
+      "pid": 2300
+    }
+  ],
+  "worldBeforeRelaunch": {
+    "levelName": "CleanroomAcceptance",
+    "seed": 154533898015299933,
+    "lastPlayed": 1796306624317,
+    "daylightCycle": "false",
+    "playerPosition": [
+      123.5,
+      69.0,
+      256.5
+    ],
+    "sha256": "f1f07f2339a51d9f98de2f9b0265008d3147978ac9a62dbd8fead1beb207c3df"
+  },
+  "worldAfterRelaunch": {
+    "levelName": "CleanroomAcceptance",
+    "seed": 154533898015299933,
+    "lastPlayed": 1796306804427,
+    "daylightCycle": "false",
+    "playerPosition": [
+      123.5,
+      69.0,
+      256.5
+    ],
+    "sha256": "89b0e1c62f08f6b05ab7f220547c18612c655a8f1dfdac423a5a08efedb5f6f5"
+  },
+  "logSha256": {
+    "first-launch-complete.log": "94ede1002d316d15fe240e06a467a9cb20b75e15dd0bdc96e8c3cf9aa0fbb7b8",
+    "second-launch-complete.log": "1399e2b9e430a3bcf7bd0b81ff75d144848b599165be72b28d35ebabe1533b9c"
+  },
+  "captures": [
+    {
+      "name": "first-menu.png",
+      "sha256": "aceeb31205d8b9caac286a3d86903c548b717490f6594c2f227c7a26ccac72d0"
+    },
+    {
+      "name": "menu-ready.png",
+      "sha256": "94768283e11d5797feadec242f011093d137a4488ed04ad8b282735ccf33b8af"
+    },
+    {
+      "name": "create-world-screen.png",
+      "sha256": "3dd68d5ea6314c670d08838085e8b2ff6c0c6c05f76f1d018b07ea14935e8bd7"
+    },
+    {
+      "name": "new-world-settings.png",
+      "sha256": "e40b5964cb33d9511fe69822f822f8a1c5b2c4a4b59d32fa51c4dfcef9c6919e"
+    },
+    {
+      "name": "creative-world-ready.png",
+      "sha256": "a7cec974185a5e0b96f9c97ed3f9cabff955964654800c937aa2228cef23572f"
+    },
+    {
+      "name": "world-created.png",
+      "sha256": "134aa9d654649f5cdb0a805609639091b65a9919650a1497c10cd3f000773c8e"
+    },
+    {
+      "name": "pause-before-save.png",
+      "sha256": "92bf943a3f130f45c3a5084bfa091bc766ceb33f9b8a25c44e24fa2736fc09fa"
+    },
+    {
+      "name": "pause-menu.png",
+      "sha256": "ece94cc8d0c6570ecf4f56bdcf24a5da58bc6a1498e531e953098dd58170d142"
+    },
+    {
+      "name": "saved-title.png",
+      "sha256": "fc78f865bb48f6836bc22b72e44c061d89ea24b1fc44035392bff6553cdfc62f"
+    },
+    {
+      "name": "first-process-exited.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c"
+    },
+    {
+      "name": "second-menu.png",
+      "sha256": "78ee91d49e4446a215a77339dcc04b0f6997b3b11b7f6ca8e733ab19c1cf711b"
+    },
+    {
+      "name": "existing-world-list.png",
+      "sha256": "4b12dbea8e319415aefec8c599456f0ce2c9731bcec668c061031dfcd812ff3c"
+    },
+    {
+      "name": "world-reopened.png",
+      "sha256": "437efc5be7c4b8d91c5b1b358f1c31ddefdd8894490e6299e885304253d02052"
+    },
+    {
+      "name": "saved-rule-reopened.png",
+      "sha256": "a700973eba0257acf6bddb94cd54bb6911566c3088ec51c344f6c7c56e127c39"
+    },
+    {
+      "name": "second-pause.png",
+      "sha256": "ece94cc8d0c6570ecf4f56bdcf24a5da58bc6a1498e531e953098dd58170d142"
+    },
+    {
+      "name": "second-saved-title.png",
+      "sha256": "392b159e6e3282b0572ca108a4f2abc0634d0412d332e369b5ce559c29b5beb7"
+    },
+    {
+      "name": "second-process-exited.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c"
+    }
+  ],
+  "unitTests": {
+    "run": 30,
+    "passed": 30,
+    "logSha256": "a0454a3fc2c1d683a1a1c18fbfca8cc8eb7274ca7e3beb2aa07e6a00677020e9"
+  },
+  "limitations": [
+    "WindowsnativeclientNOT_RUN",
+    "PhysicalGPUanddriverNOT_RUN",
+    "PhysicalaudiodeviceNOT_RUN",
+    "Representativeoldmodscoveredbyseparateacceptanceagentreport",
+    "NoFPSpromise: thisrunisnotpairedbenchmark",
+    "Localofflineidentity; blockedMojangsessionlookupsproduceexpectednonfatalUnknownHostException",
+    "Original native cycle used warm verified distribution artifacts. The later download-root fix is recorded in sourceChangesSinceRun and verified separately; it is not relabelled as part of that native run."
+  ],
+  "releaseReady": false,
+  "firstCandidateFailure": {
+    "recipeId": "cleanroom-0.7.17-alpha-temurin-25.0.5.1+2-celeritas-6191532a",
+    "missingComponents": [
+      "Fugue",
+      "Scalar"
+    ],
+    "exception": "NullPointerException: SplashProgress.warningWarning is null after acknowledgingmissingcomponents",
+    "action": "Addedexplicitpinnedofficialguidecomponents innewr2instance; no warningsuppression",
+    "crashReportSha256": "a15c6f6162fc14bcc666abb2082fc35e588a4902b9a84a8b6e4e8fa0a5a0e60e"
+  },
+  "postRunVerification": {
+    "checkedAt": "2026-12-03T14:29:36.298196+00:00",
+    "result": "PASS",
+    "sourceSha256": "5c6c5076be40ed9cf526b500be28f588838d98588348542d248a22cc32f464d7",
+    "testsSourceSha256": "a75cd072d253b230085760c0e752d6c5000db2f13d7021f3a645185fce74273d",
+    "command": "python -m unittest tests.test_pinned_runtime tests.test_cleanroom -v",
+    "run": 33,
+    "passed": 33,
+    "log": "cleanroom-cold-cache-regression.log",
+    "logSha256": "8287d5c8f40ae3ec314c8256e1e4ccca9aa177f26753776bdae4a2fc9931efc5",
+    "newCases": [
+      {
+        "name": "test_cold_prepare_downloads_every_managed_mod_and_java_through_real_manager",
+        "status": "PASS",
+        "coverage": "Empty game-cache; installer, Celeritas, Fugue, Scalar and Java downloaded using real TransferManager. Pinned runtime extracted and managed mods installed. All five queue records completed. A second prepare with network forbidden reused verified artifacts."
+      },
+      {
+        "name": "test_shared_cache_root_still_rejects_destinations_outside_game_cache",
+        "status": "PASS",
+        "coverage": "Actual TransferManager destination containment rejects a sibling of game-cache before any HTTP request or file publication."
+      },
+      {
+        "name": "test_corrupt_cold_managed_mod_cannot_publish_runtime_or_install_stamp",
+        "status": "PASS",
+        "coverage": "Same-size modified Scalar payload fails actual SHA-256 verification; no Scalar object, mods directory, receipt or install stamp is published."
+      }
+    ],
+    "testBoundary": "HTTP responses are small fixture publisher archives with fixture catalog hashes. TransferManager, containment, checksums, pinned_runtime.ensure, profile translation and mod publication are real. Minecraft library/assets completeness is stubbed; this is a download-path regression, not another native-client acceptance run."
+  }
+}

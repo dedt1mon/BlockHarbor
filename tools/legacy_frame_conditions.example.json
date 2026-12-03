@@ -1,0 +1,25 @@
+{
+  "instructions": "Заполните null фактическими условиями каждой записи. Не копируйте одинаковые значения ради прохождения проверки; подтвердите их снимками мира, настройками и журналами. Пока поля пусты, анализатор отклоняет сравнение.",
+  "forge": {
+    "machine": null,
+    "gpu": null,
+    "gpuDriver": null,
+    "worldSnapshotSha256": null,
+    "settingsSha256": null,
+    "route": null,
+    "legacyModsSha256": null,
+    "captureTool": null,
+    "warmupSeconds": 30
+  },
+  "cleanroom": {
+    "machine": null,
+    "gpu": null,
+    "gpuDriver": null,
+    "worldSnapshotSha256": null,
+    "settingsSha256": null,
+    "route": null,
+    "legacyModsSha256": null,
+    "captureTool": null,
+    "warmupSeconds": 30
+  }
+}

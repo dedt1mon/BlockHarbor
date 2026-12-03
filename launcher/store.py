@@ -14,7 +14,7 @@ from . import lifecycle, version_ids
 from .content_icons import IconCache
 from .modfiles import DESCRIPTORS, file_stamp, read_archive_entry
 
-LOADERS = ("forge", "fabric", "neoforge", "quilt", "vanilla")
+LOADERS = ("forge", "fabric", "neoforge", "quilt", "vanilla", "bta", "cleanroom")
 KINDS = {"mods": ".jar", "shaderpacks": ".zip", "resourcepacks": ".zip"}
 MAX_ADDON = 512 * 1024 * 1024
 # Snapshot of all published release IDs in Mojang's v2 manifest, newest first.
@@ -49,6 +49,10 @@ def input_profile(name, version, loader):
         raise ValueError("Укажи номер версии Minecraft, например 1.20.1.")
     if loader not in LOADERS:
         raise ValueError("Выбери загрузчик из списка.")
+    if loader == "bta" and version != "b1.7.3":
+        raise ValueError("Поддерживаемый профиль Better than Adventure основан на Minecraft b1.7.3.")
+    if loader == "cleanroom" and version != "1.12.2":
+        raise ValueError("Cleanroom доступен только для тестовой сборки Minecraft 1.12.2.")
     return name.strip(), version, loader
 
 
@@ -74,6 +78,8 @@ def _manifest_fields(archive):
 def verify_pack(path, kind, loader):
     if kind not in KINDS:
         raise ValueError("Неизвестная категория дополнений.")
+    if loader == "bta":
+        raise ValueError("Этот выпуск Better than Adventure поддерживает официальный профиль без дополнительных модов, шейдеров и современных ресурс-паков.")
     try:
         with zipfile.ZipFile(path) as archive:
             names = set(archive.namelist())
@@ -88,10 +94,11 @@ def verify_pack(path, kind, loader):
                     "fabric": ("fabric.mod.json",),
                     "quilt": ("quilt.mod.json", "fabric.mod.json"),
                     "forge": ("META-INF/mods.toml", "mcmod.info"),
+                    "cleanroom": ("mcmod.info",),
                     "neoforge": ("META-INF/neoforge.mods.toml", "META-INF/mods.toml"),
                 }
                 supported = any(m in names for m in markers[loader])
-                if not supported and loader in ("forge", "neoforge"):
+                if not supported and loader in ("forge", "neoforge", "cleanroom"):
                     # Modern FML also loads explicitly declared libraries and
                     # language providers without mods.toml. Do not let a
                     # manifest override an incompatible loader descriptor.
@@ -99,7 +106,7 @@ def verify_pack(path, kind, loader):
                         fields = _manifest_fields(archive)
                         library = fields.get(b"fmlmodtype", b"").upper()
                         supported = library in (b"LIBRARY", b"GAMELIBRARY", b"LANGPROVIDER")
-                        if loader == "forge":
+                        if loader in ("forge", "cleanroom"):
                             supported = supported or bool(fields.get(b"fmlcoreplugin"))
                 if not supported:
                     detected = []

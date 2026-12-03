@@ -1,0 +1,2037 @@
+{
+  "format": "BlockHarborBtaColdRuntimeImport/1",
+  "createdUtc": "2026-12-03T14:33:00.888556+00:00",
+  "result": "PASS",
+  "scope": "Real current ImportService import with an absent game-cache: 36 official runtime HTTPS downloads. A second fresh import deliberately removed two verified sound cache objects and fetched those through official HTTPS, including an encoded-space source name; the other 269 sounds reused verified content cache.",
+  "nativeReference": {
+    "profileId": "035b3e35c16e4a758a7c18f83c795f3b",
+    "rawReportSha256": "78b3fbda98e7312a7afd90d3ba8d15c8b9f3774f68ab69fbbef374adc4682110",
+    "sourcesAtNativeProbe": {
+      "launcher/bta.py": "8508a9a0c5b010774481d2b870a67bae971572944097eeff5e6dae1c23e479a7",
+      "launcher/bta_catalog.json": "0472345abb99c221573bdd579022bc89ae26ad6ada199418ee70601a7ee2c98b",
+      "launcher/game.py": "79b3968d388e7bb705fe76ec38aebadea74179ce9101de1046e7d738802e8555",
+      "launcher/build_import.py": "9227af80da3ca2a6c01f16e2d63cc1c4b19f3ca6669393aa2270be2d670363fd",
+      "launcher/pack_sources.py": "8bbcf6bd441cabb824a930f130bd21bc56d59fdd8301f0430086c0304a025b36"
+    }
+  },
+  "previousEquivalenceReport": {
+    "file": "bta-final-import-equivalence-2026-12-03.json",
+    "sha256": "e89a03efd5f775adaaab30572c49dfcb90e40c37ded1d080120193c75427b171"
+  },
+  "currentSources": {
+    "launcher/bta.py": "02fad84ff141b1753b59db6f9c5566f0aa0907b2519116bbe7bd54aab9163d2d",
+    "launcher/bta_catalog.json": "0472345abb99c221573bdd579022bc89ae26ad6ada199418ee70601a7ee2c98b",
+    "launcher/game.py": "79b3968d388e7bb705fe76ec38aebadea74179ce9101de1046e7d738802e8555",
+    "launcher/build_import.py": "9227af80da3ca2a6c01f16e2d63cc1c4b19f3ca6669393aa2270be2d670363fd",
+    "launcher/pack_sources.py": "b0de292291f146d6f82befee84e7eff15c61a398a115e885a6478e83ecf0c663",
+    "launcher/pinned_runtime.py": "25ea3a24e4d1d41cb6ac52ba8f1dac02be62fd760ec3c46a5b64a8eb753486df",
+    "launcher/transfers.py": "51dffe050f360ea5949857356d7298a25b65f4c2c651a754731cfec1d9a51822",
+    "tests/test_bta.py": "cf5b27c37dec256b0fad7599613754b350ea67c217100260207fcac3fd2164b8"
+  },
+  "newProfileId": "a2f02bc87b2c4af9b1fe9ea0faed64b9",
+  "officialArchiveSha256": "22fca951e22f9572e2e23437ce828bb67424f773eb913082e2e36aa917764236",
+  "recipeSha256": "fa9aad60f0bcda7a96ae0b97b9c05fa791f94ce9fa9d00fc7264b864b419d3ad",
+  "functionalFix": {
+    "function": "prepare",
+    "previousSourceSha256": "4c3b598b1f1d7b18a4e48015b5ed12205de1093580418ea4c05fad386720e0f3",
+    "matchesPreviousEquivalenceReport": true,
+    "reason": "TransferManager root was narrower than the base/library/Java destinations. A populated cache hid the containment failure.",
+    "change": "Use TransferManager(cache) under the existing shared install lock; validate the real download-cache with _safe. Destination containment and hash checks are unchanged.",
+    "unifiedDiff": "--- bta.py@previous-equivalence\n+++ bta.py@cold-cache-fix\n@@ -350,7 +350,9 @@\n     if not _verify(client, catalog[\"members\"][\"jarmods/bta.jar\"]):\n         raise ValueError(\"Клиент BTA изменён или повреждён. Импортируй официальный профиль в отдельную сборку.\")\n     with game._install_lock(cache), preparation.job(status, cache=cache) as progress:\n-        transfers = TransferManager(_safe(cache / \"bta-transfers\", cache))\n+        # Base, libraries and pinned Java all live directly under this cache.\n+        _safe(cache / \"download-cache\", cache)\n+        transfers = TransferManager(cache)\n         try:\n             def fetch(row, target):\n                 lifecycle.check()\n"
+  },
+  "regression": {
+    "test": "tests.test_bta.BTATests.test_cold_cache_downloads_base_library_and_java_through_real_transfer_manager",
+    "beforeFix": "FAIL: real TransferManager._inside rejected the base destination",
+    "afterFix": "PASS",
+    "managerDownloadMocked": false,
+    "pinnedRuntimeEnsureMocked": false,
+    "fixtureBoundary": "Only open_https response is substituted for deterministic fixture bytes. Actual containment, hashing, extraction and publishing run.",
+    "btaSuite": {
+      "tests": 28,
+      "result": "PASS"
+    }
+  },
+  "checks": {
+    "gameCacheInitiallyAbsent": true,
+    "runtimeObjectsSeeded": 0,
+    "officialRuntimeDownloads": 36,
+    "officialRuntimeDownloadedBytes": 83835807,
+    "allRuntimeTasksCompleted": true,
+    "baseLibrariesAndJavaPinnedHashesVerified": true,
+    "runtimeByteEquivalentToNativeProfile": true,
+    "runtimeFilesCompared": 295,
+    "javaFilesCompared": 258,
+    "runtimeInventorySha256": "7831febf59e48981a4d5be75421625d13a0dc3a57b612a61bbade8cdb773107c",
+    "clientAndReceiptIdentical": true,
+    "installStampIdentityIdentical": true,
+    "installStampCacheAndJavaAbsolutePathsDifferBecauseStoreIsIsolated": true,
+    "pinnedJavaRelativePathIdentical": true,
+    "soundsReverified": 271,
+    "soundBytes": 116209344,
+    "freshOptionsText": "downloadSoundfiles:false\n",
+    "referenceProfileAndWorldUnchanged": true,
+    "newGraphicalCycle": "NOT_RUN",
+    "finalWindowsExecutable": "NOT_RUN",
+    "realSoundDownloadsInFollowUp": 2
+  },
+  "officialDownloads": [
+    {
+      "url": "https://launcher.mojang.com/v1/objects/43db9b498cb67058d2e12d394e6507722e71bb45/client.jar",
+      "destination": "components/bta/8.0.1/base.jar",
+      "bytes": 1465375,
+      "sha256": "af1fa04b8006d3ef78c7e24f8de4aa56f439a74d7f314827529062d5bab6db4c",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/com/deepoove/codehighlight/1.0.3/codehighlight-1.0.3.jar",
+      "destination": "libraries/com/deepoove/codehighlight/1.0.3/codehighlight-1.0.3.jar",
+      "bytes": 158674,
+      "sha256": "ec8bee9ba150d484fda4246cb051727bceb64e9c5e87cd71e089cc27ddf06d73",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/com/formdev/flatlaf/3.1.1/flatlaf-3.1.1.jar",
+      "destination": "libraries/com/formdev/flatlaf/3.1.1/flatlaf-3.1.1.jar",
+      "bytes": 790619,
+      "sha256": "264ef9528627510ca20f3c680c4e3ac0129bcac235b8d4d9f014261f3cd6d56f",
+      "state": "completed"
+    },
+    {
+      "url": "https://jitpack.io/com/github/Better-than-Adventure/bta-brigadier/1.0.2/bta-brigadier-1.0.2.jar",
+      "destination": "libraries/com/github/Better-than-Adventure/bta-brigadier/1.0.2/bta-brigadier-1.0.2.jar",
+      "bytes": 80075,
+      "sha256": "5d8b3604ce6a57d8660d5f184e1d13d95ee418873cdf1525b957e65679b7ab1b",
+      "state": "completed"
+    },
+    {
+      "url": "https://jitpack.io/com/github/Better-than-Adventure/legacy-lwjgl3/1.0.6/legacy-lwjgl3-1.0.6.jar",
+      "destination": "libraries/com/github/Better-than-Adventure/legacy-lwjgl3/1.0.6/legacy-lwjgl3-1.0.6.jar",
+      "bytes": 163063,
+      "sha256": "aad9a7229bc8d59152b69ca9076080ff73538acdcb2d71c15f49166678786e95",
+      "state": "completed"
+    },
+    {
+      "url": "https://jitpack.io/com/github/JnCrMx/discord-game-sdk4j/v0.5.5/discord-game-sdk4j-v0.5.5.jar",
+      "destination": "libraries/com/github/JnCrMx/discord-game-sdk4j/v0.5.5/discord-game-sdk4j-v0.5.5.jar",
+      "bytes": 204352,
+      "sha256": "a34471f0f7f35759f5d8270a8f8785c4c6b818125ca33a8ab0e1167bd53a6e0d",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+      "destination": "libraries/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+      "bytes": 283367,
+      "sha256": "4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/it/unimi/dsi/fastutil/8.5.15/fastutil-8.5.15.jar",
+      "destination": "libraries/it/unimi/dsi/fastutil/8.5.15/fastutil-8.5.15.jar",
+      "bytes": 23730770,
+      "sha256": "cffeb6673bdf1e6e4377d684df2f55ac359cf5cf6df613e05e62deeea500936a",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar",
+      "destination": "libraries/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar",
+      "bytes": 317566,
+      "sha256": "5ccb24ad9f92e768d0bc456d3061a737951262df803e004d2cad096b75a88d60",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar",
+      "destination": "libraries/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar",
+      "bytes": 1864386,
+      "sha256": "b4a1796fab7bfc36df015c1b4052459147997e8d215a7199d71d05f9e747e4f4",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar",
+      "destination": "libraries/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar",
+      "bytes": 27721,
+      "sha256": "825605eacb2d5605b105c53d4108c18125e0f82f62960d0be583278b9c524f3c",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/1.8.20/kotlin-stdlib-common-1.8.20.jar",
+      "destination": "libraries/org/jetbrains/kotlin/kotlin-stdlib-common/1.8.20/kotlin-stdlib-common-1.8.20.jar",
+      "bytes": 221491,
+      "sha256": "fa20188abaa8ecf1d0035e93a969b071f10e45a1c8378c314521eade73f75fd5",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar",
+      "destination": "libraries/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar",
+      "bytes": 963,
+      "sha256": "af1ec40c3b951afdcc0c2a0173c7b81763c5281c2d5bafbf0a8544a24c5dcc0c",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar",
+      "destination": "libraries/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar",
+      "bytes": 969,
+      "sha256": "e398b67977622718bf18ff99b739c7d9da060f33fb458a2e25203221c16af010",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.8.20/kotlin-stdlib-1.8.20.jar",
+      "destination": "libraries/org/jetbrains/kotlin/kotlin-stdlib/1.8.20/kotlin-stdlib-1.8.20.jar",
+      "bytes": 1670469,
+      "sha256": "4395647b1961d9fb730a34e8dbe56c293157bc0759004cca63d9b5ee6653e5c7",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/24.0.0/annotations-24.0.0.jar",
+      "destination": "libraries/org/jetbrains/annotations/24.0.0/annotations-24.0.0.jar",
+      "bytes": 30539,
+      "sha256": "ff112f54ce874b8ae899cfd68f0315d96c9f406a338b8eca80c76d10e2e5a2f7",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/joml/joml-primitives/1.10.0/joml-primitives-1.10.0.jar",
+      "destination": "libraries/org/joml/joml-primitives/1.10.0/joml-primitives-1.10.0.jar",
+      "bytes": 107579,
+      "sha256": "2d621bb19703bfd966bf8cc66dc76ff90fe3aaca4b83598ae372ce37b37cdcc6",
+      "state": "completed"
+    },
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/joml/joml/1.10.7/joml-1.10.7.jar",
+      "destination": "libraries/org/joml/joml/1.10.7/joml-1.10.7.jar",
+      "bytes": 778679,
+      "sha256": "7adf695452b2f9e63cb13bf10ca61cd3fb0dc891a61d7f846fbbf5ab4728cac6",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-freetype-natives-linux/3.3.3/lwjgl-freetype-natives-linux-3.3.3.jar",
+      "bytes": 1245129,
+      "sha256": "9fc63518a27b8ff1ab78196343710ce28e8000ce88f60be851a2d3db5beab8e9",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3.jar",
+      "bytes": 450896,
+      "sha256": "e1a7ab07106349d9a8a68f6860b7b73b353c502b81e662aca77f931c6fdd3de8",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-glfw-natives-linux/3.3.3/lwjgl-glfw-natives-linux-3.3.3.jar",
+      "bytes": 118478,
+      "sha256": "b8306062b17741f34269088751421f1ac21a597bfbbd0c6c61226301cde744b8",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar",
+      "bytes": 135546,
+      "sha256": "bedc757fd2b1b255146db26b74b9cbd1fcf5644b89b47b104fa721c741604259",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-jemalloc-natives-linux/3.3.3/lwjgl-jemalloc-natives-linux-3.3.3.jar",
+      "bytes": 206779,
+      "sha256": "4e4a13d7015d42605bbcf7ef9faead46deac6409e4377a8ed4aea815f14634b3",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar",
+      "bytes": 43896,
+      "sha256": "e99e31269e6678a4bfc62ef24c50a481c01cbdd004861ece9a59ba12768c6516",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-natives-linux/3.3.3/lwjgl-natives-linux-3.3.3.jar",
+      "bytes": 114627,
+      "sha256": "e663738c519a06f6d659882fa8e4e09af7f10e921929ee5cc54a7587f62ed4c9",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-openal-natives-linux/3.3.3/lwjgl-openal-natives-linux-3.3.3.jar",
+      "bytes": 573224,
+      "sha256": "9030fed928a71eac2fdf4ce1643cc4ec724d8710e3b437bdce750bdc9e982b2a",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3.jar",
+      "bytes": 110586,
+      "sha256": "ae0e82767cacf08921f578fba9d84753ddeb00ceada0510a2b4a882be28fbf95",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-opengl-natives-linux/3.3.3/lwjgl-opengl-natives-linux-3.3.3.jar",
+      "bytes": 80463,
+      "sha256": "d823a92c6a2810b5112da304dcc6abcd4cb102706f74f7e934a223cea2051250",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar",
+      "bytes": 929192,
+      "sha256": "5062da750e5f7ec89e27e8b67b7d40fa8c4b16890159e35f828116ce6c8eca1e",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-stb-natives-linux/3.3.3/lwjgl-stb-natives-linux-3.3.3.jar",
+      "bytes": 231820,
+      "sha256": "c4489068ddc6dc44b103071943f801a2d076634d4b74db470927f84a308219e1",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3.jar",
+      "bytes": 120283,
+      "sha256": "0cff7aa46ea9d70fcc20857015293ea80fbf21adcac34600c84da9b81a44ca93",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-linux.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-tinyfd-natives-linux/3.3.3/lwjgl-tinyfd-natives-linux-3.3.3.jar",
+      "bytes": 44192,
+      "sha256": "a076fa05a4d174762eab5852ee72c29d14ab10a5654f27fb00664ef1b52c0c05",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3.jar",
+      "bytes": 13400,
+      "sha256": "ee0515054ee19a3f4088426fee9d879eb2ee657b07e5064e4e2c851f6adcf14b",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+      "destination": "libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+      "bytes": 785029,
+      "sha256": "dc9c7b2d48e8396d68895f8902ffa01e46253de44dfe927533ff09457ebfeec4",
+      "state": "completed"
+    },
+    {
+      "url": "https://libraries.minecraft.net/org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar",
+      "destination": "libraries/org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar",
+      "bytes": 63635,
+      "sha256": "5d6298b93a1905c32cda6478808ac14c2d4a47e91535e53c41f7feeb85d946f4",
+      "state": "completed"
+    },
+    {
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.19%2B10/OpenJDK17U-jre_x64_linux_hotspot_17.0.19_10.tar.gz",
+      "destination": "runtime-pinned/temurin-17.0.19+10/adb5a2364baa51de1ef91bb9911f5a61d24b045fe1d6647cb8050272a3a8ee75.tar.gz",
+      "bytes": 46671975,
+      "sha256": "adb5a2364baa51de1ef91bb9911f5a61d24b045fe1d6647cb8050272a3a8ee75",
+      "state": "completed"
+    }
+  ],
+  "identicalInstanceArtifacts": [
+    {
+      "path": "resources/blockharbor-bta/client.jar",
+      "sha256": "66d1c754ce8521ad4631ef4a22f3c91373ea89cb03517da6779ce86a30d10eec"
+    },
+    {
+      "path": ".blockharbor-bta.json",
+      "sha256": "cc35d5b46f7a10539fdca2c9dddf13b99a50ee76ec3545374782c32c9f7c3853"
+    }
+  ],
+  "identicalSounds": [
+    {
+      "path": "resources/minecraft/sounds/btamusic/nether/nether1.ogg",
+      "sha256": "e4ff541258c101be096c53c0cf22797df417a58eb632329afe5ecb5e9df24053",
+      "size": 3569315
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/nether/nether2.ogg",
+      "sha256": "4ee838070772081512eb984c85e12b2de76a7a8d5c99829f632ffcf2b99a25eb",
+      "size": 2582527
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/nether/nether3.ogg",
+      "sha256": "81b164541b64b4aa497f73dc6bfc195d01456c6f5fa92e0a1a02a307d741a9ba",
+      "size": 2077852
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/nether/nether4.ogg",
+      "sha256": "7378a767ad5d3ecff1e8ba1d840c32b62ef56261489dc2719d7cd34707965173",
+      "size": 2422899
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/nether/nether5.ogg",
+      "sha256": "d6e9467d3e78eb41522f1b23d06ac43bafc401f74a131e18329da23f3ea9ba9e",
+      "size": 2765103
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/nether/nether6.ogg",
+      "sha256": "f163f346e6a14ff365b1295608cb0bd1d7c3d1cb8424dd0fc2a4143f21ecb7dc",
+      "size": 1689806
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/nether/nether7.ogg",
+      "sha256": "1ce54e58ecc1947ebadddde23b226093f9fd2bb314e0f56749ca4f68fb5ef7d5",
+      "size": 3589593
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/bright.ogg",
+      "sha256": "0af796e8e4f03ec645f48056d717e029c41688dcb3114e86d6bdb25ed4bc0432",
+      "size": 2638316
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/dreamscape.ogg",
+      "sha256": "f89807bf566faf8147e10607754782ee38d4865642a1ca70e04de7048183de9a",
+      "size": 3664987
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/home.ogg",
+      "sha256": "f449ac1c863150de0ba5dc615789df13da166d3104dcd2af2442519d9c846cca",
+      "size": 1906696
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/marigold.ogg",
+      "sha256": "a6a0063a17b130455dcf2013c32df8e8b1f834a1aded4ab8609d4a9d85fcbed7",
+      "size": 2709667
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/nostalgia.ogg",
+      "sha256": "4bd563a29cd8d188e9d40e2643820b9042bddaf916b8eafaaa28e342ce0a73d3",
+      "size": 3216367
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/rose.ogg",
+      "sha256": "516bd3ee7475e496cc3ada299470385d0f412c861e6de799e0d443ad57c9de32",
+      "size": 1817886
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/shine.ogg",
+      "sha256": "b94ab0389ac0ebe41347b0e65930d658a3a4cb12b19426053534bff5c452ea30",
+      "size": 1908628
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/sugarcane.ogg",
+      "sha256": "2858daed39c4f02a175d034e9d7269a40b7215437123a4859451c88a72c53ff6",
+      "size": 2860711
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/overworld/unknown.ogg",
+      "sha256": "6cd27803d9bdaa47d0ed6a5720b3e68feee800603afbd17d14a70d9dcfb44689",
+      "size": 3600745
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/cavegame.ogg",
+      "sha256": "a5d309842bf03ce6bedf24b56c1de71a3424dfa9e0fdb20525caf21fdfb85c02",
+      "size": 2938620
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/fog.ogg",
+      "sha256": "e2e1590d352252ea6f0d5fcf982d43f1dc35742c6a7930b7adece7193df3c6a7",
+      "size": 3684506
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/gold.ogg",
+      "sha256": "cebb28c633b6f42a4defa9a218711e7930b01f78ba5effa81db9694ac3849d0c",
+      "size": 2666259
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/iron.ogg",
+      "sha256": "81b164541b64b4aa497f73dc6bfc195d01456c6f5fa92e0a1a02a307d741a9ba",
+      "size": 2077852
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/lonely.ogg",
+      "sha256": "1ce54e58ecc1947ebadddde23b226093f9fd2bb314e0f56749ca4f68fb5ef7d5",
+      "size": 3589593
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/moss.ogg",
+      "sha256": "f163f346e6a14ff365b1295608cb0bd1d7c3d1cb8424dd0fc2a4143f21ecb7dc",
+      "size": 1689806
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/mystery.ogg",
+      "sha256": "d6e9467d3e78eb41522f1b23d06ac43bafc401f74a131e18329da23f3ea9ba9e",
+      "size": 2765103
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/perlinhalls.ogg",
+      "sha256": "7378a767ad5d3ecff1e8ba1d840c32b62ef56261489dc2719d7cd34707965173",
+      "size": 2422899
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/torchlight.ogg",
+      "sha256": "4ee838070772081512eb984c85e12b2de76a7a8d5c99829f632ffcf2b99a25eb",
+      "size": 2582527
+    },
+    {
+      "path": "resources/minecraft/sounds/btamusic/underground/untitled.ogg",
+      "sha256": "e4ff541258c101be096c53c0cf22797df417a58eb632329afe5ecb5e9df24053",
+      "size": 3569315
+    },
+    {
+      "path": "resources/minecraft/sounds/music/calm1.ogg",
+      "sha256": "e4a8945cceea9765b5541617423404cc48069cab2bce34bb44e76c1413ae26e5",
+      "size": 2530812
+    },
+    {
+      "path": "resources/minecraft/sounds/music/calm2.ogg",
+      "sha256": "1627b63a2529370b5fc87fe8a6faf16c364d913ec78e748827ae9b57f138ae5b",
+      "size": 1976731
+    },
+    {
+      "path": "resources/minecraft/sounds/music/calm3.ogg",
+      "sha256": "25984ac6655998148d10ab249ef2724f4cf1638aa67dbd0471fde0939d8db368",
+      "size": 2232651
+    },
+    {
+      "path": "resources/minecraft/sounds/music/hal1.ogg",
+      "sha256": "8ccf58af8af93a6dc97ac0f8c05dedaee0b7ee7e555cf4f75d973c47bea4994d",
+      "size": 1972217
+    },
+    {
+      "path": "resources/minecraft/sounds/music/hal2.ogg",
+      "sha256": "ef489e0e0f6d2b38c5a7ce77a5aea8a6513872bdd0a1421a5bca94474c6620e9",
+      "size": 1754429
+    },
+    {
+      "path": "resources/minecraft/sounds/music/hal3.ogg",
+      "sha256": "2642662e7fdd7ecea15c59d8f48e012831317a075b8ac4cd3642cf5415a2fb1e",
+      "size": 1923269
+    },
+    {
+      "path": "resources/minecraft/sounds/music/hal4.ogg",
+      "sha256": "7cd5e5908c5c06ece08336742e28921130cf0fb6cffc4968309509b945de236a",
+      "size": 2558252
+    },
+    {
+      "path": "resources/minecraft/sounds/music/nuance1.ogg",
+      "sha256": "0ebe569d1356041e77250e8aa325210df4bbe6eb3170b7ee2fe959cebf2071e0",
+      "size": 156322
+    },
+    {
+      "path": "resources/minecraft/sounds/music/nuance2.ogg",
+      "sha256": "2133f1bf1d04d0fd3ca22fa29096571294e275d3d304bc1cb3318d3ac903433f",
+      "size": 219029
+    },
+    {
+      "path": "resources/minecraft/sounds/music/piano1.ogg",
+      "sha256": "0bfc170ab3395cbd55307cb38314713c3eed442fe35acb7299d052a11c967387",
+      "size": 542805
+    },
+    {
+      "path": "resources/minecraft/sounds/music/piano2.ogg",
+      "sha256": "349da439a36b5285e9162c6d300d76d1db9028f4d5048fd5f912af177e2663d1",
+      "size": 824333
+    },
+    {
+      "path": "resources/minecraft/sounds/music/piano3.ogg",
+      "sha256": "a47cf88c0fdfe5de1e3f2cd8a1f1b955b474622e1b3b07269783f9755f902b05",
+      "size": 2665984
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave1.ogg",
+      "sha256": "1a1c3ea102275ecea6521ba7212b2403dbbda1f2b5d3ae6c9f06201c93c2e8de",
+      "size": 33948
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave10.ogg",
+      "sha256": "32b41dfc267327b418273ef69fa4132d2a517a49f14a0280747a4bc53e2bacf4",
+      "size": 22725
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave11.ogg",
+      "sha256": "f86545beb8e89327c5600ed1b3d28fdc08a89c95afc8a9cd7818bdda570fcdaa",
+      "size": 36963
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave12.ogg",
+      "sha256": "255f98ac90fc31841a5df5291203061d4bb1a8c878f88c396530f17845d41184",
+      "size": 21193
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave13.ogg",
+      "sha256": "509c9516d7086b7ae85753ed888c466332c251578604946dcc32e41b3d7816a8",
+      "size": 29512
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave2.ogg",
+      "sha256": "86589a436adeedaf4ef6584d7bd6bef4ff31a70fa7ed4c4323a6d9292c042292",
+      "size": 48741
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave3.ogg",
+      "sha256": "8fb59144400fb9d512b35fa3d63be080c447dc9c1717c073c1b4fa0d38ae92df",
+      "size": 50958
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave4.ogg",
+      "sha256": "d54c4c5037edb082750394697f70320d88999ca21d0c510bfb558dd0caed65c5",
+      "size": 49499
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave5.ogg",
+      "sha256": "f210f15abce8ffe6805fcf68dbfa92e46933293d8eaf9bfed58a347f7f3f4aaa",
+      "size": 67196
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave6.ogg",
+      "sha256": "f97030e0c8f8f0e28ebb489eef652c3261bc0e46c011f5b31bc3d5b9f5228925",
+      "size": 42176
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave7.ogg",
+      "sha256": "5db5d586a86d92ab701af6fd9be47cb4d89c8390488da94c7f2bce4b73bd5019",
+      "size": 45278
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave8.ogg",
+      "sha256": "eb308c43743e3520d2d1350e8ea0cf34e4489aec1c1ff3625d5202588b39c513",
+      "size": 49295
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/cave/cave9.ogg",
+      "sha256": "d71c83205a6afc85be92d763629297b336deb4a904c77802283e709095b24083",
+      "size": 27096
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/weather/rain1.ogg",
+      "sha256": "5828b3955af49344778533612c804c967078ec1a9f349d65250023f920a52ade",
+      "size": 13185
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/weather/rain2.ogg",
+      "sha256": "3f19f2a6383dabb9b51ab2d4ddbf423fe16fc53336a267de6eafc9a69b77eb92",
+      "size": 13301
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/weather/rain3.ogg",
+      "sha256": "7fa8cf62bb46906c38980ec246e51eee8dfb857f3e51373ca20b2c04397054e3",
+      "size": 13322
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/weather/rain4.ogg",
+      "sha256": "3cab2d8ff2cb3412ca136a6802b9c0cfe32caa4f1f58b61d9dfd5744b71ede6f",
+      "size": 13955
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/weather/thunder1.ogg",
+      "sha256": "a361a1586e1c3d410e9062939d0ff568aa14849ceb2b7dde5fca20ab24a73ff8",
+      "size": 24468
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/weather/thunder2.ogg",
+      "sha256": "c6618caf8747f96ae355ac1199bab35e8b7da65ddc3000dd9093fe4ee78f6d96",
+      "size": 25571
+    },
+    {
+      "path": "resources/minecraft/sounds/ambient/weather/thunder3.ogg",
+      "sha256": "236cf94a65827ac9cfa5740caa84aaf2240877366819be6770d6324cedc21467",
+      "size": 27653
+    },
+    {
+      "path": "resources/minecraft/sounds/damage/fallbig1.ogg",
+      "sha256": "9223cd4835cb054988d507fbf9c6a03be96dcd5079ab5c148818994800ac0238",
+      "size": 11207
+    },
+    {
+      "path": "resources/minecraft/sounds/damage/fallbig2.ogg",
+      "sha256": "01b520d5b7826af6ae3c78db247d6c363dc728207ac624c6758e0b1f33278c19",
+      "size": 8766
+    },
+    {
+      "path": "resources/minecraft/sounds/damage/fallsmall.ogg",
+      "sha256": "81067dd35c1e8cb2d58907a349ef3835c66de7e4c6cf0f0bd3682a28983bf966",
+      "size": 7640
+    },
+    {
+      "path": "resources/minecraft/sounds/damage/hurtflesh1.ogg",
+      "sha256": "9ab7f37abc60aa1111809131ddabddb2dd1b51a905acf1076ee23c50c512b8e5",
+      "size": 8981
+    },
+    {
+      "path": "resources/minecraft/sounds/damage/hurtflesh2.ogg",
+      "sha256": "b146bcf1052df301e26b72c9942cabc50a8590d488c08518e11037f825c98468",
+      "size": 9818
+    },
+    {
+      "path": "resources/minecraft/sounds/damage/hurtflesh3.ogg",
+      "sha256": "787ecab6f53d415d60870143abe6ec54355e4213e093f0e50e1987b01e80c4d1",
+      "size": 10390
+    },
+    {
+      "path": "resources/minecraft/sounds/fire/fire.ogg",
+      "sha256": "d7c0af67c93206baaefe10e1d55968412b1e1367858b2d940366abcee4e794cc",
+      "size": 28689
+    },
+    {
+      "path": "resources/minecraft/sounds/fire/ignite.ogg",
+      "sha256": "10fe6637d8fa3a9256d367b16f89e9b6313d28e8a3d7ffc9d8136a202512a4ea",
+      "size": 7000
+    },
+    {
+      "path": "resources/minecraft/sounds/liquid/lava.ogg",
+      "sha256": "018aad624cd42452fb62de54d5e5481635534729d73c3400616bb49d50d3c69a",
+      "size": 45349
+    },
+    {
+      "path": "resources/minecraft/sounds/liquid/lavapop.ogg",
+      "sha256": "36ea4ed27e7ccee174e560e89bb5b1686d49f98136463b9ca1bccfa0d6c37f71",
+      "size": 5609
+    },
+    {
+      "path": "resources/minecraft/sounds/liquid/splash.ogg",
+      "sha256": "7a04c68c956f4fe67935e6665666e603de918f64683a79f9e5d5700e6a4c2765",
+      "size": 11333
+    },
+    {
+      "path": "resources/minecraft/sounds/liquid/water.ogg",
+      "sha256": "80903e62e3081674799acb05f34991042ef4a053822075f720870b76bc3a306a",
+      "size": 36329
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/chicken1.ogg",
+      "sha256": "5396aa9aebab2533f5b0df30f37280672c614499da4d1c73c553696afad62d2a",
+      "size": 7956
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/chicken2.ogg",
+      "sha256": "0ab57724579519794592587f5118cb33219eb3c9e01ebdaed5f44785995e143e",
+      "size": 9476
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/chicken3.ogg",
+      "sha256": "f7117947467cd443b6b4db869044fc0ca401dcdd130082805912ed4336ec5fe2",
+      "size": 7080
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/chickenhurt1.ogg",
+      "sha256": "f8db356a0f474ac9b907485c760314fb8ad963fc2b1aa97ad01efe42e5f063b3",
+      "size": 7740
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/chickenhurt2.ogg",
+      "sha256": "b76ce1f898495f4d178e552ac63d18ba86661317c3f5fa42e425e51abb330f8a",
+      "size": 6177
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/chickenplop.ogg",
+      "sha256": "89b7ceb1d18d2c3d3d462a8409db0e6db34e0dc29b8164ccbb211bd1be72e390",
+      "size": 4680
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/cow1.ogg",
+      "sha256": "5179706ef6f6afe0fa548568b8221c9967d31d0b3579ee7d5b6ff4fab4d4b09e",
+      "size": 13214
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/cow2.ogg",
+      "sha256": "748c848476f631946c329b451a2f841f2f1aa5c2ed418f89f87eb9ae597ad076",
+      "size": 13372
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/cow3.ogg",
+      "sha256": "70883b349cbbdfab28dc354def4cc604585c3023395b094713f8f095f7699cb0",
+      "size": 16616
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/cow4.ogg",
+      "sha256": "e578c5ac24d6c931a24f4c8506739310a5aaf0feac2758dc7f60ea79aaa551e8",
+      "size": 12233
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/cowhurt1.ogg",
+      "sha256": "42fdeeb8399a471796ae1c74713aed0da91ff038fd8f5d85cc2cb3db3b8b5ed8",
+      "size": 6616
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/cowhurt2.ogg",
+      "sha256": "7e02494277841c6cadc677df078ce81876cc8652a734179dc54d75d5ac4f8c1e",
+      "size": 6542
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/cowhurt3.ogg",
+      "sha256": "3a3d0416e0aa63b3314b499f36a3334a23e945029a8ebfb3a357948c87db6ffe",
+      "size": 6739
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/creeper1.ogg",
+      "sha256": "a5f3b96b194f124b1c4fcd7d0f1754c62c35705ff936c8d6c054fdecb00604f3",
+      "size": 6647
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/creeper2.ogg",
+      "sha256": "1154ea9daaffcc5a96220732b8be5ffedfaf90341dd1d9ac98e91b172070fc96",
+      "size": 6768
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/creeper3.ogg",
+      "sha256": "ffcc84fa087b845dfc5a3c980753f294fb6beceb28117f64119ca466718f97b9",
+      "size": 6787
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/creeper4.ogg",
+      "sha256": "72dbbc987301c203ceb1a9f41fd229e2ec65e151d08efc7651b58bebfab57885",
+      "size": 7111
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/creeperdeath.ogg",
+      "sha256": "f5373a0dad28c21d52349be7c1d06403e198bdef6054dd86fd3a9efb0d450123",
+      "size": 13005
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/affectionate scream.ogg",
+      "sha256": "bfc0660825d8b843e7efbdf03c0f45677e4a94a5059748851284895c03b8385d",
+      "size": 9367
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/charge.ogg",
+      "sha256": "a32bd38cfff32eec72480793fa50520bec898fd33626f6de3fa47cf778adc1db",
+      "size": 13415
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/death.ogg",
+      "sha256": "999ae12476dc0e077fa3b49e0ea3cb35b608e070cb72135f692da7831ca68a1a",
+      "size": 26853
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/fireball4.ogg",
+      "sha256": "d88d1eea0f64ebbe1eae9faf2826ad26298d0f1844f1f94ff98b5b5a51b33f89",
+      "size": 8535
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/moan1.ogg",
+      "sha256": "ff215e12398bab7a86f775dcaa365c2176c601fc467d4b1c9b3e09cac62bb32d",
+      "size": 7986
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/moan2.ogg",
+      "sha256": "b39c036b1f17500a8cc488a0dfd4dc0fb4bc8b42e0094a34534fed34e9192f74",
+      "size": 8909
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/moan3.ogg",
+      "sha256": "64e6be9a3d7cd973c9b1601afeb2fe05c116b4ef00e27eb658b16c5dd83430b9",
+      "size": 8925
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/moan4.ogg",
+      "sha256": "048fd373a7aacfc694bfc0c55732212448379d8329d00a2a5c6e9a8d3e309981",
+      "size": 9393
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/moan5.ogg",
+      "sha256": "0f447ab71dda002e561338034fc77ef614426293bae93e9204ad3126f2b81424",
+      "size": 14107
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/moan6.ogg",
+      "sha256": "5d6343ffc03c11fd2dfe5abf1f24c762109187b72f83a3c7ec7c2e9716ab056f",
+      "size": 18305
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/moan7.ogg",
+      "sha256": "306864e7d1f290489ed73241b69c8af8cdea7f12b4c36be61d2a9b6264136bdb",
+      "size": 9222
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/scream1.ogg",
+      "sha256": "109d6ebea55ddccfa3054b1876ae8663ab2efef62f825e9630100807ec6c4c03",
+      "size": 10828
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/scream2.ogg",
+      "sha256": "ecb73ac0f886a2ab3aa62ab1fa9bfca23c0552726b4e5615d0db5b3511fd68c9",
+      "size": 11455
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/scream3.ogg",
+      "sha256": "58ec87b2b24a2e4eb09894f090a95a14e64f3a1a4192b31c3adb85248b6f2c84",
+      "size": 9399
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/scream4.ogg",
+      "sha256": "039aed69cd4b2aa4b3c8f1e9db0214bd63be6d2c426c6546485bbd3566f57093",
+      "size": 12220
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/ghast/scream5.ogg",
+      "sha256": "0124311f75e3282034d5ba15d7ce3c354925bc1c68ab31985d8452fe58a82aba",
+      "size": 11650
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/pig1.ogg",
+      "sha256": "a6d53f56193788d32344d615db34d203f3060aa579ca7a572738178db94c9faf",
+      "size": 5645
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/pig2.ogg",
+      "sha256": "46a7eb96fb0eb120419d894b9b9d003a3ec6dc1e5ea12a5b8b1e09bd624bcc76",
+      "size": 6798
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/pig3.ogg",
+      "sha256": "172d6d666dd6c4506ed6313bbe3d8f0baea506f981d669509da0d1946568d26b",
+      "size": 5602
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/pigdeath.ogg",
+      "sha256": "3fe52ae493581b67313461f95d2119a36cf346de2ff846946cd2e224a5228171",
+      "size": 13694
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/player/fem_hurt.ogg",
+      "sha256": "9b493376df59f44969015c5207282086a48abc191dfecc357d88953328aebb07",
+      "size": 7866
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/player/masc_hurt.ogg",
+      "sha256": "f087f1373227cdfa745bd43d977492fd875cf193b41dec6837ba331e74c0a818",
+      "size": 11499
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/player/neutral_hurt.ogg",
+      "sha256": "ea34f021b7d3aedc07026740acbee24be649aa17cf7439d23843d6267184fee2",
+      "size": 7716
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/sheep1.ogg",
+      "sha256": "3138381f5a3d51a6bb9f61b36e45afb0e769281433d4b4e4b7b0191471edb74c",
+      "size": 9784
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/sheep2.ogg",
+      "sha256": "3a81accff735f48eb4ddb631ae74e903d619f0f0803a792f895a149d7be082d9",
+      "size": 8875
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/sheep3.ogg",
+      "sha256": "0147bcae0c1907b6a2f34c7f1c4c848424f8f558c9960a38c20198a917b601c8",
+      "size": 9150
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeleton1.ogg",
+      "sha256": "7543f97233eb091dd2aa7a6705b88dd060105e845e9b8489b4aff2d844efb4c3",
+      "size": 8727
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeleton2.ogg",
+      "sha256": "ae40502715776c3dc36b232a81f5f973fe8f70a0e2cf5dcba328e9b002db8e80",
+      "size": 8485
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeleton3.ogg",
+      "sha256": "c7dee0f2702ebfa1e6ed08b50fd753906d9c22fc79c8f4582de2d229b2d33552",
+      "size": 8161
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeletondeath.ogg",
+      "sha256": "5ea5e1cc0edf0b6093210a7440a5cec43f8a9ef906e258795fe4160a1a102ec5",
+      "size": 8264
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeletonhurt1.ogg",
+      "sha256": "e1cb8cb6a5d8dc85243c16b9bdaafe9b44f9503e53607a61a937ffa66908636f",
+      "size": 7180
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeletonhurt2.ogg",
+      "sha256": "0591a9b410107d7f1eb6b2406dd3c1e1c76095f7c1b675b42ad6d97b087bf123",
+      "size": 7414
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeletonhurt3.ogg",
+      "sha256": "216ae23e644725fadafdfa1b329d0ac7741013447cc9e8f9bcf6d84bd51a4fe0",
+      "size": 8046
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/skeletonhurt4.ogg",
+      "sha256": "9dfaae48099c2cd82b1687c56ab79ba3c09e74302b901840dc1c34a9dbe919db",
+      "size": 7758
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/slime1.ogg",
+      "sha256": "0dbc30393e8527033e3bc74c277f6ef712e803d861ea1ca9bad91d33321781fc",
+      "size": 6281
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/slime2.ogg",
+      "sha256": "41132e31f04d56f52e21fffb764f9a242e7a23a585bd6e50e6251eda3016305e",
+      "size": 5506
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/slime3.ogg",
+      "sha256": "120796709985182d1b823670d0a2bfda367a7fbfcd585771caa535c65bd6ec01",
+      "size": 5335
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/slime4.ogg",
+      "sha256": "32ba6331a560f3ae199c2521dbef8f489ef3d8e314e2f6b52dc04805b58ceea7",
+      "size": 5408
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/slime5.ogg",
+      "sha256": "def8113c8f9cf78525fdcd0b516b0d4d4684a2ffc3ff00ebc7261d79a7a8173b",
+      "size": 4854
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/slimeattack1.ogg",
+      "sha256": "a953ff5cf25dfccae2a7dce104663671143150ea149ce4f6b157b9ccc6d8a74c",
+      "size": 7806
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/slimeattack2.ogg",
+      "sha256": "5941ed2db72663d081148649e0b5f75a3b8b057794145edc3399f56a5d24f569",
+      "size": 7391
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/spider1.ogg",
+      "sha256": "12bdac5ab8b092987b3e090bc11563af39f7e81e6a1cda905ca72582e66583dc",
+      "size": 9045
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/spider2.ogg",
+      "sha256": "fc21014580e7501e400a3679617e7ab0d5b9729b6bbb4cb356d0ad0d0bc5c94b",
+      "size": 7405
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/spider3.ogg",
+      "sha256": "a6a41a152090fa334a63ce48132bd82123c541817cac46700702ba6cfb28adca",
+      "size": 7709
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/spider4.ogg",
+      "sha256": "0b8cd1e6db3a92fe03934249934ca739a38509d517388d26e3ab2c10cbc1d7dc",
+      "size": 6343
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/spiderdeath.ogg",
+      "sha256": "0ad281aa0a056f015c392bbec569ca1f9fbc985f24d4c34bbdc3414ca95fb752",
+      "size": 14380
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/bark1.ogg",
+      "sha256": "7a7c717c1477513ff7fda28d9dcc86713a4374583893d2b1581b1995078c71f3",
+      "size": 5398
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/bark2.ogg",
+      "sha256": "46d29a911a558e1ba7fe06030f354d9606607636c536f06ed60964148b29ac69",
+      "size": 5447
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/bark3.ogg",
+      "sha256": "66c643cb2fe191f6c37e9a0c0b2852de8ce8e118a42306a79ca20675f781582c",
+      "size": 5645
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/death.ogg",
+      "sha256": "eaf00c1d455786d235767e452489f8eb399f5f289a49b2bd5cd7fc6ca5628cf1",
+      "size": 7474
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/growl1.ogg",
+      "sha256": "0389ada7c74a150982e4b93b42c413780a672874f407f992bdfb6ffc35281f34",
+      "size": 12761
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/growl2.ogg",
+      "sha256": "52cc0f0e9bff46189af5673ddda8fc441da03a722ac7b10e67df07173dc0eae1",
+      "size": 10311
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/growl3.ogg",
+      "sha256": "5d4815bb97d6aa66be74f9d778615af6a25b548f3cda5860272583effe7a1bf5",
+      "size": 13663
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/howl1.ogg",
+      "sha256": "e20b0d4dc8a13d955c5c2e7a94683b6340be4f34986b470bb268ac339a4d168f",
+      "size": 16994
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/howl2.ogg",
+      "sha256": "4b59670d8d061e624fab66b71a164c170c36360628b894a2baca496a6568d757",
+      "size": 18136
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/hurt1.ogg",
+      "sha256": "149b2042d2e00721eedf6b4561d5dacdeab24069fc572a4b498953b297cb38fe",
+      "size": 6164
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/hurt2.ogg",
+      "sha256": "2f1e5cb0cd10ea9518cd3edaed4a93c2cdcd4ac80e7e91f41d6d9e2d088c7b2e",
+      "size": 6082
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/hurt3.ogg",
+      "sha256": "e75590c84aadfe8491a006ad90b34d4b7ef6705db6ea25b6fc3ea04c415ccd53",
+      "size": 6381
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/panting.ogg",
+      "sha256": "876d6c695624352260cf125664d889891104aed72021e95b6b2fb330930d5878",
+      "size": 7380
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/shake.ogg",
+      "sha256": "56fc1b38d8e73d23e899e078ac89a08a8c82b8ef3af45dfefb4637d219c3bdfb",
+      "size": 13502
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/wolf/whine.ogg",
+      "sha256": "c21e827bbc0abb4ca079f4dd677bd3c7e5f0df428cbb414883fb6db8600d1286",
+      "size": 7846
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombie1.ogg",
+      "sha256": "b1f2b64cc2639c869d57955aabf9d46206ae7a8def97ebb68865b1743c5528e2",
+      "size": 16877
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombie2.ogg",
+      "sha256": "626e0f7a5bb15fb82729bf7d1abee398bda35fdce29f369d554061c96be38d1c",
+      "size": 15423
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombie3.ogg",
+      "sha256": "d0e981ec22dd8a6927d1621c990b182789a712f30ad00108ab4f01f974fe6383",
+      "size": 19806
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiedeath.ogg",
+      "sha256": "052cce2dea9fec085c9bd1c1541b60b6f1b9f2f5f5b69014e1e7310c761d3c30",
+      "size": 9836
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiehurt1.ogg",
+      "sha256": "fd2cbce6b58ab65e3dba73b2aa8d86b6e5753fd5c8d543e1b691e5c364bc4a6e",
+      "size": 11047
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiehurt2.ogg",
+      "sha256": "e91a2ace7d09d3bce417c5694308bc63243541ec23dce15d004432f32f5fdec8",
+      "size": 11005
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig1.ogg",
+      "sha256": "57fdeea11f34b97d7a3c894d2db69d60ba078dca94a7ec23b5b73e92c2fddd8c",
+      "size": 8536
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig2.ogg",
+      "sha256": "7e0b4bf25a0f5d3cc7ea192c0b51bdc37b21b365b3a2d102e08834b7ecbb27f6",
+      "size": 10038
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig3.ogg",
+      "sha256": "bdd44aca52225f2cc3a7034b46bd393d6d147df28ebe3a3bc460e3c99378e545",
+      "size": 5916
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpig4.ogg",
+      "sha256": "17487cce5ff083b47eee1a6de6994451033dbb5fef4b2a1b9cdfaa71e60f32e1",
+      "size": 7066
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry1.ogg",
+      "sha256": "1d1514b285a32d30472942791757adc3d892cde8c4c1ee0cc9f410f0e65b9b72",
+      "size": 8946
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry2.ogg",
+      "sha256": "8010ee10e882f2edc472995e1b64514cf47f999ce45c2297db5f045b52c7340a",
+      "size": 5789
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry3.ogg",
+      "sha256": "ae9f09525815c565eeccb455172e3788b168dea9e3599d1f937a505cc850c2c0",
+      "size": 9061
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigangry4.ogg",
+      "sha256": "07fe9793a277d07944a5c4951670786760c2afa11607e93864659c9cae71e9f1",
+      "size": 9925
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpigdeath.ogg",
+      "sha256": "1a5030004c1fc20f7af95253651bdc2e24df6c0034dc6bb17d6dec53b038185f",
+      "size": 10357
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpighurt1.ogg",
+      "sha256": "e28d1459b24673a8922a039a94acad1e051fc47dc2932407daa99ce5c49b56c4",
+      "size": 6935
+    },
+    {
+      "path": "resources/minecraft/sounds/mob/zombiepig/zpighurt2.ogg",
+      "sha256": "05b632aab1c50232259f218119a82618ed35634d196280dbb25fecd145f62e55",
+      "size": 6245
+    },
+    {
+      "path": "resources/minecraft/sounds/note/bass.ogg",
+      "sha256": "7a9581ad340672efc6a77bf990175fb2a725fec400c39417cac783452562b247",
+      "size": 5479
+    },
+    {
+      "path": "resources/minecraft/sounds/note/bassattack.ogg",
+      "sha256": "7261568b63fea6a5763335479d16980329ae0c8db35f1b743eb86005d1a12150",
+      "size": 5574
+    },
+    {
+      "path": "resources/minecraft/sounds/note/bd.ogg",
+      "sha256": "829e1ff33546ef3de4e1e1a38ca3e0dc8a582227c284052868963333ed790686",
+      "size": 3850
+    },
+    {
+      "path": "resources/minecraft/sounds/note/celesta.ogg",
+      "sha256": "1c2c788e68eb40cdd1b962d57be4ec2d92ca2733293d96b9d84a718137533311",
+      "size": 14858
+    },
+    {
+      "path": "resources/minecraft/sounds/note/chant.ogg",
+      "sha256": "404974167583cf848273b9734e8a05ed1c94573004520620e06f02a1594e251d",
+      "size": 19971
+    },
+    {
+      "path": "resources/minecraft/sounds/note/chip_triangle.ogg",
+      "sha256": "6975f41279be1bd9c3b876c22515915f0fdc01194cd75b631802780758e66745",
+      "size": 10533
+    },
+    {
+      "path": "resources/minecraft/sounds/note/drum_steel.ogg",
+      "sha256": "6f1ed2d70157b4dd0f0c4c35157a88e419397fd98927aef864013b5385fc3f63",
+      "size": 13726
+    },
+    {
+      "path": "resources/minecraft/sounds/note/guitar_electric.ogg",
+      "sha256": "06fc4102a82d2b1ccfbf478d131095c8bc2784160066206b5e206756145a80f2",
+      "size": 20604
+    },
+    {
+      "path": "resources/minecraft/sounds/note/harp.ogg",
+      "sha256": "d775e11718dba8dd601e76bee5958aa02ed0d56c26481881d4c28226f7bd4477",
+      "size": 6137
+    },
+    {
+      "path": "resources/minecraft/sounds/note/hat.ogg",
+      "sha256": "8139400f63c0bc7114e960826a11bb1cd561e8f0c01dce077dbc6424ae51ab6c",
+      "size": 3880
+    },
+    {
+      "path": "resources/minecraft/sounds/note/pling.ogg",
+      "sha256": "d7e3638d4c0fba4614f24ba94d6380935ae2341536d76989e44f00ffd94a1459",
+      "size": 6274
+    },
+    {
+      "path": "resources/minecraft/sounds/note/snare.ogg",
+      "sha256": "a2a5168e70548dcddd5015204cec586365e611854e83bf634b42f2a6ddd8c3b7",
+      "size": 3969
+    },
+    {
+      "path": "resources/minecraft/sounds/note/wood_block.ogg",
+      "sha256": "0e9394beac28012d2a98180efff969e173b7f580d685e879242729410d3bd1cd",
+      "size": 19788
+    },
+    {
+      "path": "resources/minecraft/sounds/portal/portal.ogg",
+      "sha256": "e99e597079059f33b1e926728c99ff145eb36097de77c0f66ee87236c0fddcda",
+      "size": 25153
+    },
+    {
+      "path": "resources/minecraft/sounds/portal/travel.ogg",
+      "sha256": "2a78858744fa32d2ee9531b666dc9b2d89866bf69a6a2bb8b9436092a8127768",
+      "size": 54283
+    },
+    {
+      "path": "resources/minecraft/sounds/portal/trigger.ogg",
+      "sha256": "58ec8b9d6c81c738b300073456e13fe898d80d415ef5439f5f94454c11092603",
+      "size": 24992
+    },
+    {
+      "path": "resources/minecraft/sounds/random/achievement1.ogg",
+      "sha256": "c0bd89d39e5e1e257b25eb1cd8141a9be21631656ba590cd4c8cdfb9619211a2",
+      "size": 19680
+    },
+    {
+      "path": "resources/minecraft/sounds/random/achievement2.ogg",
+      "sha256": "775eb955404b1116a3e877e3293924df514f575fa1f6d3673c7e00be93459596",
+      "size": 19248
+    },
+    {
+      "path": "resources/minecraft/sounds/random/bite.ogg",
+      "sha256": "1ed5dbeaae5a7d9d7f56f11247996b541341251009e4cfc40bf2ccaa4cffd6aa",
+      "size": 13693
+    },
+    {
+      "path": "resources/minecraft/sounds/random/bite_extended.ogg",
+      "sha256": "e586fc4a66f948607df5bd78a834a4e6fa63e889c9532a8135d72f133c09c800",
+      "size": 15212
+    },
+    {
+      "path": "resources/minecraft/sounds/random/bow.ogg",
+      "sha256": "19ed7cc7a5af71dffe247df4024b51ad305f118780e1685783778fdf5b948b14",
+      "size": 8589
+    },
+    {
+      "path": "resources/minecraft/sounds/random/breath.ogg",
+      "sha256": "d72a45fe2628a78366289e9d6abfd43b910bbda97c1b961b58a40b37d2175e35",
+      "size": 14331
+    },
+    {
+      "path": "resources/minecraft/sounds/random/click.ogg",
+      "sha256": "f69421ba05229236c7a4efbc9a5e18c4aeb0621feb95471241ef0063c21b865a",
+      "size": 7046
+    },
+    {
+      "path": "resources/minecraft/sounds/random/door_close.ogg",
+      "sha256": "8bff296afc952e4c66a15c5b3693dec0f26365a1a40396f262e7f4326446588b",
+      "size": 9796
+    },
+    {
+      "path": "resources/minecraft/sounds/random/door_open.ogg",
+      "sha256": "98f55537af8c616f5f9de4472596e9f972b776adedcd59dbe660c6d4aaedb2c0",
+      "size": 9987
+    },
+    {
+      "path": "resources/minecraft/sounds/random/drr.ogg",
+      "sha256": "2f177dd9e7b9a710ee2e04d75bf3cb51864d04e03dafb859c730c1965f476fb0",
+      "size": 12966
+    },
+    {
+      "path": "resources/minecraft/sounds/random/equip.ogg",
+      "sha256": "32983a0b4cb629b289fb1597dda002658cae5e8902d48384a85843efb7c1bc7a",
+      "size": 9445
+    },
+    {
+      "path": "resources/minecraft/sounds/random/explode.ogg",
+      "sha256": "5d996493c8829e5126cc25e4c16f6c06f1a0cff88f79abdff213e7179a111481",
+      "size": 12808
+    },
+    {
+      "path": "resources/minecraft/sounds/random/fizz.ogg",
+      "sha256": "32c42c9c46b99b40191ab10dca9096ff7d7fc05f69276b418a4ae244f08e319e",
+      "size": 17002
+    },
+    {
+      "path": "resources/minecraft/sounds/random/fuse.ogg",
+      "sha256": "4cf9560e566bcf200f61e460e47cd18f6002304a28d376c6ba2139ec96628828",
+      "size": 29271
+    },
+    {
+      "path": "resources/minecraft/sounds/random/glass1.ogg",
+      "sha256": "ac96668c1b15115e362b2d7d033c46df1575535da06cbcb8bed2fa3b740ab446",
+      "size": 7443
+    },
+    {
+      "path": "resources/minecraft/sounds/random/glass2.ogg",
+      "sha256": "7288bb874add42719964c87a232c2897f3e965e33ca55652b4744b4fad87fcea",
+      "size": 7532
+    },
+    {
+      "path": "resources/minecraft/sounds/random/glass3.ogg",
+      "sha256": "062c3175b3ab2b7e44b52a10bb9ff60eb6c01f5b19f165e90df0ab0c215b07d6",
+      "size": 7592
+    },
+    {
+      "path": "resources/minecraft/sounds/random/hurt.ogg",
+      "sha256": "f087f1373227cdfa745bd43d977492fd875cf193b41dec6837ba331e74c0a818",
+      "size": 11499
+    },
+    {
+      "path": "resources/minecraft/sounds/random/page.ogg",
+      "sha256": "467e8bd5e6ef51c06046f8f43c88eaf6a5044bb5b6384dfb8896d114fc27f491",
+      "size": 14351
+    },
+    {
+      "path": "resources/minecraft/sounds/random/pop.ogg",
+      "sha256": "5e3baf518a0104760dc06a2e0088b377433997b46511c1730db0e3ba6f2b0ca7",
+      "size": 4193
+    },
+    {
+      "path": "resources/minecraft/sounds/random/splash.ogg",
+      "sha256": "7a04c68c956f4fe67935e6665666e603de918f64683a79f9e5d5700e6a4c2765",
+      "size": 11333
+    },
+    {
+      "path": "resources/minecraft/sounds/random/whoosh_in.ogg",
+      "sha256": "5a83b4760f612835f40010989c93cf81a1fee03f513eb022811d4060df051712",
+      "size": 14689
+    },
+    {
+      "path": "resources/minecraft/sounds/random/whoosh_out.ogg",
+      "sha256": "936e0bee136764c9abc1d5860e1d6efe191aefd284351f9a24a722824dcaf789",
+      "size": 12902
+    },
+    {
+      "path": "resources/minecraft/sounds/random/wood click.ogg",
+      "sha256": "7dce4248fec6971e31c9a5fa644b3a93449eeab010c79cf732d24ba95887d0ba",
+      "size": 4385
+    },
+    {
+      "path": "resources/minecraft/sounds/step/cloth1.ogg",
+      "sha256": "8a716f2a3cbfb5d330d3aa9999ff56f0636cf388991caa06d866576989c9f36e",
+      "size": 4832
+    },
+    {
+      "path": "resources/minecraft/sounds/step/cloth2.ogg",
+      "sha256": "139fc234e51f7825fcdedf10c93d8d60c59df9b4955334f409a624e4b3e6bfbb",
+      "size": 4862
+    },
+    {
+      "path": "resources/minecraft/sounds/step/cloth3.ogg",
+      "sha256": "ac49293ab32aa3154eb5c1251e3175a55d28f9e6866bf74fa76c2cefdf6cc40e",
+      "size": 4897
+    },
+    {
+      "path": "resources/minecraft/sounds/step/cloth4.ogg",
+      "sha256": "09d5879722c54c86d39d83df919f7f712ed92044ffb5b0a6757b9fc2e02281a3",
+      "size": 4844
+    },
+    {
+      "path": "resources/minecraft/sounds/step/crystal_1.ogg",
+      "sha256": "63583808e3c81fc618c50fb4b58f9d885ef4bee16f926fadc1b366864a419129",
+      "size": 30992
+    },
+    {
+      "path": "resources/minecraft/sounds/step/crystal_2.ogg",
+      "sha256": "befb8ebd376b8422121e2b6e444dbed0584aec04516e29f23d541c5ae7ad8861",
+      "size": 29505
+    },
+    {
+      "path": "resources/minecraft/sounds/step/crystal_3.ogg",
+      "sha256": "be6cb9543dea7538b55f0a738f1c881ed8652ef9e7073d46e217e32102263afd",
+      "size": 29755
+    },
+    {
+      "path": "resources/minecraft/sounds/step/crystal_4.ogg",
+      "sha256": "846998d1025dd5343bbfaba01f83c04ef3801550d5e5f5ed38144940ba35bee3",
+      "size": 29673
+    },
+    {
+      "path": "resources/minecraft/sounds/step/crystal_5.ogg",
+      "sha256": "8ef9283d6a866185cdc12a1343ae1835a8efe0c7b6831b4d3dc4f7f9fdfe75be",
+      "size": 29756
+    },
+    {
+      "path": "resources/minecraft/sounds/step/crystal_6.ogg",
+      "sha256": "1e591fdd1192ddcfb3cfdebfe8744df80d1154b5ab931fc8a80a34d764b5dccb",
+      "size": 29408
+    },
+    {
+      "path": "resources/minecraft/sounds/step/grass1.ogg",
+      "sha256": "3619fdb8f8aad57a48d45e02a3e8be90a9ca5d0ab8c8802961c78fd59c1f84fa",
+      "size": 7468
+    },
+    {
+      "path": "resources/minecraft/sounds/step/grass2.ogg",
+      "sha256": "b0763cf2c5b4d49602cb143e457b6206b6b101113a525795ef9c622ae31149df",
+      "size": 7691
+    },
+    {
+      "path": "resources/minecraft/sounds/step/grass3.ogg",
+      "sha256": "9ac02803710f8556be3501d021ca2120d121339fa07f0a18a0b63ba5547508fd",
+      "size": 7194
+    },
+    {
+      "path": "resources/minecraft/sounds/step/grass4.ogg",
+      "sha256": "dd73335714e52237ef6ebc05035418367b4785cfef749b5ea1cd9b6b1c523b93",
+      "size": 7163
+    },
+    {
+      "path": "resources/minecraft/sounds/step/gravel1.ogg",
+      "sha256": "55a610c8739c045a65343b8447c6b95c1e54465939aab666001af2d4869c1e83",
+      "size": 6851
+    },
+    {
+      "path": "resources/minecraft/sounds/step/gravel2.ogg",
+      "sha256": "60ebf0ed49f258a62adb9849386b2795f7e409d21ff958a803eb0727d7e98913",
+      "size": 7501
+    },
+    {
+      "path": "resources/minecraft/sounds/step/gravel3.ogg",
+      "sha256": "ab5e4b408d1eca44546e86c11f5fcc66d3a4c035910ab14736f952d1e8ce98fd",
+      "size": 6905
+    },
+    {
+      "path": "resources/minecraft/sounds/step/gravel4.ogg",
+      "sha256": "fd4aa7553a4f99fe435b2df57bf9ec1040ee2409d09fbd15dbc7049f0e261ddb",
+      "size": 6728
+    },
+    {
+      "path": "resources/minecraft/sounds/step/permafrost1.ogg",
+      "sha256": "b501b4fcae1834d3b8a86b05c7c993add92f53ed550f3127f561db3eb1150412",
+      "size": 10430
+    },
+    {
+      "path": "resources/minecraft/sounds/step/permafrost2.ogg",
+      "sha256": "a411ea51d7d8c246d212ac628752181407220ddfadceb049a9e2643abd6d2f36",
+      "size": 9853
+    },
+    {
+      "path": "resources/minecraft/sounds/step/permafrost3.ogg",
+      "sha256": "21dac9c364ed2c1b09a9e866ebcb0d11019708c88738222b6b1273cdad7e0638",
+      "size": 10411
+    },
+    {
+      "path": "resources/minecraft/sounds/step/permafrost4.ogg",
+      "sha256": "a9c07a2289119c9fbf42d92aa22a4a4c1715ebe18911c89cab7a18da02a8511e",
+      "size": 9851
+    },
+    {
+      "path": "resources/minecraft/sounds/step/sand1.ogg",
+      "sha256": "1260ef32a374eb6ca23da821764886b67d655bd2ee34a71a1520e90c308aa63e",
+      "size": 5543
+    },
+    {
+      "path": "resources/minecraft/sounds/step/sand2.ogg",
+      "sha256": "74ef2fa1b6c52356ffa9bce77c826681be52d73f0deaa423e87694a2fd79fffd",
+      "size": 5553
+    },
+    {
+      "path": "resources/minecraft/sounds/step/sand3.ogg",
+      "sha256": "0441e996d75a0d2d67cec2ef60251f2a9cde6e15299589db79f4690ea8cc580e",
+      "size": 5552
+    },
+    {
+      "path": "resources/minecraft/sounds/step/sand4.ogg",
+      "sha256": "42ac91167d26014e04fa8c50435d655e2b0c6168f319c9c99ea7377b4df912a5",
+      "size": 5491
+    },
+    {
+      "path": "resources/minecraft/sounds/step/snow1.ogg",
+      "sha256": "f7e03bb5bcc487cea313bfd72ded4cfd4e215b82228cf9744760f61da4c496bb",
+      "size": 6532
+    },
+    {
+      "path": "resources/minecraft/sounds/step/snow2.ogg",
+      "sha256": "a0d603f69ad58662e688d74b9ca2f345eebc0938b4af954f16840adf436fe8d9",
+      "size": 6567
+    },
+    {
+      "path": "resources/minecraft/sounds/step/snow3.ogg",
+      "sha256": "ae97513c5bcac9d08f5c8bcbaf55b7a3112134603c141b5de70e15a06c77e325",
+      "size": 6540
+    },
+    {
+      "path": "resources/minecraft/sounds/step/snow4.ogg",
+      "sha256": "c7918a0b58c45a6f0d29fa990bbd31a7b482ef61387c83a02eb7f70b672e4761",
+      "size": 6501
+    },
+    {
+      "path": "resources/minecraft/sounds/step/stone1.ogg",
+      "sha256": "97f2a8a73b6f577b85c1a162c31810c7aff1ad1f34564dfdacebb64b26d1c7c6",
+      "size": 6695
+    },
+    {
+      "path": "resources/minecraft/sounds/step/stone2.ogg",
+      "sha256": "98a5c3197845526e6ca9e8a669ffda843cfae3f5c7ac842ee6aac8896bae03b2",
+      "size": 6728
+    },
+    {
+      "path": "resources/minecraft/sounds/step/stone3.ogg",
+      "sha256": "19273f0e7e25b459ea29511dcbc4f7f209c04cea2fd1c34a16250737469ca51c",
+      "size": 6627
+    },
+    {
+      "path": "resources/minecraft/sounds/step/stone4.ogg",
+      "sha256": "b164e7324510480abac9518090e48439123ea05ebc48970e48fc59406729a197",
+      "size": 6516
+    },
+    {
+      "path": "resources/minecraft/sounds/step/wood1.ogg",
+      "sha256": "cb6071c83a7f19ee555e9d661dc9e564c77ad9fcf2d1a6848aab21bc3b1c0289",
+      "size": 6541
+    },
+    {
+      "path": "resources/minecraft/sounds/step/wood2.ogg",
+      "sha256": "59edca84840951f2d6f0ad9ff5fd439a6dc916b2cc50164569b94ee107b4bc3f",
+      "size": 6294
+    },
+    {
+      "path": "resources/minecraft/sounds/step/wood3.ogg",
+      "sha256": "cf6be2314c08ea3fd311bdaebe14d0c73ca189bbbda09f96d26a3dea7e711cf6",
+      "size": 6604
+    },
+    {
+      "path": "resources/minecraft/sounds/step/wood4.ogg",
+      "sha256": "de868b3119b03ad42cbe502805e895a5fd8565f059f991f542b4ee68d6556bfe",
+      "size": 6817
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/bubble_1.ogg",
+      "sha256": "edc34ea3697dced1b80ae017268761a314e9295dc2890a0f78f1cccbbb85a4ca",
+      "size": 90191
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/bubble_2.ogg",
+      "sha256": "7941ea4e1b1bd3666366b77135040844f98771d76b44e1e83cc02b9d95a0fa09",
+      "size": 124629
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/bubble_3.ogg",
+      "sha256": "9949c522427468c5e75bb91a9cc59694718050ba165a8b9636546a975ee33957",
+      "size": 118787
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/bubble_4.ogg",
+      "sha256": "b1fac2d9883752ed7e5fd8af0ae16b698ebda3e78c951383b3f3c69cb4da35bc",
+      "size": 72992
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/crumble_1.ogg",
+      "sha256": "3d23fa162dfdd6537838113e1c012402fdf66cfb0b51b48f24b7c05660b7b4bd",
+      "size": 120141
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/crumble_2.ogg",
+      "sha256": "8e6144e31ab6eef501e5ad906c97fdc8c2a1b532f5c6f86d1e8012fbbdeaaf7e",
+      "size": 166731
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/deepboom.ogg",
+      "sha256": "c2647b31d006e00f65f38436355ed5b3cd04a18116723be063064352c90bbe51",
+      "size": 906712
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/deepcrumble.ogg",
+      "sha256": "a6ce12f862919d320c60bf71e62572f377afef144d8079978dfc1b3d6a7c7b11",
+      "size": 110554
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/deepquietboom.ogg",
+      "sha256": "0853dfb4a6ead6f7d99db003bd3d4cea89761ae764347074b2dd62afda50746e",
+      "size": 600715
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/piston/in.ogg",
+      "sha256": "8cb549c666fea3e34101a5765907009696a76d32104012ed547adb2e9130ce66",
+      "size": 5900
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/piston/out.ogg",
+      "sha256": "ab7a8f3ab45c2375bc7412b496ee80a94e79fa14a226d838e2dd38c6c8c0f91c",
+      "size": 6059
+    },
+    {
+      "path": "resources/minecraft/sounds/tile/scrape.ogg",
+      "sha256": "5dd75b08e69cac186a2003e4c265be6aae1883f8e36294b531a7bc2821872fd3",
+      "size": 18494
+    },
+    {
+      "path": "resources/minecraft/sounds/record/11.mus",
+      "sha256": "546b47bae3185a96b33b5c82b0b7926c3574c583345edc0ada61d85b1483506f",
+      "size": 591997
+    },
+    {
+      "path": "resources/minecraft/sounds/record/13.mus",
+      "sha256": "34f8b6009ecd8467459c102dfcc5ae450d0109d5b28b7a8d67dd1eada9fa52e3",
+      "size": 1071028
+    },
+    {
+      "path": "resources/minecraft/sounds/record/13.ogg",
+      "sha256": "6ffa34f875e05882d39b191e4608794ef009b4444cd95b940de682e1d631a93a",
+      "size": 1071028
+    },
+    {
+      "path": "resources/minecraft/sounds/record/blocks.mus",
+      "sha256": "1be5e48004e53ae5ca7cb3f38340c4de22a4ef842aee7ae2c1460913b35cde1d",
+      "size": 2587419
+    },
+    {
+      "path": "resources/minecraft/sounds/record/cat.mus",
+      "sha256": "e16455a7b74a548ad69c580b47ba6edede62a32746323ab759c7206b088b582e",
+      "size": 1286636
+    },
+    {
+      "path": "resources/minecraft/sounds/record/cat.ogg",
+      "sha256": "cfdcd419da8ab1aac21804f04c674a58bce6a417845e669bf5d49080f28147d5",
+      "size": 1286636
+    },
+    {
+      "path": "resources/minecraft/sounds/record/chirp.mus",
+      "sha256": "dcca5b9b5dc10cab811cb984a5a62a51e960b4991a35015b3c79d233d3056df8",
+      "size": 1379756
+    },
+    {
+      "path": "resources/minecraft/sounds/record/dog.ogg",
+      "sha256": "3a49adde3c9a8bf5d3d4bfdb590901cf62269f9a53c14cb32cded973f24dba6a",
+      "size": 1594724
+    },
+    {
+      "path": "resources/minecraft/sounds/record/far.mus",
+      "sha256": "870c83212cba5d163bbd7a2b21b276fc991db57d4e28465d59699595cd9ad19a",
+      "size": 1285938
+    },
+    {
+      "path": "resources/minecraft/sounds/record/mall.mus",
+      "sha256": "1b95e25acf1b7e2750d182e028c713cc3984a0b59dedfc05783975161210a704",
+      "size": 1430016
+    },
+    {
+      "path": "resources/minecraft/sounds/record/mellohi.mus",
+      "sha256": "8ab9266b24111ab9486bc05bfe4263191a35a2d57710db4babc8d711fab9b56b",
+      "size": 663709
+    },
+    {
+      "path": "resources/minecraft/sounds/record/stal.mus",
+      "sha256": "efa2f263e5af30292cb54a22249169900e07605d5a4772d1c6ded3ee00ec23a9",
+      "size": 1180789
+    },
+    {
+      "path": "resources/minecraft/sounds/record/strad.mus",
+      "sha256": "061992b208e2cba642bbfadf43b5e6c2028339e6282a611c753ad698c3b21be4",
+      "size": 1558180
+    },
+    {
+      "path": "resources/minecraft/sounds/record/wait.ogg",
+      "sha256": "b32cab460783407dc80cb6605ccacf7eb145571410d8b8b692e077173452a6a8",
+      "size": 1845255
+    },
+    {
+      "path": "resources/minecraft/sounds/record/ward.mus",
+      "sha256": "16f3c275248463d689de3ecdcc8af78edf128ab7fe90ee2087df5c837a141135",
+      "size": 1987588
+    }
+  ],
+  "identicalRuntimeInventory": {
+    "components/bta/8.0.1/base.jar": "af1fa04b8006d3ef78c7e24f8de4aa56f439a74d7f314827529062d5bab6db4c",
+    "libraries/com/deepoove/codehighlight/1.0.3/codehighlight-1.0.3.jar": "ec8bee9ba150d484fda4246cb051727bceb64e9c5e87cd71e089cc27ddf06d73",
+    "libraries/com/formdev/flatlaf/3.1.1/flatlaf-3.1.1.jar": "264ef9528627510ca20f3c680c4e3ac0129bcac235b8d4d9f014261f3cd6d56f",
+    "libraries/com/github/Better-than-Adventure/bta-brigadier/1.0.2/bta-brigadier-1.0.2.jar": "5d8b3604ce6a57d8660d5f184e1d13d95ee418873cdf1525b957e65679b7ab1b",
+    "libraries/com/github/Better-than-Adventure/legacy-lwjgl3/1.0.6/legacy-lwjgl3-1.0.6.jar": "aad9a7229bc8d59152b69ca9076080ff73538acdcb2d71c15f49166678786e95",
+    "libraries/com/github/JnCrMx/discord-game-sdk4j/v0.5.5/discord-game-sdk4j-v0.5.5.jar": "a34471f0f7f35759f5d8270a8f8785c4c6b818125ca33a8ab0e1167bd53a6e0d",
+    "libraries/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar": "4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593",
+    "libraries/it/unimi/dsi/fastutil/8.5.15/fastutil-8.5.15.jar": "cffeb6673bdf1e6e4377d684df2f55ac359cf5cf6df613e05e62deeea500936a",
+    "libraries/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar": "5ccb24ad9f92e768d0bc456d3061a737951262df803e004d2cad096b75a88d60",
+    "libraries/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar": "b4a1796fab7bfc36df015c1b4052459147997e8d215a7199d71d05f9e747e4f4",
+    "libraries/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar": "825605eacb2d5605b105c53d4108c18125e0f82f62960d0be583278b9c524f3c",
+    "libraries/org/jetbrains/kotlin/kotlin-stdlib-common/1.8.20/kotlin-stdlib-common-1.8.20.jar": "fa20188abaa8ecf1d0035e93a969b071f10e45a1c8378c314521eade73f75fd5",
+    "libraries/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar": "af1ec40c3b951afdcc0c2a0173c7b81763c5281c2d5bafbf0a8544a24c5dcc0c",
+    "libraries/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar": "e398b67977622718bf18ff99b739c7d9da060f33fb458a2e25203221c16af010",
+    "libraries/org/jetbrains/kotlin/kotlin-stdlib/1.8.20/kotlin-stdlib-1.8.20.jar": "4395647b1961d9fb730a34e8dbe56c293157bc0759004cca63d9b5ee6653e5c7",
+    "libraries/org/jetbrains/annotations/24.0.0/annotations-24.0.0.jar": "ff112f54ce874b8ae899cfd68f0315d96c9f406a338b8eca80c76d10e2e5a2f7",
+    "libraries/org/joml/joml-primitives/1.10.0/joml-primitives-1.10.0.jar": "2d621bb19703bfd966bf8cc66dc76ff90fe3aaca4b83598ae372ce37b37cdcc6",
+    "libraries/org/joml/joml/1.10.7/joml-1.10.7.jar": "7adf695452b2f9e63cb13bf10ca61cd3fb0dc891a61d7f846fbbf5ab4728cac6",
+    "libraries/org/lwjgl/lwjgl-freetype-natives-linux/3.3.3/lwjgl-freetype-natives-linux-3.3.3.jar": "9fc63518a27b8ff1ab78196343710ce28e8000ce88f60be851a2d3db5beab8e9",
+    "libraries/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3.jar": "e1a7ab07106349d9a8a68f6860b7b73b353c502b81e662aca77f931c6fdd3de8",
+    "libraries/org/lwjgl/lwjgl-glfw-natives-linux/3.3.3/lwjgl-glfw-natives-linux-3.3.3.jar": "b8306062b17741f34269088751421f1ac21a597bfbbd0c6c61226301cde744b8",
+    "libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar": "bedc757fd2b1b255146db26b74b9cbd1fcf5644b89b47b104fa721c741604259",
+    "libraries/org/lwjgl/lwjgl-jemalloc-natives-linux/3.3.3/lwjgl-jemalloc-natives-linux-3.3.3.jar": "4e4a13d7015d42605bbcf7ef9faead46deac6409e4377a8ed4aea815f14634b3",
+    "libraries/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar": "e99e31269e6678a4bfc62ef24c50a481c01cbdd004861ece9a59ba12768c6516",
+    "libraries/org/lwjgl/lwjgl-natives-linux/3.3.3/lwjgl-natives-linux-3.3.3.jar": "e663738c519a06f6d659882fa8e4e09af7f10e921929ee5cc54a7587f62ed4c9",
+    "libraries/org/lwjgl/lwjgl-openal-natives-linux/3.3.3/lwjgl-openal-natives-linux-3.3.3.jar": "9030fed928a71eac2fdf4ce1643cc4ec724d8710e3b437bdce750bdc9e982b2a",
+    "libraries/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3.jar": "ae0e82767cacf08921f578fba9d84753ddeb00ceada0510a2b4a882be28fbf95",
+    "libraries/org/lwjgl/lwjgl-opengl-natives-linux/3.3.3/lwjgl-opengl-natives-linux-3.3.3.jar": "d823a92c6a2810b5112da304dcc6abcd4cb102706f74f7e934a223cea2051250",
+    "libraries/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar": "5062da750e5f7ec89e27e8b67b7d40fa8c4b16890159e35f828116ce6c8eca1e",
+    "libraries/org/lwjgl/lwjgl-stb-natives-linux/3.3.3/lwjgl-stb-natives-linux-3.3.3.jar": "c4489068ddc6dc44b103071943f801a2d076634d4b74db470927f84a308219e1",
+    "libraries/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3.jar": "0cff7aa46ea9d70fcc20857015293ea80fbf21adcac34600c84da9b81a44ca93",
+    "libraries/org/lwjgl/lwjgl-tinyfd-natives-linux/3.3.3/lwjgl-tinyfd-natives-linux-3.3.3.jar": "a076fa05a4d174762eab5852ee72c29d14ab10a5654f27fb00664ef1b52c0c05",
+    "libraries/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3.jar": "ee0515054ee19a3f4088426fee9d879eb2ee657b07e5064e4e2c851f6adcf14b",
+    "libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar": "dc9c7b2d48e8396d68895f8902ffa01e46253de44dfe927533ff09457ebfeec4",
+    "libraries/org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar": "5d6298b93a1905c32cda6478808ac14c2d4a47e91535e53c41f7feeb85d946f4",
+    "versions/blockharbor-bta-8.0.1/blockharbor-bta-8.0.1.jar": "06a4e3c072bdbe99fa1f4eb0b7c8c8789696f316a0f7dff34034a41d0e6a2585",
+    "versions/blockharbor-bta-8.0.1/blockharbor-bta-8.0.1.json": "16c0e0dbbd395975fb7e64ee6bcaf1924a6a34bff5e35a490fecf91affc6b8cb",
+    "java/NOTICE": "c02756bcd9fa8191bf0fda4451bc018414dd44ee35bf09922c24377a475e4b5a",
+    "java/bin/java": "9276cb8ab3ca31f7185ae733ac4c599f0be64f97dffabbf7e121b1a233f00b08",
+    "java/bin/jfr": "41464163d6f43264aea4810a4adb7d2c67c7883b438ea35fc86792793247412e",
+    "java/bin/jrunscript": "ad65235a7e949130b451c2e6a1228394599056bf13177e834966c76a31aaeb96",
+    "java/bin/keytool": "40c9a376b6586ae7e54e2c030b93a657d51fda74fde5f1d51f2fafd593561baf",
+    "java/bin/rmiregistry": "2c574bf1cf29cecb15f1d897e49f7b6d5c31eebe88dc30dd3f0595531164d86d",
+    "java/conf/logging.properties": "b62d2733ab99556b108a1951d894c5a8d76b1ac7a00c02c388f9eb9be046c56f",
+    "java/conf/management/jmxremote.access": "0c25d26ee212ca1e8c33f67c3c460d43fe849c3a1d23dbe341148517602b280c",
+    "java/conf/management/jmxremote.password.template": "0273b6a6b9e20e6ce54c5aee70164028e0395063b2b7d39060a40b6495543dbf",
+    "java/conf/management/management.properties": "f80096ec028dcb71625c398ec16d12023cafc6a1c055aceaed07d02e8d56f637",
+    "java/conf/net.properties": "2e070ed1d97052f0ce8771ed2ef74a38d7c260a45fde7a3682c8844e5fdf58a4",
+    "java/conf/sdp/sdp.conf.template": "e9441e51f0d29e25313d33a9005640f11ad93c27f01bc46a34bf02f2a98ffd6b",
+    "java/conf/security/java.policy": "1224c11b69032c80e1493416641c82a37e558913a41f959f83ab2f96f097d6c0",
+    "java/conf/security/java.security": "c129348e7a3f40b929cb035372dfd9c33f15f366022f6c6c6d35ecd928a307f4",
+    "java/conf/security/policy/README.txt": "6da0747334b0fea7592fd92614b2bbc8b126535e129b1fee483774d914e98eb5",
+    "java/conf/security/policy/limited/default_US_export.policy": "758b930a526fc670ab7537f8c26321527050a31f5f42149a2dda623c56a0a1a9",
+    "java/conf/security/policy/limited/default_local.policy": "2b2627548e61316150d47ffc3e6cad465ca05b3cccd4785eb7d21aa7baa0f441",
+    "java/conf/security/policy/limited/exempt_local.policy": "8c3d7648abcd95a272ce12db870082937f4d7f6878d730d83cb7fbb31eb8b2c9",
+    "java/conf/security/policy/unlimited/default_US_export.policy": "758b930a526fc670ab7537f8c26321527050a31f5f42149a2dda623c56a0a1a9",
+    "java/conf/security/policy/unlimited/default_local.policy": "8d8a318e6d90dfd7e26612d2b6385aa704f686ca6134c551f8928418d92b851a",
+    "java/conf/sound.properties": "299c2360b6155eb28990ec49cd21753f97e43442fe8fab03e04f3e213df43a66",
+    "java/legal/java.base/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.base/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.base/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.base/aes.md": "45c6d4da48325edfbff3dcf71c704e504c057904435ed23c6d57046d551eb69d",
+    "java/legal/java.base/asm.md": "1ff912740e84e024711def5fa482ffbb46eff64559760c467352dfa7c39a3307",
+    "java/legal/java.base/c-libutl.md": "bef40679922d6fdfb7e4ddb223ad6722300f6054ba737bbf6188d60fcec517f9",
+    "java/legal/java.base/cldr.md": "f2bd33ded550a05d59e8f659416ef382490504548d846e6388b1dffd273aa077",
+    "java/legal/java.base/gcc.md": "589e34f142cdf7d1430daa573e61c2e3dd0330c9eb5a2c00d4a98b3a4450810b",
+    "java/legal/java.base/icu.md": "af0057e8553906083f69c2fb9fe9ed4ae8bc2340a0b1e376a424702f00300b29",
+    "java/legal/java.base/public_suffix.md": "54bd8ebaa51b530b13082da28457ae188f76cc64977607e0bc61e0ab11cd7aa7",
+    "java/legal/java.base/siphash.md": "5a792b5a74ad2a5f3d6a7ad8b7a841116e58a772c18bc6e392320a365b222c76",
+    "java/legal/java.base/unicode.md": "5e4e6623a21a63f9bc16ea54af4133b8038e490c0d499a74676f9e5a61b9c5b2",
+    "java/legal/java.base/zlib.md": "c9c70c36a1f0325e8788771906202d42ba6ab4205caca44ec0f665707e83226b",
+    "java/legal/java.compiler/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.compiler/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.compiler/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.datatransfer/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.datatransfer/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.datatransfer/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.desktop/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.desktop/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.desktop/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.desktop/colorimaging.md": "04d61e3e8e71dd452ebe52008af5378d9f6640d14578aeb515dc5375973b0189",
+    "java/legal/java.desktop/freetype.md": "81b380959fad26d66928c0f4547c2fe25914e6f2bcab264971b3261c3fbee1c5",
+    "java/legal/java.desktop/giflib.md": "4fdfc68f8c5e461ee899cec851290cc713e17673a0466f46973178866ddc9ed0",
+    "java/legal/java.desktop/harfbuzz.md": "9050c60ce9a0c2b212e746bf5b3eb8ccb064d2c41a77ac7b681b3a6eb22cc304",
+    "java/legal/java.desktop/jpeg.md": "580be596216ee11e2554b24ce944973acaede2ebf5ffba34a6bd8cc441c05043",
+    "java/legal/java.desktop/lcms.md": "fc1d7f60c7cdc96b5cadafd4f3610c6a74f2d0afa08852036929c7a1474ebab6",
+    "java/legal/java.desktop/libpng.md": "46e55b9dc9cc25bfd3ff2bb6d48b9b9caa1b8f85e69473630ec5b41d22afc3c2",
+    "java/legal/java.desktop/mesa3d.md": "63f4e6f75caebbccb95d903fb43e46ac7111b3624d0a34f146b276d7d9e7b152",
+    "java/legal/java.desktop/pipewire.md": "56a8fb1652c70ac204d13bb52ca4d678162e7d21a97d10209c2a633de8082de0",
+    "java/legal/java.desktop/xwd.md": "1d4ffa93c87f35084b02a7aa90a21084b4019db4fe1003c2e5ce775b4a384f59",
+    "java/legal/java.instrument/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.instrument/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.instrument/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.logging/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.logging/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.logging/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.management/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.management/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.management/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.management.rmi/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.management.rmi/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.management.rmi/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.naming/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.naming/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.naming/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.net.http/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.net.http/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.net.http/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.prefs/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.prefs/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.prefs/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.rmi/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.rmi/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.rmi/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.scripting/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.scripting/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.scripting/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.se/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.se/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.se/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.security.jgss/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.security.jgss/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.security.jgss/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.security.sasl/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.security.sasl/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.security.sasl/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.smartcardio/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.smartcardio/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.smartcardio/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.smartcardio/pcsclite.md": "b39ce363c281ed36e937f9e6c03311d7dbf0b20d3614dde084130c2a10909692",
+    "java/legal/java.sql/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.sql/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.sql/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.sql.rowset/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.sql.rowset/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.sql.rowset/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.transaction.xa/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.transaction.xa/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.transaction.xa/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.xml/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.xml/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.xml/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.xml/bcel.md": "cd578186ad93de46cca29ec8ace2b11f9da751987f3f140e6095c528596cc8c1",
+    "java/legal/java.xml/dom.md": "6686e8877667584a3a7c07344baadca1a03e29f677162d87c3c0811e990d1148",
+    "java/legal/java.xml/jcup.md": "8d5dcfdf50455a3c34c753a98f21e953248af200415a9084e3f102cb6c43b8bf",
+    "java/legal/java.xml/xalan.md": "ea67226be5cfe19c7e79725c2c24a16676323264d69f9747c528de0b44541b03",
+    "java/legal/java.xml/xerces.md": "472224f99de833f4f4c19f2f8a0317f22114e1c641f5d77ffa3a4280a1b80176",
+    "java/legal/java.xml.crypto/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/java.xml.crypto/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/java.xml.crypto/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/java.xml.crypto/santuario.md": "d08690d25f660f145c73365d260ed522cd0aace8a0e1396706551b7a1ae8c9a3",
+    "java/legal/jdk.accessibility/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.accessibility/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.accessibility/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.charsets/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.charsets/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.charsets/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.crypto.cryptoki/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.crypto.cryptoki/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.crypto.cryptoki/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.crypto.cryptoki/pkcs11cryptotoken.md": "1f36ff1342a581142c858f90064e20633d43529ac82adb85345bd902a14e18b2",
+    "java/legal/jdk.crypto.cryptoki/pkcs11wrapper.md": "371974b1fca3744a3892c7ee1fcc593b8b4281fc218f4cafd2f709e9df5fd81d",
+    "java/legal/jdk.crypto.ec/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.crypto.ec/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.crypto.ec/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.dynalink/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.dynalink/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.dynalink/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.dynalink/dynalink.md": "17312591cabee3ef6c34ed8897d92e4e361ba9cea41ec00dcd61a322a8fc2cdb",
+    "java/legal/jdk.httpserver/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.httpserver/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.httpserver/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.incubator.foreign/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.incubator.foreign/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.incubator.foreign/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.incubator.vector/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.incubator.vector/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.incubator.vector/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.internal.vm.ci/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.internal.vm.ci/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.internal.vm.ci/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.internal.vm.compiler/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.internal.vm.compiler/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.internal.vm.compiler/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.internal.vm.compiler.management/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.internal.vm.compiler.management/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.internal.vm.compiler.management/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.jdwp.agent/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.jdwp.agent/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.jdwp.agent/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.jfr/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.jfr/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.jfr/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.jsobject/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.jsobject/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.jsobject/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.localedata/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.localedata/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.localedata/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.localedata/cldr.md": "f2bd33ded550a05d59e8f659416ef382490504548d846e6388b1dffd273aa077",
+    "java/legal/jdk.localedata/thaidict.md": "c326144a2351c9608fa708b5d7d3c5a3da03e82b66479b128e9db4969539824a",
+    "java/legal/jdk.management/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.management/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.management/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.management.agent/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.management.agent/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.management.agent/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.management.jfr/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.management.jfr/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.management.jfr/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.naming.dns/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.naming.dns/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.naming.dns/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.naming.rmi/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.naming.rmi/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.naming.rmi/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.net/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.net/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.net/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.nio.mapmode/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.nio.mapmode/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.nio.mapmode/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.sctp/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.sctp/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.sctp/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.security.auth/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.security.auth/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.security.auth/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.security.jgss/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.security.jgss/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.security.jgss/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.unsupported/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.unsupported/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.unsupported/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.xml.dom/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.xml.dom/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.xml.dom/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/legal/jdk.zipfs/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+    "java/legal/jdk.zipfs/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+    "java/legal/jdk.zipfs/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+    "java/lib/classlist": "535141d2fc95c712f7d64bd0610848294f5f8dad702c07a66fc0bae3eadf6a4d",
+    "java/lib/jexec": "fc6546c54a8230d00588d49cfad44a39c76debacb4123131bb1372c2c722ed2a",
+    "java/lib/jfr/default.jfc": "51099f07cbdafe8c9e12e94ea74db1c92c3e1ae950679ebf6d37a9b4be4f7634",
+    "java/lib/jfr/profile.jfc": "9da7ab71c763344677cabe8898496b0aad1fb42fe49363d5e1ae00df8a1baded",
+    "java/lib/jrt-fs.jar": "ec89b17b7d5dd84d80add7ca01d5b4b8e96f4db90b483b611c8a5307a5ed9fe4",
+    "java/lib/jspawnhelper": "163456f5da551635bff31c8232dce8ddd9996b1e400029b862baa909f8795056",
+    "java/lib/jvm.cfg": "aa9efb969444c1484e29adecab55a122458090616e766b2f1230ef05bc3867e0",
+    "java/lib/libawt.so": "5da5146bebff61c56b103a42de70bfb638b1406faec3708d90a7e331c9eafe36",
+    "java/lib/libawt_headless.so": "58b80aa460c39f41106d00bc9c3983a4c9ae6222355047be01450ff9216703a1",
+    "java/lib/libawt_xawt.so": "6b201fd498de094d00059af7030068b45b216a830e478614bb10e90e7dcffd3c",
+    "java/lib/libdt_socket.so": "2fcb851110d30c4320f65fb8c61ef3b6dcdb0602a3f87037053db0ea6f73b886",
+    "java/lib/libextnet.so": "8c754a4b4ffe7f8988a9d4e739d1b8c69d03116973ef3d3b54ed93057194ed50",
+    "java/lib/libfontmanager.so": "098b89ee130b87bdff3c941ac8e303ef26d81bd29b9fca5761792ba915ee7c53",
+    "java/lib/libfreetype.so": "728fdca3e9349d4e613f863153b9835644e486f5828b2ddf36483a5a0c1af897",
+    "java/lib/libinstrument.so": "7df777bb429f66a071036a24fb595f3d39df43cec1d305c1e5ce26f4ab4d21ee",
+    "java/lib/libj2gss.so": "49c3162900dafae50baffb45956627e4e00de8eda45c9e866814e03787f3865e",
+    "java/lib/libj2pcsc.so": "7adfc3298b264babd5e11d9ad65f4713d2b353440c0335c193aadd27114728c3",
+    "java/lib/libj2pkcs11.so": "7b7b0b9a586e5092ae4c2a9a885ae1597c96cbc6ec06c2eac3cf263461455348",
+    "java/lib/libjaas.so": "6437c4e9c98ceb1f22fd01cce8b2a25b6a1a71e418c61152700716cd0e49e79e",
+    "java/lib/libjava.so": "a1dde1cc24d629d664d7c8f90f21a149cd1a588d74fa86f90b9e36c45119f504",
+    "java/lib/libjavajpeg.so": "53e9c85168746383d6dd2706cc4801c4f30b08407c2d804c1c706c617a703af1",
+    "java/lib/libjawt.so": "9f7954bf6d394512a94d3dad548aea888ba11a2fbf9ebd077af91c5d47416367",
+    "java/lib/libjdwp.so": "a58dc6f6c44bd61f8ba4b03ccbed819c940eeb1b3ea8f9f50b47c43c82d3e78b",
+    "java/lib/libjimage.so": "c1e5b1fe649e244e5f45ad4ab379b51fc0d17b2654dd0897fd2fc00266dd8c4c",
+    "java/lib/libjli.so": "4f1ca24320ab5d895f82cd96e6f78dc0707fc51824cac42ccc96643f09946e4c",
+    "java/lib/libjsig.so": "0784255cf2d38c70dddf2e154bb265d87ce46dfb8d4778e881fe762f4d30e137",
+    "java/lib/libjsound.so": "8155a41550ee6485a97fc4bb5dbfb6ff3e3949fc2dc8acce3650cf30ca3c3b47",
+    "java/lib/libjsvml.so": "01fee134b17b9fc4a09324abb53a9d79436582fd3669d495126711ddeea1777d",
+    "java/lib/liblcms.so": "895dec77530aa9af7c72f36eb5da0d1492df5630ab5cb4d1cb9474fffdbd9ffb",
+    "java/lib/libmanagement.so": "d726e6d23331060d20435e24f56d248abc320f62999aa90b4782e90bcba35c32",
+    "java/lib/libmanagement_agent.so": "f41ddc321a6be2860eeec89fbcef17e420f255a12bf0f1fc007437b174687ffe",
+    "java/lib/libmanagement_ext.so": "39c7484bc7394302c26996e69bb872311e1cdd00f281143354919ac2efe674a3",
+    "java/lib/libmlib_image.so": "bce5314783219db1baedab1d29d7a70755cd33062f91a1a90125beb87697d0c7",
+    "java/lib/libnet.so": "422dc4462ab8b1423a789e62a3721350bb99e850578ac3ff6628d589115decef",
+    "java/lib/libnio.so": "fcfcc573468080ae86d284d6da990d074d9dd5a233071a4eee957b4e4f2a4493",
+    "java/lib/libprefs.so": "1b87f8f8ac15842077f309a1ebd4c72461b02afffe17cc20a3f8d6791e96071f",
+    "java/lib/librmi.so": "373ce66fa4d95382cfdd7f8ad671bb7110da72b5f81706e5c6960b530d35c70c",
+    "java/lib/libsctp.so": "e9e8a115f972cdb5452c2303c579cb7a8db84dbad9283db1ebde28d27ff3479a",
+    "java/lib/libsplashscreen.so": "6bb6cc276e5b6933f351acd894685418e130cf7fd2df1d09c0ccaa4e21ac0c5e",
+    "java/lib/libsyslookup.so": "9a5f5a10aedbf2ea47ab048451905f63e03a113ee503070c11d67bfceb3c7c4e",
+    "java/lib/libverify.so": "db6031e5a9748fb1962e2580c1f6fcbcc3db4db15a1d0f1ec13ee2ca0a5985cc",
+    "java/lib/libzip.so": "2fa6bbb7398d28cce31a04b47c541d515b72297206b0b0c92530810fce606f77",
+    "java/lib/modules": "425e9fd6feea0513867d89e99f494a6843ed283a083c87e70e89430c5653d365",
+    "java/lib/psfont.properties.ja": "5a4bd51b969bf187ff86d94f4a71fdfbfa602762975fa3c73d264b4575f7c78f",
+    "java/lib/psfontj2d.properties": "780c565d5af3ee6f68b887b75c041cdf46a0592f67012f12eeb691283e92630a",
+    "java/lib/security/blocked.certs": "96572f243f31c2ef81a6e627542e596f6a9295cff3c7ae095c1b595cb1457ded",
+    "java/lib/security/cacerts": "b93d8bb4c2b66e49ccb409bff72ac144e2855546c1c2c599dfeb2f0f9efe2bbb",
+    "java/lib/security/default.policy": "84d5057b12f2ed66aaa7c2027a5f06b461416eee879c1f4d242ff19dab9f400c",
+    "java/lib/security/public_suffix_list.dat": "5a3a571cc2e016fee10c221036cf1d2b52ee8ba39288ef20abe2667828ca30b4",
+    "java/lib/server/classes.jsa": "19220f785204cebeef2c66d672b577460fda62185f080675239e64f43696fae5",
+    "java/lib/server/classes_nocoops.jsa": "08c049ec8ad2e6b3bd4b8694f2282479400b0209125378ade442bcf401724f50",
+    "java/lib/server/libjsig.so": "0784255cf2d38c70dddf2e154bb265d87ce46dfb8d4778e881fe762f4d30e137",
+    "java/lib/server/libjvm.so": "7d064a0dbf29c8cad232644b3fb1d52a559b3935039794422d25cb9762da509a",
+    "java/lib/tzdb.dat": "36cf71e63ce2816fe4456e9195e6c27fa7c9cd431c89ba762eba394ec2c7a1e3",
+    "java/release": "7183188454beac7c175722c32b01af967609e680dcc64b1cab5ab01a04d22984"
+  },
+  "limitations": [
+    "Earlier native Linux evidence used a prepopulated runtime cache and did not validate first-time runtime downloading.",
+    "This follow-up validates official cold runtime fetching and byte equivalence, not a second graphical cycle or final Windows executable.",
+    "Existing reference world options may differ from fresh options and were neither normalized nor overwritten.",
+    "Two actual sound HTTPS misses were tested in a second fresh import; the other 269 files reused verified cached content and were rehashed after installation."
+  ],
+  "soundNetworkFollowUp": {
+    "result": "PASS",
+    "createdUtc": "2026-12-03T14:33:50.241065+00:00",
+    "newProfileId": "dc8cfc2cdd2647c9a6349eeaf2094d78",
+    "actualHttpsSoundDownloads": 2,
+    "actualDownloadedBytes": 16835,
+    "cachedOtherSoundFiles": 269,
+    "sourceNames": [
+      "newsound/mob/ghast/affectionate scream.ogg",
+      "newsound/step/grass1.ogg"
+    ],
+    "encodedSpaceUrlExercised": true,
+    "downloadMethodMocked": false,
+    "httpTransportMocked": false,
+    "all271InstalledSoundsVerifiedAgainstNativeReferenceAndCatalog": true,
+    "runtime295FilesStillIdentical": true,
+    "newRuntimeDownloadsInThisFollowUp": 0,
+    "freshOptionsText": "downloadSoundfiles:false\n",
+    "referenceProfileAndWorldUnchanged": true,
+    "downloads": [
+      {
+        "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/mob/ghast/affectionate%20scream.ogg",
+        "destination": "import-cache/37226efa80f25c93dc13788f575ebd39016f413ee584aea64178ca294860b404.bin",
+        "bytes": 9367,
+        "sha256": "bfc0660825d8b843e7efbdf03c0f45677e4a94a5059748851284895c03b8385d",
+        "state": "completed"
+      },
+      {
+        "url": "https://api.betterthanadventure.net/MinecraftResources/newsound/step/grass1.ogg",
+        "destination": "import-cache/5d3e9adcd87cfd42399df96c6bae8035f47d8e5434a93f8fa6db75789669c664.bin",
+        "bytes": 7468,
+        "sha256": "3619fdb8f8aad57a48d45e02a3e8be90a9ca5d0ab8c8802961c78fd59c1f84fa",
+        "state": "completed"
+      }
+    ]
+  }
+}

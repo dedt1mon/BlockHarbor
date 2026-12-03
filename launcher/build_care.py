@@ -43,6 +43,16 @@ _HASH = re.compile(r"[a-f0-9]{64}\Z")
 log = logging.getLogger(__name__)
 
 
+def _build_sections(profile=None):
+    sections = list(BUILD_SECTIONS)
+    loader = (profile or {}).get("loader")
+    if loader == "bta":
+        sections.extend(("resources/blockharbor-bta", "resources/minecraft/sounds", ".blockharbor-bta.json"))
+    elif loader == "cleanroom":
+        sections.append(".blockharbor-cleanroom.json")
+    return sections
+
+
 def _plain(value, limit=500):
     if isinstance(value, dict):
         value = value.get("text", "")
@@ -404,9 +414,9 @@ class BuildCare:
                        (pid, time.time(), _plain(action, 180), _plain(detail, 1000)))
             db.execute("DELETE FROM care_history WHERE pid=? AND id NOT IN (SELECT id FROM care_history WHERE pid=? ORDER BY id DESC LIMIT 500)", (pid, pid))
 
-    def _sections(self, scope, world):
+    def _sections(self, scope, world, profile=None):
         if scope == "build":
-            return list(BUILD_SECTIONS)
+            return _build_sections(profile)
         if scope == "world":
             clean_filename(world)
             return ["saves/" + world]
@@ -458,10 +468,10 @@ class BuildCare:
         with self.lock:
             root = self._writable_root(pid)
             require_idle_files(root)
-            sections = self._sections(scope, world)
+            profile = self.store.profile(pid)
+            sections = self._sections(scope, world, profile)
             if scope == "world" and not (root / sections[0]).is_dir():
                 raise ValueError("Мир не найден.")
-            profile = self.store.profile(pid)
             with self.store.connection() as db:
                 pins = [list(row) for row in db.execute("SELECT kind,name FROM care_pins WHERE pid=?", (pid,))]
                 settings = {key: self.store.get(key + ":" + pid, None) for key in PROFILE_SETTINGS}
@@ -561,7 +571,7 @@ class BuildCare:
             manifest = json.loads(archive.read(info))
             if manifest.get("format") != "BlockHarborRecovery" or manifest.get("version") != 1 or manifest.get("profile", {}).get("id") != pid:
                 raise ValueError("Резервная копия относится к другой сборке или формату.")
-            sections = self._sections(manifest.get("scope"), manifest.get("world", ""))
+            sections = self._sections(manifest.get("scope"), manifest.get("world", ""), manifest.get("profile"))
             if manifest.get("sections") != sections:
                 raise ValueError("Повреждён список каталогов резервной копии.")
             pins = manifest.get("pins", [])
@@ -922,7 +932,7 @@ class BuildCare:
             profile = self.store.profile(pid)
             content = self._content_records(pid)
             name, version, loader = input_profile(name, profile["version"], profile["loader"])
-            sections = [*BUILD_SECTIONS, *( ["saves"] if worlds else [])]
+            sections = [*_build_sections(profile), *( ["saves"] if worlds else [])]
             status("Копируем сборку" + (" и миры…" if worlds else "…"))
             clone = self.store.create(name, version, loader, prepare=lambda folder: _copy_sections(source, folder, sections))
             with self.store.connection() as db:

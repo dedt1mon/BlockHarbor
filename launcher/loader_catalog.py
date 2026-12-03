@@ -14,7 +14,8 @@ from pathlib import Path
 
 from . import lifecycle, preparation, version_ids
 
-NAMES = {"vanilla": "Vanilla", "fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge", "quilt": "Quilt"}
+NAMES = {"vanilla": "Vanilla", "fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge", "quilt": "Quilt",
+         "bta": "Better than Adventure", "cleanroom": "Cleanroom"}
 SOURCES = {
     "fabric": "https://meta.fabricmc.net/v2/versions/game",
     "quilt": "https://meta.quiltmc.org/v3/versions/game",
@@ -279,7 +280,11 @@ def _availability(snapshot: dict, version: str) -> dict:
 def availability(cache: Path, version: str, *, refresh=False) -> dict:
     version_ids.validate(version)
     snapshot = refresh_catalog(cache, force=True) if refresh else _read_snapshot(cache)
-    return _availability(snapshot, version)
+    result = _availability(snapshot, version)
+    if version == "1.12.2":
+        from . import cleanroom
+        result["loaders"].append(cleanroom.availability(version))
+    return result
 
 
 def require_supported(cache: Path, version: str, loader: str) -> None:
@@ -287,6 +292,12 @@ def require_supported(cache: Path, version: str, loader: str) -> None:
     version_ids.validate(version)
     if loader not in NAMES:
         raise ValueError("Неизвестный загрузчик модов.")
+    if loader == "bta":
+        raise ValueError("Для Better than Adventure выбери официальный профиль через «Сборки → Загрузить сборку».")
+    if loader == "cleanroom":
+        from . import cleanroom
+        cleanroom.require_ready(version)
+        return
     if loader == "vanilla":
         return
     row = next(row for row in _availability(_read_snapshot(cache), version)["loaders"] if row["id"] == loader)

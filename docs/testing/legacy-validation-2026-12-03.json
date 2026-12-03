@@ -1,0 +1,954 @@
+{
+  "format": "BlockHarborLegacyCandidateValidation/1",
+  "date": "2026-12-03",
+  "status": "PASS_FOR_CANDIDATE_RELEASE_GATED",
+  "applicationVersion": "2.7.1",
+  "baseCommit": "8570a3d1af92e5261f3a033c47bd2ffc2f8c2ece",
+  "branch": "feature/legacy-profiles-20261203",
+  "publicRelease": false,
+  "githubActionsDispatched": false,
+  "cleanroomReleaseReady": false,
+  "fullPython": {
+    "tests": 1543,
+    "passed": 1526,
+    "skipped": 17,
+    "failed": 0,
+    "seconds": 74.263,
+    "logSha256": "22115a4d41138fd502a985640e9c978f43ad5522110b8ef2d478b25e11583922"
+  },
+  "fullJavaScript": {
+    "tests": 176,
+    "passed": 176,
+    "failed": 0,
+    "logSha256": "cb32c2096f6fce92c24220f80a0144e8475da20286e58c73421bbf0c724b3cf4"
+  },
+  "focusedIntegration": {
+    "tests": 18,
+    "passed": 18,
+    "logSha256": "238209442f2184876c90065acd9804aa6ceeed2dd8bb1113fef8ab34ccac5f5b"
+  },
+  "browser": {
+    "coverage": "Production Chromium UI with deterministic API fixtures; positive Cleanroom readiness is simulated, production gate unchanged",
+    "cases": [
+      {
+        "viewport": [
+          1366,
+          768
+        ],
+        "status": "passed",
+        "checks": [
+          "profile-actions-absent",
+          "cleanroom-hidden-until-ready",
+          "bta-import-only",
+          "one-version-selector",
+          "bta-components-and-272-files",
+          "known-mod-warning",
+          "all-cleanroom-components-before-consent",
+          "copy-fingerprint",
+          "bta-addon-controls-unavailable",
+          "layout"
+        ]
+      },
+      {
+        "viewport": [
+          1024,
+          640
+        ],
+        "status": "passed",
+        "checks": [
+          "profile-actions-absent",
+          "cleanroom-hidden-until-ready",
+          "bta-import-only",
+          "one-version-selector",
+          "bta-components-and-272-files",
+          "known-mod-warning",
+          "all-cleanroom-components-before-consent",
+          "copy-fingerprint",
+          "bta-addon-controls-unavailable",
+          "layout"
+        ]
+      },
+      {
+        "viewport": [
+          640,
+          360
+        ],
+        "status": "passed",
+        "checks": [
+          "profile-actions-absent",
+          "cleanroom-hidden-until-ready",
+          "bta-import-only",
+          "one-version-selector",
+          "bta-components-and-272-files",
+          "known-mod-warning",
+          "all-cleanroom-components-before-consent",
+          "copy-fingerprint",
+          "bta-addon-controls-unavailable",
+          "layout"
+        ]
+      }
+    ],
+    "screenshots": {
+      "1024x640-bta-content.png": "83c693d7086b3617fe1b59c3659b7f6d96a3d10a15894a762932c96e62295eda",
+      "1024x640-bta-preview.png": "c0e5af7f3dfe3680c3723b9fea5bd1dc82893c6aabcf03f306071811bbb67cf4",
+      "1024x640-creation-gated.png": "c86456d82cd9d3d5d01b567b8e9380cf01109230ed7d4c13ae3bf065f33723fe",
+      "1024x640-migration-preview-simulated.png": "46b8868179e87a1582e509ed57a9637c619819b9282a3b60581f6bbc3f92edbc",
+      "1366x768-bta-content.png": "af8bfd8657f0bda07c5d16a36b272526d054ac1818fb11d9a22fd7bca8bca391",
+      "1366x768-bta-preview.png": "ed3c341d27474cce4c7fca4237bf91fadcb67c66e0a25a66762e207755d02829",
+      "1366x768-creation-gated.png": "9033aacc278f1c26565ba5ef2a343b06b7ac65e7b097b3916824d62c84983edf",
+      "1366x768-migration-preview-simulated.png": "435cf07f4735b5f457c9620615d0cd960b98e622a3be92ba61a75ec5eca4bb10",
+      "640x360-bta-content.png": "44e805787c8d30359af46a335e245894a5947b84e51c64ce29413e4396d64bc2",
+      "640x360-bta-preview.png": "733a0f3dffa2c29be9808fdde136233ba80da8d48de2957ef0344a23a9aa7e64",
+      "640x360-creation-gated.png": "10a95900f5987099d048ee394fd9a4c59b61adfa784c57e5f3a55e1e3636a353",
+      "640x360-migration-preview-simulated.png": "44286869d18cee188dd0454138911c58c747c529affe0216c9ac23358d88b712"
+    }
+  },
+  "native": {
+    "bta": {
+      "result": "PASS_SCOPED",
+      "report": "bta-client-linux-2026-12-03.json",
+      "currentImportEquivalence": "bta-final-import-equivalence-2026-12-03.json",
+      "coldRuntimeAndSoundDownloads": "bta-cold-runtime-import-2026-12-03.json"
+    },
+    "cleanroomClean": {
+      "result": "PASS",
+      "report": "cleanroom-client-linux-2026-12-03.json"
+    },
+    "legacyModset": {
+      "result": "PASS_SCOPED_GAMEPLAY",
+      "report": "legacy-modset-linux-2026-12-03.json"
+    },
+    "frameComparison": {
+      "result": "VALID_SINGLE_SOFTWARE_SAMPLE_NO_SPEEDUP",
+      "independentlyRecomputed": true,
+      "scope": "One paired engineering sample on software Mesa, not Windows or physical GPU acceptance; displayed FPS and GPU time are not measured",
+      "captureScope": "CPU entry intervals of SwapBuffers, not GPU or displayed frames",
+      "quietWarmupPolicy": "Both sides run a final 30-second quiet warm-up before the 60-second capture. Total time since world load may be longer; it is available in the raw harness timestamps. No effort to equalize JVM JIT state or host scheduling beyond this quiet phase.",
+      "forge": {
+        "source": {
+          "file": "frames.csv",
+          "sha256": "b873eaf6a3c09e912ff356fc37aa54a3d73c071be4090190e1bfb6028ce65295",
+          "columnMilliseconds": "MsBetweenPresents",
+          "processIds": [
+            "449"
+          ],
+          "swapChains": [
+            "0x600003"
+          ],
+          "initialZeroSamples": 1,
+          "nativeStreams": [
+            {
+              "processId": "449",
+              "threadId": "451",
+              "api": "GLX",
+              "surface": "0x600003"
+            }
+          ]
+        },
+        "frames": 1607,
+        "durationSeconds": 59.925700031,
+        "averageFps": 26.816541136251846,
+        "onePercentLowFps": 9.42392684891649,
+        "frameTimeMs": {
+          "p50": 34.510906,
+          "p95": 52.924331,
+          "p99": 87.229303,
+          "p999": 123.147298,
+          "max": 152.976879
+        },
+        "stalls": [
+          {
+            "aboveMs": 33.333333333333336,
+            "frames": 946,
+            "perMinute": 947.1729153040789
+          },
+          {
+            "aboveMs": 50,
+            "frames": 97,
+            "perMinute": 97.12026721405459
+          },
+          {
+            "aboveMs": 100,
+            "frames": 10,
+            "perMinute": 10.012398681861299
+          }
+        ]
+      },
+      "cleanroom": {
+        "source": {
+          "file": "frames.csv",
+          "sha256": "37e0844304f4318b1d0ee547f779f4b37b91f3d787c225e148a674ea482c6b46",
+          "columnMilliseconds": "MsBetweenPresents",
+          "processIds": [
+            "1071"
+          ],
+          "swapChains": [
+            "0x400033"
+          ],
+          "initialZeroSamples": 1,
+          "nativeStreams": [
+            {
+              "processId": "1071",
+              "threadId": "1073",
+              "api": "GLX",
+              "surface": "0x400033"
+            }
+          ]
+        },
+        "frames": 1296,
+        "durationSeconds": 59.950730231,
+        "averageFps": 21.61775169387094,
+        "onePercentLowFps": 7.716465411405297,
+        "frameTimeMs": {
+          "p50": 43.949038,
+          "p95": 65.958105,
+          "p99": 104.154086,
+          "p999": 156.067607,
+          "max": 181.500817
+        },
+        "stalls": [
+          {
+            "aboveMs": 33.333333333333336,
+            "frames": 1202,
+            "perMinute": 1202.9878488904105
+          },
+          {
+            "aboveMs": 50,
+            "frames": 260,
+            "perMinute": 260.21367779659465
+          },
+          {
+            "aboveMs": 100,
+            "frames": 13,
+            "perMinute": 13.010683889829732
+          }
+        ]
+      },
+      "delta": {
+        "averageFpsPercent": -19.386502591689357,
+        "p99FrameTimePercent": 19.402634685731712
+      }
+    }
+  },
+  "additionalReports": [
+    "bta-final-import-equivalence-2026-12-03.json",
+    "bta-cold-runtime-import-2026-12-03.json",
+    "legacy-modset-linux-2026-12-03.json",
+    "legacy-modset-linux-2026-12-03.md"
+  ],
+  "nativeEvidence": [
+    {
+      "file": "bta/final-quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Window disappeared after Quit Game",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/final-quit.png"
+    },
+    {
+      "file": "bta/final-title.png",
+      "sha256": "9c2387ab0d4a2d6d99d1bdbc47ae0aaa59d7bfbc2457df157bf9d9f27286cb74",
+      "size": 266501,
+      "scope": "Second world saved and returned to title",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/final-title.png"
+    },
+    {
+      "file": "bta/first-menu.png",
+      "sha256": "8737b95e0317e299b7731488899a0181057dff064ee9e5e849d8d334513460b6",
+      "size": 108850,
+      "scope": "Final recipe first native menu: textures/text, no missing sound download banner",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/first-menu.png"
+    },
+    {
+      "file": "bta/harness.log",
+      "sha256": "280070b11420db056960222333534b9d0da021e68f9895ede20716567a0cf059",
+      "size": 100528,
+      "scope": "Raw import/install/launch and native input events",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final.log"
+    },
+    {
+      "file": "bta/harness.py",
+      "sha256": "6904a4286f9ea132cd9629a3f06e6971b7c19deea9c7fafb5e77b10947ea174e",
+      "size": 6279,
+      "scope": "Test-only native Xorg/XTest harness source",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta_client_final.py"
+    },
+    {
+      "file": "bta/logs/2026-12-03-1.log.gz",
+      "sha256": "404985bec9a88f5331527d8ec6826de9915ff0233d23c2cf06c11efd1b27b4ee",
+      "size": 1688,
+      "scope": "Actual client log; final and previous JVMs",
+      "sourcePath": "/workspace/scratch/78379a9fb193/bta-runtime/instances/035b3e35c16e4a758a7c18f83c795f3b/logs/2026-12-03-1.log.gz"
+    },
+    {
+      "file": "bta/logs/latest.log",
+      "sha256": "4ee3ac11d9d558938c7fd6d7a083151937e3ffad2fc2360f3e2ca3350f8bb130",
+      "size": 4595,
+      "scope": "Actual client log; final and previous JVMs",
+      "sourcePath": "/workspace/scratch/78379a9fb193/bta-runtime/instances/035b3e35c16e4a758a7c18f83c795f3b/logs/latest.log"
+    },
+    {
+      "file": "bta/logs/launcher-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "scope": "Actual client log; final and previous JVMs",
+      "sourcePath": "/workspace/scratch/78379a9fb193/bta-runtime/instances/035b3e35c16e4a758a7c18f83c795f3b/logs/launcher-stderr.log"
+    },
+    {
+      "file": "bta/placed-brick.png",
+      "sha256": "fcfe1e081f8679b8aaa3bdb8fe540286139721e67377b39907d7a295d2e0766c",
+      "size": 182617,
+      "scope": "Placed Clay Bricks in first JVM world",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/placed-brick.png"
+    },
+    {
+      "file": "bta/reopened-brick.png",
+      "sha256": "927db783b0b92f7aba294ddc56953ef76412b98e599d1744c3734c2b3295630c",
+      "size": 200060,
+      "scope": "Second JVM reopened same world: placed block, hotbar and coordinates preserved",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/reopened-brick.png"
+    },
+    {
+      "file": "bta/report.json",
+      "sha256": "78b3fbda98e7312a7afd90d3ba8d15c8b9f3774f68ab69fbbef374adc4682110",
+      "size": 14113,
+      "scope": "Raw native harness evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/report.json"
+    },
+    {
+      "file": "bta/saved-world-list.png",
+      "sha256": "19372536161d987ac070ae5a56a194a1ef87d6787276710b71cdf1abd5110243",
+      "size": 14629,
+      "scope": "Second JVM shows persisted BTAFinal world",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/saved-world-list.png"
+    },
+    {
+      "file": "bta/xorg.log",
+      "sha256": "335acce92a4ba5635ed7f2fa90b0009773309f0af8845df718c893ed04564a53",
+      "size": 57491,
+      "scope": "Raw native harness evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/bta-client-final/xorg.log"
+    },
+    {
+      "file": "cleanroom-clean/create-world-screen.png",
+      "sha256": "3dd68d5ea6314c670d08838085e8b2ff6c0c6c05f76f1d018b07ea14935e8bd7",
+      "size": 12456,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/create-world-screen.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/creative-world-ready.png",
+      "sha256": "a7cec974185a5e0b96f9c97ed3f9cabff955964654800c937aa2228cef23572f",
+      "size": 15590,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/creative-world-ready.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/existing-world-list.png",
+      "sha256": "4b12dbea8e319415aefec8c599456f0ce2c9731bcec668c061031dfcd812ff3c",
+      "size": 33279,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/existing-world-list.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/first-launch-complete.log",
+      "sha256": "94ede1002d316d15fe240e06a467a9cb20b75e15dd0bdc96e8c3cf9aa0fbb7b8",
+      "size": 26085,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/first-launch-complete.log",
+      "scope": "Original clean Linux client evidence"
+    },
+    {
+      "file": "cleanroom-clean/first-menu.png",
+      "sha256": "aceeb31205d8b9caac286a3d86903c548b717490f6594c2f227c7a26ccac72d0",
+      "size": 9270,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/first-menu.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/first-process-exited.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/first-process-exited.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/menu-ready.png",
+      "sha256": "94768283e11d5797feadec242f011093d137a4488ed04ad8b282735ccf33b8af",
+      "size": 196155,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/menu-ready.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/new-world-settings.png",
+      "sha256": "e40b5964cb33d9511fe69822f822f8a1c5b2c4a4b59d32fa51c4dfcef9c6919e",
+      "size": 14503,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/new-world-settings.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/pause-before-save.png",
+      "sha256": "92bf943a3f130f45c3a5084bfa091bc766ceb33f9b8a25c44e24fa2736fc09fa",
+      "size": 128104,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/pause-before-save.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/pause-menu.png",
+      "sha256": "ece94cc8d0c6570ecf4f56bdcf24a5da58bc6a1498e531e953098dd58170d142",
+      "size": 103774,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/pause-menu.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/report.json",
+      "sha256": "eeb66ce4f2f1bd4c8008d804c2699f6aab5002ab8d6b3486eb93abeea3abe2fc",
+      "size": 12146,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/report.json",
+      "scope": "Original clean Linux client evidence"
+    },
+    {
+      "file": "cleanroom-clean/saved-rule-reopened.png",
+      "sha256": "a700973eba0257acf6bddb94cd54bb6911566c3088ec51c344f6c7c56e127c39",
+      "size": 127330,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/saved-rule-reopened.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/saved-title.png",
+      "sha256": "fc78f865bb48f6836bc22b72e44c061d89ea24b1fc44035392bff6553cdfc62f",
+      "size": 201533,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/saved-title.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/second-launch-complete.log",
+      "sha256": "1399e2b9e430a3bcf7bd0b81ff75d144848b599165be72b28d35ebabe1533b9c",
+      "size": 25538,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/second-launch-complete.log",
+      "scope": "Original clean Linux client evidence"
+    },
+    {
+      "file": "cleanroom-clean/second-menu.png",
+      "sha256": "78ee91d49e4446a215a77339dcc04b0f6997b3b11b7f6ca8e733ab19c1cf711b",
+      "size": 9544,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/second-menu.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/second-pause.png",
+      "sha256": "ece94cc8d0c6570ecf4f56bdcf24a5da58bc6a1498e531e953098dd58170d142",
+      "size": 103774,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/second-pause.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/second-process-exited.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/second-process-exited.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/second-saved-title.png",
+      "sha256": "392b159e6e3282b0572ca108a4f2abc0634d0412d332e369b5ce559c29b5beb7",
+      "size": 202632,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/second-saved-title.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/world-after-relaunch.json",
+      "sha256": "fd00988006c1f957210f2aad61cc9fdea53dabfd79179216afbc5ae17464d1aa",
+      "size": 268,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/world-after-relaunch.json",
+      "scope": "Original clean Linux client evidence"
+    },
+    {
+      "file": "cleanroom-clean/world-before-relaunch.json",
+      "sha256": "075cb3dd9ccfa8cb5b1a3bb4d4fa61f2db0bfc5145a70d3e881d32b9d62146a1",
+      "size": 268,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/world-before-relaunch.json",
+      "scope": "Original clean Linux client evidence"
+    },
+    {
+      "file": "cleanroom-clean/world-created.png",
+      "sha256": "134aa9d654649f5cdb0a805609639091b65a9919650a1497c10cd3f000773c8e",
+      "size": 350506,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/world-created.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "cleanroom-clean/world-reopened.png",
+      "sha256": "437efc5be7c4b8d91c5b1b358f1c31ddefdd8894490e6299e885304253d02052",
+      "size": 150837,
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-client-r2/world-reopened.png",
+      "scope": "Original clean Linux client capture"
+    },
+    {
+      "file": "modset/cleanroom-download-tasks.json",
+      "sha256": "48bb3e1c613cf3d8735c91bc02546016e9ef78d14f0e3c0a3256dfced11d1937",
+      "size": 1686,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-download-tasks.json"
+    },
+    {
+      "file": "modset/cleanroom-mods-final.log",
+      "sha256": "a5d2a5c7bb40ff8528d5dacd8f60ab432c0534c7488bc7f0fe4203fbc298f008",
+      "size": 8335,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final.log"
+    },
+    {
+      "file": "modset/cleanroom/after-capture.png",
+      "sha256": "1c7b80585fe8249e7d43b713df52b7371a081e248af109d39c0980658db9f4ea",
+      "size": 247075,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/after-capture.png"
+    },
+    {
+      "file": "modset/cleanroom/benchmark-world.png",
+      "sha256": "3dbd480f24cb897ac76dc676959954ce68d597942ea95928eb1257a9a359b082",
+      "size": 251943,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/benchmark-world.png"
+    },
+    {
+      "file": "modset/cleanroom/capture-window.json",
+      "sha256": "8954b350aa28c070f6d565c7fdda215af4aca9dcb64be7c15c92c66e43834f3f",
+      "size": 852,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/capture-window.json"
+    },
+    {
+      "file": "modset/cleanroom/first-jvm-logs/latest.log",
+      "sha256": "3d9c8ba7096815d81f56757b1f5682f6d528ebbca7f9828256d9e59a91e93153",
+      "size": 54416,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/first-jvm-logs/latest.log"
+    },
+    {
+      "file": "modset/cleanroom/first-jvm-logs/launcher-stderr.log",
+      "sha256": "3e6f39afe7fbae33cac6850242fb3312162a6597b832cfb90ce3cd9436936cf8",
+      "size": 630,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/first-jvm-logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/cleanroom/first-quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/first-quit.png"
+    },
+    {
+      "file": "modset/cleanroom/frames.csv",
+      "sha256": "37e0844304f4318b1d0ee547f779f4b37b91f3d787c225e148a674ea482c6b46",
+      "size": 62338,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/frames.csv"
+    },
+    {
+      "file": "modset/cleanroom/jei-appleskin-recipe.png",
+      "sha256": "4b6ff8c58f449ca75c7183e8aadc3610eb8dd033f0d78464f217fa1691608c3e",
+      "size": 100274,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/jei-appleskin-recipe.png"
+    },
+    {
+      "file": "modset/cleanroom/main-menu.png",
+      "sha256": "0889f608eee4289b5040fc05320833d54f88f8424cd870e7b68b5d5cb7ce5c05",
+      "size": 196116,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/main-menu.png"
+    },
+    {
+      "file": "modset/cleanroom/reopened-quark-block.png",
+      "sha256": "5d5ec23547aa66707cab62d89b499dff0cf18b6e15b2df96887096187fc0c2af",
+      "size": 248184,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/reopened-quark-block.png"
+    },
+    {
+      "file": "modset/cleanroom/report.json",
+      "sha256": "9c1a9d6c7bfa44256ba8a94cffb5f49a9dd26236cc32c71fc8636aa8b92f588e",
+      "size": 11816,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/report.json"
+    },
+    {
+      "file": "modset/cleanroom/same-quark-block.png",
+      "sha256": "f6840e8ead2093825ebb9f723d07dab92b77380a10b9e2c82cf8f2a6e5cab038",
+      "size": 246194,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/same-quark-block.png"
+    },
+    {
+      "file": "modset/cleanroom/second-jvm-logs/latest.log",
+      "sha256": "4eac69ff12c8d3e69d8fb2bd4db899430d5d1de24f523ab52bd664d530975572",
+      "size": 54309,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-jvm-logs/latest.log"
+    },
+    {
+      "file": "modset/cleanroom/second-jvm-logs/launcher-stderr.log",
+      "sha256": "3e6f39afe7fbae33cac6850242fb3312162a6597b832cfb90ce3cd9436936cf8",
+      "size": 630,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-jvm-logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/cleanroom/second-quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-quit.png"
+    },
+    {
+      "file": "modset/cleanroom/second-saved-title.png",
+      "sha256": "ab0e691ce56f173c287ee87394aa6d14b321449e8baf60dc81a3b8e1ba1ef7a1",
+      "size": 202949,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-saved-title.png"
+    },
+    {
+      "file": "modset/cleanroom/second-world-list.png",
+      "sha256": "dc134047075ccf3129af585de87a4e0a160e936a42c2a20251d80fdee478f81f",
+      "size": 32614,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-world-list.png"
+    },
+    {
+      "file": "modset/cleanroom/world-after-first-quit.json",
+      "sha256": "3e8c340a4f0264746a4f208ec840c286356ed33c2661f1164ee5a8c9d9209c24",
+      "size": 255,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/world-after-first-quit.json"
+    },
+    {
+      "file": "modset/cleanroom/world-after-second-quit.json",
+      "sha256": "ff59da35a67e6a81210c91d3d5f3cdb1d79d2d93fec75687edf6c57d296e21d7",
+      "size": 255,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/world-after-second-quit.json"
+    },
+    {
+      "file": "modset/cleanroom/xorg.log",
+      "sha256": "b3e949bd4a924e7fd46dfd76cd47bc814254a49c02a1ba89c5548a542f45903d",
+      "size": 55545,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/xorg.log"
+    },
+    {
+      "file": "modset/cleanroom_mods_final.py",
+      "sha256": "a52d043c6c16b6f22b33ecf6bb932581456ae3679ec1c9aaad18a2ab7639e32c",
+      "size": 6436,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom_mods_final.py"
+    },
+    {
+      "file": "modset/comparison-copy-proof.json",
+      "sha256": "37833f94b680681751c6d1ba59c4b19971bd8601bc97667fba61c4facf63b432",
+      "size": 2912,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/comparison-copy-proof.json"
+    },
+    {
+      "file": "modset/comparison-options.txt",
+      "sha256": "366203129f6c7756131784c539203a4e2e455c9da4a83dd02f105c6228e7e6ab",
+      "size": 75,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/comparison-options.txt"
+    },
+    {
+      "file": "modset/comparison-world-snapshot.json",
+      "sha256": "3eb84f0ab9a955c71b77cbf5be663128b3cd4b1ede6c629f2eb5bf16c5eade38",
+      "size": 2399,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/comparison-world-snapshot.json"
+    },
+    {
+      "file": "modset/failures/cold-download-scope.log",
+      "sha256": "9aea7193762080579aeb345655401447a5f6f4cc5ab7909d84faede72993da1c",
+      "size": 2639,
+      "scope": "Pre-fix containment rejection; unpublished copy rolled back",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/prepare-cleanroom-modded.log"
+    },
+    {
+      "file": "modset/failures/rejected-chameleon-forge-crash.txt",
+      "sha256": "328422408a3893f33e3f3f21cb65b30557dfa8c71a8ba19cb1384f38f4c8c0b0",
+      "size": 6782,
+      "scope": "Actual ordinary Forge NoSuchMethodError, not a Cleanroom failure",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-mods-data/instances/4bbcfba2e39f4813ac8d02698c40d226/crash-reports/crash-2026-12-03_17.05.26-client.txt"
+    },
+    {
+      "file": "modset/failures/rejected-forge-harness.json",
+      "sha256": "6b1aab3d6484884d1d360d4187b9b6aac08d89e06a896e0386be5fd001d7239d",
+      "size": 1474,
+      "scope": "Native observation of initial rejected Forge fixture",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-probe/report.json"
+    },
+    {
+      "file": "modset/failures/rejected-initial-mods.json",
+      "sha256": "71bd8e318551eb9619a374e0c27a6c3be8cf4232509a1d51cea3d20ad00869f4",
+      "size": 3375,
+      "scope": "Initial candidate catalog; its Chameleon artifact failed ordinary Forge and was excluded",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/rejected-initial-mods.json"
+    },
+    {
+      "file": "modset/failures/xorg-focus-helper.log",
+      "sha256": "ed4c7fd1daed0c07bb43095a6b97c4c3ed03ca2e06af1c8de588b41b86d239aa",
+      "size": 1126,
+      "scope": "Excluded Linux harness stale-window focus failure before opening the world",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-client.log"
+    },
+    {
+      "file": "modset/forge-client-bench.log",
+      "sha256": "5344aa676b3a2a280e3e14a558aab741786e1aaf3181ec2894e464db47e8ce9e",
+      "size": 3491,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench.log"
+    },
+    {
+      "file": "modset/forge-client-world.log",
+      "sha256": "d78d75db002d7c178c626a283c1744f7dca9ba3c4bee5a297fc7d0f7e8313e52",
+      "size": 17006,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world.log"
+    },
+    {
+      "file": "modset/forge-gameplay/benchmark-scene.png",
+      "sha256": "40eda8d36489aa0b0f7241ec3195ec931cf3d1f6bd9f474d18f12d9cce2c4991",
+      "size": 238293,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/benchmark-scene.png"
+    },
+    {
+      "file": "modset/forge-gameplay/fixture-saved-title.png",
+      "sha256": "e103e6a18e95ec6438d15b2d5cb9d6e1c67b8d666b7718deffe9411ad4ca56f6",
+      "size": 199267,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/fixture-saved-title.png"
+    },
+    {
+      "file": "modset/forge-gameplay/jei-smelting-recipe.png",
+      "sha256": "2c99287d352bed30e2d56c3550f0638eab6ce015479b025544148c6e573c71d2",
+      "size": 95495,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/jei-smelting-recipe.png"
+    },
+    {
+      "file": "modset/forge-gameplay/logs/latest.log",
+      "sha256": "d43aa122c95eb5c69b9a3bf8ee87b27391d9cf1037d4737653df1e2789043860",
+      "size": 49968,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/logs/latest.log"
+    },
+    {
+      "file": "modset/forge-gameplay/logs/launcher-stderr.log",
+      "sha256": "eaf5142065e60ae281be667fb64a6bb09503755ed4851ae4076cbc597643e818",
+      "size": 202,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/forge-gameplay/quark-registered-block.png",
+      "sha256": "c14a6ed1568417fe417ab46e2067f4b29c4f2732d8d6bb08619dcd4586a1f008",
+      "size": 239348,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/quark-registered-block.png"
+    },
+    {
+      "file": "modset/forge-gameplay/report.json",
+      "sha256": "a22af6af3856f60a60769fd60d031dfdb0abe652efaeed1c25a0fc42dfcd5502",
+      "size": 22685,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/report.json"
+    },
+    {
+      "file": "modset/forge/after-capture.png",
+      "sha256": "02f29706a2b73202f1cc3205b7784adff420d57370ad1a058bf0730e19ae82bc",
+      "size": 251567,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/after-capture.png"
+    },
+    {
+      "file": "modset/forge/benchmark-world.png",
+      "sha256": "f6bfbfb5d0453ec4f07dd1346d8f55046909ea5913d6aaa1f72a756f91a6967d",
+      "size": 255283,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/benchmark-world.png"
+    },
+    {
+      "file": "modset/forge/capture-window.json",
+      "sha256": "25938cedfd3bfc5e550ad2e55afc512553d1cacee0333f7404312fa459275b02",
+      "size": 853,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/capture-window.json"
+    },
+    {
+      "file": "modset/forge/frames.csv",
+      "sha256": "b873eaf6a3c09e912ff356fc37aa54a3d73c071be4090190e1bfb6028ce65295",
+      "size": 74047,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/frames.csv"
+    },
+    {
+      "file": "modset/forge/logs/latest.log",
+      "sha256": "6d8da410ffc91a5cf9a4aefad4a40c60b1b3b870612a1b6f00e4a1619e9913f9",
+      "size": 48382,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/logs/latest.log"
+    },
+    {
+      "file": "modset/forge/logs/launcher-stderr.log",
+      "sha256": "c3fbf771084cc048bb99b3943eb09eddcf3390f07540f31933f92d482a092c69",
+      "size": 202,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/forge/quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/quit.png"
+    },
+    {
+      "file": "modset/forge/report.json",
+      "sha256": "e1eab7f39d593ebc8b4c4069e701c01d5369ef1980aa247dc6c49651b2169c9f",
+      "size": 5334,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/report.json"
+    },
+    {
+      "file": "modset/forge/saved-title.png",
+      "sha256": "8920ac742e04bc1edf5e5c546ba537c37e3e65caa0ec45d92ee5c35e4a090885",
+      "size": 200175,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/saved-title.png"
+    },
+    {
+      "file": "modset/forge/xorg.log",
+      "sha256": "c25d1c430e1d2cdc23a32388965111137b044d16e3644cb51624349130051ac0",
+      "size": 55093,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/xorg.log"
+    },
+    {
+      "file": "modset/forge_client_bench.py",
+      "sha256": "2abb93fb505e99eeec0bb6f7bee3667585c1190aea6919287f48fa36d6d8a23a",
+      "size": 6379,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge_client_bench.py"
+    },
+    {
+      "file": "modset/forge_client_world.py",
+      "sha256": "421cd61cd0bec25fc7fcdc24275d8bf2a45e3007fd342683df615fcecddb8c91",
+      "size": 6314,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge_client_world.py"
+    },
+    {
+      "file": "modset/frame-comparison.json",
+      "sha256": "bc2307b9897dd4441276a73ab0064b41aa7a5bd05488d8af142877f89139edbc",
+      "size": 6182,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/frame-comparison.json"
+    },
+    {
+      "file": "modset/frame-conditions.json",
+      "sha256": "84dcf02186a625f8247d3f0537180ace44d8ad76d927a5a7792a9854de1fda65",
+      "size": 3192,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/frame-conditions.json"
+    },
+    {
+      "file": "modset/legacy-acceptance-final.log",
+      "sha256": "d47b28c2d6c40357e077511b8b67f2bb6be2d36a30a555a05a11113c73f075ed",
+      "size": 3040,
+      "scope": "17 targeted helper/analyser regression tests",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/legacy-acceptance-final.log"
+    },
+    {
+      "file": "modset/legacy-copy-preparation.json",
+      "sha256": "503ec6d17e7f106af2831c18bc2335ef485d7365e1b17ae633e5e940c23d7467",
+      "size": 15051,
+      "scope": "Real production migration receipt including sourceUnchanged and full original inventory",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-mods-data/legacy-copy-preparation.json"
+    },
+    {
+      "file": "modset/native_nbt_probe.py",
+      "sha256": "01ed6e3e384f4a5440739a7b1bb82033b54f9282979658e3798b8d7b58e388d0",
+      "size": 1113,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/native_nbt_probe.py"
+    },
+    {
+      "file": "modset/prepare-cleanroom-modded-fixed.log",
+      "sha256": "6e47d6511e3374781a0459e614b3c6322440822c6858f233a9ccfb4f647f41dc",
+      "size": 15298,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/prepare-cleanroom-modded-fixed.log"
+    },
+    {
+      "file": "modset/record_native_frames.py",
+      "sha256": "a156ea26651c26e8a81b2cd315abe8c403bfddcabfc32a3b041444beb23aca10",
+      "size": 1027,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/record_native_frames.py"
+    }
+  ],
+  "sourceHashes": {
+    "launcher/bta.py": "02fad84ff141b1753b59db6f9c5566f0aa0907b2519116bbe7bd54aab9163d2d",
+    "launcher/bta_catalog.json": "0472345abb99c221573bdd579022bc89ae26ad6ada199418ee70601a7ee2c98b",
+    "launcher/build_archive.py": "592e1f4d15841be939bcc54d34e30224e05bb03b27bed2a3cf51964bf328bf18",
+    "launcher/build_care.py": "54e6b2f697064a7d954ed3dbab3538cf4a4c0de5d4c198ae877c88b2c72fd8ca",
+    "launcher/build_import.py": "9227af80da3ca2a6c01f16e2d63cc1c4b19f3ca6669393aa2270be2d670363fd",
+    "launcher/cleanroom.py": "5c6c5076be40ed9cf526b500be28f588838d98588348542d248a22cc32f464d7",
+    "launcher/cleanroom_catalog.json": "ac81cfb6e2f4b8dd7a847b59b919673635c314a4b995ffa877525351766dfca5",
+    "launcher/compatibility.py": "02cb0c3b99012cfa0f0675b618cb1de59d2c8b540d20b3f0ae59834fd669f4dc",
+    "launcher/features.py": "df9db36c5dcff3357e61de4270e520b2d252880b0626cf7d0fb13af9f1035995",
+    "launcher/game.py": "79b3968d388e7bb705fe76ec38aebadea74179ce9101de1046e7d738802e8555",
+    "launcher/game_runs.py": "95cce2010289a68693d5db2917373cb075258291cfabb43ccef66895a30a2ad9",
+    "launcher/legacy_acceptance.py": "628128fb6d08a96f7d751061957ab422c26e49f6f48acc9f16fd47a33b54ee3c",
+    "launcher/legacy_acceptance_mods.json": "48850b48113545780eedb36effee706c822d001ce2d6e43abed8f55bfeac739d",
+    "launcher/loader_catalog.py": "1d82b9fc4736a1b9e8b5919c6277b6a08fc95d92e06b5d1d73b8b0279970ff83",
+    "launcher/pack_hub.py": "40a58ff68dbfed68a25dc7208f09840c27d5a8e49520a61157a95ea033f41edb",
+    "launcher/pack_sources.py": "b0de292291f146d6f82befee84e7eff15c61a398a115e885a6478e83ecf0c663",
+    "launcher/pinned_runtime.py": "25ea3a24e4d1d41cb6ac52ba8f1dac02be62fd760ec3c46a5b64a8eb753486df",
+    "launcher/shared_builds.py": "378be5c5063b9600cbf7a4a9a75fb12648f635caea75da581833b3672597370f",
+    "launcher/store.py": "df1df76c8bcc3b81a0dd71c63a0faf2fb3642b3072ee74793209c3becf3457db",
+    "launcher/version.py": "7cb2a7efdebed8939703602e38b95df6b4dc6864c4381e1260b7b1b70435bec3",
+    "main.py": "ef3eee3bc3a289a56a9f36944d17c18800d2ac9e27f2edcfd7b3c6f34d7cbb1d",
+    "tests/test_bta.py": "cf5b27c37dec256b0fad7599613754b350ea67c217100260207fcac3fd2164b8",
+    "tests/test_cleanroom.py": "a75cd072d253b230085760c0e752d6c5000db2f13d7021f3a645185fce74273d",
+    "tests/test_desktop_startup.py": "df05bda442d0e969d1cba89a0e96f317aa81f33469689ce1c5541be941130e44",
+    "tests/test_legacy_acceptance.py": "4feec859946cca9176b27fe974e06e0481be5eecda814fdc08737114c9b0a353",
+    "tests/test_legacy_frames.py": "1c7c70410461d38b3aa2972f0310ee4b68819e01e5df056a367b3c046f965722",
+    "tests/test_legacy_profiles_integration.py": "a9518ff633950d7ce327df21f7ae064fdc394186da64d1b0c871fd0fe9b41c4f",
+    "tests/test_pinned_runtime.py": "ff2809fe2f45f4122a21c97525cfebc81f5c8d0c34ca0a9b32c29e4877db1a61",
+    "tools/Start-LegacyAcceptance.ps1": "ef8c52918daca00a50d2653b4b151ff0200813d67f7a79fc4b6d405acffa895f",
+    "tools/compare_legacy_frames.py": "a9923597a1ee826f20ee73b7ffcb81c7b999b1d8989ba0e13ead3201940b9ba9",
+    "tools/legacy_frame_conditions.example.json": "154ae1d47ed25d571f106c1d19755971c579cfa201fc650fe59f3d34093d37dd",
+    "tools/legacy_frame_probe.c": "637cf66ba1c23a9969f376d40fdbf9aa3bfd387d871cdfb2f54609870ed6b468",
+    "tools/prepare_legacy_acceptance.py": "a85b603b82c64f09eb79de51d15162490cf96f7d366edc1124c6f1197a3cfb59",
+    "tools/smoke_legacy_profiles_ui.py": "ec695255d1d4aae2b84fec7bcc2e3503e13a7765fda03b210772da06a064ef80",
+    "tools/windows_resources.py": "8dd935d662ea96a9f828582576a1a1861a9d15a1f8382951f549ccfe67b221ea",
+    "ui/app.js": "9cb351949e608b62af83d6fdd1217df59f378b682c02cee27f2fc867b89fb65c",
+    "ui/build-import.js": "19718b2f65cbd95b38845bfb33fc00b129a6532561c737903f962b5442688802"
+  },
+  "notPerformed": [
+    "Native Windows launcher and Minecraft acceptance",
+    "Physical GPU and driver comparison",
+    "Physical audible audio",
+    "Microsoft Defender native scan of this candidate",
+    "Universal old-mod or GPU compatibility",
+    "Public release publication"
+  ],
+  "scopeNotes": [
+    "Earlier raw native source hashes are retained; subsequent UI-label and cold-download-root changes have exact diffs and dedicated verification.",
+    "The BTA cold runtime run downloaded 36 real pinned artifacts, then 2 real sound cache misses; remaining sounds reused a verified cache.",
+    "The clean Cleanroom native run used a prepared cache; later cold-root tests and real modset migration cover the download-path correction.",
+    "Positive Cleanroom UI readiness was simulated only in browser fixtures; the production code gate remains false.",
+    "Prior datapack reports are inherited evidence of the prior stage; the current full regression covers their services without claiming a new Windows run.",
+    "Packaging additionally checks the final Git tree, embedded runtime/development sources, EXE payload digest, ZIP CRC and each delivered file hash."
+  ]
+}

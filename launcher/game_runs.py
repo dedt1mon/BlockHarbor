@@ -159,7 +159,8 @@ def _stamp(info):
 
 def _omitted(parts):
     first = parts[0].casefold()
-    return (first in _OMIT or first.startswith(".blockharbor-") and first != ".blockharbor-install.json"
+    return (first in _OMIT or first.startswith(".blockharbor-") and first not in {
+                ".blockharbor-install.json", ".blockharbor-bta.json", ".blockharbor-cleanroom.json"}
             or first == "customskinloader" and len(parts) > 1 and parts[1].casefold() in {"cache", "caches"})
 
 

@@ -208,6 +208,13 @@ class ImportService:
             return False, str(exc)
         if manifest.get("supported") is False or manifest.get("unsupportedDependencies"):
             return False, manifest.get("supportReason") or "Архив требует неподдерживаемый компонент. Автоматическая установка недоступна."
+        if manifest["loader"] == "bta":
+            if manifest["format"] != "bta":
+                return False, "Выбери официальный профиль Better than Adventure для MultiMC/Prism. Другие форматы BTA пока не поддерживаются."
+            from . import bta
+            return bta.supports_manifest(manifest)
+        if manifest["loader"] == "cleanroom":
+            return False, "Импорт произвольного профиля Cleanroom не поддерживается. Доступна только закреплённая тестовая связка."
         row = next((row for row in loader_catalog.availability(self.store.root / "game-cache", manifest["minecraft"])["loaders"]
                     if row["id"] == manifest["loader"]), None)
         if row is None or row["supported"] is not True:
@@ -226,6 +233,9 @@ class ImportService:
             record = self._record(token)
             meta = record["manifest"]
             result = {key: meta.get(key) for key in ("format", "name", "minecraft", "loader", "loaderVersion")}
+            if meta.get("format") == "bta":
+                result.update(release=meta.get("release", meta.get("loaderVersion")),
+                              components=meta.get("components", []))
             result.update({key: record[key] for key in ("supported", "supportReason", "state", "message", "revision")})
             result.update(token=token, progress=dict(record["progress"]), scan=dict(record["scan"]),
                           warnings=list(meta.get("warnings", [])))
@@ -579,7 +589,10 @@ class ImportService:
                             raise ValueError("Архив превысил объявленный размер распаковки.")
                     with self.lock:
                         record["progress"]["done"] += 1
-            if meta.get("loaderVersion"):
+            if meta["format"] == "bta":
+                from . import bta
+                bta.prepare_import(content, meta, self.store.root / "game-cache", status)
+            elif meta.get("loaderVersion"):
                 (content / build_archive.STAMP).write_text(json.dumps({"version": meta["minecraft"], "loader": meta["loader"],
                     "loader_version": meta["loaderVersion"]}), encoding="utf-8")
             receipt = {"format": 1, "sourceFormat": meta["format"], "name": meta["name"],

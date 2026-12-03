@@ -30,7 +30,7 @@ from .version import VERSION
 
 REDIRECT_URI = "http://localhost:43821/callback"
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-LOADERS = ("vanilla", "fabric", "forge", "neoforge", "quilt")
+LOADERS = ("vanilla", "fabric", "forge", "neoforge", "quilt", "bta", "cleanroom")
 META = {
     "fabric": "https://meta.fabricmc.net/v2",
     "quilt": "https://meta.quiltmc.org/v3",
@@ -81,6 +81,10 @@ def _check(version: str, loader: str) -> str:
     loader = loader.lower()
     if loader not in LOADERS:
         raise ValueError("Неизвестный загрузчик модов.")
+    if loader == "bta" and version != "b1.7.3":
+        raise ValueError("Поддерживается только официальный профиль Better than Adventure для b1.7.3.")
+    if loader == "cleanroom" and version != "1.12.2":
+        raise ValueError("Cleanroom поддерживает только Minecraft 1.12.2.")
     return loader
 
 
@@ -954,6 +958,14 @@ def install(
     lifecycle.check()
     loader = _check(version, loader)
     cache = Path(cache).resolve()
+    # Reviewed special profiles provide their own complete, pinned recipe.
+    # They are never passed to a generic Forge or MultiMC interpreter.
+    if loader == "bta":
+        from . import bta
+        return bta.prepare(cache, Path(instance).resolve(), status)["id"]
+    if loader == "cleanroom":
+        from . import cleanroom
+        return cleanroom.prepare(cache, Path(instance).resolve(), status)["id"]
     with _install_lock(cache), preparation.job(status, cache=cache) as progress:
         return _install(
             version, loader, cache, Path(instance).resolve(), progress, official=False
@@ -1393,6 +1405,9 @@ def _start_java(
     }
     if record.get("java"):
         options["executablePath"] = record["java"]
+    if record.get("loader") == "cleanroom":
+        from . import cleanroom
+        options["jvmArguments"].extend(cleanroom.launch_options(record))
     try:
         command = _minecraft_command(installed, cache, options)
     except BaseException:

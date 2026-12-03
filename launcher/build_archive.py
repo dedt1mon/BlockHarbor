@@ -245,6 +245,8 @@ def _reference_only_mod(path, parts, profile):
 def export_build(store, pid, file, worlds=False, *, catalog_name=None, max_bytes=MAX_ZIP, include_configs=False, include_loader_files=False):
     lifecycle.check()
     profile = store.profile(pid)
+    if profile["loader"] in ("bta", "cleanroom"):
+        raise ValueError("Для этого специального профиля перенос в ZIP BlockHarbor пока не поддерживается. Резервные копии миров доступны в «Миры и копии».")
     root = store._profile_directory(store.instances, pid)
     meta = {
         "format": "BlockHarbor",
@@ -482,6 +484,8 @@ def import_build(store, file, *, catalog_listing=None, max_bytes=MAX_ZIP, before
             name, version, loader = input_profile(
                 meta.get("name"), meta.get("minecraft"), meta.get("loader")
             )
+            if loader in ("bta", "cleanroom"):
+                raise ValueError("Архив BlockHarbor не содержит поддерживаемого рецепта этого специального профиля. Для BTA выбери официальный профиль; Cleanroom создаётся отдельной тестовой сборкой.")
             if catalog_listing is not None and (
                 (name, version, loader) != tuple(catalog_listing[key] for key in ("name", "minecraft", "loader"))
                 or meta.get("worlds") is not False

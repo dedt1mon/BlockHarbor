@@ -15,6 +15,7 @@ _LABELS = {
     "fabric": DESCRIPTORS[:1],
     "quilt": (DESCRIPTORS[1], DESCRIPTORS[0]),
     "forge": (DESCRIPTORS[2], "mcmod.info"),
+    "cleanroom": ("mcmod.info",),
     "neoforge": (DESCRIPTORS[3], DESCRIPTORS[2]),
 }
 _PLATFORM = {

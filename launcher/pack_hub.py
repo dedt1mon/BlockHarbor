@@ -529,6 +529,8 @@ class PackHub:
     def export_pack(self, pid, output, status=lambda message: None):
         lifecycle.check()
         profile, folder = self.store.profile(pid), self.store.folder(pid)
+        if profile["loader"] in ("bta", "cleanroom"):
+            raise ValueError("Формат .mrpack не поддерживает этот специальный профиль BlockHarbor. Резервные копии миров доступны в «Миры и копии».")
         dependencies = {"minecraft": profile["version"]}
         if profile["loader"] != "vanilla":
             stamp = folder / build_archive.STAMP

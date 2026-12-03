@@ -1,0 +1,1001 @@
+{
+  "format": "BlockHarborLegacyModsetNativeValidation/1",
+  "date": "2026-12-03",
+  "result": "PASS_SCOPED_GAMEPLAY",
+  "scope": "Linux x86_64 real client, Xorg dummy, Mesa llvmpipe software OpenGL; isolated Forge -> explicit Cleanroom copy only",
+  "releaseGateChanged": false,
+  "windows11Acceptance": "NOT_RUN",
+  "physicalGpuAcceptance": "NOT_RUN",
+  "audibleSoundAcceptance": "NOT_RUN",
+  "environment": {
+    "display": [
+      1280,
+      720
+    ],
+    "gameWindow": [
+      854,
+      480
+    ],
+    "javaHeapRequestedMiB": 3072,
+    "nullAudioDriver": "ALSOFT_DRIVERS=null, test processes only",
+    "localAccount": "LegacyTester, online authentication and skins not assessed",
+    "rendering": "Mesa25.0.7-2+deb13u1 / llvmpipe LLVM19.1.7 / OpenGL4.5 compatibility",
+    "hardwareVisible": "9 Intel Xeon Platinum8573C cores in a shared Linux worker",
+    "sourceForgeJava": "Mojang jre-legacy 1.8.0_202",
+    "probeSourceSha256": "637cf66ba1c23a9969f376d40fdbf9aa3bfd387d871cdfb2f54609870ed6b468",
+    "probeBinarySha256": "634bebeaf91aaf4e92fca689547e97f7e5a403e576922eabb0e3d6b1ae71b369",
+    "compiler": "gcc (Debian 14.2.0-19) 14.2.0"
+  },
+  "recipe": {
+    "format": 1,
+    "recipeId": "cleanroom-1122-20261203-r2",
+    "minecraft": "1.12.2",
+    "loaderVersion": "0.7.17-alpha",
+    "sources": {
+      "cleanroom": "https://github.com/CleanroomMC/Cleanroom/releases/tag/0.7.17-alpha",
+      "guide": "https://cleanroommc.com/wiki/end-user-guide/preparing-your-modpack",
+      "celeritas": "https://github.com/kappa-maintainer/Celeritas-auto-build/releases/tag/commit-6191532a17275246858a56b44c793d7e88b08c1c-20261202T184140",
+      "java": "https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2",
+      "fugue": "https://github.com/CleanroomMC/Fugue/releases/tag/0.25.5",
+      "scalar": "https://github.com/CleanroomMC/Scalar/releases/tag/2.11.1"
+    },
+    "installer": {
+      "name": "cleanroom-0.7.17-alpha-installer.jar",
+      "url": "https://github.com/CleanroomMC/Cleanroom/releases/download/0.7.17-alpha/cleanroom-0.7.17-alpha-installer.jar",
+      "size": 15338035,
+      "sha256": "f5e918581c57745953567caf4a52bd58fe1ed50b0e3a37e4f3003a68651b4837"
+    },
+    "universal": {
+      "name": "cleanroom-0.7.17-alpha-universal.jar",
+      "url": "https://github.com/CleanroomMC/Cleanroom/releases/download/0.7.17-alpha/cleanroom-0.7.17-alpha-universal.jar",
+      "size": 12805481,
+      "sha256": "7fdfba81edf5c789b5afc894719debbd91e32a06d22b33ac4eb691ea2e0b902c"
+    },
+    "celeritas": {
+      "version": "2.6.0-dev",
+      "sourceCommit": "6191532a17275246858a56b44c793d7e88b08c1c",
+      "distribution": "Cleanroom guide linked autobuild; not an upstream stable release",
+      "name": "01-celeritas-forge-mc12.2-2.6.0-dev.jar",
+      "url": "https://github.com/kappa-maintainer/Celeritas-auto-build/releases/download/commit-6191532a17275246858a56b44c793d7e88b08c1c-20261202T184140/01-celeritas-forge-mc12.2-2.6.0-dev.jar",
+      "size": 1937052,
+      "sha256": "378f5920aaeeaa8d7df15386a5f6571a46da0fa07d99ba3766b6c0169f875c75"
+    },
+    "java": {
+      "id": "temurin-25.0.5.1+2",
+      "version": "25.0.5.1",
+      "major": 25,
+      "platforms": {
+        "windows-x64": {
+          "name": "OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+          "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+          "size": 58599439,
+          "sha256": "3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25",
+          "format": "zip",
+          "root": "jdk-25.0.5.1+2-jre"
+        },
+        "linux-x64": {
+          "name": "OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+          "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+          "size": 61751939,
+          "sha256": "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf",
+          "format": "tar.gz",
+          "root": "jdk-25.0.5.1+2-jre"
+        }
+      }
+    },
+    "requiredMods": [
+      {
+        "id": "fugue",
+        "title": "Fugue",
+        "version": "0.25.5",
+        "name": "+Fugue-0.25.5.jar",
+        "url": "https://github.com/CleanroomMC/Fugue/releases/download/0.25.5/%2BFugue-0.25.5.jar",
+        "size": 313503,
+        "sha256": "002bc5dd1e9ba954e8eb6bd14a85a6dc32525ae90c2613aa577c67067c820af3",
+        "source": "https://github.com/CleanroomMC/Fugue/releases/tag/0.25.5"
+      },
+      {
+        "id": "scalar",
+        "title": "Scalar Legacy",
+        "version": "2.11.1",
+        "name": "scalar-1.12.2-2.11.1.jar",
+        "url": "https://github.com/CleanroomMC/Scalar/releases/download/2.11.1/scalar-1.12.2-2.11.1.jar",
+        "size": 25467221,
+        "sha256": "60fbbc4125a71748147eb6890b5132c5afb075a6e144639b0416c77b4a597750",
+        "source": "https://github.com/CleanroomMC/Scalar/releases/tag/2.11.1"
+      }
+    ]
+  },
+  "forgePin": "1.12.2-14.23.5.2859",
+  "modset": [
+    {
+      "name": "JEI",
+      "role": "recipes",
+      "version": "4.16.1.1014",
+      "projectId": "u6dRKJwZ",
+      "versionId": "sxtL8MYj",
+      "filename": "jei_1.12.2-4.16.1.1014.jar",
+      "size": 655793,
+      "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/sxtL8MYj/jei_1.12.2-4.16.1.1014.jar",
+      "hashes": {
+        "sha512": "905bc6ba1966f636f7904b67bb51b0576e644a8aa1c6b0229d8f4600ec9bb885a9eaf975a07b86ee866409e5ea6ce525533a81fe4c7187908c8cf19010cf19f9",
+        "sha1": "a952ba22815c29800ad7b138e580a8a06db61418",
+        "sha256": "fb2df1da3e47403f1170c278068e3df3b6851def8db6390558a989214c026b5c"
+      },
+      "sourceUrl": "https://modrinth.com/mod/u6dRKJwZ/version/sxtL8MYj",
+      "requiredProjects": [],
+      "sourceAndCopyByteIdentical": true
+    },
+    {
+      "name": "AppleSkin-mc1.12-1.0.14",
+      "role": "food-hud",
+      "version": "1.0.14+mc1.12",
+      "projectId": "EsAfCjCV",
+      "versionId": "Tsz4BT2X",
+      "filename": "AppleSkin-mc1.12-1.0.14.jar",
+      "size": 33683,
+      "url": "https://cdn.modrinth.com/data/EsAfCjCV/versions/Tsz4BT2X/AppleSkin-mc1.12-1.0.14.jar",
+      "hashes": {
+        "sha512": "f5dad2a4fe9034e7db01e3484b27bd11711019ba8b1962b8ed506a15ccf3563aec515beb093106381f25c240e4f6a16df23ab99246b729fcccf16391d1ec1b52",
+        "sha1": "d798af79de48be0f00c772943e5ec5a2fb5659fa",
+        "sha256": "4bbd37edecff0b420ab0eea166b5d7b4b41a9870bfb8647bf243140dc57f101e"
+      },
+      "sourceUrl": "https://modrinth.com/mod/EsAfCjCV/version/Tsz4BT2X",
+      "requiredProjects": [],
+      "sourceAndCopyByteIdentical": true
+    },
+    {
+      "name": "Quark",
+      "role": "blocks-and-content",
+      "version": "r1.6-179",
+      "projectId": "qnQsVE2z",
+      "versionId": "MPJKDJmI",
+      "filename": "Quark-r1.6-179.jar",
+      "size": 3877577,
+      "url": "https://cdn.modrinth.com/data/qnQsVE2z/versions/MPJKDJmI/Quark-r1.6-179.jar",
+      "hashes": {
+        "sha1": "35521fd8911b6ef893afbfe7d0d5d04962b3360d",
+        "sha512": "bf9727e791288019fbf88b02c0c33ea656ab2e8c2701c286270259476d5ad999852f37878170670a0e36c0788143fc98bc2810e387e892a6bd30821a6b663fad",
+        "sha256": "b72490ac2de814df2fd764afd6071e4e8731281ef68b3862f282c5233224259d"
+      },
+      "sourceUrl": "https://modrinth.com/mod/qnQsVE2z/version/MPJKDJmI",
+      "requiredProjects": [
+        "NvZ9ZhwE"
+      ],
+      "sourceAndCopyByteIdentical": true
+    },
+    {
+      "name": "AutoRegLib",
+      "role": "required-library",
+      "version": "1.3-32",
+      "projectId": "NvZ9ZhwE",
+      "versionId": "FgbUBupA",
+      "filename": "AutoRegLib-1.3-32.jar",
+      "size": 108306,
+      "url": "https://cdn.modrinth.com/data/NvZ9ZhwE/versions/FgbUBupA/AutoRegLib-1.3-32.jar",
+      "hashes": {
+        "sha1": "267269ca7f1a71fb3bb35bdb8e61702a4da6263e",
+        "sha512": "863f62eb54bd5b545a136c2b3d00dfa0a0788ca65257507238b5f3af85ac8419697ec3f566bb11fb1ad787f0fa05184a22633de83953c1c01ff23b99b1f190bb",
+        "sha256": "d8610a94da8f30815db4612b3291ecdcfd8204eaf1a4db8c5d0663c7b1191d91"
+      },
+      "sourceUrl": "https://modrinth.com/mod/NvZ9ZhwE/version/FgbUBupA",
+      "requiredProjects": [],
+      "sourceAndCopyByteIdentical": true
+    }
+  ],
+  "sourcesAtNativeLaunch": {
+    "forge": {
+      "launcher/game.py": "79b3968d388e7bb705fe76ec38aebadea74179ce9101de1046e7d738802e8555",
+      "launcher/legacy_forge.py": "ae143b2fc8054aa70001239bf20192e5c957a91fd021bb999e2b846caffded8a",
+      "launcher/legacy_acceptance.py": "628128fb6d08a96f7d751061957ab422c26e49f6f48acc9f16fd47a33b54ee3c",
+      "launcher/legacy_acceptance_mods.json": "48850b48113545780eedb36effee706c822d001ce2d6e43abed8f55bfeac739d",
+      "tools/legacy_frame_probe.c": "637cf66ba1c23a9969f376d40fdbf9aa3bfd387d871cdfb2f54609870ed6b468",
+      "tools/compare_legacy_frames.py": "a9923597a1ee826f20ee73b7ffcb81c7b999b1d8989ba0e13ead3201940b9ba9"
+    },
+    "cleanroom": {
+      "launcher/game.py": "79b3968d388e7bb705fe76ec38aebadea74179ce9101de1046e7d738802e8555",
+      "launcher/cleanroom.py": "5c6c5076be40ed9cf526b500be28f588838d98588348542d248a22cc32f464d7",
+      "launcher/cleanroom_catalog.json": "ac81cfb6e2f4b8dd7a847b59b919673635c314a4b995ffa877525351766dfca5",
+      "launcher/pinned_runtime.py": "25ea3a24e4d1d41cb6ac52ba8f1dac02be62fd760ec3c46a5b64a8eb753486df",
+      "launcher/legacy_acceptance_mods.json": "48850b48113545780eedb36effee706c822d001ce2d6e43abed8f55bfeac739d",
+      "tools/legacy_frame_probe.c": "637cf66ba1c23a9969f376d40fdbf9aa3bfd387d871cdfb2f54609870ed6b468",
+      "tools/compare_legacy_frames.py": "a9923597a1ee826f20ee73b7ffcb81c7b999b1d8989ba0e13ead3201940b9ba9"
+    }
+  },
+  "sourceChangesSinceNativeRuns": {
+    "forge": {},
+    "cleanroom": {}
+  },
+  "copyProof": {
+    "sourceUnchanged": true,
+    "sourceId": "e7babe0eff4a4fe7aa7508417a6e6612",
+    "targetId": "b3fc28457de4464580952968cca51eb9",
+    "worldSnapshotSha256": "05f12e063164fdf4005fd150f797622fb1a690a7ab3ca5284361a40738e38632",
+    "snapshotDefinition": "Canonical sorted JSON map of persistent world relative file names to SHA256; session.lock and empty directories excluded. Minecraft rewrites session.lock on entry. All level/NBT/region/playerdata/stats bytes match.",
+    "sourceWorldMatchesSnapshot": true,
+    "targetWorldMatchesSnapshot": true,
+    "migrationExcludedOnly": [
+      "session.lock",
+      "empty data/advancements directory",
+      "empty data/functions directory"
+    ],
+    "vanillaOptionsByteIdentical": true,
+    "vanillaOptionsSha256": "366203129f6c7756131784c539203a4e2e455c9da4a83dd02f105c6228e7e6ab",
+    "worldFiles": {
+      "DIM-1/data/capabilities.dat": "ece263c2d4292a78b928539ff4d5b1a4d6b7a043babda3fbdb74e1f669274972",
+      "DIM-1/data/villages_nether.dat": "2437ad71ab04a142474c64d6eb2e1836bd062b922d6f6d7ed69e78fada30609d",
+      "DIM-1/forcedchunks.dat": "8a1ff1d28cc89befe2b93aec31a800604d46b8e653e6a106d409a240cda20738",
+      "DIM1/data/capabilities.dat": "ece263c2d4292a78b928539ff4d5b1a4d6b7a043babda3fbdb74e1f669274972",
+      "DIM1/data/villages_end.dat": "2437ad71ab04a142474c64d6eb2e1836bd062b922d6f6d7ed69e78fada30609d",
+      "DIM1/forcedchunks.dat": "8a1ff1d28cc89befe2b93aec31a800604d46b8e653e6a106d409a240cda20738",
+      "advancements/bdd2dce2-7e38-3d90-8649-598e6ff3263c.json": "9d4ceb360db8c3c672745eef23a2e67066c2cb7f63f78e2b9491809f84ca41bf",
+      "data/Mineshaft.dat": "9191d7e9d1705df148c15583d537767c584f275b9a72a22e20094f33a5c473f4",
+      "data/Temple.dat": "638f16ec76c10f265210fc8a0e77ecbd9fc2d340fdf4be0bda6a7ae5c267bcfa",
+      "data/capabilities.dat": "ece263c2d4292a78b928539ff4d5b1a4d6b7a043babda3fbdb74e1f669274972",
+      "data/villages.dat": "75299ced51b33a9aec0c3ee6fb257fafc8175f050d6b8eb2ee73076d2722d22d",
+      "forcedchunks.dat": "8a1ff1d28cc89befe2b93aec31a800604d46b8e653e6a106d409a240cda20738",
+      "icon.png": "bd4daf0e99a747b7a6c64c01c87d5e9d53f5bca1e5924ea67b2a372cfff23370",
+      "level.dat": "fedb7d49125c72325ada46b3b54940e072bc07625ff4fa510edb2bc787a96d4c",
+      "level.dat_old": "2a69323b8bebd1de26747052bbae38407f2fef2b5af65c5bf3df74b30a77015e",
+      "playerdata/bdd2dce2-7e38-3d90-8649-598e6ff3263c.dat": "995aca236f09667e27544e5ba81a32840e1e18d44d85b5a829ea7dd1ca270279",
+      "region/r.-1.-1.mca": "0ef2578b0fac1350f442a8126a78488d3ae7fad67551e446d6bc3800ea1f0746",
+      "region/r.-1.0.mca": "24eb791a10b4dd8be640f3f4eb2e48beb50c41c33237996fe26e943f559b4902",
+      "region/r.0.-1.mca": "16aba756313da3ecba54db8c8c9a947c5133dc7bdb53083124c8f717e654f951",
+      "region/r.0.0.mca": "a8a490ca8f0a829bfdbd625e5859d401a753d042d519a574bf441b4ffdfdee68",
+      "stats/bdd2dce2-7e38-3d90-8649-598e6ff3263c.json": "77c0fe663bd45d70171b9a7f8d0c521fe79e320d77876e469835c6f2da7b4e8e"
+    }
+  },
+  "checks": {
+    "actualMissingFugueAndScalarDownloads": "PASS; two real official HTTPS downloads after containment root fix",
+    "originalSourceUnchangedDuringMigration": true,
+    "persistentWorldFilesCopiedByteForByte": true,
+    "originalModJarsCopiedByteForByte": true,
+    "commonVanillaOptionsInitiallyByteIdentical": true,
+    "forgeCreateRenderAndSaveWorld": "PASS",
+    "forgeJEISmeltingRecipe": "PASS",
+    "forgeAppleSkinFoodAndSaturationTooltip": "PASS",
+    "forgeQuarkMarbleBlock": "PASS",
+    "forgeSameWorldReopenedForCapture": "PASS",
+    "forgeFinalJvmExit": 0,
+    "cleanroomPinnedRendererAndModsLoaded": "PASS; F3 shows Celeritas2.6.0-dev; menu15 loaded14 active",
+    "cleanroomSameQuarkBlockAndPositionFromForge": "PASS",
+    "cleanroomJEISmeltingRecipe": "PASS",
+    "cleanroomAppleSkinFoodAndSaturationTooltip": "PASS",
+    "cleanroomSaveQuitFirstJvm": "PASS, exit0",
+    "cleanroomDistinctSecondJvm": "PASS",
+    "cleanroomReopenSameWorldAndQuarkBlock": "PASS",
+    "cleanroomSaveQuitSecondJvm": "PASS, exit0",
+    "allHarnessesAndOwnGameProcessesStopped": true
+  },
+  "cleanroomLaunches": [
+    {
+      "time": 1796308725.884017,
+      "event": "launch",
+      "pid": 1071
+    },
+    {
+      "time": 1796309044.822449,
+      "event": "launch",
+      "pid": 2326
+    }
+  ],
+  "cleanroomExits": [
+    {
+      "time": 1796308991.457887,
+      "event": "process-state",
+      "exitCode": 0
+    },
+    {
+      "time": 1796309176.1169872,
+      "event": "process-state",
+      "exitCode": 0
+    }
+  ],
+  "worldAfterFirstQuit": {
+    "levelName": "LegacyComparison",
+    "seed": 123456789,
+    "lastPlayed": 1796308983553,
+    "daylightCycle": "false",
+    "playerPosition": [
+      -188.5,
+      65.0,
+      97.5
+    ],
+    "sha256": "de0173d6cc3c56d536db8fca17e4b15f330f456dfd262a1143036c9b0049e8a0"
+  },
+  "worldAfterSecondQuit": {
+    "levelName": "LegacyComparison",
+    "seed": 123456789,
+    "lastPlayed": 1796309168163,
+    "daylightCycle": "false",
+    "playerPosition": [
+      -188.5,
+      65.0,
+      97.5
+    ],
+    "sha256": "ff96441475724fb3664ddf53e7739852c0110eab0294c1b2f08fb7de68601bb2"
+  },
+  "performance": {
+    "status": "MEASURED_SINGLE_PAIR_SCOPED",
+    "observation": "No improvement observed in this software-rendered pair. No conclusion about Windows, physical GPUs, all mods, or Celeritas alone.",
+    "interpretation": "averageFps and onePercentLowFps fields in the generic analyser represent swap-call frequency and its slow-tail equivalent here. They are not measured displayed FPS or GPU completion timings.",
+    "comparison": {
+      "format": "BlockHarborLegacyFrameComparison/1",
+      "releaseGateChanged": false,
+      "conditions": {
+        "forge": {
+          "machine": "same Linux worker / 9 visible Intel Xeon Platinum 8573C cores / 2026-12-03 acceptance",
+          "gpu": "Mesa llvmpipe (LLVM 19.1.7, 256 bits), software rendering",
+          "gpuDriver": "Mesa 25.0.7-2+deb13u1 / OpenGL 4.5 compatibility",
+          "worldSnapshotSha256": "05f12e063164fdf4005fd150f797622fb1a690a7ab3ca5284361a40738e38632",
+          "settingsSha256": "366203129f6c7756131784c539203a4e2e455c9da4a83dd02f105c6228e7e6ab",
+          "route": "stationary camera at -188.5,65,97.5; yaw 0, pitch 12; Quark marble at -189,65,100; time 6000; doDaylightCycle false; peaceful; no camera input during capture",
+          "legacyModsSha256": "432e2178faa9674622596a9e1d11a098292269882d4d06899214e732f68df8b6",
+          "captureTool": "BlockHarbor test-only legacy_frame_probe.c SHA256 637cf66ba1c23a9969f376d40fdbf9aa3bfd387d871cdfb2f54609870ed6b468; one API/surface/render thread; interval between CPU swap-call entries",
+          "warmupSeconds": 30
+        },
+        "cleanroom": {
+          "machine": "same Linux worker / 9 visible Intel Xeon Platinum 8573C cores / 2026-12-03 acceptance",
+          "gpu": "Mesa llvmpipe (LLVM 19.1.7, 256 bits), software rendering",
+          "gpuDriver": "Mesa 25.0.7-2+deb13u1 / OpenGL 4.5 compatibility",
+          "worldSnapshotSha256": "05f12e063164fdf4005fd150f797622fb1a690a7ab3ca5284361a40738e38632",
+          "settingsSha256": "366203129f6c7756131784c539203a4e2e455c9da4a83dd02f105c6228e7e6ab",
+          "route": "stationary camera at -188.5,65,97.5; yaw 0, pitch 12; Quark marble at -189,65,100; time 6000; doDaylightCycle false; peaceful; no camera input during capture",
+          "legacyModsSha256": "432e2178faa9674622596a9e1d11a098292269882d4d06899214e732f68df8b6",
+          "captureTool": "BlockHarbor test-only legacy_frame_probe.c SHA256 637cf66ba1c23a9969f376d40fdbf9aa3bfd387d871cdfb2f54609870ed6b468; one API/surface/render thread; interval between CPU swap-call entries",
+          "warmupSeconds": 30
+        },
+        "scope": "One paired engineering sample on software Mesa, not Windows or physical GPU acceptance; displayed FPS and GPU time are not measured",
+        "quietWarmupPolicy": "Both sides run a final 30-second quiet warm-up before the 60-second capture. Total time since world load may be longer; it is available in the raw harness timestamps. No effort to equalize JVM JIT state or host scheduling beyond this quiet phase.",
+        "identicalLaunchSettings": {
+          "gameWindow": [
+            854,
+            480
+          ],
+          "heapMiB": 3072,
+          "renderDistance": 6,
+          "configuredFpsLimit": 120,
+          "vsync": false,
+          "graphics": "fancy",
+          "tutorial": "none"
+        },
+        "intentionalDifferences": {
+          "forge": "Forge 14.23.5.2859 / Java 1.8.0_202 / LWJGL2 vanilla renderer",
+          "cleanroom": "Cleanroom 0.7.17-alpha / Temurin25.0.5.1+2 / Celeritas6191532a / Fugue0.25.5 / ScalarLegacy2.11.1"
+        },
+        "modFiles": {
+          "jei_1.12.2-4.16.1.1014.jar": "fb2df1da3e47403f1170c278068e3df3b6851def8db6390558a989214c026b5c",
+          "AppleSkin-mc1.12-1.0.14.jar": "4bbd37edecff0b420ab0eea166b5d7b4b41a9870bfb8647bf243140dc57f101e",
+          "Quark-r1.6-179.jar": "b72490ac2de814df2fd764afd6071e4e8731281ef68b3862f282c5233224259d",
+          "AutoRegLib-1.3-32.jar": "d8610a94da8f30815db4612b3291ecdcfd8204eaf1a4db8c5d0663c7b1191d91"
+        }
+      },
+      "conditionEvidence": "operator-declared; review against original snapshots",
+      "method": {
+        "averageFps": "1000 * intervals / sum(intervals_ms)",
+        "onePercentLowFps": "1000 / mean(slowest ceil(1% * intervals) intervals_ms)",
+        "percentiles": "nearest rank",
+        "stallsDiscarded": false
+      },
+      "forge": {
+        "source": {
+          "file": "frames.csv",
+          "sha256": "b873eaf6a3c09e912ff356fc37aa54a3d73c071be4090190e1bfb6028ce65295",
+          "columnMilliseconds": "MsBetweenPresents",
+          "processIds": [
+            "449"
+          ],
+          "swapChains": [
+            "0x600003"
+          ],
+          "initialZeroSamples": 1,
+          "nativeStreams": [
+            {
+              "processId": "449",
+              "threadId": "451",
+              "api": "GLX",
+              "surface": "0x600003"
+            }
+          ]
+        },
+        "frames": 1607,
+        "durationSeconds": 59.925700031,
+        "averageFps": 26.816541136251846,
+        "onePercentLowFps": 9.42392684891649,
+        "frameTimeMs": {
+          "p50": 34.510906,
+          "p95": 52.924331,
+          "p99": 87.229303,
+          "p999": 123.147298,
+          "max": 152.976879
+        },
+        "stalls": [
+          {
+            "aboveMs": 33.333333333333336,
+            "frames": 946,
+            "perMinute": 947.1729153040789
+          },
+          {
+            "aboveMs": 50,
+            "frames": 97,
+            "perMinute": 97.12026721405459
+          },
+          {
+            "aboveMs": 100,
+            "frames": 10,
+            "perMinute": 10.012398681861299
+          }
+        ]
+      },
+      "cleanroom": {
+        "source": {
+          "file": "frames.csv",
+          "sha256": "37e0844304f4318b1d0ee547f779f4b37b91f3d787c225e148a674ea482c6b46",
+          "columnMilliseconds": "MsBetweenPresents",
+          "processIds": [
+            "1071"
+          ],
+          "swapChains": [
+            "0x400033"
+          ],
+          "initialZeroSamples": 1,
+          "nativeStreams": [
+            {
+              "processId": "1071",
+              "threadId": "1073",
+              "api": "GLX",
+              "surface": "0x400033"
+            }
+          ]
+        },
+        "frames": 1296,
+        "durationSeconds": 59.950730231,
+        "averageFps": 21.61775169387094,
+        "onePercentLowFps": 7.716465411405297,
+        "frameTimeMs": {
+          "p50": 43.949038,
+          "p95": 65.958105,
+          "p99": 104.154086,
+          "p999": 156.067607,
+          "max": 181.500817
+        },
+        "stalls": [
+          {
+            "aboveMs": 33.333333333333336,
+            "frames": 1202,
+            "perMinute": 1202.9878488904105
+          },
+          {
+            "aboveMs": 50,
+            "frames": 260,
+            "perMinute": 260.21367779659465
+          },
+          {
+            "aboveMs": 100,
+            "frames": 13,
+            "perMinute": 13.010683889829732
+          }
+        ]
+      },
+      "delta": {
+        "averageFpsPercent": -19.386502591689357,
+        "p99FrameTimePercent": 19.402634685731712
+      },
+      "scope": "Only these captures and the declared hardware/settings/mod versions. No global compatibility conclusion."
+    },
+    "captureTiming": [
+      {
+        "side": "forge",
+        "quietWarmupSeconds": 30,
+        "secondsSinceWorldScreenshotAtCapture": 297.45167803764343,
+        "capture": {
+          "format": "BlockHarborNativeCaptureWindow/1",
+          "warmupSeconds": 30,
+          "captureSecondsRequested": 60,
+          "measurement": "Intervals between entry to CPU GLX/EGL swap calls; not displayed-frame or GPU completion timing",
+          "events": [
+            {
+              "event": "quiet-warmup-start",
+              "timeUtcEpoch": 1796308458.063288,
+              "monotonicNs": 17238794077524
+            },
+            {
+              "event": "capture-start",
+              "timeUtcEpoch": 1796308488.0657804,
+              "monotonicNs": 17268796658965
+            },
+            {
+              "event": "capture-stop",
+              "timeUtcEpoch": 1796308548.0747068,
+              "monotonicNs": 17328805604861
+            },
+            {
+              "event": "flushed",
+              "timeUtcEpoch": 1796308549.0832622,
+              "monotonicNs": 17329814043489
+            }
+          ],
+          "csvExists": true,
+          "csvSize": 74047,
+          "csvSha256": "b873eaf6a3c09e912ff356fc37aa54a3d73c071be4090190e1bfb6028ce65295"
+        }
+      },
+      {
+        "side": "cleanroom",
+        "quietWarmupSeconds": 30,
+        "secondsSinceWorldScreenshotAtCapture": 58.14456820487976,
+        "capture": {
+          "format": "BlockHarborNativeCaptureWindow/1",
+          "warmupSeconds": 30,
+          "captureSecondsRequested": 60,
+          "measurement": "Intervals between entry to CPU GLX/EGL swap calls; not displayed-frame or GPU completion timing",
+          "events": [
+            {
+              "event": "quiet-warmup-start",
+              "timeUtcEpoch": 1796308834.3134794,
+              "monotonicNs": 17615044261746
+            },
+            {
+              "event": "capture-start",
+              "timeUtcEpoch": 1796308864.315027,
+              "monotonicNs": 17645045818357
+            },
+            {
+              "event": "capture-stop",
+              "timeUtcEpoch": 1796308924.324326,
+              "monotonicNs": 17705055131765
+            },
+            {
+              "event": "flushed",
+              "timeUtcEpoch": 1796308925.3310246,
+              "monotonicNs": 17706061806014
+            }
+          ],
+          "csvExists": true,
+          "csvSize": 62338,
+          "csvSha256": "37e0844304f4318b1d0ee547f779f4b37b91f3d787c225e148a674ea482c6b46"
+        }
+      }
+    ],
+    "limitations": [
+      "One stationary-scene pair, not repeated randomized trials or a traversal/new-chunk benchmark",
+      "Both sides received a final 30-second quiet warm-up; earlier time since world entry differed, so JVM JIT state was not equalized",
+      "Shared worker scheduling and software Mesa are not representative of a Windows physical GPU",
+      "Configured vanilla settings and source world bytes matched; renderer behaviour/cloud phase can differ between the two engines",
+      "Probe and harness overhead is included on both sides; all captures have a single API/surface/render-thread and no filtering was used"
+    ]
+  },
+  "findingsBeforeFinalRun": [
+    {
+      "scope": "Rejected initial Forge fixture",
+      "finding": "The Modrinth Chameleon1.12.2-4.1.3 artifact SHA256 c464edc1a4501b197070e6ddfcac489150076acae53dbc9649c25d0b16c753e5 failed on ordinary Forge with NoSuchMethodError NonNullList.create. Storage Drawers/Chameleon were replaced with the pinned Quark/AutoRegLib pair; no JAR was patched. This is not evidence against other releases or Cleanroom."
+    },
+    {
+      "scope": "Launcher cold download path",
+      "finding": "A missing Fugue/Scalar object exposed TransferManager scoped to a subfolder while destinations were in sibling cache folders. The manager is now correctly rooted at game-cache; containment remains enforced. The failed profile was not published; actual retry downloaded both official artifacts and succeeded."
+    },
+    {
+      "scope": "Native Linux harness",
+      "finding": "Forced XSetInputFocus targeted an intermediate GLFW splash window and produced BadMatch before any world was opened. The helper was corrected to use GLFW-managed focus, original target world bytes rechecked unchanged, and the final two-JVM cycle completed."
+    },
+    {
+      "scope": "Instrumentation choice",
+      "finding": "MangoHud was unusable in this container because its GPU probe expected /sys/class/drm. No system hardware paths were changed. Final measurements use the opt-in C source included in tools and are labelled CPU swap-call intervals."
+    }
+  ],
+  "evidence": [
+    {
+      "file": "modset/forge-gameplay/quark-registered-block.png",
+      "sha256": "c14a6ed1568417fe417ab46e2067f4b29c4f2732d8d6bb08619dcd4586a1f008",
+      "size": 239348,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/quark-registered-block.png"
+    },
+    {
+      "file": "modset/forge-gameplay/jei-smelting-recipe.png",
+      "sha256": "2c99287d352bed30e2d56c3550f0638eab6ce015479b025544148c6e573c71d2",
+      "size": 95495,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/jei-smelting-recipe.png"
+    },
+    {
+      "file": "modset/forge-gameplay/benchmark-scene.png",
+      "sha256": "40eda8d36489aa0b0f7241ec3195ec931cf3d1f6bd9f474d18f12d9cce2c4991",
+      "size": 238293,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/benchmark-scene.png"
+    },
+    {
+      "file": "modset/forge-gameplay/fixture-saved-title.png",
+      "sha256": "e103e6a18e95ec6438d15b2d5cb9d6e1c67b8d666b7718deffe9411ad4ca56f6",
+      "size": 199267,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/fixture-saved-title.png"
+    },
+    {
+      "file": "modset/forge-gameplay/report.json",
+      "sha256": "a22af6af3856f60a60769fd60d031dfdb0abe652efaeed1c25a0fc42dfcd5502",
+      "size": 22685,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/report.json"
+    },
+    {
+      "file": "modset/forge/benchmark-world.png",
+      "sha256": "f6bfbfb5d0453ec4f07dd1346d8f55046909ea5913d6aaa1f72a756f91a6967d",
+      "size": 255283,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/benchmark-world.png"
+    },
+    {
+      "file": "modset/forge/after-capture.png",
+      "sha256": "02f29706a2b73202f1cc3205b7784adff420d57370ad1a058bf0730e19ae82bc",
+      "size": 251567,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/after-capture.png"
+    },
+    {
+      "file": "modset/forge/saved-title.png",
+      "sha256": "8920ac742e04bc1edf5e5c546ba537c37e3e65caa0ec45d92ee5c35e4a090885",
+      "size": 200175,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/saved-title.png"
+    },
+    {
+      "file": "modset/forge/quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/quit.png"
+    },
+    {
+      "file": "modset/forge/frames.csv",
+      "sha256": "b873eaf6a3c09e912ff356fc37aa54a3d73c071be4090190e1bfb6028ce65295",
+      "size": 74047,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/frames.csv"
+    },
+    {
+      "file": "modset/forge/capture-window.json",
+      "sha256": "25938cedfd3bfc5e550ad2e55afc512553d1cacee0333f7404312fa459275b02",
+      "size": 853,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/capture-window.json"
+    },
+    {
+      "file": "modset/forge/report.json",
+      "sha256": "e1eab7f39d593ebc8b4c4069e701c01d5369ef1980aa247dc6c49651b2169c9f",
+      "size": 5334,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/report.json"
+    },
+    {
+      "file": "modset/forge/xorg.log",
+      "sha256": "c25d1c430e1d2cdc23a32388965111137b044d16e3644cb51624349130051ac0",
+      "size": 55093,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/xorg.log"
+    },
+    {
+      "file": "modset/cleanroom/main-menu.png",
+      "sha256": "0889f608eee4289b5040fc05320833d54f88f8424cd870e7b68b5d5cb7ce5c05",
+      "size": 196116,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/main-menu.png"
+    },
+    {
+      "file": "modset/cleanroom/benchmark-world.png",
+      "sha256": "3dbd480f24cb897ac76dc676959954ce68d597942ea95928eb1257a9a359b082",
+      "size": 251943,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/benchmark-world.png"
+    },
+    {
+      "file": "modset/cleanroom/after-capture.png",
+      "sha256": "1c7b80585fe8249e7d43b713df52b7371a081e248af109d39c0980658db9f4ea",
+      "size": 247075,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/after-capture.png"
+    },
+    {
+      "file": "modset/cleanroom/same-quark-block.png",
+      "sha256": "f6840e8ead2093825ebb9f723d07dab92b77380a10b9e2c82cf8f2a6e5cab038",
+      "size": 246194,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/same-quark-block.png"
+    },
+    {
+      "file": "modset/cleanroom/jei-appleskin-recipe.png",
+      "sha256": "4b6ff8c58f449ca75c7183e8aadc3610eb8dd033f0d78464f217fa1691608c3e",
+      "size": 100274,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/jei-appleskin-recipe.png"
+    },
+    {
+      "file": "modset/cleanroom/first-quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/first-quit.png"
+    },
+    {
+      "file": "modset/cleanroom/second-world-list.png",
+      "sha256": "dc134047075ccf3129af585de87a4e0a160e936a42c2a20251d80fdee478f81f",
+      "size": 32614,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-world-list.png"
+    },
+    {
+      "file": "modset/cleanroom/reopened-quark-block.png",
+      "sha256": "5d5ec23547aa66707cab62d89b499dff0cf18b6e15b2df96887096187fc0c2af",
+      "size": 248184,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/reopened-quark-block.png"
+    },
+    {
+      "file": "modset/cleanroom/second-saved-title.png",
+      "sha256": "ab0e691ce56f173c287ee87394aa6d14b321449e8baf60dc81a3b8e1ba1ef7a1",
+      "size": 202949,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-saved-title.png"
+    },
+    {
+      "file": "modset/cleanroom/second-quit.png",
+      "sha256": "5cf9f17946604597012f4742c5354f20df56e0d94de7ff50c84ced7e7b1da67c",
+      "size": 250,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-quit.png"
+    },
+    {
+      "file": "modset/cleanroom/frames.csv",
+      "sha256": "37e0844304f4318b1d0ee547f779f4b37b91f3d787c225e148a674ea482c6b46",
+      "size": 62338,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/frames.csv"
+    },
+    {
+      "file": "modset/cleanroom/capture-window.json",
+      "sha256": "8954b350aa28c070f6d565c7fdda215af4aca9dcb64be7c15c92c66e43834f3f",
+      "size": 852,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/capture-window.json"
+    },
+    {
+      "file": "modset/cleanroom/world-after-first-quit.json",
+      "sha256": "3e8c340a4f0264746a4f208ec840c286356ed33c2661f1164ee5a8c9d9209c24",
+      "size": 255,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/world-after-first-quit.json"
+    },
+    {
+      "file": "modset/cleanroom/world-after-second-quit.json",
+      "sha256": "ff59da35a67e6a81210c91d3d5f3cdb1d79d2d93fec75687edf6c57d296e21d7",
+      "size": 255,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/world-after-second-quit.json"
+    },
+    {
+      "file": "modset/cleanroom/report.json",
+      "sha256": "9c1a9d6c7bfa44256ba8a94cffb5f49a9dd26236cc32c71fc8636aa8b92f588e",
+      "size": 11816,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/report.json"
+    },
+    {
+      "file": "modset/cleanroom/xorg.log",
+      "sha256": "b3e949bd4a924e7fd46dfd76cd47bc814254a49c02a1ba89c5548a542f45903d",
+      "size": 55545,
+      "scope": "Observed native gameplay or unfiltered measurement evidence",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/xorg.log"
+    },
+    {
+      "file": "modset/forge-gameplay/logs/latest.log",
+      "sha256": "d43aa122c95eb5c69b9a3bf8ee87b27391d9cf1037d4737653df1e2789043860",
+      "size": 49968,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/logs/latest.log"
+    },
+    {
+      "file": "modset/forge-gameplay/logs/launcher-stderr.log",
+      "sha256": "eaf5142065e60ae281be667fb64a6bb09503755ed4851ae4076cbc597643e818",
+      "size": 202,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world/logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/forge/logs/latest.log",
+      "sha256": "6d8da410ffc91a5cf9a4aefad4a40c60b1b3b870612a1b6f00e4a1619e9913f9",
+      "size": 48382,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/logs/latest.log"
+    },
+    {
+      "file": "modset/forge/logs/launcher-stderr.log",
+      "sha256": "c3fbf771084cc048bb99b3943eb09eddcf3390f07540f31933f92d482a092c69",
+      "size": 202,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench/logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/cleanroom/first-jvm-logs/latest.log",
+      "sha256": "3d9c8ba7096815d81f56757b1f5682f6d528ebbca7f9828256d9e59a91e93153",
+      "size": 54416,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/first-jvm-logs/latest.log"
+    },
+    {
+      "file": "modset/cleanroom/first-jvm-logs/launcher-stderr.log",
+      "sha256": "3e6f39afe7fbae33cac6850242fb3312162a6597b832cfb90ce3cd9436936cf8",
+      "size": 630,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/first-jvm-logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/cleanroom/second-jvm-logs/latest.log",
+      "sha256": "4eac69ff12c8d3e69d8fb2bd4db899430d5d1de24f523ab52bd664d530975572",
+      "size": 54309,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-jvm-logs/latest.log"
+    },
+    {
+      "file": "modset/cleanroom/second-jvm-logs/launcher-stderr.log",
+      "sha256": "3e6f39afe7fbae33cac6850242fb3312162a6597b832cfb90ce3cd9436936cf8",
+      "size": 630,
+      "scope": "Actual game log; test account only",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final/second-jvm-logs/launcher-stderr.log"
+    },
+    {
+      "file": "modset/forge-client-world.log",
+      "sha256": "d78d75db002d7c178c626a283c1744f7dca9ba3c4bee5a297fc7d0f7e8313e52",
+      "size": 17006,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-world.log"
+    },
+    {
+      "file": "modset/forge-client-bench.log",
+      "sha256": "5344aa676b3a2a280e3e14a558aab741786e1aaf3181ec2894e464db47e8ce9e",
+      "size": 3491,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-bench.log"
+    },
+    {
+      "file": "modset/cleanroom-mods-final.log",
+      "sha256": "a5d2a5c7bb40ff8528d5dacd8f60ab432c0534c7488bc7f0fe4203fbc298f008",
+      "size": 8335,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-final.log"
+    },
+    {
+      "file": "modset/forge_client_world.py",
+      "sha256": "421cd61cd0bec25fc7fcdc24275d8bf2a45e3007fd342683df615fcecddb8c91",
+      "size": 6314,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge_client_world.py"
+    },
+    {
+      "file": "modset/forge_client_bench.py",
+      "sha256": "2abb93fb505e99eeec0bb6f7bee3667585c1190aea6919287f48fa36d6d8a23a",
+      "size": 6379,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge_client_bench.py"
+    },
+    {
+      "file": "modset/cleanroom_mods_final.py",
+      "sha256": "a52d043c6c16b6f22b33ecf6bb932581456ae3679ec1c9aaad18a2ab7639e32c",
+      "size": 6436,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom_mods_final.py"
+    },
+    {
+      "file": "modset/record_native_frames.py",
+      "sha256": "a156ea26651c26e8a81b2cd315abe8c403bfddcabfc32a3b041444beb23aca10",
+      "size": 1027,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/record_native_frames.py"
+    },
+    {
+      "file": "modset/native_nbt_probe.py",
+      "sha256": "01ed6e3e384f4a5440739a7b1bb82033b54f9282979658e3798b8d7b58e388d0",
+      "size": 1113,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/native_nbt_probe.py"
+    },
+    {
+      "file": "modset/comparison-copy-proof.json",
+      "sha256": "37833f94b680681751c6d1ba59c4b19971bd8601bc97667fba61c4facf63b432",
+      "size": 2912,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/comparison-copy-proof.json"
+    },
+    {
+      "file": "modset/comparison-world-snapshot.json",
+      "sha256": "3eb84f0ab9a955c71b77cbf5be663128b3cd4b1ede6c629f2eb5bf16c5eade38",
+      "size": 2399,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/comparison-world-snapshot.json"
+    },
+    {
+      "file": "modset/comparison-options.txt",
+      "sha256": "366203129f6c7756131784c539203a4e2e455c9da4a83dd02f105c6228e7e6ab",
+      "size": 75,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/comparison-options.txt"
+    },
+    {
+      "file": "modset/frame-conditions.json",
+      "sha256": "84dcf02186a625f8247d3f0537180ace44d8ad76d927a5a7792a9854de1fda65",
+      "size": 3192,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/frame-conditions.json"
+    },
+    {
+      "file": "modset/frame-comparison.json",
+      "sha256": "bc2307b9897dd4441276a73ab0064b41aa7a5bd05488d8af142877f89139edbc",
+      "size": 6182,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/frame-comparison.json"
+    },
+    {
+      "file": "modset/prepare-cleanroom-modded-fixed.log",
+      "sha256": "6e47d6511e3374781a0459e614b3c6322440822c6858f233a9ccfb4f647f41dc",
+      "size": 15298,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/prepare-cleanroom-modded-fixed.log"
+    },
+    {
+      "file": "modset/cleanroom-download-tasks.json",
+      "sha256": "48bb3e1c613cf3d8735c91bc02546016e9ef78d14f0e3c0a3256dfced11d1937",
+      "size": 1686,
+      "scope": "Preparation, native input harness, snapshot or measurement provenance",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-download-tasks.json"
+    },
+    {
+      "file": "modset/legacy-copy-preparation.json",
+      "sha256": "503ec6d17e7f106af2831c18bc2335ef485d7365e1b17ae633e5e940c23d7467",
+      "size": 15051,
+      "scope": "Real production migration receipt including sourceUnchanged and full original inventory",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-mods-data/legacy-copy-preparation.json"
+    },
+    {
+      "file": "modset/failures/cold-download-scope.log",
+      "sha256": "9aea7193762080579aeb345655401447a5f6f4cc5ab7909d84faede72993da1c",
+      "size": 2639,
+      "scope": "Pre-fix containment rejection; unpublished copy rolled back",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/prepare-cleanroom-modded.log"
+    },
+    {
+      "file": "modset/failures/xorg-focus-helper.log",
+      "sha256": "ed4c7fd1daed0c07bb43095a6b97c4c3ed03ca2e06af1c8de588b41b86d239aa",
+      "size": 1126,
+      "scope": "Excluded Linux harness stale-window focus failure before opening the world",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/cleanroom-mods-client.log"
+    },
+    {
+      "file": "modset/failures/rejected-initial-mods.json",
+      "sha256": "71bd8e318551eb9619a374e0c27a6c3be8cf4232509a1d51cea3d20ad00869f4",
+      "size": 3375,
+      "scope": "Initial candidate catalog; its Chameleon artifact failed ordinary Forge and was excluded",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/rejected-initial-mods.json"
+    },
+    {
+      "file": "modset/failures/rejected-chameleon-forge-crash.txt",
+      "sha256": "328422408a3893f33e3f3f21cb65b30557dfa8c71a8ba19cb1384f38f4c8c0b0",
+      "size": 6782,
+      "scope": "Actual ordinary Forge NoSuchMethodError, not a Cleanroom failure",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-mods-data/instances/4bbcfba2e39f4813ac8d02698c40d226/crash-reports/crash-2026-12-03_17.05.26-client.txt"
+    },
+    {
+      "file": "modset/failures/rejected-forge-harness.json",
+      "sha256": "6b1aab3d6484884d1d360d4187b9b6aac08d89e06a896e0386be5fd001d7239d",
+      "size": 1474,
+      "scope": "Native observation of initial rejected Forge fixture",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/forge-client-probe/report.json"
+    },
+    {
+      "file": "modset/legacy-acceptance-final.log",
+      "sha256": "d47b28c2d6c40357e077511b8b67f2bb6be2d36a30a555a05a11113c73f075ed",
+      "size": 3040,
+      "scope": "17 targeted helper/analyser regression tests",
+      "sourcePath": "/workspace/scratch/78379a9fb193/legacy-acceptance-env/legacy-acceptance-final.log"
+    }
+  ]
+}

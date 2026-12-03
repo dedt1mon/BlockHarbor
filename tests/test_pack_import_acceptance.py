@@ -3,6 +3,7 @@
 No claim is made that these Linux checks execute PowerShell 5.1 or its EXE.
 """
 import base64
+from contextlib import closing
 import gzip
 import hashlib
 import json
@@ -42,7 +43,7 @@ class PackImportAcceptanceSeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="bh-acceptance-seed-") as temporary:
             database = Path(temporary) / "settings.sqlite3"
             database.write_bytes(safety_seed())
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db:
                 self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
                 self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(), [("settings",)])
                 self.assertEqual(dict(db.execute("SELECT key, value FROM settings")), {
@@ -114,11 +115,14 @@ function In-TestRoot([string]$Path) {
 }
 """
         with tempfile.TemporaryDirectory(prefix="bh-acceptance-protocol-") as temporary:
-            script = Path(temporary) / "acceptance-protocol.ps1"
+            # Python can receive an 8.3 TEMP path on Windows while PowerShell
+            # expands it. Give both sides the same canonical fixture root.
+            root = Path(temporary).resolve()
+            script = root / "acceptance-protocol.ps1"
             script.write_text(prefix + body, encoding="utf-8-sig")
             result = subprocess.run(
                 [POWERSHELL, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                 "-File", str(script), "-SourcePath", str(SCRIPT), "-FixtureRoot", temporary],
+                 "-File", str(script), "-SourcePath", str(SCRIPT), "-FixtureRoot", str(root)],
                 capture_output=True, text=True, encoding="utf-8", timeout=20,
             )
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)

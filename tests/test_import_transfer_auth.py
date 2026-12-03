@@ -25,7 +25,7 @@ class ImportTransferAuthTests(unittest.TestCase):
             self.manager.download("https://edge.forgecdn.net/files/123/456/exact.jar", self.root / "exact.jar", **self.options)
         self.assertEqual(request.call_args.kwargs["headers"], {"x-api-key": "local-test-key"})
         self.assertFalse(self.manager.request_headers)
-        self.assertNotIn("local-test-key", self.manager.index.read_text())
+        self.assertNotIn("local-test-key", self.manager.index.read_text(encoding="utf-8"))
         self.assertNotIn("local-test-key", json.dumps(self.manager.snapshot()))
 
     def test_provider_key_is_never_sent_to_other_origins(self):
@@ -38,7 +38,7 @@ class ImportTransferAuthTests(unittest.TestCase):
         with patch.object(transfers, "open_https", return_value=Response(b"x" * len(self.data))), self.assertRaises(ValueError):
             self.manager.download("https://edge.forgecdn.net/files/123/456/exact.jar", self.root / "exact.jar", **self.options)
         self.assertFalse(self.manager.request_headers)
-        self.assertNotIn("local-test-key", self.manager.index.read_text())
+        self.assertNotIn("local-test-key", self.manager.index.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

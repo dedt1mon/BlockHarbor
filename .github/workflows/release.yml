@@ -148,6 +148,15 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_session_record_races.py -v
           if ($LASTEXITCODE -ne 0) { throw "Native Windows session record checks failed." }
+      - name: Verify Windows archive, path and acceptance fixtures before packaging
+        shell: pwsh
+        run: |
+          $patterns = @("test_import_transfer_auth.py", "test_datapacks.py", "test_pack_import_acceptance.py", "test_windows_perf_preparation.py", "test_windows_perf_runner.py", "test_windows_perf_ui.py")
+          foreach ($pattern in $patterns) {
+            python -m unittest discover -s tests -p $pattern -q
+            if ($LASTEXITCODE -ne 0) { throw "Windows fixture regression failed: $pattern" }
+          }
+
 
   release:
     needs: [tests, windows-session-records]

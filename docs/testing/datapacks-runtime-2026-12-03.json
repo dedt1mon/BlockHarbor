@@ -1,0 +1,514 @@
+{
+  "status": "PASS",
+  "scope": "Production DatapackService + BuildCare, real NeoForge dedicated server + pinned Paxi, disposable worlds, loopback only",
+  "limitations": "Does not exercise launcher HTTP/browser UI or native Windows launcher. Mod transport reuses SHA512-verified official local cache; production digest and metadata checks run unchanged. Antivirus result is reported, not mocked.",
+  "minecraft": "1.21.1",
+  "neoforge": "21.1.267",
+  "paxi": "5.1.3",
+  "yungsapi": "5.1.9",
+  "toolSha256": "aa56888389c7306b9bc5e391e9993860f145c53c79dc5283065d30ee534fc592",
+  "workRoot": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance",
+  "cases": [
+    {
+      "id": "01-existing-one-baseline",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-one",
+      "elapsedSeconds": 15.11,
+      "observed": {
+        "world": false,
+        "build": false,
+        "order": []
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/01-existing-one-baseline.log",
+      "logSha256": "c27235c87201ed7f2a435dacece0b0700e0e185efab1a1a7cad4d7c089b21746",
+      "exitCode": 0,
+      "evidence": [
+        "[15:26:43] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+        "[15:26:43] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_global:probe",
+        "[15:26:43] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_order:probe",
+        "[15:26:43] [Server thread/INFO] [minecraft/MinecraftServer]: There are 2 data pack(s) enabled: [vanilla (built-in)], [mod_data]",
+        "[15:26:43] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_01-existing-one-baseline"
+      ]
+    },
+    {
+      "id": "02-existing-two-baseline",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-two",
+      "elapsedSeconds": 15.22,
+      "observed": {
+        "world": false,
+        "build": false,
+        "order": []
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/02-existing-two-baseline.log",
+      "logSha256": "add64188a2d7b14a8413e24f8a7e2ecf14f6b747839dcac8a29e7cfcf84c8c11",
+      "exitCode": 0,
+      "evidence": [
+        "[15:26:58] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+        "[15:26:58] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_global:probe",
+        "[15:26:58] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_order:probe",
+        "[15:26:58] [Server thread/INFO] [minecraft/MinecraftServer]: There are 2 data pack(s) enabled: [vanilla (built-in)], [mod_data]",
+        "[15:26:58] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_02-existing-two-baseline"
+      ]
+    },
+    {
+      "id": "03-world-installed-target",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-one",
+      "elapsedSeconds": 13.17,
+      "observed": {
+        "world": true,
+        "build": false,
+        "order": [
+          "BH_ORDER_WORLD"
+        ]
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/03-world-installed-target.log",
+      "logSha256": "8ce3cde5474b26cf530edaca21c7dd4566cda47b3eb6c336e016f9eb2d12e5f5",
+      "exitCode": 0,
+      "evidence": [
+        "[15:27:13] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_WORLD_ONLY",
+        "[15:27:13] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_global:probe",
+        "[15:27:13] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_WORLD",
+        "[15:27:13] [Server thread/INFO] [minecraft/MinecraftServer]: There are 3 data pack(s) enabled: [vanilla (built-in)], [mod_data], [file/bh-world-only.zip (world)]",
+        "[15:27:13] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_03-world-installed-target"
+      ]
+    },
+    {
+      "id": "04-world-installed-neighbor",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-two",
+      "elapsedSeconds": 12.98,
+      "observed": {
+        "world": false,
+        "build": false,
+        "order": []
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/04-world-installed-neighbor.log",
+      "logSha256": "7f968f3441155a1af7584d9b6b2a09dfd967be711da192dbca5966c9f5b18309",
+      "exitCode": 0,
+      "evidence": [
+        "[15:27:26] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+        "[15:27:26] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_global:probe",
+        "[15:27:26] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_order:probe",
+        "[15:27:26] [Server thread/INFO] [minecraft/MinecraftServer]: There are 2 data pack(s) enabled: [vanilla (built-in)], [mod_data]",
+        "[15:27:26] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_04-world-installed-neighbor"
+      ]
+    },
+    {
+      "id": "05-global-existing-one",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-one",
+      "elapsedSeconds": 13.04,
+      "observed": {
+        "world": true,
+        "build": true,
+        "order": [
+          "BH_ORDER_GLOBAL_UNORDERED"
+        ]
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/05-global-existing-one.log",
+      "logSha256": "222d31e2b6c54e9f140ec74356073c8c4d1527c4563da2788b8d2211882c17b9",
+      "exitCode": 0,
+      "evidence": [
+        "[15:27:40] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_WORLD_ONLY",
+        "[15:27:40] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+        "[15:27:40] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_GLOBAL_UNORDERED",
+        "[15:27:40] [Server thread/INFO] [minecraft/MinecraftServer]: There are 5 data pack(s) enabled: [vanilla (built-in)], [mod_data], [file/bh-world-only.zip (world)], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)]",
+        "[15:27:40] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_05-global-existing-one"
+      ]
+    },
+    {
+      "id": "06-global-existing-two",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-two",
+      "elapsedSeconds": 13.29,
+      "observed": {
+        "world": false,
+        "build": true,
+        "order": [
+          "BH_ORDER_GLOBAL_UNORDERED"
+        ]
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/06-global-existing-two.log",
+      "logSha256": "7363df0ad239378b20bb110badbd06b0542f2d96f223089e8ad13a42a253a825",
+      "exitCode": 0,
+      "evidence": [
+        "[15:27:53] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+        "[15:27:53] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+        "[15:27:53] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_GLOBAL_UNORDERED",
+        "[15:27:53] [Server thread/INFO] [minecraft/MinecraftServer]: There are 4 data pack(s) enabled: [vanilla (built-in)], [mod_data], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)]",
+        "[15:27:53] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_06-global-existing-two"
+      ]
+    },
+    {
+      "id": "07-global-new-world",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-new",
+      "elapsedSeconds": 17.12,
+      "observed": {
+        "world": false,
+        "build": true,
+        "order": [
+          "BH_ORDER_GLOBAL_UNORDERED"
+        ]
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/07-global-new-world.log",
+      "logSha256": "b40612ce1f223b35143fad22d53dccee3eb5d1e4d0f3cd86f9fe895fe4829679",
+      "exitCode": 0,
+      "evidence": [
+        "[15:28:07] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+        "[15:28:07] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+        "[15:28:07] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_GLOBAL_UNORDERED",
+        "[15:28:07] [Server thread/INFO] [minecraft/MinecraftServer]: There are 4 data pack(s) enabled: [vanilla (built-in)], [mod_data], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)]",
+        "[15:28:07] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_07-global-new-world"
+      ]
+    },
+    {
+      "id": "08-second-build-isolated",
+      "status": "PASS",
+      "build": "4b73dfe4702046a5a61ba36ee39ebd19",
+      "world": "world-one",
+      "elapsedSeconds": 19.94,
+      "observed": {
+        "world": false,
+        "build": false,
+        "order": []
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/08-second-build-isolated.log",
+      "logSha256": "6957ebf7e52e30f75506c3b9dcc09db1b1d085c320c90fdd30a0e4127bb69b49",
+      "exitCode": 0,
+      "evidence": [
+        "[15:28:28] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+        "[15:28:28] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_global:probe",
+        "[15:28:28] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_order:probe",
+        "[15:28:28] [Server thread/INFO] [minecraft/MinecraftServer]: There are 3 data pack(s) enabled: [vanilla (built-in)], [mod_data], [mod/yungsapi:locate_replacer (built-in)]",
+        "[15:28:28] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_08-second-build-isolated"
+      ]
+    },
+    {
+      "id": "09-author-order-overrides",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-one",
+      "elapsedSeconds": 14.44,
+      "observed": {
+        "world": true,
+        "build": true,
+        "order": [
+          "BH_ORDER_B"
+        ]
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/09-author-order-overrides.log",
+      "logSha256": "74eb8ed033625993a28a906e031ae9fbdeff99c3506103b15d6c14cf8ca7789c",
+      "exitCode": 0,
+      "evidence": [
+        "[15:28:45] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_WORLD_ONLY",
+        "[15:28:45] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+        "[15:28:45] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_B",
+        "[15:28:45] [Server thread/INFO] [minecraft/MinecraftServer]: There are 8 data pack(s) enabled: [vanilla (built-in)], [mod_data], [file/bh-world-only.zip (world)], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)], [unrelated-after-author.zip (paxi)], [ordered-a.zip (paxi)], [ordered-b.zip (paxi)]",
+        "[15:28:45] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_09-author-order-overrides"
+      ]
+    },
+    {
+      "id": "10-disabled-ordered-pack",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-one",
+      "elapsedSeconds": 15.94,
+      "observed": {
+        "world": true,
+        "build": true,
+        "order": [
+          "BH_ORDER_A"
+        ]
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/10-disabled-ordered-pack.log",
+      "logSha256": "0742d81d16aa05ec39ac5027a78785251d75030ea77bd51b42231dae51b2cd9e",
+      "exitCode": 0,
+      "evidence": [
+        "[15:29:01] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_WORLD_ONLY",
+        "[15:29:01] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+        "[15:29:01] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_A",
+        "[15:29:01] [Server thread/INFO] [minecraft/MinecraftServer]: There are 7 data pack(s) enabled: [vanilla (built-in)], [mod_data], [file/bh-world-only.zip (world)], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)], [unrelated-after-author.zip (paxi)], [ordered-a.zip (paxi)]",
+        "[15:29:01] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_10-disabled-ordered-pack"
+      ]
+    },
+    {
+      "id": "11-restored-world-loads",
+      "status": "PASS",
+      "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+      "world": "world-one",
+      "elapsedSeconds": 12.86,
+      "observed": {
+        "world": false,
+        "build": true,
+        "order": [
+          "BH_ORDER_A"
+        ]
+      },
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/11-restored-world-loads.log",
+      "logSha256": "05dec65dd06ffb0a9b67289c1a08cdce1461bc224b7689029f9f1b308fc5755f",
+      "exitCode": 0,
+      "evidence": [
+        "[15:29:14] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+        "[15:29:14] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+        "[15:29:14] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_A",
+        "[15:29:14] [Server thread/INFO] [minecraft/MinecraftServer]: There are 6 data pack(s) enabled: [vanilla (built-in)], [mod_data], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)], [unrelated-after-author.zip (paxi)], [ordered-a.zip (paxi)]",
+        "[15:29:14] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_11-restored-world-loads"
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "action": "preview",
+      "scope": "world",
+      "world": "world-one",
+      "name": "bh-world-only.zip",
+      "sha256": "4dfbdac0d40c3f4c62924d0fb8e728cac74057ff93a0d27ceb4ebb1095244ea1",
+      "paxiConsentRequired": false,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      }
+    },
+    {
+      "action": "install",
+      "name": "bh-world-only.zip",
+      "result": {
+        "ok": true,
+        "message": "Датапак установлен. Он применяется при следующей загрузке мира.",
+        "snapshots": [
+          "c11b06fc67c2560a2cef25a8011cd2a3"
+        ]
+      }
+    },
+    {
+      "action": "preview",
+      "scope": "build",
+      "world": "",
+      "name": "bh-build-wide.zip",
+      "sha256": "8518b81ee2fa7008e70ad3e953b2014779b21e89493134be972108f9c21bdb42",
+      "paxiConsentRequired": true,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      }
+    },
+    {
+      "action": "verified-mod-cache",
+      "name": "Paxi-1.21.1-NeoForge-5.1.3.jar",
+      "sha512": "ed6a33eb9a4ac6ce4dd0cd03a45aba6068536121ab89cd4040d8c53964d59a7a8ceaee2f3bae13a3df3813eaf8d4fc4f82883e28ac4577b53aa26b750a181699",
+      "url": "https://cdn.modrinth.com/data/CU0PAyzb/versions/CLZfFbCx/Paxi-1.21.1-NeoForge-5.1.3.jar"
+    },
+    {
+      "action": "verified-mod-cache",
+      "name": "YungsApi-1.21.1-NeoForge-5.1.9.jar",
+      "sha512": "7e3cf0b429e8a1c51dca094c2d8eabf12245bb42cbcd8b6e3e54959f931bef93201b81a08d200b417059aaa438e8eb445c3978a09568597bfb588199b7775967",
+      "url": "https://cdn.modrinth.com/data/Ua7DFN59/versions/2prKITKh/YungsApi-1.21.1-NeoForge-5.1.9.jar"
+    },
+    {
+      "action": "install",
+      "name": "bh-build-wide.zip",
+      "result": {
+        "ok": true,
+        "message": "Датапак установлен. Он применяется при следующей загрузке мира.",
+        "snapshots": [
+          "638cc225b7d62f8bdbfa2085672e2ad7",
+          "0da9b41b943972e9c973e61f08f8c36b",
+          "88146d383b69d15598f0835c04a5f927"
+        ]
+      }
+    },
+    {
+      "action": "preview",
+      "scope": "build",
+      "world": "",
+      "name": "ordered-a.zip",
+      "sha256": "0238ef7c9b8fca4aa04c0f75e1d852ca1b355c6af534f7e1128067f379d46f0d",
+      "paxiConsentRequired": false,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      }
+    },
+    {
+      "action": "install",
+      "name": "ordered-a.zip",
+      "result": {
+        "ok": true,
+        "message": "Датапак установлен. Он применяется при следующей загрузке мира.",
+        "snapshots": []
+      }
+    },
+    {
+      "action": "preview",
+      "scope": "build",
+      "world": "",
+      "name": "ordered-b.zip",
+      "sha256": "f0fcb35ef5dc8666311e003b86940c40e1e779c1d9571f3725598bd48b417881",
+      "paxiConsentRequired": false,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      }
+    },
+    {
+      "action": "install",
+      "name": "ordered-b.zip",
+      "result": {
+        "ok": true,
+        "message": "Датапак установлен. Он применяется при следующей загрузке мира.",
+        "snapshots": []
+      }
+    },
+    {
+      "action": "preview",
+      "scope": "build",
+      "world": "",
+      "name": "unrelated-after-author.zip",
+      "sha256": "5d050c06abb12e56544a83deb2e6e463cb8fdabf8c2cd261d13a955b50c49e0c",
+      "paxiConsentRequired": false,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      }
+    },
+    {
+      "action": "install",
+      "name": "unrelated-after-author.zip",
+      "result": {
+        "ok": true,
+        "message": "Датапак установлен. Он применяется при следующей загрузке мира.",
+        "snapshots": []
+      }
+    },
+    {
+      "action": "disable",
+      "name": "ordered-b.zip",
+      "result": {
+        "ok": true,
+        "message": "Отключён датапак. Изменение применяется при следующей загрузке мира.",
+        "snapshots": [
+          "4af6597aa28bb77ad3a22a7eb3a10f97",
+          "d98b609b33da659fc1ece4caece6c792",
+          "fdbfa16d689fe4112489aa075a3460b5",
+          "8ae0adb24ebd79bdd73269343e500b82"
+        ]
+      }
+    }
+  ],
+  "productionSourceHashes": {
+    "datapacks.py": "15e5e6ed01f599c8d2e13f7b324e9736ed0ab73cd86585aef0f01ee3b49bb99d",
+    "build_care.py": "04bfbbf0d3f898c21552f4822e9b342544a1d5830d066b2b2b4ec1f6d101425b",
+    "store.py": "9baeac810d7783dd08801f4b3b14f7adfd8823a21529cb9b32f49de921496f78",
+    "paxi_catalog.json": "a25c18cdc3a86a812e5e13c8cb881f148a848148d1e12d5f1473f7e0f05aac39"
+  },
+  "builds": {
+    "a": "5eae39453c3b4d6b9d7a9f22272beddb",
+    "b": "4b73dfe4702046a5a61ba36ee39ebd19"
+  },
+  "worldZipSha256": "4dfbdac0d40c3f4c62924d0fb8e728cac74057ff93a0d27ceb4ebb1095244ea1",
+  "paxiConsentEnforced": true,
+  "worldBackupRestored": {
+    "filesCompared": 17,
+    "identicalBeforeReload": true,
+    "snapshot": "c11b06fc67c2560a2cef25a8011cd2a3"
+  },
+  "authorOrderSha256": "f05f1990ca97a1c5e977e0d67b47bb6b0a90d1cad98c50e519380bbbc4f53216",
+  "authorOrderPreserved": true,
+  "globalPacksCopiedIntoWorlds": false,
+  "globalZipSha256": "8518b81ee2fa7008e70ad3e953b2014779b21e89493134be972108f9c21bdb42",
+  "savedGameSelection": {
+    "status": "PASS",
+    "filePresenceEnabled": true,
+    "gameFunctionAvailable": false,
+    "inGameDisabledSelectionPreservedAfterLauncherFileDisableEnable": true,
+    "cases": [
+      {
+        "id": "12-game-disabled-selection",
+        "status": "PASS",
+        "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+        "world": "world-one",
+        "elapsedSeconds": 17.49,
+        "observed": {
+          "world": false,
+          "build": true,
+          "order": [
+            "BH_ORDER_A"
+          ]
+        },
+        "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/12-game-disabled-selection.log",
+        "logSha256": "9a16984f3fc121eb223727ad9f7a5b8e5fcda058f4ec8a4cefae7fb9f287d06a",
+        "exitCode": 0,
+        "evidence": [
+          "[15:32:38] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+          "[15:32:38] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+          "[15:32:38] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_A",
+          "[15:32:38] [Server thread/INFO] [minecraft/MinecraftServer]: There are 6 data pack(s) enabled: [vanilla (built-in)], [mod_data], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)], [unrelated-after-author.zip (paxi)], [ordered-a.zip (paxi)]",
+          "[15:32:38] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_12-game-disabled-selection"
+        ]
+      },
+      {
+        "id": "13-game-selection-preserved",
+        "status": "PASS",
+        "build": "5eae39453c3b4d6b9d7a9f22272beddb",
+        "world": "world-one",
+        "elapsedSeconds": 13.46,
+        "observed": {
+          "world": false,
+          "build": true,
+          "order": [
+            "BH_ORDER_A"
+          ]
+        },
+        "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/13-game-selection-preserved.log",
+        "logSha256": "b03365fdfde00d779fe630fd70e979929f7fb1eff840a35eb82c660d6a6dccb2",
+        "exitCode": 0,
+        "evidence": [
+          "[15:32:52] [Server thread/INFO] [minecraft/MinecraftServer]: Unknown function bh_acceptance_world:probe",
+          "[15:32:52] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_DATAPACK_BUILD_WIDE",
+          "[15:32:52] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_ORDER_A",
+          "[15:32:52] [Server thread/INFO] [minecraft/MinecraftServer]: There are 6 data pack(s) enabled: [vanilla (built-in)], [mod_data], [mod/yungsapi:locate_replacer (built-in)], [bh-build-wide.zip (paxi)], [unrelated-after-author.zip (paxi)], [ordered-a.zip (paxi)]",
+          "[15:32:52] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] BH_CASE_END_13-game-selection-preserved"
+        ]
+      }
+    ],
+    "followupToolSha256": "d0e17fc624c96b9650648e66675e854aa77c2257b76b458a8d2f856f8e3aa1cb",
+    "followupServiceSha256": "7ea7c242c86d789894a6be48a1d7aeb025e2dbe4994f7e2f40fcaaa9280a186e",
+    "note": "Filename flag describes installed/disabled file only. Minecraft stored selection is preserved, never force-edited.",
+    "setupAttempt": {
+      "status": "HARNESS_RETRIED",
+      "reason": "The synchronization expected Disabled data pack; Minecraft emits Disabling data pack. No product failure. Retry used the observed server wording.",
+      "log": "/workspace/scratch/78379a9fb193/paxi-runtime/service-acceptance/logs/12-harness-marker-mismatch.log",
+      "logSha256": "3ed927114456bfb913b3943bf247eca76a19b019c6037a0c61c157727210bef4"
+    }
+  },
+  "paxiSourceCommit": "be73c0f6029f6c00829620e17660ef0deca6acc1",
+  "researchEvidence": "docs/testing/datapacks-research-2026-12-03.json",
+  "sourceContract": [
+    "https://github.com/YUNG-GANG/Paxi/blob/be73c0f6029f6c00829620e17660ef0deca6acc1/Common/src/main/java/com/yungnickyoung/minecraft/paxi/PaxiRepositorySource.java",
+    "https://github.com/YUNG-GANG/Paxi/blob/be73c0f6029f6c00829620e17660ef0deca6acc1/NeoForge/src/main/java/com/yungnickyoung/minecraft/paxi/mixin/MixinPackRepositoryNeoForge.java"
+  ],
+  "sourceRevisionNotes": [
+    "The eleven primary server cases ran with productionSourceHashes captured at process start. Subsequent input-validation and wording fixes did not rerun those eleven cases; their hashes remain unchanged.",
+    "The two savedGameSelection follow-up cases imported the then-current production service in a fresh process. Its separate followupServiceSha256 is recorded."
+  ]
+}

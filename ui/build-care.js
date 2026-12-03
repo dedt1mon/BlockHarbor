@@ -146,7 +146,7 @@ window.BuildCareUI = (() => {
     if (request !== worldsRequest || !container.isConnected) return;
     container.querySelector("[data-care-world-list]").innerHTML = data.worlds.map(w => {
       const copies = care.snapshots.filter(s => s.scope === "world" && s.world === w.name);
-      return `<article class="care-world"><div>${ic("layers")}<strong>${text(w.name)}</strong><span>${fmt(w.size)} · ${date(w.lastPlayed)}</span><small>${copies.length ? "Копий: " + copies.length + " · последняя " + date(copies[0].created) : "Резервных копий пока нет"}</small></div><div class="actions"><button type="button" class="btn" data-care-backup-world="${text(w.name)}">${ic("plus")}Создать копию</button><button type="button" class="btn" data-care-world-history="${text(w.name)}" ${copies.length ? "" : "disabled"}>Восстановить</button></div></article>`;
+      return `<article class="care-world"><div>${ic("layers")}<strong>${text(w.name)}</strong><span>${fmt(w.size)} · ${date(w.lastPlayed)}</span><small>${copies.length ? "Копий: " + copies.length + " · последняя " + date(copies[0].created) : "Резервных копий пока нет"}</small></div><div class="actions"><button type="button" class="btn" data-world-datapacks="${text(w.name)}">${ic("layers")}Датапаки</button><button type="button" class="btn" data-care-backup-world="${text(w.name)}">${ic("plus")}Создать копию</button><button type="button" class="btn" data-care-world-history="${text(w.name)}" ${copies.length ? "" : "disabled"}>Восстановить</button></div></article>`;
     }).join("") || '<div class="empty">Сохранённых миров пока нет. Здесь появятся миры, созданные в этой сборке.</div>';
   }
   function mount() {

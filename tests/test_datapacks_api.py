@@ -1,0 +1,245 @@
+"""Authenticated, isolated datapack HTTP flows; no real game or downloads."""
+
+import io
+import json
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import ProxyHandler, Request, build_opener
+
+from main import App, Handler, Server
+
+
+def pack(pack_format=48):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(zipfile.ZipInfo("pack.mcmeta"), json.dumps({"pack": {
+            "pack_format": pack_format, "description": "HTTP datapack acceptance",
+        }}))
+        archive.writestr(zipfile.ZipInfo("data/blockharbor_test/function/check.mcfunction"), "say verified\n")
+    return output.getvalue()
+
+
+class DatapackApiTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="bh-datapack-api-")
+        self.addCleanup(temp.cleanup)
+        self.app = App(Path(temp.name))
+        self.pid = self.app.store.create("Первая сборка", "1.21.1", "vanilla")
+        self.other = self.app.store.create("Вторая сборка", "1.21.1", "vanilla")
+        self.worlds = {}
+        for pid, name in ((self.pid, "Первый мир"), (self.pid, "Второй мир"), (self.other, "Другой мир")):
+            path = self.app.store.folder(pid) / "saves" / name
+            path.mkdir(parents=True)
+            (path / "level.dat").write_bytes((pid + name).encode())
+            self.worlds[pid, name] = path
+        self.server = Server(("127.0.0.1", 0), Handler)
+        self.server.app = self.app
+        self.thread = threading.Thread(target=lambda: self.server.serve_forever(poll_interval=.02), daemon=True)
+        self.thread.start()
+        self.addCleanup(self.close)
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.opener = build_opener(ProxyHandler({}))
+
+    def close(self):
+        self.app.close()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def call(self, path, data=None, *, auth=True, origin=None):
+        headers = {"Authorization": "Bearer " + self.app.token} if auth else {}
+        if origin:
+            headers["Origin"] = origin
+        if data is not None:
+            if isinstance(data, bytes):
+                headers["Content-Type"] = "application/octet-stream"
+            else:
+                data = json.dumps(data).encode()
+                headers["Content-Type"] = "application/json"
+        with self.opener.open(Request(self.base + path, data=data, headers=headers), timeout=5) as response:
+            return json.loads(response.read())
+
+    def query(self, **extra):
+        return urlencode({"id": self.pid, "scope": "world", "world": "Первый мир", **extra})
+
+    def preview(self, raw=None, **extra):
+        return self.call("/api/datapacks/preview?" + self.query(name="example.zip", **extra),
+                         pack() if raw is None else raw)
+
+    def terminal(self, job):
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            current = self.call("/api/job")
+            self.assertEqual(current["id"], job["id"])
+            if not current["busy"]:
+                return current
+            time.sleep(.01)
+        self.fail("Datapack job did not finish within eight seconds")
+
+    def install(self, preview, **extra):
+        return self.terminal(self.call("/api/datapacks/install", {
+            "token": preview["token"], "backup": True,
+            "consentPaxi": False, "acknowledgeRisk": False, **extra,
+        }))
+
+    def assert_error(self, code, path, data=None, **kwargs):
+        with self.assertRaises(HTTPError) as error:
+            self.call(path, data, **kwargs)
+        self.assertEqual(error.exception.code, code)
+        result = json.loads(error.exception.read())
+        error.exception.close()
+        return result
+
+    def test_normal_state_never_constructs_datapack_service(self):
+        self.call("/api/state")
+        self.call("/api/job")
+        self.assertIsNone(getattr(self.app, "_datapacks", None))
+
+    def test_auth_and_origin_checked_before_service_creation(self):
+        for path, body in (("/api/datapacks/state?" + self.query(), None),
+                           ("/api/datapacks/preview?" + self.query(name="example.zip"), pack()),
+                           ("/api/datapacks/install", {"token": "unknown", "backup": True}),
+                           ("/api/datapacks/change", {"id": self.pid, "backup": True}),
+                           ("/api/datapacks/discard", {"token": "unknown"})):
+            for kwargs in ({"auth": False}, {"origin": "https://untrusted.invalid"}):
+                with self.subTest(path=path, **kwargs):
+                    self.assert_error(403, path, body, **kwargs)
+        self.assertIsNone(getattr(self.app, "_datapacks", None))
+
+    def test_preview_then_install_changes_only_token_target_and_backup_restores(self):
+        target = self.worlds[self.pid, "Первый мир"]
+        before = (target / "level.dat").read_bytes()
+        preview = self.preview()
+        self.assertEqual(preview["id"], self.pid)
+        self.assertEqual(preview["world"], "Первый мир")
+        self.assertFalse(preview["blocked"])
+        self.assertEqual(preview["compatibility"]["status"], "compatible")
+        self.assertFalse((target / "datapacks/example.zip").exists())
+        result = self.install(preview, id=self.other, world="Другой мир", scope="build")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["profile"], self.pid)
+        self.assertEqual(result["datapackToken"], preview["token"])
+        self.assertEqual((target / "datapacks/example.zip").read_bytes(), pack())
+        self.assertEqual((target / "level.dat").read_bytes(), before)
+        for key, folder in self.worlds.items():
+            if folder != target:
+                self.assertFalse((folder / "datapacks/example.zip").exists(), key)
+        points = self.app.care.state(self.pid)["snapshots"]
+        world_points = [row for row in points if row["scope"] == "world" and row["world"] == "Первый мир"]
+        self.assertTrue(world_points)
+        self.app.care.restore(self.pid, world_points[0]["id"])
+        self.assertFalse((target / "datapacks/example.zip").exists())
+        self.assertEqual((target / "level.dat").read_bytes(), before)
+
+    def test_explicit_backup_and_typed_consent_required_before_job(self):
+        preview = self.preview()
+        original_job = self.app.job_snapshot()["id"]
+        cases = ({}, {"backup": "false"}, {"backup": 0},
+                 {"backup": True, "consentPaxi": "yes"},
+                 {"backup": True, "acknowledgeRisk": 1})
+        for choices in cases:
+            with self.subTest(choices=choices):
+                self.assert_error(400, "/api/datapacks/install", {"token": preview["token"], **choices})
+                self.assertEqual(self.app.job_snapshot()["id"], original_job)
+
+    def test_running_profile_has_clear_state_and_cannot_start_mutation(self):
+        with patch.object(self.app, "profile_running", return_value=True):
+            state = self.call("/api/datapacks/state?" + self.query())
+            self.assertTrue(state["running"])
+            self.assertIn("Minecraft", state["runningReason"])
+            preview = self.preview()
+            self.assertTrue(preview["blocked"])
+            self.assertTrue(preview["running"])
+            self.assert_error(400, "/api/datapacks/install", {"token": preview["token"], "backup": True})
+            self.assertFalse(self.app.job_snapshot()["busy"])
+        self.assertFalse((self.worlds[self.pid, "Первый мир"] / "datapacks/example.zip").exists())
+
+    def test_backup_can_be_declined_explicitly(self):
+        result = self.install(self.preview(), backup=False)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(self.app.care.state(self.pid)["snapshots"])
+
+    def test_incompatible_pack_never_installs(self):
+        preview = self.preview(pack(15))
+        self.assertTrue(preview["blocked"])
+        self.assertEqual(preview["compatibility"]["status"], "incompatible")
+        result = self.install(preview)
+        self.assertFalse(result["ok"])
+        self.assertFalse((self.worlds[self.pid, "Первый мир"] / "datapacks/example.zip").exists())
+
+    def test_same_filename_does_not_overwrite_existing_pack(self):
+        target = self.worlds[self.pid, "Первый мир"] / "datapacks/example.zip"
+        target.parent.mkdir()
+        target.write_bytes(b"existing author bytes")
+        preview = self.preview()
+        self.assertTrue(preview["blocked"])
+        result = self.install(preview)
+        self.assertFalse(result["ok"])
+        self.assertEqual(target.read_bytes(), b"existing author bytes")
+
+    def test_vanilla_build_scope_is_unsupported_but_world_is_supported(self):
+        build = self.call("/api/datapacks/state?" + self.query(scope="build", world=""))
+        world = self.call("/api/datapacks/state?" + self.query())
+        self.assertFalse(build["supported"])
+        self.assertTrue(world["supported"])
+
+    def test_discarded_preview_cannot_be_replayed(self):
+        preview = self.preview()
+        self.assertTrue(self.call("/api/datapacks/discard", {"token": preview["token"]})["ok"])
+        self.assert_error(400, "/api/datapacks/install", {"token": preview["token"], "backup": True})
+
+    def test_get_never_performs_install_and_json_array_is_rejected(self):
+        self.assert_error(404, "/api/datapacks/install")
+        self.assert_error(400, "/api/datapacks/install", [])
+        self.assert_error(400, "/api/datapacks/not-an-action", {"backup": True})
+        self.assertFalse(self.app.job_snapshot()["busy"])
+
+    def test_second_install_does_not_wait_on_worker_lock_or_freeze_normal_state(self):
+        preview = self.preview()
+        service = self.app.datapack_service()
+        entered, release = threading.Event(), threading.Event()
+
+        def held_install(_token, **_kwargs):
+            with service.lock:
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError("Test worker release was not signalled")
+                return {"ok": False, "message": "Fixture: aborted before publication"}
+
+        with patch.object(service, "install", side_effect=held_install):
+            first = self.call("/api/datapacks/install", {"token": preview["token"], "backup": True})
+            try:
+                self.assertTrue(entered.wait(2))
+                result = self.assert_error(400, "/api/datapacks/install", {"token": preview["token"], "backup": True})
+                self.assertIn("Дождись", result["error"])
+                self.assertEqual(self.call("/api/state")["job"]["id"], first["id"])
+            finally:
+                release.set()
+            self.assertFalse(self.terminal(first)["ok"])
+        # Even a failed/cancelled worker relinquishes its staged ZIP/token.
+        deadline = time.monotonic() + 2
+        while preview["token"] in service.previews and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertNotIn(preview["token"], service.previews)
+
+    def test_change_uses_expected_bytes_and_preserves_its_job_identity(self):
+        self.assertTrue(self.install(self.preview(), backup=False)["ok"])
+        state = self.call("/api/datapacks/state?" + self.query())
+        row = next(row for row in state["packs"] if row["source"] == "world")
+        body = {"id": self.pid, "scope": "world", "world": "Первый мир", "name": row["name"],
+                "operation": "disable", "expectedSha256": row["sha256"], "backup": True, "acknowledgeRisk": True}
+        result = self.terminal(self.call("/api/datapacks/change", body))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["datapackName"], row["name"])
+        self.assertEqual(result["datapackOperation"], "disable")
+        self.assertEqual(result["datapackWorld"], "Первый мир")
+        target = self.worlds[self.pid, "Первый мир"] / "datapacks"
+        self.assertFalse((target / "example.zip").exists())
+        self.assertEqual((target / "example.zip.disabled").read_bytes(), pack())

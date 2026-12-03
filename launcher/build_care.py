@@ -29,7 +29,7 @@ from .sessions import process_alive, process_identity, read_record
 from .store import KINDS, clean_filename, input_profile, require_idle_files
 
 BUILD_SECTIONS = (
-    "mods", "resourcepacks", "shaderpacks", "config", "defaultconfigs",
+    "mods", "resourcepacks", "shaderpacks", "config", "defaultconfigs", "datapacks",
     "options.txt", "optionsof.txt", "optionsshaders.txt", ".blockharbor-install.json",
 )
 MAX_BYTES = 16 * 1024**3
@@ -426,12 +426,15 @@ class BuildCare:
             rows = list(db.execute("SELECT * FROM care_snapshots ORDER BY created DESC"))
         keep_count, keep_bytes = {}, 0
         keep = set()
-        # Always retain the point just created, including an unusually large world.
-        first = next((r for r in rows if r["id"] == preserve), None)
-        if first:
-            keep.add(preserve)
-            keep_bytes = first["size"]
-            keep_count[(first["pid"], first["scope"], first["world"])] = 1
+        # Retain all copies requested together before a single mutation, even
+        # when that group alone exceeds the configured history budget.
+        protected = {preserve} if isinstance(preserve, str) else set(preserve)
+        for row in rows:
+            if row["id"] in protected:
+                keep.add(row["id"])
+                keep_bytes += row["size"]
+                group = row["pid"], row["scope"], row["world"]
+                keep_count[group] = keep_count.get(group, 0) + 1
         for row in rows:
             if row["id"] in keep:
                 continue
@@ -451,7 +454,7 @@ class BuildCare:
         """Called by existing install/import/remove routes while their mutation lock is held."""
         return self.snapshot(pid, label=label)
 
-    def snapshot(self, pid, *, scope="build", world="", label="Ручная точка восстановления", status=lambda _x: None):
+    def snapshot(self, pid, *, scope="build", world="", label="Ручная точка восстановления", status=lambda _x: None, preserve=()):
         with self.lock:
             root = self._writable_root(pid)
             require_idle_files(root)
@@ -500,7 +503,7 @@ class BuildCare:
                     db.execute("INSERT INTO care_snapshots VALUES(?,?,?,?,?,?,?,?)",
                                (sid, pid, scope, world, _plain(label, 180), manifest["created"], target.stat().st_size, len(files)))
                 self.history(pid, "Копия мира" if scope == "world" else "Точка восстановления", label + (": " + world if world else ""))
-                self._prune(sid)
+                self._prune({sid, *preserve} if preserve else sid)
                 return sid
             except BaseException:
                 temporary.unlink(missing_ok=True)

@@ -1,0 +1,174 @@
+{
+  "date": "2026-12-03",
+  "status": "PASS_FOR_CANDIDATE",
+  "baseCommit": "86d5b2edcb11d43add0407de3aa227c1cd6f8d9e",
+  "branch": "feature/datapacks-scopes-20261203",
+  "fullPython": {
+    "tests": 1443,
+    "passed": 1426,
+    "skipped": 17,
+    "failed": 0,
+    "seconds": 67.01
+  },
+  "finalFocusedPython": {
+    "tests": 59,
+    "passed": 59,
+    "failed": 0,
+    "suites": {
+      "service": 42,
+      "httpApi": 13,
+      "portability": 4
+    }
+  },
+  "fullJavaScript": {
+    "tests": 153,
+    "passed": 153,
+    "failed": 0
+  },
+  "finalDatapackJavaScript": {
+    "tests": 16,
+    "passed": 16,
+    "failed": 0
+  },
+  "browser": {
+    "coverage": "Production UI/CSP with deterministic local API fixtures. No real Minecraft or native Windows execution.",
+    "cases": [
+      {
+        "viewport": [
+          1366,
+          768
+        ],
+        "status": "PASS",
+        "installations": 2,
+        "changes": 3,
+        "checks": [
+          "no datapack calls on Home",
+          "build target",
+          "Paxi consent",
+          "worldgen consent",
+          "backup defaults",
+          "per-world target",
+          "inherited read-only",
+          "incompatible blocked",
+          "name conflict blocked",
+          "disable-enable-remove",
+          "running blocked",
+          "vanilla individual-world alternative",
+          "responsive geometry",
+          "navigation unchanged"
+        ]
+      },
+      {
+        "viewport": [
+          1024,
+          640
+        ],
+        "status": "PASS",
+        "installations": 2,
+        "changes": 3,
+        "checks": [
+          "no datapack calls on Home",
+          "build target",
+          "Paxi consent",
+          "worldgen consent",
+          "backup defaults",
+          "per-world target",
+          "inherited read-only",
+          "incompatible blocked",
+          "name conflict blocked",
+          "disable-enable-remove",
+          "running blocked",
+          "vanilla individual-world alternative",
+          "responsive geometry",
+          "navigation unchanged"
+        ]
+      },
+      {
+        "viewport": [
+          640,
+          360
+        ],
+        "status": "PASS",
+        "installations": 2,
+        "changes": 3,
+        "checks": [
+          "no datapack calls on Home",
+          "build target",
+          "Paxi consent",
+          "worldgen consent",
+          "backup defaults",
+          "per-world target",
+          "inherited read-only",
+          "incompatible blocked",
+          "name conflict blocked",
+          "disable-enable-remove",
+          "running blocked",
+          "vanilla individual-world alternative",
+          "responsive geometry",
+          "navigation unchanged"
+        ]
+      }
+    ],
+    "ui_sha256": "7c43a149c9cf721e433c938c5cb5d03f4cb83e344fbb3daf51073ad7c501d736",
+    "browser_version": "158.0.8127.107",
+    "status": "PASS"
+  },
+  "browserLifetimePatch": {
+    "status": "PASS",
+    "coverage": "Targeted production-browser regression after non-layout UI lifetime patch; prior three viewport screenshots remain from previous UI hash.",
+    "viewport": [
+      1024,
+      640
+    ],
+    "checks": [
+      "five preview cycles replaced by unrelated modal discard exactly five tokens",
+      "no stranded server previews",
+      "no JavaScript or fixture errors"
+    ],
+    "ui_sha256": "3d22d435a4871ec4cbb80430a4dc8fcd5236dec9c6d6f78f482020cc2f090284",
+    "focused_js_tests": 15
+  },
+  "finalUiDelta": "Lifetime cleanup, unsupported-state guard, and world-file status wording; CSS unchanged since viewport checks; final module tests passed.",
+  "realMinecraft": {
+    "report": "datapacks-runtime-2026-12-03.json",
+    "mainCases": 11,
+    "followupCases": 2,
+    "passed": 13,
+    "platform": "Linux dedicated server",
+    "productionService": true,
+    "modTransport": "official SHA512-verified local cache",
+    "nativeWindowsGui": false,
+    "microsoftDefender": "not-performed"
+  },
+  "fixtures": {
+    "count": 6,
+    "validated": 6,
+    "silentModInstalls": 0
+  },
+  "powershell": {
+    "parser": "7.7.0",
+    "syntax": "PASS",
+    "target": "Windows PowerShell 5.1",
+    "nativeWindowsExecution": "NOT_RUN"
+  },
+  "sourceHashes": {
+    "main.py": "42c2aa06052a8359512c78a0965697a2f10bb0b80fa19c42602cb64ffbc9e086",
+    "launcher/datapacks.py": "7ea7c242c86d789894a6be48a1d7aeb025e2dbe4994f7e2f40fcaaa9280a186e",
+    "launcher/build_care.py": "04bfbbf0d3f898c21552f4822e9b342544a1d5830d066b2b2b4ec1f6d101425b",
+    "launcher/build_archive.py": "c3f2a2263684c0290f07c753951c1fb9683264289df65b8ba5ebf4c848c54337",
+    "launcher/pack_sources.py": "296ec466a7b218f2fd429c3d1f24b8ae373f7f0411371dbef43c374c20fe5e01",
+    "launcher/paxi_catalog.json": "a25c18cdc3a86a812e5e13c8cb881f148a848148d1e12d5f1473f7e0f05aac39",
+    "ui/app.js": "08572c4285b5952cb3c0b5be55ebc6d26b01d0bcb7c9ecd1e833adff2364f4fc",
+    "ui/build-care.js": "446fbd8d77155278dc38512c006fb69d4a80bafb46c2015741a20b11a7bb7cdd",
+    "ui/index.html": "7fa9ae2f4c360a546c5e582a8e208f748cd01efda96dc76b01ec478c742a3ff4",
+    "ui/datapacks.js": "266f8748731eb933ad1f935f3a1465d8f1a77e35e8af51c944cca4fe75e65ada",
+    "ui/datapacks.css": "4d40dd50717bd9001fccc1b827c0fd153782926e6a3fb47738f93514ba60ec6d"
+  },
+  "publicRelease": false,
+  "githubActionsDispatched": false,
+  "remaining": [
+    "Native Windows EXE and client-world acceptance",
+    "Actual local Microsoft Defender observation"
+  ],
+  "evidenceNote": "Full regressions and main runtime matrix preceded documented local refinements; focused final-source tests and two final-source live-server followups cover subsequent changes."
+}

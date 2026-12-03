@@ -105,6 +105,8 @@ STATIC = {
     "/catalog-ux.css": "catalog-ux.css",
     "/build-import.js": "build-import.js",
     "/build-import.css": "build-import.css",
+    "/datapacks.js": "datapacks.js",
+    "/datapacks.css": "datapacks.css",
 }
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -937,6 +939,81 @@ class App:
                                      if self.bootstrap_prepared else None)
         return snapshot
 
+    def datapack_service(self):
+        # World metadata, archives and the optional Paxi adapter are read only
+        # when the user opens Datapacks. Ordinary startup and Play stay lazy.
+        with self.lock:
+            service = getattr(self, "_datapacks", None)
+            if service is None:
+                from launcher.datapacks import DatapackService
+                service = self._datapacks = DatapackService(
+                    self.store, self.care, self.transfers, owner=self.scope,
+                )
+            return service
+
+    @staticmethod
+    def _datapack_choices(params):
+        # A missing choice is not consent. In particular strings such as
+        # "false" must never turn into approval for installing a mod.
+        if type(params.get("backup")) is not bool:
+            raise ValueError("Выбери, создавать ли резервную копию перед изменением.")
+        for key in ("consentPaxi", "acknowledgeRisk"):
+            if key in params and type(params[key]) is not bool:
+                raise ValueError("Некорректное подтверждение операции с датапаком.")
+        return {
+            "backup": params["backup"],
+            "consent_paxi": params.get("consentPaxi", False),
+            "acknowledge_risk": params.get("acknowledgeRisk", False),
+        }
+
+    def start_datapack_install(self, params):
+        choices = self._datapack_choices(params)
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                if self.job["busy"]:
+                    raise ValueError("Дождись завершения текущей операции.")
+            service = self.datapack_service()
+            token = params.get("token")
+            target = service.target(token)
+            self.require_profile_idle(target["id"])
+            self.start_job(
+                lambda status: service.install(token, status=status, **choices),
+                profile=target["id"], cancellable=True,
+                job_data={"kind": "datapack-install", "profile": target["id"],
+                          "datapackToken": token, "datapackScope": target["scope"],
+                          "datapackWorld": target["world"]},
+                on_finish=lambda _final: service.discard(token),
+            )
+            return self.job_snapshot()
+
+    def start_datapack_change(self, params):
+        choices = self._datapack_choices(params)
+        choices.pop("consent_paxi")
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                if self.job["busy"]:
+                    raise ValueError("Дождись завершения текущей операции.")
+            pid = params.get("id", "")
+            self.require_profile_idle(pid)
+            service = self.datapack_service()
+            self.start_job(
+                lambda status: service.change(
+                    pid, params.get("scope", "build"), params.get("world", ""),
+                    params.get("name"), params.get("operation"),
+                    expected_sha256=params.get("expectedSha256", ""),
+                    status=status, **choices,
+                ),
+                profile=pid, cancellable=True,
+                job_data={"kind": "datapack-change", "profile": pid,
+                          "datapackScope": params.get("scope", "build"),
+                          "datapackWorld": params.get("world", ""),
+                          "datapackName": params.get("name"),
+                          "datapackOperation": params.get("operation")},
+            )
+            return self.job_snapshot()
+
     def build_import_service(self):
         # Import code, staging and provider metadata are entirely off the
         # launcher startup, state polling and ordinary Play paths.
@@ -1020,7 +1097,9 @@ class App:
                 final = ({**result, "busy": False} if isinstance(result, dict)
                          else {"message": result or "Готово.", "ok": True, "busy": False})
             except lifecycle.OperationCancelled:
-                final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else "Установка отменена. Уже установленные группы сохранены.", "ok": False, "busy": False, "cancelled": True}
+                cancelled = ("Операция с датапаком отменена." if (job_data or {}).get("kind", "").startswith("datapack-")
+                             else "Установка отменена. Уже установленные группы сохранены.")
+                final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else cancelled, "ok": False, "busy": False, "cancelled": True}
             except modrinth.NeedsReview as exc:
                 final = {
                     "message": str(exc),
@@ -1888,6 +1967,15 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     result = modrinth.versions(store, q["id"], q["kind"], q["project"], source=q.get("source", "all"))
                 self.reply(200, result)
+            elif u.path == "/api/datapacks/state":
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                with lifecycle.bind(self.app.scope):
+                    result = self.app.datapack_service().state(
+                        q.get("id", ""), q.get("scope", "build"), q.get("world", ""),
+                    )
+                    result["running"] = self.app.profile_running(q.get("id", ""))
+                    result["runningReason"] = "Выйди из Minecraft этой сборки перед изменением датапаков." if result["running"] else ""
+                self.reply(200, result)
             elif u.path == "/api/build-import/state":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 self.reply(200, self.app.build_import_service().snapshot(q.get("token"),
@@ -1972,6 +2060,45 @@ class Handler(BaseHTTPRequestHandler):
         try:
             u = urlsplit(self.path)
             length = int(self.headers.get("Content-Length", "-1"))
+            if u.path.startswith("/api/datapacks/"):
+                endpoint = u.path.rsplit("/", 1)[-1]
+                if endpoint not in {"preview", "install", "change", "discard"}:
+                    raise ValueError("Неизвестная операция с датапаком.")
+                if endpoint != "discard":
+                    self.app.require_mutations_allowed()
+                with lifecycle.bind(self.app.scope):
+                    if endpoint == "preview":
+                        if not 0 < length <= MAX_ADDON:
+                            raise ValueError("ZIP датапака пуст или превышает допустимый размер.")
+                        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                        pid = q.get("id", "")
+                        self.app.store.profile(pid)
+                        result = self.app.datapack_service().preview(
+                            pid, q.get("scope", "build"), q.get("world", ""),
+                            q.get("name", ""), self.rfile, length,
+                        )
+                        result = {**result, "errors": list(result.get("errors", []))}
+                        result["running"] = self.app.profile_running(pid)
+                        result["runningReason"] = "Выйди из Minecraft этой сборки перед установкой датапака." if result["running"] else ""
+                        if result["running"]:
+                            result["blocked"] = True
+                            result.setdefault("errors", []).append(
+                                "Выйди из Minecraft этой сборки перед установкой датапака."
+                            )
+                        return self.reply(200, result)
+                    if not 0 < length <= 16 * 1024:
+                        raise ValueError("Некорректный запрос операции с датапаком.")
+                    raw = self.rfile.read(length)
+                    if len(raw) != length:
+                        raise ValueError("Запрос операции с датапаком прерван.")
+                    data = json.loads(raw)
+                    if not isinstance(data, dict):
+                        raise ValueError("Некорректный запрос операции с датапаком.")
+                    if endpoint == "install":
+                        return self.reply(200, self.app.start_datapack_install(data))
+                    if endpoint == "change":
+                        return self.reply(200, self.app.start_datapack_change(data))
+                    return self.reply(200, self.app.datapack_service().discard(data.get("token")))
             if u.path.startswith("/api/build-import/"):
                 endpoint = u.path.rsplit("/", 1)[-1]
                 # Stopping owned work must remain possible while an update or

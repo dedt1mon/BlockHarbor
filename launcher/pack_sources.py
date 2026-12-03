@@ -72,7 +72,7 @@ def _safe_content(name, *, directory=False):
         raise ValueError("Архив пытается добавить управляющий файл лаунчера.")
     if not directory and Path(parts[-1]).suffix.lower() in _DENIED_EXT:
         raise ValueError("Архив содержит неподдерживаемый исполняемый файл: " + name[:140])
-    if parts[0] in {"config", "defaultconfigs"} and any(build_archive._PRIVATE.search(p) for p in parts[1:]):
+    if build_archive._plain_config(parts) and any(build_archive._PRIVATE.search(p) for p in parts[1:]):
         raise ValueError("Архив содержит путь с личными параметрами.")
     if parts[0] == "mods" and not directory and not parts[-1].lower().endswith((".jar", ".jar.disabled", ".litemod")):
         raise ValueError("В папке модов обнаружен неподдерживаемый тип файла.")
@@ -230,7 +230,7 @@ def _foreign_overrides(members, roots):
         _safe_content(target, directory=item.is_dir())
         if item.is_dir():
             continue
-        if parts[1] in {"config", "defaultconfigs"} and item.file_size > build_archive.MAX_CONFIG:
+        if build_archive._plain_config(parts[1:]) and item.file_size > build_archive.MAX_CONFIG:
             raise ValueError("Файл настроек превышает 8 МБ.")
         layers[root].append(_entry("embedded", target, item.file_size, archive_path=name))
     return layers
@@ -325,7 +325,7 @@ def _modrinth(archive, members):
         row = _entry("modrinth", path, file.get("fileSize"), mode="automatic", hashes=hashes,
                      required=env["client"] == "required", downloads=list(downloads), hosts=hosts,
                      source_url=downloads[0])
-        if parts[0] in {"config", "defaultconfigs"} and row["size"] > build_archive.MAX_CONFIG:
+        if build_archive._plain_config(parts) and row["size"] > build_archive.MAX_CONFIG:
             raise ValueError("Файл настроек превышает 8 МБ.")
         if env["client"] != "unsupported":
             rows.append(row)

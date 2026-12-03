@@ -1,0 +1,316 @@
+{
+  "checkedAt": "2026-12-03",
+  "paxiSourceCommit": "be73c0f6029f6c00829620e17660ef0deca6acc1",
+  "mods": [
+    {
+      "projectId": "CU0PAyzb",
+      "versionId": "CLZfFbCx",
+      "version": "1.21.1-NeoForge-5.1.3",
+      "gameVersions": [
+        "1.21",
+        "1.21.1"
+      ],
+      "loaders": [
+        "neoforge"
+      ],
+      "file": {
+        "id": "oTwF7dqb",
+        "hashes": {
+          "sha512": "ed6a33eb9a4ac6ce4dd0cd03a45aba6068536121ab89cd4040d8c53964d59a7a8ceaee2f3bae13a3df3813eaf8d4fc4f82883e28ac4577b53aa26b750a181699",
+          "sha1": "7140974a26a2cd79cdc7b85ab4e834916eacc7f1"
+        },
+        "url": "https://cdn.modrinth.com/data/CU0PAyzb/versions/CLZfFbCx/Paxi-1.21.1-NeoForge-5.1.3.jar",
+        "filename": "Paxi-1.21.1-NeoForge-5.1.3.jar",
+        "primary": true,
+        "size": 102980,
+        "file_type": null
+      },
+      "sha256": "4b60f8eb3b8b8880eff7c3ac825cde84394848eac3915ed61ade607cdd331ce7",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "Ua7DFN59",
+          "file_name": null,
+          "dependency_type": "required"
+        }
+      ],
+      "metadataUrl": "https://api.modrinth.com/v2/version/CLZfFbCx"
+    },
+    {
+      "projectId": "Ua7DFN59",
+      "versionId": "2prKITKh",
+      "version": "1.21.1-NeoForge-5.1.9",
+      "gameVersions": [
+        "1.21",
+        "1.21.1"
+      ],
+      "loaders": [
+        "neoforge"
+      ],
+      "file": {
+        "id": "IrPeVlV3",
+        "hashes": {
+          "sha1": "2c4b740c8ad27bbcb2a21b85b64f011b809aed91",
+          "sha512": "7e3cf0b429e8a1c51dca094c2d8eabf12245bb42cbcd8b6e3e54959f931bef93201b81a08d200b417059aaa438e8eb445c3978a09568597bfb588199b7775967"
+        },
+        "url": "https://cdn.modrinth.com/data/Ua7DFN59/versions/2prKITKh/YungsApi-1.21.1-NeoForge-5.1.9.jar",
+        "filename": "YungsApi-1.21.1-NeoForge-5.1.9.jar",
+        "primary": true,
+        "size": 413763,
+        "file_type": null
+      },
+      "sha256": "375e0b2f988ab4f5bde182166c0f0b102377adc8f823660c24ade08b0b3cde56",
+      "dependencies": [],
+      "metadataUrl": "https://api.modrinth.com/v2/version/2prKITKh"
+    }
+  ],
+  "minecraftPackFormats": [
+    {
+      "minecraft": "1.13",
+      "format": [
+        4,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/c24c2fd37c8ca2e1c18721e2c77caf4d24c87f92/1.13.json",
+      "versionMetadataSha1": "c24c2fd37c8ca2e1c18721e2c77caf4d24c87f92",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/c0b970952cdd279912da384cdbfc0c26e6c6090b/client.jar",
+      "source": "pack.mcmeta in official client JAR (bounded HTTPS range read); version.json absent",
+      "pack": {
+        "description": "The default data for Minecraft",
+        "pack_format": 4
+      }
+    },
+    {
+      "minecraft": "1.14.4",
+      "format": [
+        4,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/be146d5f66a3627ed0a87c234c4d8dde8ab35098/1.14.4.json",
+      "versionMetadataSha1": "be146d5f66a3627ed0a87c234c4d8dde8ab35098",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/8c325a0c5bd674dd747d6ebaa4c791fd363ad8a9/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.15.2",
+      "format": [
+        5,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/e9d0adb8f642abe422909ede50f651b2b58a3573/1.15.2.json",
+      "versionMetadataSha1": "e9d0adb8f642abe422909ede50f651b2b58a3573",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/e3f78cd16f9eb9a52307ed96ebec64241cc5b32d/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.16.1",
+      "format": [
+        5,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/54fa3af57d041d2771e66d390197b2c0288e697c/1.16.1.json",
+      "versionMetadataSha1": "54fa3af57d041d2771e66d390197b2c0288e697c",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/c9abbe8ee4fa490751ca70635340b7cf00db83ff/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.16.2",
+      "format": [
+        6,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/998d9ef5770d05c20d760dc16cf85151f35009f2/1.16.2.json",
+      "versionMetadataSha1": "998d9ef5770d05c20d760dc16cf85151f35009f2",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/653e97a2d1d76f87653f02242d243cdee48a5144/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.16.5",
+      "format": [
+        6,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/fba9f7833e858a1257d810d21a3a9e3c967f9077/1.16.5.json",
+      "versionMetadataSha1": "fba9f7833e858a1257d810d21a3a9e3c967f9077",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/37fd3c903861eeff3bc24b71eed48f828b5269c8/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.17.1",
+      "format": [
+        7,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/e0e7ab5ed6f55bbd874ef95be3c9356d67e64b57/1.17.1.json",
+      "versionMetadataSha1": "e0e7ab5ed6f55bbd874ef95be3c9356d67e64b57",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/8d9b65467c7913fcf6f5b2e729d44a1e00fde150/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.18.1",
+      "format": [
+        8,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/2acae2f1f84120846115c6e24810791cafa791d1/1.18.1.json",
+      "versionMetadataSha1": "2acae2f1f84120846115c6e24810791cafa791d1",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/7e46fb47609401970e2818989fa584fd467cd036/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.18.2",
+      "format": [
+        9,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/1a561f13f2d007d968f01636e726bbb5aabbf01f/1.18.2.json",
+      "versionMetadataSha1": "1a561f13f2d007d968f01636e726bbb5aabbf01f",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/2e9a3e3107cca00d6bc9c97bf7d149cae163ef21/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.19",
+      "format": [
+        10,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/a78840abb2308ea20e02f1092dffc410b771379c/1.19.json",
+      "versionMetadataSha1": "a78840abb2308ea20e02f1092dffc410b771379c",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/c0898ec7c6a5a2eaa317770203a1554260699994/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.19.2",
+      "format": [
+        10,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb/1.19.2.json",
+      "versionMetadataSha1": "9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/055b30d860ead928cba3849ba920c88b6950b654/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.19.3",
+      "format": [
+        10,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/9421eefaeaa0cddaf9aca71c73a1f1c2bb10ff53/1.19.3.json",
+      "versionMetadataSha1": "9421eefaeaa0cddaf9aca71c73a1f1c2bb10ff53",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/977727ec9ab8b4631e5c12839f064092f17663f8/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.19.4",
+      "format": [
+        12,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/20796a3daaa39e91efa5227d8692dd711e2a5167/1.19.4.json",
+      "versionMetadataSha1": "20796a3daaa39e91efa5227d8692dd711e2a5167",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/958928a560c9167687bea0cefeb7375da1e552a8/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.20.1",
+      "format": [
+        15,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/5b21f7a572f9cd36c765476d79bf5f75b7ad11a7/1.20.1.json",
+      "versionMetadataSha1": "5b21f7a572f9cd36c765476d79bf5f75b7ad11a7",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/0c3ec587af28e5a785c0b4a7b8a30f9a8f78f838/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.20.3",
+      "format": [
+        26,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/d447d75d5eff971ecfef1fbf8aaedc6a9ba750ec/1.20.3.json",
+      "versionMetadataSha1": "d447d75d5eff971ecfef1fbf8aaedc6a9ba750ec",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/b178a327a96f2cf1c9f98a45e5588d654a3e4369/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.20.4",
+      "format": [
+        26,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/99fd70c980b27ba35cb318033e76fd6448f1466a/1.20.4.json",
+      "versionMetadataSha1": "99fd70c980b27ba35cb318033e76fd6448f1466a",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/fd19469fed4a4b4c15b2d5133985f0e3e7816a8a/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.20.6",
+      "format": [
+        41,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/dddcdc4566ff5a4d004f7face9cfdde41e5d26fa/1.20.6.json",
+      "versionMetadataSha1": "dddcdc4566ff5a4d004f7face9cfdde41e5d26fa",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/05b6f1c6b46a29d6ea82b4e0d42190e42402030f/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.21.1",
+      "format": [
+        48,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/ff28881989ffb510d0a02b605b0aeff6aebc314b/1.21.1.json",
+      "versionMetadataSha1": "ff28881989ffb510d0a02b605b0aeff6aebc314b",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/30c73b1c5da787909b2f73340419fdf13b9def88/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.21.3",
+      "format": [
+        57,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/c215b1fb29e8e6dedf30b2782b02df084749a2d8/1.21.3.json",
+      "versionMetadataSha1": "c215b1fb29e8e6dedf30b2782b02df084749a2d8",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/6f67d19b4467240639cb2c368ffd4b94ba889705/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.21.8",
+      "format": [
+        81,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/480226b9924c23ba76fe781938e4999a3f80feee/1.21.8.json",
+      "versionMetadataSha1": "480226b9924c23ba76fe781938e4999a3f80feee",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/a19d9badbea944a4369fd0059e53bf7286597576/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.21.10",
+      "format": [
+        88,
+        0
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/97196202b1ee934a41cea3e905894953c56b8437/1.21.10.json",
+      "versionMetadataSha1": "97196202b1ee934a41cea3e905894953c56b8437",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/d3bdf582a7fa723ce199f3665588dcfe6bf9aca8/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    },
+    {
+      "minecraft": "1.21.11",
+      "format": [
+        94,
+        1
+      ],
+      "versionMetadataUrl": "https://piston-meta.mojang.com/v1/packages/2988a8ff8246ef562daea6e39ab74a3f6c9b798e/1.21.11.json",
+      "versionMetadataSha1": "2988a8ff8246ef562daea6e39ab74a3f6c9b798e",
+      "clientJarUrl": "https://piston-data.mojang.com/v1/objects/ba2df812c2d12e0219c489c4cd9a5e1f0760f5bd/client.jar",
+      "source": "version.json in official client JAR (bounded HTTPS range read)"
+    }
+  ],
+  "limitations": "Client archive metadata read via HTTPS Range. Complete client JAR SHA1 was not computed. Full mod JAR bytes were verified against published SHA512. No runtime acceptance is implied by this research report."
+}

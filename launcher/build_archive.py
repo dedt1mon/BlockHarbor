@@ -53,7 +53,27 @@ def _name_parts(name):
     return tuple(clean_filename(p) for p in name.split("/"))
 
 
+def _datapack_parts(parts):
+    """Pack payloads are not ordinary configuration or account data."""
+    if parts[0] == "datapacks":
+        return parts[1:]
+    if tuple(parts[:3]) == ("config", "paxi", "datapacks"):
+        return parts[3:]
+    return None
+
+
+def _plain_config(parts):
+    return parts[0] in ("config", "defaultconfigs") and _datapack_parts(parts) is None
+
+
 def _allowed(parts, worlds, directory=False):
+    payload = _datapack_parts(parts)
+    if payload is not None:
+        # Preserve ZIPs and unpacked pack trees as with resource packs. The
+        # enclosing archive still enforces safe paths, links and byte limits.
+        return directory or bool(payload) and (
+            len(payload) > 1 or payload[-1].lower().endswith((".zip", ".zip.disabled"))
+        )
     section, *rest = parts
     if any(_PRIVATE.search(p) for p in rest) and section in (
         "config",
@@ -86,7 +106,7 @@ def _allowed(parts, worlds, directory=False):
 
 
 def _private_config(parts, data):
-    return parts[0] in ("config", "defaultconfigs") and bool(_SECRET.search(data))
+    return _plain_config(parts) and bool(_SECRET.search(data))
 
 
 def _pin(value):
@@ -116,6 +136,8 @@ def _pack_options(folder):
 
 
 def _catalog_path(parts, directory, folders, configs):
+    if _datapack_parts(parts) is not None:
+        return configs
     if parts[0] in ("config", "defaultconfigs"):
         return configs
     if parts[0] not in KINDS:
@@ -252,7 +274,7 @@ def export_build(store, pid, file, worlds=False, *, catalog_name=None, max_bytes
         meta["loaderFiles"] = True
     sections = list(KINDS)
     if not catalog or include_configs:
-        sections.extend(("config", "defaultconfigs"))
+        sections.extend(("config", "defaultconfigs", "datapacks"))
     if catalog and include_configs:
         meta["publicConfigs"] = True
     if worlds:
@@ -297,7 +319,7 @@ def export_build(store, pid, file, worlds=False, *, catalog_name=None, max_bytes
             with path.open("rb") as src:
                 if not os.path.samestat(st, os.fstat(src.fileno())):
                     raise ValueError("Файл сборки изменился во время экспорта.")
-                if parts[0] in ("config", "defaultconfigs"):
+                if _plain_config(parts):
                     if st.st_size > MAX_CONFIG:
                         raise ValueError("Файл настроек превышает 8 МБ.")
                     data = src.read(MAX_CONFIG + 1)
@@ -413,7 +435,7 @@ def _members(archive, worlds, *, catalog=False, configs=False, loader_bundle=Fal
             item.file_size > MAX_ADDON
             or size > MAX_TOTAL
             or (
-                parts[0] in ("config", "defaultconfigs") and item.file_size > MAX_CONFIG
+                _plain_config(parts) and item.file_size > MAX_CONFIG
             )
             or (
                 item.file_size > 8 * 1024**2
@@ -512,7 +534,7 @@ def import_build(store, file, *, catalog_listing=None, max_bytes=MAX_ZIP, before
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with archive.open(item) as src, target.open("xb") as out:
                         checksum = hashlib.sha256() if parts[0] == loader_files.SECTION and parts[1] == "objects" else None
-                        if parts[0] in ("config", "defaultconfigs"):
+                        if _plain_config(parts):
                             data = src.read(MAX_CONFIG + 1)
                             if _private_config(parts, data):
                                 raise ValueError(

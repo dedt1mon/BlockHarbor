@@ -164,7 +164,7 @@ jobs:
       - name: Verify Windows archive, path and acceptance fixtures before packaging
         shell: pwsh
         run: |
-          $patterns = @("test_import_transfer_auth.py", "test_datapacks.py", "test_pack_import_acceptance.py", "test_windows_perf_preparation.py", "test_windows_perf_runner.py", "test_windows_perf_ui.py", "test_platform_acceptance.py", "test_platform_update_provider.py", "test_sessions_macos.py", "test_flatpak_standalone.py")
+          $patterns = @("test_import_transfer_auth.py", "test_datapacks.py", "test_datapacks_api.py", "test_pack_import_acceptance.py", "test_windows_perf_preparation.py", "test_windows_perf_runner.py", "test_windows_perf_ui.py", "test_platform_acceptance.py", "test_platform_update_provider.py", "test_platform_release_collector.py", "test_sessions_macos.py", "test_flatpak_standalone.py")
           foreach ($pattern in $patterns) {
             python -m unittest discover -s tests -p $pattern -q
             if ($LASTEXITCODE -ne 0) { throw "Windows fixture regression failed: $pattern" }

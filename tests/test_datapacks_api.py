@@ -1,4 +1,4 @@
-"""Authenticated, isolated datapack HTTP flows; no real game or downloads."""
+"""Authenticated datapack HTTP flows with isolated game, download and scanner inputs."""
 
 import io
 import json
@@ -13,6 +13,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 
+from launcher import local_scan
 from main import App, Handler, Server
 
 
@@ -30,6 +31,15 @@ class DatapackApiTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="bh-datapack-api-")
         self.addCleanup(temp.cleanup)
+        # These tests exercise HTTP consent and world isolation, not the host's
+        # Defender policy/scan subprocesses (covered in test_import_local_scan).
+        # A real scan may take longer than the bounded five-second HTTP client.
+        scanner = patch("launcher.datapacks.local_scan.scan", return_value={
+            "status": "not-performed", "blocked": False, "engine": "",
+            "message": "Fixture: external antivirus scanning was not performed.",
+        })
+        self.scan = scanner.start()
+        self.addCleanup(scanner.stop)
         self.app = App(Path(temp.name))
         self.pid = self.app.store.create("Первая сборка", "1.21.1", "vanilla")
         self.other = self.app.store.create("Вторая сборка", "1.21.1", "vanilla")
@@ -101,6 +111,7 @@ class DatapackApiTests(unittest.TestCase):
         self.call("/api/state")
         self.call("/api/job")
         self.assertIsNone(getattr(self.app, "_datapacks", None))
+        self.scan.assert_not_called()
 
     def test_auth_and_origin_checked_before_service_creation(self):
         for path, body in (("/api/datapacks/state?" + self.query(), None),
@@ -112,6 +123,37 @@ class DatapackApiTests(unittest.TestCase):
                 with self.subTest(path=path, **kwargs):
                     self.assert_error(403, path, body, **kwargs)
         self.assertIsNone(getattr(self.app, "_datapacks", None))
+        self.scan.assert_not_called()
+
+    def test_preview_reports_scanner_not_performed_without_claiming_clean(self):
+        preview = self.preview()
+        self.scan.assert_called_once()
+        self.assertEqual(preview["scan"], self.scan.return_value)
+        self.assertIn(self.scan.return_value["message"], preview["warnings"])
+        self.assertFalse(preview["blocked"])
+        self.assertFalse((self.worlds[self.pid, "Первый мир"] / "datapacks/example.zip").exists())
+
+    def test_scanner_rejection_never_issues_token_or_changes_a_world(self):
+        before = {key: (folder / "level.dat").read_bytes() for key, folder in self.worlds.items()}
+        previous_job = self.call("/api/job")["id"]
+        for status in ("threat", "not-performed"):
+            with self.subTest(status=status):
+                scan = {"status": status, "blocked": True, "engine": "Fixture scanner",
+                        "message": "Fixture: scanner refused this archive."}
+                self.scan.side_effect = local_scan.ScanBlocked(scan)
+                result = self.assert_error(
+                    400, "/api/datapacks/preview?" + self.query(name="example.zip"), pack())
+                self.assertEqual(result["error"], scan["message"])
+                self.assertNotIn("token", result)
+                service = self.app.datapack_service()
+                self.assertFalse(service.previews)
+                self.assertFalse(list(service.root.glob("preview-*")))
+                current_job = self.call("/api/job")
+                self.assertEqual(current_job["id"], previous_job)
+                self.assertFalse(current_job["busy"])
+                for key, folder in self.worlds.items():
+                    self.assertEqual((folder / "level.dat").read_bytes(), before[key])
+                    self.assertFalse((folder / "datapacks/example.zip").exists())
 
     def test_preview_then_install_changes_only_token_target_and_backup_restores(self):
         target = self.worlds[self.pid, "Первый мир"]

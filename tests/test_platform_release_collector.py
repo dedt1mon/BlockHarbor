@@ -440,7 +440,16 @@ class ArchiveBoundaryTests(unittest.TestCase):
             warnings.simplefilter("ignore", UserWarning)
             with zipfile.ZipFile(self.path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 for name, value in entries:
-                    archive.writestr(name, value)
+                    if isinstance(name, str):
+                        # ZipInfo's constructor normalizes backslashes on
+                        # Windows. Assign the raw name afterwards so this
+                        # fixture actually puts the hostile bytes in the ZIP.
+                        entry = zipfile.ZipInfo("fixture")
+                        entry.filename = entry.orig_filename = name
+                        entry.compress_type = zipfile.ZIP_DEFLATED
+                    else:
+                        entry = name
+                    archive.writestr(entry, value)
 
     def assert_invalid(self, entries):
         self.make(entries)
@@ -448,10 +457,19 @@ class ArchiveBoundaryTests(unittest.TestCase):
             pass
 
     def test_traversal_absolute_paths_windows_aliases_and_backslashes_are_rejected(self):
-        for name in ("../escape", "/absolute", "C:/escape", "safe\\escape", "a/../x",
-                     "a//b", "a/./b", "a/NUL.txt", "a/trailing.", "a/COM1", "//server/share"):
-            with self.subTest(name=name):
-                self.assert_invalid([(name, b"payload")])
+        for separator in ("/", "\\"):
+            for name in ("../escape", "/absolute", "C:/escape", "safe\\escape", "a/../x",
+                         "a//b", "a/./b", "a/NUL.txt", "a/trailing.", "a/COM1", "//server/share"):
+                with self.subTest(separator=separator, name=name), \
+                        patch.object(zipfile.os, "sep", separator):
+                    self.assert_invalid([(name, b"payload")])
+                    # Inspect the local header instead of asking ZipInfo for
+                    # an already-normalized filename. This also exercises
+                    # Windows reader normalization on a Linux test runner.
+                    raw = self.path.read_bytes()
+                    self.assertEqual(raw[:4], b"PK\x03\x04")
+                    name_size = int.from_bytes(raw[26:28], "little")
+                    self.assertEqual(raw[30:30 + name_size], name.encode("ascii"))
 
     def test_duplicate_case_aliases_and_file_directory_conflicts_are_rejected(self):
         for entries in (

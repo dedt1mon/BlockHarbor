@@ -1,0 +1,450 @@
+{
+  "schema": 1,
+  "startedUtc": "2026-12-03T11:24:59.921896+00:00",
+  "overall": "PASS_WITH_EXPLICIT_PLATFORM_AND_CREDENTIAL_LIMITATIONS",
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16"
+  },
+  "sourceCommit": "5d3afaa266f3e08342e2614c92fb47e61f989cf3",
+  "implementationSha256": {
+    "launcher/build_import.py": "c39245f0f2d37d09dda54aeeac45139e7731f5c7a81b5d3e2a20736f9a2dc7a9",
+    "launcher/pack_sources.py": "8dd2adb142b4734f128d15c13b5f1a528783365a00f2506c62da0051f2e07695",
+    "launcher/transfers.py": "51dffe050f360ea5949857356d7298a25b65f4c2c651a754731cfec1d9a51822",
+    "launcher/store.py": "9baeac810d7783dd08801f4b3b14f7adfd8823a21529cb9b32f49de921496f78",
+    "launcher/build_archive.py": "d5c871f4e1e65b5f51353d522a25c1015a770646321dee51367545b965d9386b",
+    "launcher/local_scan.py": "bc8a7d5a47f0389e7b2dd0ee364137ad0535735b5b3e69f4da7efd7cd65ea1ef"
+  },
+  "scope": "Production Store, ImportService, TransferManager and local_scan; real official downloads; no mocked responses or game launch.",
+  "networkMeasurement": {
+    "method": "Wrapper around the real transfers.open_https response read/read1 methods; every returned body byte counted once.",
+    "excluded": "HTTP/TLS headers, redirect bodies consumed by urllib, packets not returned by response reads, unrelated traffic, and cache reads.",
+    "cachedTransferSizesCountedAsNetwork": false
+  },
+  "cases": [
+    {
+      "scenario": "mrpack-real-cold",
+      "state": "complete",
+      "format": "modrinth",
+      "minecraft": "1.21.1",
+      "loader": "fabric",
+      "loaderVersion": "0.17.3",
+      "previewFiles": 31,
+      "selectedRequiredFiles": 31,
+      "selectedOptionalFiles": 0,
+      "elapsedSeconds": 36.342,
+      "applicationReadBodyBytes": 15003015,
+      "httpsOpenCalls": 18,
+      "transferTasksCreated": 18,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      },
+      "syntheticWorldUnchanged": true,
+      "controlProfileUnchanged": true,
+      "controlFilesUnchanged": true,
+      "settingsUnchanged": true,
+      "installedFilesSha256": {
+        ".blockharbor-install.json": "85cca79419ce38e6690f795b9c88b77f413ba97b7f9e54dd0ea6cd21a1f45765",
+        ".blockharbor-pack.json": "452ebe033ffc686fa951fabf6be7576a0c12238b9feb97ef37c42811a07b3fde",
+        "options.txt": "9c72c06157d45897bd7a0c60c1713ad3d46d7b25e8a1c0d0e841a9af0f47cb30",
+        "config/sodium-options.json": "77e47f82d7d77e20d0ab0d2f6a9b15b8a2aa18c833965a6d92375f28588e9cca",
+        "config/entityculling.json": "6bb3b6b65f728d5c3d06dd986b85d21370e3b78a30629b7a1ab7a0a46e033768",
+        "config/vmp.properties": "6b2683becd4f3550fdf7d40dba2727f2788704304f6573b670a5475e20009f85",
+        "config/moreculling.toml": "ad9502638dfc64191c82e28efeede417bd4ab32b6276e60117bc978e41b936bd",
+        "config/ferritecore.mixin.properties": "3817e94107bb1c7358beebb80b1810e822de38be430f855cf14828c38018e8e2",
+        "config/c2me.toml": "ffe0dae4bf4f7f041232a57e38b1592171c2274e995d24fb46939aa7f0cb23f1",
+        "config/threadtweak.json": "13d8a5b1e920c988d3308b31f308397f868e0505ab63fe6b7add76a4c2cc12ef",
+        "config/modernfix-mixins.properties": "019eb29aec13aa09a67f1d7f7e1b747a935a1eb7b08fc4ba8261ecf92cc75ac1",
+        "config/immediatelyfast.json": "9a0d89638f1a02a8bd2f047b25462c7307fa292139c21715a9bbb8fd114f9ba2",
+        "config/badoptimizations.txt": "2917a8f8112e36e27b240bdbe0e6987c5e8b0964595ed42ca2fbe1b16350df71",
+        "config/lithium.properties": "928fdb1e604e394de7389a4b7a7f230fe6863a468e1839bee22d80652ea0d31f",
+        "mods/NoChatReports-FABRIC-1.21.1-v2.9.1.jar": "413c3952cbbf641b492bb2e47763ed7e48d1d72db0863d9d2274a74ce5269849",
+        "mods/enhancedblockentities-0.10.2+1.21.jar": "61396ddd5990ae8177165492067c4b02e2ebacbd7be3e97eb37a46aae13c9679",
+        "mods/lithium-fabric-0.15.0+mc1.21.1.jar": "d5fe8d3195eac5b2cdffa00ed7e3077560c64d2064b88221cdea0d9ed05004b6",
+        "mods/threadtweak-fabric-0.1.5+mc1.21.1.jar": "d5c0b0f5014b2ab729b820ad17acab7ce7f51b6dd72a5655839b31f6a2394682",
+        "mods/ferritecore-7.0.2-hotfix-fabric.jar": "e3fae8e321474a35e94f9bb09eafd0440ce0fe98f4aebbc067e392889700a4fa",
+        "mods/ScalableLux-0.1.0.1+fabric.d0d58ab-all.jar": "f32ed8d825c7af90b14ab9f7bbe1293818bcf411fea104ae20d18ecde30f8387",
+        "mods/c2me-fabric-mc1.21.1-0.3.0+alpha.0.358.jar": "2214042b0729824faee1131e0576cb7ab61b466bb83731bb7595531862eaaa6b",
+        "mods/fabric-api-0.116.7+1.21.1.jar": "08018cc48c97415a38016a00dbd5a2c7a460ba6b7a051690a8cb3dbb5e8482a4",
+        "mods/noisium-fabric-2.3.0+mc1.21-1.21.1.jar": "c32c163861e936b7786995ebe1209eb7a4c6e7bb493e7cc75747ddac3340cf85",
+        "mods/AsyncParticles-3.3.11+1.21.1.jar": "7d80828d9f479a70c354882a5ec505342157cea0ea54820904d255c87ee077a6",
+        "mods/modernfix-fabric-5.24.3+mc1.21.1.jar": "8cea4724d32621db848c0db58d699be48076aaff767493288839ec4a83d61860",
+        "mods/entityculling-fabric-1.9.2-mc1.21.1.jar": "fc4e9176b574dc693611e66f59ec7b8db41be73ce2cd0363a4b85518741fe39b",
+        "mods/vmp-fabric-mc1.21.1-0.2.0+beta.7.172-all.jar": "97a35a4388b1e7cd5325983b1e3f5f72fe7460367ef5755ae9fc9785c2930803",
+        "mods/cloth-config-15.0.140-fabric.jar": "33894e95da3af59014b39d126586d5241e07ea39f8618763e30dab637405f95f",
+        "mods/moreculling-fabric-1.21.1-1.0.6.jar": "b7cf4b2d005682b2e1999c0a6fae868b1ddf941aa08efb0ef79baa71acf8bb3a",
+        "mods/BadOptimizations-2.3.1-1.21.1.jar": "ab4441d6c20a3ddbf9c7647d52ec4fce18bfc0be1bf8c6da371c89626d1870ba",
+        "mods/ImmediatelyFast-Fabric-1.6.7+1.21.1.jar": "e623bc83327da113a37008ce6ddea34db57db409304b030384826bec645f8e32",
+        "mods/sodium-fabric-0.6.13+mc1.21.1.jar": "e04599514d88e41765f710eeba59e3814909833396bc11b977f48fc2e7e50353",
+        "config/NoChatReports/NCR-Client.json": "32dc5f1d73b05e70f3fc5a18f58c5d81a095484a0f93a1da6d1883966ff4e296"
+      }
+    },
+    {
+      "scenario": "blockharbor-real-roundtrip",
+      "state": "complete",
+      "format": "blockharbor",
+      "minecraft": "1.21.1",
+      "loader": "fabric",
+      "loaderVersion": "0.17.3",
+      "previewFiles": 30,
+      "selectedRequiredFiles": 30,
+      "selectedOptionalFiles": 0,
+      "elapsedSeconds": 0.113,
+      "applicationReadBodyBytes": 0,
+      "httpsOpenCalls": 0,
+      "transferTasksCreated": 0,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      },
+      "syntheticWorldUnchanged": true,
+      "controlProfileUnchanged": true,
+      "controlFilesUnchanged": true,
+      "settingsUnchanged": true,
+      "installedFilesSha256": {
+        ".blockharbor-install.json": "85cca79419ce38e6690f795b9c88b77f413ba97b7f9e54dd0ea6cd21a1f45765",
+        "config/sodium-options.json": "77e47f82d7d77e20d0ab0d2f6a9b15b8a2aa18c833965a6d92375f28588e9cca",
+        "config/entityculling.json": "6bb3b6b65f728d5c3d06dd986b85d21370e3b78a30629b7a1ab7a0a46e033768",
+        "config/vmp.properties": "6b2683becd4f3550fdf7d40dba2727f2788704304f6573b670a5475e20009f85",
+        "config/moreculling.toml": "ad9502638dfc64191c82e28efeede417bd4ab32b6276e60117bc978e41b936bd",
+        "config/ferritecore.mixin.properties": "3817e94107bb1c7358beebb80b1810e822de38be430f855cf14828c38018e8e2",
+        "config/c2me.toml": "ffe0dae4bf4f7f041232a57e38b1592171c2274e995d24fb46939aa7f0cb23f1",
+        "config/threadtweak.json": "13d8a5b1e920c988d3308b31f308397f868e0505ab63fe6b7add76a4c2cc12ef",
+        "config/modernfix-mixins.properties": "019eb29aec13aa09a67f1d7f7e1b747a935a1eb7b08fc4ba8261ecf92cc75ac1",
+        "config/immediatelyfast.json": "9a0d89638f1a02a8bd2f047b25462c7307fa292139c21715a9bbb8fd114f9ba2",
+        "config/badoptimizations.txt": "2917a8f8112e36e27b240bdbe0e6987c5e8b0964595ed42ca2fbe1b16350df71",
+        "config/lithium.properties": "928fdb1e604e394de7389a4b7a7f230fe6863a468e1839bee22d80652ea0d31f",
+        "mods/NoChatReports-FABRIC-1.21.1-v2.9.1.jar": "413c3952cbbf641b492bb2e47763ed7e48d1d72db0863d9d2274a74ce5269849",
+        "mods/enhancedblockentities-0.10.2+1.21.jar": "61396ddd5990ae8177165492067c4b02e2ebacbd7be3e97eb37a46aae13c9679",
+        "mods/lithium-fabric-0.15.0+mc1.21.1.jar": "d5fe8d3195eac5b2cdffa00ed7e3077560c64d2064b88221cdea0d9ed05004b6",
+        "mods/threadtweak-fabric-0.1.5+mc1.21.1.jar": "d5c0b0f5014b2ab729b820ad17acab7ce7f51b6dd72a5655839b31f6a2394682",
+        "mods/ferritecore-7.0.2-hotfix-fabric.jar": "e3fae8e321474a35e94f9bb09eafd0440ce0fe98f4aebbc067e392889700a4fa",
+        "mods/ScalableLux-0.1.0.1+fabric.d0d58ab-all.jar": "f32ed8d825c7af90b14ab9f7bbe1293818bcf411fea104ae20d18ecde30f8387",
+        "mods/c2me-fabric-mc1.21.1-0.3.0+alpha.0.358.jar": "2214042b0729824faee1131e0576cb7ab61b466bb83731bb7595531862eaaa6b",
+        "mods/fabric-api-0.116.7+1.21.1.jar": "08018cc48c97415a38016a00dbd5a2c7a460ba6b7a051690a8cb3dbb5e8482a4",
+        "mods/noisium-fabric-2.3.0+mc1.21-1.21.1.jar": "c32c163861e936b7786995ebe1209eb7a4c6e7bb493e7cc75747ddac3340cf85",
+        "mods/AsyncParticles-3.3.11+1.21.1.jar": "7d80828d9f479a70c354882a5ec505342157cea0ea54820904d255c87ee077a6",
+        "mods/modernfix-fabric-5.24.3+mc1.21.1.jar": "8cea4724d32621db848c0db58d699be48076aaff767493288839ec4a83d61860",
+        "mods/entityculling-fabric-1.9.2-mc1.21.1.jar": "fc4e9176b574dc693611e66f59ec7b8db41be73ce2cd0363a4b85518741fe39b",
+        "mods/vmp-fabric-mc1.21.1-0.2.0+beta.7.172-all.jar": "97a35a4388b1e7cd5325983b1e3f5f72fe7460367ef5755ae9fc9785c2930803",
+        "mods/cloth-config-15.0.140-fabric.jar": "33894e95da3af59014b39d126586d5241e07ea39f8618763e30dab637405f95f",
+        "mods/moreculling-fabric-1.21.1-1.0.6.jar": "b7cf4b2d005682b2e1999c0a6fae868b1ddf941aa08efb0ef79baa71acf8bb3a",
+        "mods/BadOptimizations-2.3.1-1.21.1.jar": "ab4441d6c20a3ddbf9c7647d52ec4fce18bfc0be1bf8c6da371c89626d1870ba",
+        "mods/ImmediatelyFast-Fabric-1.6.7+1.21.1.jar": "e623bc83327da113a37008ce6ddea34db57db409304b030384826bec645f8e32",
+        "mods/sodium-fabric-0.6.13+mc1.21.1.jar": "e04599514d88e41765f710eeba59e3814909833396bc11b977f48fc2e7e50353",
+        "config/NoChatReports/NCR-Client.json": "32dc5f1d73b05e70f3fc5a18f58c5d81a095484a0f93a1da6d1883966ff4e296"
+      },
+      "allExportedPayloadFilesMatchedByteForByte": true,
+      "exportedPayloadFilesCompared": 30,
+      "loaderPinPreserved": true
+    },
+    {
+      "scenario": "mrpack-real-cached-repeat",
+      "state": "complete",
+      "format": "modrinth",
+      "minecraft": "1.21.1",
+      "loader": "fabric",
+      "loaderVersion": "0.17.3",
+      "previewFiles": 31,
+      "selectedRequiredFiles": 31,
+      "selectedOptionalFiles": 0,
+      "elapsedSeconds": 0.11,
+      "applicationReadBodyBytes": 0,
+      "httpsOpenCalls": 0,
+      "transferTasksCreated": 0,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      },
+      "syntheticWorldUnchanged": true,
+      "controlProfileUnchanged": true,
+      "controlFilesUnchanged": true,
+      "settingsUnchanged": true,
+      "installedFilesSha256": {
+        ".blockharbor-install.json": "85cca79419ce38e6690f795b9c88b77f413ba97b7f9e54dd0ea6cd21a1f45765",
+        ".blockharbor-pack.json": "452ebe033ffc686fa951fabf6be7576a0c12238b9feb97ef37c42811a07b3fde",
+        "options.txt": "9c72c06157d45897bd7a0c60c1713ad3d46d7b25e8a1c0d0e841a9af0f47cb30",
+        "config/sodium-options.json": "77e47f82d7d77e20d0ab0d2f6a9b15b8a2aa18c833965a6d92375f28588e9cca",
+        "config/entityculling.json": "6bb3b6b65f728d5c3d06dd986b85d21370e3b78a30629b7a1ab7a0a46e033768",
+        "config/vmp.properties": "6b2683becd4f3550fdf7d40dba2727f2788704304f6573b670a5475e20009f85",
+        "config/moreculling.toml": "ad9502638dfc64191c82e28efeede417bd4ab32b6276e60117bc978e41b936bd",
+        "config/ferritecore.mixin.properties": "3817e94107bb1c7358beebb80b1810e822de38be430f855cf14828c38018e8e2",
+        "config/c2me.toml": "ffe0dae4bf4f7f041232a57e38b1592171c2274e995d24fb46939aa7f0cb23f1",
+        "config/threadtweak.json": "13d8a5b1e920c988d3308b31f308397f868e0505ab63fe6b7add76a4c2cc12ef",
+        "config/modernfix-mixins.properties": "019eb29aec13aa09a67f1d7f7e1b747a935a1eb7b08fc4ba8261ecf92cc75ac1",
+        "config/immediatelyfast.json": "9a0d89638f1a02a8bd2f047b25462c7307fa292139c21715a9bbb8fd114f9ba2",
+        "config/badoptimizations.txt": "2917a8f8112e36e27b240bdbe0e6987c5e8b0964595ed42ca2fbe1b16350df71",
+        "config/lithium.properties": "928fdb1e604e394de7389a4b7a7f230fe6863a468e1839bee22d80652ea0d31f",
+        "mods/NoChatReports-FABRIC-1.21.1-v2.9.1.jar": "413c3952cbbf641b492bb2e47763ed7e48d1d72db0863d9d2274a74ce5269849",
+        "mods/enhancedblockentities-0.10.2+1.21.jar": "61396ddd5990ae8177165492067c4b02e2ebacbd7be3e97eb37a46aae13c9679",
+        "mods/lithium-fabric-0.15.0+mc1.21.1.jar": "d5fe8d3195eac5b2cdffa00ed7e3077560c64d2064b88221cdea0d9ed05004b6",
+        "mods/threadtweak-fabric-0.1.5+mc1.21.1.jar": "d5c0b0f5014b2ab729b820ad17acab7ce7f51b6dd72a5655839b31f6a2394682",
+        "mods/ferritecore-7.0.2-hotfix-fabric.jar": "e3fae8e321474a35e94f9bb09eafd0440ce0fe98f4aebbc067e392889700a4fa",
+        "mods/ScalableLux-0.1.0.1+fabric.d0d58ab-all.jar": "f32ed8d825c7af90b14ab9f7bbe1293818bcf411fea104ae20d18ecde30f8387",
+        "mods/c2me-fabric-mc1.21.1-0.3.0+alpha.0.358.jar": "2214042b0729824faee1131e0576cb7ab61b466bb83731bb7595531862eaaa6b",
+        "mods/fabric-api-0.116.7+1.21.1.jar": "08018cc48c97415a38016a00dbd5a2c7a460ba6b7a051690a8cb3dbb5e8482a4",
+        "mods/noisium-fabric-2.3.0+mc1.21-1.21.1.jar": "c32c163861e936b7786995ebe1209eb7a4c6e7bb493e7cc75747ddac3340cf85",
+        "mods/AsyncParticles-3.3.11+1.21.1.jar": "7d80828d9f479a70c354882a5ec505342157cea0ea54820904d255c87ee077a6",
+        "mods/modernfix-fabric-5.24.3+mc1.21.1.jar": "8cea4724d32621db848c0db58d699be48076aaff767493288839ec4a83d61860",
+        "mods/entityculling-fabric-1.9.2-mc1.21.1.jar": "fc4e9176b574dc693611e66f59ec7b8db41be73ce2cd0363a4b85518741fe39b",
+        "mods/vmp-fabric-mc1.21.1-0.2.0+beta.7.172-all.jar": "97a35a4388b1e7cd5325983b1e3f5f72fe7460367ef5755ae9fc9785c2930803",
+        "mods/cloth-config-15.0.140-fabric.jar": "33894e95da3af59014b39d126586d5241e07ea39f8618763e30dab637405f95f",
+        "mods/moreculling-fabric-1.21.1-1.0.6.jar": "b7cf4b2d005682b2e1999c0a6fae868b1ddf941aa08efb0ef79baa71acf8bb3a",
+        "mods/BadOptimizations-2.3.1-1.21.1.jar": "ab4441d6c20a3ddbf9c7647d52ec4fce18bfc0be1bf8c6da371c89626d1870ba",
+        "mods/ImmediatelyFast-Fabric-1.6.7+1.21.1.jar": "e623bc83327da113a37008ce6ddea34db57db409304b030384826bec645f8e32",
+        "mods/sodium-fabric-0.6.13+mc1.21.1.jar": "e04599514d88e41765f710eeba59e3814909833396bc11b977f48fc2e7e50353",
+        "config/NoChatReports/NCR-Client.json": "32dc5f1d73b05e70f3fc5a18f58c5d81a095484a0f93a1da6d1883966ff4e296"
+      },
+      "allColdImportFilesMatchedByteForByte": true
+    },
+    {
+      "scenario": "clean-blockharbor-user-smoke",
+      "state": "complete",
+      "format": "blockharbor",
+      "minecraft": "1.21.1",
+      "loader": "vanilla",
+      "loaderVersion": "",
+      "previewFiles": 1,
+      "selectedRequiredFiles": 1,
+      "selectedOptionalFiles": 0,
+      "elapsedSeconds": 0.006,
+      "applicationReadBodyBytes": 0,
+      "httpsOpenCalls": 0,
+      "transferTasksCreated": 0,
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      },
+      "syntheticWorldUnchanged": true,
+      "controlProfileUnchanged": true,
+      "controlFilesUnchanged": true,
+      "settingsUnchanged": true,
+      "installedFilesSha256": {
+        "config/import-smoke.json": "43b3de35aa2e9e6e615aa7a559280660c1067bd70d0257dfe49000ccccd97d87"
+      }
+    }
+  ],
+  "sources": {
+    "modrinth": {
+      "projectId": "BYfVnHa7",
+      "versionId": "12lXTVh0",
+      "versionNumber": "1.21.1-6.0",
+      "metadataUrl": "https://api.modrinth.com/v2/version/12lXTVh0",
+      "sourceUrl": "https://cdn.modrinth.com/data/BYfVnHa7/versions/12lXTVh0/Simply%20Optimized-1.21.1-6.0.mrpack",
+      "filename": "Simply-Optimized-1.21.1-6.0.mrpack",
+      "bytes": 6834,
+      "sha256": "6c64fbbbc0f57796dfdd6afb203963895cc5940a488b833ca0618ad4bba1b962",
+      "sha1": "6324231d83dc36ae040d229ea69ca65e184687c2",
+      "sha512": "9e65787eba3f99e2761513610ba022bab3ffb712fc25cdb7e2ba2f80733f611001f63586de4e6b959b76f551e2dc59e530f7c4e90dac103879a4f6902d952d0d",
+      "verifiedAgainstOfficialMetadataAndPreviousPin": true,
+      "archiveEntries": 15,
+      "containsThirdPartyJar": false
+    },
+    "curseforge": {
+      "sourceUrl": "https://github.com/Fabulously-Optimized/fabulously-optimized/releases/download/v14.1.2/Fabulously.Optimized-14.1.2.zip",
+      "filename": "Fabulously-Optimized-14.1.2-CurseForge.zip",
+      "bytes": 166626,
+      "sha256": "b5169315b835c7d81d61b377ae42216e0735b9e07e0f08211b5b25bc6eecda2c",
+      "verifiedAgainstPreviousPinnedSha256": true,
+      "archiveEntries": 53,
+      "containsThirdPartyJar": false
+    },
+    "blockharborSmoke": {
+      "filename": "BlockHarbor-Import-Smoke-1.21.1.zip",
+      "bytes": 446,
+      "sha256": "276748c3787e4d6f87a7d7542f12c63d37168a47b98be733592351bab64c9576",
+      "containsThirdPartyJar": false,
+      "containsWorlds": false,
+      "source": "production BlockHarbor export of synthetic vanilla profile"
+    }
+  },
+  "httpObservations": [
+    {
+      "phase": "source-downloads",
+      "url": "https://api.modrinth.com/v2/version/12lXTVh0",
+      "applicationReadBodyBytes": 2743,
+      "status": 200
+    },
+    {
+      "phase": "source-downloads",
+      "url": "https://cdn.modrinth.com/data/BYfVnHa7/versions/12lXTVh0/Simply%20Optimized-1.21.1-6.0.mrpack",
+      "applicationReadBodyBytes": 6834,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/c3onkd5k/versions/MQIPSR2v/AsyncParticles-3.3.11%2B1.21.1.jar",
+      "applicationReadBodyBytes": 1272640,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/g96Z4WVZ/versions/XVLS5Akn/BadOptimizations-2.3.1-1.21.1.jar",
+      "applicationReadBodyBytes": 275130,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/5DprOQTR/ImmediatelyFast-Fabric-1.6.7%2B1.21.1.jar",
+      "applicationReadBodyBytes": 228352,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/qQyHxfxd/versions/D8K0KJXM/NoChatReports-FABRIC-1.21.1-v2.9.1.jar",
+      "applicationReadBodyBytes": 309410,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/Ps1zyz6x/versions/Yx1tgJMI/ScalableLux-0.1.0.1%2Bfabric.d0d58ab-all.jar",
+      "applicationReadBodyBytes": 177266,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/VSNURh3q/versions/fuuHNvgF/c2me-fabric-mc1.21.1-0.3.0%2Balpha.0.358.jar",
+      "applicationReadBodyBytes": 4697153,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/9s6osm5g/versions/HpMb5wGb/cloth-config-15.0.140-fabric.jar",
+      "applicationReadBodyBytes": 1157166,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/OVuFYfre/versions/HBZAPs3u/enhancedblockentities-0.10.2%2B1.21.jar",
+      "applicationReadBodyBytes": 201157,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/er1ZDoWB/entityculling-fabric-1.9.2-mc1.21.1.jar",
+      "applicationReadBodyBytes": 469696,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/m6zu1K31/fabric-api-0.116.7%2B1.21.1.jar",
+      "applicationReadBodyBytes": 2424884,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/bwKMSBhn/ferritecore-7.0.2-hotfix-fabric.jar",
+      "applicationReadBodyBytes": 120709,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/MM5BBBOK/lithium-fabric-0.15.0%2Bmc1.21.1.jar",
+      "applicationReadBodyBytes": 771768,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/nmDcB62a/versions/xDJFoW9U/modernfix-fabric-5.24.3%2Bmc1.21.1.jar",
+      "applicationReadBodyBytes": 460259,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/51shyZVL/versions/1V6UtDhN/moreculling-fabric-1.21.1-1.0.6.jar",
+      "applicationReadBodyBytes": 345544,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/KuNKN7d2/versions/4sGQgiu2/noisium-fabric-2.3.0%2Bmc1.21-1.21.1.jar",
+      "applicationReadBodyBytes": 216183,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/AANobbMI/versions/u1OEbNKx/sodium-fabric-0.6.13%2Bmc1.21.1.jar",
+      "applicationReadBodyBytes": 1297761,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/vSEH1ERy/versions/F4sjmsi3/threadtweak-fabric-0.1.5%2Bmc1.21.1.jar",
+      "applicationReadBodyBytes": 144270,
+      "status": 200
+    },
+    {
+      "phase": "mrpack-real-cold",
+      "url": "https://cdn.modrinth.com/data/wnEe9KBa/versions/VmlY7QTx/vmp-fabric-mc1.21.1-0.2.0%2Bbeta.7.172-all.jar",
+      "applicationReadBodyBytes": 433667,
+      "status": 200
+    },
+    {
+      "phase": "source-downloads",
+      "url": "https://github.com/Fabulously-Optimized/fabulously-optimized/releases/download/v14.1.2/Fabulously.Optimized-14.1.2.zip",
+      "applicationReadBodyBytes": 166626,
+      "status": 200
+    }
+  ],
+  "releasePublished": false,
+  "githubActionsDispatched": 0,
+  "unconfirmed": [
+    "Windows EXE startup and responsiveness",
+    "PowerShell 5.1 execution",
+    "Actual Minecraft main menu",
+    "Real Microsoft Defender scan",
+    "Real CurseForge API import with approved key",
+    "Visual browser acceptance"
+  ],
+  "isolation": {
+    "freshDataRoot": true,
+    "syntheticWorldOnly": true,
+    "copiedUserData": false,
+    "safetySettings": {
+      "memory": "4096",
+      "nickname": "ImportControl",
+      "steamAutoStart": "0",
+      "autoUpdate": "0"
+    },
+    "controlFilesSha256": {
+      "config/continuation-control.json": "e83c087ff743e65cdba18c21814bd8facb7584de8fd957ce287b15f6b9e40774",
+      "saves/Synthetic-Control/level.dat": "251ccb2c2e28db071c43a637bf4d307b5cf8f78c899fb5250327037b72efabcc"
+    }
+  },
+  "curseforgeWithoutKey": {
+    "status": "BLOCKED_NO_APPROVED_CURSEFORGE_KEY",
+    "metadataHttpsOpenCalls": 0,
+    "format": "curseforge",
+    "name": "Fabulously Optimized",
+    "minecraft": "26.2",
+    "loader": "fabric",
+    "loaderVersion": "0.20.1",
+    "supported": true,
+    "supportReason": "Установка загрузчика поддерживается для этой версии Minecraft.",
+    "warnings": [
+      "Ключ интеграции CurseForge не настроен. Без официальных метаданных обязательные файлы нельзя подтвердить."
+    ],
+    "files": 102,
+    "modes": {
+      "unavailable": 51,
+      "embedded": 51
+    },
+    "blockedReason": "Нужны официальные метаданные точного файла CurseForge; по одному имени подтвердить файл нельзя.",
+    "profileNotPublished": true,
+    "syntheticWorldUnchanged": true,
+    "controlProfileUnchanged": true,
+    "controlFilesUnchanged": true,
+    "settingsUnchanged": true
+  },
+  "finishedUtc": "2026-12-03T11:26:00.325882+00:00",
+  "totalApplicationReadBodyBytes": 15179218
+}

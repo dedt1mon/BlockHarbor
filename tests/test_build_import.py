@@ -16,6 +16,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from launcher import build_archive, build_import, curseforge, lifecycle, local_scan, pack_sources, transfers
 from launcher.pack_hub import RECEIPT
@@ -327,6 +328,124 @@ class BuildImportTests(unittest.TestCase):
         self.assertEqual((folder / row["path"]).read_bytes(), payload)
         self.assertEqual(cached.read_bytes(), payload)
         self.open_https.assert_called_once()
+
+    def test_denied_first_mirror_uses_next_exact_download(self):
+        for code in (401, 403, 404):
+            with self.subTest(code=code):
+                payload = mod_jar("fallback" + str(code))
+                row = mr_file("mods/fallback.jar", payload)
+                row["downloads"].append("https://github.com/example/exact/releases/download/v1/fallback.jar")
+                preview = self.stage(mr_pack([row]))
+                seen = []
+
+                def reply(url, hosts, **kwargs):
+                    transfers.allowed_url(url, hosts)
+                    seen.append(url)
+                    if url == row["downloads"][0]:
+                        raise HTTPError(url, code, "Unavailable mirror", {}, None)
+                    return Response(payload)
+
+                self.open_https.side_effect = reply
+                folder = self.successful_folder(self.install(preview))
+                self.assertEqual(seen, row["downloads"])
+                self.assertEqual((folder / row["path"]).read_bytes(), payload)
+                current = self.service.snapshot(preview["token"], details=True)
+                self.assertEqual(current["files"][0]["mode"], "automatic")
+                self.service.discard(preview["token"])
+
+    def test_all_denied_mirrors_require_verified_manual_file(self):
+        payload = mod_jar("manualfallback")
+        row = mr_file("mods/fallback.jar", payload)
+        row["downloads"] = [f"https://cdn.modrinth.com/data/exact/mirror-{code}.jar" for code in (401, 403, 404)]
+        preview = self.stage(mr_pack([row]))
+        denied = dict(zip(row["downloads"], (401, 403, 404)))
+
+        def reply(url, hosts, **kwargs):
+            raise HTTPError(url, denied[url], "Unavailable mirror", {}, None)
+
+        self.open_https.side_effect = reply
+        result = self.install(preview)
+        self.assertFalse(result["ok"], result)
+        self.assert_not_published()
+        self.scanner.assert_not_called()
+        self.assertEqual([call.args[0] for call in self.open_https.call_args_list], row["downloads"])
+        current = self.service.snapshot(preview["token"], details=True)
+        self.assertEqual(current["files"][0]["mode"], "manual")
+        with self.assertRaisesRegex(ValueError, "ручной файл"):
+            self.install(current)
+        supplied = self.service.manual(preview["token"], current["files"][0]["id"], io.BytesIO(payload), len(payload))
+        self.open_https.reset_mock()
+        folder = self.successful_folder(self.install(supplied))
+        self.assertEqual((folder / row["path"]).read_bytes(), payload)
+        self.open_https.assert_not_called()
+
+    def test_temporary_mirror_failure_then_denial_keeps_automatic_retry(self):
+        payload = mod_jar("temporaryfallback")
+        row = mr_file("mods/fallback.jar", payload)
+        row["downloads"].append("https://cdn.modrinth.com/data/exact/second.jar")
+        preview = self.stage(mr_pack([row]))
+
+        def reply(url, hosts, **kwargs):
+            code = 503 if url == row["downloads"][0] else 404
+            raise HTTPError(url, code, "Unavailable mirror", {}, None)
+
+        self.open_https.side_effect = reply
+        result = self.install(preview)
+        self.assertFalse(result["ok"], result)
+        self.assert_not_published()
+        self.assertEqual([call.args[0] for call in self.open_https.call_args_list],
+                         [row["downloads"][0]] * 3 + [row["downloads"][1]])
+        current = self.service.snapshot(preview["token"], details=True)
+        self.assertEqual(current["files"][0]["mode"], "automatic")
+        self.respond({row["downloads"][0]: payload})
+        folder = self.successful_folder(self.install(current))
+        self.assertEqual((folder / row["path"]).read_bytes(), payload)
+
+    def test_denied_mirror_then_hash_mismatch_keeps_automatic_retry(self):
+        payload = mod_jar("integrityfallback")
+        row = mr_file("mods/fallback.jar", payload)
+        row["downloads"].append("https://cdn.modrinth.com/data/exact/second.jar")
+        preview = self.stage(mr_pack([row]))
+
+        def reply(url, hosts, **kwargs):
+            if url == row["downloads"][0]:
+                raise HTTPError(url, 404, "Unavailable mirror", {}, None)
+            return Response(b"!" * len(payload))
+
+        self.open_https.side_effect = reply
+        result = self.install(preview)
+        self.assertFalse(result["ok"], result)
+        self.assertIn("Контрольная сумма", result["message"])
+        self.assert_not_published()
+        self.assertFalse(list(self.service.cache.glob("*.bin")))
+        self.scanner.assert_not_called()
+        self.assertEqual([call.args[0] for call in self.open_https.call_args_list], row["downloads"])
+        current = self.service.snapshot(preview["token"], details=True)
+        self.assertEqual(current["files"][0]["mode"], "automatic")
+        self.respond({row["downloads"][0]: payload})
+        folder = self.successful_folder(self.install(current))
+        self.assertEqual((folder / row["path"]).read_bytes(), payload)
+
+    def test_cancelled_mirror_download_does_not_try_next_source(self):
+        payload = mod_jar("cancelledfallback", padding=3 * transfers.CHUNK)
+        row = mr_file("mods/fallback.jar", payload)
+        row["downloads"].append("https://cdn.modrinth.com/data/exact/second.jar")
+        preview = self.stage(mr_pack([row]))
+        blocked = BlockedResponse(payload)
+        self.addCleanup(blocked.close)
+        self.respond({row["downloads"][0]: blocked, row["downloads"][1]: payload})
+        self.service.reserve(preview["token"], [], revision=preview["revision"])
+        thread, output = self.background_install(preview["token"])
+        self.assertTrue(blocked.entered.wait(5), "First mirror did not reach its blocked read")
+        self.service.cancel(preview["token"])
+        result = self.finish_thread(thread, output)
+        self.assertTrue(result.get("cancelled"), result)
+        self.assert_not_published()
+        self.assertTrue(blocked.closed)
+        self.assertEqual([call.args[0] for call in self.open_https.call_args_list], [row["downloads"][0]])
+        current = self.service.snapshot(preview["token"], details=True)
+        self.assertEqual(current["files"][0]["mode"], "automatic")
+        self.scanner.assert_not_called()
 
     def test_manual_exact_file_rejects_size_hash_then_is_ready_in_new_preview(self):
         payload = mod_jar("manual")

@@ -18,6 +18,32 @@ from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_f
 from launcher import catalog_filters, catalog_loaders, modrinth
 
 
+def assert_filter_footer_visible(page):
+    """Check painted controls against every clipping ancestor, not just the viewport."""
+    buttons = page.locator(".catalog-filter-footer > button")
+    assert buttons.count() == 3
+    for button in buttons.all():
+        bounds = button.evaluate("""element => {
+          const rect = element.getBoundingClientRect();
+          let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+          for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+            const box = parent.getBoundingClientRect(), style = getComputedStyle(parent);
+            if (style.overflowX !== 'visible') {
+              left = Math.max(left, box.left + parent.clientLeft);
+              right = Math.min(right, box.left + parent.clientLeft + parent.clientWidth);
+            }
+            if (style.overflowY !== 'visible') {
+              top = Math.max(top, box.top + parent.clientTop);
+              bottom = Math.min(bottom, box.top + parent.clientTop + parent.clientHeight);
+            }
+          }
+          return {label: element.innerText, width: rect.width, height: rect.height,
+            fullyVisible: rect.left >= left - 1 && rect.right <= right + 1 &&
+                          rect.top >= top - 1 && rect.bottom <= bottom + 1};
+        }""")
+        assert bounds["width"] > 0 and bounds["height"] >= 44 and bounds["fullyVisible"], bounds
+
+
 class LoaderFixture(FixtureAPI):
     def __init__(self, cache):
         super().__init__()
@@ -25,11 +51,21 @@ class LoaderFixture(FixtureAPI):
 
     def route(self, route):
         url = urlsplit(route.request.url)
+        query = parse_qs(url.query)
+        if url.path == "/api/catalog/search" and json.loads(query.get("filters", ["{}"])[0]):
+            assert url.netloc == urlsplit(ORIGIN).netloc
+            assert route.request.headers.get("authorization") == "Bearer " + TOKEN
+            assert json.loads(query["filters"][0]) == {"loader": ["babric"]}
+            self.requests.append({"path": url.path, "query": query})
+            # Distinct results make reset observable, including the production
+            # page-history path which intentionally sends no second HTTP request.
+            route.fulfill(json={"hits": [], "offset": 0, "limit": 20, "total": 0,
+                                "totalIsEstimate": False, "verified": True})
+            return
         if url.path != "/api/catalog/filters":
             return super().route(route)
         assert url.netloc == urlsplit(ORIGIN).netloc
         assert route.request.headers.get("authorization") == "Bearer " + TOKEN
-        query = parse_qs(url.query)
         self.requests.append({"path": url.path, "query": query})
         assert query["id"] == [self.profile["id"]]
         result = catalog_filters.schema("mods")
@@ -50,6 +86,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     from playwright.sync_api import sync_playwright
 
+    report = {"coverage": "Production UI with deterministic local fixtures; not a Windows or Minecraft launch test", "cases": []}
     with tempfile.TemporaryDirectory() as cache, sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=args.browser, headless=True,
                                         args=["--no-sandbox", "--disable-dev-shm-usage"])
@@ -70,6 +107,8 @@ def main():
                 page.evaluate("openModrinth(active(), 'mods')")
                 page.locator(".catalog-choice").first.wait_for(state="visible")
                 settle(page)
+                initial_projects = page.locator(".catalog-result").evaluate_all("elements => elements.map(item => item.dataset.project)")
+                assert initial_projects
                 filters = lambda: [r for r in fixture.requests if r["path"] == "/api/catalog/filters"]
                 assert len(filters()) == 0, "Opening the catalog must not prefetch loader metadata"
                 page.locator("[data-catalog-filters]").click()
@@ -80,27 +119,46 @@ def main():
                 assert "ключ" in page.locator(".catalog-filter-scroll").inner_text()
                 unknown.scroll_into_view_if_needed()
                 geometry(page, dialog=True)
+                assert_filter_footer_visible(page)
                 page.screenshot(path=str(args.output / f"loaders-{width}x{height}.png"))
                 unknown.click()
                 page.locator("[data-filter-apply]").click()
                 settle(page)
                 searches = [r for r in fixture.requests if r["path"] == "/api/catalog/search"]
                 assert json.loads(searches[-1]["query"]["filters"][0]) == {"loader": ["babric"]}
+                assert page.locator(".catalog-choice").count() == 0
+                assert "не найдено" in page.locator(".catalog-results").inner_text()
                 assert fixture.profile["loader"] == "fabric"
+                searches_before_reset = len(searches)
                 page.locator("[data-catalog-filters]").click()
                 assert unknown.get_attribute("data-state") == "include"
                 assert len(filters()) == 1, "Reopening the same filter must reuse metadata"
                 page.locator("[data-filter-reset]").click()
+                assert_filter_footer_visible(page)
                 page.locator("[data-filter-apply]").click()
                 settle(page)
                 searches = [r for r in fixture.requests if r["path"] == "/api/catalog/search"]
-                assert json.loads(searches[-1]["query"]["filters"][0]) == {}
+                assert len(searches) == searches_before_reset, "Reset must reuse the already loaded unfiltered page"
+                assert page.locator(".catalog-result").evaluate_all("elements => elements.map(item => item.dataset.project)") == initial_projects
+                assert page.locator("[data-catalog-filters]").inner_text() == "Фильтры"
+                page.locator("[data-catalog-filters]").click()
+                assert unknown.get_attribute("data-state") == ""
+                assert len(filters()) == 1
+                page.locator("[data-filter-cancel]").click()
+                geometry(page, dialog=True)
+                page.screenshot(path=str(args.output / f"reset-{width}x{height}.png"))
                 assert not fixture.errors, fixture.errors
                 assert not errors, errors
+                report["cases"].append({"viewport": [width, height], "status": "passed",
+                                        "initial_results": len(initial_projects), "filtered_results": 0,
+                                        "restored_results": len(initial_projects), "search_requests": len(searches),
+                                        "reset_new_requests": 0, "filter_metadata_requests": len(filters()),
+                                        "footer_fully_visible": True})
                 context.close()
                 print(f"PASS: {width}x{height}; lazy metadata, distinct statuses, narrowing/reset, cached reopen, geometry")
         finally:
             browser.close()
+    (args.output / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

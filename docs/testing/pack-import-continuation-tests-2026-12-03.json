@@ -1,0 +1,132 @@
+{
+  "tests": 1388,
+  "passed": 1379,
+  "failedCases": 0,
+  "counting": "tests/passed/failedCases count test cases; failed/errors count unittest records, including subtests and cleanup",
+  "failed": 0,
+  "errors": 0,
+  "skipped": 9,
+  "expectedFailures": 0,
+  "unexpectedSuccesses": 0,
+  "failures": [],
+  "skips": [
+    {
+      "test": "test_preparation_paths.DownloadContainmentTests.test_native_junction_to_outside_is_rejected",
+      "reason": "Native Windows junction regression"
+    },
+    {
+      "test": "test_preparation_paths.DownloadContainmentTests.test_native_parent_creation_race_allows_only_the_canonical_inside_target",
+      "reason": "Native Windows resolver regression"
+    },
+    {
+      "test": "test_preparation_paths.DownloadContainmentTests.test_native_parent_creation_race_still_rejects_an_outside_sibling",
+      "reason": "Native Windows resolver regression"
+    },
+    {
+      "test": "test_session_record_races.SessionRecordRaceTests.test_external_reader_without_delete_sharing_still_preserves_old_record_on_denial",
+      "reason": "Native Windows delete-denying external reader"
+    },
+    {
+      "test": "test_session_record_races.SessionRecordRaceTests.test_readonly_record_still_refuses_replacement_and_removal",
+      "reason": "Native Windows read-only file protection"
+    },
+    {
+      "test": "test_skin_identity.WindowsSkinCredentialTests.test_native_roundtrip_survives_database_removal_and_releases_test_credential",
+      "reason": "Windows Credential Manager integration"
+    },
+    {
+      "test": "test_steam_startup.NativeSteamStartupGuardTests.test_real_running_executable_is_detected_without_steam_or_window_access",
+      "reason": "native Windows process/mutex APIs"
+    },
+    {
+      "test": "test_steam_startup.NativeSteamStartupGuardTests.test_second_launcher_process_cannot_race_the_spawn_window",
+      "reason": "native Windows process/mutex APIs"
+    },
+    {
+      "test": "test_transfer_reliability.TransferReliabilityTests.test_native_windows_short_path_cannot_hang_destination_validation",
+      "reason": "Requires actual Windows short-path aliases"
+    }
+  ],
+  "slowest": [
+    {
+      "test": "test_build_import.BuildImportTests.test_temporary_mirror_failure_then_denial_keeps_automatic_retry",
+      "seconds": 3.0689
+    },
+    {
+      "test": "test_lifecycle.RealProcessClosureTests.test_real_http_x_exits_launcher_but_game_survives",
+      "seconds": 1.8766
+    },
+    {
+      "test": "test_lifecycle.RealProcessClosureTests.test_real_http_x_exits_launcher_and_owned_preparation_process",
+      "seconds": 1.8567
+    },
+    {
+      "test": "test_windows_perf_ui.WindowsPerfUIRuntimeTests.test_child_runner_returns_before_owned_descendant_closes_inherited_stderr",
+      "seconds": 1.8142
+    },
+    {
+      "test": "test_windows_desktop_smoke.NativeSmokeHelpersTests.test_rendered_main_pixels_reject_blank_surface_and_static_shell",
+      "seconds": 1.5579
+    },
+    {
+      "test": "test_transfer_reliability.TransferReliabilityTests.test_real_http_disconnect_resumes_with_range_and_validator",
+      "seconds": 1.5129
+    },
+    {
+      "test": "test_desktop_startup.DesktopRunSequenceTests.test_slow_steam_discovery_does_not_block_http_and_close_prevents_late_spawn",
+      "seconds": 1.0284
+    },
+    {
+      "test": "test_community_catalog.CommunityCatalogTests.test_managed_archive_download_resumes_after_interruption_before_import",
+      "seconds": 1.0129
+    },
+    {
+      "test": "test_windows_perf_ui.WindowsPerfUIRuntimeTests.test_actual_child_runner_keeps_exit_pipeline_environment_and_local_stderr_bounded",
+      "seconds": 0.9737
+    },
+    {
+      "test": "test_lifecycle.AppLifecycleTests.test_manual_x_wins_over_acknowledged_update_handoff_timer",
+      "seconds": 0.791
+    },
+    {
+      "test": "test_preparation_recovery.NeoForgeRecoveryTests.test_stalled_socket_obeys_remaining_body_deadline_in_both_transports",
+      "seconds": 0.7592
+    },
+    {
+      "test": "test_game_cache.SharedLoaderCacheTests.test_corrupt_library_and_missing_java_force_repair_before_shared_reuse",
+      "seconds": 0.7417
+    },
+    {
+      "test": "test_pack_import_acceptance.PackImportAcceptanceProtocolTests.test_configured_key_excludes_only_the_opposite_mode_from_overall_receipt",
+      "seconds": 0.6588
+    },
+    {
+      "test": "test_windows_icon.WindowsIconTests.test_real_svg_regenerates_committed_png_and_every_native_size",
+      "seconds": 0.6069
+    },
+    {
+      "test": "test_pack_import_acceptance.PackImportAcceptanceProtocolTests.test_no_key_preview_is_observable_but_does_not_confirm_import_or_menu",
+      "seconds": 0.5995
+    },
+    {
+      "test": "test_feature_api.FeatureApiTests.test_all_feature_reads_and_static_modules_are_accessible",
+      "seconds": 0.5659
+    },
+    {
+      "test": "test_same_build_launches.SameBuildIntegrationTests.test_real_processes_isolated_directories_failed_spawn_and_launcher_reopen",
+      "seconds": 0.5602
+    },
+    {
+      "test": "test_preparation_recovery.NeoForgeRecoveryTests.test_ignored_range_restarts_and_bad_range_or_changed_validator_never_appends",
+      "seconds": 0.5588
+    },
+    {
+      "test": "test_desktop_window_controls.DesktopNativeApiTests.test_state_distinguishes_classic_browser_and_stopped_host",
+      "seconds": 0.5494
+    },
+    {
+      "test": "test_desktop_window_controls.DesktopNativeApiTests.test_diagnostics_reject_nontext_oversized_utf8_and_unauthenticated_saves",
+      "seconds": 0.5486
+    }
+  ]
+}

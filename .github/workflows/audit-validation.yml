@@ -43,8 +43,7 @@ jobs:
         run: |
           for file in ui/*.js; do node --check "$file"; done
           node tests/window-lifecycle.cjs
-          node --test tests/ui-appearance.cjs tests/ui-notification-arrival.cjs tests/ui-uninstall.cjs
-          node tests/ui-ordering.cjs
+          node --test tests/ui-*.cjs
           node --test community-registry/worker.test.mjs
       - name: Installer payload and cleanup regressions
         if: ${{ !cancelled() }}
@@ -60,6 +59,13 @@ jobs:
       - name: Production UI scripts at 24 resolution and scaling combinations
         if: ${{ !cancelled() }}
         run: python tools/smoke_ui_browser.py --output artifacts/ui-audit
+      - name: Import and catalog loader UI
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_build_import_ui.py --browser "$bh_browser" --output artifacts/import-ui
+          python tools/smoke_catalog_loaders.py --browser "$bh_browser" --output artifacts/catalog-loaders
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -67,6 +73,8 @@ jobs:
           name: audit-browser-linux
           path: |
             artifacts/ui-audit
+            artifacts/import-ui
+            artifacts/catalog-loaders
             artifacts/tests-linux.json
             artifacts/go-*-linux.jsonl
           if-no-files-found: ignore
@@ -146,6 +154,16 @@ jobs:
           if (!(Test-Path $browser)) { throw 'Installed Chrome was not found' }
           python tools/smoke_ui_browser.py --browser $browser --output artifacts/ui-audit
           if ($LASTEXITCODE -ne 0) { throw 'Windows browser matrix failed' }
+      - name: Import and catalog loader UI on Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_build_import_ui.py --browser $bhBrowser --output artifacts/import-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Import UI checks failed' }
+          python tools/smoke_catalog_loaders.py --browser $bhBrowser --output artifacts/catalog-loaders
+          if ($LASTEXITCODE -ne 0) { throw 'Catalog loader UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -153,6 +171,8 @@ jobs:
           name: audit-windows-validation
           path: |
             artifacts/ui-audit
+            artifacts/import-ui
+            artifacts/catalog-loaders
             artifacts/tests-windows.json
             artifacts/go-*-windows.jsonl
           if-no-files-found: ignore

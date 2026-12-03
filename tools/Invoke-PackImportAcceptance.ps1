@@ -77,12 +77,36 @@ function Quote-Argument([string]$Value) {
     return $builder.ToString()
 }
 
+function Get-CaseAvailability($Case, [bool]$CurseForgeKey, [string[]]$Formats) {
+    # Preview without credentials is observable independently of a completed
+    # CurseForge import. Never turn that observation into import/menu PASS.
+    $availability = [ordered]@{ask=$true; applicable=$true; status='NOT_RUN'; reason='not-yet-observed'; message=''}
+    if ($Case.id -eq 'curseforge_preview_without_key') {
+        if ($CurseForgeKey) {
+            $availability.ask=$false; $availability.applicable=$false; $availability.reason='curseforge-key-configured'
+            $availability.message='Ключ CurseForge настроен; режим без ключа этим запуском не проверяется.'
+        } elseif ($Formats -notcontains 'curseforge') {
+            $availability.ask=$false; $availability.reason='format-fixture-not-supplied'
+            $availability.message='Архив CurseForge не передан.'
+        }
+    } elseif ($Case.format -eq 'curseforge' -and -not $CurseForgeKey) {
+        $availability.ask=$false; $availability.status='BLOCKED'
+        $availability.reason='official-curseforge-api-key-unavailable'
+        $availability.message='Ключ официального API CurseForge не настроен; это не PASS.'
+    } elseif ($Case.format -and $Formats -notcontains $Case.format) {
+        $availability.ask=$false; $availability.reason='format-fixture-not-supplied'
+        $availability.message='Архив этого формата не передан.'
+    }
+    return $availability
+}
+
 function Save-Receipt {
     if ($null -eq $bhReceipt -or $null -eq $bhRoot) { return }
     $bhReceipt['updated_utc'] = [DateTime]::UtcNow.ToString('o')
-    $pending = @($bhReceipt['checks'] | Where-Object { $_.status -ne 'PASS' } | ForEach-Object { $_.id })
+    $pending = @($bhReceipt['checks'] | Where-Object { $_.applicable -and $_.status -ne 'PASS' } | ForEach-Object { $_.id })
     $bhReceipt['unconfirmed'] = $pending
-    $statuses = @($bhReceipt['checks'] | ForEach-Object { $_.status })
+    $bhReceipt['not_applicable'] = @($bhReceipt['checks'] | Where-Object { -not $_.applicable } | ForEach-Object { $_.id })
+    $statuses = @($bhReceipt['checks'] | Where-Object { $_.applicable } | ForEach-Object { $_.status })
     $bhReceipt['overall'] = if ($statuses -contains 'FAIL') { 'FAIL' }
         elseif ($statuses -contains 'BLOCKED') { 'BLOCKED' }
         elseif ($statuses -contains 'NOT_RUN') { 'INCOMPLETE' }
@@ -91,7 +115,7 @@ function Save-Receipt {
     $temporary = In-TestRoot (Join-Path $bhRoot ('receipt-' + [Guid]::NewGuid().ToString('N') + '.tmp'))
     [IO.File]::WriteAllText($temporary, (($bhReceipt | ConvertTo-Json -Depth 10) + [Environment]::NewLine), $bhUtf8)
     if (Test-Path -LiteralPath $destination) {
-        [IO.File]::Replace($temporary, $destination, $null)
+        [IO.File]::Replace($temporary, $destination, [NullString]::Value)
     } else {
         [IO.File]::Move($temporary, $destination)
     }
@@ -215,6 +239,7 @@ try {
         @{id='blockharbor_menu'; format='blockharbor'; title='Импортированный BlockHarbor ZIP: вручную нажми Играть, дождись действительно готового меню Minecraft и проверь его реакцию.'},
         @{id='modrinth_import'; format='modrinth'; title='Modrinth: точные версии из манифеста, выбранные optional-компоненты и overrides установлены в новую сборку.'},
         @{id='modrinth_menu'; format='modrinth'; title='Импортированный Modrinth: вручную нажми Играть и проверь рабочее главное меню Minecraft.'},
+        @{id='curseforge_preview_without_key'; format='curseforge'; title='CurseForge без ключа: открой архив с обязательными внешними файлами. Предпросмотр распознал manifest, версию Minecraft и загрузчик; ясно указано, что обязательные файлы не подтверждены без API и завершение импорта недоступно. Это не подтверждение установки или запуска. Без такого архива выбери 0.'},
         @{id='curseforge_import'; format='curseforge'; title='CurseForge с официальным API: точные file IDs подтверждены; обязательные ручные файлы проверены, затем создана сборка.'},
         @{id='curseforge_menu'; format='curseforge'; title='Импортированный CurseForge: вручную нажми Играть и проверь рабочее главное меню Minecraft.'},
         @{id='manual_file'; format=''; title='Ручной файл: пока обязательного файла нет, установка заблокирована; точный файл принят после проверки.'},
@@ -241,15 +266,10 @@ try {
         isolation=@{new_temp_root=$true; child_environment_only=$true; explicit_data_root=$true; safety_settings_seeded=$true; steam_auto_start=$false; automatic_updates=$false};
         curseforge_key_configured=$bhCfKey; timing_measurement=$false; evidence='manual-operator-answers';
         checks=@($bhCases | ForEach-Object {
-            $status = 'NOT_RUN'; $reason = 'not-yet-observed'
-            if ($_.format -eq 'curseforge' -and -not $bhCfKey) {
-                $status = 'BLOCKED'; $reason = 'official-curseforge-api-key-unavailable'
-            } elseif ($_.format -and $formats -notcontains $_.format) {
-                $reason = 'format-fixture-not-supplied'
-            }
-            [ordered]@{id=$_.id; status=$status; reason=$reason}
+            $availability = Get-CaseAvailability $_ $bhCfKey $formats
+            [ordered]@{id=$_.id; applicable=$availability.applicable; status=$availability.status; reason=$availability.reason}
         });
-        unconfirmed=@(); overall='INCOMPLETE'; script_error=$null
+        unconfirmed=@(); not_applicable=@(); overall='INCOMPLETE'; script_error=$null
     }
     $bhStartInfo = New-Object Diagnostics.ProcessStartInfo
     $bhStartInfo.FileName = $bhExe
@@ -276,15 +296,10 @@ try {
     for ($number=0; $number -lt $bhCases.Count; $number++) {
         $case = $bhCases[$number]
         $record = $bhReceipt['checks'][$number]
-        if ($case.format -eq 'curseforge' -and -not $bhCfKey) {
-            $record['status']='BLOCKED'; $record['reason']='official-curseforge-api-key-unavailable'
-            Write-Host ('BLOCKED: ' + $case.id + ' — ключ официального API CurseForge не настроен; это не PASS.')
-            Save-Receipt
-            continue
-        }
-        if ($case.format -and $formats -notcontains $case.format) {
-            $record['reason']='format-fixture-not-supplied'
-            Write-Host ('NOT_RUN: ' + $case.id + ' — архив этого формата не передан.')
+        $availability = Get-CaseAvailability $case $bhCfKey $formats
+        if (-not $availability.ask) {
+            $record['status']=$availability.status; $record['reason']=$availability.reason
+            Write-Host ($availability.status + ': ' + $case.id + ' — ' + $availability.message)
             Save-Receipt
             continue
         }
@@ -307,7 +322,7 @@ try {
 } catch {
     if ($null -ne $bhReceipt) {
         $bhReceipt['script_error'] = @{exception_type=$_.Exception.GetType().FullName; status='BLOCKED'}
-        $bhReceipt['checks'] += [ordered]@{id='acceptance_helper'; status='BLOCKED'; reason='script-error'}
+        $bhReceipt['checks'] += [ordered]@{id='acceptance_helper'; applicable=$true; status='BLOCKED'; reason='script-error'}
     }
     Write-Warning 'Приёмка не завершена. Записанные результаты сохранены, автоматический PASS не назначен.'
     throw

@@ -1,0 +1,100 @@
+{
+  "import": {
+    "coverage": "Production UI with deterministic local fixtures; not a Windows or Minecraft launch test",
+    "cases": [
+      {
+        "viewport": [
+          1366,
+          768
+        ],
+        "status": "passed",
+        "import_requests": [
+          "/api/build-import/preview",
+          "/api/build-import/manual",
+          "/api/build-import/install",
+          "/api/build-import/state",
+          "/api/build-import/discard"
+        ]
+      },
+      {
+        "viewport": [
+          900,
+          600
+        ],
+        "status": "passed",
+        "import_requests": [
+          "/api/build-import/preview",
+          "/api/build-import/manual",
+          "/api/build-import/install",
+          "/api/build-import/state",
+          "/api/build-import/discard"
+        ]
+      },
+      {
+        "viewport": [
+          640,
+          360
+        ],
+        "status": "passed",
+        "import_requests": [
+          "/api/build-import/preview",
+          "/api/build-import/manual",
+          "/api/build-import/install",
+          "/api/build-import/state",
+          "/api/build-import/discard"
+        ]
+      }
+    ]
+  },
+  "catalog": {
+    "coverage": "Production UI with deterministic local fixtures; not a Windows or Minecraft launch test",
+    "cases": [
+      {
+        "viewport": [
+          1366,
+          768
+        ],
+        "status": "passed",
+        "initial_results": 12,
+        "filtered_results": 0,
+        "restored_results": 12,
+        "search_requests": 2,
+        "reset_new_requests": 0,
+        "filter_metadata_requests": 1,
+        "footer_fully_visible": true
+      },
+      {
+        "viewport": [
+          640,
+          480
+        ],
+        "status": "passed",
+        "initial_results": 12,
+        "filtered_results": 0,
+        "restored_results": 12,
+        "search_requests": 2,
+        "reset_new_requests": 0,
+        "filter_metadata_requests": 1,
+        "footer_fully_visible": true
+      }
+    ]
+  },
+  "powershellProtocol": {
+    "status": "PASS",
+    "command": "BLOCKHARBOR_TEST_POWERSHELL=/workspace/scratch/78379a9fb193/toolchains/powershell-7.7.0/pwsh python -m unittest tests.test_pack_import_acceptance -v",
+    "tests": 5,
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0,
+    "runtime": "PowerShell 7.7.0 on Linux",
+    "coverage": [
+      "actual helper AST parsing",
+      "actual case eligibility",
+      "actual receipt initializer and atomic replacement",
+      "isolated no-key preview vs API import/menu results",
+      "settings seed and application startup safety defaults"
+    ],
+    "windows_powershell_51_acceptance": "NOT_RUN",
+    "windows_exe_and_minecraft_menu": "NOT_RUN"
+  }
+}

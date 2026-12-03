@@ -411,6 +411,7 @@ class ImportService:
             raise ValueError("Выбери заново файл " + row["path"] + ": сохранённая копия не прошла проверку.")
         cache = self._cache_path(row)
         error = None
+        denied = 0
         for url in row["downloads"]:
             lifecycle.check()
             headers = None
@@ -428,13 +429,18 @@ class ImportService:
             except TransferNetworkError as exc:
                 error = exc
                 if exc.status_code in {401, 403, 404}:
-                    with self.lock:
-                        row.update(mode="manual", reason="Источник не разрешил автоматическое скачивание. Выбери точный файл с официальной страницы.")
-                        record["revision"] += 1
-                    break
+                    denied += 1
             except (OSError, ValueError) as exc:
                 error = exc
         if error is not None:
+            lifecycle.check()
+            # One unavailable mirror does not remove the other exact URLs
+            # declared by the pack. Temporary and integrity errors remain
+            # retryable through the same preview, even beside a denied URL.
+            if denied == len(row["downloads"]):
+                with self.lock:
+                    row.update(mode="manual", reason="Источник не разрешил автоматическое скачивание. Выбери точный файл с официальной страницы.")
+                    record["revision"] += 1
             raise error
         if not self._copy_cached(row, destination):
             raise ValueError("Скачанный файл не прошёл проверку перед установкой.")

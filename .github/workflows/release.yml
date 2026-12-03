@@ -58,6 +58,7 @@ jobs:
         run: |
           node tests/window-lifecycle.cjs
           node --test tests/ui-pack-install.cjs
+          node --test tests/ui-build-import.cjs tests/ui-datapacks.cjs
           node --test tests/ui-download-progress.cjs tests/ui-community-recovery.cjs
           node --test tests/ui-multilaunch.cjs tests/ui-ordering.cjs tests/ui-warning-install.cjs
           node --test tests/desktop-runtime.cjs tests/ui-uninstall.cjs

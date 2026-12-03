@@ -37,6 +37,8 @@ class RefinementAPI(FixtureAPI):
         self.trash_counter = 0
         self.exports = []
         self.imports = []
+        self.import_session = None
+        self.import_payload = None
         self.native_exports = {}
         self.native_export_receipts = []
         self.pending_job = None
@@ -116,6 +118,15 @@ class RefinementAPI(FixtureAPI):
         self.pending_job = None
         self.job.update(busy=False, ok=True,
                         message="Запущен Minecraft" if action == "play" else "Операция завершена.")
+
+    def finish_import(self):
+        """Publish only after the new preview/install protocol completes."""
+        assert self.import_session and self.import_session["state"] == "installing"
+        result = {**self.profile, "id": "profile-imported", "name": "Сборка из ZIP"}
+        self.profiles.append(result)
+        self.imports.append(copy.deepcopy(self.import_payload))
+        self.import_session.update(state="complete", revision=3, result=result,
+                                   message="Сборка добавлена.", scan={"status": "not-performed", "message": "Тест интерфейса: антивирус не запускается."})
 
     def action(self, data):
         action = data["action"]
@@ -212,7 +223,8 @@ class RefinementAPI(FixtureAPI):
             route.fulfill(status=409, json={"error": "Копия используется другой операцией."})
             return
         custom = {"/api/feature", "/api/releases", "/api/loaders",
-                  "/api/steam/compatibility", "/api/build-export", "/api/build-import"}
+                  "/api/steam/compatibility", "/api/build-export", "/api/build-import/preview",
+                  "/api/build-import/install", "/api/build-import/state", "/api/build-import/discard"}
         if url.path not in custom:
             return super().route(route)
         self.requests.append({"path": url.path, "query": query})
@@ -230,16 +242,36 @@ class RefinementAPI(FixtureAPI):
             elif url.path == "/api/steam/compatibility":
                 result = {"supported": self.steam_supported, "acknowledged": self.steam_supported, "variants": [],
                           "version": query.get("version", [""])[0], "loader": query.get("loader", [""])[0]}
-            elif url.path == "/api/build-import":
-                assert request.method == "POST" and request.headers.get("content-type") == "application/zip"
+            elif url.path == "/api/build-import/preview":
+                assert request.method == "POST" and request.headers.get("content-type") == "application/octet-stream"
+                assert self.import_session is None, "Fixture received an overlapping import preview"
                 contents = request.post_data_buffer
                 with zipfile.ZipFile(io.BytesIO(contents)) as archive:
                     payload = json.loads(archive.read("fixture.json"))
                 assert payload == {"id": "profile-a", "worlds": False}, "Import lost the exported ZIP contents"
                 assert contents in self.native_exports.values(), "Import bytes differ from the native export receipt"
-                self.imports.append({"bytes": len(contents), "sha256": hashlib.sha256(contents).hexdigest(), "exportPayload": payload})
-                result = {**self.profile, "id": "profile-imported", "name": "Сборка из ZIP"}
-                self.profiles.append(result)
+                self.import_payload = {"bytes": len(contents), "sha256": hashlib.sha256(contents).hexdigest(), "exportPayload": payload}
+                self.import_session = {"token": "native-export-preview", "revision": 1, "state": "preview",
+                                       "format": "blockharbor", "name": "Сборка из ZIP", "minecraft": "1.20.1",
+                                       "loader": "fabric", "supported": True, "warnings": [],
+                                       "files": [{"id": "fixture", "name": "fixture.json", "path": "fixture.json",
+                                                  "mode": "embedded", "required": True, "size": len(contents)}],
+                                       "scan": {"status": "pending"}}
+                result = copy.deepcopy(self.import_session)
+            elif url.path == "/api/build-import/install":
+                assert request.method == "POST" and request.headers.get("content-type") == "application/json"
+                assert self.import_session and self.import_session["state"] == "preview", "Import installed without its preview"
+                assert request.post_data_json == {"token": self.import_session["token"], "revision": self.import_session["revision"], "optional": []}
+                self.import_session.update(state="installing", revision=2, message="Готовим сборку…")
+                result = copy.deepcopy(self.import_session)
+            elif url.path == "/api/build-import/state":
+                assert request.method == "GET" and query["token"] == [self.import_session["token"]]
+                result = copy.deepcopy(self.import_session)
+            elif url.path == "/api/build-import/discard":
+                assert request.method == "POST" and request.post_data_json == {"token": self.import_session["token"]}
+                assert self.import_session["state"] == "complete", "Discard interrupted an owned installation"
+                self.import_session = None
+                result = {"ok": True}
             else:
                 assert request.method == "POST"
                 payload = request.post_data_json
@@ -955,12 +987,32 @@ def check_screens(page, api, output, width, height, case):
     with page.expect_file_chooser() as chooser_event:
         page.locator('[data-act="importBuild"]').click()
     chooser_event.value.set_files({"name": receipt["name"], "mimeType": "application/zip", "buffer": artifact.read_bytes()})
+    install_import = page.locator("[data-import-install]")
+    install_import.wait_for(state="visible")
+    settle(page)
+    assert install_import.is_enabled(), "A verified embedded ZIP should be installable from its preview"
+    assert "BlockHarbor ZIP" in page.locator("[data-import-meta]").inner_text()
+    assert not api.imports and not any(row["id"] == "profile-imported" for row in api.profiles), "Preview published the build before consent"
+    assert api.import_payload["sha256"] == digest and api.import_payload["bytes"] == len(raw), "Preview changed the exported ZIP bytes"
+    check_layout(page, dialog=True)
+    page.screenshot(path=str(output / f"{width}-import-preview.png"))
+    with page.expect_response(lambda reply: urlsplit(reply.url).path == "/api/build-import/install" and reply.request.method == "POST") as install_event:
+        install_import.click()
+    assert install_event.value.status == 200 and install_event.value.json()["state"] == "installing"
+    page.locator("[data-import-progress]").wait_for(state="visible")
+    assert not api.imports and not any(row["id"] == "profile-imported" for row in api.profiles), "Installation published an unfinished build"
+    api.finish_import()
     page.locator('[data-profile="profile-imported"]').wait_for(state="visible")
     settle(page)
     assert len(api.imports) == 1 and api.imports[0]["exportPayload"] == {"id": "profile-a", "worlds": False}
     assert api.imports[0]["sha256"] == digest and api.imports[0]["bytes"] == len(raw), "UI import changed exported ZIP bytes"
     assert page.locator("#buildZipPick").is_enabled()
     case["import"] = copy.deepcopy(api.imports[0])
+    assert not any(row["path"] == "/api/build-import" for row in api.requests), "UI used the retired one-step import endpoint"
+    assert page.locator("[data-import-close]").inner_text() == "Готово"
+    page.locator("[data-import-close]").click()
+    settle(page)
+    assert api.import_session is None, "Closing the completed import did not discard its preview token"
     no_confirmation(page)
     sharing_disabled(page, api)
     for cycle in range(2):

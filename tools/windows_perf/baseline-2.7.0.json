@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "version": "2.7.0",
+  "tag": "v2.7.0",
+  "commit": "fa2bf3a7d7fec1aaae433cb422a2b47e7ddf4515",
+  "release_url": "https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.0",
+  "published_at": "2026-12-02T22:36:43Z",
+  "executable": {
+    "name": "BlockHarbor.exe",
+    "url": "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.0/BlockHarbor.exe",
+    "size": 87900157,
+    "sha256": "204600fc44b8df5e2d797c2db2e089ff644f0107657386cce2aa77edc3571335"
+  },
+  "bootstrap_python": {
+    "version": "3.13.17",
+    "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+    "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
+  },
+  "reference_build": {
+    "minecraft": "1.21.1",
+    "loader": "neoforge",
+    "loader_version": "21.1.267",
+    "memory_mb": 4096,
+    "mode": "local",
+    "extra_user_mods": [],
+    "launcher_managed_skin_components": "normal Play defaults; first Play is an excluded warm-up"
+  },
+  "startup_profile": "new isolated settings table with updates and Steam disabled; the EXE creates the other tables and its default starter metadata during measurement; not a cleared Windows page cache",
+  "phase_timings_in_published_exe": {
+    "payload_verification": null,
+    "payload_extraction": null,
+    "application_data_read": null,
+    "reason": "Published 2.7.0 has no timestamped phase telemetry. Overall EXE/UI measurements and supplemental instrumented preparation are kept separate."
+  }
+}

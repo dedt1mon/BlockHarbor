@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "purpose": "validation of benchmark tooling, not Windows performance results",
+  "baseline_commit": "fa2bf3a7d7fec1aaae433cb422a2b47e7ddf4515",
+  "environment": {
+    "os": "Linux",
+    "python": "3.12.16"
+  },
+  "published_executable": {
+    "executable_sha256": "204600fc44b8df5e2d797c2db2e089ff644f0107657386cce2aa77edc3571335",
+    "payload_sha256": "fa2538960d7d9244b61c0fbe0a4e5990e6a997a2680914af313253d3cb6b896a",
+    "members": 542,
+    "instrumented": false,
+    "preparation_verification": {
+      "packageDigest": "fa2538960d7d9244b61c0fbe0a4e5990e6a997a2680914af313253d3cb6b896a",
+      "receiptFiles": 542
+    },
+    "windows_executed": false
+  },
+  "new_tooling_tests": {
+    "run": 35,
+    "passed": 35,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "existing_regression_tests": {
+    "environment": "Linux",
+    "python": "3.12.16",
+    "modules": [
+      "test_desktop_startup",
+      "test_desktop_window_controls",
+      "test_startup_wait",
+      "test_game_cache",
+      "test_preparation_recovery",
+      "test_preparation_concurrency",
+      "test_network_lifecycle",
+      "test_transfer_reliability",
+      "test_steam_startup",
+      "test_optional_steam",
+      "test_auto_updates",
+      "test_updates",
+      "test_prism",
+      "test_multi_sessions",
+      "test_same_build_launches"
+    ],
+    "tests": 205,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 3,
+    "windows_acceptance": false
+  },
+  "powershell": {
+    "syntax_parser": "7.7.0",
+    "scripts": 2,
+    "errors": 0,
+    "windows_powershell_51_executed": false,
+    "argument_roundtrip_cases": 31,
+    "child_environment_isolation_checked": true,
+    "embedded_csharp": {
+      "source_sha256": "c8452c296226f9f60be4b5ae7a27268ec8880e7f71371274daf8097f0e4a825a",
+      "parser": "PowerShell",
+      "parser_version": "7.7.0",
+      "parser_errors": 0,
+      "embedded_csharp_compiled": true,
+      "csharp_language_version": 5,
+      "x64_input_size": 40,
+      "x64_processentry_size": 568,
+      "runtime_os": "Linux",
+      "windows_execution_verified": false
+    }
+  },
+  "production_files_changed": false,
+  "optimized_executable_built": false,
+  "github_actions_dispatched": 0,
+  "release_published": false,
+  "windows_measurements": {
+    "startup_cold": null,
+    "startup_warm": null,
+    "play_to_menu": null,
+    "preparation_cold": null,
+    "preparation_cached": null,
+    "cancel_resume": null,
+    "interruption_resume": null,
+    "download_body_bytes": null,
+    "reason": "No interactive Windows host available; use the supplied isolated PowerShell 5.1 runner."
+  },
+  "performance_targets": "Choose after the Windows baseline; no percentage promised."
+}

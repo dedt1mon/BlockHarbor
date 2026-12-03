@@ -7,6 +7,7 @@ on:
       - packaging/macos/**
       - tools/build_macos.py
       - tools/smoke_macos_bundle.py
+      - tools/smoke_packaged_backend.py
       - launcher/macos_window.py
       - launcher/desktop_host.py
       - .github/workflows/macos.yml
@@ -54,6 +55,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_macos_packaging.py' -v
           python -m unittest discover -s tests -p 'test_sessions_macos.py' -v
           python -m unittest discover -s tests -p 'test_session*.py' -q
+          python -m unittest discover -s tests -p 'test_packaged_backend_smoke.py' -v
       - name: Verify native Cocoa initialization before packaging
         run: |
           python tools/smoke_macos_bundle.py --source-initialization \
@@ -81,6 +83,14 @@ jobs:
         run: |
           if [ "$MACOS_BUILD_MODE" = internal ]; then app_name=BlockHarbor-Internal.app; else app_name=BlockHarbor.app; fi
           python tools/smoke_macos_bundle.py --app "$RUNNER_TEMP/BlockHarbor-macOS/$app_name" --output "$RUNNER_TEMP/BlockHarbor-macOS/cocoa-smoke.json"
+      - name: Initialize the packaged backend and serve its production assets
+        run: |
+          if [ "$MACOS_BUILD_MODE" = internal ]; then app_name=BlockHarbor-Internal.app; else app_name=BlockHarbor.app; fi
+          version=$(python -c 'from launcher.version import VERSION; print(VERSION)')
+          python tools/smoke_packaged_backend.py \
+            --app "$RUNNER_TEMP/BlockHarbor-macOS/$app_name" \
+            --expected-version "$version" \
+            --output "$RUNNER_TEMP/BlockHarbor-macOS/backend-smoke.json"
       - name: Upload test artifact, never a public release
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -43,8 +43,16 @@ jobs:
           python3 -m unittest discover -s tests -p test_flatpak_packaging.py -v
           python3 -m unittest discover -s tests -p test_linux_native_smoke.py -v
           python3 -m unittest discover -s tests -p test_flatpak_standalone.py -v
+          python3 -m unittest discover -s tests -p test_packaged_backend_smoke.py -v
       - name: Install then update from the same signed local repository
         run: xvfb-run -a dbus-run-session -- python3 tools/smoke_flatpak_update.py --output "$RUNNER_TEMP/flatpak-verification"
+      - name: Initialize the installed backend and serve its production assets
+        run: |
+          version=$(python3 -c 'from launcher.version import VERSION; print(VERSION)')
+          xvfb-run -a dbus-run-session -- python3 tools/smoke_packaged_backend.py \
+            --flatpak --expected-version "$version" \
+            --update-report "$RUNNER_TEMP/flatpak-verification/flatpak-update-smoke.json" \
+            --output "$RUNNER_TEMP/flatpak-verification/flatpak-backend-smoke.json"
       - name: Render the installed GTK WebKit window after updating
         run: |
           xvfb-run -a dbus-run-session -- python3 tools/smoke_linux_bundle.py \
@@ -73,6 +81,7 @@ jobs:
             ${{ runner.temp }}/flatpak-verification/after/FLATPAK-TEST-README.txt
             ${{ runner.temp }}/flatpak-verification/before/flatpak-build.json
             ${{ runner.temp }}/flatpak-verification/flatpak-update-smoke.json
+            ${{ runner.temp }}/flatpak-verification/flatpak-backend-smoke.json
             ${{ runner.temp }}/flatpak-verification/flatpak-native-host-smoke.json
             ${{ runner.temp }}/flatpak-verification/flatpak-standalone-install-smoke.json
           if-no-files-found: warn

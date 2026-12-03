@@ -178,6 +178,20 @@ class MacOSRecipeTests(unittest.TestCase):
 
 
 class CocoaProtocolTests(unittest.TestCase):
+    def test_incoming_navigation_block_has_a_callable_void_integer_signature(self):
+        index, value_type = macos_window.BLOCK_CALLBACKS["webView:decidePolicyForNavigationAction:decisionHandler:"]
+        block = macos_window.block_metadata(index, value_type)["arguments"][4]
+        self.assertEqual(block["type"], b"@?")
+        self.assertEqual(block["callable"]["retval"]["type"], b"v")
+        self.assertEqual(block["callable"]["arguments"], {0: {"type": b"^v"}, 1: {"type": b"q"}})
+
+    def test_delegate_block_positions_include_self_and_cmd(self):
+        for selector, (index, value_type) in macos_window.BLOCK_CALLBACKS.items():
+            with self.subTest(selector=selector):
+                self.assertEqual(index, selector.count(":") + 1)
+                callback = macos_window.block_metadata(index, value_type)["arguments"][index]["callable"]
+                self.assertEqual(len(callback["arguments"]), 1 if value_type is None else 2)
+
     def test_delegate_signature_comes_from_its_runtime_protocol(self):
         class Protocol:
             def descriptionForInstanceMethod_(self, selector):

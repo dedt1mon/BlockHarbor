@@ -16,6 +16,26 @@ from urllib.parse import urlsplit
 
 
 COMMANDS = frozenset({"focus", "hide", "close", "minimize", "maximize"})
+# Incoming Objective-C blocks need their callable ABI in addition to a method's
+# @? type. These match the pinned WebKit 13.1 bridge metadata and Apple headers.
+BLOCK_CALLBACKS = {
+    "webView:decidePolicyForNavigationAction:decisionHandler:": (4, b"q"),
+    "webView:decidePolicyForNavigationResponse:decisionHandler:": (4, b"q"),
+    "download:decideDestinationUsingResponse:suggestedFilename:completionHandler:": (5, b"@"),
+    "webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:": (5, b"@"),
+    "webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:": (5, None),
+    "webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:": (5, b"Z"),
+    "webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:": (6, b"@"),
+}
+
+
+def block_metadata(argument, value_type):
+    arguments = {0: {"type": b"^v"}}  # The block itself is an implicit argument.
+    if value_type is not None:
+        arguments[1] = {"type": value_type}
+    return {"arguments": {argument: {"type": b"@?", "callable": {
+        "retval": {"type": b"v"}, "arguments": arguments,
+    }}}}
 
 
 def store_identifier(profile):
@@ -143,7 +163,11 @@ def run(config):
     def native_method(protocol, selector):
         return objc.signature(protocol_signature(protocols[protocol], selector))
 
-    class Delegate(NSObject, protocols=list(protocols.values())):
+    for selector, (argument, value_type) in BLOCK_CALLBACKS.items():
+        objc.registerMetaDataForSelector(b"BlockHarborMacHostDelegate", selector.encode("ascii"),
+                                         block_metadata(argument, value_type))
+
+    class BlockHarborMacHostDelegate(NSObject, protocols=list(protocols.values())):
         @native_method("NSApplicationDelegate", "applicationShouldTerminateAfterLastWindowClosed:")
         def applicationShouldTerminateAfterLastWindowClosed_(self, application):
             return True
@@ -271,7 +295,7 @@ def run(config):
             alert.addButtonWithTitle_("Отмена")
             completion(str(field.stringValue()) if alert.runModal() == NSAlertFirstButtonReturn else None)
 
-    delegate = Delegate.alloc().init()
+    delegate = BlockHarborMacHostDelegate.alloc().init()
     window.setDelegate_(delegate)
     app.setDelegate_(delegate)
     view.setNavigationDelegate_(delegate)

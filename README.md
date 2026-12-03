@@ -1,20 +1,19 @@
-# BlockHarbor 2.7.0
+# BlockHarbor 2.7.1
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft для игры с друзьями через Steam. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Скачать BlockHarbor 2.7.0](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.0)** · [Последний выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+**[Скачать BlockHarbor 2.7.1](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.1)** · [Последний выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
 
-## Кандидат следующего выпуска 2.7.1
+## Что изменилось в 2.7.1
 
-В рабочей ветке подготовлены импорт готовых сборок, датапаки для одного мира или
-всей выбранной сборки, официальный профиль BTA 8.0.1 и изолированная проверка
-Minecraft 1.12.2 на Cleanroom. Публичная версия пока **2.7.0**; ссылка скачивания
-выше ведёт на неё. Cleanroom в обычном окне создания сборки появится после
-успешной приёмки на Windows с физической видеокартой.
+- Импорт собственных ZIP, Modrinth `.mrpack` и одного официального профиля **BTA 8.0.1** через **Сборки → Загрузить сборку**.
+- Датапаки в выбранный мир или во все миры одной сборки **NeoForge 1.21.1** через Paxi с явным согласием на необходимые моды.
+- Кнопки создания и импорта сборок убраны из **Профиля**.
+- Подготовлен изолированный тестовый комплект **Cleanroom 1.12.2**. Пункт в обычном окне создания сборки остаётся закрыт до целевой приёмки на Windows с физической видеокартой; прирост FPS не обещается.
 
-[Состав кандидата 2.7.1](docs/releases/v2.7.1.md) ·
+[Описание выпуска 2.7.1](docs/releases/v2.7.1.md) ·
 [Как проверить BTA и Cleanroom](docs/testing/legacy-windows-acceptance.md) ·
-[Результаты проверок кандидата](docs/testing/legacy-validation-2026-12-03.md)
+[Результаты проверок](docs/testing/legacy-validation-2026-12-03.md)
 
 ## Что изменилось в 2.7.0
 

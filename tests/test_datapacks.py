@@ -22,7 +22,11 @@ def pack_bytes(fmt=48, *, pack=None, files=None):
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("pack.mcmeta", json.dumps({"pack": pack or {"pack_format": fmt, "description": "Scope test"}}))
         for name, data in files or [("data/scope/function/hello.mcfunction", "say datapack-test")]:
-            archive.writestr(name, data)
+            # ZipInfo normalizes backslashes on Windows. Preserve deliberately
+            # malformed wire names so this still exercises the archive guard.
+            entry = zipfile.ZipInfo(name)
+            entry.filename = entry.orig_filename = name
+            archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
     return output.getvalue()
 
 
@@ -522,8 +526,11 @@ class DatapackMetadataTests(unittest.TestCase):
 
     def test_traversal_symlinks_duplicate_names_and_bombs_are_rejected(self):
         for name in ("../outside", "/absolute", "data\\escape", "data/ns/./bad", "data/ns/C:drive"):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                self.inspect(pack_bytes(files=[(name, "bad")]))
+            with self.subTest(name=name):
+                raw = pack_bytes(files=[(name, "bad")])
+                self.assertIn(name.encode("ascii"), raw, "The ZIP must contain the malformed wire name")
+                with self.assertRaises(ValueError):
+                    self.inspect(raw)
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w") as archive:
             archive.writestr("pack.mcmeta", '{"pack":{"pack_format":48}}')

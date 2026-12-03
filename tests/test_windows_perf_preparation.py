@@ -135,7 +135,9 @@ class OwnershipTests(unittest.TestCase):
                 before = dict(os.environ)
                 env = probe.isolated_environment(root)
                 self.assertEqual(dict(os.environ), before)
-                self.assertEqual(env["SystemRoot"], "C:\\Windows")
+                # Windows normalizes os.environ keys to uppercase; the child
+                # receives the same case-insensitive system variable.
+                self.assertEqual({key.upper(): value for key, value in env.items()}["SYSTEMROOT"], "C:\\Windows")
                 self.assertEqual(env["PATH"], "C:\\Windows\\System32")
                 self.assertNotIn("PYTHONPATH", env)
                 for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
@@ -322,7 +324,7 @@ class TraceHTTPTests(unittest.TestCase):
 
     def test_partial_identity_range_and_count_survive_instrumentation(self):
         with tempfile.TemporaryDirectory() as temp:
-            cache, url = Path(temp), self.base + "/range"
+            cache, url = Path(temp).resolve(), self.base + "/range"
             digest = hashlib.sha1(self.body).hexdigest()
             path = cache / "installer.part"
             path.write_bytes(self.body[:1024])
@@ -339,7 +341,7 @@ class TraceHTTPTests(unittest.TestCase):
 
     def test_requested_resume_offset_does_not_claim_server_accepted_range(self):
         with tempfile.TemporaryDirectory() as temp:
-            cache, url = Path(temp), self.base + "/ignore-range"
+            cache, url = Path(temp).resolve(), self.base + "/ignore-range"
             digest = hashlib.sha1(self.body).hexdigest()
             path = cache / "installer.part"
             path.write_bytes(self.body[:1024])

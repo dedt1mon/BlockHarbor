@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import io
 import json
@@ -50,7 +51,14 @@ def package(extra=()):
         for name in REQUIRED:
             archive.writestr(name, (name + "\n").encode())
         for name, value in extra:
-            archive.writestr(name, value)
+            if isinstance(name, str):
+                # ZipInfo normalizes backslashes on Windows; malformed archive
+                # fixtures must retain their actual unsafe on-disk filename.
+                entry = zipfile.ZipInfo(name)
+                entry.filename = entry.orig_filename = name
+            else:
+                entry = name  # Preserve the symlink fixture's metadata.
+            archive.writestr(entry, value, compress_type=zipfile.ZIP_DEFLATED)
     payload = stream.getvalue()
     image = bytearray(512)
     image[:2] = b"MZ"
@@ -151,7 +159,7 @@ class FixtureAndIdentityTests(unittest.TestCase):
             with patch.dict(os.environ):
                 result = runner.seed_empty(app, case, NONCE)
                 self.assertNotEqual(Path(result["data_root"]), Path(os.environ["LOCALAPPDATA"]) / "BlockHarbor")
-            with sqlite3.connect(case / "data" / "settings.sqlite3") as database:
+            with closing(sqlite3.connect(case / "data" / "settings.sqlite3")) as database:
                 tables = database.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
                 settings = dict(database.execute("SELECT key,value FROM settings"))
             self.assertEqual(tables, [("settings",)])

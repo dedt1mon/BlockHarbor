@@ -52,14 +52,17 @@ $warningTexts = New-Object 'Collections.Generic.List[string]'
 class WindowsPerfUIRuntimeTests(unittest.TestCase):
     def run_powershell(self, body, *, source=SOURCE, fixtures=None):
         with tempfile.TemporaryDirectory() as temp:
-            script = Path(temp) / "ui-runtime-contract.ps1"
+            # Resolve Windows 8.3 TEMP aliases before the actual runner applies
+            # its unchanged containment checks to PowerShell-generated paths.
+            root = Path(temp).resolve()
+            script = root / "ui-runtime-contract.ps1"
             script.write_text(PREFIX + body, encoding="utf-8-sig")
             for name, content in (fixtures or {}).items():
-                (Path(temp) / name).write_text(content, encoding="utf-8")
+                (root / name).write_text(content, encoding="utf-8")
             result = subprocess.run(
                 [POWERSHELL, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                  "-File", str(script), "-SourcePath", str(source),
-                 "-FixtureRoot", temp, "-PythonExecutable", sys.executable],
+                 "-FixtureRoot", str(root), "-PythonExecutable", sys.executable],
                 capture_output=True, text=True, encoding="utf-8", timeout=20,
             )
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)

@@ -36,26 +36,22 @@ Python-зависимости из `requirements.txt` закреплены по 
 Путь определяется через `XDG_DATA_HOME`, а не из `/app` и не из текущего каталога.
 Обновление заменяет пакет, сохраняя пользовательские сборки, настройки и миры.
 Не удаляйте данные приложения командой удаления с `--delete-data` при проверке
-обновления. Windows updater для этого пакета выключен: интерфейс предлагает
-Discover/центр приложений или `flatpak update io.github.dedt1mon.BlockHarbor`.
+обновления. Windows updater для этого пакета выключен. При установке из
+репозитория используются Discover/центр приложений или
+`flatpak update io.github.dedt1mon.BlockHarbor`. Отдельный `.flatpak` не подключает
+remote: следующий пакет устанавливают из того же источника.
 
 ## Что проверяет автоматическая сборка
 
-На этапе подготовки 2.7.2 workflow `.github/workflows/flatpak.yml` и платформенный
-код находятся в `feature/platform-installers-20261203`. Стабильная ветка `main`
-пока сохраняет Windows 2.7.1 без этих изменений. Рабочий путь проверки сейчас —
-push в ветку `feature/platform-installers-*`, затем просмотр соответствующего
-запуска **Flatpak test package and update channel** в GitHub Actions. Он создаёт
-внутренний артефакт и не запускает `publish-test`.
+Начиная с 2.7.2 workflow `.github/workflows/flatpak.yml` и платформенный код
+входят в основную ветку. Проверка **Flatpak test package and update channel**
+запускается при изменениях кода в `main`, `preview/**` и
+`feature/platform-installers-*`. Обычный push создаёт артефакт проверки и
+не включает публикацию постоянного канала `publish-test`.
 
-В YAML также объявлен `workflow_dispatch`, но для кнопки **Run workflow** файл
-workflow должен присутствовать в default branch репозитория. Перед описанной
-ниже ручной публикацией сначала требуется интегрировать туда платформенные
-изменения вместе со скриптами сборки, manifest и runtime-кодом; перенос одного
-YAML не подготовит рабочий установщик. После интеграции можно выбрать нужную
-ветку в **Actions → Flatpak test package and update channel → Run workflow**.
-Это условие ручного запуска, а не сообщение о состоявшейся интеграции или
-публикации. См. [инструкцию GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+Для ручного запуска выбирают ветку в
+**Actions → Flatpak test package and update channel → Run workflow**.
+См. [инструкцию GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
 На одноразовом Ubuntu runner workflow:
 

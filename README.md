@@ -1,10 +1,15 @@
-# BlockHarbor 2.7.1
+# BlockHarbor 2.7.2
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft для игры с друзьями через Steam. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Скачать BlockHarbor 2.7.1](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.1)** · [Последний выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+**[Скачать BlockHarbor 2.7.2](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.2)** · [Последний выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
 
-## Установщики Linux, SteamOS и macOS — тестовый этап 2.7.2
+## Что изменилось в 2.7.2
+
+Windows получает обычный установщик и portable EXE. Вместе с выпуском доступен
+**тестовый Linux x86-64 Flatpak**; его имя содержит `test`, а условия проверки
+перечислены в приложенном `platform-testing-README.txt`. Пакеты и нативные отчёты
+проверяются по одному исходному коммиту до публикации релиза.
 
 Для Linux x86-64 подготовлен Flatpak с постоянным ID `io.github.dedt1mon.BlockHarbor`.
 Проверка CI строит два последовательных пакета 2.7.2 с разными OSTree commit,
@@ -14,12 +19,16 @@
 Для публикации тестового HTTPS-репозитория требуются постоянный ключ GPG и
 настроенный GitHub Pages. Ссылка `.flatpakref` публикуется вместе с реальным репозиторием.
 
-Для Apple Silicon готовится отдельный DMG для macOS 15 и новее. Без Developer ID,
-нотарификации и приёмки на чистом Mac это **внутренняя тестовая сборка**.
+Для Apple Silicon собирается отдельный DMG для macOS 15 и новее. Без Developer ID,
+нотарификации и приёмки на чистом Mac это **внутренняя тестовая сборка**,
+доступная в артефактах соответствующего задания macOS в GitHub Actions.
+Этот `INTERNAL.dmg` не включается в публичные установщики релиза; публичный
+архив доказательств содержит отчёты и ссылку на проверку.
 Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей на двух устройствах
 пока не заявлены как проверенные. Старые профили BTA/Cleanroom поддерживают только
 закреплённые runtime Windows/Linux x64; нативный ARM64 лаунчер не меняет это ограничение.
 
+[Описание выпуска 2.7.2](docs/releases/v2.7.2.md) ·
 [Flatpak и тестовый канал](docs/linux-flatpak.md) · [Apple Silicon DMG](docs/macos.md) ·
 [Матрица приёмки платформ](docs/testing/platform-acceptance.md)
 
@@ -71,7 +80,7 @@ Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей н�
 
 ## Установка и первый запуск
 
-1. Скачай **BlockHarbor-Setup-2.7.1.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.1) и открой двойным щелчком. Мастер установки работает на русском языке.
+1. Скачай **BlockHarbor-Setup-2.7.2.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.2) и открой двойным щелчком. Мастер установки работает на русском языке.
 2. Выбери папку приложения. По умолчанию используется `%LOCALAPPDATA%\Programs\BlockHarbor` для текущего пользователя Windows.
 3. Отметь **Создать ярлык на рабочем столе**, если он нужен. Установщик также добавит BlockHarbor в список приложений меню **Пуск**. Можно отдельно выбрать помощь с закреплением на панели задач и на начальном экране. После установки мастер покажет инструкции и предложит открыть установленный ярлык в Проводнике; само закрепление подтверждается через меню Windows.
 4. Заверши установку и открой BlockHarbor через ярлык. Встроенный пакет включает Python, библиотеки и интерфейс. Первая распаковка выполняется без консоли; после открытия интерфейса результат подготовки сохраняется в истории уведомлений. До распаковки встроенной среды интерфейс ещё не запущен.
@@ -257,10 +266,10 @@ py -3.13 -m venv .venv
 
 ```powershell
 py -3.13 tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.1.exe --version 2.7.1 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
+py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.2.exe --version 2.7.2 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
 ```
 
-Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.1 --installer ..\BlockHarbor-Setup-2.7.1.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
+Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.2 --installer ..\BlockHarbor-Setup-2.7.2.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
 
 Если NSIS отсутствует в `PATH`, укажи компилятор явно через `--makensis "C:\Program Files (x86)\NSIS\makensis.exe"`. Для переносимого компилятора можно передать каталог данных NSIS через `--nsisdir`. Обе команды сборки принимают `--go` с путём к компилятору Go. Самостоятельный `BlockHarbor.exe` также запускается двойным щелчком и содержит тот же пакет приложения.
 

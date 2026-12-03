@@ -28,7 +28,7 @@ def data_root():
 def external_updates():
     if flatpak():
         return {"kind": "flatpak", "title": "Обновления Flatpak",
-                "message": "Обновляй BlockHarbor через центр приложений (Discover) или тот же репозиторий Flatpak. Сборки и миры хранятся отдельно от пакета приложения.",
+                "message": "Если BlockHarbor установлен из репозитория, обновляй его через центр приложений (Discover) или flatpak update. Отдельный файл .flatpak не подключает канал обновлений: новую версию нужно установить из того же источника. Сборки и миры хранятся отдельно от пакета приложения.",
                 "command": "flatpak update " + APP_ID}
     if sys.platform == "darwin":
         return {"kind": "macos", "title": "Обновления macOS",

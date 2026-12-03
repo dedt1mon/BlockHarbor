@@ -2,7 +2,7 @@ name: Flatpak test package and update channel
 
 on:
   push:
-    branches: ['feature/platform-installers-*']
+    branches: [main, 'preview/**', 'feature/platform-installers-*']
     paths-ignore:
       - docs/**
       - README.md

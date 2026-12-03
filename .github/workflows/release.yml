@@ -6,6 +6,8 @@ on:
     paths:
       - launcher/version.py
       - .github/workflows/release.yml
+      - tools/collect_platform_release.py
+      - tests/test_platform_release_collector.py
   workflow_dispatch:
 
 permissions:

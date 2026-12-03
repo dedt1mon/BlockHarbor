@@ -265,8 +265,13 @@ def select_artifact(payload, run, job, spec, expected):
     require(isinstance(artifacts, list) and payload.get("total_count") == len(artifacts)
             and len(artifacts) <= 100, "Artifact results are incomplete or malformed")
     name = spec["artifact"].format(sha=expected.sha)
-    matches = [item for item in artifacts if isinstance(item, dict) and item.get("name") == name]
-    require(len(matches) == 1, "The platform run has no unique expected artifact")
+    started, completed = timestamp(job["started_at"]), timestamp(job["completed_at"])
+    # GitHub retains same-name artifacts from earlier attempts of a rerun.
+    # Select within the current successful job, never by highest artifact ID
+    # or by falling back to a stale attempt after a current candidate fails.
+    named = [item for item in artifacts if isinstance(item, dict) and item.get("name") == name]
+    matches = [item for item in named if started <= timestamp(item.get("created_at")) <= completed]
+    require(len(matches) == 1, "The current native job has no unique expected artifact")
     artifact = matches[0]
     workflow = artifact.get("workflow_run", {})
     require(positive_int(artifact.get("id")) and artifact.get("expired") is False

@@ -332,6 +332,59 @@ class CollectorFixture(unittest.TestCase):
             self.collect()
         self.assert_unpublished()
 
+    def select_linux_artifact(self, rows):
+        return collector.select_artifact(
+            {"total_count": len(rows), "artifacts": rows}, self.runs["linux"],
+            self.jobs["linux"], collector.WORKFLOWS["linux"], self.expected)
+
+    def stale_artifact(self):
+        # Real reruns can retain a stale artifact with a higher numeric ID.
+        return {**copy.deepcopy(self.artifacts["linux"]), "id": 999,
+                "created_at": "2026-12-04T09:59:59Z"}
+
+    def test_retained_stale_artifact_does_not_hide_the_current_job_artifact(self):
+        current = self.artifacts["linux"]
+        selected = self.select_linux_artifact([self.stale_artifact(), current])
+        self.assertEqual(selected["id"], current["id"])
+        self.assertLess(selected["id"], 999)
+
+    def test_two_same_name_artifacts_inside_current_job_are_ambiguous(self):
+        current = self.artifacts["linux"]
+        second = {**copy.deepcopy(current), "id": 998, "created_at": "2026-12-04T10:19:58Z"}
+        with self.assertRaises(collector.CollectionError):
+            self.select_linux_artifact([self.stale_artifact(), current, second])
+
+    def test_same_name_artifact_with_unreadable_timestamp_is_not_silently_ignored(self):
+        stale = {**self.stale_artifact(), "created_at": "not-a-timestamp"}
+        with self.assertRaises(collector.CollectionError):
+            self.select_linux_artifact([stale, self.artifacts["linux"]])
+
+    def test_invalid_current_artifact_cannot_fall_back_to_a_stale_valid_one(self):
+        current = self.artifacts["linux"]
+        for changes in (
+            {"digest": "sha256:not-a-digest"},
+            {"workflow_run": {**current["workflow_run"], "head_sha": "9" * 40}},
+            {"workflow_run": {**current["workflow_run"], "head_repository_id": 99}},
+            {"expired": True},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(collector.CollectionError):
+                self.select_linux_artifact([self.stale_artifact(), {**current, **changes}])
+
+    def test_current_zip_digest_failure_cannot_use_retained_previous_bytes(self):
+        current = {**copy.deepcopy(self.artifacts["linux"]), "digest": "sha256:" + "9" * 64}
+        rows = [self.stale_artifact(), current]
+        original_read = self.client.read
+
+        def read(endpoint):
+            if f"/runs/{self.runs['linux']['id']}/artifacts?" in endpoint:
+                return {"total_count": len(rows), "artifacts": rows}
+            return original_read(endpoint)
+
+        with patch.object(self.client, "read", side_effect=read), \
+                self.assertRaisesRegex(collector.CollectionError, "ZIP SHA-256"):
+            self.collect()
+        self.assert_unpublished()
+
     def test_successful_workflow_does_not_hide_skipped_packaging_job(self):
         self.jobs["macos"]["conclusion"] = "skipped"
         with self.assertRaises(collector.CollectionError):

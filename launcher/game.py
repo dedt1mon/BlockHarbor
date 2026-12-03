@@ -1237,7 +1237,9 @@ def login(client_id: str, status: Status = _quiet) -> dict:
     with server:
         server.timeout = 0.5
         status("Войди в Microsoft в открывшемся браузере.")
-        if not webbrowser.open(url):
+        from . import platforms, system_browser
+        opened = system_browser.open(url) if platforms.flatpak() else webbrowser.open(url)
+        if not opened:
             raise RuntimeError("Не удалось открыть системный браузер для входа.")
         deadline = time.monotonic() + 180
         while not result and time.monotonic() < deadline:

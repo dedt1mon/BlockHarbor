@@ -150,10 +150,10 @@ class RegisteredFrameLifecycleTests(unittest.TestCase):
             self.frame.user.ShowWindow.call_args_list, [call(84, 0), call(84, 5)]
         )
 
-    def test_default_browser_window_stays_visible_and_no_new_tab_opens_on_exit(self):
+    def test_unowned_browser_fallback_stays_visible_on_other_platforms(self):
         self.host.native = None
         with (
-            patch.object(window.sys, "platform", "linux"),
+            patch.object(window.sys, "platform", "freebsd"),
             patch.object(window, "browser_executables", return_value=[]),
             patch.object(window.webbrowser, "open", return_value=True) as open_tab,
         ):

@@ -4,6 +4,24 @@
 
 **[Скачать BlockHarbor 2.7.1](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.1)** · [Последний выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
 
+## Установщики Linux, SteamOS и macOS — тестовый этап 2.7.2
+
+Для Linux x86-64 подготовлен Flatpak с постоянным ID `io.github.dedt1mon.BlockHarbor`.
+Проверка CI строит две версии, устанавливает первую из подписанного локального
+репозитория и обновляет её через тот же канал с проверкой сохранности данных.
+Этот локальный тест ещё не является доступным игрокам постоянным каналом.
+Для публикации тестового HTTPS-репозитория требуются постоянный ключ GPG и
+настроенный GitHub Pages. Ссылка `.flatpakref` публикуется вместе с реальным репозиторием.
+
+Для Apple Silicon готовится отдельный DMG для macOS 15 и новее. Без Developer ID,
+нотарификации и приёмки на чистом Mac это **внутренняя тестовая сборка**.
+Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей на двух устройствах
+пока не заявлены как проверенные. Старые профили BTA/Cleanroom поддерживают только
+закреплённые runtime Windows/Linux x64; нативный ARM64 лаунчер не меняет это ограничение.
+
+[Flatpak и тестовый канал](docs/linux-flatpak.md) · [Apple Silicon DMG](docs/macos.md) ·
+[Матрица приёмки платформ](docs/testing/platform-acceptance.md)
+
 ## Что изменилось в 2.7.1
 
 - Импорт собственных ZIP, Modrinth `.mrpack` и одного официального профиля **BTA 8.0.1** через **Сборки → Загрузить сборку**.

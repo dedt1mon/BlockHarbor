@@ -1,0 +1,34 @@
+{
+  "app-id": "io.github.dedt1mon.BlockHarbor",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "49",
+  "sdk": "org.gnome.Sdk",
+  "command": "blockharbor",
+  "branch": "test",
+  "finish-args": [
+    "--share=network",
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=x11",
+    "--socket=pulseaudio",
+    "--device=dri",
+    "--env=GTK_USE_PORTAL=1"
+  ],
+  "modules": [
+    "python-dependencies.json",
+    {
+      "name": "blockharbor",
+      "buildsystem": "simple",
+      "build-commands": [
+        "install -d /app/share/blockharbor /app/bin /app/share/applications /app/share/metainfo /app/share/icons/hicolor/scalable/apps",
+        "cp -a main.py launcher ui bundled source /app/share/blockharbor/",
+        "install -m644 THIRD_PARTY.md requirements.txt package-info.json /app/share/blockharbor/",
+        "install -m755 packaging/flatpak/blockharbor /app/bin/blockharbor",
+        "install -m644 packaging/flatpak/io.github.dedt1mon.BlockHarbor.desktop /app/share/applications/",
+        "install -m644 packaging/flatpak/io.github.dedt1mon.BlockHarbor.metainfo.xml /app/share/metainfo/",
+        "install -m644 ui/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.dedt1mon.BlockHarbor.svg"
+      ],
+      "sources": [{"type": "dir", "path": "source"}]
+    }
+  ]
+}

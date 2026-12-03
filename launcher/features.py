@@ -7,7 +7,7 @@ COMMUNITY_SHARING_ENABLED = False
 
 def capabilities():
     from . import cleanroom
-    return {"communitySharing": COMMUNITY_SHARING_ENABLED, "cleanroom": cleanroom.RELEASE_READY}
+    return {"communitySharing": COMMUNITY_SHARING_ENABLED, "cleanroom": cleanroom.availability()["supported"]}
 
 
 def require_community_sharing():

@@ -113,6 +113,11 @@
   function releaseMarkup() {
     const check = button("updateCheck", data?.autoChecking ? "Проверяем обновления" : "Проверить обновления", "refresh", "", Boolean(data?.autoChecking));
     if (!data) return `<p class="muted">Получаем состояние обновлений…</p><div class="updater-actions"><div class="actions">${check}</div></div>`;
+    if (data.managedUpdate) {
+      const managed = data.managedUpdate;
+      return `<h3>${esc(managed.title)}</h3><p class="muted">${esc(managed.message)}</p>` +
+        (managed.command ? `<p><code>${esc(managed.command)}</code></p>` : "");
+    }
     const release = data.release;
     const tasks = (data.transfers?.tasks || []).filter(task => task.category === "launcher-update");
     const download = tasks.find(task => activeTransfers.has(task.state));
@@ -189,10 +194,12 @@
     const automatic = document.querySelector("#automaticUpdates");
     if (automatic && !savingAutomatic) {
       automatic.checked = Boolean(data.autoEnabled);
-      automatic.disabled = false;
+      automatic.disabled = Boolean(data.managedUpdate);
+      const label = automatic.closest("label");
+      if (label) label.hidden = Boolean(data.managedUpdate);
     }
     const automaticStatus = document.querySelector("#automaticUpdateStatus");
-    if (automaticStatus) automaticStatus.textContent = !data.autoEnabled
+    if (automaticStatus) automaticStatus.textContent = data.managedUpdate ? "" : !data.autoEnabled
       ? "Автоматическое обновление выключено. Ручные действия доступны ниже."
       : data.autoFailure && data.autoFailure.version === data.release?.version
         ? `Автоустановка версии ${data.autoFailure.version} приостановлена после ошибки. Повторить можно кнопкой «Установить обновление».`

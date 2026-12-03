@@ -1,0 +1,260 @@
+"""Native Apple Silicon desktop host. Imported only in its dedicated child process.
+
+The backend owns the account and game data. WebKit receives only the authenticated
+loopback page; its native dialogs grant access to files explicitly selected by the
+player. No Objective-C framework is imported on Windows or Linux.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import threading
+import uuid
+from urllib.parse import urlsplit
+
+
+COMMANDS = frozenset({"focus", "hide", "close", "minimize", "maximize"})
+
+
+def store_identifier(profile):
+    """Keep each private launcher window's WebKit store stable across updates."""
+    return str(uuid.UUID(bytes=hashlib.sha256(str(profile).encode("utf-8")).digest()[:16]))
+
+
+def external_https(url):
+    try:
+        parsed = urlsplit(url)
+        return (parsed.scheme == "https" and bool(parsed.hostname)
+                and not parsed.username and not parsed.password
+                and parsed.port in {None, 443} and not any(c.isspace() for c in url))
+    except (TypeError, ValueError):
+        return False
+
+
+def read_commands(stream, dispatch):
+    """An EOF means the owning backend has gone away; close this window too."""
+    try:
+        while True:
+            line = stream.readline(4097)
+            if not line or len(line) > 4096 or not line.endswith("\n"):
+                break
+            try:
+                value = json.loads(line)
+            except (ValueError, TypeError):
+                continue
+            if (isinstance(value, dict) and isinstance(value.get("command"), str)
+                    and value["command"] in COMMANDS):
+                dispatch(value["command"])
+    finally:
+        dispatch("close")
+
+
+def run(config):
+    if sys.platform != "darwin":
+        raise RuntimeError("The Cocoa desktop host requires macOS.")
+
+    import objc
+    from AppKit import (
+        NSAlert, NSAlertFirstButtonReturn, NSApplication,
+        NSApplicationActivationPolicyRegular, NSBackingStoreBuffered,
+        NSMakeRect, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSSavePanel, NSTextField, NSWindow,
+        NSWindowStyleMaskClosable, NSWindowStyleMaskMiniaturizable,
+        NSWindowStyleMaskResizable, NSWindowStyleMaskTitled, NSWorkspace,
+    )
+    from Foundation import NSObject, NSURL, NSURLRequest, NSUUID
+    from PyObjCTools import AppHelper
+    from WebKit import (
+        WKNavigationActionPolicyAllow, WKNavigationActionPolicyCancel, WKNavigationActionPolicyDownload,
+        WKNavigationResponsePolicyAllow, WKNavigationResponsePolicyCancel, WKNavigationResponsePolicyDownload,
+        WKNavigationTypeLinkActivated, WKWebView, WKWebViewConfiguration,
+        WKWebsiteDataStore,
+    )
+    from .desktop_host import allowed_navigation, ready
+
+    parsed = urlsplit(config["url"])
+    origin = parsed.scheme + "://" + parsed.netloc
+    if not allowed_navigation(config["url"], origin):
+        raise ValueError("Invalid launcher origin.")
+    app = NSApplication.sharedApplication()
+    app.setActivationPolicy_(NSApplicationActivationPolicyRegular)
+    menu = NSMenu.alloc().init()
+    app_item = NSMenuItem.alloc().init()
+    app_menu = NSMenu.alloc().initWithTitle_("BlockHarbor")
+    app_menu.addItemWithTitle_action_keyEquivalent_("Завершить BlockHarbor", "terminate:", "q")
+    app_item.setSubmenu_(app_menu)
+    menu.addItem_(app_item)
+    edit_item = NSMenuItem.alloc().init()
+    edit_menu = NSMenu.alloc().initWithTitle_("Правка")
+    for title, action, key in (("Вырезать", "cut:", "x"), ("Копировать", "copy:", "c"),
+                               ("Вставить", "paste:", "v"), ("Выделить всё", "selectAll:", "a")):
+        edit_menu.addItemWithTitle_action_keyEquivalent_(title, action, key)
+    edit_item.setSubmenu_(edit_menu)
+    menu.addItem_(edit_item)
+    app.setMainMenu_(menu)
+    window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+        NSMakeRect(0, 0, config["width"], config["height"]),
+        NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+        | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable,
+        NSBackingStoreBuffered, False,
+    )
+    window.setTitle_(config["title"])
+    window.setMinSize_((640, 480))
+    window.center()
+    configuration = WKWebViewConfiguration.alloc().init()
+    identity = NSUUID.alloc().initWithUUIDString_(store_identifier(config["profile"]))
+    configuration.setWebsiteDataStore_(WKWebsiteDataStore.dataStoreForIdentifier_(identity))
+    view = WKWebView.alloc().initWithFrame_configuration_(window.contentView().bounds(), configuration)
+    view.setAutoresizingMask_(18)  # NSViewWidthSizable | NSViewHeightSizable.
+    window.contentView().addSubview_(view)
+
+    def open_external(address):
+        if external_https(address):
+            NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(address))
+
+    def same_frame(frame):
+        try:
+            address = str(frame.request().URL().absoluteString())
+            return allowed_navigation(address, origin)
+        except (AttributeError, TypeError, ValueError):
+            return False
+
+    class Delegate(NSObject, protocols=[
+        objc.protocolNamed("WKNavigationDelegate"), objc.protocolNamed("WKUIDelegate"),
+        objc.protocolNamed("NSWindowDelegate"), objc.protocolNamed("NSApplicationDelegate"),
+        objc.protocolNamed("WKDownloadDelegate"),
+    ]):
+        def applicationShouldTerminateAfterLastWindowClosed_(self, application):
+            return True
+
+        def windowWillClose_(self, notification):
+            app.terminate_(None)
+
+        def webView_decidePolicyForNavigationAction_decisionHandler_(self, webview, action, decision):
+            address = str(action.request().URL().absoluteString())
+            download_url = address.removeprefix("blob:")
+            if (action.shouldPerformDownload() and same_frame(action.sourceFrame())
+                    and allowed_navigation(download_url, origin)):
+                decision(WKNavigationActionPolicyDownload)
+                return
+            if allowed_navigation(address, origin):
+                decision(WKNavigationActionPolicyAllow)
+                return
+            decision(WKNavigationActionPolicyCancel)
+            if action.navigationType() == WKNavigationTypeLinkActivated:
+                open_external(address)
+
+        def webView_decidePolicyForNavigationResponse_decisionHandler_(self, webview, response, decision):
+            address = str(response.response().URL().absoluteString())
+            if not allowed_navigation(address.removeprefix("blob:"), origin):
+                decision(WKNavigationResponsePolicyCancel)
+                return
+            decision(WKNavigationResponsePolicyAllow if response.canShowMIMEType()
+                     else WKNavigationResponsePolicyDownload)
+
+        def webView_navigationAction_didBecomeDownload_(self, webview, action, download):
+            download.setDelegate_(self)
+
+        def webView_navigationResponse_didBecomeDownload_(self, webview, response, download):
+            download.setDelegate_(self)
+
+        def download_decideDestinationUsingResponse_suggestedFilename_completionHandler_(
+                self, download, response, filename, completion):
+            panel = NSSavePanel.savePanel()
+            # The server suggests a basename; choosing the destination remains a
+            # native user action, including the OS's existing-file confirmation.
+            name = str(filename or "BlockHarbor-export").replace("\\", "/").rsplit("/", 1)[-1]
+            panel.setNameFieldStringValue_(name[:180] or "BlockHarbor-export")
+            panel.beginSheetModalForWindow_completionHandler_(
+                window, lambda result: completion(panel.URL() if result == NSModalResponseOK else None))
+
+        def webView_createWebViewWithConfiguration_forNavigationAction_windowFeatures_(
+                self, webview, web_configuration, action, features):
+            address = str(action.request().URL().absoluteString())
+            if allowed_navigation(address, origin):
+                webview.loadRequest_(action.request())
+            elif action.sourceFrame() and same_frame(action.sourceFrame()):
+                open_external(address)
+            return None
+
+        def webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler_(
+                self, webview, parameters, frame, completion):
+            if not same_frame(frame):
+                completion(None)
+                return
+            panel = NSOpenPanel.openPanel()
+            panel.setCanChooseFiles_(True)
+            panel.setCanChooseDirectories_(False)
+            panel.setAllowsMultipleSelection_(parameters.allowsMultipleSelection())
+            panel.setResolvesAliases_(True)
+            panel.beginSheetModalForWindow_completionHandler_(
+                window, lambda response: completion(panel.URLs() if response == NSModalResponseOK else None))
+
+        def webView_runJavaScriptAlertPanelWithMessage_initiatedByFrame_completionHandler_(
+                self, webview, message, frame, completion):
+            if same_frame(frame):
+                alert = NSAlert.alloc().init()
+                alert.setMessageText_("BlockHarbor")
+                alert.setInformativeText_(str(message)[:65536])
+                alert.addButtonWithTitle_("OK")
+                alert.runModal()
+            completion()
+
+        def webView_runJavaScriptConfirmPanelWithMessage_initiatedByFrame_completionHandler_(
+                self, webview, message, frame, completion):
+            if not same_frame(frame):
+                completion(False)
+                return
+            alert = NSAlert.alloc().init()
+            alert.setMessageText_("BlockHarbor")
+            alert.setInformativeText_(str(message)[:65536])
+            alert.addButtonWithTitle_("Продолжить")
+            alert.addButtonWithTitle_("Отмена")
+            completion(alert.runModal() == NSAlertFirstButtonReturn)
+
+        def webView_runJavaScriptTextInputPanelWithPrompt_defaultText_initiatedByFrame_completionHandler_(
+                self, webview, prompt, default, frame, completion):
+            if not same_frame(frame):
+                completion(None)
+                return
+            alert = NSAlert.alloc().init()
+            alert.setMessageText_("BlockHarbor")
+            alert.setInformativeText_(str(prompt)[:65536])
+            field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 360, 24))
+            field.setStringValue_(str(default or ""))
+            alert.setAccessoryView_(field)
+            alert.addButtonWithTitle_("OK")
+            alert.addButtonWithTitle_("Отмена")
+            completion(str(field.stringValue()) if alert.runModal() == NSAlertFirstButtonReturn else None)
+
+    delegate = Delegate.alloc().init()
+    window.setDelegate_(delegate)
+    app.setDelegate_(delegate)
+    view.setNavigationDelegate_(delegate)
+    view.setUIDelegate_(delegate)
+
+    def command(name):
+        if name == "close":
+            window.close()
+        elif name == "hide":
+            window.orderOut_(None)
+        elif name == "focus":
+            if window.isMiniaturized():
+                window.deminiaturize_(None)
+            window.makeKeyAndOrderFront_(None)
+            app.activateIgnoringOtherApps_(True)
+        elif name == "minimize":
+            window.miniaturize_(None)
+        elif name == "maximize":
+            window.zoom_(None)
+
+    reader = threading.Thread(target=read_commands,
+                              args=(sys.stdin, lambda name: AppHelper.callAfter(command, name)),
+                              daemon=True, name="blockharbor-window-commands")
+    reader.start()
+    view.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(config["url"])))
+    command("focus")
+    ready()
+    app.run()
+    return 0

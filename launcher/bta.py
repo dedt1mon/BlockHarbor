@@ -203,11 +203,17 @@ def inspect_archive(archive):
     sounds = _sound_entries()
     sound_bytes = sum(row["size"] for row in sounds)
     sound_size = f"{sound_bytes / 1_000_000:.1f}".replace(".", ",")
+    supported = True
+    support_reason = "Официальный профиль BTA проверен; запуск встроен в BlockHarbor."
+    try:
+        _platform()
+    except ValueError as exc:
+        supported, support_reason = False, str(exc)
     return {
         "format": "bta", "name": "Better than Adventure! " + catalog["release"],
         "minecraft": catalog["minecraft"], "loader": "bta", "loaderVersion": catalog["release"],
-        "release": catalog["release"], "supported": True,
-        "supportReason": "Официальный профиль BTA проверен; запуск встроен в BlockHarbor.",
+        "release": catalog["release"], "supported": supported,
+        "supportReason": support_reason,
         "components": ["Better than Adventure! " + catalog["release"], "Minecraft Beta 1.7.3",
                        "LWJGL " + catalog["lwjgl"], "Temurin Java 17.0.19+10 (64 бита)"]
                       + ([f"Файлы звуков BTA: {len(sounds)} · {sound_size} МБ"] if sounds else []),

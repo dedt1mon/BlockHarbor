@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+export PYTHONPATH=/app/lib/python3.13/site-packages
+export PYTHONDONTWRITEBYTECODE=1
+export GTK_USE_PORTAL=1
+exec /usr/bin/python3 /app/share/blockharbor/main.py "$@"

@@ -1,0 +1,202 @@
+{
+  "format": "BlockHarborPlatformAcceptance/1",
+  "recordedDate": "2026-12-03",
+  "baselineCommit": "00f941ec45fd666d4d7f7fd4b2a7249278a90f82",
+  "appId": "io.github.dedt1mon.BlockHarbor",
+  "purpose": "Physical platform acceptance status, separate from build/unit-test outcomes. Update only with attached real evidence.",
+  "platforms": [
+    {
+      "id": "windows-x86_64",
+      "title": "Windows x86-64",
+      "package": "Windows installer",
+      "status": "NOT_RUN",
+      "publicPlatformClaim": false,
+      "environment": null,
+      "packageA": null,
+      "packageB": null,
+      "steps": {
+        "firstInstall": "NOT_RUN",
+        "nativeWindow": "NOT_RUN",
+        "microsoftSignIn": "NOT_RUN",
+        "portalOrSystemArchiveImport": "NOT_RUN",
+        "javaAndGameDependencies": "NOT_RUN",
+        "createSaveWorld": "NOT_RUN",
+        "sameChannelUpdate": "NOT_RUN",
+        "dataPreservation": "NOT_RUN",
+        "reopenSameWorld": "NOT_RUN"
+      },
+      "evidence": [],
+      "previousCandidateFeedback": {
+        "status": "USER_REPORTED_WORKING",
+        "version": "2.7.1",
+        "commit": "00f941ec45fd666d4d7f7fd4b2a7249278a90f82",
+        "scope": "User confirmed working candidate and authorized release; detailed installer/OAuth/GPU/update receipts were not supplied."
+      }
+    },
+    {
+      "id": "ubuntu-x86_64",
+      "title": "Ubuntu x86-64",
+      "package": "Flatpak",
+      "status": "NOT_RUN",
+      "publicPlatformClaim": false,
+      "environment": null,
+      "packageA": null,
+      "packageB": null,
+      "steps": {
+        "firstInstall": "NOT_RUN",
+        "nativeWindow": "NOT_RUN",
+        "microsoftSignIn": "NOT_RUN",
+        "portalOrSystemArchiveImport": "NOT_RUN",
+        "javaAndGameDependencies": "NOT_RUN",
+        "createSaveWorld": "NOT_RUN",
+        "sameChannelUpdate": "NOT_RUN",
+        "dataPreservation": "NOT_RUN",
+        "reopenSameWorld": "NOT_RUN"
+      },
+      "evidence": []
+    },
+    {
+      "id": "fedora-kde-x86_64",
+      "title": "Fedora KDE x86-64",
+      "package": "Flatpak",
+      "status": "NOT_RUN",
+      "publicPlatformClaim": false,
+      "environment": null,
+      "packageA": null,
+      "packageB": null,
+      "steps": {
+        "firstInstall": "NOT_RUN",
+        "nativeWindow": "NOT_RUN",
+        "microsoftSignIn": "NOT_RUN",
+        "portalOrSystemArchiveImport": "NOT_RUN",
+        "javaAndGameDependencies": "NOT_RUN",
+        "createSaveWorld": "NOT_RUN",
+        "sameChannelUpdate": "NOT_RUN",
+        "dataPreservation": "NOT_RUN",
+        "reopenSameWorld": "NOT_RUN"
+      },
+      "evidence": []
+    },
+    {
+      "id": "steam-deck-desktop",
+      "title": "Steam Deck Desktop Mode",
+      "package": "same Flatpak",
+      "status": "NOT_RUN",
+      "publicPlatformClaim": false,
+      "environment": null,
+      "packageA": null,
+      "packageB": null,
+      "steps": {
+        "firstInstall": "NOT_RUN",
+        "nativeWindow": "NOT_RUN",
+        "microsoftSignIn": "NOT_RUN",
+        "portalOrSystemArchiveImport": "NOT_RUN",
+        "javaAndGameDependencies": "NOT_RUN",
+        "createSaveWorld": "NOT_RUN",
+        "sameChannelUpdate": "NOT_RUN",
+        "dataPreservation": "NOT_RUN",
+        "reopenSameWorld": "NOT_RUN"
+      },
+      "evidence": []
+    },
+    {
+      "id": "steam-deck-gaming",
+      "title": "Steam Deck Gaming Mode",
+      "package": "same Flatpak added to Steam",
+      "status": "NOT_RUN",
+      "publicPlatformClaim": false,
+      "environment": null,
+      "packageA": null,
+      "packageB": null,
+      "steps": {
+        "firstInstall": "NOT_RUN",
+        "nativeWindow": "NOT_RUN",
+        "microsoftSignIn": "NOT_RUN",
+        "portalOrSystemArchiveImport": "NOT_RUN",
+        "javaAndGameDependencies": "NOT_RUN",
+        "createSaveWorld": "NOT_RUN",
+        "sameChannelUpdate": "NOT_RUN",
+        "dataPreservation": "NOT_RUN",
+        "reopenSameWorld": "NOT_RUN",
+        "gamepadNavigation": "NOT_RUN",
+        "onscreenKeyboard": "NOT_RUN",
+        "authReturn": "NOT_RUN",
+        "gameToLauncherReturn": "NOT_RUN"
+      },
+      "evidence": []
+    },
+    {
+      "id": "macos-apple-silicon",
+      "title": "macOS Apple Silicon",
+      "package": "Developer ID signed/notarized DMG",
+      "status": "NOT_RUN",
+      "publicPlatformClaim": false,
+      "environment": null,
+      "packageA": null,
+      "packageB": null,
+      "steps": {
+        "firstInstall": "NOT_RUN",
+        "nativeWindow": "NOT_RUN",
+        "microsoftSignIn": "NOT_RUN",
+        "portalOrSystemArchiveImport": "NOT_RUN",
+        "javaAndGameDependencies": "NOT_RUN",
+        "createSaveWorld": "NOT_RUN",
+        "sameChannelUpdate": "NOT_RUN",
+        "dataPreservation": "NOT_RUN",
+        "reopenSameWorld": "NOT_RUN",
+        "developerIdSignature": "NOT_RUN",
+        "notarizationAccepted": "NOT_RUN",
+        "stapledTicket": "NOT_RUN",
+        "downloadedGatekeeperOpen": "NOT_RUN"
+      },
+      "evidence": []
+    },
+    {
+      "id": "macos-intel",
+      "title": "macOS Intel",
+      "package": "separate future build",
+      "status": "NOT_RUN",
+      "publicPlatformClaim": false,
+      "environment": null,
+      "packageA": null,
+      "packageB": null,
+      "steps": {
+        "firstInstall": "NOT_RUN",
+        "nativeWindow": "NOT_RUN",
+        "microsoftSignIn": "NOT_RUN",
+        "portalOrSystemArchiveImport": "NOT_RUN",
+        "javaAndGameDependencies": "NOT_RUN",
+        "createSaveWorld": "NOT_RUN",
+        "sameChannelUpdate": "NOT_RUN",
+        "dataPreservation": "NOT_RUN",
+        "reopenSameWorld": "NOT_RUN"
+      },
+      "evidence": []
+    }
+  ],
+  "steamFriendsTwoDeviceTest": {
+    "status": "NOT_RUN",
+    "devices": [],
+    "evidence": []
+  },
+  "flathub": {
+    "status": "NOT_SUBMITTED",
+    "humanSubmissionRequired": true,
+    "firstReleaseDependency": false
+  },
+  "cleanroomWindowsHardwareGate": {
+    "status": "NOT_RUN",
+    "releaseReady": false,
+    "required": [
+      "windows-clean-world-reopen",
+      "windows-modset-world-reopen",
+      "same-pc-graphics",
+      "forge-cleanroom-frame-time-comparison"
+    ]
+  },
+  "notes": [
+    "Packaging construction, a successful unit suite, and a CI runner do not automatically certify the physical end-to-end scenario.",
+    "Previous real Linux/Mesa BTA/Cleanroom tests predate Flatpak packaging; their reports remain separate and are not relabelled as Flatpak/Steam Deck/macOS tests.",
+    "Use tools/platform_acceptance.py for file preservation evidence, with actual update channel and gameplay receipts supplied separately."
+  ]
+}

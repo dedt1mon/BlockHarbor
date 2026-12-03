@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=BlockHarbor
+Comment=Minecraft Java Edition launcher
+Comment[ru]=Лаунчер Minecraft Java Edition
+Exec=blockharbor
+Icon=io.github.dedt1mon.BlockHarbor
+Terminal=false
+Categories=Game;
+StartupNotify=true
+StartupWMClass=BlockHarbor

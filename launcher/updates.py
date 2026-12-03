@@ -353,10 +353,11 @@ class UpdateService:
     JOBS = {"updateCheck"}
 
     def __init__(self, store, transfers, current_version="2.6.0", *, can_install=lambda: False, request_shutdown=None,
-                 namespace="", install_guard=None, handoff_metadata=None, cancel_handoff=None):
+                 namespace="", install_guard=None, handoff_metadata=None, cancel_handoff=None, managed_update=None):
         version_key(current_version)
         self.store, self.transfers = store, transfers
         self.current_version = current_version
+        self.managed_update = dict(managed_update) if managed_update else None
         self.can_install, self.request_shutdown = can_install, request_shutdown
         self.install_guard = install_guard
         self.handoff_metadata = handoff_metadata
@@ -414,9 +415,12 @@ class UpdateService:
         self.pending = None
         self.rollback_binary = None
         self.installed_compatibility = {"version": current_version, "dataSchema": DATA_SCHEMA, "rollbackSafe": True}
-        self._load()
+        if not self.managed_update:
+            self._load()
 
     def automatic_enabled(self):
+        if self.managed_update:
+            return False
         # Preserve an earlier explicit refusal of startup checks during migration.
         default = "0" if self.store.get("checkUpdatesOnStart", "1") == "0" else "1"
         return self.store.get("autoUpdate", default) == "1"
@@ -450,6 +454,8 @@ class UpdateService:
 
     def start_auto(self):
         """Start only after the live application's shutdown callback is attached."""
+        if self.managed_update:
+            return
         with self.lock:
             if self.closed.is_set() or self._auto_started:
                 return
@@ -476,6 +482,8 @@ class UpdateService:
             self._cancel_pending(automatic_only=True)
 
     def set_automatic(self, enabled):
+        if self.managed_update:
+            raise ValueError(self.managed_update["message"])
         if type(enabled) is not bool:
             raise ValueError("Выбери режим автоматического обновления.")
         self._require_open()
@@ -712,6 +720,8 @@ class UpdateService:
                 pass
 
     def _save(self):
+        if self.managed_update:
+            return
         with self.lock:
             _atomic_json(self.root / "state.json", {
                 "release": self.release, "releaseChannel": self.release_channel, "checked": self.checked, "receipts": self.receipts[-6:],
@@ -789,12 +799,17 @@ class UpdateService:
                 "error": self.error or ((self._auto_failure or {}).get("message", "")
                                          if release and release["version"] == (self._auto_failure or {}).get("version") else ""),
                 "windows": os.name == "nt",
+                "managedUpdate": dict(self.managed_update) if self.managed_update else None,
                 "rollback": {"version": rollback["version"], "kind": rollback["kind"]} if rollback else None,
-                "trust": "Обновления загружаются из dedt1mon/BlockHarbor по HTTPS и проверяются по SHA-256. Подписи издателя Windows пока нет.",
+                "trust": self.managed_update["message"] if self.managed_update else "Обновления загружаются из dedt1mon/BlockHarbor по HTTPS и проверяются по SHA-256. Подписи издателя Windows пока нет.",
                 "transfers": self.transfers.snapshot(),
             }
 
     def check(self, status=lambda text: None):
+        if self.managed_update:
+            self.checked = time.time()
+            status(self.managed_update["message"])
+            return self.state()
         with bind(current_scope() or self.scope):
             return self._check(status)
 
@@ -1052,6 +1067,8 @@ class UpdateService:
             return info
 
     def download(self):
+        if self.managed_update:
+            raise ValueError(self.managed_update["message"])
         self._require_open()
         with self.lock:
             if not self.release:
@@ -1078,6 +1095,8 @@ class UpdateService:
         return {"ok": True, "task": task_id, "ready": task_id is None}
 
     def schedule_install(self, *, rollback=False, when="now", acknowledge=False, automatic=False):
+        if self.managed_update:
+            raise ValueError(self.managed_update["message"])
         self._require_open()
         if automatic and (rollback or not self.automatic_enabled()):
             raise OperationCancelled("Автоматическая установка отменена.")
@@ -1320,6 +1339,8 @@ class UpdateService:
             self.install_lock.release()
 
     def handle(self, action, params, status=lambda text: None):
+        if self.managed_update and action.startswith("update") and action not in {"updateState", "updateCheck"}:
+            raise ValueError(self.managed_update["message"])
         if action == "updateState":
             return self.state()
         if action == "updateCheck":

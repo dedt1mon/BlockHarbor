@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "status": "PACKAGING_PREPARED_RUNTIME_EXECUTION_BLOCKED",
+  "appId": "io.github.dedt1mon.BlockHarbor",
+  "architecture": "x86_64",
+  "branch": "test",
+  "flatpakVersion": "1.16.6",
+  "builderVersion": "1.4.4",
+  "ostreeVersion": "2025.2",
+  "downloadedRuntimeCommits": {
+    "org.gnome.Platform": "2bb946ea4ebb050f6a32f90e979feb975b08280d1ff1aac881dec3d1361ad84d",
+    "org.gnome.Sdk": "faf37bdc962236ef8e61fd0b289fd311f7961cc5a7b4bc11a6e29506d7874003"
+  },
+  "verifiedPythonWheels": [
+    {
+      "file": "certifi-2026.10.23-py3-none-any.whl",
+      "bytes": 135082,
+      "sha256": "e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1",
+      "verified": true
+    },
+    {
+      "file": "charset_normalizer-3.5.2-py3-none-any.whl",
+      "bytes": 68872,
+      "sha256": "b6b751274acb69d77b3323d6b7dbaa3c7fdfc1eb829b7eb61d262f32e1af9685",
+      "verified": true
+    },
+    {
+      "file": "idna-3.20-py3-none-any.whl",
+      "bytes": 69583,
+      "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+      "verified": true
+    },
+    {
+      "file": "minecraft_launcher_lib-8.0-py3-none-any.whl",
+      "bytes": 61631,
+      "sha256": "ff17960c62e21ca7e21329303ae56bdefc0246de3bc9a5e1578dfa8df6604746",
+      "verified": true
+    },
+    {
+      "file": "pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 7142544,
+      "sha256": "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582",
+      "verified": true
+    },
+    {
+      "file": "requests-2.34.2-py3-none-any.whl",
+      "bytes": 73075,
+      "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+      "verified": true
+    },
+    {
+      "file": "urllib3-2.8.0-py3-none-any.whl",
+      "bytes": 135717,
+      "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+      "verified": true
+    }
+  ],
+  "checks": {
+    "unitTests": {
+      "passed": 8,
+      "failed": 0
+    },
+    "workflowYamlAndShellSyntax": "PASS",
+    "pythonSyntax": "PASS",
+    "appstreamXmlSyntax": "PASS",
+    "runtimeFiles": "Python 3.13, Gtk-3.0.typelib, WebKit2-4.1.typelib, PyGObject present",
+    "sandboxLaunch": {
+      "result": "BLOCKED",
+      "error": "bwrap: loopback: Failed to create NETLINK_ROUTE socket: Operation not permitted; ldconfig failed"
+    },
+    "gpgTestKey": {
+      "result": "BLOCKED",
+      "error": "gpg-agent failed to start/connect; No agent running"
+    }
+  },
+  "notExecuted": [
+    "Flatpak app build",
+    "Flatpak install/update cycle",
+    "Microsoft login in Flatpak",
+    "Minecraft world in Flatpak",
+    "Ubuntu desktop acceptance",
+    "Fedora KDE acceptance",
+    "Steam Deck Desktop Mode",
+    "Steam Deck Gaming Mode",
+    "two-device Steam friends"
+  ],
+  "publicChannelPublished": false,
+  "permissionsRelaxed": false
+}

@@ -42,6 +42,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_flatpak_packaging.py -v
           python3 -m unittest discover -s tests -p test_linux_native_smoke.py -v
+          python3 -m unittest discover -s tests -p test_flatpak_standalone.py -v
       - name: Install then update from the same signed local repository
         run: xvfb-run -a dbus-run-session -- python3 tools/smoke_flatpak_update.py --output "$RUNNER_TEMP/flatpak-verification"
       - name: Render the installed GTK WebKit window after updating
@@ -49,6 +50,15 @@ jobs:
           xvfb-run -a dbus-run-session -- python3 tools/smoke_linux_bundle.py \
             --update-report "$RUNNER_TEMP/flatpak-verification/flatpak-update-smoke.json" \
             --output "$RUNNER_TEMP/flatpak-verification/flatpak-native-host-smoke.json"
+      - name: Install standalone bundle after the local repository stops
+        run: |
+          bundle=$(python3 -c 'import json,os; from pathlib import Path; p=Path(os.environ["RUNNER_TEMP"])/"flatpak-verification/after/flatpak-build.json"; print(p.parent/json.loads(p.read_text())["bundle"]["file"])')
+          test -f "$bundle"
+          xvfb-run -a dbus-run-session -- python3 tools/smoke_flatpak_standalone.py \
+            --update-report "$RUNNER_TEMP/flatpak-verification/flatpak-update-smoke.json" \
+            --build-report "$RUNNER_TEMP/flatpak-verification/after/flatpak-build.json" \
+            --bundle "$bundle" \
+            --output "$RUNNER_TEMP/flatpak-verification/flatpak-standalone-install-smoke.json"
       - name: Save internal package and measured update evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -64,6 +74,7 @@ jobs:
             ${{ runner.temp }}/flatpak-verification/before/flatpak-build.json
             ${{ runner.temp }}/flatpak-verification/flatpak-update-smoke.json
             ${{ runner.temp }}/flatpak-verification/flatpak-native-host-smoke.json
+            ${{ runner.temp }}/flatpak-verification/flatpak-standalone-install-smoke.json
           if-no-files-found: warn
           retention-days: 14
 

@@ -95,8 +95,9 @@ function Invoke-Child([string]$Executable, [string[]]$Arguments, [string]$Workin
     $start.WorkingDirectory = $working
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
-    # Stream helper messages to this console. Raw Minecraft commands/tokens are
-    # neither inspected nor copied into a persistent host log by this runner.
+    $start.RedirectStandardError = $true
+    # Show bounded helper failures locally. Raw stderr is not persisted or put
+    # into the shareable report bundle; subprocess arguments are not inspected.
     foreach ($entry in @{LOCALAPPDATA='local'; APPDATA='roaming'; TEMP='tmp'; TMP='tmp'; TMPDIR='tmp'}.GetEnumerator()) {
         $folder = Assert-InSuite (Join-Path $working $entry.Value)
         $null = [IO.Directory]::CreateDirectory($folder)
@@ -115,11 +116,23 @@ function Invoke-Child([string]$Executable, [string[]]$Arguments, [string]$Workin
         $start.EnvironmentVariables[$key] = $folder
     }
     $process = [Diagnostics.Process]::Start($start)
+    $errorRead = $process.StandardError.ReadToEndAsync()
     try {
         # Probes own their cancellation and subprocess deadlines. The outer
         # runner never uses taskkill or kills an unrelated java/browser process.
         while (-not $process.WaitForExit(1000)) { }
         $code = $process.ExitCode
+        $errorText = ''
+        try {
+            # A remaining descendant can retain a redirected pipe after its
+            # helper exits. Never wait indefinitely before reading cleanup JSON.
+            if ($errorRead.Wait(1000)) { $errorText = $errorRead.GetAwaiter().GetResult() }
+            else { Write-Warning 'Helper exited before its error stream closed; inspect the saved cleanup result.' }
+        } catch { Write-Warning 'Helper error text was unavailable; inspect the saved JSON result.' }
+        if ($code -ne 0 -and -not [string]::IsNullOrWhiteSpace($errorText)) {
+            if ($errorText.Length -gt 4000) { $errorText = $errorText.Substring($errorText.Length - 4000) }
+            Write-Warning ('Benchmark helper error: ' + $errorText.TrimEnd())
+        }
     } finally {
         if (-not $process.HasExited) {
             # Ctrl+C requests the probe's own CancellationScope/WM_CLOSE cleanup.
@@ -218,6 +231,7 @@ function Invoke-UI($Variant, [string]$Case, [string]$Scenario, [int]$Repetition,
     if ($result.status -ne 'passed' -or $probeExit -ne 0) {
         $script:SuiteFailed = $true
         $Variant.uiAvailable = $false
+        Write-Warning ('UI measurement ' + $result.status + ': ' + ($result.reasons -join ', '))
     }
     if ($result.status -eq 'passed' -and $probeExit -ne 0) { throw 'UI helper exit code disagrees with its report.' }
     return $result.status -eq 'passed'
@@ -235,7 +249,10 @@ function Invoke-Preparation($Variant, [string]$Case, [string]$Scenario, [int]$Re
     if (-not (Test-Path -LiteralPath $raw)) { throw 'Preparation probe returned no report; stopping this suite.' }
     $result = [IO.File]::ReadAllText($raw, $Utf8) | ConvertFrom-Json
     if (-not $FixtureOnly) { Register-Sample $Variant $Case $raw $Scenario $Repetition }
-    if ($result.status -ne 'passed' -or $probeExit -ne 0) { $script:SuiteFailed = $true }
+    if ($result.status -ne 'passed' -or $probeExit -ne 0) {
+        $script:SuiteFailed = $true
+        Write-Warning ('Preparation measurement ' + $result.status + ': ' + $Scenario)
+    }
     if ($result.status -eq 'passed' -and $probeExit -ne 0) { throw 'Preparation helper exit code disagrees with its report.' }
     return $result.status -eq 'passed'
 }
@@ -457,7 +474,11 @@ try {
             } finally { $shareArchive.Dispose() }
             Write-Host ('Share this report bundle: ' + $share)
             Write-Host 'It contains summaries and hardware/conditions only; no test worlds, account files or raw process command lines.'
-        } catch { Write-Warning 'The summary could not be completed; existing case reports were retained.'; $SuiteFailed = $true }
+        } catch {
+            Write-Warning ('The summary could not be completed; existing case reports were retained. ' + $_.Exception.Message)
+            Write-Warning ('Recover them without rerunning benchmarks: Recover-BlockHarborBenchmark.ps1 -SuiteRoot "' + $SuiteRoot + '"')
+            $SuiteFailed = $true
+        }
     }
 }
 if ($SuiteFailed) { exit 1 }

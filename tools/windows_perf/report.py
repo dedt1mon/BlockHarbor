@@ -25,6 +25,10 @@ STATUSES = frozenset({"passed", "failed", "unavailable"})
 CONFIRMATIONS = frozenset({"automatic", "human-confirmed", "none"})
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 METRIC = re.compile(r"[a-z][a-z0-9_]{0,94}_(?:ms|bytes)\Z")
+# The first published UI probe emitted this one name with its unit in the
+# middle. Preserve already collected observations by normalizing that exact
+# legacy spelling in memory, without editing or relaxing validation of inputs.
+METRIC_ALIASES = {"play_click_ms_from_process": "play_click_from_process_ms"}
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_SAMPLES = 1000
 
@@ -66,8 +70,13 @@ def validate_sample(sample):
         raise ValueError("metrics must be a bounded object")
     checked = {}
     for name, value in metrics.items():
-        if not isinstance(name, str) or not METRIC.fullmatch(name):
+        if not isinstance(name, str):
             raise ValueError("Metric names must end in _ms or _bytes")
+        name = METRIC_ALIASES.get(name, name)
+        if not METRIC.fullmatch(name):
+            raise ValueError("Metric names must end in _ms or _bytes")
+        if name in checked:
+            raise ValueError("Conflicting legacy and canonical metric names")
         if value is not None:
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                 raise ValueError(f"Metric {name} must be finite, nonnegative, or null")
@@ -219,6 +228,7 @@ def build_report(samples, *, expected_runs=5, baseline_manifest=None):
             "failed, unavailable and missing observations never become zero",
             "identical comparison keys assert same host and conditions, not controlled internet speed",
             "fewer than five requested runs are exploratory and produce no speedup claim",
+            "legacy UI metric play_click_ms_from_process is normalized in memory to play_click_from_process_ms; source samples are unchanged",
         ],
         "sample_count": len(samples), "groups": results,
     }

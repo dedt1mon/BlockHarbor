@@ -28,6 +28,20 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
+function Get-SafeProbeError($Record) {
+    # Exception messages, source text and command arguments can contain paths or
+    # credentials. Retain only bounded type/identifier metadata and a line number.
+    $typeName = [string]$Record.Exception.GetType().FullName
+    if ($typeName -cnotmatch '^[A-Za-z0-9._+`]{1,160}$') { $typeName = 'unclassified' }
+    $errorId = [string]$Record.FullyQualifiedErrorId
+    if ($errorId -cnotmatch '^[A-Za-z0-9._,+:-]{1,160}$') { $errorId = 'unclassified' }
+    $categoryName = [string]$Record.CategoryInfo.Category
+    if ($categoryName -cnotmatch '^[A-Za-z]{1,64}$') { $categoryName = 'NotSpecified' }
+    $lineNumber = 0
+    if ($null -ne $Record.InvocationInfo) { $lineNumber = [Math]::Max(0, [int]$Record.InvocationInfo.ScriptLineNumber) }
+    return @{exception_type=$typeName; error_id=$errorId; category=$categoryName; script_line=$lineNumber}
+}
+
 # No input or process-control operations are available in the UIA worker.
 if ($UiWorker) {
     try {
@@ -81,12 +95,14 @@ if ($UiWorker) {
             } catch [System.Windows.Automation.ElementNotAvailableException] {
                 [Console]::Out.WriteLine('{"ok":true,"found":false,"button_count":0,"preparing":false}')
             } catch {
-                [Console]::Out.WriteLine('{"ok":false,"reason":"uia-provider-unavailable"}')
+                [Console]::Out.WriteLine((@{ok=$false; reason='uia-provider-unavailable';
+                    diagnostic=(Get-SafeProbeError $_)} | ConvertTo-Json -Depth 4 -Compress))
             }
         }
         exit 0
     } catch {
-        [Console]::Out.WriteLine('{"ready":false,"reason":"uia-worker-unavailable"}')
+        [Console]::Out.WriteLine((@{ready=$false; reason='uia-worker-unavailable';
+            diagnostic=(Get-SafeProbeError $_)} | ConvertTo-Json -Depth 4 -Compress))
         exit 2
     }
 }
@@ -205,7 +221,7 @@ $report = [ordered]@{
         first_click_accepted_ms = $null
         home_responsive_ms = $null
         click_roundtrip_ms = $null
-        play_click_ms_from_process = $null
+        play_click_from_process_ms = $null
         game_window_visible_after_play_ms = $null
         minecraft_menu_ms = $null
         compatibility_warning_observed_after_play_ms = $null
@@ -233,6 +249,8 @@ $report = [ordered]@{
         'Cold means isolated application/cache directories; operating-system caches are not flushed.'
     )
     reasons = @()
+    failure_diagnostic = $null
+    worker_diagnostic = $null
     preparation_responsiveness = @{requested = [bool]$ProbePreparationResponsiveness; status = 'not-measured'; completed_probes = 0; incomplete_probes = 0; samples_ms = @(); reasons = @()}
     cleanup = @{graceful = $false; remaining_owned_processes = $null}
 }
@@ -483,7 +501,10 @@ namespace BlockHarborPerf {
         Stop-Measurement 'uia-worker-start-timeout'
     }
     $ready = $readyLine.Result | ConvertFrom-Json
-    if (-not $ready.ready) { Stop-Measurement 'uia-worker-unavailable' }
+    if (-not $ready.ready) {
+        if ($null -ne $ready.PSObject.Properties['diagnostic']) { $report.worker_diagnostic = $ready.diagnostic }
+        Stop-Measurement 'uia-worker-unavailable'
+    }
 
     function Elapsed-Ms { return [Math]::Round($timer.Elapsed.TotalMilliseconds, 3) }
     function Check-Deadline {
@@ -505,7 +526,10 @@ namespace BlockHarborPerf {
             Stop-Measurement 'uia-provider-deadline-exceeded'
         }
         $value = $reply.Result | ConvertFrom-Json
-        if (-not $value.ok) { Stop-Measurement 'uia-provider-unavailable' }
+        if (-not $value.ok) {
+            if ($null -ne $value.PSObject.Properties['diagnostic']) { $report.worker_diagnostic = $value.diagnostic }
+            Stop-Measurement 'uia-provider-unavailable'
+        }
         if ($value.button_count -gt 1) { Stop-Measurement 'ambiguous-ui-button' }
         return $value
     }
@@ -592,10 +616,10 @@ namespace BlockHarborPerf {
         Start-Sleep -Milliseconds 50
     } while ($true)
 
-    $home = Wait-UI 'home'
+    $homeTarget = Wait-UI 'home'
     $report.metrics.home_observed_ms = Elapsed-Ms
     $clickStart = $timer.Elapsed.TotalMilliseconds
-    $null = Click-UI $home
+    $null = Click-UI $homeTarget
     $settings = Wait-UI 'settings'
     $report.metrics.first_click_accepted_ms = Elapsed-Ms
     $null = Click-UI $settings
@@ -611,7 +635,7 @@ namespace BlockHarborPerf {
         $wasDown = [BlockHarborPerf.OwnedNative]::F8Down()
         $playStart = $timer.Elapsed.TotalMilliseconds
         $script:PlayStartedAt = $playStart
-        $report.metrics.play_click_ms_from_process = [Math]::Round($playStart, 3)
+        $report.metrics.play_click_from_process_ms = [Math]::Round($playStart, 3)
         $null = Click-UI $play
         $warningSettled = $false
         $nextWarningProbe = 0.0
@@ -701,6 +725,7 @@ namespace BlockHarborPerf {
     }
     $report.status = 'passed'
 } catch {
+    $report.failure_diagnostic = Get-SafeProbeError $_
     if ($null -ne $timer -and $script:FailureCode -eq 'preflight-failed') {
         $report.status = 'failed'
         $report.reasons += 'native-probe-failed'

@@ -4,10 +4,12 @@ import copy
 import json
 import math
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
 from tools.windows_perf.report import build_report, load_samples, main, render_markdown, write_report
+from tools.windows_perf.preparation_probe import METHOD, PreparationTrace
 
 
 def sample(variant="baseline", repetition=1, **changes):
@@ -33,7 +35,93 @@ def paired():
     return rows
 
 
+def ui_defaults(*, legacy=False):
+    """Use the actual producer's startup schema, including unobserved fields."""
+    script = (Path(__file__).resolve().parents[1] / "tools" / "windows_perf" /
+              "Measure-LauncherUI.ps1").read_text(encoding="utf-8-sig")
+    block = script.split("metrics = [ordered]@{", 1)[1].split("\n    }", 1)[0]
+    names = re.findall(r"^\s*([a-z][a-z0-9_]*)\s*=\s*\$null\s*$", block, re.MULTILINE)
+    if not names:
+        raise AssertionError("UI producer's initial metric object was not found")
+    metrics = dict.fromkeys(names)
+    if legacy:
+        metrics.pop("play_click_from_process_ms", None)
+        metrics["play_click_ms_from_process"] = None
+    return sample(scenario="startup-cold", status="unavailable", confirmation="none",
+                  method="owned-native-click-settings-home-uia-v1", metrics=metrics)
+
+
 class WindowsPerformanceReportTests(unittest.TestCase):
+    def test_actual_ui_producer_defaults_and_legacy_null_are_reportable(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                original = ui_defaults(legacy=legacy)
+                before = copy.deepcopy(original)
+                group = build_report([original])["groups"][0]
+                self.assertEqual(original, before)
+                self.assertEqual(group["baseline"]["unavailable"], 1)
+                self.assertEqual(group["baseline"]["passed"], 0)
+                self.assertIsNone(group["baseline"]["samples"][0]["metrics"]["play_click_from_process_ms"])
+                self.assertNotIn("play_click_ms_from_process", group["baseline"]["metrics"])
+                self.assertFalse(group["comparison"]["eligible"])
+
+    def test_legacy_scalar_keeps_its_value_and_only_the_known_alias_is_accepted(self):
+        original = sample(metrics={"play_click_ms_from_process": 1234.125})
+        before = copy.deepcopy(original)
+        metric = build_report([original])["groups"][0]["baseline"]["metrics"]["play_click_from_process_ms"]
+        self.assertEqual(metric["statistics"]["median"], 1234.125)
+        self.assertEqual(original, before)
+        for name in ("arbitrary_ms_from_process", "play_click_seconds_from_process"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Metric names"):
+                build_report([sample(metrics={name: None})])
+        for value in (True, -1, float("nan"), "123"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                build_report([sample(metrics={"play_click_ms_from_process": value})])
+
+    def test_legacy_and_canonical_collision_is_rejected_even_when_values_match(self):
+        names = ("play_click_ms_from_process", "play_click_from_process_ms")
+        for order in (names, names[::-1]):
+            with self.subTest(order=order), self.assertRaisesRegex(ValueError, "Conflicting legacy"):
+                build_report([sample(metrics=dict.fromkeys(order))])
+
+    def test_cli_recovers_one_unavailable_ui_and_twenty_five_preparation_samples_read_only(self):
+        # Regression for the real run shape: one UI failure then five rounds of
+        # each backend scenario. These are protocol fixtures, not Windows data.
+        rows = [ui_defaults(legacy=True)]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "samples"
+            source.mkdir()
+            trace = PreparationTrace(None, root / "cache-not-created", None)
+            for scenario in ("cold", "verified-inputs", "replay", "cancel-resume", "interruption-resume"):
+                for repetition in range(1, 6):
+                    metrics = trace.metrics(1000 + repetition)
+                    if scenario == "cancel-resume":
+                        metrics.update(cancelled_attempt_ms=100, total_including_cancel_ms=1100 + repetition,
+                                       cancelled_attempt_body_bytes=10, total_including_cancel_body_bytes=10)
+                    elif scenario == "interruption-resume":
+                        metrics["recovery_ms"] = 500
+                    rows.append(sample(repetition=repetition, scenario=scenario,
+                        measurement_kind="supplemental-backend", method=METHOD,
+                        comparison_key="fixture-" + scenario, metrics=metrics))
+            for index, row in enumerate(rows):
+                (source / f"{index:02}.json").write_text(json.dumps(row), encoding="utf-8")
+            before = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in source.iterdir()}
+            output = root / "recovered-report"
+            self.assertEqual(main(["--input", str(source), "--output", str(output)]), 0)
+            report = json.loads((output / "comparison.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["sample_count"], 26)
+            self.assertEqual(len(report["groups"]), 6)
+            self.assertFalse(any(group["comparison"]["eligible"] for group in report["groups"]))
+            for group in report["groups"]:
+                if group["measurement_kind"] == "supplemental-backend":
+                    self.assertEqual(group["baseline"]["passed"], 5)
+                    self.assertEqual(group["baseline"]["metrics"]["preparation_ms"]["statistics"]["median"], 1003)
+                else:
+                    self.assertEqual(group["baseline"]["unavailable"], 1)
+            after = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in source.iterdir()}
+            self.assertEqual(after, before)
+
     def test_five_matched_runs_preserve_raw_samples_and_exact_statistical_meaning(self):
         report = build_report(paired())
         group = report["groups"][0]

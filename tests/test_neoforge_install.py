@@ -80,17 +80,26 @@ class NeoForgeInstallTests(unittest.TestCase):
 
     def test_dependencies_and_mappings_are_verified_before_offline_java(self):
         original = self.jar.read_bytes()
-        with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache) as command:
-            self.assertEqual(command[:2], ["java", "-cp"])
-            self.assertIn("--offline", command)
-            self.assertEqual(command[-2:], ["--install-client", str(self.cache)])
-            jar, resource = command[2].split(os.pathsep)
-            self.assertEqual(jar, str(self.jar))
-            resource = Path(resource)
-            self.assertEqual((resource / "maven/minecraft/1.21.1/client_mappings.txt").read_bytes(), self.mapping)
+        def start_assets(cache, version, pin):
+            self.assertEqual((cache, version, pin), (self.cache, "1.21.1", "21.1.267"))
+            self.assertEqual(self.downloader.call_count, 3)
             self.assertEqual((self.cache / "libraries" / self.relative).read_bytes(), self.library)
             self.assertEqual((self.cache / "versions/1.21.1/1.21.1.jar").read_bytes(), self.client)
-            self.assertEqual(self.jar.read_bytes(), original)
+            copies = list((self.cache / "installer-inputs").glob(".blockharbor-inputs-*/maven/minecraft/1.21.1/client_mappings.txt"))
+            self.assertEqual(len(copies), 1)
+            self.assertEqual(copies[0].read_bytes(), self.mapping)
+
+        with patch("launcher.asset_overlap.start_verified", side_effect=start_assets) as start:
+            with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache) as command:
+                start.assert_called_once_with(self.cache, "1.21.1", "21.1.267")
+                self.assertEqual(command[:2], ["java", "-cp"])
+                self.assertIn("--offline", command)
+                self.assertEqual(command[-2:], ["--install-client", str(self.cache)])
+                jar, resource = command[2].split(os.pathsep)
+                self.assertEqual(jar, str(self.jar))
+                resource = Path(resource)
+                self.assertEqual((resource / "maven/minecraft/1.21.1/client_mappings.txt").read_bytes(), self.mapping)
+                self.assertEqual(self.jar.read_bytes(), original)
         self.assertFalse(resource.exists())
         self.assertEqual((self.cache / "installer-inputs/1.21.1/client_mappings.txt").read_bytes(), self.mapping)
         self.assertEqual(self.downloader.call_count, 3)
@@ -112,27 +121,55 @@ class NeoForgeInstallTests(unittest.TestCase):
         self.assertFalse((self.cache / "installer-inputs").exists())
 
     def test_corrupt_payload_stops_before_java_even_if_downloader_claims_success(self):
-        def corrupt(_url, target, **_kwargs):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(b"bad")
-        self.downloader.side_effect = corrupt
-        with self.assertRaisesRegex(preparation.DownloadError, "контрольная сумма"):
-            with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache):
-                self.fail("corrupt dependency accepted")
+        # Libraries, the vanilla client and mappings each gate the asset job.
+        for bad_url in self.payloads:
+            with self.subTest(url=bad_url):
+                def corrupt(url, target, **kwargs):
+                    self.fetch(url, target, **kwargs)
+                    if url == bad_url:
+                        target.write_bytes(b"!" + self.payloads[url][1:])
+                    return True
+                self.downloader.side_effect = corrupt
+                with patch("launcher.asset_overlap.start_verified") as start:
+                    with self.assertRaisesRegex(preparation.DownloadError, "контрольная сумма"):
+                        with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache):
+                            self.fail("corrupt dependency accepted")
+                    start.assert_not_called()
+
+    def test_mapping_change_after_fetch_does_not_start_assets_or_java(self):
+        fetch = neoforge_install._fetch
+
+        def change_after_verification(downloader, cache, artifact, relative):
+            target = fetch(downloader, cache, artifact, relative)
+            if relative.endswith("/client_mappings.txt"):
+                target.write_bytes(b"!" + self.mapping[1:])
+            return target
+
+        with patch.object(neoforge_install, "_fetch", side_effect=change_after_verification), \
+                patch("launcher.asset_overlap.start_verified") as start:
+            with self.assertRaisesRegex(preparation.DownloadError, "mappings изменились"):
+                with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache):
+                    self.fail("changed mapping resource accepted")
+            start.assert_not_called()
+        self.assertEqual(list((self.cache / "installer-inputs").glob(".blockharbor-inputs-*")), [])
 
     def test_unsupported_installer_prefetches_without_forcing_offline(self):
         for version, capability in (("3.0.99", True), ("3.0.48", False)):
             self.downloader.reset_mock()
             self.make_installer(version, capability)
-            with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache) as command:
-                self.assertEqual(command, self.command)
+            with patch("launcher.asset_overlap.start_verified") as start:
+                with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache) as command:
+                    self.assertEqual(command, self.command)
+                start.assert_not_called()
             self.assertEqual(self.downloader.call_count, 1)
 
     def test_unknown_processor_keeps_original_vendor_contract(self):
         self.profile["processors"].append({"jar": "publisher:network-tool:1", "args": []})
         self.make_installer()
-        with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache) as command:
-            self.assertEqual(command, self.command)
+        with patch("launcher.asset_overlap.start_verified") as start:
+            with neoforge_install.adapt(self.command, downloader=self.downloader, cache=self.cache) as command:
+                self.assertEqual(command, self.command)
+            start.assert_not_called()
         self.assertEqual(self.downloader.call_count, 1)
 
     def test_classpath_separator_in_game_directory_preserves_working_jar_command(self):

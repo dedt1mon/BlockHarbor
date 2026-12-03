@@ -1295,6 +1295,9 @@ class _Processors:
                     str(command[0])
                 ).name.lower() in ("java", "java.exe"):
                     command = [command[0], "-Djava.net.useSystemProxies=true", *command[1:]]
+                from .asset_overlap import before_processor
+
+                before_processor(self.cache)
                 return lifecycle.run(command, check=check, **kwargs)
         except subprocess.TimeoutExpired:
             raise DownloadError(

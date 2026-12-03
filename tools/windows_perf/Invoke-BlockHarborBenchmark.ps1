@@ -7,9 +7,10 @@ The default is five baseline repetitions; a candidate is optional and explicit.
 [CmdletBinding()]
 param(
     [ValidateRange(1, 10)][int]$Runs = 5,
-    [ValidateSet('All', 'Startup')][string]$Phase = 'All',
+    [ValidateSet('All', 'Startup', 'UI')][string]$Phase = 'All',
     [string]$OutputRoot = '',
     [string]$BaselineExe = '',
+    [string]$ReuseFromSuite = '',
     [string]$CandidateExe = '',
     [switch]$BuildCandidate,
     [string]$CandidateSource = '',
@@ -33,12 +34,15 @@ $BootstrapPython = $null
 $Variants = @()
 $Acceptance = @()
 $SuiteFailed = $false
+$ReuseRoot = ''
 
 function Assert-PlainPath([string]$Path) {
     $itemPath = [IO.Path]::GetFullPath($Path)
     while (-not [string]::IsNullOrEmpty($itemPath)) {
-        if (Test-Path -LiteralPath $itemPath) {
-            $item = Get-Item -LiteralPath $itemPath -Force
+        $item = $null
+        try { $item = Get-Item -LiteralPath $itemPath -Force -ErrorAction Stop }
+        catch [System.Management.Automation.ItemNotFoundException] { }
+        if ($null -ne $item) {
             if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
                 throw 'Symlinks and junctions are not accepted by the benchmark.'
             }
@@ -169,6 +173,59 @@ function Download-Verified([string]$Url, [string]$Target, [string]$Hash, [long]$
     }
 }
 
+function Copy-Verified([string]$Source, [string]$Target, [string]$Hash, [long]$Size = 0) {
+    Assert-PlainPath $Source
+    if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) { throw 'A retained benchmark input is missing.' }
+    $sourceSize = (Get-Item -LiteralPath $Source -Force).Length
+    if ($sourceSize -le 0 -or $sourceSize -gt 512MB -or ($Size -gt 0 -and $sourceSize -ne $Size)) {
+        throw 'Retained input size differs from the expected benchmark input.'
+    }
+    $target = Assert-InSuite $Target
+    if (Test-Path -LiteralPath $target) { throw 'Reused input destination already exists.' }
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    [IO.File]::Copy([IO.Path]::GetFullPath($Source), $target, $false)
+    Assert-PlainPath $target
+    if ($Size -gt 0 -and (Get-Item -LiteralPath $target -Force).Length -ne $Size) { throw 'Retained input size mismatch.' }
+    if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $Hash) {
+        throw 'Retained benchmark input failed its pinned SHA-256 check.'
+    }
+}
+
+function Read-ReuseMetadata([string]$Path) {
+    Assert-PlainPath $Path
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path -Force).Length -gt 4MB) {
+        throw 'Required prior benchmark metadata is missing or too large.'
+    }
+    return ([IO.File]::ReadAllText($Path, $Utf8) | ConvertFrom-Json)
+}
+
+function Get-ReuseSuite([string]$Path, $Pinned) {
+    if (-not [IO.Path]::IsPathRooted($Path)) { throw 'ReuseFromSuite must be an absolute path.' }
+    $previousRoot = [IO.Path]::GetFullPath($Path).TrimEnd([char[]]@('\','/'))
+    if ($previousRoot.StartsWith('\\')) { throw 'ReuseFromSuite must be a local benchmark directory.' }
+    Assert-PlainPath $previousRoot
+    if ($previousRoot.Equals($SuiteRoot,[StringComparison]::OrdinalIgnoreCase) -or
+        $previousRoot.StartsWith($SuiteRoot + '\',[StringComparison]::OrdinalIgnoreCase) -or
+        $SuiteRoot.StartsWith($previousRoot + '\',[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The old and new benchmark suites must be separate directories.'
+    }
+    $owner = Read-ReuseMetadata (Join-Path $previousRoot '.blockharbor-benchmark-root.json')
+    if ($owner.format -ne 1 -or $owner.purpose -cne 'blockharbor-windows-performance' -or
+        $owner.kind -cne 'suite' -or ([string]$owner.nonce) -cnotmatch '^[0-9a-f]{32}$' -or
+        -not ([IO.Path]::GetFullPath($owner.root)).Equals($previousRoot,[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'ReuseFromSuite ownership marker is invalid.'
+    }
+    $oldLock = Read-ReuseMetadata (Join-Path $previousRoot 'baseline-lock.json')
+    $sample = Read-ReuseMetadata (Join-Path $previousRoot 'samples\baseline-cold-1.json')
+    if ($oldLock.executable.sha256 -cne $Pinned.executable.sha256 -or
+        $sample.executable_sha256 -cne $Pinned.executable.sha256 -or
+        $sample.status -cne 'passed' -or $sample.scenario -cne 'cold' -or
+        $sample.variant -cne 'baseline' -or $sample.repetition -ne 1) {
+        throw 'ReuseFromSuite needs a successful baseline-cold-1 from the published 2.7.0 EXE.'
+    }
+    return $previousRoot
+}
+
 function New-Case([string]$Name) {
     if ($Name -cnotmatch '^[a-z0-9-]{1,70}$') { throw 'Invalid benchmark case name.' }
     $root = Assert-InSuite (Join-Path $SuiteRoot ('cases\' + $Name))
@@ -224,6 +281,7 @@ function Invoke-UI($Variant, [string]$Case, [string]$Scenario, [int]$Repetition,
             method=$result.method; confirmation=$result.confirmation; metrics=$result.metrics
             preparation_responsiveness=$result.preparation_responsiveness
             measurement_notes=$result.measurement_notes; reasons=$result.reasons; cleanup=$result.cleanup
+            initial_cache=$(if ($Variant.ContainsKey('uiCacheReuse')) { $Variant.uiCacheReuse } else { @{mode='empty'; empty_cache_preparation=$true} })
         }
     }
     if (-not $result.cleanup.graceful) { throw 'Close the remaining TEST windows manually before another run. No processes were force-killed.' }
@@ -266,6 +324,8 @@ try {
     if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell 5.1 on an interactive Windows desktop.' }
     if ($CandidateExe -and $BuildCandidate) { throw 'Choose CandidateExe or BuildCandidate, not both.' }
     if ($BuildCandidate -and -not $CandidateSource) { throw 'BuildCandidate requires an explicit CandidateSource checkout.' }
+    if ($ReuseFromSuite -and $Phase -ne 'UI') { throw 'ReuseFromSuite is available only with Phase UI.' }
+    if ($ReuseFromSuite -and $BaselineExe) { throw 'Choose ReuseFromSuite or BaselineExe, not both.' }
     foreach ($file in @($SupportScript,$PreparationScript,$UiScript,$ReportScript,$LockFile)) {
         Assert-PlainPath $file
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'The complete pinned benchmark toolkit is required.' }
@@ -282,6 +342,7 @@ try {
     $null = [IO.Directory]::CreateDirectory((Join-Path $SuiteRoot 'samples'))
     Check-Disk
     $lock = [IO.File]::ReadAllText($LockFile, $Utf8) | ConvertFrom-Json
+    if ($ReuseFromSuite) { $ReuseRoot = Get-ReuseSuite $ReuseFromSuite $lock }
     Save-Json (Join-Path $SuiteRoot 'baseline-lock.json') $lock
     $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
@@ -311,9 +372,10 @@ try {
         browserSha256=(Get-FileHash -LiteralPath $browser -Algorithm SHA256).Hash.ToLowerInvariant()
         referenceMemoryMB=4096; shell='classic'; steamAutoStart=$false; automaticUpdates=$false
         osPageCache='not-flushed'; machineNonce=$Nonce
+        uiPreparationCache=$(if ($ReuseRoot) { 'copied-prior-baseline-cache-without-receipts' } else { 'empty' })
     }
     Save-Json (Join-Path $SuiteRoot 'conditions.json') @{
-        schema=1; comparison_conditions=$hardware; createdUtc=[DateTime]::UtcNow.ToString('o'); requestedRuns=$Runs
+        schema=1; comparison_conditions=$hardware; createdUtc=[DateTime]::UtcNow.ToString('o'); requestedRuns=$Runs; requestedPhase=$Phase
         notes=@('Same PC required. Close unrelated heavy work yourself; this tool does not stop it.',
                 'First means a new application profile/cache; Windows file caches and Defender are unchanged.',
                 'Public Internet timings are observational; a faster network is not a code speedup.',
@@ -321,12 +383,17 @@ try {
     }
     Write-Host ('Benchmark directory: ' + $SuiteRoot)
     Write-Host 'Keep this desktop unlocked. Do not open worlds in the test game. Press F8 when a test Minecraft MAIN MENU is actually usable.'
-    Write-Host 'Five dependency runs may use several gigabytes and take considerable time. All test data is retained.'
+    if ($Phase -eq 'All') { Write-Host 'Five dependency runs may use several gigabytes and take considerable time. All test data is retained.' }
+    if ($Phase -eq 'UI') {
+        Write-Host 'UI-only series: cold EXE, one normal Play, then warm EXE and installed Play. No 25-scenario dependency series.'
+        if ($ReuseRoot) { Write-Host 'The first normal Play revalidates copied test-cache files; it is not an empty-cache preparation measurement.' }
+    }
 
     # Bootstrap only a hash-pinned private Python, without installing Python or
     # changing PATH/registry. This setup is outside every measured interval.
     $pythonZip = Join-Path $SuiteRoot 'downloads\python-embed.zip'
-    Download-Verified $lock.bootstrap_python.url $pythonZip $lock.bootstrap_python.sha256
+    if ($ReuseRoot) { Copy-Verified (Join-Path $ReuseRoot 'downloads\python-embed.zip') $pythonZip $lock.bootstrap_python.sha256 }
+    else { Download-Verified $lock.bootstrap_python.url $pythonZip $lock.bootstrap_python.sha256 }
     $pythonRoot = Assert-InSuite (Join-Path $SuiteRoot 'bootstrap-python')
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($pythonZip)
@@ -344,7 +411,9 @@ try {
     $BootstrapPython = Join-Path $pythonRoot 'python.exe'
 
     $baselinePath = Join-Path $SuiteRoot 'variants\baseline\BlockHarbor.exe'
-    if ($BaselineExe) {
+    if ($ReuseRoot) {
+        Copy-Verified (Join-Path $ReuseRoot 'variants\baseline\BlockHarbor.exe') $baselinePath $lock.executable.sha256 $lock.executable.size
+    } elseif ($BaselineExe) {
         Assert-PlainPath $BaselineExe
         if ((Get-FileHash -LiteralPath $BaselineExe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.executable.sha256) { throw 'BaselineExe is not the published 2.7.0 executable.' }
         $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($baselinePath))
@@ -392,13 +461,18 @@ try {
         }
     }
 
-    if ($Phase -eq 'All') {
+    if ($Phase -in @('All','UI')) {
         # Observe the REAL first Play path and navigation during preparation.
         # One acceptance sample is explicitly excluded from the five-run table.
         foreach ($variant in $Variants) {
             if (-not $variant.uiAvailable) { continue }
             $caseRoot = New-Case ($variant.name + '-ui-first-prepare')
             if (Invoke-Preparation $variant $caseRoot 'cold' 1 -FixtureOnly) {
+                if ($ReuseRoot) {
+                    $null = Invoke-Child $BootstrapPython @('-B','-X','utf8',$SupportScript,'seed-ui-cache',
+                        '--source-suite',$ReuseRoot,'--root',$caseRoot,'--suite-root',$SuiteRoot,'--nonce',$Nonce) $caseRoot
+                    $variant.uiCacheReuse = Read-ReuseMetadata (Join-Path $caseRoot 'reports\cache-reuse.json')
+                }
                 if (Invoke-UI $variant $caseRoot 'play-first-prepare' 1 -Warmup -LoadProbe) {
                     $fingerprintReport = Join-Path $caseRoot 'reports\dependency-identity.json'
                     $null = Invoke-Child $variant.python @('-B','-X','utf8',$PreparationScript,'--app-dir',$variant.app,
@@ -412,6 +486,8 @@ try {
                 }
             }
         }
+    }
+    if ($Phase -eq 'All') {
         $seeds = @{}
         for ($i=1; $i -le $Runs; $i++) {
             foreach ($variant in @(Ordered-Variants $i)) {
@@ -433,6 +509,8 @@ try {
                 }
             }
         }
+    }
+    if ($Phase -in @('All','UI')) {
         # Existing installed build, same application/browser caches. Preparation
         # and the first real Play are already outside the measured warm samples.
         for ($i=1; $i -le $Runs; $i++) {

@@ -27,6 +27,15 @@ NONCE = re.compile(r"[0-9a-f]{32}\Z")
 DEVICE = re.compile(r"(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?\Z", re.I)
 MAX_EXECUTABLE = 512 * 1024 * 1024
 MAX_UNPACKED = 1024 * 1024 * 1024
+MAX_REUSED_CACHE_FILES = 100000
+MAX_REUSED_CACHE_BYTES = 20 * 1024**3
+CACHE_DIRECTORIES = frozenset({"assets", "libraries", "runtime", "versions", "installer-cache", "installer-inputs"})
+CACHE_STAMPS = frozenset({".blockharbor-install.json", ".blockharbor-loader-ready.json",
+                          ".blockharbor-install.lock", ".blockharbor-verified.json"})
+CACHE_TEMP_PREFIXES = (".blockharbor-download-", ".blockharbor-java-", ".blockharbor-inputs-",
+                       ".blockharbor-metadata-", ".blockharbor-export-", ".blockharbor-verify-")
+CACHE_PROFILE_NAMES = frozenset({"worlds", "saves", "mods", "profiles", "accounts", "screenshots",
+                                  "settings.sqlite3", "settings.sqlite3-wal", "settings.sqlite3-shm", "options.txt"})
 
 
 def ordinary_path(path: Path, *, file=False):
@@ -62,7 +71,7 @@ def read_json(path):
 
 def owned_root(root, nonce, *, kind="case"):
     root = ordinary_path(root)
-    if not NONCE.fullmatch(nonce):
+    if not isinstance(nonce, str) or not NONCE.fullmatch(nonce):
         raise ValueError("Invalid benchmark nonce")
     marker = read_json(root / MARKER)
     if (marker.get("format") != 1 or marker.get("purpose") != PURPOSE
@@ -208,6 +217,115 @@ def seed_empty(app_dir, root, nonce):
             "profile_kind": "fresh-safety-settings-only-default-starter-pending"}
 
 
+def _baseline_pin():
+    return read_json(Path(__file__).with_name("baseline-2.7.0.json"))
+
+
+def seed_ui_cache(source_suite, root, suite_root, nonce):
+    """Copy only game-cache inputs from an explicitly selected prior test suite.
+
+    No application modules or old executables are run here. The first normal
+    Play in the new case verifies these files and recreates its own receipts.
+    """
+    suite = owned_root(suite_root, nonce, kind="suite")
+    root = owned_root(root, nonce)
+    if ordinary_path(read_json(root / MARKER)["suiteRoot"]) != suite:
+        raise ValueError("UI case belongs to a different benchmark suite")
+    source_suite = ordinary_path(source_suite)
+    source_nonce = read_json(source_suite / MARKER).get("nonce")
+    source_suite = owned_root(source_suite, source_nonce, kind="suite")
+    if source_suite.is_relative_to(suite) or suite.is_relative_to(source_suite):
+        raise ValueError("Old and new benchmark suites must be separate directories")
+    pinned = _baseline_pin()
+    expected = pinned["executable"]["sha256"]
+    old_lock = read_json(source_suite / "baseline-lock.json")
+    if old_lock.get("executable", {}).get("sha256") != expected:
+        raise ValueError("Reuse source does not identify the published baseline")
+    executable = ordinary_path(source_suite / "variants" / "baseline" / "BlockHarbor.exe", file=True)
+    if executable.stat().st_size != pinned["executable"]["size"]:
+        raise ValueError("Reused baseline executable size differs from the pinned release")
+    with executable.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest != expected:
+        raise ValueError("Reused baseline executable SHA-256 differs from the pinned release")
+
+    seed = owned_root(source_suite / "cases" / "baseline-cold-1", source_nonce)
+    if ordinary_path(read_json(seed / MARKER)["suiteRoot"]) != source_suite:
+        raise ValueError("Seed case belongs to another suite")
+    sample = read_json(source_suite / "samples" / "baseline-cold-1.json")
+    if (sample.get("schema") != 1 or sample.get("status") != "passed"
+            or sample.get("scenario") != "cold" or sample.get("variant") != "baseline"
+            or sample.get("repetition") != 1 or sample.get("measurement_kind") != "supplemental-backend"
+            or sample.get("executable_sha256") != expected):
+        raise ValueError("Reuse requires a successful baseline cold preparation")
+    fixture = read_json(seed / "fixture.json")
+    source = inside(seed, seed / "data" / "game-cache")
+    if (fixture.get("minecraft") != "1.21.1" or fixture.get("neoforge") != "21.1.267"
+            or ordinary_path(fixture.get("cachePath", "")) != source
+            or ordinary_path(fixture.get("dataRoot", "")) != seed / "data"):
+        raise ValueError("Reuse source is not the pinned isolated NeoForge fixture")
+    if not source.is_dir():
+        raise ValueError("Completed source cache is missing")
+    destination = inside(root, root / "data" / "game-cache")
+    if destination.exists():
+        raise ValueError("UI cache destination must be fresh")
+    planned, total, skipped, scanned = [], 0, 0, 0
+    for current, directories, names in os.walk(source, followlinks=False):
+        current = ordinary_path(current)
+        scanned += len(directories) + len(names)
+        if scanned > MAX_REUSED_CACHE_FILES:
+            raise ValueError("Source cache exceeds the UI reuse entry limit")
+        for name in tuple(directories):
+            folder = ordinary_path(current / name)
+            relative = folder.relative_to(source)
+            folded = name.casefold()
+            if (relative.parts[0].casefold() not in CACHE_DIRECTORIES or folded in CACHE_PROFILE_NAMES
+                    or folded.startswith(CACHE_TEMP_PREFIXES)):
+                directories.remove(name)
+                skipped += 1
+        for name in names:
+            path = ordinary_path(current / name, file=True)
+            relative = path.relative_to(source)
+            folded, top = name.casefold(), relative.parts[0].casefold()
+            if (top not in CACHE_DIRECTORIES
+                    or folded in CACHE_STAMPS or folded in CACHE_PROFILE_NAMES
+                    or folded.startswith(CACHE_TEMP_PREFIXES)
+                    or folded.endswith(".part")
+                    or (top == "installer-cache" and folded == "installer.json")):
+                skipped += 1
+                continue
+            size = path.stat().st_size
+            planned.append((path, relative, size))
+            total += size
+            if len(planned) > MAX_REUSED_CACHE_FILES or total > MAX_REUSED_CACHE_BYTES:
+                raise ValueError("Source cache exceeds the UI reuse limit")
+    if not planned:
+        raise ValueError("Source cache contains no reusable dependency files")
+    # Plan and validate all source paths first. Ordinary copies cannot mutate
+    # the source through hardlinks, and no profile/settings/world tree is read.
+    destination.mkdir(parents=True)
+    for original, relative, expected_size in planned:
+        ordinary_path(original, file=True)
+        target = inside(destination, destination / relative)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with original.open("rb") as incoming, target.open("xb") as outgoing:
+            copied = 0
+            while chunk := incoming.read(min(1024 * 1024, expected_size - copied + 1)):
+                copied += len(chunk)
+                if copied > expected_size:
+                    raise ValueError("Source cache grew during copying; discard this test case")
+                outgoing.write(chunk)
+            if copied != expected_size:
+                raise ValueError("Source cache changed during copying; discard this test case")
+    result = {"mode": "copied-prior-baseline-cache-without-receipts", "source_case": "baseline-cold-1",
+              "source_executable_sha256": expected, "copied_files": len(planned), "copied_bytes": total,
+              "skipped_entries": skipped, "copied_before_measurement": True,
+              "normal_play_revalidates": True, "completion_receipts_copied": False,
+              "profiles_worlds_settings_copied": False, "empty_cache_preparation": False}
+    write_json(root, root / "reports" / "cache-reuse.json", result)
+    return result
+
+
 def register_sample(sample, output, suite_root, nonce, *, variant, repetition, conditions, exe_hash, content_fingerprint=None):
     suite = owned_root(suite_root, nonce, kind="suite")
     source = inside(suite, sample)
@@ -280,6 +398,10 @@ def main():
     seed.add_argument("--app-dir", type=Path, required=True)
     seed.add_argument("--root", type=Path, required=True)
     seed.add_argument("--nonce", required=True)
+    reuse = sub.add_parser("seed-ui-cache")
+    for key in ("source-suite", "root", "suite-root"):
+        reuse.add_argument("--" + key, type=Path, required=True)
+    reuse.add_argument("--nonce", required=True)
     register = sub.add_parser("register")
     for key in ("sample", "output", "suite-root", "conditions"):
         register.add_argument("--" + key, type=Path, required=True)
@@ -298,6 +420,8 @@ def main():
                                     expected_sha256=args.expected_sha256)
     elif args.command == "seed-empty":
         result = seed_empty(args.app_dir, args.root, args.nonce)
+    elif args.command == "seed-ui-cache":
+        result = seed_ui_cache(args.source_suite, args.root, args.suite_root, args.nonce)
     elif args.command == "register":
         result = register_sample(args.sample, args.output, args.suite_root, args.nonce,
                                  variant=args.variant, repetition=args.repetition,

@@ -366,6 +366,10 @@ def adapt(command, *, downloader, cache, cwd=None):
         if digest.hexdigest() != mappings["sha1"] or destination.stat().st_size != mappings["size"]:
             raise _error("mappings изменились во время подготовки.")
         downloader.progress("Настраиваем NeoForge · все файлы подготовлены, устанавливаем локально…")
+        # Only the verified offline path may overlap unrelated asset downloads.
+        # The coordinator keeps other versions and installer generations serial.
+        from .asset_overlap import start_verified
+        start_verified(root, version, pin)
         yield [str(command[0]), "-cp", str(installer) + os.pathsep + str(resources), _MAIN,
                "--offline", "--install-client", str(root)]
         lifecycle.check()

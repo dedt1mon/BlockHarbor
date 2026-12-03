@@ -24,22 +24,22 @@ REQUIRED = ("main.py", "launcher/game.py", "launcher/version.py",
             "runtime/python.exe", "runtime/python313._pth")
 
 
-def make_suite(parent):
-    suite = parent / "suite"
+def make_suite(parent, name="suite", nonce=NONCE):
+    suite = parent / name
     suite.mkdir()
     (suite / runner.MARKER).write_text(json.dumps({
         "format": 1, "purpose": runner.PURPOSE, "kind": "suite",
-        "nonce": NONCE, "root": str(suite),
+        "nonce": nonce, "root": str(suite),
     }), encoding="utf-8")
     return suite
 
 
-def make_case(suite):
-    case = suite / "case"
-    case.mkdir()
+def make_case(suite, name="case", nonce=NONCE):
+    case = suite / name
+    case.mkdir(parents=True)
     (case / runner.MARKER).write_text(json.dumps({
         "format": 1, "purpose": runner.PURPOSE, "kind": "case",
-        "nonce": NONCE, "root": str(case), "suiteRoot": str(suite), "caseId": "2" * 32,
+        "nonce": nonce, "root": str(case), "suiteRoot": str(suite), "caseId": "2" * 32,
     }), encoding="utf-8")
     return case
 
@@ -216,6 +216,176 @@ class FixtureAndIdentityTests(unittest.TestCase):
             self.assertEqual((output / "BlockHarbor.exe").read_text(), "candidate-packaging")
             self.assertEqual(json.loads((output / "arguments.json").read_text()), {
                 "go": str(compiler), "cache": str(cache), "output": str(output)})
+
+
+class UIReuseTests(unittest.TestCase):
+    def retained_suite(self, parent):
+        old = make_suite(parent, "retained", "3" * 32)
+        seed = make_case(old, "cases/baseline-cold-1", "3" * 32)
+        exe = old / "variants" / "baseline" / "BlockHarbor.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"pinned published executable for this isolated test")
+        pin = {"executable": {"sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+                              "size": exe.stat().st_size}}
+        (old / "baseline-lock.json").write_text(json.dumps(pin))
+        (old / "samples").mkdir()
+        (old / "samples" / "baseline-cold-1.json").write_text(json.dumps({
+            "schema": 1, "status": "passed", "scenario": "cold", "variant": "baseline",
+            "repetition": 1, "measurement_kind": "supplemental-backend",
+            "executable_sha256": pin["executable"]["sha256"],
+        }))
+        cache = seed / "data" / "game-cache"
+        (seed / "fixture.json").write_text(json.dumps({
+            "minecraft": "1.21.1", "neoforge": "21.1.267", "cachePath": str(cache),
+            "dataRoot": str(seed / "data"),
+        }))
+        dependencies = {
+            "assets/objects/ab/asset": b"verified asset bytes",
+            "libraries/net/neoforged/loader.jar": b"verified library bytes",
+            "runtime/java-21/bin/java.exe": b"verified Java input",
+            "versions/1.21.1/1.21.1.jar": b"verified Minecraft client",
+            "installer-cache/neoforge/installer.jar": b"verified installer",
+            "installer-cache/neoforge/source.json": b'{"sha256":"fixture"}',
+            "installer-inputs/neoforge/manifest.json": b'{"format":1}',
+        }
+        excluded = {
+            "worlds/private/level.dat": b"old private world",
+            "mods/user.jar": b"old user mod",
+            "settings.sqlite3": b"old settings in unexpected cache position",
+            "libraries/worlds/nested.dat": b"nested world is still not an input",
+            "versions/1.21.1/.blockharbor-install.json": b"old installation receipt",
+            "versions/neoforge/.blockharbor-loader-ready.json": b"old loader receipt",
+            "runtime/java-21/.blockharbor-verified.json": b"old Java verification receipt",
+            "runtime/java-21/.BLOCKHARBOR-VERIFIED.JSON": b"same receipt on Windows",
+            "libraries/incomplete.jar.part": b"unfinished download",
+            "libraries/uppercase.jar.PART": b"unfinished download on Windows",
+            "installer-cache/neoforge/installer.json": b"partial download metadata",
+            "installer-cache/neoforge/INSTALLER.JSON": b"same partial metadata on Windows",
+            "runtime/.blockharbor-java-partial/incomplete": b"unfinished unpack",
+            "runtime/.BLOCKHARBOR-JAVA-UPPERCASE/incomplete": b"unfinished unpack on Windows",
+            ".blockharbor-loader-catalog.json": b"old catalog",
+        }
+        for name, content in {**dependencies, **excluded}.items():
+            target = cache / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        (seed / "data" / "settings.sqlite3").write_bytes(b"private old profile; do not read or copy")
+        suite = make_suite(parent, "new")
+        case = make_case(suite, "cases/baseline-ui-first-prepare")
+        (case / "data").mkdir()
+        (case / "data" / "settings.sqlite3").write_bytes(b"new isolated fixture settings")
+        return old, seed, cache, suite, case, pin, dependencies
+
+    def test_reuse_is_an_independent_dependency_copy_with_no_old_receipts_or_profile_data(self):
+        with tempfile.TemporaryDirectory() as temp:
+            old, _seed, cache, suite, case, pin, dependencies = self.retained_suite(Path(temp))
+            before = {str(p.relative_to(old)): (p.read_bytes(), p.stat().st_mtime_ns)
+                      for p in old.rglob("*") if p.is_file()}
+            with patch.object(runner, "_baseline_pin", return_value=pin):
+                result = runner.seed_ui_cache(old, case, suite, NONCE)
+                candidate = make_case(suite, "cases/candidate-ui-first-prepare")
+                runner.seed_ui_cache(old, candidate, suite, NONCE)
+            destination = case / "data" / "game-cache"
+            actual = {str(p.relative_to(destination)).replace(os.sep, "/"): p.read_bytes()
+                      for p in destination.rglob("*") if p.is_file()}
+            self.assertEqual(actual, dependencies)
+            self.assertEqual(result["copied_bytes"], sum(map(len, dependencies.values())))
+            self.assertEqual(result["copied_files"], len(dependencies))
+            self.assertTrue(result["normal_play_revalidates"])
+            self.assertTrue(result["copied_before_measurement"])
+            self.assertFalse(result["completion_receipts_copied"])
+            self.assertFalse(result["profiles_worlds_settings_copied"])
+            self.assertFalse(result["empty_cache_preparation"])
+            self.assertNotIn(str(old), json.dumps(result))
+            self.assertEqual((case / "data" / "settings.sqlite3").read_bytes(), b"new isolated fixture settings")
+            # Mutation during the baseline warmup must not affect the retained
+            # source or the candidate's independent input copy.
+            relative = "assets/objects/ab/asset"
+            self.assertFalse(os.path.samefile(destination / relative, cache / relative))
+            (destination / relative).write_bytes(b"baseline-only edit")
+            self.assertEqual((candidate / "data" / "game-cache" / relative).read_bytes(), dependencies[relative])
+            after = {str(p.relative_to(old)): (p.read_bytes(), p.stat().st_mtime_ns)
+                     for p in old.rglob("*") if p.is_file()}
+            self.assertEqual(before, after)
+
+    def test_reuse_rejects_foreign_markers_failed_samples_wrong_baseline_and_fixture_escapes(self):
+        changes = [
+            ("suite", {"purpose": "unrelated application"}),
+            ("suite", {"nonce": None}),
+            ("suite", {"root": "/another-root"}),
+            ("case", {"nonce": "f" * 32}),
+            ("sample", {"status": "failed"}),
+            ("sample", {"executable_sha256": "f" * 64}),
+            ("sample", {"scenario": "replay"}),
+            ("fixture", {"cachePath": "/real-user-data"}),
+            ("fixture", {"dataRoot": "/real-user-data"}),
+            ("fixture", {"neoforge": "21.1.other"}),
+            ("exe", None),
+        ]
+        for kind, update in changes:
+            with self.subTest(kind=kind, update=update), tempfile.TemporaryDirectory() as temp:
+                old, seed, _cache, suite, case, pin, _dependencies = self.retained_suite(Path(temp))
+                target = {"suite": old / runner.MARKER, "case": seed / runner.MARKER,
+                          "sample": old / "samples" / "baseline-cold-1.json",
+                          "fixture": seed / "fixture.json",
+                          "exe": old / "variants" / "baseline" / "BlockHarbor.exe"}[kind]
+                if kind == "exe":
+                    target.write_bytes(b"x" * target.stat().st_size)
+                else:
+                    value = json.loads(target.read_text())
+                    value.update(update)
+                    target.write_text(json.dumps(value))
+                with patch.object(runner, "_baseline_pin", return_value=pin), self.assertRaises(ValueError):
+                    runner.seed_ui_cache(old, case, suite, NONCE)
+                self.assertFalse((case / "data" / "game-cache").exists())
+
+    def test_reuse_rejects_redirected_sources_and_destinations_without_touching_target(self):
+        for target_kind in ("source-file", "source-suite", "destination"):
+            with self.subTest(target_kind=target_kind), tempfile.TemporaryDirectory() as temp:
+                parent = Path(temp)
+                old, _seed, cache, suite, case, pin, _dependencies = self.retained_suite(parent)
+                outside = parent / "real-user-data"
+                outside.mkdir()
+                sentinel = outside / "world.dat"
+                sentinel.write_bytes(b"untouched real data")
+                try:
+                    if target_kind == "source-file":
+                        (cache / "libraries" / "redirected.jar").symlink_to(sentinel)
+                    elif target_kind == "source-suite":
+                        redirected = parent / "redirected-suite"
+                        redirected.symlink_to(old, target_is_directory=True)
+                        old = redirected
+                    else:
+                        (case / "data" / "game-cache").symlink_to(outside, target_is_directory=True)
+                except OSError:
+                    continue  # Windows without symlink privilege still exercises ordinary guards.
+                with patch.object(runner, "_baseline_pin", return_value=pin), self.assertRaises(ValueError):
+                    runner.seed_ui_cache(old, case, suite, NONCE)
+                self.assertEqual(list(outside.iterdir()), [sentinel])
+                self.assertEqual(sentinel.read_bytes(), b"untouched real data")
+
+    def test_reuse_rejects_existing_cache_foreign_destination_and_oversize_inputs_before_writes(self):
+        for fault in ("existing", "foreign-case", "same-suite", "file-limit", "byte-limit"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
+                old, _seed, _cache, suite, case, pin, _dependencies = self.retained_suite(Path(temp))
+                destination = case / "data" / "game-cache"
+                if fault == "existing":
+                    destination.mkdir()
+                    (destination / "keep").write_bytes(b"existing cache stays unchanged")
+                elif fault == "foreign-case":
+                    case = make_case(old, "foreign-target", "3" * 32)
+                elif fault == "same-suite":
+                    old = suite
+                with patch.object(runner, "_baseline_pin", return_value=pin), \
+                     patch.object(runner, "MAX_REUSED_CACHE_FILES", 1 if fault == "file-limit" else 100000), \
+                     patch.object(runner, "MAX_REUSED_CACHE_BYTES", 1 if fault == "byte-limit" else 20 * 1024**3), \
+                     self.assertRaises(ValueError):
+                    runner.seed_ui_cache(old, case, suite, NONCE)
+                if fault == "existing":
+                    self.assertEqual((destination / "keep").read_bytes(), b"existing cache stays unchanged")
+                    self.assertEqual(len(list(destination.iterdir())), 1)
+                else:
+                    self.assertFalse(destination.exists())
 
 
 if __name__ == "__main__":

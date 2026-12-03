@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 import zipfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -841,43 +841,51 @@ def _install(
             if not receipt.parent.resolve().is_relative_to(cache.resolve()):
                 raise ValueError("Папка установки загрузчика находится вне кэша Minecraft.")
             receipt.unlink(missing_ok=True)
-            # Vanilla metadata specifies the Java generation required by this game.
-            _prepare_files(version, cache, callbacks, status)
-            metadata = json.loads(
-                _manifest_path(cache, version).read_text(encoding="utf-8")
-            )
-            component = metadata.get("javaVersion", {}).get("component")
-            java = (
-                mc.runtime.get_executable_path(component, cache)
-                if component
-                else _legacy_java(cache, status, callbacks)
-            )
-            if not java:
-                raise RuntimeError(
-                    "Не удалось установить Java для этой версии. Проверь подключение и снова нажми «Играть»."
+            from .asset_overlap import defer_for_installer
+
+            # The audited offline NeoForge processor does not consume assets.
+            # Wait for both branches here, before validating its installed
+            # profile or recording success. Official-launcher preparation keeps
+            # its previous ordering.
+            assets = nullcontext() if official else defer_for_installer(cache, version, loader, pin)
+            with assets:
+                # Vanilla metadata specifies the Java generation required by this game.
+                _prepare_files(version, cache, callbacks, status)
+                metadata = json.loads(
+                    _manifest_path(cache, version).read_text(encoding="utf-8")
                 )
-            try:
-                # The public wrapper re-downloads the whole loader catalog and base
-                # game, and 8.0 misidentifies calendar NeoForge as Minecraft 1.26.
-                # We already resolved the exact coordinate and prepared the base.
-                if loader == "forge":
-                    installed, pin = _install_forge(provider, version, coordinate, cache, java, callbacks,
-                                                    metadata, status, pinned=pinned)
-                else:
-                    provider._base.install(version, str(cache), loader_version=pin, java=str(java), callback=callbacks)
-                lifecycle.check()
-            except subprocess.CalledProcessError as exc:
-                task = ""
-                if isinstance(exc.cmd, (tuple, list)) and "--task" in exc.cmd:
-                    index = exc.cmd.index("--task") + 1
-                    if index < len(exc.cmd) and re.fullmatch(
-                        r"[A-Z_]{1,48}", str(exc.cmd[index])
-                    ):
-                        task = " (" + str(exc.cmd[index]) + ")"
-                raise RuntimeError(
-                    f"Установщик {loader} завершился с кодом {exc.returncode}{task}. "
-                    + preparation.processor_diagnostic(exc)
-                ) from None
+                component = metadata.get("javaVersion", {}).get("component")
+                java = (
+                    mc.runtime.get_executable_path(component, cache)
+                    if component
+                    else _legacy_java(cache, status, callbacks)
+                )
+                if not java:
+                    raise RuntimeError(
+                        "Не удалось установить Java для этой версии. Проверь подключение и снова нажми «Играть»."
+                    )
+                try:
+                    # The public wrapper re-downloads the whole loader catalog and base
+                    # game, and 8.0 misidentifies calendar NeoForge as Minecraft 1.26.
+                    # We already resolved the exact coordinate and prepared the base.
+                    if loader == "forge":
+                        installed, pin = _install_forge(provider, version, coordinate, cache, java, callbacks,
+                                                        metadata, status, pinned=pinned)
+                    else:
+                        provider._base.install(version, str(cache), loader_version=pin, java=str(java), callback=callbacks)
+                    lifecycle.check()
+                except subprocess.CalledProcessError as exc:
+                    task = ""
+                    if isinstance(exc.cmd, (tuple, list)) and "--task" in exc.cmd:
+                        index = exc.cmd.index("--task") + 1
+                        if index < len(exc.cmd) and re.fullmatch(
+                            r"[A-Z_]{1,48}", str(exc.cmd[index])
+                        ):
+                            task = " (" + str(exc.cmd[index]) + ")"
+                    raise RuntimeError(
+                        f"Установщик {loader} завершился с кодом {exc.returncode}{task}. "
+                        + preparation.processor_diagnostic(exc)
+                    ) from None
             if not _manifest_path(cache, installed).is_file():
                 raise RuntimeError(
                     f"Установщик {loader} не создал профиль {installed}. Повтори установку."

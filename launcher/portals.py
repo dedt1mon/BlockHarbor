@@ -40,7 +40,7 @@ def _choose(method, title, options):
         token = "blockharbor_" + secrets.token_hex(16)
         options = {**options, "handle_token": GLib.Variant("s", token), "modal": GLib.Variant("b", True)}
 
-        def response(_connection, _sender, path, _interface, _signal, parameters):
+        def response(_connection, _sender, path, _interface, _signal, parameters, *_user_data):
             if path != handle:
                 return
             received.append(parameters.unpack())

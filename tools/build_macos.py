@@ -93,6 +93,16 @@ def validate_identity(identity):
     return match.group(1)
 
 
+def transport_security():
+    # macOS 14+ treats numeric IP addresses as ATS domains. Never disable ATS
+    # globally or for arbitrary WebKit content to reach the loopback backend.
+    return {"NSAllowsLocalNetworking": True,
+            "NSExceptionDomains": {"127.0.0.1": {
+                "NSExceptionAllowsInsecureHTTPLoads": True,
+                "NSIncludesSubdomains": False,
+            }}}
+
+
 def verify_arm_bundle(app):
     app = Path(app).resolve()
     checked = set()
@@ -197,7 +207,7 @@ def build(args):
                      "LSRequiresNativeExecution": True, "NSHighResolutionCapable": True,
                      "CFBundleDisplayName": "BlockHarbor" if signed else "BlockHarbor Internal",
                      "BlockHarborDistribution": args.mode,
-                     "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}})
+                     "NSAppTransportSecurity": transport_security()})
         info_path.write_bytes(plistlib.dumps(info, sort_keys=True))
         # PyInstaller signs nested Mach-O components with the supplied identity.
         # Only the outer bundle was changed above; re-sign it without --deep.

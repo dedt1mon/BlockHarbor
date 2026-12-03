@@ -128,6 +128,14 @@ class MacOSRecipeTests(unittest.TestCase):
     def test_entitlements_do_not_disable_runtime_protections(self):
         self.assertEqual(plistlib.loads((build.PACKAGING / "entitlements.plist").read_bytes()), {})
 
+    def test_numeric_loopback_exception_never_disables_ats_for_other_hosts(self):
+        policy = build.transport_security()
+        self.assertEqual(set(policy["NSExceptionDomains"]), {"127.0.0.1"})
+        self.assertTrue(policy["NSExceptionDomains"]["127.0.0.1"]["NSExceptionAllowsInsecureHTTPLoads"])
+        self.assertFalse(policy["NSExceptionDomains"]["127.0.0.1"]["NSIncludesSubdomains"])
+        self.assertNotIn("NSAllowsArbitraryLoads", policy)
+        self.assertNotIn("NSAllowsArbitraryLoadsInWebContent", policy)
+
     def test_app_symlink_must_not_import_files_outside_the_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

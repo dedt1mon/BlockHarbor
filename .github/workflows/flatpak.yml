@@ -33,7 +33,7 @@ jobs:
       - name: Install Flatpak build tools
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder ostree gnupg dbus-x11 xvfb xauth appstream
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder ostree gnupg dbus-x11 xvfb xauth appstream elfutils desktop-file-utils librsvg2-common
       - name: Install GNOME 49 runtime and SDK
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -110,7 +110,7 @@ jobs:
       - name: Install Flatpak build tools and GNOME runtime
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder ostree gnupg appstream
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder ostree gnupg appstream elfutils desktop-file-utils librsvg2-common
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --assumeyes flathub org.gnome.Platform/x86_64/49 org.gnome.Sdk/x86_64/49
       - name: Restore the previous channel without resetting its history

@@ -131,6 +131,16 @@ def run(config):
         def windowWillClose_(self, notification):
             app.terminate_(None)
 
+        def webView_didFailProvisionalNavigation_withError_(self, webview, navigation, error):
+            # NSError.localizedDescription/userInfo can contain the authenticated
+            # URL. Only the domain/code are diagnostic, never credentials.
+            print(json.dumps({"event": "navigation-error", "phase": "provisional",
+                              "domain": str(error.domain()), "code": int(error.code())}), flush=True)
+
+        def webView_didFailNavigation_withError_(self, webview, navigation, error):
+            print(json.dumps({"event": "navigation-error", "phase": "navigation",
+                              "domain": str(error.domain()), "code": int(error.code())}), flush=True)
+
         def webView_decidePolicyForNavigationAction_decisionHandler_(self, webview, action, decision):
             address = str(action.request().URL().absoluteString())
             download_url = address.removeprefix("blob:")

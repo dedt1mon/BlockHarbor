@@ -103,6 +103,8 @@ STATIC = {
     "/pack-hub.js": "pack-hub.js",
     "/pack-hub.css": "pack-hub.css",
     "/catalog-ux.css": "catalog-ux.css",
+    "/build-import.js": "build-import.js",
+    "/build-import.css": "build-import.css",
 }
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -156,6 +158,12 @@ class App:
             raise
 
     def _initialize(self, root):
+        # Optional provider credentials belong only to this launcher process,
+        # never to Minecraft/Java or any other child. Keep the keyless startup
+        # path free of provider imports and credential storage work.
+        if "BLOCKHARBOR_CURSEFORGE_API_KEY" in os.environ:
+            from launcher import curseforge
+            curseforge.capture_environment_key()
         fresh_data = not (Path(root) / "settings.sqlite3").exists()
         self.store = WindowStore(root, recover=False)
         skin_network.initialize_identity(self.store)
@@ -929,14 +937,44 @@ class App:
                                      if self.bootstrap_prepared else None)
         return snapshot
 
-    def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False):
+    def build_import_service(self):
+        # Import code, staging and provider metadata are entirely off the
+        # launcher startup, state polling and ordinary Play paths.
+        with self.lock:
+            service = getattr(self, "_build_imports", None)
+            if service is None:
+                from launcher.build_import import ImportService
+                service = self._build_imports = ImportService(self.store, self.transfers, owner=self.scope)
+            return service
+
+    def start_build_import(self, token, optional, revision):
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                if self.job["busy"]:
+                    raise ValueError("Дождись завершения текущей операции.")
+            service = self.build_import_service()
+            if type(revision) is not int:
+                raise ValueError("Обнови предпросмотр перед импортом.")
+            scope = service.reserve(token, optional, revision=revision)
+            try:
+                self.start_job(lambda status: service.install(token, status), cancellable=True,
+                               cancel_scope=scope, job_data={"kind": "build-import"},
+                               on_finish=lambda final: service.finished(token, final))
+            except BaseException:
+                service.abandon_reservation(token)
+                raise
+        return service.snapshot(token)
+
+    def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
+                  cancel_scope=None, on_finish=None):
         self.require_mutations_allowed()
         with self.jobs_lock:
             if self.job["busy"]:
                 raise ValueError("Дождись завершения текущей операции.")
             jid = secrets.token_hex(5)
             self.job = {**(job_data or {}), "id": jid, "busy": True, "ok": True, "message": "Подготовка…"}
-            operation_scope = lifecycle.CancellationScope() if cancellable else self.scope
+            operation_scope = (cancel_scope or lifecycle.CancellationScope()) if cancellable else self.scope
             self.catalog_scope = operation_scope if cancellable else None
             if cancellable:
                 self.job["cancellable"] = True
@@ -968,6 +1006,8 @@ class App:
                 self.job["cancellable"] = False
                 if self.catalog_scope is operation_scope:
                     self.catalog_scope = None
+            if on_finish is not None:
+                on_finish(final)
 
         def worker():
             try:
@@ -1798,6 +1838,11 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path in ("/api/modrinth/filters", "/api/catalog/filters"):
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 options = modrinth.catalog_filters.schema(q["kind"])
+                if "q" not in q and "id" in q:
+                    from launcher import catalog_loaders
+                    with lifecycle.bind(self.app.scope):
+                        options.update(catalog_loaders.describe(self.app.store.root / "game-cache",
+                                                               self.app.store.profile(q["id"]), q["kind"]))
                 self.reply(
                     200,
                     modrinth.dependency_suggestions(q["q"]) if "q" in q else options,
@@ -1843,6 +1888,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     result = modrinth.versions(store, q["id"], q["kind"], q["project"], source=q.get("source", "all"))
                 self.reply(200, result)
+            elif u.path == "/api/build-import/state":
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                self.reply(200, self.app.build_import_service().snapshot(q.get("token"),
+                           details=q.get("details") == "1", after=q.get("after")))
             elif u.path == "/api/job":
                 self.reply(200, self.app.ui_job_snapshot())
             elif u.path == "/api/releases":
@@ -1923,6 +1972,37 @@ class Handler(BaseHTTPRequestHandler):
         try:
             u = urlsplit(self.path)
             length = int(self.headers.get("Content-Length", "-1"))
+            if u.path.startswith("/api/build-import/"):
+                endpoint = u.path.rsplit("/", 1)[-1]
+                # Stopping owned work must remain possible while an update or
+                # uninstall blocks starting new mutations.
+                if endpoint not in {"cancel", "discard"}:
+                    self.app.require_mutations_allowed()
+                service = self.app.build_import_service()
+                with lifecycle.bind(self.app.scope):
+                    if endpoint == "preview":
+                        return self.reply(200, service.stage(self.rfile, length))
+                    if endpoint == "manual":
+                        if not 0 <= length <= MAX_ADDON:
+                            raise ValueError("Недопустимый размер ручного файла.")
+                        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                        return self.reply(200, service.manual(q.get("token"), q.get("file"), self.rfile, length))
+                    if not 0 < length <= 512 * 1024:
+                        raise ValueError("Некорректный запрос импорта.")
+                    raw = self.rfile.read(length)
+                    if len(raw) != length:
+                        raise ValueError("Запрос импорта прерван.")
+                    data = json.loads(raw)
+                    if not isinstance(data, dict):
+                        raise ValueError("Некорректный запрос импорта.")
+                    token = data.get("token")
+                    if endpoint == "install":
+                        return self.reply(200, self.app.start_build_import(token, data.get("optional", []), data.get("revision")))
+                    if endpoint == "cancel":
+                        return self.reply(200, service.cancel(token))
+                    if endpoint == "discard":
+                        return self.reply(200, service.discard(token))
+                    raise ValueError("Неизвестная операция импорта.")
             if u.path == "/api/catalog/check":
                 if not 1 <= length <= 32 * 1024:
                     raise ValueError("Выбранный список дополнений слишком большой.")

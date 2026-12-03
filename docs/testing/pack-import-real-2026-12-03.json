@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "environment": "Linux / Python 3.12.16",
+  "scope": "Real archive import using production Store, ImportService and TransferManager; official HTTP downloads; no game launch",
+  "timingInterpretation": "Single observational Linux runs. No Windows performance comparison or internet-speed claim.",
+  "performanceBase": "3f40183c18eb0a748dd4e2da7f3dbba4847ea7d3",
+  "modrinth": {
+    "projectId": "BYfVnHa7",
+    "versionId": "12lXTVh0",
+    "versionNumber": "1.21.1-6.0",
+    "metadataUrl": "https://api.modrinth.com/v2/version/12lXTVh0",
+    "sourceUrl": "https://cdn.modrinth.com/data/BYfVnHa7/versions/12lXTVh0/Simply%20Optimized-1.21.1-6.0.mrpack",
+    "archiveBytes": 6834,
+    "sha1": "6324231d83dc36ae040d229ea69ca65e184687c2",
+    "sha512": "9e65787eba3f99e2761513610ba022bab3ffb712fc25cdb7e2ba2f80733f611001f63586de4e6b959b76f551e2dc59e530f7c4e90dac103879a4f6902d952d0d",
+    "archiveHashesMatchedOfficialMetadata": true
+  },
+  "cases": [
+    {
+      "scenario": "mrpack-real-cold",
+      "sourceFormat": "modrinth",
+      "minecraft": "1.21.1",
+      "loader": "fabric",
+      "loaderVersion": "0.17.3",
+      "files": 31,
+      "elapsedSeconds": 52.966,
+      "state": "complete",
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      },
+      "networkBytes": 15003015,
+      "transfers": 18,
+      "oldWorldUnchanged": true,
+      "memoryUnchanged": true
+    },
+    {
+      "scenario": "blockharbor-real-roundtrip",
+      "sourceFormat": "blockharbor",
+      "minecraft": "1.21.1",
+      "loader": "fabric",
+      "loaderVersion": "0.17.3",
+      "files": 30,
+      "elapsedSeconds": 0.164,
+      "state": "complete",
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      },
+      "networkBytes": 0,
+      "transfers": 0,
+      "oldWorldUnchanged": true,
+      "memoryUnchanged": true
+    },
+    {
+      "scenario": "mrpack-real-cached-repeat",
+      "sourceFormat": "modrinth",
+      "minecraft": "1.21.1",
+      "loader": "fabric",
+      "loaderVersion": "0.17.3",
+      "files": 31,
+      "elapsedSeconds": 0.111,
+      "state": "complete",
+      "scan": {
+        "status": "not-performed",
+        "message": "Антивирусное сканирование не выполнено: встроенная проверка Microsoft Defender доступна только на Windows.",
+        "blocked": false,
+        "engine": ""
+      },
+      "networkBytes": 0,
+      "transfers": 0,
+      "oldWorldUnchanged": true,
+      "memoryUnchanged": true
+    }
+  ],
+  "curseforge": {
+    "format": "curseforge",
+    "name": "Fabulously Optimized",
+    "minecraft": "26.2",
+    "loader": "fabric",
+    "loaderVersion": "0.20.1",
+    "warnings": [
+      "Ключ интеграции CurseForge не настроен. Без официальных метаданных обязательные файлы нельзя подтвердить."
+    ],
+    "source_url": "https://github.com/Fabulously-Optimized/fabulously-optimized/releases/download/v14.1.2/Fabulously.Optimized-14.1.2.zip",
+    "sha256": "b5169315b835c7d81d61b377ae42216e0735b9e07e0f08211b5b25bc6eecda2c",
+    "files": 102,
+    "modes": {
+      "embedded": 51,
+      "automatic": 0,
+      "manual": 0,
+      "unavailable": 51
+    },
+    "install_status": "BLOCKED_NO_APPROVED_CURSEFORGE_KEY"
+  },
+  "unconfirmed": [
+    "Windows EXE startup and responsiveness",
+    "PowerShell 5.1 execution",
+    "Actual Minecraft main menu for all formats",
+    "Microsoft login / Steam / update paths on Windows",
+    "Real Microsoft Defender scan",
+    "Real CurseForge automatic and manual file import with an approved API key",
+    "Visual browser acceptance"
+  ],
+  "releasePublished": false,
+  "githubActionsDispatched": 0
+}

@@ -425,7 +425,7 @@ def _members(archive, worlds, *, catalog=False, configs=False, loader_bundle=Fal
     return rows, size
 
 
-def import_build(store, file, *, catalog_listing=None, max_bytes=MAX_ZIP):
+def import_build(store, file, *, catalog_listing=None, max_bytes=MAX_ZIP, before_publish=None):
     lifecycle.check()
     file.seek(0, 2)
     if not 0 < file.tell() <= max_bytes:
@@ -544,6 +544,8 @@ def import_build(store, file, *, catalog_listing=None, max_bytes=MAX_ZIP):
                     (folder / "options.txt").write_text(
                         "\n".join(options) + "\n", encoding="utf-8"
                     )
+                if before_publish is not None:
+                    before_publish(folder)
 
             pid = store.create(new_name, version, loader, prepare=unpack)
             return {"id": pid, "name": new_name}

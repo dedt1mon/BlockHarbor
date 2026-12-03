@@ -1,0 +1,37 @@
+/* Imported on demand; every rule belongs to the existing import dialog. */
+dialog:has(.build-import) { width: min(900px, calc(100vw - 24px)); max-height: min(860px, 90dvh); }
+.build-import { min-width: 0; }
+.build-import-heading h3 { margin: 0; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
+.build-import-heading p, .build-import-totals { margin: 9px 0 16px; color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.build-import-warnings p, .build-import-error { border: 1px solid var(--line); border-radius: var(--surface-radius, 12px); background: var(--card2); padding: 12px 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.build-import-error { color: var(--text); border-color: color-mix(in srgb, #d98780 50%, var(--line)); }
+.build-import-search { display: grid; gap: 7px; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+.build-import-search .field { width: 100%; margin: 0; }
+.build-import-files { display: grid; gap: 8px; max-height: min(320px, 38dvh); overflow: auto; overscroll-behavior: contain; padding-right: 4px; }
+.build-import-file { display: flex; gap: 12px; align-items: center; justify-content: space-between; min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: var(--surface-radius, 12px); background: var(--card); }
+.build-import-file-info { display: grid; gap: 5px; min-width: 0; flex: 1; }
+.build-import-file-info strong { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.build-import-file-path, .build-import-file-meta { color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.build-import-file-info p { margin: 3px 0 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.build-import-choice { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.build-import-choice input { flex: 0 0 auto; margin: 3px 0 0; accent-color: var(--accent, var(--lime)); }
+.build-import-file.is-skipped { background: transparent; }
+.build-import-file.is-skipped .build-import-file-meta { opacity: .8; }
+.build-import-file-actions { display: grid; gap: 7px; flex: 0 1 200px; min-width: 145px; }
+.build-import-file-actions .btn { width: 100%; min-height: 38px; height: auto; padding: 9px 11px; font-size: 12px; text-align: center; white-space: normal; }
+.build-import-more { width: 100%; margin: 12px 0 0; }
+.build-import-progress { margin: 18px 0 0; }
+.build-import-progress progress { width: 100%; height: 8px; border: none; border-radius: 10px; accent-color: var(--lime); overflow: hidden; }
+.build-import-progress progress::-webkit-progress-bar { background: var(--card2); border-radius: 10px; }
+.build-import-progress progress::-webkit-progress-value { background: var(--muted); border-radius: 10px; }
+.build-import-scan { display: grid; gap: 5px; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
+.build-import-scan span { color: var(--muted); overflow-wrap: anywhere; }
+.build-import-scan span:empty { display: none; }
+.build-import-scan[data-status="threat"] strong { color: #e7a49c; }
+.build-import-integrity { font-size: 12px; }
+.build-import-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.build-import-actions .btn { flex: 1 1 180px; min-width: 0; white-space: normal; text-align: center; }
+@media (max-width: 640px) {
+  .build-import-file { flex-direction: column; align-items: stretch; }
+  .build-import-file-actions { flex: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
+}

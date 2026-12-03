@@ -17,7 +17,8 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
   };
   catalogPreferences.set(scope, saved);
   const find = (selector) => panel.querySelector(selector);
-  const url = "/api/catalog/filters?kind=" + encodeURIComponent(category);
+  const url = "/api/catalog/filters?kind=" + encodeURIComponent(category) + "&id=" + encodeURIComponent(profile.id);
+  const schemaKey = profile.version + "/" + profile.loader + "/" + category;
   let schema, schemaRequest, draft, suggestions, timer;
 
   function restore(preset) {
@@ -31,11 +32,16 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
 
   async function loadSchema() {
     try {
-      schema = catalogFilterSchemas.get(category);
+      const cached = catalogFilterSchemas.get(schemaKey);
+      schema = cached && Date.now() - cached.created < 60000 ? cached.schema : null;
       if (!schema) {
         if (!schemaRequest) schemaRequest = api(url);
-        schema = await schemaRequest;
-        catalogFilterSchemas.set(category, schema);
+        const response = await schemaRequest;
+        schemaRequest = null;
+        schema = { ...response, groups: [...response.groups, ...(response.loaderGroup ? [response.loaderGroup] : [])] };
+        catalogFilterSchemas.set(schemaKey, { schema, created: Date.now() });
+        while (catalogFilterSchemas.size > 32)
+          catalogFilterSchemas.delete(catalogFilterSchemas.keys().next().value);
       }
       if (!catalog.isConnected) return;
       restore(saved.preset);
@@ -73,16 +79,21 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
     find(".catalog-filter-groups").innerHTML = schema.groups
       .map(
         (group) =>
-          `<fieldset><legend>${esc(group.name)}</legend><div class="catalog-filter-options">${group.options
+          `<fieldset><legend>${esc(group.name)}</legend>${group.description ? `<p class="catalog-filter-hint">${esc(group.description)}</p>` : ""}<div class="catalog-filter-options">${group.options
             .map(
               (option) =>
-                `<button type="button" class="catalog-filter-chip" data-group="${esc(group.id)}" data-value="${esc(option.id)}">${esc(option.name)}</button>`,
+                `<button type="button" class="catalog-filter-chip ${group.id === "loader" ? "catalog-loader-chip" : ""}" data-group="${esc(group.id)}" data-value="${esc(option.id)}" ${option.supportMessage ? `title="${esc(option.supportMessage)}"` : ""}><span>${esc(option.name)}</span>${group.id === "loader" ? `<small>${esc(loaderStatus(option))}</small>` : ""}</button>`,
             )
-            .join("")}</div></fieldset>`,
+            .join("")}</div>${(group.messages || []).map(message => `<p class="catalog-filter-hint">${esc(message)}</p>`).join("")}</fieldset>`,
       )
       .join("");
     for (const button of panel.querySelectorAll("[data-group]"))
       updateChip(button);
+  }
+  function loaderStatus(option) {
+    const source = "Есть в каталоге: " + (option.sourceNames || []).join(", ") + (option.sourceStale ? " (сохранённые данные)" : "");
+    const support = option.installSupported === true ? "Установка и запуск поддерживаются" : option.installSupported === false ? "Установка и запуск не поддерживаются" : "Поддержка установки не подтверждена";
+    return source + " · " + support + " для Minecraft " + profile.version + (option.supportStale ? " (по сохранённым данным совместимости)" : "");
   }
   function renderDependencies() {
     find(".catalog-dependencies").innerHTML = (draft.dependencies || [])
@@ -257,8 +268,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
   });
   toggle.addEventListener("click", openPanel);
   restore(saved.preset);
-  loadSchema().catch(() => {
-    /* Opening the editor retries the local request. */
-  });
+  // Source loader discovery is optional work: perform it only when the player
+  // opens Filters, never while the first catalog search is trying to finish.
   return { read: () => saved.preset, restore };
 }

@@ -38,3 +38,8 @@ dialog:has(.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"])
 
 .catalog-filter-footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .catalog-filter-footer > .btn { min-width: 0; min-height: 44px; height: auto; white-space: normal; padding-inline: 10px; }
+
+.catalog-loader-chip { display: grid; gap: 3px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.catalog-loader-chip > small { display: block; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.catalog-loader-chip[data-state="include"]::before { display: none; }
+.catalog-loader-chip[data-state="include"] > span::before { content: "+ "; font-weight: 750; }

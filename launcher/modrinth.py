@@ -251,6 +251,7 @@ class Package:
     description: str = ""
     renderers: tuple = ()
     alternatives: tuple = ()
+    loaders: tuple = ()
 
 
 # Exclude development/source/installer artifacts even if a publisher did not
@@ -342,6 +343,7 @@ def _package(v, profile, kind, project, icon="", metadata=None):
         str((metadata or {}).get("description", ""))[:500],
         tuple(renderers[r] for r in v["loaders"] if r in renderers) if kind == "shaderpacks" else (),
         tuple(artifacts[1:]),
+        tuple(v["loaders"]),
     )
 
 

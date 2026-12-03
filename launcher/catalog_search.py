@@ -11,7 +11,7 @@ import threading
 from functools import lru_cache
 from http.client import HTTPException
 
-from . import catalog_sources, lifecycle, modrinth
+from . import catalog_filters, catalog_sources, lifecycle, modrinth
 
 VERIFY_BUDGET = 20.0
 MAX_SEARCH_TASKS = 16
@@ -96,6 +96,7 @@ class SearchService:
                     return future.result()
 
     def search(self, profile, kind, query, offset, filters=None, sort="relevance", source="community", *, installed_files=()):
+        selected_loaders = catalog_filters.loader_selection(kind, filters)
         owner = lifecycle.current_scope()
         scope = lifecycle.CancellationScope()
         remove = self.scope.on_cancel(scope.cancel)
@@ -139,6 +140,13 @@ class SearchService:
                             unavailable = True
                         else:
                             if match:
+                                if selected_loaders:
+                                    matching = tuple(release for release in match["releases"]
+                                                     if set(getattr(release, "loaders", ())) & set(selected_loaders))
+                                    if not matching:
+                                        continue
+                                    preferred = next((release for release in matching if release.channel == "release"), matching[0])
+                                    match = {"version": preferred.version, "channel": preferred.channel, "releases": matching}
                                 accepted[jobs[future]] = match
                 unavailable |= bool(pending)
                 lifecycle.check()

@@ -1928,32 +1928,40 @@ $("#filePick").addEventListener("change", async (e) => {
     !!errors.length,
   );
 });
+let buildImportModule = null;
+function loadBuildImportUI() {
+  if (buildImportModule) return buildImportModule;
+  buildImportModule = new Promise((resolve, reject) => {
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = "/build-import.css";
+    stylesheet.onload = () => {
+      const script = document.createElement("script");
+      script.src = "/build-import.js";
+      script.onload = () => window.BuildImportUI?.open ? resolve(window.BuildImportUI) : reject(Error("Не удалось открыть импорт сборки."));
+      script.onerror = () => { script.remove(); stylesheet.remove(); reject(Error("Не удалось загрузить окно импорта. Выбери архив ещё раз.")); };
+      document.head.append(script);
+    };
+    stylesheet.onerror = () => { stylesheet.remove(); reject(Error("Не удалось загрузить оформление импорта. Выбери архив ещё раз.")); };
+    document.head.append(stylesheet);
+  }).catch(error => { buildImportModule = null; throw error; });
+  return buildImportModule;
+}
 $("#buildZipPick").addEventListener("change", async (event) => {
   const picker = event.target;
   const file = picker.files[0];
   picker.value = "";
   if (!file || picker.disabled) return;
   if (!file.size || file.size > 8 * 1024 ** 3)
-    return notice("Выбери ZIP сборки размером до 8 ГБ.", true);
+    return notice("Выбери ZIP или .mrpack размером до 8 ГБ.", true);
   picker.disabled = true;
-  window.DownloadProgressUI?.begin("build-import", "Загрузка сборки", "Загружаем и распаковываем " + file.name + "…");
   try {
-    notice("Загружаем и распаковываем сборку…", false, true);
-    const build = await api("/api/build-import", {
-      method: "POST",
-      headers: { "Content-Type": "application/zip" },
-      body: file,
-    });
-    await refresh();
-    notice("Сборка «" + build.name + "» загружена.");
-    document
-      .querySelector('[data-pick="' + CSS.escape(build.id) + '"]')
-      ?.focus();
+    const imports = await loadBuildImportUI();
+    await imports.open(file);
   } catch (error) {
     notice(error.message, true);
   } finally {
     picker.disabled = false;
-    window.DownloadProgressUI?.end("build-import");
   }
 });
 $("#skinPick").addEventListener("change", async (e) => {

@@ -206,10 +206,13 @@ def facets(kind, filters, sort):
     if not isinstance(sort, str) or sort not in SORT:
         raise ValueError("Неизвестная сортировка каталога.")
     if not isinstance(filters, dict) or filters.keys() - (
-        groups.keys() | {"dependencies"}
+        groups.keys() | {"dependencies"} | ({"loader"} if kind == "mods" else set())
     ):
         raise ValueError("Неизвестный фильтр для этой категории.")
     result = _dependencies(filters.get("dependencies", []))
+    selected_loaders = loader_selection(kind, filters)
+    if selected_loaders:
+        result.append(["categories:" + loader for loader in selected_loaders])
     for group, words in groups.items():
         items = filters.get(group, [])
         allowed = set(words.split())
@@ -250,3 +253,25 @@ def facets(kind, filters, sort):
         if alternatives:
             result.append(alternatives)
     return result
+
+
+def loader_selection(kind, filters):
+    """Untrusted query values only narrow exact release matches, never the build.
+
+    The source tag list is fetched when opening filters, not again on each
+    search. Bounded literal slugs cannot inject Modrinth facet grammar. An
+    invented/unknown slug cannot pass the per-release check in catalog_search.
+    """
+    if filters is None:
+        return ()
+    if not isinstance(filters, dict):
+        raise ValueError("Некорректные фильтры каталога.")
+    values = filters.get("loader", [])
+    if "loader" in filters and kind != "mods":
+        raise ValueError("Фильтр загрузчика доступен для модов.")
+    if (not isinstance(values, list) or len(values) > 16
+            or any(not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9+._-]{0,63}", value)
+                   for value in values)
+            or len(set(values)) != len(values)):
+        raise ValueError("Некорректный фильтр загрузчиков.")
+    return tuple(sorted(values))

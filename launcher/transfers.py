@@ -156,6 +156,9 @@ class TransferManager:
         self.cancel_flags = {}
         self.callbacks = {}
         self.responses = {}
+        # Provider credentials belong to one synchronous operation only. They
+        # are never part of persisted task config, snapshots or retry history.
+        self.request_headers = {}
         self.runners = set()
         self.scope = lifecycle.CancellationScope()
         self.waiting = queue.Queue()
@@ -352,9 +355,22 @@ class TransferManager:
             return task_id
 
     def download(self, url, destination, *, title=None, hashes, size=None, max_size=MAX_BYTES,
-                 hosts, category="content", status=lambda text: None, resume=True):
+                 hosts, category="content", status=lambda text: None, resume=True, headers=None):
+        headers = dict(headers or {})
+        if headers and (set(headers) != {"x-api-key"}
+                        or not isinstance(headers["x-api-key"], str)
+                        or not 1 <= len(headers["x-api-key"]) <= 1024
+                        or any(ord(c) < 33 or ord(c) > 126 for c in headers["x-api-key"])
+                        or not set(hosts) <= {"edge.forgecdn.net", "mediafilez.forgecdn.net", "media.forgecdn.net"}):
+            raise ValueError("Учётные данные разрешены только официальному источнику CurseForge.")
         task_id = self._new(url, destination, title, hashes, size, max_size, hosts, category, resume, False)
-        return self._run(task_id, status)
+        with self.lock:
+            self.request_headers[task_id] = headers
+        try:
+            return self._run(task_id, status)
+        finally:
+            with self.lock:
+                self.request_headers.pop(task_id, None)
 
     def submit(self, url, destination, *, title=None, hashes, size=None, max_size=MAX_BYTES,
                hosts, category="content", status=lambda text: None, resume=True, on_complete=None):
@@ -548,7 +564,9 @@ class TransferManager:
             pass
         if start > config["max_size"]:
             start = 0
-        headers = {}
+        with self.lock:
+            credentials = dict(self.request_headers.get(task_id, {}))
+        headers = dict(credentials)
         if start:
             headers.update(Range=f"bytes={start}-", **{"If-Range": saved["validator"]})
         response = None
@@ -568,7 +586,7 @@ class TransferManager:
                     return self._publish(partial, destination, metadata, task_id)
                 start = 0
                 self._check_cancel(task_id)
-                response = open_https(config["url"], set(config["hosts"]))
+                response = open_https(config["url"], set(config["hosts"]), headers=credentials)
             with self.lock:
                 self.responses[task_id] = response
             response = contexts.enter_context(lifecycle.response(response))

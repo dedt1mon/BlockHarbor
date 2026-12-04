@@ -944,7 +944,11 @@ def check_download_dock(page, api, output, label):
             "([themeColor, accentColor]) => AppearanceColors.resolve({themeColor, accentColor})",
             [theme, previous_colors["accentColor"]],
         ))
-        page.evaluate("refresh()")
+        # A new document intentionally adopts this externally supplied fixture palette.
+        page.reload()
+        wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
+        settle(page)
+        assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()") == theme
         page.evaluate("tick(true)")
         panel.wait_for(state="visible")
         assert panel.locator("progress").evaluate("el => el.value === 37 && el.max === 100")
@@ -976,7 +980,8 @@ def check_download_dock(page, api, output, label):
         settle(page)
     api.preferences = previous_colors
     api.job.update(busy=False, message="Готово.", contentTransfers={"tasks": []})
-    page.evaluate("refresh()")
+    page.reload()
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     page.evaluate("tick(true)")
     panel.wait_for(state="hidden")
     settle(page)

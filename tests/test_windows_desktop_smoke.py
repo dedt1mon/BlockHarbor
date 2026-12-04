@@ -417,6 +417,76 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 self.assertEqual(smoke.installer_field_corners(width, height, pixels, bounds, dpi)["cornerBackgroundFractions"], [0, 1, 1, 1])
         self.assertIsNone(smoke.installer_field_corners(30, 30, bytes(30 * 30 * 4), [-1, 0, 20, 20]))
 
+    def test_long_selected_path_accepts_native_highlight_but_keeps_collapsed_panel_gate(self):
+        width, height = 120, 50
+        left, top, right, bottom = bounds = [10, 10, 110, 33]
+        radius = 7
+        background, panel = bytes.fromhex("16151000"), bytes.fromhex("21201900")
+        highlight = bytes.fromhex("d4780000")
+        pixels = bytearray(background * width * height)
+        for y in range(top, bottom):
+            for x in range(left, right):
+                cx = max(left + radius, min(x + 0.5, right - radius))
+                cy = max(top + radius, min(y + 0.5, bottom - radius))
+                if (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= radius ** 2:
+                    offset = (y * width + x) * 4
+                    pixels[offset:offset + 4] = panel
+        normal = bytes(pixels)
+        # The observed native long path reaches the right sample. Selected text
+        # and a caret can occupy all of that tiny sample, not just solid blue.
+        middle = (top + bottom) // 2
+        for y in range(middle - 4, middle + 4):
+            for x in range(left + 8, right - 2):
+                offset = (y * width + x) * 4
+                pixels[offset:offset + 4] = highlight
+            for x, colour in ((right - 4, bytes.fromhex("d4909000")),
+                              (right - 3, bytes.fromhex("2b87ff00"))):
+                offset = (y * width + x) * 4
+                pixels[offset:offset + 4] = colour
+        for y in range(middle - 1, middle + 1):
+            for x in range(left + 14, left + 20):
+                offset = (y * width + x) * 4
+                pixels[offset:offset + 4] = bytes.fromhex("ffffff00")
+        selection = {"start": 0, "end": 57, "focused": True, "highlightBgr": list(highlight[:3])}
+
+        def probe(data, state=selection, colour=highlight[:3]):
+            return {"selection": state,
+                    "pixels": smoke.installer_control_pixels(width, height, data, bounds, highlight_colour=colour),
+                    "roundedCorners": smoke.installer_field_corners(width, height, data, bounds)}
+
+        selected = probe(pixels)
+        self.assertEqual(selected["roundedCorners"]["cornerBackgroundFractions"], [1] * 4)
+        self.assertEqual(selected["roundedCorners"]["sidePanelFractions"], [1, 0])
+        self.assertGreaterEqual(selected["pixels"]["textPixels"], 8)
+        self.assertTrue(smoke.installer_field_background_visible(selected, selected=True))
+        self.assertFalse(smoke.installer_field_background_visible(selected))
+        for state in ({**selection, "focused": False}, {**selection, "end": 0}, None):
+            self.assertFalse(smoke.installer_field_background_visible(probe(pixels, state), selected=True))
+        self.assertFalse(smoke.installer_field_background_visible(probe(pixels, colour=b"\x00\xff\x00"), selected=True))
+        for covered in (background, panel, bytes.fromhex("ffffff00")):
+            self.assertFalse(smoke.installer_field_background_visible(probe(covered * width * height), selected=True))
+        collapsed = probe(normal, {**selection, "start": 0, "end": 0})
+        self.assertTrue(smoke.installer_field_background_visible(collapsed))
+        self.assertFalse(smoke.installer_field_background_visible(collapsed, selected=True))
+
+    def test_edit_selection_reads_native_range_focus_and_system_highlight(self):
+        native = object.__new__(smoke.Native)
+
+        def send(handle, message, start, end):
+            self.assertEqual((handle, message), (57, 0x00B0))
+            ctypes.cast(start, ctypes.POINTER(wintypes.DWORD)).contents.value = 0
+            ctypes.cast(end, ctypes.POINTER(wintypes.DWORD)).contents.value = 57
+
+        native.send = send
+        native.user = SimpleNamespace(GetSysColor=Mock(return_value=0xD47800))
+        native.input_state = Mock(return_value={"focusHwnd": 57})
+        self.assertEqual(native.edit_selection(55, 57),
+                         {"start": 0, "end": 57, "focused": True, "highlightBgr": [212, 120, 0]})
+        native.user.GetSysColor.assert_called_once_with(13)
+        native.input_state.assert_called_once_with(55)
+        native.input_state.return_value = {"focusHwnd": 99}
+        self.assertFalse(native.edit_selection(55, 57)["focused"])
+
     def test_message_footer_probe_rejects_a_white_panel_but_accepts_small_button_text(self):
         for scale in (1, 2):
             with self.subTest(scale=scale):

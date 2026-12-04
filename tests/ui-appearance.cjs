@@ -184,7 +184,7 @@ test("accent and selected text remain independent in both directions", () => {
       const changed = colors.palette({...defaults, surfaceColor, textColor}).colors;
       for (const token of ["--accent-fill", "--accent-hover", "--accent-border", "--accent-rgb", "--lime", "--panel-lime",
         "--focus-ring", "--panel-focus-ring", "--selection-fill", "--selection-border", "--delete-fill", "--delete-hover",
-        "--delete-border", "--notification-color", "--brand-left", "--brand-right", "--brand-top", "--media-filter"]) {
+        "--delete-border", "--notification-color", "--brand-left", "--brand-right", "--brand-top"]) {
         assert.equal(changed[token], initial[token], `${token} cannot follow the text picker`);
       }
     }
@@ -206,30 +206,39 @@ test("the default cube matches the favicon and keeps three shaded faces for ever
   }
 });
 
-test("deletion and bell start red, while correction recolors semantic icons and artwork", () => {
+test("deletion keeps a subtle red outline palette while the bell ignores the accent hue", () => {
   const baseline = colors.palette({}).colors;
-  assert.ok(colors.hexToHsv(baseline["--delete-fill"]).h > 345);
+  const redHue = colors.hexToHsv(baseline["--delete-ink"]).h;
+  assert.ok(redHue < 15 || redHue > 345);
   assert.ok(colors.hexToHsv(baseline["--notification-color"]).h > 345);
-  assert.equal(baseline["--media-filter"], "hue-rotate(0deg)");
+  assert.equal(baseline["--media-filter"], undefined, "The scene has no palette filter");
   const changed = colors.palette({accentColor: "#9bcaff"}).colors;
-  for (const token of ["--delete-fill", "--notification-color", "--warning-text", "--info-text", "--purple-text", "--media-filter"]) {
+  for (const token of ["--delete-fill", "--delete-ink", "--delete-border", "--warning-text", "--info-text", "--purple-text"]) {
     assert.notEqual(changed[token], baseline[token], token);
   }
+  assert.equal(changed["--notification-color"], baseline["--notification-color"]);
   assert.notEqual(changed["--delete-fill"], changed["--accent-fill"]);
   for (const palette of [baseline, changed]) for (const background of ["--delete-fill", "--delete-hover"]) {
     assert.ok(colors.contrast(palette["--delete-ink"], palette[background]) >= 4.5);
+    assert.ok(colors.contrast(palette[background], palette["--card"]) < (background === "--delete-hover" ? 2 : 1.5),
+      "Destructive controls must stay lightly tinted instead of becoming solid colored buttons");
   }
 });
 
-test("hero text follows the requested text and its overlay supports opposite endpoints", () => {
-  for (const surfaceColor of ["#000000", "#ffffff", "#777777", "#ff0000", "#0000ff"]) {
-    for (const textColor of ["#000000", "#ffffff", "#777777", "#00ff00"]) {
+test("hero text stays readable on the fixed original scene without changing saved colors", () => {
+  for (const textColor of ["#000000", "#ffffff", "#777777", "#00ff00", "#f0d4e9"]) {
+    const initial = colors.palette({textColor}).colors;
+    for (const surfaceColor of ["#000000", "#ffffff", "#777777", "#ff0000", "#0000ff"]) {
       const palette = colors.palette({surfaceColor, textColor}).colors;
-      assert.equal(palette["--hero-text"], textColor);
+      assert.equal(colors.resolve({surfaceColor, textColor}).textColor, textColor);
+      assert.equal(palette["--hero-text"], initial["--hero-text"]);
+      assert.equal(palette["--hero-surface"], "#25372f");
       assert.ok(colors.contrast(palette["--hero-text"], palette["--hero-surface"]) >= 4.5);
       assert.ok(colors.contrast(palette["--hero-text"], palette["--hero-hover"]) >= 4.5);
+      assert.equal(palette["--media-filter"], undefined);
     }
   }
+  assert.equal(colors.palette({textColor: "#f0d4e9"}).colors["--hero-text"], "#f0d4e9");
 });
 
 test("the notification badge contrasts with the main header independently of sidebar brightness", () => {

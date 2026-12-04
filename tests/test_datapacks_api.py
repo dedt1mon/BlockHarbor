@@ -2,6 +2,7 @@
 
 import io
 import json
+import hashlib
 import tempfile
 import threading
 import time
@@ -115,6 +116,7 @@ class DatapackApiTests(unittest.TestCase):
 
     def test_auth_and_origin_checked_before_service_creation(self):
         for path, body in (("/api/datapacks/state?" + self.query(), None),
+                           ("/api/datapacks/worlds?" + self.query(), None),
                            ("/api/datapacks/preview?" + self.query(name="example.zip"), pack()),
                            ("/api/datapacks/install", {"token": "unknown", "backup": True}),
                            ("/api/datapacks/change", {"id": self.pid, "backup": True}),
@@ -124,6 +126,76 @@ class DatapackApiTests(unittest.TestCase):
                     self.assert_error(403, path, body, **kwargs)
         self.assertIsNone(getattr(self.app, "_datapacks", None))
         self.scan.assert_not_called()
+
+    def test_world_overview_lists_only_this_build_and_preserves_empty_worlds(self):
+        view = self.call("/api/datapacks/worlds?" + self.query())
+        self.assertEqual(self.pid, view["id"])
+        self.assertEqual("Все миры сборки «Первая сборка»", view["targetLabel"])
+        self.assertEqual({"Первый мир", "Второй мир"}, {row["name"] for row in view["worlds"]})
+        self.assertTrue(all(row["packs"] == [] and row["supported"] for row in view["worlds"]))
+        self.assertEqual([], view["sharedPacks"])
+        self.assertFalse(view["running"])
+        self.assertFalse(self.app.datapack_service().root.exists())
+        self.scan.assert_not_called()
+        with patch.object(self.app, "profile_running", return_value=True):
+            running = self.call("/api/datapacks/worlds?" + self.query())
+            self.assertTrue(running["running"])
+            self.assertIn("Minecraft", running["runningReason"])
+
+    def test_world_overview_removal_targets_only_selected_world_with_same_pack_name(self):
+        for world in ("Первый мир", "Второй мир"):
+            self.assertTrue(self.install(self.preview(world=world), backup=False)["ok"])
+        view = self.call("/api/datapacks/worlds?" + self.query())
+        selected = next(row for row in view["worlds"] if row["name"] == "Второй мир")
+        installed = selected["packs"][0]
+        result = self.terminal(self.call("/api/datapacks/change", {
+            "id": self.pid, "scope": "world", "world": selected["name"],
+            "name": installed["name"], "expectedSha256": installed["sha256"],
+            "operation": "remove", "backup": False, "acknowledgeRisk": True,
+        }))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(pack(), (self.worlds[self.pid, "Первый мир"] / "datapacks/example.zip").read_bytes())
+        self.assertFalse((self.worlds[self.pid, "Второй мир"] / "datapacks/example.zip").exists())
+        self.assertFalse((self.worlds[self.other, "Другой мир"] / "datapacks").exists())
+        refreshed = self.call("/api/datapacks/worlds?" + self.query())
+        self.assertEqual({"Первый мир": 1, "Второй мир": 0}, {row["name"]: len(row["packs"]) for row in refreshed["worlds"]})
+
+    def test_shared_install_automatically_installs_exact_required_dependencies_over_http(self):
+        from launcher import datapacks
+        pid = self.app.store.create("Автоматические компоненты", "1.21.1", "neoforge")
+        catalog, payloads, downloaded = [], {}, []
+        for key, number in (("paxi", "5.1.3"), ("yungsapi", "5.1.9")):
+            version = "1.21.1-NeoForge-" + number
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as archive:
+                archive.writestr("META-INF/neoforge.mods.toml", '\n'.join([
+                    'modLoader="javafml"', 'loaderVersion="[4,)"', 'license="LGPL"', '[[mods]]',
+                    'modId="' + key + '"', 'version="' + version + '"', 'displayName="' + key + '"',
+                ]))
+            filename = key + ".jar"
+            payloads[filename] = out.getvalue()
+            catalog.append({"id": key, "name": key, "version": version, "versionId": key + "Version", "projectId": key + "Project",
+                            "filename": filename, "url": "https://cdn.modrinth.com/fixture/" + filename,
+                            "size": len(payloads[filename]), "sha512": hashlib.sha512(payloads[filename]).hexdigest()})
+
+        def download(release, destination, _transfers=None, _status=lambda _message: None):
+            downloaded.append(release.filename)
+            destination.write_bytes(payloads[release.filename])
+
+        with patch.object(datapacks, "PAXI_CATALOG", catalog), patch.object(datapacks.modrinth, "_download", side_effect=download):
+            preview = self.preview(id=pid, scope="build", world="")
+            self.assertFalse(preview["paxiConsentRequired"])
+            self.assertEqual({"paxi", "yungsapi"}, {row["id"] for row in preview["automaticDependencies"]})
+            self.assertEqual([], downloaded)
+            result = self.terminal(self.call("/api/datapacks/install", {
+                "token": preview["token"], "backup": False, "consentPaxi": False,
+            }))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(["paxi.jar", "yungsapi.jar"], downloaded)
+        root = self.app.store.folder(pid)
+        self.assertEqual(pack(), (root / "config/paxi/datapacks/example.zip").read_bytes())
+        for name, raw in payloads.items():
+            self.assertEqual(raw, (root / "mods" / name).read_bytes())
 
     def test_preview_reports_scanner_not_performed_without_claiming_clean(self):
         preview = self.preview()

@@ -957,8 +957,9 @@ class App:
 
     @staticmethod
     def _datapack_choices(params):
-        # A missing choice is not consent. In particular strings such as
-        # "false" must never turn into approval for installing a mod.
+        # Backup and world-risk choices remain explicit. consentPaxi is a
+        # validated compatibility field for old clients; a requested shared
+        # datapack installation now includes its known required dependencies.
         if type(params.get("backup")) is not bool:
             raise ValueError("Выбери, создавать ли резервную копию перед изменением.")
         for key in ("consentPaxi", "acknowledgeRisk"):
@@ -2060,12 +2061,12 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     result = modrinth.versions(store, q["id"], q["kind"], q["project"], source=q.get("source", "all"))
                 self.reply(200, result)
-            elif u.path == "/api/datapacks/state":
+            elif u.path in {"/api/datapacks/state", "/api/datapacks/worlds"}:
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 with lifecycle.bind(self.app.scope):
-                    result = self.app.datapack_service().state(
-                        q.get("id", ""), q.get("scope", "build"), q.get("world", ""),
-                    )
+                    service = self.app.datapack_service()
+                    result = (service.worlds(q.get("id", "")) if u.path.endswith("/worlds") else
+                              service.state(q.get("id", ""), q.get("scope", "build"), q.get("world", "")))
                     result["running"] = self.app.profile_running(q.get("id", ""))
                     result["runningReason"] = "Выйди из Minecraft этой сборки перед изменением датапаков." if result["running"] else ""
                 self.reply(200, result)

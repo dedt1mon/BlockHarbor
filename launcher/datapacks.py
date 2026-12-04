@@ -29,6 +29,7 @@ MAX_FILES = 16000
 MAX_EXPANDED = 512 * 1024**2
 MAX_METADATA = 256 * 1024
 MAX_PACKS = 1024
+MAX_WORLD_ENTRIES = 4096
 TTL = 1800
 FORMATS = {
     "1.13": 4, "1.13.1": 4, "1.13.2": 4, "1.14": 4, "1.14.1": 4,
@@ -411,7 +412,7 @@ class DatapackService:
                 if compatible is not True:
                     problems.append("Не подтверждено требование " + expected["name"] + ": " + dependency + " " + " / ".join(bounds) + ". Существующие моды сохранены.")
         return {"status": "blocked" if problems else "missing" if required else "ready",
-                "message": " ".join(problems) if problems else "Для всех миров нужен Paxi и его зависимость YUNG’s API. Они будут установлены только с твоего согласия." if required else "Paxi уже установлен: датапаки применяются при следующей загрузке мира.",
+                "message": " ".join(problems) if problems else "Необходимые совместимые компоненты будут установлены автоматически вместе с датапаком." if required else "Paxi уже установлен: датапаки применяются при следующей загрузке мира.",
                 "required": required, "existing": [{k: v for k, v in row.items() if k != "rules"} for row in installed]}
 
     def _paxi_paths(self, root):
@@ -459,6 +460,14 @@ class DatapackService:
                     warnings.append("В порядке Paxi указан отсутствующий пакет: " + name)
             warnings.append("Порядок из datapack_load_order.json сохранён без изменений. Новый пакет не добавляется в этот список автоматически.")
         return paths, warnings, config_fingerprints
+
+    def _paxi_status(self, profile, root):
+        try:
+            return self._paxi(profile, root)
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            # A provider problem is relevant to shared packs, not an authority
+            # to install, repair or replace a mod during a world-local action.
+            return {"status": "blocked", "message": str(error), "required": [], "existing": []}
 
     def _row(self, path, profile, root, source, *, inherited=False):
         _safe(path, root)
@@ -523,7 +532,7 @@ class DatapackService:
     def state(self, pid, scope="build", world=""):
         with self.lock:
             profile, root, target = self._context(pid, scope, world)
-            paxi = self._paxi(profile, root)
+            paxi = self._paxi_status(profile, root)
             warnings = []
             if scope == "build":
                 packs, more, _ = self._global(profile, root)
@@ -541,13 +550,82 @@ class DatapackService:
                     "supported": supported, "reason": "" if supported else paxi["message"], "packs": packs,
                     "paxi": paxi, "warnings": warnings, "backupChoiceRequired": True}
 
+    def worlds(self, pid):
+        """Read a build's local pack lists without walking save contents.
+
+        This view never provisions dependencies or creates staging. Shared
+        packs remain separate from local rows so a world's Remove action can
+        never acquire authority to remove a build-wide pack.
+        """
+        with self.lock:
+            profile = self.store.profile(pid)
+            root = self.care._profile_root(pid)
+            _safe(root, self.store.root)
+            warnings = []
+            paxi = self._paxi_status(profile, root)
+            try:
+                shared, more, _ = self._global(profile, root)
+                warnings += more
+                shared_config_valid = True
+            except (OSError, ValueError, zipfile.BadZipFile) as error:
+                warnings.append(str(error))
+                shared_config_valid = False
+                shared = []
+                # Keep canonical existing files visible even when an author
+                # config cannot be interpreted. No configured path is followed
+                # and global changes remain unavailable until it is repaired.
+                for directory, source in ((root / "config/paxi/datapacks", "build"), (root / "datapacks", "root")):
+                    try:
+                        shared += self._list(directory, profile, root, source)
+                    except (OSError, ValueError, zipfile.BadZipFile) as nested:
+                        if str(nested) not in warnings:
+                            warnings.append(str(nested))
+            ready = paxi["status"] == "ready" and shared_config_valid
+            shared_packs = [{**row, "readOnly": True, "canChange": False, "managed": False,
+                             "canRemoveFromBuild": shared_config_valid and row["source"] == "build" and not row["readOnly"],
+                             "providerReady": ready,
+                             "applicationStatus": "disabled" if not row["enabled"] else "available" if ready else "unconfirmed"}
+                            for row in shared]
+            saves = _safe(root / "saves", root)
+            worlds = []
+            if saves.exists():
+                if not saves.is_dir():
+                    raise ValueError("Папка миров занята обычным файлом.")
+                with os.scandir(saves) as iterator:
+                    entries = []
+                    for entry in iterator:
+                        if len(entries) >= MAX_WORLD_ENTRIES:
+                            raise ValueError("Слишком много папок в каталоге миров.")
+                        entries.append(entry)
+                for entry in entries:
+                    lifecycle.check()
+                    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                        continue
+                    row = {"name": entry.name, "lastPlayed": 0, "packs": [],
+                           "supported": True, "reason": "", "warnings": []}
+                    try:
+                        folder = _safe(saves / entry.name, root)
+                        if not os.path.lexists(folder / "level.dat"):
+                            continue
+                        clean_filename(entry.name)
+                        level = _regular(folder / "level.dat", root)
+                        row["lastPlayed"] = level.stat().st_mtime
+                        row["packs"] = self._list(folder / "datapacks", profile, root, "world")
+                    except (OSError, ValueError, zipfile.BadZipFile) as error:
+                        row.update(supported=False, reason=str(error))
+                    worlds.append(row)
+            worlds.sort(key=lambda row: (-row["lastPlayed"], row["name"].casefold()))
+            return {"id": pid, "profile": profile, "targetLabel": "Все миры сборки «" + profile["name"] + "»",
+                    "worlds": worlds, "sharedPacks": shared_packs, "paxi": paxi,
+                    "supported": True, "warnings": warnings}
+
     def _fingerprint(self, pid, scope, world):
         profile, root, _ = self._context(pid, scope, world)
         data = {"profile": [profile["id"], profile["version"], profile["loader"]]}
         worlds = [world] if scope == "world" else [row["name"] for row in self.care.worlds(pid)["worlds"]]
         data["worlds"] = [[name, _digest(_regular(root / "saves" / name / "level.dat", root))] for name in sorted(worlds)]
         if scope == "build":
-            data["paxi"] = self._paxi(profile, root)
+            data["paxi"] = self._paxi_status(profile, root)
             data["config"] = self._paxi_paths(root)[2]
         return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -567,7 +645,7 @@ class DatapackService:
                     raise ValueError("Папка датапаков занята файлом.")
                 if any(p != exclude and p.name.removesuffix(".disabled").casefold() == key for p in directory.iterdir()):
                     found.append("Пакет с именем «" + name + "» уже есть в " + label + ". Ничего не перезаписывается.")
-        if scope == "build" or self._paxi(profile, root)["status"] == "ready":
+        if scope == "build" or self._paxi_status(profile, root)["status"] == "ready":
             rows, _, _ = self._global(profile, root)
             if any(row["name"].removesuffix(".disabled").casefold() == key for row in rows if row["source"] != "build"):
                 found.append("Имя уже используется пакетом из авторской конфигурации Paxi. Выбери другое имя.")
@@ -620,7 +698,8 @@ class DatapackService:
                     raise local_scan.ScanBlocked(scan)
                 token = secrets.token_hex(24)
                 public = {**{k: v for k, v in context.items() if k != "packs"}, **info, "token": token, "name": name, "originalName": original_name,
-                          "blocked": bool(errors), "errors": errors, "paxiConsentRequired": scope == "build" and context["paxi"]["status"] == "missing",
+                          "blocked": bool(errors), "errors": errors, "paxiConsentRequired": False,
+                          "automaticDependencies": context["paxi"]["required"] if scope == "build" else [],
                           "scan": scan, "warnings": context["warnings"] + ([] if scan["status"] == "clean" else [scan["message"]])}
                 if original_name != name:
                     public["warnings"].append("Расширение будет записано как .zip, чтобы Minecraft и Paxi обнаружили пакет: " + name)
@@ -666,7 +745,7 @@ class DatapackService:
             snapshots.append(self.care.snapshot(pid, scope="world", world=row["name"], label="Перед изменением датапаков сборки", status=status, preserve=tuple(snapshots)))
         return snapshots
 
-    def _prepare_paxi(self, root, prepared, required, status):
+    def _prepare_paxi(self, root, prepared, required, status, *, scan=True):
         sections = []
         for expected in PAXI_CATALOG:
             if expected["id"] not in {row["id"] for row in required}:
@@ -689,7 +768,7 @@ class DatapackService:
             if expected["id"] not in meta.provided or meta.provided[expected["id"]][1] != expected["version"]:
                 raise ValueError("Загруженный мод не соответствует подтверждённому выпуску.")
             sections.append(name)
-        if sections:
+        if sections and scan:
             result = local_scan.scan(prepared, status=status)
             if result.get("blocked"):
                 raise local_scan.ScanBlocked(result)
@@ -711,8 +790,9 @@ class DatapackService:
             conflicts = self._conflicts(pid, scope, world, public["name"])
             if conflicts:
                 raise ValueError(" ".join(conflicts))
-            if public["paxiConsentRequired"] and consent_paxi is not True:
-                raise ValueError("Для установки Paxi и его зависимости нужно явное согласие.")
+            # consent_paxi is accepted and type-checked for old clients. A
+            # requested build-wide install now includes its required provider
+            # dependencies automatically; world-local installs never need it.
             if public["worldgen"] and acknowledge_risk is not True:
                 raise ValueError("Подтверди предупреждение об изменении генерации и риске для мира.")
             _regular(record["archive"], self.root)
@@ -758,10 +838,8 @@ class DatapackService:
             if len(rows) != 1 or rows[0]["readOnly"]:
                 raise ValueError("Этот пакет нельзя изменить автоматически. Проверь его исходную папку.")
             row = rows[0]
-            if not state["supported"]:
+            if not state["supported"] and operation == "enable":
                 raise ValueError(state["reason"])
-            if operation == "enable" and scope == "build" and state["paxi"]["status"] != "ready":
-                raise ValueError("Для включения нужен совместимый Paxi и YUNG’s API. Сначала установи их с явным согласием через добавление датапака сборки или раздел модов.")
             if not isinstance(expected_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_sha256) or row["sha256"] != expected_sha256:
                 raise ValueError("Датапак изменился после просмотра. Обнови список перед изменением.")
             if operation == "enable" and row["compatibility"]["status"] != "compatible":
@@ -786,7 +864,9 @@ class DatapackService:
                 prepared.mkdir()
                 scan = None
                 relative = str(original.relative_to(root)).replace(os.sep, "/")
-                sections, no_replace = [relative], []
+                dependencies = (self._prepare_paxi(root, prepared, state["paxi"]["required"], status, scan=False)
+                                if scope == "build" and operation == "enable" else [])
+                sections, no_replace = [*dependencies, relative], list(dependencies)
                 if new_name:
                     changed = str((target / new_name).relative_to(root)).replace(os.sep, "/")
                     destination = prepared / changed

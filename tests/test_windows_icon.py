@@ -46,6 +46,27 @@ class WindowsIconTests(unittest.TestCase):
                 self.assertEqual(alpha.getpixel((size - 1, size - 1)), 0, size)
                 self.assertEqual(alpha.getpixel((size // 2, size // 2)), 255, size)
 
+    def test_cube_interior_has_no_transparent_seams_at_display_scales(self):
+        # Check the rendered artwork, not only matching path endpoints. A gap
+        # between separately antialiased faces must not expose the desktop.
+        outline = [(24, 2), (45, 14), (45, 34), (24, 46), (3, 34), (3, 14)]
+        rendered = icon.render(icon.UI / "icon.svg")
+        for size in (32, 40, 50, 60, 80, 96, 128, 256):
+            alpha = rendered.resize((size, size), Image.Resampling.LANCZOS).getchannel("A")
+            samples = 0
+            for y in range(size):
+                for x in range(size):
+                    point = ((x + .5) * 48 / size, (y + .5) * 48 / size)
+                    distances = []
+                    for a, b in zip(outline, outline[1:] + outline[:1]):
+                        dx, dy = b[0] - a[0], b[1] - a[1]
+                        distances.append((dx * (point[1] - a[1]) - dy * (point[0] - a[0])) / (dx * dx + dy * dy) ** .5)
+                    # Exclude the three-pixel antialias/resampling band at the outside.
+                    if min(distances) >= 3 * 48 / size:
+                        self.assertGreaterEqual(alpha.getpixel((x, y)), 254, (size, x, y))
+                        samples += 1
+            self.assertGreater(samples, 100, size)
+
     def test_quadratic_curve_is_curved_and_relative_commands_match_absolute(self):
         absolute = self.raster('<path fill="#ff0000" d="M6 36 Q24 0 42 36 L42 42 H6Z"/>')
         relative = self.raster('<path fill="#ff0000" d="m6 36 q18 -36 36 0 l0 6 h-36z"/>')

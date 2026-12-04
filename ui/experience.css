@@ -225,22 +225,15 @@
   :root[data-theme] select option:hover,
   :root[data-theme] select option:focus-visible { background: var(--card2); }
 }
-/* Correct the scene independently from its text. The overlay behind the whole
-   text column supports the selected foreground even at opposite color edges. */
-:root[data-theme] .hero { --hero-text-edge: 65%; --hero-fade-edge: 90%; border-color: var(--control-border); background: var(--hero-surface); }
-:root[data-theme] .hero::before { background: linear-gradient(90deg, var(--hero-surface) 0%, var(--hero-surface) var(--hero-text-edge), transparent var(--hero-fade-edge)); }
+/* Keep the original panorama and left gradient. Text can follow its picker
+   without tinting or covering the illustration with the panel color. */
+:root[data-theme] .hero { border-color: var(--control-border); }
 :root[data-theme] .hero :is(h2, .eyebrow) { color: var(--hero-text); }
 :root[data-theme] .hero .tag,
 :root[data-theme] .hero .secondary { background: var(--hero-surface); border-color: var(--hero-border); color: var(--hero-text); }
 :root[data-theme] .hero .secondary:hover { background: var(--hero-hover); }
 :root[data-theme] .hero .eyebrow::before { background: var(--lime); }
 :root[data-theme] .notification-dot { background: var(--notification-color); }
-@media (max-width: 1030px) {
-  :root[data-theme] .hero { --hero-text-edge: 73%; --hero-fade-edge: 100%; }
-}
-@media (max-width: 720px) {
-  :root[data-theme] .hero { --hero-text-edge: 94%; }
-}
 :root[data-theme] :is(.gallery-card.selected, .notification-item.unread, .update-pending, .transfer-stage,
   .catalog-filter-chip[data-state="include"], .catalog-mark[aria-pressed="true"], .dependency-group,
   .catalog-choice[data-installed="true"] > .catalog-mark, .nav.sel, .tabs .on, .tabs [aria-selected="true"]) {
@@ -344,19 +337,19 @@
   :root[data-theme] :is(select.field, .build-picker select) { background-image: none; }
 }
 
-/* Preserve the favicon's original three face values, rotating only their hue.
-   A same-color subpixel stroke joins edges without the old bright outline. */
-.brand-mark { shape-rendering: geometricPrecision; filter: var(--brand-filter, none); }
-.brand-mark path { stroke-width: .5; stroke-linejoin: round; }
-.brand-face-left { fill: var(--brand-left, #3eb866); stroke: var(--brand-left, #3eb866); }
-.brand-face-right { fill: var(--brand-right, #21824a); stroke: var(--brand-right, #21824a); }
-.brand-face-top { fill: var(--brand-top, #86eb8d); stroke: var(--brand-top, #86eb8d); }
+/* Paint opaque faces inside one vector silhouette. Only that outside edge
+   is antialiased; internal joins cannot expose the background. */
+.brand-mark { shape-rendering: geometricPrecision; image-rendering: auto; filter: var(--brand-filter, none); }
+.brand-mark path { stroke: none; }
+.brand-face-left { fill: var(--brand-left, #3eb866); }
+.brand-face-right { fill: var(--brand-right, #21824a); }
+.brand-face-top { fill: var(--brand-top, #86eb8d); }
 .game-panel-title { display: flex; align-items: center; gap: 12px; }
 .game-panel-title > i { color: var(--lime); }
 .game-panel-title > i svg { width: 27px; height: 27px; }
 
-/* Deletion starts red. It follows the same hue correction as artwork and the
-   bell while staying separate from the ordinary accent and text controls. */
+/* Destructive controls keep their subtle tinted fill and colored outline.
+   Their hue follows the palette without becoming a solid accent button. */
 :root :is(.btn.danger, .btn.remove-confirm, .icon-button.danger, .build-remove,
   .gallery-delete, .care-item-delete, .care-point-delete,
   [data-care="remove"], [data-experience="deleteSkin"], [data-experience="deleteSelectedScreenshots"],

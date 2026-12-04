@@ -104,6 +104,45 @@
   --focus-ring: var(--lime);
   background: var(--bg);
 }
+/* Foregrounds follow the surface they are painted on. Main and panel colors
+   can have opposite brightness; changing one must not recolor the other. */
+:where(:root[data-theme]) :where(aside, #windowBar, #connectionState,
+  .panel, .tile, .build-row, .file-row, .empty, .gallery-card, .care-row, .care-world,
+  .pack-card, .datapack-row, .datapack-warnings, .datapack-note, .datapack-dependencies,
+  .build-import-file, .build-import-warnings p, .build-import-error,
+  dialog, #notice, #gameExit, .update-problem, .appearance-popover, .welcome-panel,
+  .notification-arrival, .download-arrival, .play-activity__layout, .play-activity--unavailable p,
+  .field, .build-picker select, .btn, .tag, .pill, .tile-icon, .installed-icon,
+  .catalog-icon, .build-row .mini-icon, .build-remove, .gallery-icon, .transfer-icon,
+  .appearance-color-close, .account-chip i, .icon-button:hover, .diagnostic-finding pre,
+  .notification-item.unread, .update-pending, .transfer-stage, .care-warnings, .batch-review,
+  .catalog-filter-chip, .catalog-dep-hit, .dependency-group, .batch-overview, .batch-item, .batch-actions,
+  .catalog-result:hover, .catalog-result[aria-current="true"], .catalog-mark[aria-pressed="true"],
+  .catalog-choice[data-installed="true"] > .catalog-mark,
+  .tabs button:hover, .tabs .on, .tabs [aria-selected="true"]) {
+  --text: var(--panel-text);
+  --muted: var(--panel-muted);
+  --lime: var(--panel-lime);
+  --focus-ring: var(--panel-focus-ring);
+  --danger-text: var(--panel-danger-text);
+  --warning-text: var(--panel-warning-text);
+  --info-text: var(--panel-info-text);
+  --purple-text: var(--panel-purple-text);
+  color: var(--text);
+}
+/* These surfaces use the main background even when nested in a panel. */
+:where(:root[data-theme]) :where(.diagnostic-finding, .wardrobe-card,
+  .care-row.is-disabled, .catalog-pager, #downloadProgress, .pack-art) {
+  --text: var(--main-text);
+  --muted: var(--main-muted);
+  --lime: var(--main-lime);
+  --focus-ring: var(--main-focus-ring);
+  --danger-text: var(--main-danger-text);
+  --warning-text: var(--main-warning-text);
+  --info-text: var(--main-info-text);
+  --purple-text: var(--main-purple-text);
+  color: var(--text);
+}
 /* Older feature styles used literal dark colors; keep every surface readable. */
 /* Bind surface text to the active palette as well as its fill. This avoids
    retaining an inherited color from the previous theme when a view is rebuilt. */
@@ -116,8 +155,10 @@
 :root[data-theme] .account-chip i { background: var(--selection-fill); border-color: var(--selection-border); }
 :where(:root[data-theme]) .btn { background: var(--button-fill); border-color: var(--control-border); color: var(--text); }
 :where(:root[data-theme]) .btn:hover:not(:disabled) { background: var(--button-hover); border-color: var(--control-hover); }
-:where(:root[data-theme]) .btn.main { background: var(--accent-fill, var(--lime)); border-color: var(--accent-fill, var(--lime)); color: var(--ink); }
-:where(:root[data-theme]) .btn.main:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+:where(:root[data-theme]) .btn.main { background: var(--accent-fill, var(--lime)); border-color: var(--accent-border, var(--accent-fill)); color: var(--ink); }
+:where(:root[data-theme]) .btn.main:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-border, var(--accent-hover)); }
+:root[data-theme] :is(.updater-auto-control input:checked, .care-switch input:checked + span,
+  .datapack-footer [data-datapack-action="install"]) { background: var(--accent-fill); border-color: var(--accent-border); }
 :where(:root[data-theme]) .btn.danger,
 :where(:root[data-theme]) .btn.remove-confirm { background: var(--danger-fill); border-color: var(--danger-border); color: var(--danger-text); }
 :where(:root[data-theme]) .btn.danger:hover:not(:disabled),
@@ -164,7 +205,7 @@
 :root[data-theme] :is(.transfer-info, .update-download-progress) progress { background: var(--line); }
 :root[data-theme] :is(.transfer-info, .update-download-progress) progress::-webkit-progress-bar,
 :root[data-theme] #downloadProgress progress::-webkit-progress-bar { background: var(--line); }
-:root[data-theme] :is(.care-warnings, .batch-review) { border-color: var(--warning-border); background: var(--warning-fill); }
+:root[data-theme] :is(.care-warnings, .batch-review, .datapack-warnings) { border-color: var(--warning-border); background: var(--warning-fill); }
 :root[data-theme] :is(.batch-item-error.is-warning, .batch-item[data-status="needs_review"] .batch-item-status, .community-policy-status[data-mode="unverified"]) { color: var(--warning-text); }
 :root[data-theme] .dependency-group.soft-conflict { border-color: var(--warning-border); }
 :root[data-theme] .dependency-group.hard-conflict { border-color: var(--danger-border); color: var(--danger-text); }
@@ -191,10 +232,10 @@
 :root[data-theme] .hero .secondary { background: #273931ee; border-color: #667663; color: #f1f3ec; }
 :root[data-theme] .hero .secondary:hover { background: #344c40; }
 :root[data-theme="light"] .hero .eyebrow::before { background: #c5f478; }
-:root[data-theme="light"] .build-color-blue { --build-accent: #235eae; }
-:root[data-theme="light"] .build-color-purple { --build-accent: #7146af; }
-:root[data-theme="light"] .build-color-orange { --build-accent: #965017; }
-:root[data-theme="light"] .build-color-rose { --build-accent: #a43b66; }
+:root[data-panel-theme="light"] .build-color-blue { --build-accent: #235eae; }
+:root[data-panel-theme="light"] .build-color-purple { --build-accent: #7146af; }
+:root[data-panel-theme="light"] .build-color-orange { --build-accent: #965017; }
+:root[data-panel-theme="light"] .build-color-rose { --build-accent: #a43b66; }
 
 /* Keep only the RAM input's steppers in the launcher palette. Native number
    input semantics still provide keyboard stepping, bounds and validation. */
@@ -219,14 +260,14 @@
 .appearance-actions > .btn { width: 100%; height: 100%; }
 .appearance-settings fieldset { min-width: 0; }
 .appearance-settings legend { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text); }
-.appearance-color-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 90px), 1fr)); align-items: end; gap: 10px 14px; }
-.appearance-hex-label, .appearance-swatch-label { min-width: 0; font-size: 11px; line-height: 1.4; }
-.appearance-hex-label > .appearance-hex, .appearance-swatch-label > .appearance-swatch { margin: 6px 0 0; height: var(--control-height); min-height: var(--control-height); }
+.appearance-color-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
+.appearance-hex-label { display: block; margin-top: 16px; min-width: 0; font-size: 11px; line-height: 1.4; }
+.appearance-hex-label > .appearance-hex { margin: 6px 0 0; height: var(--control-height); min-height: var(--control-height); }
+.appearance-color-fields > .appearance-swatch { margin: 0; height: var(--control-height); min-height: var(--control-height); }
 .appearance-hex { font-family: Consolas, monospace; letter-spacing: .06em; }
 .appearance-swatch { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 5px; cursor: pointer; }
 .appearance-swatch-fill { flex: 1; align-self: stretch; min-width: 0; border-radius: calc(var(--control-radius) - 4px); box-shadow: inset 0 0 0 1px #ffffff24; }
 .appearance-swatch > i { flex: 0 0 16px; width: 16px; height: 16px; color: var(--muted); }
-.appearance-color > .note { display: block; margin-top: 9px; font-weight: 400; line-height: 1.5; white-space: normal; }
 .appearance-popover { position: fixed; z-index: 140; box-sizing: border-box; width: min(290px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; margin: 0; padding: 14px; color: var(--text); background: var(--card); border: 1px solid var(--control-border); border-radius: 12px; box-shadow: 0 12px 32px #0005; }
 .appearance-popover[hidden] { display: none; }
 .appearance-popover-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -242,7 +283,6 @@
 .appearance-hue::-webkit-slider-thumb { appearance: none; width: 14px; height: 20px; border: 2px solid #fff; border-radius: 5px; background: transparent; box-shadow: 0 0 0 1px #0009; }
 .appearance-hue::-moz-range-thumb { width: 10px; height: 16px; border: 2px solid #fff; border-radius: 5px; background: transparent; box-shadow: 0 0 0 1px #0009; }
 .appearance-color-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; font-size: 10px; color: var(--muted); }
-.appearance-color-status output { font-family: Consolas, monospace; font-size: 11px; color: var(--text); }
 @media (max-width: 480px) {
   .appearance-colors, .appearance-options, .appearance-actions { grid-template-columns: minmax(0, 1fr); }
 }

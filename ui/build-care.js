@@ -49,7 +49,6 @@ window.BuildCareUI = (() => {
       <div class="care-bulk"><label><input type="checkbox" data-care-all/> Выбрать видимые</label><div class="care-bulk-actions"><span data-care-count>${chosen(profile.id, category).size} выбрано</span>
       ${actionButton("enable", "Включить", "check")}${actionButton("disable", "Отключить", "close")}${actionButton("remove", "Удалить", "trash", removals.has(key) ? "disabled" : "")}</div></div>
       <div class="care-list">${rows.map(r => rowMarkup(r, profile.id, category)).join("") || '<div class="empty">Пока нет установленных дополнений.</div>'}</div>
-      <p class="care-footnote">Отключённые файлы остаются в сборке. Перед изменениями автоматически сохраняется точка восстановления.</p>
     </section>`;
   }
   function context(element) {
@@ -138,7 +137,7 @@ window.BuildCareUI = (() => {
   }
   function worlds(profile = active()) {
     if (!profile) return '<div class="empty">Создай сборку, чтобы управлять её мирами.</div>';
-    return `<section class="care-worlds" data-care-pid="${text(profile.id)}" data-care-worlds><div class="care-worlds-head"><div><h2>Миры · ${text(profile.name)}</h2><p>Изменённые миры сохраняются автоматически после выхода из Minecraft. Дата показывает последнее изменение мира.</p></div><div class="actions">${actionButton("backup-all", "Скопировать все миры", "copy")}${actionButton("history", "Все копии", "refresh")}</div></div><div data-care-world-list><div class="empty">Читаем список миров…</div></div></section>`;
+    return `<section class="care-worlds" data-care-pid="${text(profile.id)}" data-care-worlds><div class="care-worlds-head"><div><h2>Миры · ${text(profile.name)}</h2></div><div class="actions">${actionButton("backup-all", "Скопировать все миры", "copy")}${actionButton("history", "Все копии", "refresh")}</div></div><div data-care-world-list><div class="empty">Читаем список миров…</div></div></section>`;
   }
   async function mountWorlds(container) {
     const pid = container.dataset.carePid, request = ++worldsRequest;

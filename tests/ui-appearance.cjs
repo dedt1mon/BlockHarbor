@@ -87,14 +87,60 @@ test("the four selected colors are exact and the two background groups are indep
   }
 });
 
-test("manual text remains exact while controls stay readable even for deliberately low-contrast choices", () => {
+test("low-contrast text is corrected per surface without changing the saved selection or panel colors", () => {
+  const original = {themeColor: "#192021", surfaceColor: "#192021", accentColor: "#192021", textColor: "#e3b6d8"};
+  const surfaces = colors.palette(original).colors;
   for (const textColor of ["#192021", "#ffffff", "#000000", "#e3b6d8"]) {
-    const palette = colors.palette({themeColor: "#192021", surfaceColor: "#192021", accentColor: "#192021", textColor}).colors;
-    assert.equal(palette["--text"], textColor);
-    for (const background of ["--control-fill", "--button-fill", "--button-hover"]) {
-      assert.ok(colors.contrast(textColor, palette[background]) >= 4.5, background);
+    const chosen = {...original, textColor};
+    const palette = colors.palette(chosen).colors;
+    assert.equal(chosen.textColor, textColor);
+    assert.equal(colors.resolve(chosen).textColor, textColor, "The HEX picker retains the chosen color");
+    for (const background of ["--side", "--card", "--card2"]) assert.equal(palette[background], surfaces[background]);
+    assert.ok(colors.contrast(palette["--text"], palette["--bg"]) >= 4.5);
+    for (const background of ["--side", "--card", "--card2", "--control-fill", "--button-fill", "--button-hover"]) {
+      assert.ok(colors.contrast(palette["--panel-text"], palette[background]) >= 4.5, background);
     }
     assert.ok(colors.contrast(palette["--ink"], palette["--accent-fill"]) >= 4.5);
+  }
+});
+
+test("moving every picker to the same endpoint leaves text, controls and selection readable", () => {
+  for (const color of ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#777777"]) {
+    const selected = Object.fromEntries(["themeColor", "surfaceColor", "accentColor", "textColor"].map(key => [key, color]));
+    const {colors: palette} = colors.palette(selected);
+    for (const token of ["--bg", "--card", "--accent-fill"]) assert.equal(palette[token], color);
+    assert.ok(colors.contrast(palette["--text"], palette["--bg"]) >= 4.5);
+    for (const background of ["--side", "--card", "--card2", "--control-fill", "--button-fill", "--button-hover", "--code-fill", "--selection-fill"]) {
+      assert.ok(colors.contrast(palette["--panel-text"], palette[background]) >= 4.5, `${color} ${background}`);
+    }
+    assert.ok(colors.contrast(palette["--ink"], palette["--accent-fill"]) >= 4.5);
+    assert.ok(colors.contrast(palette["--panel-lime"], palette["--selection-fill"]) >= 4.5);
+    for (const background of ["--side", "--card", "--card2"]) {
+      assert.ok(colors.contrast(palette["--accent-border"], palette[background]) >= 3);
+    }
+  }
+});
+
+test("independent opposing backgrounds get readable contextual text across gray and saturated extremes", () => {
+  const samples = ["#000000", "#ffffff", "#707070", "#777777", "#808080", "#ff0000", "#00ff00", "#0000ff", "#101516"];
+  for (const themeColor of samples) for (const surfaceColor of samples) for (const textColor of samples) {
+    const chosen = {themeColor, surfaceColor, textColor, accentColor: surfaceColor};
+    const {colors: palette} = colors.palette(chosen);
+    assert.equal(palette["--bg"], themeColor);
+    assert.equal(palette["--card"], surfaceColor);
+    const readable = (foreground, background, minimum=4.5) => assert.ok(colors.contrast(palette[foreground], palette[background]) >= minimum,
+      `${JSON.stringify(chosen)}: ${foreground} ${palette[foreground]} on ${background} ${palette[background]}`);
+    for (const foreground of ["--text", "--muted", "--lime", "--danger-text", "--warning-text", "--info-text", "--purple-text"]) readable(foreground, "--bg");
+    for (const background of ["--side", "--card", "--card2"]) {
+      for (const foreground of ["--panel-text", "--panel-muted", "--panel-lime", "--panel-danger-text", "--panel-warning-text"]) readable(foreground, background);
+    }
+    for (const background of ["--control-fill", "--button-fill", "--button-hover", "--code-fill", "--selection-fill"]) readable("--panel-text", background);
+    readable("--panel-lime", "--selection-fill");
+    readable("--panel-danger-text", "--danger-fill");
+    readable("--panel-danger-text", "--danger-hover");
+    readable("--panel-warning-text", "--warning-fill");
+    readable("--panel-info-text", "--info-fill");
+    readable("--panel-purple-text", "--purple-fill");
   }
 });
 

@@ -91,7 +91,6 @@ const kinds = {
 const pages = {
   steamInstall: "https://store.steampowered.com/about/",
 };
-let supportAmount = "100";
 let state,
   view = "home",
   settingsSection = "general",
@@ -418,7 +417,7 @@ function homeBuildPicker() {
 function home() {
   const p = active();
   if (!p)
-    return head("Игровая панель") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><h2 id="welcomeTitle">Привет, Мироходец!</h2><p class="welcome-lead">Впереди — целый мир. А каким он станет, решать тебе.</p><p>Сегодня — уютный дом у реки и первая алмазная кирка. Завтра — замок над облаками, экспедиция в Незер или безумная сборка, где даже знакомый лес таит сюрпризы. Можно строить, исследовать, сражаться и терять счёт времени с друзьями. Главное — чтобы приключение начиналось в игре, а не в папках с файлами.</p><p>Поэтому BlockHarbor берёт подготовку на себя: версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «куда это всё положить». Меньше возни с настройкой — больше времени на то, ради чего ты запускаешь Minecraft.</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>, чтобы собрать приключение по своим правилам. Хочется сразу в путь? Выбирай готовую в <strong>Каталоге сборок</strong>, устраивайся поудобнее и отправляйся навстречу открытиям.</p><p class="welcome-signoff">Бери кирку, зови друзей и оставляй свой след. Удачи, Мироходец — этот мир ещё не видел твоих идей.</p></section>';
+    return head("Игровая панель") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><h2 id="welcomeTitle">Привет!</h2><p>BlockHarbor — это лаунчер, который берёт подготовку на себя: версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «а куда это всё положить».</p><p>Меньше возни с настройкой — больше времени на то, ради чего ты запускаешь Minecraft.</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>. А захочешь сразу в путь — выбирай готовую в <strong>Каталоге сборок</strong>.</p><p class="welcome-signoff">Удачи!</p></section>';
   return (
     head(
       "Игровая панель",
@@ -643,11 +642,6 @@ function mountInstalledIcons() {
 function addons() {
   const p = active();
   if (!p) return builds();
-  const desc = {
-    mods: "Дополнения для " + esc(loaders[p.loader]) + " и Minecraft " + esc(p.version) + ". Файлы можно перетащить в окно.",
-    shaderpacks: "Выбери шейдерпак в настройках Minecraft. Для шейдеров нужен совместимый графический мод.",
-    resourcepacks: "Добавленные наборы включаются в Minecraft: «Настройки → Наборы ресурсов».",
-  };
   return head(p.name, "", esc(p.description || "")) +
     '<div class="build-settings-bar"><div class="tags build-settings-info">' + selectInfo(p) +
     '</div><div class="build-settings-actions" role="group" aria-label="Действия сборки">' +
@@ -664,7 +658,7 @@ function addons() {
       ? (window.BuildCareUI?.worlds(p) || '<div class="empty">Подготавливаем список миров…</div>')
       : p.loader === "bta"
       ? '<section class="panel"><h2>Официальный профиль Better than Adventure</h2><p>В этой версии поддерживается готовый официальный профиль BTA. Установка дополнительных модов, шейдеров и современных ресурс-паков для него пока недоступна.</p><p>Сохранения и резервные копии доступны в разделе «Миры и копии» этой сборки.</p></section>'
-      : '<div class="splitbar"><p>' + desc[kind] + '</p><div class="actions">' + btn("add", "Добавить файл", "plus") + btn("openCatalog", "Скачать", "download", "main") + '</div></div>' +
+      : '<div class="splitbar addon-actions"><div class="actions">' + btn("add", "Добавить файл", "plus") + btn("openCatalog", "Скачать", "download", "main") + '</div></div>' +
         (window.BuildCareUI?.content(p, kind, state.contents[kind]) || '<div class="empty">Подготавливаем управление содержимым…</div>'));
 }
 async function showSteamCheck() {
@@ -862,8 +856,7 @@ function profile() {
       : "") +
     "</div></section>" +
     (window.ExperienceUI?.wardrobe() || "") +
-    '</div><section class="panel account-entry"><h3>Официальный Minecraft</h3><p>Подключи Microsoft-аккаунт с Minecraft Java Edition. Первый вход проходит через Prism, затем запускай выбранную сборку здесь кнопкой «Играть».</p><div class="actions">' +
-    btn("officialAccount", "Настроить вход Microsoft", "user") + '</div></section>'
+    '</div>'
   );
 }
 function generalSettings() {
@@ -886,16 +879,17 @@ function generalSettings() {
           "</option>",
       )
       .join("") +
-    '</select></label><p id="modeHelp"></p><div class="memory-setting"><label for="ram">Оперативная память для игры, МБ</label><div class="memory-field"><input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="' +
+    '</select></label><div class="memory-setting"><label for="ram">Оперативная память для игры, МБ</label><div class="memory-field"><input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="' +
     (state.autoMemory ? "" : state.memory) +
     '" placeholder="Автоматически · ' +
     state.recommendedMemory +
-    '"><div class="memory-stepper"><button type="button" data-memory-step="1" aria-controls="ram" aria-label="Увеличить память на 256 МБ">' + ic("down") + '</button><button type="button" data-memory-step="-1" aria-controls="ram" aria-label="Уменьшить память на 256 МБ">' + ic("down") + '</button></div></div></div><small class="note">Оставь поле пустым для автоматического выбора.</small>' +
+    '"><div class="memory-stepper"><button type="button" data-memory-step="1" aria-controls="ram" aria-label="Увеличить память на 256 МБ">' + ic("down") + '</button><button type="button" data-memory-step="-1" aria-controls="ram" aria-label="Уменьшить память на 256 МБ">' + ic("down") + '</button></div></div></div>' +
     '<div id="advancedAuth" class="stack"><label>Application (client) ID<input id="clientId" class="field" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="' +
     esc(state.clientId) +
     '"></label>' +
-    "<p>Требуется регистрация приложения для Minecraft Services с redirect URI <code>http://localhost:43821/callback</code>.</p></div>" +
-    '<fieldset class="steam-startup-setting"><legend>Steam при запуске лаунчера</legend><label class="inline-check"><input id="steamAutoStart" type="checkbox"' + (state.steamAutoStart === true ? " checked" : "") + '>Я согласен открывать Steam вместе с BlockHarbor</label></fieldset>' +
+    '</div>' +
+    '<fieldset class="steam-startup-setting" aria-label="Запуск Steam"><label class="inline-check"><input id="steamAutoStart" type="checkbox"' + (state.steamAutoStart === true ? " checked" : "") + '>Я согласен открывать Steam вместе с BlockHarbor</label></fieldset>' +
+    '<label class="inline-check"><input id="skinSharingEnabled" type="checkbox"' + (state.skinSharingEnabled !== false ? " checked" : "") + '>Публиковать ник и скин для друзей</label>' +
     '<div class="actions">' +
     btn("saveSettings", "Сохранить настройки", "check", "main") +
     '<span id="authAction">' +
@@ -913,28 +907,11 @@ function supportSettings() {
     <section class="panel support-card"><h3>${ic("layers")}Мои работы</h3>
       <p>Другие проекты, дизайн и разработки — на моём сайте.</p>
       <a class="btn" href="https://dedt1mon.github.io/" target="_blank" rel="noopener noreferrer">Открыть сайт ${ic("link")}</a></section>
-    <section class="panel support-donation"><div class="support-donation-heading"><h3>${ic("star")}Поддержать разработку</h3></div>
-      <div class="support-transfer"><div class="support-amount"><label for="supportAmount">Сумма, ₽</label>
-        <input id="supportAmount" class="field" type="number" min="50" step="1" required inputmode="numeric" value="${esc(supportAmount)}" aria-describedby="supportAmountHelp">
-        <div class="support-presets" role="group" aria-label="Выбрать сумму">${[50,100,250,500].map(amount => `<button type="button" class="btn" data-support-amount="${amount}" aria-pressed="${Number(supportAmount) === amount}">${amount} ₽</button>`).join("")}</div>
-        <small id="supportAmountHelp" class="note">От 50 ₽, другую сумму можно ввести вручную.</small></div>
-        <div class="support-card-number"><label for="supportCard">Номер карты</label>
-          <input id="supportCard" class="field" value="2200 2418 7795 1305" readonly spellcheck="false" inputmode="numeric">
-          ${btn("copySupportCard", "Скопировать карту", "copy", "main")}
-          <small class="note">Перевод выполняется в банковском приложении.</small></div></div></section>
     </div>`;
-}
-function updateSupportAmount() {
-  const input = $("#supportAmount");
-  if (!input) return;
-  supportAmount = input.value;
-  document.querySelectorAll("[data-support-amount]").forEach(button => {
-    button.setAttribute("aria-pressed", String(Number(button.dataset.supportAmount) === input.valueAsNumber));
-  });
 }
 function uninstallSettings() {
   const available = state.uninstall?.available === true;
-  return `<section class="panel stack settings-card uninstall-settings"><h3>Удалить BlockHarbor</h3><p>BlockHarbor закроется и откроет мастер удаления. В мастере ты выберешь, сохранить сборки и личные данные или удалить их вместе с приложением.</p>${available ? "" : `<p class="note">${esc(state.uninstall?.reason || "Мастер удаления доступен в установленной версии BlockHarbor для Windows.")}</p>`}<div class="actions"><button type="button" class="btn danger" data-act="uninstallLauncher" ${available ? "" : "disabled"}>${ic("trash")}Открыть мастер удаления</button></div><p id="uninstallStatus" role="status" hidden></p></section>`;
+  return `<section class="panel stack settings-card uninstall-settings"><h3>Удалить BlockHarbor</h3>${available ? "" : `<p class="note">${esc(state.uninstall?.reason || "Мастер удаления доступен в установленной версии BlockHarbor для Windows.")}</p>`}<div class="actions"><button type="button" class="btn danger" data-act="uninstallLauncher" ${available ? "" : "disabled"}>${ic("trash")}Открыть мастер удаления</button></div><p id="uninstallStatus" role="status" hidden></p></section>`;
 }
 function settings() {
   const sections = [["general", "settingsGeneralTab", "settings", "Основные"], ["downloads", "settingsDownloadsTab", "download", "Загрузки и обновления"], ["support", "settingsSupportTab", "star", "Улучшения и поддержка"]];
@@ -948,15 +925,6 @@ function settings() {
 }
 function updateModeHelp() {
   const mode = $("#mode").value;
-  const help = {
-    local:
-      "Minecraft запускается под общим ником из профиля лаунчера. Его можно изменить в «Профиле» или на главном экране. Подходит для одиночной игры и серверов, принимающих локальные профили. При первом запуске потребуется интернет для загрузки выбранной версии и Java.",
-    prism:
-      "Для серверов с проверкой аккаунта нужен Microsoft-аккаунт с Minecraft Java Edition. При первом запуске BlockHarbor подготовит Prism и предложит войти. Дальше запускай ту же сборку кнопкой «Играть».",
-    direct:
-      "Вход Microsoft через собственное приложение с одобренным Client ID. Этот режим использует имя и права твоего Java-профиля.",
-  };
-  $("#modeHelp").textContent = help[mode];
   $("#advancedAuth").hidden = mode !== "direct";
   $("#authAction").hidden = mode !== "direct";
 }
@@ -1537,20 +1505,6 @@ async function dispatch(action) {
         return notice("Код выделен. Нажми Ctrl+C, чтобы скопировать.");
       }
     }
-    case "copySupportCard": {
-      const amount = $("#supportAmount"), card = $("#supportCard");
-      if (!amount || !card || !amount.reportValidity()) return;
-      updateSupportAmount();
-      try {
-        await navigator.clipboard.writeText(card.value.replaceAll(" ", ""));
-        return notice("Номер карты скопирован. Переведи выбранную сумму в банковском приложении.");
-      } catch {
-        if (!card.isConnected) return;
-        card.focus();
-        card.select();
-        return notice("Номер карты выделен. Нажми Ctrl+C, чтобы скопировать.");
-      }
-    }
     case "openSteam": {
       const result = await act("openSteam");
       if (result.steamAction === "install")
@@ -1689,7 +1643,6 @@ async function saveAppearance(destination = "profile") {
   }
 }
 document.addEventListener("input", (e) => {
-  if (e.target.id === "supportAmount") updateSupportAmount();
   if (e.target.id === "nick") {
     editCharacter("nickname", e.target.value);
     const sharing = $("#skinSharingStatus");
@@ -1717,6 +1670,7 @@ const saveSettings = () =>
     clientId: $("#clientId").value,
     memory: $("#ram").value || "auto",
     steamAutoStart: $("#steamAutoStart").checked,
+    skinSharingEnabled: $("#skinSharingEnabled").checked,
   });
 document.addEventListener("change", async (e) => {
   if (e.target.id === "mode") return updateModeHelp();
@@ -1742,11 +1696,6 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
   try {
-    if (el.dataset.supportAmount) {
-      const input = $("#supportAmount");
-      if (input) { input.value = el.dataset.supportAmount; updateSupportAmount(); }
-      return;
-    }
     if (el.dataset.settingsSection) return await navigateFresh("settings", el.dataset.settingsSection);
     if (el.dataset.view) { if ($("#dialog").open) closeDialog(); return await navigateFresh(el.dataset.view); }
     if (el.dataset.kind) {

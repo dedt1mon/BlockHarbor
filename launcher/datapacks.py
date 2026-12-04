@@ -30,10 +30,6 @@ MAX_EXPANDED = 512 * 1024**2
 MAX_METADATA = 256 * 1024
 MAX_PACKS = 1024
 TTL = 1800
-RISK = ("Датапак может менять правила, данные и генерацию мира. Уже созданные чанки не перестраиваются. "
-        "Отключение или удаление ZIP не отменяет изменения в мире; зависимый мир может не загрузиться. Сохрани копию перед изменением.")
-ORDER_WARNING = ("Порядок пакетов задаёт Minecraft и существующая конфигурация Paxi. BlockHarbor не меняет его автоматически; "
-                 "при одинаковых ресурсах результат зависит от порядка загрузки.")
 FORMATS = {
     "1.13": 4, "1.13.1": 4, "1.13.2": 4, "1.14": 4, "1.14.1": 4,
     "1.14.2": 4, "1.14.3": 4, "1.14.4": 4,
@@ -364,7 +360,7 @@ class DatapackService:
 
     def _paxi(self, profile, root):
         if profile["version"] != "1.21.1" or profile["loader"] != "neoforge":
-            return {"status": "unsupported", "message": "Для всей сборки пока поддерживается NeoForge 1.21.1 через Paxi. Установи датапак в отдельный мир.", "required": [], "existing": []}
+            return {"status": "unsupported", "message": "Для этой сборки доступна установка только в мир.", "required": [], "existing": []}
         installed = self._mod_inventory(root)
         required, problems = [], []
         for expected in PAXI_CATALOG:
@@ -528,10 +524,10 @@ class DatapackService:
         with self.lock:
             profile, root, target = self._context(pid, scope, world)
             paxi = self._paxi(profile, root)
-            warnings = [RISK]
+            warnings = []
             if scope == "build":
                 packs, more, _ = self._global(profile, root)
-                warnings += [ORDER_WARNING, *more]
+                warnings += more
                 supported = paxi["status"] not in {"unsupported", "blocked"}
             else:
                 packs = self._list(target, profile, root, "world")
@@ -539,7 +535,7 @@ class DatapackService:
                 if paxi["status"] == "ready":
                     inherited, more, _ = self._global(profile, root, inherited=True)
                     packs += inherited
-                    warnings += [ORDER_WARNING, *more]
+                    warnings += more
             return {"id": pid, "scope": scope, "world": world, "profile": profile,
                     "targetLabel": "Мир «" + world + "» · «" + profile["name"] + "»" if scope == "world" else "Все миры сборки «" + profile["name"] + "»",
                     "supported": supported, "reason": "" if supported else paxi["message"], "packs": packs,

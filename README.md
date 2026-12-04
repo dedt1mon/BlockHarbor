@@ -1,8 +1,17 @@
-# BlockHarbor 2.7.2
+# BlockHarbor 2.7.3
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft для игры с друзьями через Steam. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Скачать BlockHarbor 2.7.2](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.2)** · [Последний выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+**[Скачать BlockHarbor 2.7.3](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.3)** · [Последний выпуск](https://github.com/dedt1mon/BlockHarbor/releases/latest) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+
+## Что изменилось в 2.7.3
+
+- Исправлена работа цветовых настроек на крайних значениях. Выбранные фоны сохраняются, а текст остаётся читаемым на каждом из них. Поле HEX находится в окне выбора цвета под ползунком оттенка.
+- Обновлено приветствие; убраны лишние пояснения, блок входа Microsoft в профиле и перевод на карту. В датапаках кнопка **Выбрать мир** стоит перед **Добавить**.
+- Исправлено подключение к проверенным HTTPS-источникам: системные корневые сертификаты дополняются уже входящим в приложение комплектом certifi. Загрузка e4steam может перейти к следующему закреплённому официальному адресу после ошибки первого. Проверка TLS и контрольных сумм обязательна.
+- Для собственного кода объявлена MIT License. Подготовлены проверяемая сборка и два этапа подписи через SignPath. До одобрения Foundation и настройки проекта выпуск остаётся без подписи издателя.
+
+[Описание выпуска](docs/releases/v2.7.3.md) · [Подключение SignPath Foundation](docs/signpath-foundation.md)
 
 ## Что изменилось в 2.7.2
 
@@ -279,8 +288,19 @@ py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHar
 
 Для проверки извлечённого пакета готовой сборки можно вызвать `.\runtime\python.exe -m unittest discover -s tests`. Проверка распаковщика выполняется командой `go test tools/bootstrap_payload.go tools/bootstrap_payload_test.go`. Переносимая логика удаления проверяется командой `go -C tools/data_cleanup test .`; она не заменяет проверку деинсталлятора на Windows. Лог запуска оболочки лежит в `%LOCALAPPDATA%\BlockHarbor\logs\startup.log`.
 
+## Code signing policy
+
+Windows-сборка подготовлена к SignPath Foundation: CI передаёт проверяемые
+GitHub artifacts для `BlockHarbor.exe` и установщика, проверяет полученные
+подписи и только затем создаёт окончательные контрольные суммы.
+**Foundation ещё не одобрила проект; по умолчанию выпускаются неподписанные EXE.**
+Настоящий статус каждого выпуска указан в `BlockHarbor-signatures.json`.
+Роли, ручное одобрение и границы подписи: [Code signing policy](CODE_SIGNING.md).
+Для владельца: [заявка и настройка SignPath](docs/signpath-foundation.md).
+Обработка данных описана в [политике конфиденциальности](PRIVACY.md).
+
 ## Проверки и участие
 
 [Проверки безопасности](docs/security-checks.md) описывают, какие файлы и зависимости анализируются автоматически и где искать отчёты. [SECURITY.md](SECURITY.md) объясняет, как сообщить об уязвимости, [CONTRIBUTING.md](CONTRIBUTING.md) — как подготовить изменение, [SUPPORT.md](SUPPORT.md) — как собрать сведения об ошибке. В обсуждениях действует [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-Открытая лицензия на собственный код BlockHarbor пока не выбрана; добавление проверок и этих документов не меняет права на код. Автоматический анализ не является сертификацией приложения и не заменяет цифровую подпись издателя Windows.
+Собственный код BlockHarbor распространяется под [MIT License](LICENSE); сторонние компоненты сохраняют свои лицензии, перечисленные в [THIRD_PARTY.md](THIRD_PARTY.md). Автоматический анализ не является сертификацией приложения и не заменяет цифровую подпись издателя Windows.

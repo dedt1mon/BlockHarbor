@@ -129,23 +129,46 @@
       textColor: normalizeHex(preferences.textColor) || previous["--text"],
     };
   }
+  function contextualPalette(palette, requestedText) {
+    const colors = palette.colors;
+    // Main and panel backgrounds are independent choices. A single foreground
+    // cannot remain readable on every combination (e.g. gray next to black).
+    // Keep both chosen backgrounds exact and resolve text in its actual region.
+    const main = {...colors,
+      "--text": readable(requestedText, colors["--bg"]),
+      "--accent-border": readable(colors["--accent-fill"], [colors["--side"], colors["--card"], colors["--card2"]], 3),
+    };
+    for (const key of ["muted", "lime", "danger-text", "warning-text", "info-text", "purple-text", "focus-ring"]) {
+      main["--" + key] = readable(colors["--" + key], colors["--bg"], key === "focus-ring" ? 3 : 4.5);
+    }
+    for (const key of ["text", "muted", "lime", "danger-text", "warning-text", "info-text", "purple-text", "focus-ring"]) {
+      main["--main-" + key] = main["--" + key];
+      main["--panel-" + key] = colors["--" + key];
+    }
+    return {...palette, colors: main};
+  }
   function palette(preferences = {}) {
     const previous = legacyPalette(preferences);
-    const {themeColor: base, surfaceColor: card, accentColor: accent, textColor: text} = resolve(preferences);
+    const {themeColor: base, surfaceColor: card, accentColor: accent, textColor: chosenText} = resolve(preferences);
     // Existing installations retain their whole derived palette until these
     // new fields are saved. Explicit choices then remain independent of the
     // main background, even if they match the old automatically chosen HEX.
-    if (!normalizeHex(preferences.surfaceColor) && !normalizeHex(preferences.textColor)) return previous;
+    if (!normalizeHex(preferences.surfaceColor) && !normalizeHex(preferences.textColor)) return contextualPalette(previous, chosenText);
     const light = contrast("#000000", base) >= contrast("#ffffff", base);
     const lightPanels = contrast("#000000", card) >= contrast("#ffffff", card);
     const classicSurface = card === standardSurfaces["--card"];
-    const classicPanels = classicSurface && text === standardSurfaces["--text"];
-    const side = classicSurface ? standardSurfaces["--side"] : readable(mix(card, "#000000", lightPanels ? .035 : .13), text);
-    const card2 = classicSurface ? standardSurfaces["--card2"] : readable(mix(card, "#ffffff", lightPanels ? .22 : .06), text);
+    const classicPanels = classicSurface && chosenText === standardSurfaces["--text"];
+    // Derive nearby surfaces from the panel color, never from the text slider.
+    // This prevents moving text toward black from unexpectedly turning a dark
+    // sidebar white. Constrain derived shades to the panel's readable polarity.
+    const anchor = lightPanels ? "#000000" : "#ffffff";
+    const side = classicSurface ? standardSurfaces["--side"] : readable(mix(card, "#000000", lightPanels ? .035 : .13), anchor);
+    const card2 = classicSurface ? standardSurfaces["--card2"] : readable(mix(card, "#ffffff", lightPanels ? .22 : .06), anchor);
+    const surfaces = [side, card, card2];
+    const text = readable(chosenText, surfaces);
     const panelDefaults = classicPanels ? {...standardSurfaces} : {};
     delete panelDefaults["--bg"];
     delete panelDefaults["--backdrop"];
-    const surfaces = [base, side, card, card2];
     const accentText = readable(accent, surfaces);
     const surface = amount => readable(mix(card, "#ffffff", amount), text);
     const muted = readable(mix(text, card, .36), surfaces);
@@ -156,10 +179,10 @@
     const info = readable(lightPanels ? "#2b6178" : "#93cbd9", surfaces);
     const purple = readable(lightPanels ? "#6846a4" : "#c5aaef", surfaces);
     const tint = (color, amount) => readable(mix(card, color, amount), color);
-    return {mode: light ? "light" : "dark", colors: {
+    return contextualPalette({mode: light ? "light" : "dark", colors: {
       "--bg": base, "--side": side, "--card": card, "--card2": card2,
-      // Respect the selected text exactly, including intentionally low contrast.
-      // Controls and semantic status colors remain derived independently.
+      // Preserve readable choices; otherwise adjust only the rendered text.
+      // The picker and saved HEX retain the user's original color.
       "--text": text, "--muted": muted, "--line": line,
       "--control-border": mix(card, text, .28), "--control-fill": surface(lightPanels ? .4 : .015),
       "--control-hover": mix(card, text, .4), "--scrollbar-thumb": mix(card, text, .38),
@@ -175,11 +198,12 @@
       "--purple-text": purple, "--purple-fill": tint(purple, .09),
       "--backdrop": classicPanels && base === standardSurfaces["--bg"] ? standardSurfaces["--backdrop"] : mix(base, "#000000", .5) + (light ? "99" : "d9"),
       ...panelDefaults,
-    }};
+    }}, chosenText);
   }
   function apply(preferences, element = document.documentElement) {
     const resolved = palette(preferences);
     element.dataset.theme = resolved.mode;
+    element.dataset.panelTheme = contrast("#000000", resolved.colors["--card"]) >= contrast("#ffffff", resolved.colors["--card"]) ? "light" : "dark";
     element.dataset.accent = "custom";
     element.style.colorScheme = resolved.mode;
     for (const [key, value] of Object.entries(resolved.colors)) element.style.setProperty(key, value);

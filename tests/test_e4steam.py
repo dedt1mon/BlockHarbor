@@ -1,11 +1,13 @@
 import hashlib
 import io
 import json
+import ssl
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import URLError
 
 from launcher import e4steam as steam
 
@@ -161,6 +163,39 @@ class SteamTests(unittest.TestCase):
         self.assertFalse(any(self.cache.iterdir()))
         self.network[self.assets[1].urls[0]] = data
         self.assertEqual(len(self.install()), 2)
+
+    def test_certificate_failure_can_use_next_pinned_endpoint_with_full_verification(self):
+        original = self.assets[0]
+        data = (self.bundled / original.filename).read_bytes()
+        (self.bundled / original.filename).unlink()
+        self.assets[0] = steam.Asset(original.role, original.filename, original.size, original.algorithm,
+                                     original.digest, (original.urls[0], "https://api.github.com/repos/example/repo/releases/assets/123"))
+        network = self.setup_mocks()
+        network.side_effect = [URLError(ssl.SSLCertVerificationError("incomplete issuer chain")), io.BytesIO(data)]
+        self.assertEqual(self.install()[0].read_bytes(), data)
+        self.assertEqual([call.args[0].full_url for call in network.call_args_list], list(self.assets[0].urls))
+
+    def test_certificate_failure_does_not_retry_insecurely_or_publish_partial_files(self):
+        (self.bundled / self.assets[0].filename).unlink()
+        network = self.setup_mocks()
+        network.side_effect = URLError(ssl.SSLCertVerificationError("untrusted issuer"))
+        with self.assertRaisesRegex(ValueError, "сертификат HTTPS"):
+            self.install()
+        self.assertEqual(network.call_count, 1)
+        self.assertFalse(any(self.mods.iterdir()))
+        self.assertFalse(any(self.cache.iterdir()))
+
+    def test_fallback_after_tls_error_still_rejects_wrong_hash(self):
+        original = self.assets[0]
+        (self.bundled / original.filename).unlink()
+        self.assets[0] = steam.Asset(original.role, original.filename, original.size, original.algorithm,
+                                     original.digest, (original.urls[0], "https://api.github.com/repos/example/repo/releases/assets/123"))
+        network = self.setup_mocks()
+        network.side_effect = [URLError(ssl.SSLCertVerificationError("incomplete issuer chain")), io.BytesIO(b"x" * original.size)]
+        with self.assertRaisesRegex(ValueError, "Контрольная сумма"):
+            self.install()
+        self.assertEqual(network.call_count, 2)
+        self.assertFalse(any(self.mods.iterdir()))
 
     def test_existing_conflicting_renamed_or_mismatched_jar_is_preserved(self):
         self.setup_mocks()

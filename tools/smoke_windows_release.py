@@ -340,15 +340,18 @@ def main():
         assert digest(installed) == digest(portable)
         if signer.enabled:
             signer.verify(installed)
-            signer.verify(uninstaller)
-            print("PASS: publisher identity, trust chain and timestamp of setup, launcher and installed uninstaller")
+            if signer.inline:
+                signer.verify(uninstaller)
+            print("PASS: publisher identity, trust chain and timestamp of setup and installed launcher")
+            if signer.inline:
+                print("PASS: publisher identity, trust chain and timestamp of installed uninstaller")
         check_registry(folder, args.version)
         print("PASS: actual silent NSIS installation to a Unicode path and registry metadata")
         keep = folder / "preserve-test.txt"
         keep.write_text("preserve", encoding="utf-8")
         install(setup, folder, upgrade=True)
         assert digest(installed) == digest(portable)
-        if signer.enabled:
+        if signer.inline:
             signer.verify(uninstaller)
         assert keep.read_text(encoding="utf-8") == "preserve"
         check_registry(folder, args.version)

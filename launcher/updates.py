@@ -26,6 +26,8 @@ from urllib.error import HTTPError, URLError
 
 from .lifecycle import CancellationScope, OperationCancelled, bind, check as check_cancelled, current_scope, response as cancellable_response
 from .transfers import _atomic_json, open_https
+from .tls import certificate_message
+from .privacy import save_snapshot as save_privacy_snapshot
 from .update_cache import CHECK_TTL, MAX_SERVER_RETRY, SharedUpdateCache, header_values, number, retry_at
 
 REPOSITORY = "dedt1mon/BlockHarbor"
@@ -318,6 +320,8 @@ def public_release(channel="stable", *, tag=None):
 
 
 def _friendly_error(error):
+    if message := certificate_message(error):
+        return message
     if isinstance(error, HTTPError):
         if error.code in {403, 429}:
             return "GitHub временно ограничил запросы к обновлениям. BlockHarbor повторит проверку после паузы."
@@ -488,6 +492,7 @@ class UpdateService:
             raise ValueError("Выбери режим автоматического обновления.")
         self._require_open()
         self.store.set("autoUpdate", "1" if enabled else "0")
+        save_privacy_snapshot(self.store)
         self._cancel_automatic()
         with self.lock:
             self._observed_automatic = enabled
@@ -910,8 +915,6 @@ class UpdateService:
         if not message:
             if source == "public":
                 message = "Проверка выполнена через официальные файлы релиза GitHub."
-            if cached:
-                message = "Используем результат последней проверки. " + message
         with self.lock:
             self._require_open()
             if channel != self.store.get("updateChannel", "stable"):

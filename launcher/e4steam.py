@@ -7,7 +7,6 @@ import json
 import os
 import re
 import shutil
-import ssl
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from . import lifecycle
 
@@ -23,6 +22,8 @@ from .modfiles import file_hash as _file_hash
 from .modfiles import file_stamp as _file_stamp
 from .modfiles import mod_info as _mod_info
 from .modfiles import publish_new as _publish
+from .tls import certificate_message
+from .transfers import open_https
 from .version import VERSION
 
 _HERE = Path(__file__).resolve().parent
@@ -37,6 +38,16 @@ _MOD_IDS = {
     "addon": {"e4steam_public_servers"},
     "fabric-api": {"fabric-api", "fabric", "quilted_fabric_api"},
 }
+_DOWNLOAD_HOSTS = frozenset({
+    "github.com", "api.github.com", "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com", "cdn.modrinth.com",
+})
+
+
+def urlopen(request, *, timeout):
+    """Use the shared verified trust store and restrict publisher redirects."""
+    return open_https(request.full_url, _DOWNLOAD_HOSTS,
+                      headers=dict(request.header_items()), timeout=timeout)
 
 
 @dataclass(frozen=True)
@@ -273,11 +284,14 @@ def _obtain(asset, cache, status):
             if "407" in str(exc.reason):
                 reason = "Прокси требует авторизации. Проверь учётные данные в настройках сети."
                 break
-            if isinstance(exc.reason, ssl.SSLCertVerificationError):
-                reason = "Windows не смогла подтвердить сертификат сервера. Проверь время и настройки HTTPS-прокси."
-                break
-            reason = "Сервер загрузки недоступен. Проверь интернет и настройки прокси для приложений."
-            retry = True
+            if message := certificate_message(exc):
+                reason = message
+                # A different, catalogue-pinned official endpoint may have a
+                # valid chain. It still uses mandatory TLS and file hashes;
+                # never repeat this endpoint with weaker certificate checks.
+            else:
+                reason = "Сервер загрузки недоступен. Проверь интернет и настройки прокси для приложений."
+                retry = True
         finally:
             if tmp is not None:
                 tmp.unlink(missing_ok=True)

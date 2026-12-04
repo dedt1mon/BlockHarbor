@@ -588,7 +588,8 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#advancedAuth").is_visible()
             page.locator("#ram").fill("8192")
             page.locator("#clientId").fill("12345678-1234-1234-1234-123456789abc")
-            check("general-layout", lambda: settings_panel_geometry(page, ["#modeHelp", "#advancedAuth p"]))
+            assert page.locator("#modeHelp, #advancedAuth p").count() == 0
+            check("general-layout", lambda: settings_panel_geometry(page, []))
             for selector in ("#mode", "#ram", "#clientId", "#uiScale"):
                 check(selector[1:], lambda selector=selector: settings_field(page, session, selector, output, stem + "-" + selector[1:]))
             for selector in ("#mode", "#uiScale"):
@@ -605,9 +606,9 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsDownloadsTab"
             wait_for_ui(page, "document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
             assert page.locator("#automaticUpdateHelp").count() == 0
-            assert page.locator("#automaticUpdates").get_attribute("aria-describedby") == "automaticUpdateSchedule"
-            assert page.locator("#automaticUpdateSchedule").is_visible()
-            check("downloads-layout", lambda: settings_panel_geometry(page, ["#automaticUpdateStatus"], downloads=True))
+            assert page.locator("#automaticUpdateSchedule").count() == 0
+            assert page.locator("#automaticUpdates").get_attribute("aria-describedby") is None
+            check("downloads-layout", lambda: settings_panel_geometry(page, [], downloads=True))
             page.evaluate("document.querySelector('main').scrollTop = 0")
             settle(page)
             page.screenshot(path=str(output / (stem + "-downloads.png")))

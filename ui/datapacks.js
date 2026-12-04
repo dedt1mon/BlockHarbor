@@ -4,7 +4,6 @@
 // makes no requests; metadata is read only after opening its panel.
 (() => {
   const MAX_ZIP = 512 * 1024 ** 2;
-  const GENERATION_WARNING = "Новая генерация действует только в ещё не созданных чанках. Отключение или удаление ZIP не отменяет изменения, которые датапак уже внёс в мир.";
   const RISK_WARNING = "Мир может зависеть от этого датапака. После отключения или удаления мир может загрузиться с ошибкой или потерять связанные данные.";
   const OPERATIONS = {enable: "Включить", disable: "Отключить", remove: "Удалить"};
   const cleanList = value => Array.isArray(value) ? value : [];
@@ -109,12 +108,12 @@
     const inherited = rows.map((row, index) => ({row, index})).filter(({row}) => ctx.scope === "world" && row.source !== "world");
     const intro = ctx.scope === "world" ? "Пакеты устанавливаются только в этот мир. Дополнительный мод не нужен." : "Для всех существующих и новых миров этой сборки. Пакеты применятся при следующей загрузке мира.";
     const running = data.running ? [data.runningReason || "Выйди из Minecraft этой сборки перед изменением датапаков."] : [];
-    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${ctx.scope === "world" ? "Датапаки мира" : "Датапаки"}</h2><p class="datapack-target">${text(data.targetLabel)}</p><p>${intro}</p></div><div class="actions">${button("pick", "Добавить ZIP", "plus", `${data.supported === false || data.running ? "disabled" : ""}`)}${button("reload", "Обновить", "refresh")}</div></div>
-      ${warnings(running)}${data.supported === false ? `<div class="datapack-warnings"><p>${text(data.reason || data.paxi?.message || "Установка на всю сборку пока недоступна для этого профиля.")}</p>${ctx.scope === "build" ? button("worlds", "Выбрать отдельный мир", "layers") : ""}</div>` : ""}
+    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${ctx.scope === "world" ? "Датапаки мира" : "Датапаки"}</h2><p class="datapack-target">${text(data.targetLabel)}</p><p>${intro}</p></div><div class="actions">${ctx.scope === "build" ? button("worlds", "Выбрать мир", "layers") : ""}${button("pick", "Добавить", "plus", `${data.supported === false || data.running ? "disabled" : ""}`)}${button("reload", "Обновить", "refresh")}</div></div>
+      ${warnings(running)}${data.supported === false && data.paxi?.status !== "unsupported" ? warnings([data.reason || data.paxi?.message || "Не удалось подготовить установку датапаков."]) : ""}
       ${ctx.scope === "build" && data.paxi?.status === "missing" ? `<div class="datapack-note"><strong>Для работы нужен Paxi</strong><p>${text(data.paxi.message || "Перед установкой датапака лаунчер предложит добавить совместимый Paxi и необходимые зависимости. Ты сможешь подтвердить или отменить установку.")}</p></div>` : ""}
       ${warnings(data.warnings)}<div class="datapack-list">${local.map(({row, index}) => packMarkup(ctx, row, index)).join("") || '<div class="empty">Датапаки пока не добавлены.</div>'}</div>
       ${inherited.length ? `<section class="datapack-inherited"><h3>Из настроек сборки</h3><p>Эти пакеты действуют во всех её мирах. Управлять ими можно в разделе «Датапаки» сборки.</p><div class="datapack-list">${inherited.map(({row, index}) => packMarkup(ctx, row, index)).join("")}</div></section>` : ""}
-      <p class="datapack-footnote">${GENERATION_WARNING}</p>${ctx.scope === "build" ? '<p class="datapack-footnote">Порядок пакетов из импортированной сборки сохраняется. Существующие файлы не заменяются при добавлении.</p>' : '<p class="datapack-footnote">Выбор датапаков внутри Minecraft сохраняется. Если пакет был отключён в самой игре, включи его там после загрузки мира.</p>'}
+      ${ctx.scope === "world" ? '<p class="datapack-footnote">Выбор датапаков внутри Minecraft сохраняется. Если пакет был отключён в самой игре, включи его там после загрузки мира.</p>' : ""}
       <p class="datapack-error" data-datapack-error role="alert" hidden></p><input type="file" data-datapack-file accept=".zip,application/zip" hidden>`;
   }
   async function load(ctx) {
@@ -139,7 +138,7 @@
       ${warnings(data.errors, "datapack-blocked")}${warnings(data.warnings)}
       ${data.running ? warnings([data.runningReason || "Выйди из Minecraft этой сборки перед изменением датапаков."]) : ""}
       ${data.paxiConsentRequired ? `<section class="datapack-dependencies"><h3>Добавить поддержку датапаков сборки</h3><p>Paxi подключает один пакет ко всем мирам этой сборки. Будут добавлены следующие моды:</p><ul>${modules.map(row => `<li><strong>${text(row.name)}</strong> <span>${text(row.version)}${size(row.size) ? " · " + text(size(row.size)) : ""}</span></li>`).join("")}</ul><p>${text(data.paxi?.message || "")}</p><label class="datapack-choice"><input type="checkbox" data-datapack-consent><span>Разрешаю установить перечисленные моды в эту сборку</span></label></section>` : ""}
-      ${data.blocked || data.compatibility?.status !== "compatible" ? '<p class="datapack-blocked-note">Установка недоступна. Исправь указанные причины и выбери пакет заново.</p>' : `${backupChoice(ctx)}${data.worldgen ? `<div class="datapack-warnings"><p>${GENERATION_WARNING}</p></div>${riskChoice()}` : ""}`}
+      ${data.blocked || data.compatibility?.status !== "compatible" ? '<p class="datapack-blocked-note">Установка недоступна. Исправь указанные причины и выбери пакет заново.</p>' : `${backupChoice(ctx)}${data.worldgen ? riskChoice() : ""}`}
       <p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>Назначение: ${text(data.targetLabel)}</span><div class="actions">${button("back", "Отмена")}${button("install", "Установить датапак", "download", 'data-datapack-confirm disabled')}</div></div>`;
   }
   function refreshConfirm(ctx) {
@@ -194,7 +193,7 @@
     ctx.page = "change";
     ctx.operation = operation;
     ctx.row = row;
-    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${OPERATIONS[operation]} датапак?</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-review-file"><strong>${text(row.name)}</strong>${compatibility(row)}</div>${operation === "enable" ? '<p>Пакет будет доступен при следующей загрузке мира.</p>' + (row.worldgen ? `<div class="datapack-warnings"><p>${GENERATION_WARNING}</p></div>` : "") : `<div class="datapack-warnings"><p>${RISK_WARNING}</p><p>${GENERATION_WARNING}</p></div>`}${backupChoice(ctx)}${needsChangeRisk(operation, row) ? riskChoice() : ""}<p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>${text(targetName(ctx))}</span><div class="actions">${button("back", "Отмена")}${button("confirm-change", OPERATIONS[operation], operation === "remove" ? "trash" : "check", "data-datapack-confirm disabled")}</div></div>`;
+    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${OPERATIONS[operation]} датапак?</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-review-file"><strong>${text(row.name)}</strong>${compatibility(row)}</div>${operation === "enable" ? '<p>Пакет будет доступен при следующей загрузке мира.</p>' : `<div class="datapack-warnings"><p>${RISK_WARNING}</p></div>`}${backupChoice(ctx)}${needsChangeRisk(operation, row) ? riskChoice() : ""}<p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>${text(targetName(ctx))}</span><div class="actions">${button("back", "Отмена")}${button("confirm-change", OPERATIONS[operation], operation === "remove" ? "trash" : "check", "data-datapack-confirm disabled")}</div></div>`;
     refreshConfirm(ctx);
   }
   function paintBusy(ctx, message = "Подготавливаем изменение…") {

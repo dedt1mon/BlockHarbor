@@ -18,7 +18,7 @@ concurrency:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -66,6 +66,14 @@ jobs:
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_build_import_ui.py --browser "$bh_browser" --output artifacts/import-ui
           python tools/smoke_catalog_loaders.py --browser "$bh_browser" --output artifacts/catalog-loaders
+      - name: Appearance extremes and edited user flows
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_ui_desktop.py --browser "$bh_browser" --output artifacts/desktop-ui
+          python tools/smoke_ui_refinements.py --browser "$bh_browser" --output artifacts/refinements-ui
+          python tools/smoke_datapacks_ui.py --browser "$bh_browser" --output artifacts/datapacks-ui
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -75,6 +83,9 @@ jobs:
             artifacts/ui-audit
             artifacts/import-ui
             artifacts/catalog-loaders
+            artifacts/desktop-ui
+            artifacts/refinements-ui
+            artifacts/datapacks-ui
             artifacts/tests-linux.json
             artifacts/go-*-linux.jsonl
           if-no-files-found: ignore
@@ -82,7 +93,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -105,7 +116,7 @@ jobs:
       - name: Install application and browser test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Python regressions on a fresh Windows runner
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: python -u tools/run_test_suite.py --output artifacts/tests-windows.json
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
@@ -164,6 +175,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Import UI checks failed' }
           python tools/smoke_catalog_loaders.py --browser $bhBrowser --output artifacts/catalog-loaders
           if ($LASTEXITCODE -ne 0) { throw 'Catalog loader UI checks failed' }
+      - name: Appearance extremes and edited user flows on Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_ui_desktop.py --browser $bhBrowser --output artifacts/desktop-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Appearance and desktop UI checks failed' }
+          python tools/smoke_ui_refinements.py --browser $bhBrowser --output artifacts/refinements-ui
+          if ($LASTEXITCODE -ne 0) { throw 'UI refinements checks failed' }
+          python tools/smoke_datapacks_ui.py --browser $bhBrowser --output artifacts/datapacks-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Datapack UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -173,6 +196,9 @@ jobs:
             artifacts/ui-audit
             artifacts/import-ui
             artifacts/catalog-loaders
+            artifacts/desktop-ui
+            artifacts/refinements-ui
+            artifacts/datapacks-ui
             artifacts/tests-windows.json
             artifacts/go-*-windows.jsonl
           if-no-files-found: ignore

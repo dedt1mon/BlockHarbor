@@ -278,6 +278,18 @@ def readable_surface(page, selector):
     return result
 
 
+def edit_color_hex(page, key, value):
+    """Edit the actual field inside its popover and close with keyboard focus restored."""
+    button = page.locator(f"#{key}Picker")
+    panel = page.locator(f"#{key}Popover")
+    if panel.is_hidden():
+        button.click()
+    panel.wait_for(state="visible")
+    page.locator(f"#{key}Hex").fill(value)
+    page.keyboard.press("Escape")
+    assert panel.is_hidden() and button.evaluate("el=>document.activeElement===el")
+
+
 def save_palette(page, theme, accent, *, surface=None, text=None):
     chosen = page.evaluate("([themeColor, accentColor]) => AppearanceColors.resolve({themeColor, accentColor})", [theme, accent])
     if surface is not None:
@@ -285,7 +297,7 @@ def save_palette(page, theme, accent, *, surface=None, text=None):
     if text is not None:
         chosen["textColor"] = text
     for key, value in chosen.items():
-        page.locator(f"#{key}Hex").fill(value)
+        edit_color_hex(page, key, value)
     page.locator('[data-experience="savePreferences"]').click()
     wait_for_ui(page, "colors => Object.entries(colors).every(([key, value]) => state.experience.preferences[key] === value.toLowerCase())",
                            arg=chosen)
@@ -371,26 +383,24 @@ def check_color_picker(page, key, restored_color, output, label):
     field = page.locator(f"#{key}Hex")
     button = page.locator(f"#{key}Picker")
     panel = page.locator(f"#{key}Popover")
-    field.fill("#305070")
+    assert field.is_hidden(), "HEX must be inside the closed color picker"
     button.scroll_into_view_if_needed()
-    dimensions = button.evaluate("""el => {
-      const a=el.getBoundingClientRect(),b=document.querySelector('#'+el.dataset.colorPicker+'Hex').getBoundingClientRect();
-      return {columns:getComputedStyle(el.closest('.appearance-color-fields')).gridTemplateColumns.split(' ').filter(track=>parseFloat(track)>0).length,
-        swatch:{width:a.width,height:a.height,top:a.top,bottom:a.bottom,left:a.left,right:a.right},
-        hex:{width:b.width,height:b.height,top:b.top,bottom:b.bottom,left:b.left,right:b.right}};
-    }""")
-    for dimension in ("width", "height"):
-        assert abs(dimensions["swatch"][dimension] - dimensions["hex"][dimension]) <= 1, dimensions
-    if dimensions["columns"] == 2:
-        assert abs(dimensions["swatch"]["top"] - dimensions["hex"]["top"]) <= 1, dimensions
-        assert dimensions["hex"]["left"] > dimensions["swatch"]["right"], dimensions
-    else:
-        assert dimensions["hex"]["top"] > dimensions["swatch"]["bottom"], dimensions
-        assert abs(dimensions["swatch"]["left"] - dimensions["hex"]["left"]) <= 1, dimensions
     button.click()
     panel.wait_for(state="visible")
+    assert page.evaluate("document.activeElement.dataset.colorAxis") == "s"
     assert button.get_attribute("aria-expanded") == "true"
     assert page.locator(".appearance-popover:visible").count() == 1
+    field.fill("#305070")
+    dimensions = field.evaluate("""el => {
+      const panel=el.closest('[data-color-popover]'),hue=panel.querySelector('[data-color-axis="h"]');
+      const a=el.getBoundingClientRect(),b=hue.getBoundingClientRect();
+      return {inside:panel.dataset.colorPopover===el.dataset.colorHex,
+        hex:{width:a.width,height:a.height,top:a.top,bottom:a.bottom,left:a.left,right:a.right},
+        hue:{width:b.width,top:b.top,bottom:b.bottom,left:b.left,right:b.right}};
+    }""")
+    assert dimensions["inside"] and dimensions["hex"]["top"] > dimensions["hue"]["bottom"], dimensions
+    assert abs(dimensions["hex"]["width"] - dimensions["hue"]["width"]) <= 1, dimensions
+    panel.locator('[data-color-axis="s"]').focus()
 
     def popup_bounds():
         bounds = panel.evaluate("""el => {
@@ -432,8 +442,10 @@ def check_color_picker(page, key, restored_color, output, label):
     selected = field.input_value()
     assert len(selected) == 7 and selected.startswith("#")
     assert button.get_attribute("data-color-value") == selected.lower()
-    assert panel.locator("[data-color-output]").inner_text() == selected
-    assert page.evaluate("([key,value]) => document.documentElement.style.getPropertyValue(({themeColor:'--bg',surfaceColor:'--card',accentColor:'--accent-fill',textColor:'--text'})[key]) === value", [key, selected.lower()])
+    if key != "textColor":
+        assert page.evaluate("([key,value]) => document.documentElement.style.getPropertyValue(({themeColor:'--bg',surfaceColor:'--card',accentColor:'--accent-fill'})[key]) === value", [key, selected.lower()])
+    rendered = colors_and_contrast(page)
+    assert all(ratio >= 4.5 for ratio in rendered["contrast"].values()), rendered
     channels = [int(selected[start:start + 2], 16) for start in (1, 3, 5)]
     expected_swatch = "rgb(" + ", ".join(str(channel) for channel in channels) + ")"
     # Input state updates synchronously. The universal reduced-motion rule
@@ -449,18 +461,18 @@ def check_color_picker(page, key, restored_color, output, label):
     assert panel.is_hidden() and button.get_attribute("aria-expanded") == "false"
     assert button.evaluate("el=>document.activeElement===el"), "Escape did not return focus to the color field"
 
-    # Typed HEX updates the same picker, including after it has been closed.
-    field.fill(restored_color)
+    # HEX stays in the popup and reopening retains both typed and dragged state.
+    edit_color_hex(page, key, restored_color)
     button.click()
     panel.wait_for(state="visible")
-    assert panel.locator("[data-color-output]").inner_text() == restored_color.upper()
+    assert field.input_value() == restored_color.upper()
     reopened_bounds = popup_bounds()
     readable_surface(page, f"#{key}Popover")
     geometry(page)
     page.screenshot(path=str(output / (label + "-" + key + "-picker.png")))
     page.mouse.click(5, 5)
     assert panel.is_hidden() and button.get_attribute("aria-expanded") == "false", "Clicking outside left the color picker open"
-    return {"equalFields": dimensions, "opened": first_bounds, "reopened": reopened_bounds,
+    return {"hexBelowHue": dimensions, "opened": first_bounds, "reopened": reopened_bounds,
             "pointerSelected": selected, "keyboardChannels": ["s", "v", "h"], "escapeReturnedFocus": True, "outsideClosed": True}
 
 
@@ -506,14 +518,14 @@ def check_palettes(page, api, output, label, exhaustive):
         check_color_picker(page, "textColor", "#e3ecf5", output, label),
     ]
     assert page.locator("#themeColorHex").input_value().lower() == "#182b2d"
-    page.locator("#accentColorHex").fill("#abc")
+    edit_color_hex(page, "accentColor", "#abc")
     page.locator('[data-experience="savePreferences"]').click()
     settle(page)
     assert api.preferences["accentColor"] == "#aabbcc"
     assert api.preferences["reducedMotion"] is True
     expected = dict(api.preferences)
     saved = sum(row["action"] == "experiencePreferences" for row in api.actions)
-    page.locator("#themeColorHex").fill("#12GGGG")
+    edit_color_hex(page, "themeColor", "#12GGGG")
     page.locator('[data-experience="savePreferences"]').click()
     settle(page)
     assert page.locator("#themeColorHex").get_attribute("aria-invalid") == "true"
@@ -526,19 +538,64 @@ def check_palettes(page, api, output, label, exhaustive):
         assert page.locator(f"#{key}Hex").input_value().lower() == expected[key]
     colors[0]["swatchesAfterReload"] = check_initial_swatches(page)
     colors[0]["independentColors"] = check_independent_colors(page, api)
+    colors[0]["pickerEndpoints"] = check_picker_endpoints(page, exhaustive)
     colors[0]["reset"] = check_appearance_reset(page, api, output, label)
     return colors
+
+
+def check_picker_endpoints(page, exhaustive):
+    results = []
+    endpoints = [("black", "Home", "Home", "Home")]
+    if exhaustive:
+        endpoints += [("white", "Home", "End", "Home"), ("red", "End", "End", "Home")]
+    for label, saturation, brightness, hue in endpoints:
+        for key in ("themeColor", "surfaceColor", "accentColor", "textColor"):
+            page.locator(f"#{key}Picker").click()
+            panel = page.locator(f"#{key}Popover")
+            for axis, endpoint in (("s", saturation), ("v", brightness), ("h", hue)):
+                channel = panel.locator(f'[data-color-axis="{axis}"]')
+                channel.focus()
+                page.keyboard.press(endpoint)
+            readable_surface(page, f"#{key}Popover")
+            page.keyboard.press("Escape")
+        rendered = colors_and_contrast(page)
+        assert all(ratio >= 4.5 for ratio in rendered["contrast"].values()), rendered
+        assert page.locator('[data-experience="resetPreferences"]').is_enabled()
+        geometry(page)
+        results.append({"endpoint": label, "rendered": rendered})
+    if exhaustive:
+        # Black keeps its HSV hue/saturation while the popup is closed.
+        key = "accentColor"
+        edit_color_hex(page, key, "#00ff00")
+        page.locator(f"#{key}Picker").click()
+        panel = page.locator(f"#{key}Popover")
+        panel.locator('[data-color-axis="v"]').focus()
+        page.keyboard.press("Home")
+        page.keyboard.press("Escape")
+        page.locator(f"#{key}Picker").click()
+        panel.locator('[data-color-axis="v"]').focus()
+        page.keyboard.press("End")
+        assert page.locator(f"#{key}Hex").input_value() == "#00FF00"
+        page.keyboard.press("Escape")
+        for background, panels, text in (("#ffffff", "#000000", "#ffffff"), ("#777777", "#000000", "#000000"), ("#000000", "#ffffff", "#ffffff")):
+            edit_color_hex(page, "themeColor", background)
+            edit_color_hex(page, "surfaceColor", panels)
+            edit_color_hex(page, "textColor", text)
+            rendered = colors_and_contrast(page)
+            assert all(ratio >= 4.5 for ratio in rendered["contrast"].values()), rendered
+            results.append({"opposingBackgrounds": [background, panels], "rendered": rendered})
+    return results
 
 
 def check_independent_colors(page, api):
     chosen = {"themeColor": "#172333", "surfaceColor": "#2b4050", "accentColor": "#c6d891", "textColor": "#e4edf5"}
     save_palette(page, chosen["themeColor"], chosen["accentColor"], surface=chosen["surfaceColor"], text=chosen["textColor"])
     before = page.evaluate("() => Object.fromEntries(['--bg','--side','--card','--card2','--text','--accent-fill'].map(key => [key, document.documentElement.style.getPropertyValue(key)]))")
-    page.locator("#themeColorHex").fill("#203346")
+    edit_color_hex(page, "themeColor", "#203346")
     after = page.evaluate("() => Object.fromEntries(['--bg','--side','--card','--card2','--text','--accent-fill'].map(key => [key, document.documentElement.style.getPropertyValue(key)]))")
     assert before["--bg"] != after["--bg"]
     assert all(before[key] == after[key] for key in ("--side", "--card", "--card2", "--text", "--accent-fill")), (before, after)
-    page.locator("#textColorHex").fill("#bfd5ed")
+    edit_color_hex(page, "textColor", "#bfd5ed")
     assert page.evaluate("document.documentElement.style.getPropertyValue('--text')") == "#bfd5ed"
     page.locator("#reducedMotion").uncheck()
     assert not page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
@@ -569,7 +626,7 @@ def check_appearance_reset(page, api, output, label):
     settle(page)
     previous_unrelated = api.preferences.get("checkUpdatesOnStart")
     # Defaults must remain usable even if an unsaved HEX is invalid.
-    page.locator("#themeColorHex").fill("#broken")
+    edit_color_hex(page, "themeColor", "#broken")
     reset.click()
     wait_for_ui(page, "state.experience.preferences.scale === 100 && state.experience.preferences.reducedMotion === false")
     settle(page)
@@ -626,7 +683,7 @@ def check_gallery(page, api, output, label):
     page.reload()
     wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     page.locator(".welcome-panel").wait_for()
-    assert page.locator(".welcome-panel").inner_text().startswith("Привет, Мироходец!")
+    assert page.locator(".welcome-panel").inner_text().startswith("Привет!")
     assert page.locator(".welcome-mark, .welcome-eyebrow, .welcome-panel svg").count() == 0
     assert page.locator("#view button, #view select, #view a").count() == 0
     welcome = full_width_surface(page, ".welcome-panel")
@@ -638,7 +695,7 @@ def check_gallery(page, api, output, label):
     geometry(page)
     page.screenshot(path=str(output / (label + "-empty-home.png")))
     navigate(page, "gallery", "#view .empty")
-    assert page.locator("#view .empty").inner_text() == "У вас пока нет сборок"
+    assert page.locator("#view .empty").inner_text() == "У вас пока нет скриншотов"
     assert page.locator("#view button, #view select, #view a").count() == 0
     api.empty = False
     page.reload()

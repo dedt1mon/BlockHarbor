@@ -100,14 +100,14 @@
 
   function render({embedded = false} = {}) {
     const heading = embedded
-      ? '<div class="settings-updates-head"><div><h2>Загрузки и обновления</h2><p class="muted">Обновление BlockHarbor и очередь скачиваемых файлов.</p></div></div>'
+      ? '<div class="settings-updates-head"><div><h2>Загрузки и обновления</h2></div></div>'
       : head("Загрузки и обновления", "", "Версии лаунчера, очередь файлов и результаты проверки.");
     return heading +
       `<div id="updatesScreen"><section class="panel updater-automatic">
-        <label class="updater-auto-control" for="automaticUpdates"><span><strong>Автоматически обновлять BlockHarbor</strong><span id="automaticUpdateSchedule">Проверка при запуске и каждые 10 минут, пока открыт лаунчер.</span></span><input type="checkbox" id="automaticUpdates" role="switch" aria-describedby="automaticUpdateSchedule" ${data?.autoEnabled ? "checked" : ""} ${data ? "" : "disabled"}></label>
-        <p id="automaticUpdateStatus" class="updater-auto-status" role="status"></p>
+        <label class="updater-auto-control" for="automaticUpdates"><span><strong>Автоматически обновлять BlockHarbor</strong></span><input type="checkbox" id="automaticUpdates" role="switch" ${data?.autoEnabled ? "checked" : ""} ${data ? "" : "disabled"}></label>
+        <p id="automaticUpdateStatus" class="updater-auto-status" role="status" hidden></p>
         <div id="updateRelease" class="updater-details" aria-live="polite">${releaseMarkup()}</div>
-      </section><section class="panel transfer-panel"><div class="transfer-heading"><div><h2>Загрузки</h2><p class="muted">Файл появляется в сборке после проверки контрольной суммы.</p></div><div class="actions transfer-history-actions">${historyToggleMarkup()}${button("transferClear", "Очистить историю", "trash")}</div></div><div id="transferList">${data ? transfersMarkup() : '<p class="muted">Загружаем очередь…</p>'}</div></section></div>`;
+      </section><section class="panel transfer-panel"><div class="transfer-heading"><div><h2>Загрузки</h2></div><div class="actions transfer-history-actions">${historyToggleMarkup()}${button("transferClear", "Очистить историю", "trash")}</div></div><div id="transferList">${data ? transfersMarkup() : '<p class="muted">Загружаем очередь…</p>'}</div></section></div>`;
   }
 
   function releaseMarkup() {
@@ -199,13 +199,15 @@
       if (label) label.hidden = Boolean(data.managedUpdate);
     }
     const automaticStatus = document.querySelector("#automaticUpdateStatus");
-    if (automaticStatus) automaticStatus.textContent = data.managedUpdate ? "" : !data.autoEnabled
-      ? "Автоматическое обновление выключено. Ручные действия доступны ниже."
+    if (automaticStatus) {
+      automaticStatus.textContent = data.managedUpdate || !data.autoEnabled ? ""
       : data.autoFailure && data.autoFailure.version === data.release?.version
         ? `Автоустановка версии ${data.autoFailure.version} приостановлена после ошибки. Повторить можно кнопкой «Установить обновление».`
         : data.autoSnoozed && data.autoSnoozed === data.release?.version
           ? `Обновление до ${data.autoSnoozed} отложено до следующего запуска.`
-          : data.autoChecking ? "Проверяем обновление BlockHarbor…" : "Автоматическое обновление включено.";
+          : data.autoChecking ? "Проверяем обновление BlockHarbor…" : "";
+      automaticStatus.hidden = !automaticStatus.textContent;
+    }
     const release = releaseMarkup();
     if (release !== lastReleaseMarkup) {
       const host = document.querySelector("#updateRelease");
@@ -348,7 +350,6 @@
       if (data) data.autoEnabled = control.checked;
       await load();
       await tick();
-      notice(control.checked ? "Автоматическое обновление включено." : "Автоматическое обновление выключено.");
     } catch (error) {
       notice(error.message, true);
       if (data) control.checked = Boolean(data.autoEnabled);

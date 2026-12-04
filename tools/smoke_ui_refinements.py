@@ -714,26 +714,15 @@ def check_screens(page, api, output, width, height, case):
     tabs = page.locator(".settings-tabs [data-settings-section]")
     assert tabs.evaluate_all("els => els.map(el => el.dataset.settingsSection)") == ["general", "downloads", "support"]
     page.locator('[data-settings-section="support"]').click()
-    amount = page.locator("#supportAmount")
-    amount.wait_for(state="visible")
+    page.locator(".support-card").first.wait_for(state="visible")
     assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsSupportTab"
     assert page.locator("#settingsSupportTab").get_attribute("aria-selected") == "true"
     support_text = page.locator("#settingsPanel").inner_text()
     assert "По желанию" not in support_text and "Закинь минуточку" not in support_text
-    assert amount.input_value() == "100" and amount.get_attribute("min") == "50"
-    amount.fill("49")
-    assert amount.evaluate("el => el.validity.rangeUnderflow && !el.checkValidity()")
-    amount.fill("175")
-    assert amount.evaluate("el => el.checkValidity()"), "A custom donation amount was rejected"
-    page.locator('[data-support-amount="50"]').click()
-    assert amount.input_value() == "50"
-    assert page.locator('[data-support-amount="50"]').get_attribute("aria-pressed") == "true"
-    card = page.locator("#supportCard")
-    assert card.input_value() == "2200 2418 7795 1305" and card.evaluate("el => el.readOnly")
-    assert page.locator('[data-act="copySupportCard"]').is_visible()
+    assert page.locator(".support-donation, #supportAmount, #supportCard, [data-act='copySupportCard']").count() == 0
     for href in ("https://t.me/Ded_Timon", "https://dedt1mon.github.io/"):
         assert page.locator('#settingsPanel a[href="' + href + '"]').is_visible()
-    case["supportPresets"] = row_metrics(page.locator(".support-presets"), ":scope > button")
+    case["supportCards"] = page.locator(".support-card").count()
     check_layout(page)
     page.screenshot(path=str(output / f"{width}-support.png"))
     page.locator('[data-settings-section="general"]').click()
@@ -744,6 +733,7 @@ def check_screens(page, api, output, width, height, case):
     navigate(page, "profile", ".profile-panels")
     panels = page.locator(".profile-panels > .panel")
     assert panels.count() == 2
+    assert page.locator(".account-entry").count() == 0
     character, wardrobe = (panels.nth(i).bounding_box() for i in range(2))
     assert wardrobe["y"] >= character["y"] + character["height"], (character, wardrobe)
     assert abs(wardrobe["x"] - character["x"]) <= 1

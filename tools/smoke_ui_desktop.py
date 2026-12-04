@@ -241,7 +241,7 @@ def check_live_layout(page, api, output, label):
 
 
 def colors_and_contrast(page):
-    return page.evaluate("""() => {
+    result = page.evaluate("""() => {
       const read = (selector, backgroundSelector = selector) => {
         const style = getComputedStyle(document.querySelector(selector));
         const surface = getComputedStyle(document.querySelector(backgroundSelector));
@@ -260,14 +260,47 @@ def colors_and_contrast(page):
         body: read('body'), panel: read('.appearance-settings'), field: read('#uiScale'),
         heading: read('.appearance-settings > h3', '.appearance-settings'),
         primary: read('[data-act="saveSettings"]'), neutral: read('[data-experience="savePreferences"]'),
-        deletion: read('[data-act="uninstallLauncher"]'), logo: read('.brand-mark', 'aside')};
-      result.logo.face = getComputedStyle(document.querySelector('.brand-face-left')).fill;
-      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'primary', 'neutral', 'deletion', 'logo'].map(key => [key, contrast(result[key])]));
-      if (result.deletion.background !== result.primary.background || result.deletion.text !== result.primary.text)
-        throw Error('Delete action does not follow the selected accent');
-      if (result.logo.face !== result.primary.background) throw Error('Logo does not follow the selected accent');
+        deletion: read('[data-act="uninstallLauncher"]')};
+      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'primary', 'neutral', 'deletion'].map(key => [key, contrast(result[key])]));
+      const tokenColor = key => {
+        const hex=document.documentElement.style.getPropertyValue(key).trim();
+        if (!/^#[0-9a-f]{6}$/i.test(hex)) throw Error('Expected resolved color token: '+key+'='+hex);
+        return 'rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';
+      };
+      result.accentActions={};
+      for (const [name, selector] of [['primary','[data-act="saveSettings"]'], ['deletion','[data-act="uninstallLauncher"]']]) {
+        const el=document.querySelector(selector), hovered=el.matches(':hover')&&!el.disabled;
+        const expected=tokenColor(hovered?'--accent-hover':'--accent-fill');
+        result.accentActions[name]={hovered,expected,actual:result[name].background};
+        if (result[name].background!==expected || result[name].text!==tokenColor('--ink'))
+          throw Error('Action does not follow its accent state: '+JSON.stringify(result.accentActions[name]));
+      }
       return result;
     }""")
+    result["logo"] = check_accent_logo(page, "aside .brand-mark", "aside")
+    result["contrast"]["logo"] = result["logo"]["contrast"]
+    return result
+
+
+def check_accent_logo(page, selector, surface):
+    # There are two cubes. The native caption is intentionally hidden in the
+    # classic shell, so its unpainted SVG must not stand in for the sidebar.
+    result = page.locator(selector).evaluate("""(el, surface) => {
+      const face=getComputedStyle(el.querySelector('.brand-face-left'));
+      const background=getComputedStyle(document.querySelector(surface)).backgroundColor;
+      const hex=document.documentElement.style.getPropertyValue('--accent-fill').trim();
+      const expected='rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';
+      const luminance=value=>{const linear=value.match(/[\\d.]+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+        return .2126*linear[0]+.7152*linear[1]+.0722*linear[2];};
+      const a=luminance(face.stroke), b=luminance(background), rect=el.getBoundingClientRect();
+      return {face:face.fill,expected,stroke:face.stroke,background,
+        visible:rect.width>0&&rect.height>0&&getComputedStyle(el).visibility==='visible',
+        contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+    }""", surface)
+    assert result["visible"], (selector, result)
+    assert result["face"] == result["expected"], (selector, result)
+    assert result["contrast"] >= 4.5, (selector, result)
+    return result
 
 
 def readable_surface(page, selector):
@@ -736,6 +769,7 @@ def check_shell_controls(page, api):
         assert sum(row["action"] == "openDownloads" for row in api.actions) == before + 1
         return {**prevention, "classicShell": True, "headerDownloads": True}
     caption = readable_surface(page, "#windowBar")
+    caption["logo"] = check_accent_logo(page, "#windowBar .brand-mark", "#windowBar")
     assert abs(caption["top"]) <= 1 and abs(caption["left"]) <= 1
     assert caption["height"] == 36 and abs(caption["width"] - page.viewport_size["width"]) <= 1, caption
     for command in ("downloads", "minimize", "maximize", "maximize"):

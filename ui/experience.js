@@ -156,8 +156,17 @@
   function settingsPanel() {
     const p = state.experience?.preferences || {};
     const colors = window.AppearanceColors.resolve(p);
-    const colorField = (key, title, hint) => `<fieldset class="appearance-color"><legend>${title}</legend><div class="appearance-color-fields"><div class="appearance-swatch-label"><span>Оттенок</span><button type="button" class="field appearance-swatch" id="${key}Picker" data-color-picker="${key}" data-color-title="${title}" data-color-value="${colors[key]}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${key}Popover" aria-label="${title}: выбрать оттенок ${colors[key].toUpperCase()}"><span class="appearance-swatch-fill" aria-hidden="true"></span>${ic("down")}</button></div><label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="${key}Help"></label></div><small class="note" id="${key}Help">${hint}</small><div class="appearance-popover" id="${key}Popover" data-color-popover="${key}" role="dialog" aria-labelledby="${key}PopoverTitle" hidden><div class="appearance-popover-heading"><strong id="${key}PopoverTitle">${title}</strong><button type="button" class="appearance-color-close" data-color-close aria-label="Закрыть выбор цвета">${ic("close")}</button></div><div class="appearance-color-square" data-color-square="${key}" role="group" aria-label="Насыщенность и яркость"><span class="appearance-color-marker" aria-hidden="true"></span><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="s" aria-label="Насыщенность" aria-describedby="${key}ColorKeys"><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="v" aria-label="Яркость" aria-describedby="${key}ColorKeys"></div><span class="appearance-color-channel" id="${key}ColorKeys">Меняй значение стрелками. Tab переключает насыщенность, яркость и оттенок.</span><label class="appearance-hue-label">Оттенок<input type="range" class="appearance-hue" min="0" max="359" step="1" data-color-axis="h"></label><div class="appearance-color-status"><span data-color-coordinates></span><output data-color-output></output></div></div></fieldset>`;
-    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", "Основной фон", "Рабочая область с главной страницей, сборками и настройками.")}${colorField("surfaceColor", "Панели и меню", "Боковое меню, карточки, панели и всплывающие окна.")}${colorField("accentColor", "Цвет акцента", "Кнопки, выделение и небольшие детали интерфейса.")}${colorField("textColor", "Цвет текста", "Основные надписи и текст интерфейса.")}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("savePreferences","Сохранить оформление","check")}${expButton("resetPreferences","По умолчанию","refresh")}</div></section>`;
+    const colorField = (key, title) => `<fieldset class="appearance-color"><legend>${title}</legend>
+      <div class="appearance-color-fields"><button type="button" class="field appearance-swatch" id="${key}Picker" data-color-picker="${key}" data-color-title="${title}" data-color-value="${colors[key]}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${key}Popover" aria-label="${title}: выбрать оттенок ${colors[key].toUpperCase()}"><span class="appearance-swatch-fill" aria-hidden="true"></span>${ic("down")}</button></div>
+      <div class="appearance-popover" id="${key}Popover" data-color-popover="${key}" role="dialog" aria-labelledby="${key}PopoverTitle" hidden>
+        <div class="appearance-popover-heading"><strong id="${key}PopoverTitle">${title}</strong><button type="button" class="appearance-color-close" data-color-close aria-label="Закрыть выбор цвета">${ic("close")}</button></div>
+        <div class="appearance-color-square" data-color-square="${key}" role="group" aria-label="Насыщенность и яркость"><span class="appearance-color-marker" aria-hidden="true"></span><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="s" aria-label="Насыщенность" aria-describedby="${key}ColorKeys"><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="v" aria-label="Яркость" aria-describedby="${key}ColorKeys"></div>
+        <span class="appearance-color-channel" id="${key}ColorKeys">Меняй значение стрелками. Tab переключает насыщенность, яркость и оттенок.</span>
+        <label class="appearance-hue-label">Оттенок<input type="range" class="appearance-hue" min="0" max="359" step="1" data-color-axis="h"></label>
+        <label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"></label>
+        <div class="appearance-color-status"><span data-color-coordinates></span></div>
+      </div></fieldset>`;
+    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", "Основной фон")}${colorField("surfaceColor", "Панели и меню")}${colorField("accentColor", "Цвет акцента")}${colorField("textColor", "Цвет текста")}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("savePreferences","Сохранить оформление","check")}${expButton("resetPreferences","По умолчанию","refresh")}</div></section>`;
   }
   function mountColorPickers() {
     colorModels.clear();
@@ -199,7 +208,15 @@
       const color = window.AppearanceColors.normalizeHex(input.value);
       input.setCustomValidity(color ? "" : "Укажи HEX-код: #RRGGBB, например #24303A.");
       input.setAttribute("aria-invalid", String(!color));
-      if (!color) { if (report) input.reportValidity(); return null; }
+      if (!color) {
+        if (report) {
+          const button = document.querySelector(`#${key}Picker`);
+          if (colorPopover?.key !== key) toggleColorPicker(button);
+          input.focus({preventScroll: true});
+          input.reportValidity();
+        }
+        return null;
+      }
       colors[key] = color;
     }
     return colors;
@@ -215,7 +232,11 @@
   function paintColorPicker(key, color, model) {
     const button = document.querySelector(`#${key}Picker`), panel = document.querySelector(`#${key}Popover`);
     if (!button || !panel) return;
-    model ||= window.AppearanceColors.hexToHsv(color, colorModels.get(key)?.h);
+    const previous = colorModels.get(key);
+    // Black has no measurable saturation. Preserve the live HSV coordinates
+    // when reopening it so raising brightness restores the chosen hue.
+    model ||= previous && window.AppearanceColors.hsvToHex(previous) === color
+      ? previous : window.AppearanceColors.hexToHsv(color, previous?.h);
     colorModels.set(key, model);
     button.dataset.colorValue = color;
     button.querySelector(".appearance-swatch-fill").style.background = color;
@@ -230,7 +251,6 @@
       input.setAttribute("aria-valuetext", Math.round(model[axis]) + (axis === "h" ? "°" : "%"));
     }
     panel.querySelector("[data-color-coordinates]").textContent = `S ${Math.round(model.s)}% · V ${Math.round(model.v)}%`;
-    panel.querySelector("[data-color-output]").textContent = color.toUpperCase();
   }
   function applyColorModel(key, model) {
     const hex = window.AppearanceColors.hsvToHex(model);
@@ -294,7 +314,7 @@
       const data = await query("experienceState", {id:active()?.id}); if (!el.isConnected) return;
       const hint = $("#gameWardrobeHint"), game = data.gameWardrobe;
       if (hint && game) {
-        hint.hidden = false;
+        hint.hidden = !game.hint && !game.supported;
         hint.textContent = game.supported
           ? `${game.ready ? "" : game.running ? "Для подключения гардероба один раз перезапусти сборку. " : "Гардероб подключится при запуске сборки. "}${game.hint} Выбор в игровом меню меняет скин сразу, без выхода из мира.`
           : game.hint;
@@ -307,7 +327,7 @@
     return galleries.get(pid);
   }
   function gallery() {
-    if (!active()) return head("Скриншоты") + '<div class="empty">У вас пока нет сборок</div>';
+    if (!active()) return head("Скриншоты") + '<div class="empty">У вас пока нет скриншотов</div>';
     return head("Скриншоты", homeBuildPicker(), "Снимки Minecraft из папки screenshots выбранной сборки.") + `<div id="galleryControls" class="gallery-controls" aria-label="Управление скриншотами"></div><div id="screenshots" class="gallery-grid"><div class="empty">Читаем снимки…</div></div>`;
   }
   function screenshotActions(pid, name, token) {

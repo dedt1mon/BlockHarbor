@@ -15,7 +15,6 @@ import queue
 import re
 import secrets
 import shutil
-import ssl
 import threading
 import time
 from contextlib import ExitStack
@@ -23,10 +22,11 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from . import lifecycle
 from .io_errors import storage_message
+from .tls import certificate_message, context as tls_context
 from .version import VERSION
 
 MAX_BYTES = 8 * 1024**3
@@ -96,7 +96,7 @@ def open_https(url, hosts, *, headers=None, timeout=15):
             **(headers or {}),
         },
     )
-    return build_opener(SafeRedirect(hosts)).open(request, timeout=timeout)
+    return build_opener(SafeRedirect(hosts), HTTPSHandler(context=tls_context())).open(request, timeout=timeout)
 
 
 def _atomic_json(path, data):
@@ -514,8 +514,8 @@ class TransferManager:
                     if local:
                         raise ValueError(local) from exc
                     reason = exc.reason if isinstance(exc, URLError) else exc
-                    if isinstance(reason, ssl.SSLCertVerificationError):
-                        raise ValueError("Не удалось проверить сертификат источника. Проверь системное время и настройки подключения.") from exc
+                    if message := certificate_message(reason):
+                        raise ValueError(message) from exc
                     if isinstance(exc, TransferDeadline):
                         raise ValueError("Превышено время загрузки. Уже скачанная часть сохранена; повтори операцию после восстановления подключения.") from exc
                     if attempt == 3:

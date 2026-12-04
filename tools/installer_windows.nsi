@@ -62,6 +62,15 @@ Var ThemeImageProc
 Var ThemeMessageProc
 Var ThemeWaitProc
 Var ThemeCloseProc
+Var PrivacySkinDisabled
+Var PrivacyUpdatesDisabled
+Var PrivacySkinInitial
+Var PrivacyUpdatesInitial
+Var PrivacySkinCheckbox
+Var PrivacyUpdatesCheckbox
+Var PrivacySkinOverride
+Var PrivacyUpdatesOverride
+Var PrivacyTemp
 
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
@@ -104,6 +113,7 @@ Var ThemeCloseProc
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
 !insertmacro MUI_PAGE_DIRECTORY
+Page custom PrivacyPage PrivacyLeave
 Page custom ShortcutPage ShortcutLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
@@ -308,6 +318,22 @@ Function .onInit
         automatic_target_ready:
     ${EndIf}
     StrCpy $DesktopShortcut 1
+    StrCpy $PrivacySkinDisabled 0
+    StrCpy $PrivacyUpdatesDisabled 0
+    StrCpy $PrivacySkinOverride "null"
+    StrCpy $PrivacyUpdatesOverride "null"
+    ; A snapshot is written by the launcher after settings change. A legacy
+    ; installation may not have one: untouched choices never overwrite its DB.
+    ReadINIStr $0 "$LOCALAPPDATA\BlockHarbor\privacy-preferences.ini" "privacy" "skinSharingEnabled"
+    ${If} $0 == "0"
+        StrCpy $PrivacySkinDisabled 1
+    ${EndIf}
+    ReadINIStr $0 "$LOCALAPPDATA\BlockHarbor\privacy-preferences.ini" "privacy" "autoUpdate"
+    ${If} $0 == "0"
+        StrCpy $PrivacyUpdatesDisabled 1
+    ${EndIf}
+    StrCpy $PrivacySkinInitial $PrivacySkinDisabled
+    StrCpy $PrivacyUpdatesInitial $PrivacyUpdatesDisabled
     StrCpy $TaskbarPinHelp 0
     StrCpy $StartPinHelp 0
     ClearErrors
@@ -326,6 +352,84 @@ Function .onInit
         ${EndIf}
         System::Call 'kernel32::CloseHandle(p r1)'
     ${EndIf}
+FunctionEnd
+
+Function PrivacyPage
+    !insertmacro MUI_HEADER_TEXT "Приватность" "Необязательные сетевые функции можно отключить."
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+        Abort
+    ${EndIf}
+    ${NSD_CreateLabel} 0 0 100% 68u "При обмене общими скинами сервис BlockHarbor получает и публикует ник, изображение и модель скина. GitHub получает запросы проверки обновлений, IP-адрес и версию лаунчера.$\r$\nВход Microsoft и загрузка компонентов обращаются к выбранным службам. Сборка публикуется только по команде игрока.$\r$\nСохранённые настройки останутся прежними, если не менять выбор."
+    Pop $0
+    ${NSD_CreateCheckbox} 0 75u 100% 20u "Отключить обмен общими никами и скинами"
+    Pop $PrivacySkinCheckbox
+    ${NSD_SetState} $PrivacySkinCheckbox $PrivacySkinDisabled
+    ${NSD_CreateCheckbox} 0 100u 100% 20u "Отключить автоматические проверки и обновления"
+    Pop $PrivacyUpdatesCheckbox
+    ${NSD_SetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
+    ${NSD_CreateLink} 0 130u 100% 16u "Полная политика приватности"
+    Pop $0
+    ${NSD_OnClick} $0 OpenPrivacyPolicy
+    Call ApplyTheme
+    nsDialogs::Show
+FunctionEnd
+
+Function OpenPrivacyPolicy
+    Pop $0
+    ExecShell "open" "https://github.com/dedt1mon/BlockHarbor/blob/main/PRIVACY.md"
+FunctionEnd
+
+Function PrivacyLeave
+    ${NSD_GetState} $PrivacySkinCheckbox $PrivacySkinDisabled
+    ${NSD_GetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
+    StrCpy $PrivacySkinOverride "null"
+    StrCpy $PrivacyUpdatesOverride "null"
+    ${If} $PrivacySkinDisabled != $PrivacySkinInitial
+        IntOp $PrivacySkinOverride 1 - $PrivacySkinDisabled
+    ${EndIf}
+    ${If} $PrivacyUpdatesDisabled != $PrivacyUpdatesInitial
+        IntOp $PrivacyUpdatesOverride 1 - $PrivacyUpdatesDisabled
+    ${EndIf}
+    Call FreeThemeButtons
+FunctionEnd
+
+Function SavePrivacyChoices
+    ; Silent installation / AUTOUPDATE never creates privacy changes. The
+    ; variables are set only by leaving the interactive disclosure page.
+    ${If} $AutoUpdate == 1
+        Return
+    ${EndIf}
+    IfSilent privacy_choices_done
+    ${If} $PrivacySkinOverride == "null"
+    ${AndIf} $PrivacyUpdatesOverride == "null"
+        Return
+    ${EndIf}
+    ClearErrors
+    CreateDirectory "$LOCALAPPDATA\BlockHarbor"
+    GetTempFileName $PrivacyTemp "$LOCALAPPDATA\BlockHarbor"
+    FileOpen $0 "$PrivacyTemp" w
+    ${If} ${Errors}
+        Goto privacy_choices_failed
+    ${EndIf}
+    FileWrite $0 '{$\"format$\":1,$\"skinSharingEnabled$\":$PrivacySkinOverride,$\"autoUpdate$\":$PrivacyUpdatesOverride}'
+    FileClose $0
+    ${If} ${Errors}
+        Goto privacy_choices_failed
+    ${EndIf}
+    System::Call 'kernel32::MoveFileExW(w "$PrivacyTemp", w "$LOCALAPPDATA\BlockHarbor\installer-privacy.json", i 9) i .r0'
+    ${If} $0 == 0
+        Goto privacy_choices_failed
+    ${EndIf}
+    StrCpy $PrivacyTemp ""
+    Return
+    privacy_choices_failed:
+    Delete "$PrivacyTemp"
+    !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось сохранить выбор приватности. Проверь доступ к папке данных и повтори установку. Автоматический запуск BlockHarbor отменён." "/SD IDOK"
+    SetErrorLevel 2
+    Abort
+    privacy_choices_done:
 FunctionEnd
 
 Function ShortcutPage
@@ -520,6 +624,7 @@ Section "BlockHarbor" SEC_APP
     WriteRegDWORD HKCU "${UNINSTALL_REG}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINSTALL_REG}" "NoRepair" 1
     WriteRegDWORD HKCU "${UNINSTALL_REG}" "EstimatedSize" ${APP_SIZE}
+    Call SavePrivacyChoices
     !if "${PROJECT_URL}" != ""
         WriteRegStr HKCU "${UNINSTALL_REG}" "URLInfoAbout" "${PROJECT_URL}"
     !endif

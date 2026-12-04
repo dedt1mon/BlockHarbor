@@ -40,6 +40,13 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: false
+      - name: Set up the pinned JDK for owned bridge source verification
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9'
+      - name: Rebuild every owned bridge class and test the shipped JAR on the real JVM
+        run: python -u tools/verify_room_bridge_source.py --output artifacts/room-bridge-source.json
       - name: Install dependencies
         id: dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
@@ -50,7 +57,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-linux-tests
-          path: artifacts/tests-linux.json
+          path: |
+            artifacts/tests-linux.json
+            artifacts/room-bridge-source.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Verify unsigned and Authenticode-layout payloads
@@ -184,7 +193,7 @@ jobs:
     needs: [tests, windows-session-records]
     if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: ${{ vars.BLOCKHARBOR_SIGN_MODE == 'signpath' && 135 || 75 }}
     permissions:
       actions: read
       contents: write
@@ -242,9 +251,21 @@ jobs:
       - name: Validate release signing selection
         shell: pwsh
         run: |
-          if ($env:BLOCKHARBOR_SIGN_MODE -notin @("none", "artifact")) { throw "The hosted release supports signing mode none or artifact; certificate-store signing uses a publisher-managed Windows host." }
-          if ($env:BLOCKHARBOR_SIGN_MODE -eq "artifact" -and [string]::IsNullOrWhiteSpace($env:BLOCKHARBOR_SIGN_SUBJECT)) { throw "Set BLOCKHARBOR_SIGN_SUBJECT to the validated publisher certificate subject." }
+          if ($env:BLOCKHARBOR_SIGN_MODE -notin @("none", "artifact", "signpath")) { throw "The hosted release supports signing mode none, artifact or signpath; certificate-store signing uses a publisher-managed Windows host." }
+          if ($env:BLOCKHARBOR_SIGN_MODE -ne "none" -and [string]::IsNullOrWhiteSpace($env:BLOCKHARBOR_SIGN_SUBJECT)) { throw "Set BLOCKHARBOR_SIGN_SUBJECT to the validated publisher certificate subject." }
           if ($env:BLOCKHARBOR_SIGN_MODE -eq "none") { Write-Host "Unsigned release: no publisher signing profile is configured." }
+
+      - name: Validate SignPath enrollment and trusted build configuration
+        if: env.BLOCKHARBOR_SIGN_MODE == 'signpath'
+        shell: pwsh
+        env:
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          python tools/signpath_release.py check
+          if ($LASTEXITCODE -ne 0) { throw "SignPath is incomplete or this build origin is not allowed; refusing an unsigned fallback." }
 
       - name: Set up the Artifact Signing .NET runtime
         if: vars.BLOCKHARBOR_SIGN_MODE == 'artifact'
@@ -297,6 +318,41 @@ jobs:
           python tools/build_windows.py --output "$env:RUNNER_TEMP\blockharbor-portable"
           if ($LASTEXITCODE -ne 0) { throw "Portable Windows build failed" }
 
+      - name: Upload the exact unsigned portable for SignPath
+        id: signpath-portable-input
+        if: env.BLOCKHARBOR_SIGN_MODE == 'signpath'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signpath-portable-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/blockharbor-portable/BlockHarbor.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Request the portable signature from SignPath
+        if: env.BLOCKHARBOR_SIGN_MODE == 'signpath'
+        timeout-minutes: 25
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: blockharbor-portable-v1
+          github-artifact-id: ${{ steps.signpath-portable-input.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1200
+          output-artifact-directory: ${{ runner.temp }}/signpath-portable-signed
+          parameters: |
+            version: ${{ toJSON(env.RELEASE_VERSION) }}
+
+      - name: Verify and adopt the signed portable before packaging
+        if: env.BLOCKHARBOR_SIGN_MODE == 'signpath'
+        shell: pwsh
+        run: |
+          python tools/signpath_release.py adopt --original "$env:RUNNER_TEMP\blockharbor-portable\BlockHarbor.exe" --signed-directory "$env:RUNNER_TEMP\signpath-portable-signed"
+          if ($LASTEXITCODE -ne 0) { throw "The SignPath portable signature or original payload verification failed." }
+
       - name: Install NSIS with AMD64 stubs from MSYS2
         id: msys2
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
@@ -324,7 +380,7 @@ jobs:
           "NSIS_HOME=$nsisRoot" >> $env:GITHUB_ENV
           "THEME_COMPILER=$themeCompiler" >> $env:GITHUB_ENV
 
-      - name: Build installer and verified update manifest
+      - name: Build the installer around the verified portable
         shell: pwsh
         run: |
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
@@ -335,6 +391,48 @@ jobs:
           python tools/build_installer.py --launcher $portable --output $setup --version $env:RELEASE_VERSION --makensis $env:NSIS_COMPILER --nsisdir $env:NSIS_HOME --go go --cc $env:THEME_COMPILER --project-url "https://github.com/dedt1mon/BlockHarbor"
           if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed" }
           Copy-Item $portable (Join-Path $release "BlockHarbor.exe")
+
+      - name: Upload the exact unsigned installer for SignPath
+        id: signpath-installer-input
+        if: env.BLOCKHARBOR_SIGN_MODE == 'signpath'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signpath-installer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/blockharbor-release/BlockHarbor-Setup-${{ env.RELEASE_VERSION }}.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Request the installer signature from SignPath
+        if: env.BLOCKHARBOR_SIGN_MODE == 'signpath'
+        timeout-minutes: 25
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: blockharbor-installer-v1
+          github-artifact-id: ${{ steps.signpath-installer-input.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1200
+          output-artifact-directory: ${{ runner.temp }}/signpath-installer-signed
+          parameters: |
+            version: ${{ toJSON(env.RELEASE_VERSION) }}
+
+      - name: Verify and adopt the signed installer before publication
+        if: env.BLOCKHARBOR_SIGN_MODE == 'signpath'
+        shell: pwsh
+        run: |
+          python tools/signpath_release.py adopt --original "$env:RUNNER_TEMP\blockharbor-release\BlockHarbor-Setup-$env:RELEASE_VERSION.exe" --signed-directory "$env:RUNNER_TEMP\signpath-installer-signed"
+          if ($LASTEXITCODE -ne 0) { throw "The SignPath installer signature or original payload verification failed." }
+
+      - name: Generate the signature report and final update manifest
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          $setup = Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
+          $portable = Join-Path $release "BlockHarbor.exe"
           python tools/windows_signing.py report --output (Join-Path $release "BlockHarbor-signatures.json") $setup $portable
           if ($LASTEXITCODE -ne 0) { throw "Authenticode release verification failed" }
           python tools/release_update_manifest.py --version $env:RELEASE_VERSION --installer $setup --output (Join-Path $release "BlockHarbor-update.json")

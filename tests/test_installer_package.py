@@ -287,6 +287,7 @@ class InstallerPackageTests(unittest.TestCase):
 
             class ConfiguredSigner:
                 enabled = True
+                inline = True
 
                 def verify(self, path):
                     self_path = Path(path)
@@ -323,3 +324,42 @@ class InstallerPackageTests(unittest.TestCase):
             self.assertEqual(order, ["verify portable", "sign helper", "sign theme", "compile setup", "sign setup"])
             self.assertTrue(output.read_bytes().endswith(b"signed-final-bytes"))
             self.assertEqual(launcher.read_bytes(), self.package())
+
+    def test_signpath_installer_requires_the_signed_portable_and_waits_for_ci_signing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher = Path(tmp).resolve() / "BlockHarbor.exe"
+            self.write_package(launcher)
+            output = Path(tmp) / "Setup.exe"
+            signer = mock.Mock(enabled=True, inline=False, mode="signpath")
+            signer.sign.side_effect = AssertionError("SignPath must use its GitHub artifact action")
+            compiled = []
+
+            def compile_step(command, **kwargs):
+                if command[1] == "build" or "-shared" in command:
+                    target = Path(command[command.index("-o") + 1])
+                else:
+                    signer.verify.assert_called_once_with(launcher)
+                    definitions = dict(arg[2:].split("=", 1) for arg in command if arg.startswith(("-D", "/D")))
+                    self.assertNotIn("BLOCKHARBOR_SIGN_SCRIPT", definitions)
+                    self.assertNotIn("BLOCKHARBOR_SIGN_PYTHON", definitions)
+                    self.assertEqual(Path(definitions["LAUNCHER_EXE"]), launcher)
+                    target = Path(definitions["OUT_FILE"])
+                    compiled.append(target)
+                target.write_bytes(self.native_binary(dll="-shared" in command))
+
+            argv = ["build_installer.py", "--launcher", str(launcher), "--output", str(output)]
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(builder.Signer, "from_environment", return_value=signer), \
+                    mock.patch.object(builder.subprocess, "run", side_effect=compile_step), mock.patch("builtins.print"):
+                builder.main()
+            self.assertEqual(len(compiled), 1)
+            signer.sign.assert_not_called()
+            self.assertEqual(output.read_bytes(), self.native_binary())
+            output.unlink()
+            signer.verify.side_effect = RuntimeError("Unsigned portable")
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(builder.Signer, "from_environment", return_value=signer), \
+                    mock.patch.object(builder.subprocess, "run") as compiler, self.assertRaisesRegex(RuntimeError, "Unsigned portable"):
+                builder.main()
+            compiler.assert_not_called()
+            self.assertFalse(output.exists())

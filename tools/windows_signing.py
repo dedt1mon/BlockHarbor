@@ -270,16 +270,27 @@ class Signer:
     def enabled(self):
         return self.mode != "none"
 
+    @property
+    def inline(self):
+        """Only these providers can sign files during a local build phase.
+
+        SignPath signs immutable GitHub artifacts between build phases. Its
+        certificate must never be used to recursively re-sign upstream files.
+        """
+        return self.mode in {"artifact", "store"}
+
     @classmethod
     def from_environment(cls, environment=None):
         environment = os.environ if environment is None else environment
         mode = environment.get("BLOCKHARBOR_SIGN_MODE", "none").strip().lower() or "none"
         if mode == "none":
             return cls()
-        if mode not in {"artifact", "store"}:
-            raise ValueError("BLOCKHARBOR_SIGN_MODE must be none, artifact, or store")
+        if mode not in {"artifact", "store", "signpath"}:
+            raise ValueError("BLOCKHARBOR_SIGN_MODE must be none, artifact, store, or signpath")
         tool = find_signtool(environment)
         subject = _required(environment, "BLOCKHARBOR_SIGN_SUBJECT")
+        if mode == "signpath":
+            return cls(mode, tool, subject)
         if mode == "artifact":
             dlib = _existing_file(_required(environment, "BLOCKHARBOR_SIGN_DLIB"), "BLOCKHARBOR_SIGN_DLIB")
             metadata = _existing_file(_required(environment, "BLOCKHARBOR_SIGN_METADATA"), "BLOCKHARBOR_SIGN_METADATA")
@@ -311,6 +322,8 @@ class Signer:
     def command(self, path):
         if not self.enabled:
             raise ValueError("No publisher signer is configured")
+        if self.mode == "signpath":
+            raise ValueError("SignPath signing requires the trusted GitHub artifact workflow")
         command = [str(self.signtool), "sign", "/fd", "SHA256", "/tr", self.timestamp, "/td", "SHA256"]
         if self.mode == "artifact":
             command += ["/dlib", str(self.dlib), "/dmdf", str(self.metadata)]
@@ -344,6 +357,8 @@ class Signer:
     def sign(self, path, *, preserve_vendor=False):
         if not self.enabled:
             return
+        if self.mode == "signpath":
+            raise ValueError("SignPath signing requires the trusted GitHub artifact workflow")
         path = Path(path).resolve(strict=True)
         if preserve_vendor:
             current = signature_info(path)
@@ -363,6 +378,8 @@ class Signer:
     def sign_runtime(self, root):
         if not self.enabled:
             return
+        if self.mode == "signpath":
+            raise ValueError("SignPath must not re-sign upstream runtime binaries")
         for path in sorted(Path(root).rglob("*")):
             if path.is_file() and path.suffix.lower() in PE_SUFFIXES:
                 self.sign(path, preserve_vendor=True)

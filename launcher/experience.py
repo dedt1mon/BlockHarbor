@@ -164,7 +164,7 @@ class Experience:
         pid = pid or self.store.get("active")
         profile = next((row for row in profiles if row["id"] == pid), profiles[0] if profiles else None)
         if profile is None:
-            return {"supported": False, "ready": False, "hint": "Выбери сборку, чтобы пользоваться гардеробом в игре."}
+            return {"supported": False, "ready": False, "hint": ""}
         result = game_wardrobe.describe(self.store.folder(profile["id"]), profile["version"], profile["loader"])
         result.update(id=profile["id"], name=profile["name"], running=self._running(profile["id"]))
         return result

@@ -154,7 +154,7 @@ test("blocked preview never enables install even when consent is checked", async
 test("disable/remove require risk acknowledgement and submit the listed file fingerprint", async () => {
   for (const operation of ["disable", "remove"]) {
     const h = harness(); await h.loaded(); await h.click(operation);
-    assert.match(h.host.innerHTML, /не отменяет изменения/);
+  assert.match(h.host.innerHTML, /Мир может зависеть от этого датапака/);
     assert.equal(h.host.querySelector("[data-datapack-confirm]").disabled, true);
     await h.click("confirm-change"); assert.equal(h.requests.length, 1);
     await h.check("[data-datapack-risk]", true);

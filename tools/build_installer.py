@@ -162,10 +162,12 @@ def main():
         staged = Path(temp) / output.name
         cleanup = Path(temp) / "BlockHarborDataCleanup.exe"
         build_cleanup(args.go, cleanup)
-        signer.sign(cleanup)
+        if signer.inline:
+            signer.sign(cleanup)
         theme = Path(temp) / "BlockHarborTheme.dll"
         build_theme(args.cc, theme)
-        signer.sign(theme)
+        if signer.inline:
+            signer.sign(theme)
         defines = {
             "APP_VERSION": args.version,
             "LAUNCHER_EXE": launcher,
@@ -177,7 +179,7 @@ def main():
             "APP_SIZE": (size + cleanup.stat().st_size + theme.stat().st_size + 1023) // 1024 + 256,
         }
         defines.update(generate_artwork(Path(temp) / "artwork", args.version))
-        if signer.enabled:
+        if signer.inline:
             # NSIS !uninstfinalize invokes this fixed program; no arbitrary
             # publisher command or PFX password is passed through its shell.
             hook_paths = {"BLOCKHARBOR_SIGN_PYTHON": Path(sys.executable).resolve(),
@@ -212,7 +214,10 @@ def main():
         offset = struct.unpack_from("<I", built, 0x3C)[0]
         if built[offset : offset + 6] != b"PE\0\0\x64\x86":
             raise ValueError("NSIS did not produce the requested Windows x64 setup")
-        signer.sign(staged)
+        if signer.inline:
+            signer.sign(staged)
+        # In signpath mode this is an unsigned intermediate. The signed
+        # portable was verified above; CI signs this setup before reporting.
         os.replace(staged, output)
     print(output)
 

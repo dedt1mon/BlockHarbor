@@ -22,7 +22,7 @@
       "build-commands": [
         "install -d /app/share/blockharbor /app/bin /app/share/applications /app/share/metainfo /app/share/icons/hicolor/scalable/apps",
         "cp -a main.py launcher ui bundled source /app/share/blockharbor/",
-        "install -m644 THIRD_PARTY.md requirements.txt package-info.json /app/share/blockharbor/",
+        "install -m644 THIRD_PARTY.md LICENSE PRIVACY.md CODE_SIGNING.md requirements.txt package-info.json /app/share/blockharbor/",
         "install -m755 packaging/flatpak/blockharbor /app/bin/blockharbor",
         "install -m644 packaging/flatpak/io.github.dedt1mon.BlockHarbor.desktop /app/share/applications/",
         "install -m644 packaging/flatpak/io.github.dedt1mon.BlockHarbor.metainfo.xml /app/share/metainfo/",

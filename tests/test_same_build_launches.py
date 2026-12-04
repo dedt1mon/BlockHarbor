@@ -3,7 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from launcher import prism
 from main import App
@@ -11,6 +11,17 @@ from tools.smoke_multilaunch import OfflineRuntime, attach_frame, counts, launch
 
 
 class SameBuildIntegrationTests(unittest.TestCase):
+    def test_offline_standin_honours_the_final_callback_before_spawning(self):
+        with tempfile.TemporaryDirectory() as tmp, OfflineRuntime(Path(tmp) / "children") as runtime:
+            before_start = Mock(side_effect=ValueError("Privacy change could not be applied"))
+            with patch("tools.smoke_multilaunch.subprocess.Popen") as spawn:
+                with self.assertRaisesRegex(ValueError, "Privacy change"):
+                    runtime.spawn(Path(tmp), Path(tmp), "Player", memory_mb=1024,
+                                  status=lambda _message: None, before_start=before_start)
+            before_start.assert_called_once_with()
+            spawn.assert_not_called()
+            self.assertEqual(runtime.children, [])
+
     def test_real_processes_isolated_directories_failed_spawn_and_launcher_reopen(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = run_scenario(Path(tmp), timeout=45)
@@ -53,8 +64,9 @@ class SameBuildIntegrationTests(unittest.TestCase):
                 app.store.set_many({"mode": "prism", "realName": "PrismPlayer", "memory": "1024"})
                 callbacks = []
 
-                def prism_launch(root, folder, name, version, loader, memory, status, *, on_game, on_waiting, on_done):
-                    process = runtime.spawn(root, folder, name, memory_mb=memory, status=status)
+                def prism_launch(root, folder, name, version, loader, memory, status, *, on_game, on_waiting, on_done, before_start=None):
+                    process = runtime.spawn(root, folder, name, memory_mb=memory, status=status,
+                                            before_start=before_start)
                     callbacks.append({"game": on_game, "waiting": on_waiting, "done": on_done})
                     on_waiting(process)
                     if len(callbacks) == 1:

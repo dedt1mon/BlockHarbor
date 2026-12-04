@@ -63,6 +63,7 @@ class FixtureAPI:
         self.preview_error = ""
         self.preferences = {"theme": "dark", "accent": "green", "scale": 100, "reducedMotion": True}
         self.steam_auto_start = False
+        self.skin_sharing_enabled = True
         self.notifications = [{"id": 1, "created": 1770000000, "message": "Срок действия ссылки на сборку истёк. Сборка автоматически удалена с сервера", "level": "info", "read": False}]
         self.notification_keys = set()
         self.job = {"id": "", "busy": False, "ok": True, "message": "", "gameRunning": False, "localGameRunning": False, "runningProfiles": [], "gameExit": None, "launcherCount": 1}
@@ -84,6 +85,7 @@ class FixtureAPI:
                 "deletedProfiles": [], "active": self.profile["id"], "contents": self.contents,
                 "experience": {"preferences": copy.deepcopy(self.preferences), "notificationUnread": self.unread, "notificationLatest": self.latest},
                 "notificationUnread": self.unread, "notificationLatest": self.latest, "steamAutoStart": self.steam_auto_start,
+                "skinSharingEnabled": self.skin_sharing_enabled,
                 "uninstall": {"available": False, "reason": "Мастер удаления доступен в установленной версии для Windows."},
                 "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True, "message": "Готово"},
                 "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
@@ -141,6 +143,8 @@ class FixtureAPI:
         if action == "settings":
             assert type(data["steamAutoStart"]) is bool
             self.steam_auto_start = data["steamAutoStart"]
+            assert type(data["skinSharingEnabled"]) is bool
+            self.skin_sharing_enabled = data["skinSharingEnabled"]
             return {"ok": True}
         if action == "experienceDownloadScreenshot":
             assert data["id"] == self.profile["id"]
@@ -588,7 +592,8 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#advancedAuth").is_visible()
             page.locator("#ram").fill("8192")
             page.locator("#clientId").fill("12345678-1234-1234-1234-123456789abc")
-            check("general-layout", lambda: settings_panel_geometry(page, ["#modeHelp", "#advancedAuth p"]))
+            assert page.locator("#modeHelp, #advancedAuth p").count() == 0
+            check("general-layout", lambda: settings_panel_geometry(page, []))
             for selector in ("#mode", "#ram", "#clientId", "#uiScale"):
                 check(selector[1:], lambda selector=selector: settings_field(page, session, selector, output, stem + "-" + selector[1:]))
             for selector in ("#mode", "#uiScale"):
@@ -605,9 +610,9 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsDownloadsTab"
             wait_for_ui(page, "document.querySelector('#automaticUpdates') && !document.querySelector('#automaticUpdates').disabled")
             assert page.locator("#automaticUpdateHelp").count() == 0
-            assert page.locator("#automaticUpdates").get_attribute("aria-describedby") == "automaticUpdateSchedule"
-            assert page.locator("#automaticUpdateSchedule").is_visible()
-            check("downloads-layout", lambda: settings_panel_geometry(page, ["#automaticUpdateStatus"], downloads=True))
+            assert page.locator("#automaticUpdateSchedule").count() == 0
+            assert page.locator("#automaticUpdates").get_attribute("aria-describedby") is None
+            check("downloads-layout", lambda: settings_panel_geometry(page, [], downloads=True))
             page.evaluate("document.querySelector('main').scrollTop = 0")
             settle(page)
             page.screenshot(path=str(output / (stem + "-downloads.png")))

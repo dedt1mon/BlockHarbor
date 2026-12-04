@@ -160,6 +160,11 @@ def run(output, browser_path=None):
                 page.locator('[data-datapack-panel] [data-datapack-file]').wait_for(state="attached")
                 assert fixture.profile["name"] in page.locator("[data-datapack-panel]").inner_text()
                 assert "всех существующих и новых миров этой сборки" in page.locator("[data-datapack-panel]").inner_text()
+                toolbar = page.locator("[data-datapack-panel] .datapack-heading .actions")
+                assert toolbar.locator("button").all_text_contents() == ["Выбрать мир", "Добавить", "Обновить"]
+                world_button = toolbar.locator('[data-datapack-action="worlds"]').bounding_box()
+                add_button = toolbar.locator('[data-datapack-action="pick"]').bounding_box()
+                assert world_button["x"] < add_button["x"] or world_button["y"] < add_button["y"]
                 geometry(page)
                 page.screenshot(path=str(output / f"{width}x{height}-build.png"))
 
@@ -222,7 +227,7 @@ def run(output, browser_path=None):
                     if operation != "enable":
                         assert page.locator("[data-datapack-confirm]").is_disabled()
                         assert not page.locator("[data-datapack-risk]").is_checked()
-                        assert "не отменяет изменения" in page.locator("[data-datapack-dialog]").inner_text()
+                        assert "Мир может зависеть от этого датапака" in page.locator("[data-datapack-dialog]").inner_text()
                         page.locator("[data-datapack-risk]").check()
                     assert page.locator("[data-datapack-confirm]").is_enabled()
                     check_control_visible(page, "[data-datapack-confirm]")

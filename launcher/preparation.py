@@ -24,10 +24,11 @@ from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from . import forge_install, lifecycle
 from .io_errors import storage_message
+from .tls import context as tls_context
 from .version import VERSION
 
 ATTEMPTS = 3
@@ -152,7 +153,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def urlopen(request, *, timeout):
     """Keep urllib's system proxies/trust roots with our bounded redirect policy."""
-    opener = build_opener(_NoRedirect())
+    opener = build_opener(_NoRedirect(), HTTPSHandler(context=tls_context()))
     deadline = time.monotonic() + timeout
     seen = {request.full_url}
     for step in range(MAX_REDIRECTS + 1):
@@ -431,13 +432,14 @@ def _receive_requests(url, output, limit, notify=lambda *_: None, *, session=Non
     deadline = min(deadline, local_deadline) if deadline is not None else local_deadline
     from urllib3.util import Timeout
     # Requests uses the environment/system proxy configuration. Respect an
-    # explicitly configured CA file; do not disable certificate verification.
+    # explicitly configured CA file/directory; never disable verification.
     try:
         with (requests.Session() if session is None else nullcontext(session)) as session:
-            if os.environ.get("SSL_CERT_FILE") and not (
+            configured_ca = os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR")
+            if configured_ca and not (
                 os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
             ):
-                session.verify = os.environ["SSL_CERT_FILE"]
+                session.verify = configured_ca
             seen = {url}
             for step in range(MAX_REDIRECTS + 1):
                 remaining = _remaining(deadline)
@@ -923,7 +925,7 @@ class Download:
         with self._sessions_lock:
             session = self._sessions.get(thread)
             if session is None:
-                context = ssl.create_default_context()
+                context = tls_context()
                 class SystemRootsAdapter(requests.adapters.HTTPAdapter):
                     def init_poolmanager(self, *args, **kwargs):
                         kwargs["ssl_context"] = context

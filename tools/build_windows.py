@@ -31,7 +31,7 @@ RUNTIME_DIRECTORIES = frozenset({"launcher", "ui", "bundled"})
 DEVELOPMENT_DIRECTORIES = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
 ROOT_DOCUMENTS = frozenset({
     "README.md", "CHANGELOG.md", "THIRD_PARTY.md", "SECURITY.md", "SUPPORT.md",
-    "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "requirements.txt",
+    "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "CODE_SIGNING.md", "PRIVACY.md", "requirements.txt",
     "LICENSE", "LICENSE.md", "LICENSE.txt", "NOTICE", "NOTICE.md", "NOTICE.txt",
     "COPYING", "COPYING.md", "COPYING.txt",
 })
@@ -237,13 +237,17 @@ def main():
         prepare_neoforge_bundle(cache, stage)
         # Keep valid upstream signatures. Sign otherwise unsigned PE runtime
         # components before they become bytes inside the verified ZIP payload.
-        signer.sign_runtime(stage / "runtime")
+        if signer.inline:
+            signer.sign_runtime(stage / "runtime")
         if not args.runtime_only:
             build_stub(args.go, stage)
             release = Path(temp) / "release"
             release.mkdir()
             pack_program(stage, release / "BlockHarbor.exe")
-            signer.sign(release / "BlockHarbor.exe")
+            if signer.inline:
+                signer.sign(release / "BlockHarbor.exe")
+            # signpath deliberately emits an unsigned intermediate here. CI
+            # submits this exact artifact and verifies it before packaging.
             read_payload(release / "BlockHarbor.exe")
             stage = release
         if output.exists():

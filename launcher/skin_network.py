@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from . import aliases, lifecycle, skins, skin_sync, skin_identity
+from . import aliases, lifecycle, privacy, skins, skin_sync, skin_identity
 from .community_catalog import ORIGIN
 from .version import VERSION
 
@@ -109,7 +109,43 @@ def _managed_local(source):
                              str(source.get("skin", ""))))
 
 
-def configure_receiver(instance_dir, nickname, *, local_profile=True, has_skin=False):
+def _managed_shared(source):
+    return (isinstance(source, dict) and source.get("name") == _SOURCE
+            and source.get("type") == "CustomSkinAPI" and source.get("root") == ROOT)
+
+
+def disable_receiver(instance_dir):
+    """Remove only our network source; keep local skins and imported settings."""
+    instance = Path(instance_dir).resolve()
+    config = instance / "CustomSkinLoader" / "CustomSkinLoader.json"
+    if (config.is_symlink() or config.parent.resolve() != config.parent
+            or not config.resolve().is_relative_to(instance)):
+        raise skins.SkinError("Файл настроек загрузчика скинов перенаправлен.")
+    if not config.exists():
+        return
+    if config.stat().st_size > 2 * 1024**2:
+        raise skins.SkinError("Файл настроек загрузчика скинов слишком велик.")
+    try:
+        data = json.loads(config.read_text("utf-8-sig"))
+    except (ValueError, UnicodeError) as exc:
+        raise skins.SkinError("Не удалось прочитать настройки загрузчика скинов.") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("loadlist", []), list):
+        raise skins.SkinError("Проверь формат настроек загрузчика скинов.")
+    remaining = [source for source in data.get("loadlist", []) if not _managed_shared(source)]
+    if remaining != data.get("loadlist", []):
+        data["loadlist"] = remaining
+        skins._write_inside(instance, config, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
+
+
+def enforce_privacy(store, instance_dir):
+    """Recheck a possibly changed choice at the final owned launch boundary."""
+    enabled = privacy.skin_sharing_enabled(store)
+    if not enabled:
+        disable_receiver(instance_dir)
+    return enabled
+
+
+def configure_receiver(instance_dir, nickname, *, local_profile=True, has_skin=False, shared_enabled=True):
     """Use one owned local texture plus the shared API, preserving other sources."""
     name = skins.validate_nickname(nickname) if nickname else ""
     instance = Path(instance_dir).resolve()
@@ -132,7 +168,7 @@ def configure_receiver(instance_dir, nickname, *, local_profile=True, has_skin=F
     original = json.dumps(data, ensure_ascii=False, sort_keys=True)
     own, others = [], []
     for source in data.get("loadlist", []):
-        if isinstance(source, dict) and source.get("name") == _SOURCE:
+        if _managed_shared(source):
             continue
         if _managed_local(source):
             if has_skin and source["name"] == "BlockHarbor " + name.lower():
@@ -142,7 +178,9 @@ def configure_receiver(instance_dir, nickname, *, local_profile=True, has_skin=F
             continue
         others.append(source)
     shared = {"name": _SOURCE, "type": "CustomSkinAPI", "root": ROOT}
-    if local_profile:
+    if not shared_enabled:
+        data["loadlist"] = own + others
+    elif local_profile:
         data["loadlist"] = own + [shared] + others
     else:
         official = [site for site in others if isinstance(site, dict)
@@ -186,6 +224,8 @@ def initialize_identity(store):
 def sharing_status(store, nickname):
     """Public UI status contains no credential, fingerprint or backup paths."""
     result = {"state": "local", "message": "", "canPlay": True, "recoverySaved": False}
+    if not privacy.skin_sharing_enabled(store):
+        return {**result, "state": "disabled"}
     if not nickname:
         return result
     try:
@@ -232,6 +272,8 @@ def _set_status(store, origin, name, state, message=""):
 
 def synchronize(store, nickname, image=None, model="classic", *, api=None, now=None):
     """Refresh at most every ten minutes, immediately after an appearance edit."""
+    if not privacy.skin_sharing_enabled(store):
+        return {"shared": False, "disabled": True}
     api = api or SkinAPI()
     now = time.time() if now is None else now
     name = skins.validate_nickname(nickname)
@@ -263,6 +305,8 @@ def synchronize(store, nickname, image=None, model="classic", *, api=None, now=N
 
         def request(method, target, token, data=None):
             lifecycle.check()
+            if not privacy.skin_sharing_enabled(store):
+                raise SkinNetworkError("Обмен общими скинами отключён в настройках.", code="disabled")
             if time.monotonic() >= deadline:
                 raise SkinNetworkError("Восстановление общего скина не завершилось вовремя. Ник и локальный скин доступны; передача повторится при следующем запуске.")
             bounded = getattr(api, "request_before", None)
@@ -311,7 +355,7 @@ def synchronize(store, nickname, image=None, model="classic", *, api=None, now=N
         return {"shared": pixels is not None, "cached": False}
 
 
-def _protect_local_appearance(instance_dir, nickname, model):
+def _protect_local_appearance(instance_dir, nickname, model, *, shared_enabled=True):
     # A neutral, local-only texture covers just this exact nickname when the
     # user has removed their PNG after a claim conflict. Other friends still
     # receive shared skins. It is never uploaded or added to the wardrobe.
@@ -327,35 +371,47 @@ def _protect_local_appearance(instance_dir, nickname, model):
                              ((32, 48, 47, 63), (57, 78, 65, 255))):
         draw.rectangle(rectangle, fill=color)
     skins.install_local_skin(skins._encode_png(pixels), instance_dir, nickname, model)
-    configure_receiver(instance_dir, nickname, local_profile=True, has_skin=True)
+    configure_receiver(instance_dir, nickname, local_profile=True, has_skin=True,
+                       shared_enabled=shared_enabled)
 
 
 def prepare_player(store, instance_dir, version, loader, nickname, image=None,
                    model="classic", *, mode="local", status=None, notify=None):
-    """Best-effort cosmetics: install for observers too; never block game startup."""
-    if aliases.skin_release(version, loader) is None:
-        return {"supported": False}
+    """Prepare optional cosmetics; an explicit privacy choice must be honoured."""
+    enabled = enforce_privacy(store, instance_dir)
+    # An unreadable/redirected configuration must not silently leave our
+    # previous network source enabled against an explicit privacy choice.
+    result = {"supported": False, "disabled": not enabled}
     try:
+        if aliases.skin_release(version, loader) is None:
+            return result
+        if not enabled and image is None:
+            result = {"supported": True, "shared": False, "disabled": True}
+            return result
         if status:
             status("Готовим скины игроков…")
         aliases.ensure_skin_support(instance_dir, version, loader)
         if image is not None and nickname:
             skins.install_local_skin(image, instance_dir, nickname, model)
+        enabled = privacy.skin_sharing_enabled(store)
         configure_receiver(instance_dir, nickname, local_profile=mode == "local",
-                           has_skin=image is not None)
+                           has_skin=image is not None, shared_enabled=enabled)
         # Online accounts use their authenticated Minecraft profile. Do not
         # claim an unauthenticated shared name on their behalf.
-        result = synchronize(store, nickname, image, model) if mode == "local" else {"shared": False}
+        result = synchronize(store, nickname, image, model) if mode == "local" and enabled else {"shared": False, "disabled": not enabled}
         if result.get("conflict") and image is None:
-            _protect_local_appearance(instance_dir, nickname, model)
-        return {"supported": True, **result}
+            _protect_local_appearance(instance_dir, nickname, model,
+                                      shared_enabled=privacy.skin_sharing_enabled(store))
+        result = {"supported": True, **result}
+        return result
     except (OSError, ValueError) as exc:
         lifecycle.check()
         message = str(exc) if isinstance(exc, (SkinNetworkError, skins.SkinError)) else "Не удалось подготовить общие скины. Запуск игры продолжен."
         quiet_conflict = isinstance(exc, SkinNetworkError) and exc.code == "conflict"
         if quiet_conflict and image is None and mode == "local":
             try:
-                _protect_local_appearance(instance_dir, nickname, model)
+                _protect_local_appearance(instance_dir, nickname, model,
+                                          shared_enabled=privacy.skin_sharing_enabled(store))
             except (OSError, ValueError):
                 lifecycle.check()
                 quiet_conflict = False
@@ -366,4 +422,11 @@ def prepare_player(store, instance_dir, version, loader, nickname, image=None,
         if notify and not quiet_conflict:
             event = hashlib.sha256((nickname + "\0" + message).encode()).hexdigest()[:24]
             notify(message, "error", event_key="skin-network:" + event + ":" + str(int(time.time()) // 600))
-        return {"supported": True, "shared": False, "warning": message}
+        result = {"supported": True, "shared": False, "warning": message}
+        return result
+    finally:
+        # Downloads, publishing and a conflict fallback may have yielded to
+        # another settings window. Cleanup is outside the cosmetic error
+        # handler: a failed privacy change must not be swallowed as a warning.
+        if not enforce_privacy(store, instance_dir):
+            result.update(shared=False, disabled=True)

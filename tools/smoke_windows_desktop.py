@@ -1159,10 +1159,12 @@ def owned_app_address(native, window, marker, *, expected_executable=None, expec
     return match.group(1), match.group(3)
 
 
-def desktop(native, installed, root, timer, output, report, version):
+def desktop(native, installed, root, timer, output, report, version, *, privacy_choices=None):
     local, data = root / "local", root / "data"
     local.mkdir()
     data.mkdir()
+    if privacy_choices is not None:
+        (data / "installer-privacy.json").write_bytes(privacy_choices)
     # Use the application's settings contract before startup so no automatic
     # update or network-dependent game preparation is needed for this UI check.
     with closing(sqlite3.connect(data / "settings.sqlite3")) as database:
@@ -1260,6 +1262,13 @@ def desktop(native, installed, root, timer, output, report, version):
         # state. Never attach on its behalf: PID discovery can precede WebView2.
         frontend = timer.wait(loaded, "Classic frontend did not complete its actual page/window handshakes", 30)
         assert frontend["appVersion"] == version
+        if privacy_choices is not None:
+            assert frontend["skinSharingEnabled"] is False, "Installed launcher ignored the installer skin opt-out"
+            assert not (data / "installer-privacy.json").exists(), "Installer privacy choice was not consumed once"
+            with closing(sqlite3.connect(data / "settings.sqlite3")) as database:
+                choices = dict(database.execute("SELECT key,value FROM settings WHERE key IN ('skinSharingEnabled','autoUpdate')"))
+            assert choices == {"skinSharingEnabled": "0", "autoUpdate": "0"}, "Installer opt-outs were not persisted"
+            report["installerPrivacyHandoff"] = {"skinSharingDisabled": True, "automaticUpdatesDisabled": True, "consumedOnce": True}
         native.verified_browser_windows.add(window)
         capture("launcher-initial-render", wait_for_content=True, content_timeout=30, focus=False)
         report["desktop"] = {"bundledRuntime": True, "isolatedData": True, "captionRemoved": False,
@@ -1557,6 +1566,12 @@ def run(args, report):
             directory_shot = capture(window, "setup-directory", focus=False)
             check_directory(directory_shot, normal_colours=True)
             native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, setup, timer, "Отключить обмен общими никами и скинами")
+            native.check(native.control(window, "Отключить обмен общими никами и скинами"), True)
+            native.check(native.control(window, "Отключить автоматические проверки и обновления"), True)
+            assert native.control(window, "Полная политика приватности"), "Installer omitted its privacy-policy link"
+            capture(window, "setup-privacy")
+            native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Создать ярлык на рабочем столе")
             desktop_box = native.control(window, "Создать ярлык на рабочем столе")
             native.check(desktop_box, False)
@@ -1582,7 +1597,16 @@ def run(args, report):
             assert installed.is_file() and uninstaller.is_file()
             assert digest(installed) == digest(args.portable)
             check_registry(folder, args.version)
-            desktop(native, installed, root, timer, args.output, report, args.version)
+            # This root was absent at preflight. Move only the installer's exact
+            # handoff to our isolated runtime data, then remove its empty parent.
+            # Unexpected files stop the test; they are never recursively removed.
+            privacy_file = actual_data / "installer-privacy.json"
+            privacy_choices = privacy_file.read_bytes()
+            assert json.loads(privacy_choices) == {"format": 1, "skinSharingEnabled": 0, "autoUpdate": 0}
+            assert set(actual_data.iterdir()) == {privacy_file}, "Unexpected files appeared in the installer handoff root"
+            privacy_file.unlink()
+            actual_data.rmdir()
+            desktop(native, installed, root, timer, args.output, report, args.version, privacy_choices=privacy_choices)
             if os.path.lexists(actual_data) or shared_skin_credential_targets(vault, _Credential):
                 raise RuntimeError("Full-uninstall fixture environment changed before credential creation")
             fixture_seeded = True

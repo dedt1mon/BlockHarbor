@@ -137,12 +137,16 @@ class OfflineRuntime:
         if self.install_hook:
             self.install_hook()
 
-    def spawn(self, cache, folder, identity, *, memory_mb, status):
+    def spawn(self, cache, folder, identity, *, memory_mb, status, before_start=None):
+        token = secrets.token_hex(6)
+        ready, stop = self.root / (token + ".json"), self.root / (token + ".stop")
+        # Keep the production launch contract: the final privacy check happens
+        # after preparation and before either a real or injected spawn attempt.
+        if before_start is not None:
+            before_start()
         if self.fail_next_spawn:
             self.fail_next_spawn = False
             raise OSError("Injected Python stand-in spawn failure")
-        token = secrets.token_hex(6)
-        ready, stop = self.root / (token + ".json"), self.root / (token + ".stop")
         process = subprocess.Popen(
             [sys.executable, "-B", "-X", "utf8", "-c", CHILD, str(ready), str(stop), token],
             cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

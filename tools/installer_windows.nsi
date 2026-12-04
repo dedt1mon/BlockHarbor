@@ -369,7 +369,7 @@ Function PrivacyPage
     ${NSD_CreateCheckbox} 0 100u 100% 20u "Отключить автоматические проверки и обновления"
     Pop $PrivacyUpdatesCheckbox
     ${NSD_SetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
-    ${NSD_CreateLink} 0 130u 100% 16u "Полная политика приватности"
+    ${NSD_CreateLink} 0 122u 100% 16u "Полная политика приватности"
     Pop $0
     ${NSD_OnClick} $0 OpenPrivacyPolicy
     Call ApplyTheme

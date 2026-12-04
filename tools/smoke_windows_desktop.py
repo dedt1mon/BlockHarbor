@@ -129,7 +129,7 @@ def installer_palette_pixels(bgr):
     }
 
 
-def installer_control_pixels(width, height, bgr, bounds, dpi=96):
+def installer_control_pixels(width, height, bgr, bounds, dpi=96, *, highlight_colour=None):
     """Check visible text on the screen, not a separately repainted control."""
     left, top, right, bottom = bounds
     padding = max(2, round(3 * dpi / 96))
@@ -138,14 +138,29 @@ def installer_control_pixels(width, height, bgr, bounds, dpi=96):
     left, top, right, bottom = left + padding, top + padding, right - padding, bottom - padding
     if right <= left or bottom <= top:
         return None
-    text_pixels = dark_pixels = 0
+    highlight = bytes(highlight_colour) if highlight_colour is not None else None
+    text_pixels = dark_pixels = highlight_pixels = 0
     for y in range(top, bottom):
         for x in range(left, right):
             pixel = bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
             text_pixels += min(pixel) >= 150
             dark_pixels += max(pixel) <= 110
+            highlight_pixels += pixel == highlight
     return {"samplePixels": (right - left) * (bottom - top),
-            "textPixels": text_pixels, "darkPixels": dark_pixels}
+            "textPixels": text_pixels, "darkPixels": dark_pixels, "highlightPixels": highlight_pixels}
+
+
+def installer_field_background_visible(probe, *, selected=False):
+    if selected:
+        # A long native selection can reach either narrow side sample together
+        # with ClearType glyphs and the caret. Verify its real state and colour
+        # across the field; the following collapsed-selection repaint still
+        # requires the original strict panel-colour samples on both sides.
+        selection = probe.get("selection") or {}
+        return (selection.get("focused") is True
+                and 0 <= selection.get("start", -1) < selection.get("end", -1)
+                and probe["pixels"]["highlightPixels"] > 0)
+    return min(probe["roundedCorners"]["sidePanelFractions"]) >= 0.85
 
 
 def installer_field_corners(width, height, bgr, bounds, dpi=96):
@@ -170,8 +185,8 @@ def installer_field_corners(width, height, bgr, bounds, dpi=96):
                (left, bottom - size, left + size, bottom),
                (right - size, bottom - size, right, bottom)]
     middle = (top + bottom) // 2
-    # The side margins are inside the rounded field, outside any native text
-    # or selection. A completely blank/covered Edit must not pass as rounded.
+    # These panel samples apply after selection is collapsed. A long selected
+    # path may paint highlight/text over them even though the field is intact.
     sides = [(left + size, middle - size, left + size * 2, middle + size),
              (right - size * 2, middle - size, right - size, middle + size)]
     return {"cornerBackgroundFractions": [fraction(rectangle, INSTALLER_BACKGROUND) for rectangle in corners],
@@ -420,6 +435,7 @@ class Native:
             "GetWindowRect": (wt.BOOL, [wt.HWND, ctypes.POINTER(wt.RECT)]),
             "GetWindowPlacement": (wt.BOOL, [wt.HWND, ctypes.POINTER(WindowPlacement)]),
             "GetDpiForWindow": (wt.UINT, [wt.HWND]),
+            "GetSysColor": (wt.DWORD, [ctypes.c_int]),
             "GetAncestor": (wt.HWND, [wt.HWND, wt.UINT]),
             "GetParent": (wt.HWND, [wt.HWND]),
             "GetForegroundWindow": (wt.HWND, []),
@@ -557,6 +573,14 @@ class Native:
 
     def control(self, window, text):
         return next((row["hwnd"] for row in self.controls(window) if text in row["text"]), None)
+
+    def edit_selection(self, window, handle):
+        start, end = wt.DWORD(), wt.DWORD()
+        self.send(handle, 0x00B0, ctypes.addressof(start), ctypes.addressof(end))  # EM_GETSEL
+        colour = self.user.GetSysColor(13)  # COLOR_HIGHLIGHT, COLORREF is 0x00bbggrr.
+        return {"start": start.value, "end": end.value,
+                "focused": self.input_state(window)["focusHwnd"] == handle,
+                "highlightBgr": [(colour >> 16) & 255, (colour >> 8) & 255, colour & 255]}
 
     def text_fit(self, handle):
         """Measure the actual native label with its selected font and width."""
@@ -903,7 +927,9 @@ class Native:
                 if not self.user.GetWindowRect(control["hwnd"], ctypes.byref(bounds)):
                     continue
                 rectangle = [bounds.left - left, bounds.top - top, bounds.right - left, bounds.bottom - top]
-                probe = installer_control_pixels(width, height, raw, rectangle, self.user.GetDpiForWindow(window) or 96)
+                selection = self.edit_selection(window, control["hwnd"]) if control["class"] == "Edit" else None
+                probe = installer_control_pixels(width, height, raw, rectangle, self.user.GetDpiForWindow(window) or 96,
+                    highlight_colour=selection["highlightBgr"] if selection else None)
                 point = wt.POINT((bounds.left + bounds.right) // 2, (bounds.top + bounds.bottom) // 2)
                 parent = self.user.GetParent(control["hwnd"])
                 parent_point = wt.POINT(point.x, point.y)
@@ -913,7 +939,7 @@ class Native:
                 # group boxes to resolve the actual child inside this page.
                 hit_target = (mapped and self.user.GetAncestor(self.user.WindowFromPoint(point), 2) == window
                     and self.user.RealChildWindowFromPoint(parent, parent_point) == control["hwnd"])
-                directory_controls.append({"id": control["id"], "bounds": rectangle, "pixels": probe,
+                directory_controls.append({"id": control["id"], "bounds": rectangle, "pixels": probe, "selection": selection,
                     "roundedCorners": installer_field_corners(width, height, raw, rectangle,
                         self.user.GetDpiForWindow(window) or 96) if control["class"] == "Edit" else None,
                     "hitTargetMatches": bool(hit_target)})
@@ -1527,17 +1553,17 @@ def run(args, report):
             native.send(directory_edit, 0x000D, len(directory_text), ctypes.addressof(directory_text))
             assert Path(directory_text.value).resolve() == folder.resolve(), "Installer directory field lost the selected path"
 
-            def check_rounded_path(shot, control_id):
+            def check_rounded_path(shot, control_id, *, selected=False):
                 probe = next((row for row in shot["directoryControls"] if row["id"] == control_id), None)
                 assert probe and probe["pixels"] and probe["roundedCorners"], "Native path field is outside the visible page"
                 assert probe["hitTargetMatches"], "Native path field is covered by another control"
                 assert probe["pixels"]["textPixels"] >= max(8, round(8 * (shot["dpi"] / 96) ** 2)), "Native path text is painted over"
                 corners = probe["roundedCorners"]
                 assert min(corners["cornerBackgroundFractions"]) >= 0.85, "Native path field still has square corners"
-                assert min(corners["sidePanelFractions"]) >= 0.85, "Native path field was erased or lost its panel background"
+                assert installer_field_background_visible(probe, selected=selected), "Native path field lost its active selection or panel background"
 
             def check_directory(shot, *, normal_colours):
-                check_rounded_path(shot, 1019)
+                check_rounded_path(shot, 1019, selected=not normal_colours)
                 for control_id in (1019, 1001):
                     probe = next((row for row in shot["directoryControls"] if row["id"] == control_id), None)
                     assert probe and probe["pixels"], "Installer directory control is outside the visible page"
@@ -1568,9 +1594,28 @@ def run(args, report):
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Отключить обмен общими никами и скинами")
             native.check(native.control(window, "Отключить обмен общими никами и скинами"), True)
-            native.check(native.control(window, "Отключить автоматические проверки и обновления"), True)
-            assert native.control(window, "Полная политика приватности"), "Installer omitted its privacy-policy link"
+            privacy_updates = native.control(window, "Отключить автоматические проверки и обновления")
+            native.check(privacy_updates, True)
+            privacy_link = native.control(window, "Полная политика приватности")
+            assert privacy_link, "Installer omitted its privacy-policy link"
             capture(window, "setup-privacy")
+            link_rect, updates_rect, page_client = wt.RECT(), wt.RECT(), wt.RECT()
+            page_origin = wt.POINT(0, 0)
+            privacy_page = native.user.GetParent(privacy_link)
+            assert native.user.GetWindowRect(privacy_link, ctypes.byref(link_rect))
+            assert native.user.GetWindowRect(privacy_updates, ctypes.byref(updates_rect))
+            assert native.user.GetClientRect(privacy_page, ctypes.byref(page_client))
+            assert native.user.ClientToScreen(privacy_page, ctypes.byref(page_origin))
+            report["privacyPolicyLink"] = {
+                "outer": [link_rect.left, link_rect.top, link_rect.right, link_rect.bottom],
+                "pageClient": [page_origin.x + page_client.left, page_origin.y + page_client.top,
+                               page_origin.x + page_client.right, page_origin.y + page_client.bottom],
+                "previousCheckboxBottom": updates_rect.bottom}
+            assert (page_origin.x + page_client.left <= link_rect.left < link_rect.right <= page_origin.x + page_client.right
+                    and page_origin.y + page_client.top <= link_rect.top < link_rect.bottom <= page_origin.y + page_client.bottom), \
+                "Privacy-policy link is clipped by its parent page"
+            assert updates_rect.bottom <= link_rect.top, "Privacy-policy link overlaps the preceding checkbox"
+            report["privacyPolicyLink"]["fullyVisible"] = True
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Создать ярлык на рабочем столе")
             desktop_box = native.control(window, "Создать ярлык на рабочем столе")

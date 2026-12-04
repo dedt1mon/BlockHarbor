@@ -6,6 +6,7 @@ import argparse
 import hmac
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -1854,28 +1855,36 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.modrinth.com; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-        )
+        self.security_headers()
         self.end_headers()
         self.wfile.write(body)
 
+    def security_headers(self):
+        # The same policy also covers streamed exports and their ticket replies.
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src 'self' data: https://cdn.modrinth.com; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        )
+
     def trusted(self, need_token):
         host = "127.0.0.1:" + str(self.server.server_port)
+        origins = self.headers.get_all("Origin", [])
+        fetch_sites = self.headers.get_all("Sec-Fetch-Site", [])
         if (
-            self.headers.get("Host") != host
-            or self.headers.get("Origin", "http://" + host) != "http://" + host
+            self.headers.get_all("Host", []) != [host]
+            or (origins and origins != ["http://" + host])
+            or (fetch_sites and fetch_sites not in (["same-origin"], ["none"]))
         ):
             self.reply(403, {"error": "Доступ только из локального окна."})
             return False
         if need_token:
-            supplied = self.headers.get("Authorization", "")
-            if not hmac.compare_digest(
-                supplied.encode(), "Bearer ".encode() + self.app.token.encode()
+            supplied = self.headers.get_all("Authorization", [])
+            if len(supplied) != 1 or not hmac.compare_digest(
+                supplied[0].encode(), b"Bearer " + self.app.token.encode()
             ):
                 self.reply(
                     403, {"error": "Открой BlockHarbor.exe, чтобы восстановить сессию."}
@@ -1883,6 +1892,46 @@ class Handler(BaseHTTPRequestHandler):
                 return False
             self.app.last_seen = time.monotonic()
         return True
+
+    def body_length(self):
+        # This server accepts bounded Content-Length bodies only. Reject
+        # ambiguous framing instead of choosing one of conflicting headers.
+        values = self.headers.get_all("Content-Length", [])
+        if (
+            self.headers.get_all("Transfer-Encoding", [])
+            or len(values) != 1
+            or not re.fullmatch(r"[0-9]{1,20}", values[0])
+        ):
+            raise ValueError("Некорректная длина запроса.")
+        return int(values[0])
+
+    def json_object(self, length):
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise ValueError("Передача запроса прервана.")
+
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("В запросе повторяется имя поля.")
+                result[key] = value
+            return result
+
+        def invalid_number(_):
+            raise ValueError("Некорректное число в запросе.")
+
+        def finite_number(value):
+            number = float(value)
+            if not math.isfinite(number):
+                invalid_number(value)
+            return number
+
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                          parse_constant=invalid_number, parse_float=finite_number)
+        if not isinstance(data, dict):
+            raise ValueError("Ожидается объект запроса.")
+        return data
 
     def do_GET(self):
         u = urlsplit(self.path)
@@ -1926,7 +1975,7 @@ class Handler(BaseHTTPRequestHandler):
                         "Content-Length", str(os.fstat(file.fileno()).st_size)
                     )
                     self.send_header("Cache-Control", "no-store")
-                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.security_headers()
                     self.end_headers()
                     while block := file.read(1024 * 1024):
                         lifecycle.check()
@@ -2106,10 +2155,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self.trusted(False):
                 return
             try:
-                length = int(self.headers.get("Content-Length", "-1"))
+                length = self.body_length()
                 if not 0 < length <= 1024:
                     raise ValueError("Некорректное событие окна.")
-                data = json.loads(self.rfile.read(length))
+                data = self.json_object(length)
                 supplied = data.get("token")
                 if not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode(), self.app.token.encode()):
                     return self.reply(403, {"error": "Сессия окна недействительна."})
@@ -2121,7 +2170,7 @@ class Handler(BaseHTTPRequestHandler):
         error_target = None
         try:
             u = urlsplit(self.path)
-            length = int(self.headers.get("Content-Length", "-1"))
+            length = self.body_length()
             if u.path.startswith("/api/datapacks/"):
                 endpoint = u.path.rsplit("/", 1)[-1]
                 if endpoint not in {"preview", "install", "change", "discard"}:
@@ -2150,12 +2199,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200, result)
                     if not 0 < length <= 16 * 1024:
                         raise ValueError("Некорректный запрос операции с датапаком.")
-                    raw = self.rfile.read(length)
-                    if len(raw) != length:
-                        raise ValueError("Запрос операции с датапаком прерван.")
-                    data = json.loads(raw)
-                    if not isinstance(data, dict):
-                        raise ValueError("Некорректный запрос операции с датапаком.")
+                    data = self.json_object(length)
                     if endpoint == "install":
                         return self.reply(200, self.app.start_datapack_install(data))
                     if endpoint == "change":
@@ -2178,12 +2222,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200, service.manual(q.get("token"), q.get("file"), self.rfile, length))
                     if not 0 < length <= 512 * 1024:
                         raise ValueError("Некорректный запрос импорта.")
-                    raw = self.rfile.read(length)
-                    if len(raw) != length:
-                        raise ValueError("Запрос импорта прерван.")
-                    data = json.loads(raw)
-                    if not isinstance(data, dict):
-                        raise ValueError("Некорректный запрос импорта.")
+                    data = self.json_object(length)
                     token = data.get("token")
                     if endpoint == "install":
                         return self.reply(200, self.app.start_build_import(token, data.get("optional", []), data.get("revision")))
@@ -2195,14 +2234,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/catalog/check":
                 if not 1 <= length <= 32 * 1024:
                     raise ValueError("Выбранный список дополнений слишком большой.")
-                data = json.loads(self.rfile.read(length))
+                data = self.json_object(length)
                 with lifecycle.bind(self.app.scope):
                     result = catalog_batch.check_selection(self.app.store, data["id"], data["items"])
                 return self.reply(200, result)
             if u.path in ("/api/build-export", "/api/mrpack-export"):
                 if not 0 < length <= 1024:
                     raise ValueError("Некорректный запрос выгрузки.")
-                data = json.loads(self.rfile.read(length))
+                data = self.json_object(length)
                 pid, worlds = data["id"], data.get("worlds") is True
                 archive = tempfile.TemporaryFile(dir=self.app.store.root)
                 loader_file_count = 0
@@ -2260,6 +2299,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(response)))
                 self.send_header("Cache-Control", "no-store")
+                self.security_headers()
                 self.send_header(
                     "Set-Cookie",
                     f"bh_export={cookie}; Path={url}; Max-Age=300; HttpOnly; SameSite=Strict",
@@ -2395,8 +2435,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if u.path != "/api/action" or not 1 <= length <= 2 * 1024 * 1024:
                 raise ValueError("Некорректный запрос.")
-            data = json.loads(self.rfile.read(length))
-            action = data.pop("action")
+            data = self.json_object(length)
+            action = data.pop("action", None)
+            if not isinstance(action, str) or not action:
+                raise ValueError("Неизвестная операция.")
             if action == "fitWindow":
                 attached = self.app.window.adjust(data.get("marker"))
                 return self.reply(200, {"attached": attached, "customChrome": getattr(self.app.window, "custom_chrome", False)})

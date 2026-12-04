@@ -374,3 +374,38 @@ test("native controls remain independent of an in-flight polling read", async ()
   controller.abort();
   await cancelled;
 });
+
+test("native close awaits preference persistence once without delaying minimize or maximize", async () => {
+  const h = harness();
+  h.ui.attach({attached: true, customChrome: true, marker: MARKER});
+  let saved, saves = 0;
+  h.window.ExperienceUI = {flushPreferences: () => { saves++; return new Promise(resolve => {saved = resolve;}); }};
+  const closing = h.ui.control("close");
+  await h.ui.control("close");
+  assert.equal(saves, 1);
+  assert.equal(h.calls.length, 0);
+  assert.notEqual(h.window.BlockHarborClosing, true);
+  await h.ui.control("minimize");
+  await h.ui.control("maximize");
+  assert.deepEqual(h.calls.map(call => JSON.parse(call.options.body).command), ["minimize", "maximize"]);
+  saved(); await closing;
+  assert.equal(JSON.parse(h.calls.at(-1).options.body).command, "close");
+  assert.equal(h.window.BlockHarborClosing, true);
+  await h.ui.control("close");
+  assert.equal(h.calls.length, 3);
+});
+
+test("a failed appearance flush keeps the native window open and permits a later close retry", async () => {
+  const h = harness();
+  h.ui.attach({attached: true, customChrome: true, marker: MARKER});
+  h.window.ExperienceUI = {flushPreferences: async () => { throw Error("Сохранение оформления не подтверждено."); }};
+  await h.ui.control("close");
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.window.BlockHarborClosing, false);
+  assert.match(h.notices[0].message, /не подтверждено/);
+  assert.equal(h.notices[0].bad, true);
+  h.window.ExperienceUI.flushPreferences = async () => {};
+  await h.ui.control("close");
+  assert.equal(h.calls.length, 1);
+  assert.equal(JSON.parse(h.calls[0].options.body).command, "close");
+});

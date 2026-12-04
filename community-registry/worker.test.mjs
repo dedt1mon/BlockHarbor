@@ -221,6 +221,24 @@ test('search never waits for expired archive cleanup and exact codes ignore brow
   assert.equal((await api.call('GET','builds/'+visible.id)).status,503);
 });
 
+test('public catalog search binds injection-shaped text and filters as literal values',async t => {
+  const api=registry(t), upload=await api.open(metadata(small));
+  await upload.put(1,small);
+  const visible=await (await upload.finish()).json();
+  for(const field of ['q','category','version','loader']) {
+    for(const payload of ["' OR 1=1 --", "'; DROP TABLE builds; --", '<img src=x onerror=alert(1)>']) {
+      const response=await api.call('GET','builds?'+new URLSearchParams({[field]:payload}));
+      assert.equal(response.status,200);
+      assert.match(response.headers.get('Content-Type'),/^application\/json/);
+      assert.equal(response.headers.get('X-Content-Type-Options'),'nosniff');
+      assert.equal((await response.json()).total,0);
+      assert.equal(api.env.DB.db.prepare('SELECT count(*) AS n FROM builds').get().n,1);
+    }
+  }
+  assert.equal((await api.call('GET','builds?offset='+encodeURIComponent('0; DROP TABLE builds; --'))).status,400);
+  assert.deepEqual((await (await api.call('GET','builds')).json()).hits,[visible]);
+});
+
 test('expired incomplete uploads are pruned and reservations obey storage budget',async t => {
   const api = registry(t);
   const upload = await api.open(metadata(small));

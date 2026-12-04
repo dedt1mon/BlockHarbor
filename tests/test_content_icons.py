@@ -67,10 +67,24 @@ class ContentIconsTests(unittest.TestCase):
         data = self.store.icons.read(digest)
         self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
         with Image.open(io.BytesIO(data)) as image:
-            self.assertEqual(image.size, (96, 96))
+            self.assertEqual(image.size, (192, 192))
             self.assertEqual(image.getpixel((0, 0))[3], 0)
             self.assertEqual(image.info, {})
         self.assertEqual(self.store.content(self.pid)["mods"][0]["icon"], urls[0])
+
+    def test_small_icons_fill_the_high_dpi_frame_and_keep_their_aspect_ratio(self):
+        for size, bounds in (((16, 16), (0, 0, 192, 192)),
+                             ((16, 32), (48, 0, 144, 192))):
+            with self.subTest(size=size):
+                with Image.open(io.BytesIO(content_icons.thumbnail(picture(size=size)))) as image:
+                    self.assertEqual(image.size, (192, 192))
+                    self.assertEqual(image.getbbox(), bounds)
+                    self.assertEqual(image.info, {})
+
+    def test_high_resolution_archive_art_is_preferred_for_high_dpi_controls(self):
+        self.assertEqual(content_icons._paths({"16": "tiny.png", "96": "small.png",
+                                              "192": "sharp.png", "512": "large.png"})[0],
+                         "sharp.png")
 
     def test_old_and_manual_files_work_offline_and_unchanged_polls_do_not_read_zip(
         self,

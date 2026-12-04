@@ -14,15 +14,83 @@
   const arrivals = [];
   const colorModels = new Map();
   let colorPopover = null, colorDrag = null;
+  let appearanceDraft = null, appearanceSaver = null;
+  let appearanceSaveStatus = {state: "saved"};
   const query = (action, p = {}) => api("/api/feature?" + new URLSearchParams({action, ...p}));
   const date = (v) => v ? new Date(v * 1000).toLocaleString("ru-RU", {dateStyle:"short",timeStyle:"short"}) : "—";
   const media = (digest) => /^[a-f0-9]{64}$/.test(digest || "") ? "/api/media/" + digest + ".png" : "";
   const expButton = (action, text, icon = "settings", extra = "") => `<button type="button" class="btn" data-experience="${action}" ${extra}>${ic(icon)}${text}</button>`;
+  function currentPreferences() {
+    return {...(state.experience?.preferences || {}), ...appearanceDraft};
+  }
   function preferences() {
-    const p = state.experience?.preferences || {};
+    const p = currentPreferences();
     window.AppearanceColors.apply(p);
     document.documentElement.style.fontSize = (15 * (p.scale || 100) / 100) + "px";
     document.body.classList.toggle("reduced-motion", Boolean(p.reducedMotion));
+  }
+  function showAppearanceSaveStatus() {
+    const el = document.querySelector("[data-appearance-save-status]");
+    if (!el) return;
+    const status = appearanceSaveStatus.state;
+    el.dataset.saveState = status;
+    el.textContent = status === "error" ? "Сохранение оформления не подтверждено. Повтори сохранение."
+      : status === "pending" || status === "saving" ? "Сохраняем изменения…"
+      : "Изменения сохраняются автоматически.";
+    const retry = document.querySelector('[data-experience="retryPreferences"]');
+    if (retry) retry.hidden = status !== "error";
+  }
+  function appearanceQueue() {
+    if (!appearanceSaver) {
+      const session = window.crypto?.randomUUID?.()
+        || Date.now().toString(16).padStart(12, "0") + Math.random().toString(16).slice(2, 22).padEnd(20, "0");
+      appearanceSaver = window.AppearanceColors.createAutoSave({
+        async save(value, {revision}) {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 8000);
+          try {
+            return await api("/api/action", {method: "POST", headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({action: "experiencePreferences", ...value, appearanceSession: session, appearanceRevision: revision}),
+              keepalive: true, signal: controller.signal});
+          } finally { clearTimeout(timeout); }
+        },
+        onStatus(status) {
+          appearanceSaveStatus = status;
+          showAppearanceSaveStatus();
+        },
+      });
+    }
+    return appearanceSaver;
+  }
+  function changeAppearance(value, immediate = false) {
+    appearanceDraft = {...appearanceDraft, ...value};
+    // Keep the preview through navigation and delayed /api/state snapshots.
+    // Acknowledgements never replace a newer local edit with an older one.
+    if (state.experience) state.experience.preferences = currentPreferences();
+    preferences();
+    appearanceQueue().queue({...window.AppearanceColors.resolve(currentPreferences()),
+      scale: currentPreferences().scale || 100, reducedMotion: Boolean(currentPreferences().reducedMotion),
+      ...(value.theme ? {theme: value.theme, accent: value.accent} : {})});
+    if (immediate) return appearanceQueue().flush();
+  }
+  function saveSelectedAppearance(immediate = false) {
+    const colors = selectedColors();
+    if (!colors) return;
+    return changeAppearance({...colors, scale: Number($("#uiScale").value), reducedMotion: $("#reducedMotion").checked}, immediate);
+  }
+  async function flushPreferences() {
+    if (!appearanceSaver) return;
+    let timeout;
+    try {
+      await Promise.race([appearanceSaver.flush(), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error("Сохранение оформления не подтверждено. Проверь подключение и повтори закрытие.")), 5000);
+      })]);
+      if (appearanceSaveStatus.state !== "saved") throw Error("Сохранение оформления не подтверждено. Повтори сохранение перед закрытием.");
+    } catch (error) {
+      appearanceSaveStatus = {...appearanceSaveStatus, state: "error", error};
+      showAppearanceSaveStatus();
+      throw error;
+    } finally { clearTimeout(timeout); }
   }
   function clearArrival() {
     if (arrivalTimer !== null) clearTimeout(arrivalTimer);
@@ -154,7 +222,7 @@
     if ($("#buildFilterEmpty")) $("#buildFilterEmpty").hidden = count > 0 || !state.profiles.length;
   }
   function settingsPanel() {
-    const p = state.experience?.preferences || {};
+    const p = currentPreferences();
     const colors = window.AppearanceColors.resolve(p);
     const colorField = (key, title) => `<fieldset class="appearance-color"><legend>${title}</legend>
       <div class="appearance-color-fields"><button type="button" class="field appearance-swatch" id="${key}Picker" data-color-picker="${key}" data-color-title="${title}" data-color-value="${colors[key]}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${key}Popover" aria-label="${title}: выбрать оттенок ${colors[key].toUpperCase()}"><span class="appearance-swatch-fill" aria-hidden="true"></span>${ic("down")}</button></div>
@@ -166,7 +234,7 @@
         <label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"></label>
         <div class="appearance-color-status"><span data-color-coordinates></span></div>
       </div></fieldset>`;
-    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", "Основной фон")}${colorField("surfaceColor", "Панели и меню")}${colorField("accentColor", "Цвет акцента")}${colorField("textColor", "Цвет текста")}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("savePreferences","Сохранить оформление","check")}${expButton("resetPreferences","По умолчанию","refresh")}</div></section>`;
+    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", "Основной фон")}${colorField("surfaceColor", "Панели и меню")}${colorField("accentColor", "Цвет акцента")}${colorField("textColor", "Цвет текста")}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("resetPreferences","По умолчанию","refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite">Изменения сохраняются автоматически.</p>${expButton("retryPreferences","Повторить сохранение","refresh","hidden")}</div></section>`;
   }
   function mountColorPickers() {
     colorModels.clear();
@@ -226,8 +294,7 @@
     if (!key) return;
     const color = window.AppearanceColors.normalizeHex(input.value);
     if (color) paintColorPicker(key, color);
-    const colors = selectedColors();
-    if (colors) window.AppearanceColors.apply(colors);
+    saveSelectedAppearance();
   }
   function paintColorPicker(key, color, model) {
     const button = document.querySelector(`#${key}Picker`), panel = document.querySelector(`#${key}Popover`);
@@ -257,8 +324,7 @@
     if (!hex) return;
     document.querySelector(`#${key}Hex`).value = hex.toUpperCase();
     paintColorPicker(key, hex, model);
-    const colors = selectedColors();
-    if (colors) window.AppearanceColors.apply(colors);
+    saveSelectedAppearance();
   }
   function endColorDrag() {
     const drag = colorDrag;
@@ -321,7 +387,7 @@
           : game.hint || "";
         hint.hidden = !hint.textContent;
       }
-      el.innerHTML = data.wardrobe.length ? data.wardrobe.map(s=>`<article class="wardrobe-card">${media(s.preview)?`<img src="${media(s.preview)}" alt="" loading="lazy">`:ic("user")}<strong>${esc(s.name)}</strong><small>${s.model==="slim"?"Slim":"Classic"}</small><div class="wardrobe-actions">${expButton("useSkin","Надеть","check",`data-skin="${s.id}"`)}${expButton("deleteSkin","Удалить","trash",`data-skin="${s.id}" ${wardrobeDeletes.has(s.id) ? "disabled" : ""}`)}</div></article>`).join("") : '<p class="note">В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.</p>';
+      el.innerHTML = data.wardrobe.length ? data.wardrobe.map(s=>`<article class="wardrobe-card">${media(s.preview)?`<img src="${media(s.preview)}" alt="" loading="lazy">`:ic("user")}<strong>${esc(s.name)}</strong><small>${s.model==="slim"?"Slim":"Classic"}</small><div class="wardrobe-actions">${expButton("useSkin","Надеть","check",`data-skin="${esc(s.id)}"`)}${expButton("deleteSkin","Удалить","trash",`data-skin="${esc(s.id)}" ${wardrobeDeletes.has(s.id) ? "disabled" : ""}`)}</div></article>`).join("") : '<p class="note">В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.</p>';
     } catch(e) { if(el.isConnected) el.textContent = e.message; }
   }
   function galleryState(pid) {
@@ -374,8 +440,8 @@
       data.images = result.images; data.trash = result.trash || [];
       for (const [name, token] of data.selected) if (!data.images.some(x=>x.name===name && x.token===token)) data.selected.delete(name);
       $("#galleryControls").innerHTML = `<label class="inline-check"><input type="checkbox" data-gallery-all ${!data.images.length?"disabled":""}>Выбрать все показанные</label><span id="gallerySelectionCount" aria-live="polite"></span><div class="actions">${expButton("deleteSelectedScreenshots","Удалить выбранные","trash",'disabled')}${expButton("screenshotTrash", "Удалённые" + (data.trash.length ? " · " + data.trash.reduce((n,x)=>n+x.count,0) : ""), "folder", !data.trash.length?"disabled":"")}</div>`;
-      el.innerHTML = data.images.length ? data.images.map(x=>`<figure class="gallery-card"><img class="gallery-photo" src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${x.token}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><div class="gallery-file-actions">${screenshotActions(p.id, x.name, x.token)}</div></div></figcaption></figure>`).join("") : '<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>';
-      if (result.total > result.limit) el.insertAdjacentHTML("beforeend", `<p class="note gallery-limit">Показаны последние ${result.limit} снимков. Выбор относится только к ним; после удаления появятся следующие.</p>`);
+      el.innerHTML = data.images.length ? data.images.map(x=>`<figure class="gallery-card"><img class="gallery-photo" src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${esc(x.token)}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><div class="gallery-file-actions">${screenshotActions(p.id, x.name, x.token)}</div></div></figcaption></figure>`).join("") : '<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>';
+      if (result.total > result.limit) el.insertAdjacentHTML("beforeend", `<p class="note gallery-limit">Показаны последние ${esc(result.limit)} снимков. Выбор относится только к ним; после удаления появятся следующие.</p>`);
       setGalleryBusy(p.id, data.busy);
     } catch(e) { if(el.isConnected && request === galleryRequest) el.textContent = e.message; }
   }
@@ -416,7 +482,7 @@
   }
   function screenshotTrash(pid) {
     const data = galleryState(pid), profile = state.profiles.find(p=>p.id===pid);
-    modal("Удалённые скриншоты · " + (profile?.name || "Сборка"), `<p class="note">Восстановление вернёт снимки в галерею. Существующие файлы с такими же именами сохраняются. Удаление из этого списка нельзя отменить.</p><div class="gallery-trash" tabindex="0" aria-label="Удалённые скриншоты">${data.trash.length ? data.trash.map(batch=>`<section class="gallery-trash-batch"><div><strong>${date(batch.created)}</strong><small>${batch.count} файлов · ${fmt(batch.size)}</small><details><summary>Имена файлов</summary><ul class="gallery-file-list">${batch.names.map(name=>`<li>${esc(name)}</li>`).join("")}</ul></details></div><div class="gallery-trash-actions">${expButton("restoreScreenshots", "Восстановить", "refresh", `data-gallery-profile="${pid}" data-gallery-batch="${batch.id}" ${data.busy ? "disabled" : ""}`)}${expButton("purgeScreenshots", "Удалить", "trash", `data-gallery-profile="${pid}" data-gallery-batch="${batch.id}" data-gallery-token="${esc(batch.token || "")}" ${data.busy ? "disabled" : ""}`)}</div></section>`).join("") : '<p class="note">Удалённых снимков нет.</p>'}</div>`);
+    modal("Удалённые скриншоты · " + (profile?.name || "Сборка"), `<p class="note">Восстановление вернёт снимки в галерею. Существующие файлы с такими же именами сохраняются. Удаление из этого списка нельзя отменить.</p><div class="gallery-trash" tabindex="0" aria-label="Удалённые скриншоты">${data.trash.length ? data.trash.map(batch=>`<section class="gallery-trash-batch"><div><strong>${date(batch.created)}</strong><small>${esc(batch.count)} файлов · ${fmt(batch.size)}</small><details><summary>Имена файлов</summary><ul class="gallery-file-list">${batch.names.map(name=>`<li>${esc(name)}</li>`).join("")}</ul></details></div><div class="gallery-trash-actions">${expButton("restoreScreenshots", "Восстановить", "refresh", `data-gallery-profile="${esc(pid)}" data-gallery-batch="${esc(batch.id)}" ${data.busy ? "disabled" : ""}`)}${expButton("purgeScreenshots", "Удалить", "trash", `data-gallery-profile="${esc(pid)}" data-gallery-batch="${esc(batch.id)}" data-gallery-token="${esc(batch.token || "")}" ${data.busy ? "disabled" : ""}`)}</div></section>`).join("") : '<p class="note">Удалённых снимков нет.</p>'}</div>`);
   }
   function purgeScreenshots(pid, batchId, token, button) {
     const batch = galleryState(pid).trash.find(item => item.id === batchId);
@@ -501,19 +567,19 @@
     if (action === "clearBuildErrors") return clearBuildErrors(el);
     if (action === "diagnostics") return diagnosticsBox(el.dataset.experienceProfile);
     if (action === "manageDiagnosticBuild") {await act("select", {id:el.dataset.experienceProfile}); closeDialog(); view="addons"; kind="mods"; return refresh();}
-    if (action === "savePreferences" || action === "resetPreferences") {
-      const colors = action === "savePreferences" ? selectedColors({report: true}) : null;
-      if (action === "savePreferences" && !colors) return;
-      const buttons = [...document.querySelectorAll(".appearance-actions button")];
-      buttons.forEach(button => { button.disabled = true; });
-      try {
-        if (action === "resetPreferences") await act("experienceResetPreferences");
-        else await act("experiencePreferences", {...colors, scale:Number($("#uiScale").value), reducedMotion:$("#reducedMotion").checked});
-        await refresh();
-        return notice(action === "resetPreferences" ? "Оформление по умолчанию восстановлено." : "Оформление сохранено.");
-      } finally {
-        buttons.forEach(button => { if (button.isConnected) button.disabled = false; });
+    if (action === "retryPreferences") return appearanceQueue().retry();
+    if (action === "resetPreferences") {
+      closeColorPicker();
+      const defaults = {theme: "dark", accent: "green", themeColor: "#101516", surfaceColor: "#192021",
+        accentColor: "#c5f478", textColor: "#f1f3ec", scale: 100, reducedMotion: false};
+      for (const key of ["themeColor", "surfaceColor", "accentColor", "textColor"]) {
+        const input = document.querySelector(`#${key}Hex`);
+        if (input) { input.value = defaults[key].toUpperCase(); input.setCustomValidity(""); input.setAttribute("aria-invalid", "false"); }
+        paintColorPicker(key, defaults[key]);
       }
+      if ($("#uiScale")) $("#uiScale").value = "100";
+      if ($("#reducedMotion")) $("#reducedMotion").checked = false;
+      return changeAppearance(defaults, true);
     }
     if (action === "downloadScreenshot") return downloadScreenshot(el);
     if (action === "deleteScreenshot") return deleteScreenshots(el.dataset.galleryProfile, [{name:el.dataset.galleryName, token:el.dataset.galleryToken}], el);
@@ -620,6 +686,10 @@
     if (colorPopover && !colorPopover.panel.contains(event.target)) positionColorPicker();
   }, true);
   window.addEventListener?.("resize", positionColorPicker);
+  window.addEventListener?.("pagehide", () => appearanceSaver?.checkpoint());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") appearanceSaver?.flush();
+  });
   document.addEventListener("input", event => {
     const input = event.target, axis = input.dataset.colorAxis;
     if (!["h", "s", "v"].includes(axis)) return;
@@ -632,10 +702,10 @@
     if (event.target.id === "ram") updateMemoryStepper();
   });
   document.addEventListener("change", e => {
-    if (e.target.id === "reducedMotion") document.body.classList.toggle("reduced-motion", e.target.checked);
+    if (["reducedMotion", "uiScale"].includes(e.target.id)) { saveSelectedAppearance(true); return; }
     if (!e.target.dataset.colorHex) return;
     const value = window.AppearanceColors.normalizeHex(e.target.value);
-    if (value) e.target.value = value.toUpperCase();
+    if (value) { e.target.value = value.toUpperCase(); saveSelectedAppearance(true); }
   });
   document.addEventListener("change",e=>{if(e.target.id==="onlyFavorites"){onlyFavorites=e.target.checked;filterRows();}});
   document.addEventListener("change", e=>{
@@ -656,5 +726,5 @@
   document.addEventListener("dragover",e=>{if(view==="addons"&&Object.hasOwn(kinds,kind)&&e.dataTransfer?.types.includes("Files")){e.preventDefault();if($("#filePick"))$("#view").classList.add("drop-ready");}});
   document.addEventListener("dragleave",e=>{if(!e.relatedTarget)$("#view").classList.remove("drop-ready");});
   document.addEventListener("drop",e=>{if(view!=="addons"||!e.dataTransfer?.files.length)return;e.preventDefault();if(!Object.hasOwn(kinds,kind))return notice("Открой вкладку модов, шейдеров или ресурс-паков.",true);$("#view").classList.remove("drop-ready");const input=$("#filePick");if(!input)return notice("Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов.",true);input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change"));});
-  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){closeColorPicker();preferences();mountColorPickers();updateMemoryStepper();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
+  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,flushPreferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){closeColorPicker();preferences();mountColorPickers();showAppearanceSaveStatus();updateMemoryStepper();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
 })();

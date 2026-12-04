@@ -2,7 +2,7 @@
 "use strict";
 window.BuildCareUI = (() => {
   const cache = new Map(), pending = new Map(), selected = new Map(), queries = new Map();
-  const removals = new Set();
+  const removals = new Set(), toggling = new Set(), revisions = new Map();
   let worldsRequest = 0;
   const text = (v) => esc(v ?? "");
   const date = (v) => new Date(v * 1000).toLocaleString("ru-RU", {dateStyle: "medium", timeStyle: "short"});
@@ -19,7 +19,9 @@ window.BuildCareUI = (() => {
     const sig = signature();
     if (!force && cache.get(pid)?.signature === sig) return cache.get(pid).data;
     if (pending.has(pid)) return pending.get(pid);
+    const revision = revisions.get(pid) || 0;
     const request = feature("careState", {id: pid}).then(data => {
+      if (revision !== (revisions.get(pid) || 0)) return null;
       cache.set(pid, {data, signature: sig});
       return data;
     }).finally(() => pending.delete(pid));
@@ -31,13 +33,14 @@ window.BuildCareUI = (() => {
     const query = (queries.get(key) || "").toLocaleLowerCase("ru-RU");
     const match = !query || [row.title, row.name, row.description, row.version].join(" ").toLocaleLowerCase("ru-RU").includes(query);
     const enabled = row.enabled !== false;
-    return `<div class="care-row ${enabled ? "" : "is-disabled"}" data-care-row="${text(row.name)}" ${match ? "" : "hidden"}>
+    const busy = toggling.has(key + ":" + row.name.replace(/\.disabled$/i, ""));
+    return `<div class="care-row ${enabled ? "" : "is-disabled"}" data-care-row="${text(row.name)}" ${match ? "" : "hidden"} ${busy ? 'aria-busy="true"' : ""}>
       <input type="checkbox" class="care-select" aria-label="Выбрать ${text(row.title || row.name)}" data-care-select="${text(row.name)}" ${selectedNames.has(row.name) ? "checked" : ""} ${row.managed ? "disabled" : ""}/>
       <span class="installed-icon" aria-hidden="true" data-image="${text(row.icon || "")}">${ic(kinds[category]?.[1] || "cube")}</span>
       <button type="button" class="care-title" data-care-detail="${text(row.name)}"><strong>${text(row.title || row.name)}</strong><span>${text(row.description || row.filename || row.name)}</span></button>
       <span class="care-version">${text(row.version || "Локальный файл")}${row.pinned ? '<small title="Пропускается при обновлении">Версия закреплена</small>' : ""}</span>
       <span class="care-size">${fmt(row.size)}</span>
-      <div class="care-row-actions">${row.managed ? '<span class="pill">Встроено</span>' : `<label class="care-switch" title="${enabled ? "Отключить" : "Включить"} ${text(row.title || row.name)}"><input type="checkbox" role="switch" aria-label="${enabled ? "Отключить" : "Включить"} ${text(row.title || row.name)}" data-care-toggle="${text(row.name)}" ${enabled ? "checked" : ""}/><span aria-hidden="true"></span><b class="sr-only">${enabled ? "Включён" : "Отключён"}</b></label><button type="button" class="btn care-item-delete" data-care-remove="${text(row.name)}" aria-label="Удалить ${text(row.title || row.name)}" title="Удалить" ${removals.has(key) ? "disabled" : ""}>${ic("trash")}</button>`}</div>
+      <div class="care-row-actions">${row.managed ? '<span class="pill">Встроено</span>' : `<label class="care-switch" title="${enabled ? "Отключить" : "Включить"} ${text(row.title || row.name)}"><input type="checkbox" role="switch" aria-label="${enabled ? "Отключить" : "Включить"} ${text(row.title || row.name)}" data-care-toggle="${text(row.name)}" ${enabled ? "checked" : ""} ${busy ? "disabled" : ""}/><span aria-hidden="true"></span><b class="sr-only">${enabled ? "Включён" : "Отключён"}</b></label><button type="button" class="btn care-item-delete" data-care-remove="${text(row.name)}" aria-label="Удалить ${text(row.title || row.name)}" title="Удалить" ${removals.has(key) || busy ? "disabled" : ""}>${ic("trash")}</button>`}</div>
     </div>`;
   }
   function content(profile, category, fallbackRows = []) {
@@ -61,6 +64,99 @@ window.BuildCareUI = (() => {
     await refresh();
     if (active()?.id === pid) render();
   }
+  function patchToggle(pid, category, changes) {
+    revisions.set(pid, (revisions.get(pid) || 0) + 1);
+    const cached = cache.get(pid);
+    if (cached) {
+      const replaced = new Set(changes.flatMap(change => [change.previousName, change.name]));
+      const rows = (cached.data.contents[category] || []).filter(row => !replaced.has(row.name));
+      rows.push(...changes.map(change => ({...change})));
+      rows.sort((a, b) => String(a.title).localeCompare(String(b.title), "ru") || a.name.localeCompare(b.name, "ru"));
+      cached.data.contents[category] = rows;
+    }
+    // Also fences off any older full-state request in the main application.
+    applyContentChanges(pid, category, changes);
+    if (cached) cached.signature = signature();
+    const container = document.querySelector("[data-care-content]");
+    if (container?.dataset.carePid !== pid || container.dataset.careKind !== category) return;
+    const visible = new Map([...container.querySelectorAll("[data-care-row]")].map(row => [row.dataset.careRow, row]));
+    for (const change of changes) {
+      const row = visible.get(change.previousName) || visible.get(change.name);
+      if (!row) continue;
+      row.dataset.careRow = change.name;
+      row.classList.toggle("is-disabled", !change.enabled);
+      for (const [selector, key] of [["[data-care-select]", "careSelect"], ["[data-care-detail]", "careDetail"],
+                                    ["[data-care-toggle]", "careToggle"], ["[data-care-remove]", "careRemove"]]) {
+        const control = row.querySelector(selector);
+        if (control) control.dataset[key] = change.name;
+      }
+      const toggle = row.querySelector("[data-care-toggle]");
+      if (toggle) {
+        const label = (change.enabled ? "Отключить" : "Включить") + " " + (change.title || change.name);
+        toggle.checked = change.enabled;
+        toggle.indeterminate = false;
+        delete toggle.dataset.careUnknown;
+        toggle.setAttribute("aria-label", label);
+        const control = toggle.closest(".care-switch");
+        control.title = label;
+        control.querySelector(".sr-only").textContent = change.enabled ? "Включён" : "Отключён";
+      }
+    }
+    for (const input of container.querySelectorAll("[data-care-select], [data-care-all]")) input.checked = false;
+    const count = container.querySelector("[data-care-count]");
+    if (count) count.textContent = "0 выбрано";
+    if (!cached) {
+      // A very early click may beat the first inventory response. Discard that
+      // old response, then load once; ordinary clicks never reload the page.
+      load(pid, true).then(data => data || load(pid, true)).then(data => {
+        if (data && document.querySelector("[data-care-content]") === container) render();
+      }).catch(error => notice(error.message, true));
+    }
+  }
+  async function reconcileToggle(pid, category, names) {
+    const data = await feature("careState", {id: pid});
+    const rows = data.contents?.[category] || [];
+    const base = name => name.replace(/\.disabled$/i, "");
+    const changes = names.map(name => {
+      const row = rows.find(item => item.name === name) || rows.find(item => base(item.name) === base(name));
+      if (!row) throw new Error("Файл больше не найден в списке дополнений.");
+      return {...row, previousName: name};
+    });
+    // Other switches may have succeeded while this request was failing. Apply
+    // only these rows, never replace their newer state with the full inventory.
+    patchToggle(pid, category, changes);
+    return changes;
+  }
+  function markToggleUnknown(pid, category, names) {
+    cache.delete(pid);
+    revisions.set(pid, (revisions.get(pid) || 0) + 1);
+    const container = document.querySelector("[data-care-content]");
+    if (container?.dataset.carePid !== pid || container.dataset.careKind !== category) return;
+    for (const toggle of container.querySelectorAll("[data-care-toggle]")) {
+      if (!names.includes(toggle.dataset.careToggle)) continue;
+      toggle.dataset.careUnknown = "1";
+      toggle.indeterminate = true;
+      toggle.setAttribute("aria-label", "Состояние не подтверждено. Открой вкладку дополнений заново.");
+      toggle.closest(".care-switch").title = "Состояние не подтверждено. Открой вкладку дополнений заново.";
+    }
+  }
+  function setToggleBusy(pid, category, names, busy) {
+    const key = idFor(pid, category);
+    const base = name => name.replace(/\.disabled$/i, "");
+    for (const name of names) {
+      if (busy) toggling.add(key + ":" + base(name)); else toggling.delete(key + ":" + base(name));
+    }
+    const container = document.querySelector("[data-care-content]");
+    if (container?.dataset.carePid !== pid || container.dataset.careKind !== category) return;
+    const affected = new Set(names.map(base));
+    for (const row of container.querySelectorAll("[data-care-row]")) {
+      if (!affected.has(base(row.dataset.careRow))) continue;
+      for (const control of row.querySelectorAll("[data-care-toggle], [data-care-remove]")) {
+        control.disabled = busy || control.dataset.careUnknown === "1" || (Boolean(control.dataset.careRemove) && removals.has(key));
+      }
+      if (busy) row.setAttribute("aria-busy", "true"); else row.removeAttribute("aria-busy");
+    }
+  }
   async function waitJob(action, data, after) {
     await runJob(action, data);
     const expected = lastJob;
@@ -78,24 +174,49 @@ window.BuildCareUI = (() => {
   }
   async function change(pid, category, names, mode, force = false) {
     if (!names.length) throw new Error("Сначала выбери дополнения.");
-    const action = mode === "remove" ? "careRemove" : "careToggle";
-    const payload = {id: pid, kind: category, names, enabled: mode === "enable", force};
-    const result = await act(action, payload);
-    if (result.review) {
-      modal("Проверка зависимостей", `<p>${text(result.message)}</p><ul class="care-warnings">${[...(result.dependents || []).map(v => "Зависит от выбранных файлов: " + v), ...(result.warnings || [])].map(v => `<li>${text(v)}</li>`).join("")}</ul><div class="actions">${actionButton("cancel", "Отмена")}${actionButton("confirm-change", "Всё равно продолжить", "check")}</div>`);
-      document.querySelector('[data-care="confirm-change"]').onclick = async event => {
+    const isToggle = mode !== "remove";
+    if (names.some(name => toggling.has(idFor(pid, category) + ":" + name.replace(/\.disabled$/i, "")))) return false;
+    if (isToggle) setToggleBusy(pid, category, names, true);
+    try {
+      const action = mode === "remove" ? "careRemove" : "careToggle";
+      const payload = {id: pid, kind: category, names, enabled: mode === "enable", force};
+      const result = await act(action, payload);
+      if (result.review) {
+        modal("Проверка зависимостей", `<p>${text(result.message)}</p><ul class="care-warnings">${[...(result.dependents || []).map(v => "Зависит от выбранных файлов: " + v), ...(result.warnings || [])].map(v => `<li>${text(v)}</li>`).join("")}</ul><div class="actions">${actionButton("cancel", "Отмена")}${actionButton("confirm-change", "Всё равно продолжить", "check")}</div>`);
+        document.querySelector('[data-care="confirm-change"]').onclick = async event => {
+          try {
+            closeDialog();
+            if (mode === "remove") await removeContent(pid, category, names, event.currentTarget, true);
+            else await change(pid, category, names, mode, true);
+          } catch (error) { notice(error.message, true); }
+        };
+        return false;
+      }
+      chosen(pid, category).clear();
+      notice(result.message || "Изменения сохранены.");
+      if (isToggle && Array.isArray(result.changes)) patchToggle(pid, category, result.changes);
+      else await repaint(pid);
+      return true;
+    } catch (error) {
+      if (isToggle) {
         try {
-          closeDialog();
-          if (mode === "remove") await removeContent(pid, category, names, event.currentTarget, true);
-          else await change(pid, category, names, mode, true);
-        } catch (error) { notice(error.message, true); }
-      };
-      return false;
+          const actual = await reconcileToggle(pid, category, names);
+          chosen(pid, category).clear();
+          error.contentReconciled = true;
+          if (actual.every(row => row.enabled === (mode === "enable"))) {
+            notice("Изменения сохранены. Состояние дополнений проверено.");
+            return true;
+          }
+        } catch (_) {
+          markToggleUnknown(pid, category, names);
+          error.contentUnknown = true;
+          error.message += " Состояние дополнений не подтверждено. Открой вкладку дополнений заново.";
+        }
+      }
+      throw error;
+    } finally {
+      if (isToggle) setToggleBusy(pid, category, names, false);
     }
-    chosen(pid, category).clear();
-    notice(result.message || "Изменения сохранены.");
-    await repaint(pid);
-    return true;
   }
   async function details(pid, category, name) {
     const data = await feature("careDetails", {id: pid, kind: category, name});
@@ -130,7 +251,7 @@ window.BuildCareUI = (() => {
     const points = data.snapshots.filter(s => !world || s.world === world);
     modal(world ? "Копии мира · " + world : "Восстановление сборки", `<div data-care-pid="${text(pid)}" class="care-recovery" data-care-world-filter="${text(world)}">
       <p>Точка сборки сохраняет дополнения, конфигурацию и настройки. Резервные копии миров хранятся отдельно. Перед откатом текущее состояние тоже сохраняется.</p>
-      <div class="care-points" tabindex="0" aria-label="Точки восстановления">${points.length ? points.map(s => `<article class="care-point"><div><strong>${text(s.label)}</strong><span>${s.scope === "world" ? "Мир · " + text(s.world) : "Сборка"} · ${date(s.created)} · ${fmt(s.size)}</span></div><div class="care-point-actions"><button type="button" class="btn" data-care-restore="${text(s.id)}" data-care-scope="${text(s.scope)}" data-care-world="${text(s.world)}" ${snapshotDeletes.has(pid + "/" + s.id) ? "disabled" : ""}>Восстановить</button><button type="button" class="btn care-point-delete" data-care-delete-snapshot="${text(s.id)}" title="Удалить копию" aria-label="Удалить копию ${text(s.label)} от ${date(s.created)}" ${snapshotDeletes.has(pid + "/" + s.id) ? "disabled" : ""}>${ic("trash")}</button></div></article>`).join("") : '<div class="empty">Копий пока нет. Первая появится при изменении сборки.</div>'}</div>
+      <div class="care-points" tabindex="0" aria-label="Точки восстановления">${points.length ? points.map(s => `<article class="care-point"><div><strong>${text(s.label)}</strong><span>${s.scope === "world" ? "Мир · " + text(s.world) : "Сборка"} · ${date(s.created)} · ${fmt(s.size)}</span></div><div class="care-point-actions"><button type="button" class="btn" data-care-restore="${text(s.id)}" data-care-scope="${text(s.scope)}" data-care-world="${text(s.world)}" ${snapshotDeletes.has(pid + "/" + s.id) ? "disabled" : ""}>Восстановить</button><button type="button" class="btn care-point-delete" data-care-delete-snapshot="${text(s.id)}" title="Удалить копию" aria-label="Удалить копию ${text(s.label)} от ${date(s.created)}" ${snapshotDeletes.has(pid + "/" + s.id) ? "disabled" : ""}>${ic("trash")}</button></div></article>`).join("") : '<div class="empty">Копий пока нет. Они появятся перед установкой, удалением или обновлением файлов.</div>'}</div>
       <details class="care-history"><summary>История изменений</summary>${data.history.map(h => `<p><strong>${text(h.action)}</strong><time>${date(h.created)}</time><span>${text(h.detail)}</span></p>`).join("") || '<p>История пока пуста.</p>'}</details>
       <details class="care-retention"><summary>Хранение копий · занято ${fmt(data.recoveryBytes)}</summary><p>Сохранять последние копии отдельно для сборки и каждого мира. Общий лимит применяется ко всем сборкам; старые точки удаляются автоматически.</p><div class="care-retention-fields"><label>Копий в истории<input class="field" type="number" min="1" max="100" data-care-retention-count value="${data.retention.count}"/></label><label>Общий лимит, МБ<input class="field" type="number" min="128" max="102400" data-care-retention-budget value="${data.retention.budgetMiB}"/></label>${actionButton("retention", "Сохранить лимиты", "check")}</div><p class="care-footnote">Только что созданная копия сохраняется, даже если сама превышает лимит.</p></details>
     </div>`, {headerActions: actionButton("snapshot", "Создать точку", "plus", `data-care-pid="${text(pid)}"`)});
@@ -153,7 +274,7 @@ window.BuildCareUI = (() => {
     if (container) {
       const pid = container.dataset.carePid;
       if (cache.get(pid)?.signature !== signature() && !pending.has(pid)) {
-        load(pid).then(() => { if (document.querySelector('[data-care-content]')?.dataset.carePid === pid) render(); }).catch(error => notice(error.message, true));
+        load(pid).then(data => { if (data && document.querySelector('[data-care-content]')?.dataset.carePid === pid) render(); }).catch(error => notice(error.message, true));
       }
     }
     for (const world of document.querySelectorAll("[data-care-worlds]")) {
@@ -185,14 +306,16 @@ window.BuildCareUI = (() => {
   }
   async function removeContent(pid, category, names, button, force = false) {
     const key = idFor(pid, category);
-    if (removals.has(key)) return;
+    if (removals.has(key) || names.some(name => toggling.has(key + ":" + name.replace(/\.disabled$/i, "")))) return;
     removals.add(key);
     button.disabled = true;
     const setBusy = busy => {
       for (const control of document.querySelectorAll('[data-care-remove], [data-care="remove"]')) {
         const scope = context(control);
         if (scope.pid !== pid || scope.category !== category) continue;
-        control.disabled = busy;
+        control.disabled = busy || (control.dataset.careRemove
+          ? toggling.has(key + ":" + control.dataset.careRemove.replace(/\.disabled$/i, ""))
+          : [...toggling].some(value => value.startsWith(key + ":")));
         if (busy) control.setAttribute("aria-busy", "true");
         else control.removeAttribute("aria-busy");
       }
@@ -222,8 +345,11 @@ window.BuildCareUI = (() => {
     if (target.matches("[data-care-toggle]")) {
       target.disabled = true;
       try { if (!await change(pid, category, [target.dataset.careToggle], target.checked ? "enable" : "disable")) target.checked = !target.checked; }
-      catch (error) { target.checked = !target.checked; notice(error.message, true); }
-      finally { target.disabled = false; }
+      catch (error) {
+        if (!error.contentReconciled && !error.contentUnknown) target.checked = !target.checked;
+        notice(error.message, true);
+      }
+      finally { target.disabled = target.dataset.careUnknown === "1"; }
       return;
     }
     const inputs = target.matches("[data-care-all]") ? [...document.querySelectorAll("[data-care-row]:not([hidden]) [data-care-select]:not(:disabled)")] : [target];

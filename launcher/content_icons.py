@@ -16,12 +16,13 @@ import zlib
 from collections import OrderedDict
 from pathlib import Path, PurePosixPath
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .modfiles import DESCRIPTORS, file_stamp, legacy_mods
 
 MAX_IMAGE = 2 * 1024**2
-MAX_THUMBNAIL = 64 * 1024
+THUMBNAIL_SIZE = 192
+MAX_THUMBNAIL = 192 * 1024
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 
 
@@ -39,10 +40,15 @@ def thumbnail(data):
                 or width * height > 4 * 1024**2
             ):
                 return None
-            source.thumbnail((96, 96), Image.Resampling.LANCZOS)
-            pixels = source.convert("RGBA")
-            clean = Image.new("RGBA", (96, 96))
-            clean.paste(pixels, ((96 - pixels.width) // 2, (96 - pixels.height) // 2))
+            # Fit small source icons as well as large artwork. thumbnail() never
+            # enlarged a 16px icon, leaving it almost invisible in the 96px box.
+            # A 192px raster also covers high-DPI 36/48px controls without blur.
+            pixels = ImageOps.contain(source.convert("RGBA"),
+                                      (THUMBNAIL_SIZE, THUMBNAIL_SIZE),
+                                      Image.Resampling.LANCZOS)
+            clean = Image.new("RGBA", (THUMBNAIL_SIZE, THUMBNAIL_SIZE))
+            clean.paste(pixels, ((THUMBNAIL_SIZE - pixels.width) // 2,
+                                (THUMBNAIL_SIZE - pixels.height) // 2))
             result = io.BytesIO()
             clean.save(result, "PNG", compress_level=6)
             data = result.getvalue()
@@ -145,7 +151,7 @@ def _paths(value):
                 and isinstance(name, str)
             ):
                 number = int(size)
-                sized.append((number < 96, abs(number - 96), name))
+                sized.append((number < THUMBNAIL_SIZE, abs(number - THUMBNAIL_SIZE), name))
         return [item[2] for item in sorted(sized)[:16]]
     return []
 
@@ -211,7 +217,9 @@ def archive_thumbnail(file):
 
 class IconCache:
     def __init__(self, root):
-        self.directory = Path(root).resolve() / "content-icons-v1"
+        # Version the references so existing installs regenerate the old 96px
+        # thumbnails lazily, without touching any original pack/mod artwork.
+        self.directory = Path(root).resolve() / "content-icons-v2"
         self.memory = OrderedDict()
         self.lock = threading.RLock()
 

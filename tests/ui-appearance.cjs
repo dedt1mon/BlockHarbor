@@ -168,3 +168,77 @@ test("arbitrary colors retain the chosen base/accent and readable text on actual
     readable("--purple-text", "--purple-fill");
   }
 });
+
+test("accent and selected text remain independent in both directions", () => {
+  const defaults = {themeColor: "#101516", surfaceColor: "#192021", accentColor: "#c5f478", textColor: "#f1f3ec"};
+  const samples = ["#000000", "#ffffff", "#777777", "#ff0044", "#4477ff", "#baff77"];
+  for (const surfaceColor of ["#192021", "#eeeeee", "#777777", "#801040"]) {
+    const initial = colors.palette({...defaults, surfaceColor}).colors;
+    for (const accentColor of samples) {
+      const changed = colors.palette({...defaults, surfaceColor, accentColor}).colors;
+      for (const token of ["--text", "--muted", "--panel-text", "--panel-muted", "--hero-text"]) {
+        assert.equal(changed[token], initial[token], `${token} cannot follow the accent picker`);
+      }
+    }
+    for (const textColor of samples) {
+      const changed = colors.palette({...defaults, surfaceColor, textColor}).colors;
+      for (const token of ["--accent-fill", "--accent-hover", "--accent-border", "--accent-rgb", "--lime", "--panel-lime",
+        "--focus-ring", "--panel-focus-ring", "--selection-fill", "--selection-border", "--delete-fill", "--delete-hover",
+        "--delete-border", "--notification-color", "--brand-left", "--brand-right", "--brand-top", "--media-filter"]) {
+        assert.equal(changed[token], initial[token], `${token} cannot follow the text picker`);
+      }
+    }
+  }
+});
+
+test("the default cube matches the favicon and keeps three shaded faces for every accent", () => {
+  const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../ui/icon.svg"), "utf8");
+  const original = [...source.matchAll(/fill="(#[a-f\d]{6})"/g)].map(match => match[1]);
+  const tokens = ["--brand-left", "--brand-right", "--brand-top"];
+  const baseline = colors.palette({}).colors;
+  assert.deepEqual(tokens.map(token => baseline[token]), original);
+  assert.equal(baseline["--brand-filter"], "none");
+  for (const accentColor of ["#000000", "#ffffff", "#777777", "#9bcaff", "#ff0088"]) {
+    const changed = colors.palette({accentColor}).colors;
+    assert.equal(new Set(tokens.map(token => changed[token])).size, 3);
+    assert.ok(colors.hexToHsv(changed["--brand-top"]).v > colors.hexToHsv(changed["--brand-left"]).v);
+    assert.ok(colors.hexToHsv(changed["--brand-left"]).v > colors.hexToHsv(changed["--brand-right"]).v);
+  }
+});
+
+test("deletion and bell start red, while correction recolors semantic icons and artwork", () => {
+  const baseline = colors.palette({}).colors;
+  assert.ok(colors.hexToHsv(baseline["--delete-fill"]).h > 345);
+  assert.ok(colors.hexToHsv(baseline["--notification-color"]).h > 345);
+  assert.equal(baseline["--media-filter"], "hue-rotate(0deg)");
+  const changed = colors.palette({accentColor: "#9bcaff"}).colors;
+  for (const token of ["--delete-fill", "--notification-color", "--warning-text", "--info-text", "--purple-text", "--media-filter"]) {
+    assert.notEqual(changed[token], baseline[token], token);
+  }
+  assert.notEqual(changed["--delete-fill"], changed["--accent-fill"]);
+  for (const palette of [baseline, changed]) for (const background of ["--delete-fill", "--delete-hover"]) {
+    assert.ok(colors.contrast(palette["--delete-ink"], palette[background]) >= 4.5);
+  }
+});
+
+test("hero text follows the requested text and its overlay supports opposite endpoints", () => {
+  for (const surfaceColor of ["#000000", "#ffffff", "#777777", "#ff0000", "#0000ff"]) {
+    for (const textColor of ["#000000", "#ffffff", "#777777", "#00ff00"]) {
+      const palette = colors.palette({surfaceColor, textColor}).colors;
+      assert.equal(palette["--hero-text"], textColor);
+      assert.ok(colors.contrast(palette["--hero-text"], palette["--hero-surface"]) >= 4.5);
+      assert.ok(colors.contrast(palette["--hero-text"], palette["--hero-hover"]) >= 4.5);
+    }
+  }
+});
+
+test("the notification badge contrasts with the main header independently of sidebar brightness", () => {
+  for (const themeColor of ["#000000", "#ffffff", "#777777", "#ff0000", "#0000ff"]) {
+    for (const surfaceColor of ["#000000", "#ffffff", "#777777"]) {
+      for (const accentColor of ["#c5f478", "#9bcaff", "#ff0088"]) {
+        const palette = colors.palette({themeColor, surfaceColor, accentColor}).colors;
+        assert.ok(colors.contrast(palette["--notification-color"], themeColor) >= 3);
+      }
+    }
+  }
+});

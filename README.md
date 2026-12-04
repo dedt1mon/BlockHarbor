@@ -1,8 +1,19 @@
-# BlockHarbor 2.7.4
+# BlockHarbor 2.7.5
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft для игры с друзьями через Steam. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.4/BlockHarbor-Setup-2.7.4.exe)** · **[Linux x86-64 — тестовый Flatpak](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.4/BlockHarbor-Setup-Linux-x86_64-2.7.4-test.flatpak)** · [Все файлы 2.7.4](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.4) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.5/BlockHarbor-Setup-2.7.5.exe)** · **[Linux x86-64 — тестовый Flatpak](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.5/BlockHarbor-Setup-Linux-x86_64-2.7.5-test.flatpak)** · [Все файлы 2.7.5](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.5) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+
+## Что изменилось в 2.7.5
+
+- Оформление сохраняется автоматически. Цвет акцента и цвет текста независимы; быстрые изменения и закрытие окна сохраняют последний выбор.
+- Кнопки удаления снова красные по умолчанию. Общая смена оттенка согласованно меняет их, индикатор колокольчика, значки дополнений и иллюстрацию Главной.
+- Логотип в стандартном оформлении точно повторяет цвета фавикона; смена оттенка сохраняет объём трёх граней. Векторные значки и галочки, иконки содержимого 192×192 и фон по размеру экрана выглядят чётче на высоком DPI.
+- Текст активной сборки, её версии и загрузчика, а также **Содержимое** следуют выбранному цвету текста. Убраны джойстик у **Игровой панели** и лишняя подпись **Сборка** возле выбора профиля.
+- Включение и отключение модов использует безопасное переименование нужных файлов и обновляет строки на месте. Копирование всей папки и ZIP всей сборки при каждом переключении больше не нужны; зависимости и восстановление после сбоя проверяются.
+- Усилены проверки локального HTTP API, экранирование атрибутов и регрессии против XSS/SQL-инъекций. Проверяются реальные HTTP-запросы, SQLite и отображение вредоносных строк в браузере.
+
+[Описание выпуска](docs/releases/v2.7.5.md) · [Проверки безопасности](docs/security-checks.md)
 
 ## Что изменилось в 2.7.4
 
@@ -100,7 +111,7 @@ Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей н�
 
 ## Установка и первый запуск
 
-1. Скачай **BlockHarbor-Setup-2.7.4.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.4) и открой двойным щелчком. Мастер установки работает на русском языке.
+1. Скачай **BlockHarbor-Setup-2.7.5.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.5) и открой двойным щелчком. Мастер установки работает на русском языке.
 2. Выбери папку приложения. По умолчанию используется `%LOCALAPPDATA%\Programs\BlockHarbor` для текущего пользователя Windows.
 3. Отметь **Создать ярлык на рабочем столе**, если он нужен. Установщик также добавит BlockHarbor в список приложений меню **Пуск**. Можно отдельно выбрать помощь с закреплением на панели задач и на начальном экране. После установки мастер покажет инструкции и предложит открыть установленный ярлык в Проводнике; само закрепление подтверждается через меню Windows.
 4. Заверши установку и открой BlockHarbor через ярлык. Встроенный пакет включает Python, библиотеки и интерфейс. Первая распаковка выполняется без консоли; после открытия интерфейса результат подготовки сохраняется в истории уведомлений. До распаковки встроенной среды интерфейс ещё не запущен.
@@ -286,10 +297,10 @@ py -3.13 -m venv .venv
 
 ```powershell
 py -3.13 tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.4.exe --version 2.7.4 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
+py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.5.exe --version 2.7.5 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
 ```
 
-Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.4 --installer ..\BlockHarbor-Setup-2.7.4.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
+Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.5 --installer ..\BlockHarbor-Setup-2.7.5.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
 
 Если NSIS отсутствует в `PATH`, укажи компилятор явно через `--makensis "C:\Program Files (x86)\NSIS\makensis.exe"`. Для переносимого компилятора можно передать каталог данных NSIS через `--nsisdir`. Обе команды сборки принимают `--go` с путём к компилятору Go. Самостоятельный `BlockHarbor.exe` также запускается двойным щелчком и содержит тот же пакет приложения.
 

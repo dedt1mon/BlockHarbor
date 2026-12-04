@@ -10,6 +10,7 @@ import re
 import secrets
 import stat
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +34,8 @@ CACHE_BUDGET = 256 * 1024 * 1024
 SCREENSHOT_LIMIT = 120
 SCREENSHOT_MAX_BYTES = 32 * 1024 * 1024
 SCREENSHOT_TRASH = ".blockharbor-trash"
+APPEARANCE_SESSION_LIMIT = 256
+APPEARANCE_SESSION_TTL = 60 * 60
 
 
 class Experience:
@@ -43,6 +46,8 @@ class Experience:
     def __init__(self, store, *, running=None):
         self.store = store
         self._running = running or (lambda _pid: False)
+        self._appearance_lock = threading.RLock()
+        self._appearance_sessions = {}
         self.media_root = store.root / "media-cache"
         if self.media_root.resolve() != store.root.resolve() / "media-cache":
             raise ValueError("Папка изображений перенаправлена за пределы данных лаунчера.")
@@ -739,6 +744,66 @@ class Experience:
         mark_desktop_shortcut(env["BH_SHORTCUT_NAME"], executable)
         return {"ok": True, "message": "Ярлык сборки добавлен на рабочий стол."}
 
+    def _appearance_values(self, p):
+        if str(p.get("scale")) not in ("85", "90", "100", "110", "120") or type(p.get("reducedMotion")) is not bool:
+            raise ValueError("Неизвестные настройки интерфейса.")
+        values = {"uiScale": str(p["scale"]), "reducedMotion": "1" if p["reducedMotion"] else "0"}
+        # Older windows and the update preference control send only their
+        # own fields. Keep the saved palette unless explicitly changed.
+        for field, setting, choices in (("theme", "uiTheme", UI_THEMES), ("accent", "uiAccent", COLORS)):
+            if field in p:
+                if not isinstance(p[field], str) or p[field] not in choices:
+                    raise ValueError("Неизвестные настройки оформления.")
+                values[setting] = p[field]
+                if field == "theme":
+                    values["uiThemeColor"] = THEME_COLORS[p[field]]
+                else:
+                    theme = p.get("theme", self.preferences()["theme"])
+                    values["uiAccentColor"] = (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[p[field]]
+        for field, setting in (("themeColor", "uiThemeColor"), ("surfaceColor", "uiSurfaceColor"),
+                               ("accentColor", "uiAccentColor"), ("textColor", "uiTextColor")):
+            if field in p:
+                if not isinstance(p[field], str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", p[field]):
+                    raise ValueError("Укажи цвет в формате HEX: #RRGGBB.")
+                values[setting] = p[field].lower()
+        if "checkUpdatesOnStart" in p:
+            if type(p["checkUpdatesOnStart"]) is not bool:
+                raise ValueError("Неизвестный режим проверки обновлений.")
+            values["checkUpdatesOnStart"] = "1" if p["checkUpdatesOnStart"] else "0"
+        return values
+
+    def _save_preferences(self, action, p):
+        # A closing page can send its latest keepalive write while an earlier
+        # save is still in flight. Order that one page's writes at the storage
+        # boundary; a late older request must not restore its previous palette.
+        session, revision = p.get("appearanceSession"), p.get("appearanceRevision")
+        ordered = "appearanceSession" in p or "appearanceRevision" in p
+        if ordered and (
+            not isinstance(session, str)
+            or not re.fullmatch(r"(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})", session)
+            or type(revision) is not int or not 1 <= revision <= 2**53 - 1
+        ):
+            raise ValueError("Некорректный номер сохранения оформления.")
+        with self._appearance_lock:
+            moment = time.monotonic()
+            self._appearance_sessions = {
+                key: value for key, value in self._appearance_sessions.items()
+                if moment - value[1] <= APPEARANCE_SESSION_TTL
+            }
+            if ordered:
+                prior = self._appearance_sessions.get(session)
+                if prior and revision <= prior[0]:
+                    return {"ok": True, "ignored": True, "appearanceRevision": prior[0]}
+                if prior is None and len(self._appearance_sessions) >= APPEARANCE_SESSION_LIMIT:
+                    raise ValueError("Открыто слишком много сессий оформления. Перезапусти лаунчер и повтори сохранение.")
+            values = dict(DEFAULT_APPEARANCE) if action == "experienceResetPreferences" else self._appearance_values(p)
+            self.store.set_many(values)
+            if ordered:
+                # Only a successfully committed SQLite write advances revision.
+                self._appearance_sessions[session] = (revision, moment)
+                return {"ok": True, "appearanceRevision": revision}
+            return {"ok": True}
+
     def handle(self, action, p, status=lambda _: None):
         if action == "buildErrors":
             return build_errors.history(self.store, p["id"])
@@ -783,37 +848,8 @@ class Experience:
             return self._save_build(p)
         if action == "experienceFavorite":
             return self._favorite(p)
-        if action == "experienceResetPreferences":
-            self.store.set_many(DEFAULT_APPEARANCE)
-            return {"ok": True}
-        if action == "experiencePreferences":
-            if str(p.get("scale")) not in ("85", "90", "100", "110", "120") or type(p.get("reducedMotion")) is not bool:
-                raise ValueError("Неизвестные настройки интерфейса.")
-            values = {"uiScale": str(p["scale"]), "reducedMotion": "1" if p["reducedMotion"] else "0"}
-            # Older windows and the update preference control send only their
-            # own fields. Keep the saved palette unless explicitly changed.
-            for field, setting, choices in (("theme", "uiTheme", UI_THEMES), ("accent", "uiAccent", COLORS)):
-                if field in p:
-                    if not isinstance(p[field], str) or p[field] not in choices:
-                        raise ValueError("Неизвестные настройки оформления.")
-                    values[setting] = p[field]
-                    if field == "theme":
-                        values["uiThemeColor"] = THEME_COLORS[p[field]]
-                    else:
-                        theme = p.get("theme", self.preferences()["theme"])
-                        values["uiAccentColor"] = (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[p[field]]
-            for field, setting in (("themeColor", "uiThemeColor"), ("surfaceColor", "uiSurfaceColor"),
-                                   ("accentColor", "uiAccentColor"), ("textColor", "uiTextColor")):
-                if field in p:
-                    if not isinstance(p[field], str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", p[field]):
-                        raise ValueError("Укажи цвет в формате HEX: #RRGGBB.")
-                    values[setting] = p[field].lower()
-            if "checkUpdatesOnStart" in p:
-                if type(p["checkUpdatesOnStart"]) is not bool:
-                    raise ValueError("Неизвестный режим проверки обновлений.")
-                values["checkUpdatesOnStart"] = "1" if p["checkUpdatesOnStart"] else "0"
-            self.store.set_many(values)
-            return {"ok": True}
+        if action in {"experiencePreferences", "experienceResetPreferences"}:
+            return self._save_preferences(action, p)
         if action == "experienceSaveSkin":
             return self._save_skin(p)
         if action in ("experienceUseSkin", "experienceDeleteSkin"):

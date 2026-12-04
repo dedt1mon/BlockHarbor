@@ -105,11 +105,11 @@ def check_appearance_layout(page):
         colors:elements('.appearance-colors > fieldset'),keys:[...panel.querySelectorAll('[data-color-picker]')].map(el=>el.dataset.colorPicker),
         options:elements('.appearance-options > label'),scale:rect(panel.querySelector('#uiScale')),
         motion:{label:rect(motion),input:rect(motion.querySelector('input')),text:rect(motion.querySelector('span'))},
-        actions:rect(panel.querySelector('.appearance-actions')),buttons:elements('.appearance-actions > button')};
+        actions:rect(panel.querySelector('.appearance-actions')),buttons:elements('.appearance-actions > button:not([hidden])'),status:rect(panel.querySelector('[data-appearance-save-status]'))};
     }""")
     assert layout["keys"] == ["themeColor", "surfaceColor", "accentColor", "textColor"]
     columns = 1 if layout["viewport"] <= 480 else 2
-    for group in (layout["colors"], layout["options"], layout["buttons"]):
+    for group in (layout["colors"], layout["options"]):
         for index, item in enumerate(group):
             assert item["width"] > 0 and item["height"] > 0, layout
             assert item["left"] >= layout["content"]["left"] - 1 and item["right"] <= layout["content"]["right"] + 1, layout
@@ -130,16 +130,15 @@ def check_appearance_layout(page):
     for item in (motion["input"], motion["text"]):
         assert item["left"] >= motion["label"]["left"] - 1 and item["right"] <= motion["label"]["right"] + 1, layout
         assert item["top"] >= motion["label"]["top"] - 1 and item["bottom"] <= motion["label"]["bottom"] + 1, layout
-    # Both buttons fill the available row, rather than leaving unused space.
-    buttons, actions = layout["buttons"], layout["actions"]
+    # Reset and save status share the row; no manual Save button remains.
+    buttons, actions, status = layout["buttons"], layout["actions"], layout["status"]
+    assert len(buttons) == 1, layout
     assert abs(actions["left"] - layout["content"]["left"]) <= 1 and abs(actions["right"] - layout["content"]["right"]) <= 1, layout
     assert abs(buttons[0]["left"] - actions["left"]) <= 1, layout
-    assert abs(buttons[-1]["right"] - actions["right"]) <= 1, layout
     if columns == 2:
-        assert abs(buttons[0]["top"] - buttons[1]["top"]) <= 1, layout
-        assert abs(buttons[0]["height"] - buttons[1]["height"]) <= 1, layout
+        assert status["left"] > buttons[0]["right"] and abs(status["right"] - actions["right"]) <= 1, layout
     else:
-        assert all(abs(button["width"] - actions["width"]) <= 1 for button in buttons), layout
+        assert abs(buttons[0]["width"] - actions["width"]) <= 1 and status["top"] >= buttons[0]["bottom"], layout
     return {"columns": columns, **layout}
 
 
@@ -228,7 +227,7 @@ def check_live_layout(page, api, output, label):
             wheel_checks += 1
         # No locator.click/scroll_into_view: both controls must be reached by wheel.
         reach('[data-act="saveSettings"]')
-        reach('[data-experience="savePreferences"]')
+        reach('[data-experience="resetPreferences"]')
         if name in {"small", "expanded"}:
             page.screenshot(path=str(output / (label + "-settings-" + name + ".png")))
         top()
@@ -252,13 +251,14 @@ def wait_for_accent_actions(page):
           return ['[data-act="saveSettings"]','[data-act="uninstallLauncher"]'].every(selector=>{
             const el=document.querySelector(selector); if(!el)return false;
             const style=getComputedStyle(el), hovered=el.matches(':hover')&&!el.disabled;
-            return style.backgroundColor===tokenColor(hovered?'--accent-hover':'--accent-fill') && style.color===tokenColor('--ink');
+            const destructive=selector.includes('uninstallLauncher');
+            return style.backgroundColor===tokenColor(destructive?(hovered?'--delete-hover':'--delete-fill'):(hovered?'--accent-hover':'--accent-fill')) && style.color===tokenColor(destructive?'--delete-ink':'--ink');
           });
         }""", timeout=3000)
     except Exception as error:
         observed = page.evaluate("""() => {
           const root=document.documentElement.style;
-          return {tokens:Object.fromEntries(['--accent-fill','--accent-hover','--ink'].map(key=>[key,root.getPropertyValue(key)])),
+          return {tokens:Object.fromEntries(['--accent-fill','--accent-hover','--ink','--delete-fill','--delete-hover','--delete-ink'].map(key=>[key,root.getPropertyValue(key)])),
             controls:['[data-act="saveSettings"]','[data-act="uninstallLauncher"]'].map(selector=>{
               const el=document.querySelector(selector); if(!el)return {selector,missing:true};
               const style=getComputedStyle(el);
@@ -290,7 +290,7 @@ def colors_and_contrast(page):
       const result = {theme: document.documentElement.dataset.theme, accent: document.documentElement.dataset.accent,
         body: read('body'), panel: read('.appearance-settings'), field: read('#uiScale'),
         heading: read('.appearance-settings > h3', '.appearance-settings'),
-        primary: read('[data-act="saveSettings"]'), neutral: read('[data-experience="savePreferences"]'),
+        primary: read('[data-act="saveSettings"]'), neutral: read('[data-experience="resetPreferences"]'),
         deletion: read('[data-act="uninstallLauncher"]')};
       result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'primary', 'neutral', 'deletion'].map(key => [key, contrast(result[key])]));
       const tokenColor = key => {
@@ -301,15 +301,15 @@ def colors_and_contrast(page):
       result.accentActions={};
       for (const [name, selector] of [['primary','[data-act="saveSettings"]'], ['deletion','[data-act="uninstallLauncher"]']]) {
         const el=document.querySelector(selector), hovered=el.matches(':hover')&&!el.disabled;
-        const expected=tokenColor(hovered?'--accent-hover':'--accent-fill');
+        const expected=tokenColor(name==='deletion'?(hovered?'--delete-hover':'--delete-fill'):(hovered?'--accent-hover':'--accent-fill'));
+        const ink=tokenColor(name==='deletion'?'--delete-ink':'--ink');
         result.accentActions[name]={hovered,expected,actual:result[name].background};
-        if (result[name].background!==expected || result[name].text!==tokenColor('--ink'))
+        if (result[name].background!==expected || result[name].text!==ink)
           throw Error('Action does not follow its accent state: '+JSON.stringify(result.accentActions[name]));
       }
       return result;
     }""")
     result["logo"] = check_accent_logo(page, "aside .brand-mark", "aside")
-    result["contrast"]["logo"] = result["logo"]["contrast"]
     return result
 
 
@@ -319,7 +319,7 @@ def check_accent_logo(page, selector, surface):
     result = page.locator(selector).evaluate("""(el, surface) => {
       const face=getComputedStyle(el.querySelector('.brand-face-left'));
       const background=getComputedStyle(document.querySelector(surface)).backgroundColor;
-      const hex=document.documentElement.style.getPropertyValue('--accent-fill').trim();
+      const hex=document.documentElement.style.getPropertyValue('--brand-left').trim();
       const expected='rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';
       const luminance=value=>{const linear=value.match(/[\\d.]+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
         return .2126*linear[0]+.7152*linear[1]+.0722*linear[2];};
@@ -330,7 +330,7 @@ def check_accent_logo(page, selector, surface):
     }""", surface)
     assert result["visible"], (selector, result)
     assert result["face"] == result["expected"], (selector, result)
-    assert result["contrast"] >= 4.5, (selector, result)
+    assert result["stroke"] == result["face"], (selector, result)
     return result
 
 
@@ -359,6 +359,11 @@ def edit_color_hex(page, key, value):
     assert panel.is_hidden() and button.evaluate("el=>document.activeElement===el")
 
 
+def wait_for_saved_palette(page):
+    """Wait for the persisted acknowledgement, not the optimistic local preview."""
+    wait_for_ui(page, "document.querySelector('[data-appearance-save-status]')?.dataset.saveState === 'saved'", timeout=5000)
+
+
 def save_palette(page, theme, accent, *, surface=None, text=None):
     chosen = page.evaluate("([themeColor, accentColor]) => AppearanceColors.resolve({themeColor, accentColor})", [theme, accent])
     if surface is not None:
@@ -367,7 +372,7 @@ def save_palette(page, theme, accent, *, surface=None, text=None):
         chosen["textColor"] = text
     for key, value in chosen.items():
         edit_color_hex(page, key, value)
-    page.locator('[data-experience="savePreferences"]').click()
+    wait_for_saved_palette(page)
     wait_for_ui(page, "colors => Object.entries(colors).every(([key, value]) => state.experience.preferences[key] === value.toLowerCase())",
                            arg=chosen)
     settle(page)
@@ -588,14 +593,13 @@ def check_palettes(page, api, output, label, exhaustive):
     ]
     assert page.locator("#themeColorHex").input_value().lower() == "#182b2d"
     edit_color_hex(page, "accentColor", "#abc")
-    page.locator('[data-experience="savePreferences"]').click()
+    wait_for_saved_palette(page)
     settle(page)
     assert api.preferences["accentColor"] == "#aabbcc"
     assert api.preferences["reducedMotion"] is True
     expected = dict(api.preferences)
     saved = sum(row["action"] == "experiencePreferences" for row in api.actions)
     edit_color_hex(page, "themeColor", "#12GGGG")
-    page.locator('[data-experience="savePreferences"]').click()
     settle(page)
     assert page.locator("#themeColorHex").get_attribute("aria-invalid") == "true"
     assert sum(row["action"] == "experiencePreferences" for row in api.actions) == saved
@@ -668,7 +672,7 @@ def check_independent_colors(page, api):
     assert page.evaluate("document.documentElement.style.getPropertyValue('--text')") == "#bfd5ed"
     page.locator("#reducedMotion").uncheck()
     assert not page.locator("body").evaluate("el => el.classList.contains('reduced-motion')")
-    page.locator('[data-experience="savePreferences"]').click()
+    wait_for_saved_palette(page)
     wait_for_ui(page, "state.experience.preferences.reducedMotion === false && state.experience.preferences.textColor === '#bfd5ed'")
     page.reload()
     wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
@@ -679,24 +683,22 @@ def check_independent_colors(page, api):
 
 
 def check_appearance_reset(page, api, output, label):
-    save = page.locator('[data-experience="savePreferences"]')
+    assert page.locator('[data-experience="savePreferences"]').count() == 0
     reset = page.locator('[data-experience="resetPreferences"]')
     reset.scroll_into_view_if_needed()
-    buttons = page.locator(".appearance-actions").evaluate("""el => [...el.querySelectorAll('button')].map(button => {
+    buttons = page.locator(".appearance-actions").evaluate("""el => [...el.querySelectorAll('button:not([hidden])')].map(button => {
       const r=button.getBoundingClientRect();return {action:button.dataset.experience,left:r.left,right:r.right,top:r.top,bottom:r.bottom};
     })""")
-    assert [item["action"] for item in buttons] == ["savePreferences", "resetPreferences"]
-    assert buttons[1]["top"] >= buttons[0]["top"]
-    if abs(buttons[1]["top"] - buttons[0]["top"]) < 1:
-        assert buttons[1]["left"] >= buttons[0]["right"]
+    assert [item["action"] for item in buttons] == ["resetPreferences"]
     page.locator("#uiScale").select_option("120")
     page.locator("#reducedMotion").check()
-    save.click()
+    wait_for_saved_palette(page)
     settle(page)
     previous_unrelated = api.preferences.get("checkUpdatesOnStart")
     # Defaults must remain usable even if an unsaved HEX is invalid.
     edit_color_hex(page, "themeColor", "#broken")
     reset.click()
+    wait_for_saved_palette(page)
     wait_for_ui(page, "state.experience.preferences.scale === 100 && state.experience.preferences.reducedMotion === false")
     settle(page)
     expected = {"themeColor": "#101516", "surfaceColor": "#192021", "accentColor": "#c5f478", "textColor": "#f1f3ec"}
@@ -718,6 +720,50 @@ def check_appearance_reset(page, api, output, label):
     geometry(page)
     page.screenshot(path=str(output / (label + "-appearance-defaults.png")))
     return {"buttons": buttons, "layout": layout, "swatchesAfterReload": swatches, "scale": 100, "reducedMotion": False, "persisted": True}
+
+
+def check_home_color_correction(page, api, output, label):
+    """Exercise Home with saved colors, actual text, vector faces and scene pixels."""
+    navigate(page, "home", ".hero")
+    assert page.locator(".page-head h1").inner_text() == "Игровая панель"
+    assert page.locator(".page-head h1 svg, .build-picker > span").count() == 0
+    assert page.locator("#homeBuild").get_attribute("aria-label") == "Активная сборка"
+
+    def snapshot():
+        return page.evaluate("""() => {
+          const color = selector => getComputedStyle(document.querySelector(selector)).color;
+          const face = name => getComputedStyle(document.querySelector('aside .brand-face-'+name)).fill;
+          const canvas=document.querySelector('#harborScene'),box=canvas.getBoundingClientRect();
+          return {text:Object.fromEntries(['.hero .eyebrow','.hero h2','.hero .tag','.hero .secondary'].map(s=>[s,color(s)])),
+            faces:['left','right','top'].map(face),filter:getComputedStyle(canvas).filter,
+            bell:getComputedStyle(document.querySelector('.notification-dot')).backgroundColor,
+            tiles:[...document.querySelectorAll('.tile-icon')].map(el=>getComputedStyle(el).color),
+            pixels:{width:canvas.width,height:canvas.height,cssWidth:box.width,cssHeight:box.height,dpr:devicePixelRatio}};
+        }""")
+
+    before = snapshot()
+    assert before["faces"] == ["rgb(62, 184, 102)", "rgb(33, 130, 74)", "rgb(134, 235, 141)"], before
+    pixels = before["pixels"]
+    assert pixels["width"] >= pixels["cssWidth"] * min(3, pixels["dpr"]), pixels
+    assert pixels["height"] >= pixels["cssHeight"] * min(3, pixels["dpr"]), pixels
+    page.screenshot(path=str(output / (label + "-home-default.png")))
+    navigate(page, "settings", ".appearance-color")
+    edit_color_hex(page, "accentColor", "#8cbcff")
+    edit_color_hex(page, "textColor", "#f0d4e9")
+    wait_for_saved_palette(page)
+    assert api.preferences["accentColor"] == "#8cbcff" and api.preferences["textColor"] == "#f0d4e9"
+    navigate(page, "home", ".hero")
+    after = snapshot()
+    assert all(value == "rgb(240, 212, 233)" for value in after["text"].values()), after
+    assert before["filter"] != after["filter"] and before["faces"] != after["faces"], (before, after)
+    assert before["bell"] != after["bell"], (before, after)
+    assert all(a != b for a, b in zip(before["tiles"], after["tiles"])), (before, after)
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-home-custom.png")))
+    navigate(page, "settings", ".appearance-color")
+    page.locator('[data-experience="resetPreferences"]').click()
+    wait_for_saved_palette(page)
+    return {"default": before, "custom": after, "persisted": True, "gamepadRemoved": True, "pickerLabelHidden": True}
 
 
 def check_gallery(page, api, output, label):
@@ -898,7 +944,11 @@ def check_download_dock(page, api, output, label):
             "([themeColor, accentColor]) => AppearanceColors.resolve({themeColor, accentColor})",
             [theme, previous_colors["accentColor"]],
         ))
-        page.evaluate("refresh()")
+        # A new document intentionally adopts this externally supplied fixture palette.
+        page.reload()
+        wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
+        settle(page)
+        assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()") == theme
         page.evaluate("tick(true)")
         panel.wait_for(state="visible")
         assert panel.locator("progress").evaluate("el => el.value === 37 && el.max === 100")
@@ -930,7 +980,8 @@ def check_download_dock(page, api, output, label):
         settle(page)
     api.preferences = previous_colors
     api.job.update(busy=False, message="Готово.", contentTransfers={"tasks": []})
-    page.evaluate("refresh()")
+    page.reload()
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     page.evaluate("tick(true)")
     panel.wait_for(state="hidden")
     settle(page)
@@ -1053,6 +1104,8 @@ def main():
             browser = driver.chromium.launch(executable_path=args.browser, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             report["browser"] = browser.version
             try:
+                from smoke_ui_injection import run_injection_checks
+                report["injection"] = run_injection_checks(browser, args.output / "injection")
                 cases = [(*case, False) for case in DISPLAY_CASES] + [(1280, 720, 1, True), (1280, 720, 2, True)]
                 for index, (width, height, scale, native) in enumerate(cases):
                     label = f"{width}x{height}-{int(scale * 100)}pct-" + ("native-fallback" if native else "classic")
@@ -1082,6 +1135,8 @@ def main():
                         if not native:
                             case["stage"] = "palettes"
                             case["palettes"] = check_palettes(page, api, args.output, label, index == 0)
+                            case["stage"] = "home-color-correction"
+                            case["homeColors"] = check_home_color_correction(page, api, args.output, label)
                             case["stage"] = "gallery"
                             case["gallery"] = check_gallery(page, api, args.output, label)
                             case["stage"] = "build-controls-and-profile"

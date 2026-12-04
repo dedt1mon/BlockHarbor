@@ -177,9 +177,11 @@ i {
   flex-shrink: 0;
 }
 i svg {
+  display: block;
   width: 19px;
   height: 19px;
   stroke-width: 1.75;
+  shape-rendering: geometricPrecision;
 }
 .aside-bottom {
   margin-top: auto;
@@ -333,7 +335,8 @@ small,
   z-index: -3;
   width: 100%;
   height: 100%;
-  image-rendering: pixelated;
+  image-rendering: auto;
+  filter: var(--media-filter, none);
 }
 .hero:before {
   content: "";
@@ -1522,7 +1525,15 @@ select option {
     background: #2a3a2c;
   }
   select option::checkmark {
+    content: "";
+    width: 6px;
+    height: 11px;
+    flex: 0 0 6px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
     margin-inline-start: auto;
+    margin-inline-end: 3px;
     order: 1;
     color: var(--lime);
   }

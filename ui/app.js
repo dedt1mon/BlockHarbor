@@ -42,9 +42,9 @@ const paths = {
   game: "M6 7h12l3 10q0 4-4 2l-3-3h-4l-3 3q-4 2-4-2z M7 10v4m-2-2h4m7 1h.1m2-3h.1",
 };
 const ic = (n) =>
-  '<i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+  '<i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision"><path d="' +
   (paths[n] || paths.cube) +
-  '"/></svg></i>';
+  '"' + (n === "check" ? ' stroke-width="2.5"' : "") + '/></svg></i>';
 document
   .querySelectorAll("[data-icon]")
   .forEach((el) => (el.outerHTML = ic(el.dataset.icon)));
@@ -111,6 +111,26 @@ let state,
   navigationRequest = 0,
   loadedSkin = 0;
 const active = () => state.profiles.find((p) => p.id === state.active);
+// A confirmed file mutation supersedes any full snapshot requested before it.
+// Keep the other rows (and their decoded artwork) in place while toggling mods.
+function applyContentChanges(profileId, category, changes) {
+  if (!state || state.active !== profileId || !Array.isArray(changes) ||
+      !Object.hasOwn(kinds, category) || !Array.isArray(state.contents?.[category])) return false;
+  appliedAppSequence = ++appRequestSequence;
+  const rows = new Map(state.contents[category].map(row => [row.name, row]));
+  for (const change of changes) {
+    rows.delete(change.previousName);
+    rows.delete(change.name);
+    if (change.enabled) rows.set(change.name, {
+      name: change.name, size: change.size, icon: change.icon || "", managed: Boolean(change.managed),
+    });
+  }
+  state.contents[category] = [...rows.values()].sort((a, b) =>
+    a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  const tab = document.querySelector(`.tabs [data-kind="${category}"]`);
+  if (tab) tab.textContent = kinds[category][0] + " · " + state.contents[category].length;
+  return true;
+}
 const favoriteRequests = new Set();
 const buildRequests = new Set();
 const buildPurgeJobs = new Map();
@@ -409,7 +429,7 @@ function homeBuildPicker() {
       "</option>",
   );
   return (
-    '<label class="build-picker"><span>Сборка</span><select id="homeBuild" title="' + esc(active()?.name || "") + '">' +
+    '<label class="build-picker"><select id="homeBuild" aria-label="Активная сборка" title="' + esc(active()?.name || "") + '">' +
     options.join("") +
     "</select></label>"
   );
@@ -417,12 +437,11 @@ function homeBuildPicker() {
 function home() {
   const p = active();
   if (!p)
-    return head("Игровая панель", "", "", "game") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><h2 id="welcomeTitle">Привет!</h2><p>BlockHarbor — это лаунчер, который берёт подготовку на себя: версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «а куда это всё положить».</p><p>Меньше возни с настройкой — больше времени на то, ради чего ты запускаешь Minecraft.</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>. А захочешь сразу в путь — выбирай готовую в <strong>Каталоге сборок</strong>.</p><p class="welcome-signoff">Удачи!</p></section>';
+    return head("Игровая панель") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><h2 id="welcomeTitle">Привет!</h2><p>BlockHarbor — это лаунчер, который берёт подготовку на себя: версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «а куда это всё положить».</p><p>Меньше возни с настройкой — больше времени на то, ради чего ты запускаешь Minecraft.</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>. А захочешь сразу в путь — выбирай готовую в <strong>Каталоге сборок</strong>.</p><p class="welcome-signoff">Удачи!</p></section>';
   return (
     head(
       "Игровая панель",
       homeBuildPicker() + btn("create", "Новая сборка", "plus"),
-      "", "game",
     ) +
     '<div class="hero"><canvas id="harborScene" aria-hidden="true"></canvas><div class="hero-body"><div class="eyebrow">Активная сборка</div><h2>' +
     esc(p.name) +

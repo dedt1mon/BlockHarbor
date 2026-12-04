@@ -52,6 +52,17 @@
     const a = rgb(first), b = rgb(second);
     return "#" + a.map((channel, index) => Math.round(channel + (b[index] - channel) * amount).toString(16).padStart(2, "0")).join("");
   }
+  function hueShift(accent) {
+    const chosen = hexToHsv(accent), reference = hexToHsv(legacyAccents.green);
+    // Black, white and gray do not define a hue. Keep the original artwork
+    // rather than flattening all three cube faces to one achromatic color.
+    return chosen.s ? Math.round((((chosen.h - reference.h + 540) % 360) - 180) * 1000) / 1000 : 0;
+  }
+  function rotateHue(color, shift) {
+    if (!shift) return color;
+    const model = hexToHsv(color);
+    return hsvToHex({...model, h: model.h + shift});
+  }
   function luminance(hex) {
     const c = rgb(hex).map(channel => {
       const value = channel / 255;
@@ -131,6 +142,36 @@
   }
   function contextualPalette(palette, requestedText) {
     const colors = palette.colors;
+    const shift = hueShift(colors["--accent-fill"]);
+    const surfaces = [colors["--side"], colors["--card"], colors["--card2"]];
+    for (const key of ["warning", "info", "purple"]) {
+      const text = readable(rotateHue(colors[`--${key}-text`], shift), surfaces);
+      colors[`--${key}-text`] = text;
+      colors[`--${key}-fill`] = readable(mix(colors["--card"], text, .09), text);
+      if (key === "warning") colors["--warning-border"] = mix(colors["--line"], text, .4);
+    }
+    const deletion = rotateHue("#c9434b", shift);
+    const deletionHover = mix(deletion, contrast("#ffffff", deletion) >= contrast("#000000", deletion) ? "#000000" : "#ffffff", .1);
+    // Hero lettering uses the user's text color. Its solid overlay is chosen
+    // to support that color, so light and dark text both remain legible over
+    // the independently color-corrected illustration.
+    const heroSurface = readable(colors["--card"], requestedText, 4.5);
+    const brand = ["#3eb866", "#21824a", "#86eb8d"].map(color => rotateHue(color, shift));
+    const brandEdge = readable("#ffffff", colors["--side"], 3);
+    Object.assign(colors, {
+      "--theme-hue-shift": shift + "deg", "--media-filter": `hue-rotate(${shift}deg)`,
+      "--brand-left": brand[0], "--brand-right": brand[1], "--brand-top": brand[2],
+      "--brand-filter": brand.some(color => contrast(color, colors["--side"]) < 1.5) ? `drop-shadow(0 0 .7px ${brandEdge})` : "none",
+      "--delete-fill": deletion, "--delete-hover": deletionHover,
+      "--delete-ink": readable("#ffffff", [deletion, deletionHover]),
+      "--delete-border": readable(deletion, surfaces, 3),
+      "--notification-color": readable(rotateHue("#f76a70", shift), colors["--bg"], 3),
+      "--hero-surface": heroSurface, "--hero-text": requestedText,
+      "--hero-border": mix(heroSurface, requestedText, .3),
+      "--hero-hover": readable(mix(heroSurface, requestedText, .06), requestedText),
+      "--selection-text": readable(requestedText, colors["--selection-fill"]),
+      "--selection-muted": readable(mix(requestedText, colors["--selection-fill"], .36), colors["--selection-fill"]),
+    });
     // Main and panel backgrounds are independent choices. A single foreground
     // cannot remain readable on every combination (e.g. gray next to black).
     // Keep both chosen backgrounds exact and resolve text in its actual region.
@@ -172,7 +213,8 @@
     const accentText = readable(accent, surfaces);
     const surface = amount => readable(mix(card, "#ffffff", amount), text);
     const muted = readable(mix(text, card, .36), surfaces);
-    const line = panelDefaults["--line"] || mix(card, text, .15);
+    const line = classicSurface ? standardSurfaces["--line"] : mix(card, anchor, .15);
+    const selectionText = readable(lightPanels ? "#17212a" : "#f1f3ec", surfaces);
     const ink = readable("#172119", accent, 7);
     const danger = readable(lightPanels ? "#a63832" : "#ffb5a9", surfaces);
     const warning = readable(lightPanels ? "#875c10" : "#e9cd87", surfaces);
@@ -190,7 +232,7 @@
       "--code-fill": readable(mix(card, "#000000", .1), text),
       "--lime": accentText, "--accent-fill": accent, "--accent-rgb": rgb(accent).join(", "),
       "--ink": ink, "--accent-hover": readable(mix(accent, lightPanels ? "#000000" : "#ffffff", .09), ink),
-      "--selection-fill": readable(mix(card, accentText, .065), [text, accentText]), "--selection-border": mix(line, accentText, .28),
+      "--selection-fill": readable(mix(card, accentText, .065), [selectionText, accentText]), "--selection-border": mix(line, accentText, .28),
       "--focus-ring": readable(accent, surfaces, 3),
       "--danger-text": danger, "--danger-fill": tint(danger, .08), "--danger-border": mix(line, danger, .35), "--danger-hover": tint(danger, .15),
       "--warning-text": warning, "--warning-fill": tint(warning, .09), "--warning-border": mix(line, warning, .4),
@@ -209,5 +251,68 @@
     for (const [key, value] of Object.entries(resolved.colors)) element.style.setProperty(key, value);
     return resolved;
   }
-  return {normalizeHex, hexToHsv, hsvToHex, resolve, palette, apply, contrast};
+  function createAutoSave({save, onStatus = () => {}, delay = 180, schedule = setTimeout, cancel = clearTimeout}) {
+    let pending = null, timer = null;
+    let revision = 0, savedRevision = 0, failures = 0, savedKey = null;
+    const writes = new Map();
+    const status = (state, entry, error) => onStatus({state, value: entry?.value, revision: entry?.revision, error});
+    const stopTimer = () => { if (timer !== null) cancel(timer); timer = null; };
+    const later = wait => {
+      stopTimer();
+      timer = schedule(() => { timer = null; flush(); }, wait);
+    };
+    function write(entry) {
+      if (pending === entry) pending = null;
+      let finish;
+      const completed = new Promise(resolve => { finish = resolve; });
+      writes.set(entry.revision, {entry, completed});
+      status("saving", entry);
+      (async () => {
+        let failed = false;
+        try {
+          await save({...entry.value}, {revision: entry.revision});
+          if (entry.revision > savedRevision) { savedKey = entry.key; savedRevision = entry.revision; }
+          if (entry.revision === revision) { failures = 0; status("saved", entry); }
+        } catch (error) {
+          failed = true;
+          if (entry.revision === revision) {
+            pending = entry;
+            failures++;
+            status("error", entry, error);
+            if (failures <= 2) later(failures * 1000);
+          }
+        } finally {
+          writes.delete(entry.revision);
+          // A newer edit or Reset always follows the previous write. Neither
+          // an old response nor an old failure may discard that latest value.
+          if (pending && !writes.size && (!failed || pending.revision > entry.revision)) await flush();
+          finish();
+        }
+      })();
+      return completed;
+    }
+    function flush() {
+      stopTimer();
+      if (writes.size) return Promise.all([...writes.values()].map(item => item.completed));
+      return pending ? write(pending) : Promise.resolve();
+    }
+    function queue(value) {
+      const snapshot = {...value}, key = JSON.stringify(snapshot);
+      if (pending?.key === key || (!pending && writes.get(revision)?.entry.key === key)) return;
+      if (!pending && !writes.size && savedKey === key) { status("saved", {value: snapshot, revision}); return; }
+      pending = {value: snapshot, key, revision: ++revision};
+      failures = 0;
+      status("pending", pending);
+      later(delay);
+    }
+    function checkpoint() {
+      stopTimer();
+      // On pagehide a running request's JS continuation may never execute.
+      // Send the final value now; the server's session/revision guard prevents
+      // an older request arriving later from overwriting this checkpoint.
+      return pending ? write(pending) : flush();
+    }
+    return {queue, flush, checkpoint, retry() { failures = 0; return flush(); }};
+  }
+  return {normalizeHex, hexToHsv, hsvToHex, resolve, palette, apply, contrast, createAutoSave};
 });

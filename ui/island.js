@@ -1,12 +1,27 @@
-// Original pixel panorama, drawn locally at logical pixel resolution.
-window.drawHarbor = function (canvas) {
+// Original block panorama, drawn at the viewport's actual pixel density.
+// Geometry stays in the original coordinate system; it is never enlarged from
+// a fixed 800px bitmap on high-DPI or wide windows.
+(() => {
+let trackedCanvas = null;
+const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+  if (trackedCanvas?.isConnected) paint(trackedCanvas);
+  else observer.disconnect();
+}) : null;
+function paint(canvas) {
   if (!canvas) return;
   const W = 800,
     H = 225;
-  canvas.width = W;
-  canvas.height = H;
+  const bounds = canvas.getBoundingClientRect();
+  const density = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  const width = Math.max(1, Math.ceil((bounds.width || W) * density));
+  const height = Math.max(1, Math.ceil((bounds.height || H) * density));
+  if (canvas.width === width && canvas.height === height && canvas.dataset.drawn) return;
+  canvas.width = width;
+  canvas.height = height;
   const g = canvas.getContext("2d");
-  g.imageSmoothingEnabled = false;
+  if (!g) return;
+  g.setTransform(width / W, 0, 0, height / H, 0, 0);
+  g.imageSmoothingEnabled = true;
   let seed = 11419;
   const rnd = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -195,4 +210,18 @@ window.drawHarbor = function (canvas) {
   pine(772, 199, 1.4);
   pine(799, 192, 2);
   pine(748, 208, 0.8);
+  canvas.dataset.drawn = "true";
+}
+window.drawHarbor = function (canvas) {
+  if (!canvas) return;
+  if (trackedCanvas !== canvas) {
+    observer?.disconnect();
+    trackedCanvas = canvas;
+    observer?.observe(canvas);
+  }
+  paint(canvas);
 };
+window.addEventListener("resize", () => {
+  if (trackedCanvas?.isConnected) paint(trackedCanvas);
+}, {passive: true});
+})();

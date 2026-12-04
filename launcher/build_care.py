@@ -75,6 +75,30 @@ def _atomic_json(path, value):
     os.replace(tmp, path)
 
 
+def _rename_identity(path):
+    """Bind a rename to its file without reading every byte of the archive.
+
+    Recovery only moves the same file back, never restores bytes over another
+    file. Device/inode also distinguish a destination created by someone else.
+    """
+    info = path.lstat()
+    if _reparse(path) or not stat.S_ISREG(info.st_mode):
+        raise ValueError("Файл дополнения перенаправлен или изменён.")
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
+
+
+def _move_without_replace(source, target, identity):
+    if _rename_identity(source) != identity:
+        raise ValueError("Файл изменился во время переключения. Обнови список дополнений.")
+    publish_new(source, target)
+    # Windows rename is already a move. On POSIX publish_new uses a hard link
+    # so a concurrently appearing destination can never be overwritten.
+    if os.path.lexists(source):
+        if _rename_identity(source) != identity or _rename_identity(target) != identity:
+            raise ValueError("Файл изменился во время переключения. Исходные файлы сохранены.")
+        source.unlink()
+
+
 def _remove(path):
     if path.is_symlink():
         path.unlink()
@@ -645,6 +669,8 @@ class BuildCare:
         return current
 
     def _rollback_transaction(self, work, journal):
+        if journal.get("operation") == "toggle":
+            return self._rollback_toggle(journal)
         root = self._profile_root(journal["pid"])
         preserved, conflicts = [], []
         for target in reversed(journal["targets"]):
@@ -693,6 +719,81 @@ class BuildCare:
                     else:
                         db.execute("REPLACE INTO settings VALUES(?,?)", (key + ":" + journal["pid"], value))
         return preserved
+
+    def _rollback_toggle(self, journal):
+        root = self._profile_root(journal["pid"])
+        conflicts = []
+        for item in reversed(journal["targets"]):
+            before, after, identity = item["source"], item["target"], item["identity"]
+            source = self._validate_target(root, before)
+            target = self._validate_target(root, after)
+            category = PurePosixPath(before).parts
+            other = PurePosixPath(after).parts
+            if (len(category) != 2 or category[0] not in KINDS or len(other) != 2
+                    or category[0] != other[0]
+                    or not (before == after + ".disabled" or after == before + ".disabled")
+                    or not isinstance(identity, list) or len(identity) != 4
+                    or any(type(value) is not int for value in identity)):
+                raise ValueError("Повреждён журнал переключения дополнений.")
+            if os.path.lexists(source):
+                if _rename_identity(source) != identity:
+                    conflicts.append(before)
+                elif os.path.lexists(target) and _rename_identity(target) == identity:
+                    # A crash can fall between POSIX link and source unlink.
+                    target.unlink()
+                # An unrelated target does not belong to this operation. If
+                # the original is still present, neither file needs changing.
+            elif os.path.lexists(target) and _rename_identity(target) == identity:
+                _move_without_replace(target, source, identity)
+            else:
+                conflicts.append(before)
+        if conflicts:
+            raise ValueError("Файлы изменены после прерывания: " + ", ".join(conflicts[:3])
+                             + ". Файлы и журнал сохранены для восстановления.")
+        return []
+
+    def _toggle_transaction(self, pid, kind, rows, enabled):
+        """Rename only selected files, with a durable inverse for crash recovery."""
+        root = self._writable_root(pid)
+        folder = self.store.content_folder(pid, kind)
+        occupied = {entry.name.casefold() for entry in folder.iterdir()}
+        targets = []
+        for row in rows:
+            source = self._validate_target(root, kind + "/" + row["name"])
+            name = row["filename"] + ("" if enabled else ".disabled")
+            clean_filename(name)
+            if name.casefold() in occupied:
+                raise ValueError("В папке уже есть файл «" + name + "».")
+            if file_stamp(source) != tuple(row["stamp"]):
+                raise ValueError("Файл изменился во время переключения. Обнови список дополнений.")
+            targets.append({"source": kind + "/" + row["name"], "target": kind + "/" + name,
+                            "identity": _rename_identity(source)})
+            occupied.add(name.casefold())
+        journal = {"phase": "prepared", "operation": "toggle", "pid": pid, "targets": targets}
+        if len(json.dumps(journal, ensure_ascii=False).encode("utf-8")) > MAX_JOURNAL - 128:
+            raise ValueError("Журнал изменений слишком большой. Уменьши число файлов в операции.")
+        work = self.root / ("transaction-" + secrets.token_hex(16))
+        with lifecycle.guard():
+            require_idle_files(root)
+            work.mkdir()
+            try:
+                _atomic_json(work / "journal.json", journal)
+                for item in targets:
+                    source = self._validate_target(root, item["source"])
+                    target = self._validate_target(root, item["target"])
+                    _move_without_replace(source, target, item["identity"])
+                journal["phase"] = "committed"
+                _atomic_json(work / "journal.json", journal)
+            except BaseException:
+                if (work / "journal.json").exists():
+                    try:
+                        self._rollback_toggle(journal)
+                    except Exception as error:
+                        self.recovery_errors[pid] = str(error)[:250]
+                        raise ValueError("Восстановление прервано. Файлы и журнал сохранены; проверь доступ к диску и перезапусти BlockHarbor.") from error
+                shutil.rmtree(work, ignore_errors=True)
+                raise
+        self._cleanup_committed(work)
 
     def _preserve_legacy_destination(self, work, pid, name, dest):
         """Old journals cannot prove ownership; preserve before restoring old.
@@ -1003,6 +1104,10 @@ class BuildCare:
             db.execute("REPLACE INTO care_projects VALUES(?,?,?,?,?)", (pid, release.kind, release.filename, json.dumps(file_stamp(path)), json.dumps(data)))
 
     def inventory(self, pid):
+        with self.lock:
+            return self._inventory(pid)
+
+    def _inventory(self, pid):
         profile, root = self.store.profile(pid), self._profile_root(pid)
         with self.store.connection() as db:
             pins = {(r[0], r[1]) for r in db.execute("SELECT kind,name FROM care_pins WHERE pid=?", (pid,))}
@@ -1053,11 +1158,11 @@ class BuildCare:
         dependents = [{"name": other["name"], "title": other["title"]} for other in inventory["mods"] if other["enabled"] and other["name"] != name and any(d["relation"] == "required" and d["id"] in row["ids"] for d in other["requires"])]
         return {**row, "requires": required, "dependents": dependents}
 
-    def _selection(self, pid, kind, names):
+    def _selection(self, pid, kind, names, inventory=None):
         if kind not in KINDS or not isinstance(names, list) or not 1 <= len(names) <= 1024 or any(not isinstance(v, str) for v in names):
             raise ValueError("Выбери дополнения из списка.")
         chosen = set(names)
-        rows = [r for r in self.inventory(pid)[kind] if r["name"] in chosen]
+        rows = [r for r in (inventory if inventory is not None else self.inventory(pid))[kind] if r["name"] in chosen]
         if len(rows) != len(chosen):
             raise ValueError("Состав сборки изменился. Обнови список дополнений.")
         if any(r["managed"] for r in rows):
@@ -1068,48 +1173,70 @@ class BuildCare:
         with self.lock:
             root = self._writable_root(pid)
             require_idle_files(root)
-            rows = self._selection(pid, kind, names)
-            content = self._content_records(pid)
             if mode not in ("enable", "disable", "remove"):
                 raise ValueError("Неизвестное действие с дополнениями.")
+            inventory = self.inventory(pid)
+            rows = self._selection(pid, kind, names, inventory)
             if mode != "remove":
                 rows = [r for r in rows if r["enabled"] != (mode == "enable")]
             if not rows:
-                return {"ok": True, "message": "Выбранные файлы уже в этом состоянии."}
+                return {"ok": True, "message": "Выбранные файлы уже в этом состоянии.", "changes": []}
             chosen = {r["name"] for r in rows}
-            dependents = sorted({d["title"] for r in rows for d in self.details(pid, kind, r["name"])["dependents"] if d["name"] not in chosen}) if mode != "enable" and kind == "mods" else []
+            removed_ids = {key for row in rows for key in row["ids"]}
+            dependents = sorted({other["title"] for other in inventory["mods"]
+                                 if other["enabled"] and other["name"] not in chosen
+                                 and any(dep["relation"] == "required" and dep["id"] in removed_ids
+                                         for dep in other["requires"])}) if mode != "enable" and kind == "mods" else []
             if dependents and not force:
                 return {"review": True, "dependents": dependents, "message": "Эти файлы требуются другим модам. Проверь список перед изменением."}
-            with tempfile.TemporaryDirectory(dir=self.root, prefix="content-") as td:
-                stage = Path(td) / "new"
-                stage.mkdir()
-                _copy_sections(root, stage, [kind])
+            if mode == "enable" and kind == "mods":
+                # The verifier reads JAR metadata regardless of its disabled
+                # suffix. Its logical filename remains the enabled name.
+                additions = {r["filename"]: root / kind / r["name"] for r in rows}
+                existing = {r["name"]: root / kind / r["name"] for r in inventory[kind] if r["enabled"]}
+                report = compatibility.local_report(self.store.profile(pid), existing, additions)
+                if report["blocked"]:
+                    raise ValueError(" ".join(report["conflicts"][:3]))
+                warnings = report["warnings"] + ["Требуется " + d["name"] + " " + d["version"] for d in report["required"] if not d["installed"]]
+                if warnings and not force:
+                    return {"review": True, "warnings": warnings, "dependents": [], "message": "Проверь совместимость перед включением."}
+            changes = []
+            if mode in ("enable", "disable"):
+                # A toggle changes names, never file contents. The inverse is
+                # journaled before the first rename; copying/compressing every
+                # JAR and all configuration files here made one click take seconds.
+                self._toggle_transaction(pid, kind, rows, mode == "enable")
+                renamed = {(kind, r["name"]): r["filename"] + (".disabled" if mode == "disable" else "") for r in rows}
+                self._inherit_content(pid, rows, renamed)
+                loader = self.store.profile(pid)["loader"]
                 for row in rows:
-                    path = stage / kind / row["name"]
-                    if mode == "remove":
-                        path.unlink()
-                    else:
-                        target = path.with_name(row["filename"] + (".disabled" if mode == "disable" else ""))
-                        if any(p.name.casefold() == target.name.casefold() for p in target.parent.iterdir() if p != path):
-                            raise ValueError("В папке уже есть файл «" + target.name + "».")
-                        os.rename(path, target)
-                if mode == "enable" and kind == "mods":
-                    additions = {r["filename"]: stage / kind / r["filename"] for r in rows}
-                    existing = {p.name: p for p in (stage / kind).iterdir() if p.name.endswith(".jar") and p.name not in additions}
-                    report = compatibility.local_report(self.store.profile(pid), existing, additions)
-                    if report["blocked"]:
-                        raise ValueError(" ".join(report["conflicts"][:3]))
-                    warnings = report["warnings"] + ["Требуется " + d["name"] + " " + d["version"] for d in report["required"] if not d["installed"]]
-                    if warnings and not force:
-                        return {"review": True, "warnings": warnings, "dependents": [], "message": "Проверь совместимость перед включением."}
-                label = {"enable": "Перед включением дополнений", "disable": "Перед отключением дополнений", "remove": "Перед удалением дополнений"}[mode]
-                self.before_change(pid, label)
-                self._transaction(pid, stage, [kind])
-                renamed = {(kind, r["name"]): r["filename"] + (".disabled" if mode == "disable" else "") for r in rows} if mode != "remove" else {}
-                self._inherit_content(pid, content, renamed)
+                    name = renamed[(kind, row["name"])]
+                    path = root / kind / name
+                    stamp = file_stamp(path)
+                    old_key = str(root / kind / row["name"]), tuple(row["stamp"]), kind, loader
+                    if old_key in self._meta:
+                        self._meta[(str(path), stamp, kind, loader)] = dict(self._meta[old_key])
+                        while len(self._meta) > 2048:
+                            self._meta.popitem(last=False)
+                    changes.append({**row, "previousName": row["name"], "name": name,
+                                    "enabled": mode == "enable", "stamp": list(stamp)})
+            else:
+                # Removal still needs a full restore point: unlike a toggle,
+                # there is no retained file that can simply be enabled again.
+                content = [{key: row.get(key, "") for key in ("kind", "name", "size", "title", "version", "description", "project", "projectVersion", "icon")}
+                           for group in inventory.values() for row in group]
+                with tempfile.TemporaryDirectory(dir=self.root, prefix="content-") as td:
+                    stage = Path(td) / "new"
+                    stage.mkdir()
+                    _copy_sections(root, stage, [kind])
+                    for row in rows:
+                        (stage / kind / row["name"]).unlink()
+                    self.before_change(pid, "Перед удалением дополнений")
+                    self._transaction(pid, stage, [kind])
+                    self._inherit_content(pid, content)
             title = {"enable": "Включены дополнения", "disable": "Отключены дополнения", "remove": "Удалены дополнения"}[mode]
             self.history(pid, title, ", ".join(r["title"] for r in rows))
-            return {"ok": True, "message": title + ": " + str(len(rows)) + "."}
+            return {"ok": True, "message": title + ": " + str(len(rows)) + ".", "changes": changes}
 
     def pin(self, pid, kind, names, pinned):
         rows = self._selection(pid, kind, names)

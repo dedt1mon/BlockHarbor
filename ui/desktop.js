@@ -4,6 +4,7 @@
   const bar = document.querySelector("#windowBar");
   let marker = "", native = false;
   let resizeTimer = null;
+  let closeRequested = false;
   function connection(lost) {
     const panel = document.querySelector("#connectionState");
     if (panel) panel.hidden = !lost || Boolean(window.BlockHarborClosing);
@@ -70,9 +71,18 @@
   }
   async function control(command) {
     if (command !== "downloads" && !native) return;
+    if (command === "close") {
+      if (closeRequested) return;
+      closeRequested = true;
+    }
     const token = location.hash.slice(1) || sessionStorage.getItem("blockharbor-key");
-    if (command === "close") window.BlockHarborClosing = true;
     try {
+      if (command === "close") {
+        // The native host may stop the backend before pagehide can post a
+        // final draft. Await its persisted acknowledgement before closing it.
+        await window.ExperienceUI?.flushPreferences?.();
+        window.BlockHarborClosing = true;
+      }
       const {response, result} = await request("/api/action", {method: "POST",
         headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
         body: JSON.stringify({action: "windowControl", command, marker})},
@@ -85,6 +95,7 @@
       }
     } catch (error) {
       if (command === "state") return; // A caption label must not generate alerts.
+      if (command === "close") closeRequested = false;
       window.BlockHarborClosing = false;
       if (typeof notice === "function") notice(error.message, true);
     }

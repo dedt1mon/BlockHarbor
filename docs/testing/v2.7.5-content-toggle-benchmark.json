@@ -1,0 +1,41 @@
+{
+  "methodology": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "scope": "Backend mutate only; synthetic local JAR files; one selected mod; no UI, HTTP, Windows or physical hardware measurement. Cold means empty in-process metadata/icon caches, not flushed OS disk cache.",
+    "baselineCommit": "7a4a5ce19bfd8529f88a99c38a615b0b4edb6bfe",
+    "files": 200,
+    "payloadBytesPerFile": 1048576,
+    "sequence": [
+      "disable (cold metadata cache)",
+      "enable (warm)",
+      "disable (warm)",
+      "enable (warm)"
+    ],
+    "content": "Each JAR has its own Fabric metadata and a stored, incompressible 1 MiB payload."
+  },
+  "2.7.4": {
+    "contentBytes": 209778600,
+    "coldMs": 4792.509,
+    "warmTimingsMs": [
+      4139.208,
+      4008.26,
+      4240.365
+    ],
+    "warmMedianMs": 4139.208,
+    "restoreArchives": 4
+  },
+  "2.7.5": {
+    "contentBytes": 209778600,
+    "coldMs": 47.907,
+    "warmTimingsMs": [
+      7.939,
+      6.0,
+      7.331
+    ],
+    "warmMedianMs": 7.331,
+    "restoreArchives": 0
+  },
+  "warmMedianSpeedup": 564.6,
+  "coldSpeedup": 100.0
+}

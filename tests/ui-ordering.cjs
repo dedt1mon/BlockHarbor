@@ -387,3 +387,26 @@ test("an old history response does not clear new unread state or acknowledge uns
   assert.equal(h.refresh.hidden, false);
   assert.deepEqual(h.actions, []);
 });
+
+
+test("confirmed mod toggle supersedes an older full snapshot without rerendering", async () => {
+  const h = appHarness({realRefresh: true});
+  h.run("state.active='profile'; state.contents={mods:[{name:'a.jar',size:100},{name:'b.jar',size:200}],shaderpacks:[],resourcepacks:[]}");
+  const pending=h.run("refresh()");
+  assert.equal(h.run("applyContentChanges('profile','mods',[{previousName:'a.jar',name:'a.jar.disabled',enabled:false,size:100}])"), true);
+  h.states.at(-1).resolve(response({active:'profile', profiles:[], job:{id:'',busy:false}, contents:{mods:[{name:'a.jar'},{name:'b.jar'}]}}));
+  await pending;
+  assert.deepEqual(JSON.parse(h.run("JSON.stringify(state.contents.mods)")), [{name:'b.jar',size:200}]);
+  assert.equal(h.context.rendered, 0);
+  assert.equal(h.run("applyContentChanges('profile','mods',[{previousName:'a.jar.disabled',name:'a.jar',enabled:true,size:100,icon:'cached-icon'}])"), true);
+  assert.deepEqual(JSON.parse(h.run("JSON.stringify(state.contents.mods.map(row=>row.name))")), ['a.jar','b.jar']);
+  assert.equal(h.run("state.contents.mods[0].icon"), 'cached-icon');
+});
+
+test("mod completion for another profile cannot alter the selected build", () => {
+  const h = appHarness();
+  h.run("state.active='other'; state.contents={mods:[{name:'stay.jar'}]}");
+  assert.equal(h.run("applyContentChanges('profile','mods',[{previousName:'stay.jar',name:'stay.jar.disabled',enabled:false}])"), false);
+  assert.deepEqual(JSON.parse(h.run("JSON.stringify(state.contents.mods)")), [{name:'stay.jar'}]);
+  assert.equal(h.context.rendered, 0);
+});

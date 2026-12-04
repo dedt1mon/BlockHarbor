@@ -22,6 +22,7 @@ class Datapacks(FixtureAPI):
         self.worlds = ["Мой первый мир", "Второй мир"]
         self.datapack_calls = []
         self.installs = []
+        self.install_targets = []
         self.changes = []
         self.packs = {"build": [], **{name: [] for name in self.worlds}}
         self.previews = {}
@@ -47,12 +48,27 @@ class Datapacks(FixtureAPI):
         if scope == "world" and self.ready:
             rows.extend({**row, "readOnly": True, "canChange": False} for row in copy.deepcopy(self.packs["build"]))
         return {"id": pid, "scope": scope, "world": world, "profile": copy.deepcopy(self.profile),
-                "targetLabel": "Сборка «" + self.profile["name"] + "»" + (" → мир «" + world + "»" if world else " · Все её миры"),
+                "targetLabel": "Мир «" + world + "» · «" + self.profile["name"] + "»" if world else "Все миры сборки «" + self.profile["name"] + "»",
                 "supported": supported, "reason": "Для этой сборки доступна установка в отдельный мир. Для всех миров пока поддерживается NeoForge 1.21.1.",
                 "packs": rows, "paxi": {"status": "ready" if self.ready else "missing" if supported else "unsupported", "required": required,
                 "existing": [], "message": "Paxi подключает датапаки ко всем мирам этой сборки. YUNG's API нужен для работы Paxi."},
                 "warnings": [], "backupChoiceRequired": True, "running": self.running,
                 "runningReason": "Выйди из Minecraft этой сборки перед изменением файлов."}
+
+    def datapack_worlds(self, query):
+        assert query["id"] == self.profile["id"]
+        worlds = []
+        for name in self.worlds:
+            data = self.datapack_state({"id": self.profile["id"], "scope": "world", "world": name})
+            worlds.append({"name": name, "lastPlayed": 1770000000, "supported": True, "reason": "", "warnings": [],
+                           "packs": [row for row in data["packs"] if row["source"] == "world"]})
+        shared = [{**copy.deepcopy(row), "readOnly": True, "canChange": False,
+                   "canRemoveFromBuild": row.get("canChange", True) and not row.get("readOnly", False),
+                   "providerReady": self.ready, "applicationStatus": "disabled" if row.get("enabled") is False else "available" if self.ready else "unconfirmed"}
+                  for row in self.packs["build"]]
+        return {"id": self.profile["id"], "profile": copy.deepcopy(self.profile), "worlds": worlds,
+                "targetLabel": "Все миры сборки «" + self.profile["name"] + "»", "sharedPacks": shared, "warnings": [],
+                "running": self.running, "runningReason": "Выйди из Minecraft этой сборки перед изменением файлов."}
 
     def route(self, route):
         url = urlsplit(route.request.url)
@@ -63,7 +79,9 @@ class Datapacks(FixtureAPI):
             query = {key: values[0] for key, values in parse_qs(url.query).items()}
             self.datapack_calls.append({"path": url.path, "query": query})
             endpoint = url.path.rsplit("/", 1)[-1]
-            if endpoint == "state":
+            if endpoint == "worlds":
+                result = self.datapack_worlds(query)
+            elif endpoint == "state":
                 result = self.datapack_state(query)
             elif endpoint == "preview":
                 result = self.datapack_state(query)
@@ -76,7 +94,7 @@ class Datapacks(FixtureAPI):
                               compatibility={"status": "incompatible" if invalid else "compatible", "format": 10 if invalid else 48,
                                              "targetFormat": 48, "message": "Не подходит для Minecraft 1.21.1" if invalid else "Совместим с Minecraft 1.21.1"},
                               blocked=invalid or conflict, errors=["Пакет с таким именем уже существует. Ничего не перезаписано."] if conflict else ["Формат датапака не подходит."] if invalid else [],
-                              paxiConsentRequired=query["scope"] == "build" and not self.ready)
+                              paxiConsentRequired=False)
                 self.previews[result["token"]] = copy.deepcopy(result)
             elif endpoint == "discard":
                 self.previews.pop(route.request.post_data_json["token"], None)
@@ -87,9 +105,9 @@ class Datapacks(FixtureAPI):
                 if endpoint == "install":
                     pack = self.previews[payload["token"]]
                     assert not pack["blocked"]
-                    assert not pack["paxiConsentRequired"] or payload["consentPaxi"] is True
                     assert not pack["worldgen"] or payload["acknowledgeRisk"] is True
                     self.installs.append(copy.deepcopy(payload))
+                    self.install_targets.append({key: pack[key] for key in ("id", "scope", "world", "name")})
                     self.ready = self.ready or pack["scope"] == "build"
                     self.packs[pack["world"] if pack["scope"] == "world" else "build"].append({
                         **{key: pack[key] for key in ("name", "size", "sha256", "description", "worldgen", "compatibility")},
@@ -107,6 +125,13 @@ class Datapacks(FixtureAPI):
                         rows.remove(row)
                     else:
                         row["enabled"] = payload["operation"] == "enable"
+                        if row["enabled"]:
+                            row["name"] = row["name"].removesuffix(".disabled")
+                            if payload["scope"] == "build":
+                                self.ready = True
+                        elif not row["name"].endswith(".disabled"):
+                            row["name"] += ".disabled"
+                        row["filename"] = row["name"]
                     identity = {"profile": payload["id"], "datapackScope": payload["scope"], "datapackWorld": payload["world"],
                                 "datapackName": payload["name"], "datapackOperation": payload["operation"]}
                 self.job_counter += 1
@@ -161,125 +186,172 @@ def run(output, browser_path=None):
                 page.locator('[data-build-datapacks]').click()
                 page.locator('[data-datapack-dialog] [data-datapack-file]').wait_for(state="attached")
                 assert fixture.profile["name"] in page.locator("[data-datapack-dialog]").inner_text()
-                assert "всех существующих и новых миров этой сборки" in page.locator("[data-datapack-dialog]").inner_text()
-                assert page.locator('[data-datapack-action="scope-world"]').is_disabled()
+                assert page.locator('[data-world-datapacks]').count() == 0
+                assert page.locator('#dialogTitle').inner_text() == "Датапаки сборки"
+                assert page.locator('[data-datapack-dialog] .datapack-heading h2').count() == 0
+                assert page.locator('[data-datapack-action="scope-world"], [data-datapack-action="scope-build"], [data-datapack-action="worlds"]').count() == 0
+                assert "Для работы нужен Paxi" not in page.locator('[data-datapack-dialog]').inner_text()
+                assert "всех существующих и новых" not in page.locator('[data-datapack-dialog]').inner_text()
                 toolbar = page.locator("[data-datapack-dialog] .datapack-heading .actions")
-                assert toolbar.locator("button").all_text_contents() == ["Выбрать мир", "Добавить", "Обновить"]
-                world_button = toolbar.locator('[data-datapack-action="worlds"]').bounding_box()
-                add_button = toolbar.locator('[data-datapack-action="pick"]').bounding_box()
-                assert world_button["x"] < add_button["x"] or world_button["y"] < add_button["y"]
+                assert toolbar.locator("button").all_text_contents() == ["Добавить", "Обновить"]
+                assert page.locator('[data-datapack-action="pick"]').is_disabled()
+                assert page.locator('.datapack-world').count() == 2
+                assert page.locator('.datapack-world.selected').count() == 0
                 geometry(page, dialog=True)
-                page.screenshot(path=str(output / f"{width}x{height}-build.png"))
+                page.screenshot(path=str(output / f"{width}x{height}-world-picker.png"))
+
+                def choose_world(index, key=None):
+                    selector = f'.datapack-world-select[data-datapack-world-index="{index}"]'
+                    if key:
+                        page.locator(selector).focus()
+                        page.locator(selector).press(key)
+                        assert page.locator(selector).evaluate("el => document.activeElement===el"), "Selection must retain keyboard focus"
+                    else:
+                        page.locator(selector).click()
+                    assert page.locator(selector).get_attribute('aria-pressed') == 'true'
+                    assert page.locator('.datapack-world.selected').count() == 1
+                    assert page.locator('[data-datapack-action="pick"]').is_enabled()
 
                 def choose(name):
                     page.locator("[data-datapack-dialog] [data-datapack-file]").set_input_files({"name": name, "mimeType": "application/zip", "buffer": b"fixture"})
                     page.locator("[data-datapack-confirm]").wait_for(state="attached")
 
-                choose("global-generation.zip")
-                assert not page.locator("[data-datapack-consent]").is_checked()
+                def installed():
+                    page.locator('[data-datapack-confirm]').click()
+                    page.locator('[data-datapack-file]').wait_for(state='attached')
+
+                choose_world(0, key="Enter")
+                choose("world-generation.zip")
+                assert page.locator('[data-datapack-consent]').count() == 0
+                assert page.locator('.datapack-dependencies').count() == 0
                 assert page.locator("[data-datapack-backup]").is_checked()
                 assert not page.locator("[data-datapack-risk]").is_checked()
                 assert page.locator("[data-datapack-confirm]").is_disabled()
-                assert "5.1.3" in page.locator(".datapack-dependencies").inner_text()
-                assert "5.1.9" in page.locator(".datapack-dependencies").inner_text()
-                page.locator("[data-datapack-consent]").check()
-                assert page.locator("[data-datapack-confirm]").is_disabled()
+                assert fixture.worlds[0] in page.locator('.datapack-target').inner_text()
                 page.locator("[data-datapack-risk]").check()
-                assert page.locator("[data-datapack-confirm]").is_enabled()
                 check_control_visible(page, "[data-datapack-confirm]")
                 geometry(page, dialog=True)
-                page.screenshot(path=str(output / f"{width}x{height}-consent.png"))
-                page.locator("[data-datapack-confirm]").click()
-                page.locator("[data-datapack-dialog] [data-datapack-file]").wait_for(state="attached")
+                page.screenshot(path=str(output / f"{width}x{height}-worldgen-review.png"))
+                installed()
                 assert fixture.installs[-1]["backup"] is True
-                assert fixture.installs[-1]["consentPaxi"] is True
-                assert "global-generation.zip" in page.locator("[data-datapack-dialog]").inner_text()
-                page.locator("#dialogClose").click()
+                assert 'consentPaxi' not in fixture.installs[-1]
+                assert fixture.install_targets[-1]['scope'] == 'world'
+                assert fixture.install_targets[-1]['world'] == fixture.worlds[0]
+                assert not fixture.ready, 'A world datapack must not install a global provider'
 
-                page.locator('[data-kind="worlds"]').click()
-                page.locator('[data-world-datapacks="Мой первый мир"]').click()
-                page.locator("[data-datapack-dialog] [data-datapack-file]").wait_for(state="attached")
-                assert "Мой первый мир" in page.locator(".datapack-target").inner_text()
-                assert page.locator(".datapack-inherited").count() == 1
-                assert page.locator(".datapack-inherited [data-datapack-action=remove]").count() == 1
                 choose("world-only.zip")
-                assert page.locator("[data-datapack-consent]").count() == 0
-                assert page.locator("[data-datapack-backup]").is_checked()
                 assert page.locator("[data-datapack-confirm]").is_enabled()
-                page.locator("[data-datapack-confirm]").click()
-                page.locator("[data-datapack-dialog] [data-datapack-action=disable]").wait_for(state="visible")
-                assert not fixture.packs["Второй мир"]
+                installed()
+                assert len(fixture.packs[fixture.worlds[0]]) == 2
+                assert not fixture.packs[fixture.worlds[1]]
+                choose_world(1, key="Space")
+                choose("world-only.zip")
+                installed()
+                assert len(fixture.packs[fixture.worlds[1]]) == 1
+                assert fixture.install_targets[-1]['world'] == fixture.worlds[1]
                 geometry(page, dialog=True)
-                page.screenshot(path=str(output / f"{width}x{height}-world.png"))
+                page.screenshot(path=str(output / f"{width}x{height}-world-packages.png"))
+
+                # The same filename in another world must bind its own Delete
+                # action, independently of the currently selected Add target.
+                choose_world(0)
+                second = page.locator('.datapack-world[data-datapack-world-index="1"]')
+                second.locator('[data-datapack-action="remove"]').click()
+                assert fixture.worlds[1] in page.locator('.datapack-target').inner_text()
+                assert page.locator('[data-datapack-confirm]').is_disabled()
+                assert page.locator('[data-datapack-backup]').is_checked()
+                page.locator('[data-datapack-risk]').check()
+                check_control_visible(page, '[data-datapack-confirm]')
+                installed()
+                assert fixture.changes[-1]['scope'] == 'world'
+                assert fixture.changes[-1]['world'] == fixture.worlds[1]
+                assert fixture.changes[-1]['name'] == 'world-only.zip'
+                assert not fixture.packs[fixture.worlds[1]]
+                assert len(fixture.packs[fixture.worlds[0]]) == 2
+                assert page.locator('.datapack-world-select[data-datapack-world-index="1"]').get_attribute('aria-pressed') == 'true'
 
                 choose("incompatible.zip")
                 assert page.locator("[data-datapack-confirm]").is_disabled()
                 assert "не подходит" in page.locator("[data-datapack-dialog]").inner_text()
                 page.locator("[data-datapack-action=back]").click()
                 page.locator("[data-datapack-file]").wait_for(state="attached")
+                choose_world(0)
                 choose("world-only.zip")
                 assert page.locator("[data-datapack-confirm]").is_disabled()
                 assert "уже существует" in page.locator("[data-datapack-dialog]").inner_text()
                 page.locator("[data-datapack-action=back]").click()
-                page.locator("[data-datapack-action=disable]").wait_for(state="attached")
+                page.locator("[data-datapack-file]").wait_for(state="attached")
 
-                for operation in ("disable", "enable", "remove"):
-                    page.locator("[data-datapack-action=" + operation + "]").first.click()
-                    assert page.locator("[data-datapack-backup]").is_checked()
-                    if operation != "enable":
-                        assert page.locator("[data-datapack-confirm]").is_disabled()
-                        assert not page.locator("[data-datapack-risk]").is_checked()
-                        assert "Мир может зависеть от этого датапака" in page.locator("[data-datapack-dialog]").inner_text()
-                        page.locator("[data-datapack-risk]").check()
-                    assert page.locator("[data-datapack-confirm]").is_enabled()
-                    check_control_visible(page, "[data-datapack-confirm]")
-                    geometry(page, dialog=True)
-                    page.locator("[data-datapack-confirm]").click()
-                    page.locator("[data-datapack-file]").wait_for(state="attached")
-                    assert fixture.changes[-1]["world"] == fixture.worlds[0]
-                assert not fixture.packs[fixture.worlds[0]]
-                # Removing an inherited ZIP resolves the writable build state,
-                # shows the all-world destination, and preserves world selection.
-                page.locator(".datapack-inherited [data-datapack-action=remove]").click()
-                page.locator("[data-datapack-confirm]").wait_for(state="attached")
-                assert "Все её миры" in page.locator(".datapack-target").inner_text()
-                assert "копии всех миров этой сборки" in page.locator("[data-datapack-dialog]").inner_text()
-                assert page.locator("[data-datapack-confirm]").is_disabled()
-                page.locator("[data-datapack-risk]").check()
-                page.locator("[data-datapack-confirm]").click()
-                page.locator("[data-datapack-file]").wait_for(state="attached")
-                assert fixture.changes[-1]["scope"] == "build" and fixture.changes[-1]["world"] == ""
-                assert not fixture.packs["build"] and not fixture.packs["Второй мир"]
-                page.locator('[data-datapack-action="scope-world"]').click()
-                page.locator("[data-datapack-file]").wait_for(state="attached")
-                assert "Мой первый мир" in page.locator(".datapack-target").inner_text()
-                assert page.locator(".datapack-inherited").count() == 0
+                # Existing shared files remain visible and have an explicitly
+                # global action, never a Delete under an individual world.
+                fixture.packs['build'] = [{**copy.deepcopy(fixture.packs[fixture.worlds[0]][0]), 'name': 'existing-global.zip.disabled', 'filename': 'existing-global.zip.disabled', 'source': 'build', 'enabled': False}]
+                fixture.ready = False
+                page.locator('[data-datapack-action="reload"]').click()
+                page.locator('.datapack-shared [data-datapack-action="remove-shared"]').wait_for(state='visible')
+                assert 'Файл отключён' in page.locator('.datapack-shared').inner_text()
+                assert page.locator('.datapack-shared [data-datapack-action="enable-shared"]').inner_text() == 'Включить для всех миров'
+                page.locator('.datapack-shared [data-datapack-action="enable-shared"]').click()
+                page.locator('[data-datapack-confirm]').wait_for(state='attached')
+                assert 'Включить датапак для всех миров' in page.locator('[data-datapack-dialog]').inner_text()
+                assert page.locator('[data-datapack-consent]').count() == 0
+                assert page.locator('[data-datapack-backup]').is_checked()
+                assert page.locator('[data-datapack-confirm]').is_disabled()
+                page.locator('[data-datapack-risk]').check()
+                installed()
+                assert fixture.ready, 'Enabling an existing shared pack prepares its required provider automatically'
+                assert fixture.changes[-1]['scope'] == 'build' and fixture.changes[-1]['operation'] == 'enable'
+                assert fixture.changes[-1]['name'] == 'existing-global.zip.disabled'
+                assert fixture.packs['build'][0]['name'] == 'existing-global.zip'
+                assert page.locator('.datapack-shared [data-datapack-action="enable-shared"]').count() == 0
+                assert page.locator('.datapack-world [data-datapack-action="remove-shared"]').count() == 0
+                assert page.locator('.datapack-shared [data-datapack-action="remove"]').count() == 0
+                assert page.locator('.datapack-shared [data-datapack-action="remove-shared"]').inner_text() == 'Удалить из всех миров'
+                page.locator('.datapack-shared [data-datapack-action="remove-shared"]').click()
+                page.locator('[data-datapack-confirm]').wait_for(state='attached')
+                assert 'Все миры сборки' in page.locator('.datapack-target').inner_text()
+                assert 'Создать копии всех миров' in page.locator('[data-datapack-dialog]').inner_text()
+                assert page.locator('[data-datapack-confirm]').is_disabled()
+                page.locator('[data-datapack-risk]').check()
+                installed()
+                assert fixture.changes[-1]['scope'] == 'build' and fixture.changes[-1]['world'] == ''
+                assert not fixture.packs['build']
+                assert len(fixture.packs[fixture.worlds[0]]) == 2
+                assert page.locator('.datapack-shared').count() == 0
+                assert page.locator('.datapack-world-select[data-datapack-world-index="0"]').get_attribute('aria-pressed') == 'true'
+
                 fixture.running = True
                 page.locator("[data-datapack-action=reload]").click()
                 wait_for_ui(page, "document.querySelector('[data-datapack-action=pick]').disabled")
                 assert "Выйди из Minecraft" in page.locator("[data-datapack-dialog]").inner_text()
+                assert all(control.is_disabled() for control in page.locator('[data-datapack-action="remove"]').all())
                 page.locator("#dialogClose").click()
                 fixture.running = False
 
                 fixture.profile["loader"] = "vanilla"
                 page.locator('[data-build-datapacks]').click()
-                page.locator("[data-datapack-dialog] [data-datapack-action=worlds]").wait_for(state="visible")
-                assert page.locator("[data-datapack-dialog] [data-datapack-action=pick]").is_disabled()
-                page.locator("[data-datapack-dialog] [data-datapack-action=worlds]").click()
-                page.locator("[data-world-datapacks]").first.wait_for(state="visible")
+                page.locator('[data-datapack-file]').wait_for(state='attached')
+                choose_world(1)
+                assert page.locator('[data-datapack-action="pick"]').is_enabled(), 'Vanilla world installation must not depend on Paxi support'
+                assert "Для работы нужен Paxi" not in page.locator('[data-datapack-dialog]').inner_text()
+                fixture.worlds = [fixture.worlds[0]]
+                page.locator('[data-datapack-action="reload"]').click()
+                wait_for_ui(page, "document.querySelectorAll('.datapack-world').length===1")
+                assert page.locator('[data-datapack-action="pick"]').is_disabled()
+                assert page.locator('.datapack-world.selected').count() == 0
                 fixture.worlds = []
-                page.evaluate("render()")
-                page.locator('[data-build-datapacks]').click()
-                page.locator("[data-datapack-file]").wait_for(state="attached")
-                assert page.locator('[data-datapack-action="scope-world"]').is_disabled()
+                page.locator('[data-datapack-action="reload"]').click()
+                wait_for_ui(page, "document.querySelectorAll('.datapack-world').length===0")
+                assert page.locator('[data-datapack-action="pick"]').is_disabled()
+                assert "пока нет сохранённых миров" in page.locator('[data-datapack-dialog]').inner_text()
                 assert all(call["query"].get("scope") != "world" or call["query"].get("world") for call in fixture.datapack_calls)
+                assert all(target['scope'] == 'world' for target in fixture.install_targets)
                 geometry(page, dialog=True)
                 page.locator("#dialogClose").click()
                 assert page.locator("aside nav button").evaluate_all("rows => rows.map(el => [el.dataset.view, el.textContent.trim()])") == before_nav
                 assert not fixture.errors, fixture.errors
                 assert not errors, errors
                 report["cases"].append({"viewport": [width, height], "status": "PASS", "installations": len(fixture.installs), "changes": len(fixture.changes),
-                    "checks": ["no datapack calls on Home", "single Worlds entry", "build target", "Paxi consent", "worldgen consent", "backup defaults", "per-world target", "inherited deletion uses confirmed build scope", "world selection retained", "incompatible blocked", "name conflict blocked", "disable-enable-remove", "running blocked", "vanilla individual-world alternative", "empty build entry", "responsive geometry", "navigation unchanged"]})
+                    "checks": ["no datapack calls on Home", "single Worlds entry", "one title and two toolbar actions", "world cards without implicit selection", "Enter/Space selection retains focus", "no provider consent checkbox", "worldgen consent", "backup defaults", "multiple packs per world", "same filename in different worlds", "delete binds its world independently of selected card", "legacy shared enable prepares dependencies", "shared deletion explicitly confirms global scope", "world selection retained", "incompatible blocked", "name conflict blocked", "running blocked", "vanilla world installation", "removed selection is cleared", "empty build entry", "responsive geometry", "navigation unchanged"]})
                 context.close()
         finally:
             browser.close()

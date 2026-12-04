@@ -323,15 +323,58 @@ def check_accent_logo(page, selector, surface):
       const expected='rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';
       const luminance=value=>{const linear=value.match(/[\\d.]+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
         return .2126*linear[0]+.7152*linear[1]+.0722*linear[2];};
-      const a=luminance(face.stroke), b=luminance(background), rect=el.getBoundingClientRect();
-      return {face:face.fill,expected,stroke:face.stroke,background,
+      const a=luminance(face.fill), b=luminance(background), rect=el.getBoundingClientRect();
+      return {face:face.fill,expected,stroke:face.stroke,background,imageRendering:getComputedStyle(el).imageRendering,
         visible:rect.width>0&&rect.height>0&&getComputedStyle(el).visibility==='visible',
         contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
     }""", surface)
     assert result["visible"], (selector, result)
     assert result["face"] == result["expected"], (selector, result)
-    assert result["stroke"] == result["face"], (selector, result)
+    assert result["stroke"] == "none" and result["imageRendering"] == "auto", (selector, result)
     return result
+
+
+def check_logo_seams(page):
+    """Rasterize production SVG at display sizes; test joins and edge coverage."""
+    return page.locator("aside .brand-mark").evaluate("""async el => {
+      const points=[[24,2],[45,14],[45,34],[24,46],[3,34],[3,14]], results=[];
+      const faceSelector='.brand-face-left,.brand-face-right,.brand-face-top';
+      const faces=[...el.querySelectorAll(faceSelector)].map(path=>getComputedStyle(path).fill);
+      const rasterize=async svg=>{
+        const size=Number(svg.getAttribute('width')),image=new Image();
+        const loaded=new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(Error('Cannot render logo SVG'));});
+        image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
+        await loaded;
+        const canvas=document.createElement('canvas');canvas.width=size;canvas.height=size;
+        const context=canvas.getContext('2d');context.drawImage(image,0,0,size,size);
+        return context.getImageData(0,0,size,size).data;
+      };
+      for(const size of [32,40,50,60,80]) {
+        const svg=el.cloneNode(true);
+        svg.setAttribute('width',size);svg.setAttribute('height',size);
+        // Keep the silhouette's local pattern reference. A computed fill URL
+        // would point back at the page instead of this standalone SVG image.
+        svg.querySelectorAll(faceSelector).forEach((path,i)=>{path.setAttribute('fill',faces[i]);path.setAttribute('stroke','none');});
+        const silhouette=svg.cloneNode(false),shape=svg.querySelector('.brand-silhouette').cloneNode(true);
+        shape.setAttribute('fill','#000000');silhouette.append(shape);
+        const rgba=await rasterize(svg),coverage=await rasterize(silhouette);
+        let samples=0,minimum=255,edgeDeviation=0;
+        for(let y=0;y<size;y++)for(let x=0;x<size;x++) {
+          const alpha=rgba[(y*size+x)*4+3],expectedAlpha=coverage[(y*size+x)*4+3];
+          edgeDeviation=Math.max(edgeDeviation,Math.abs(alpha-expectedAlpha));
+          if(Math.abs(alpha-expectedAlpha)>1)throw Error('Repeated logo edge coverage at '+JSON.stringify({size,x,y,alpha,expectedAlpha}));
+          const px=(x+.5)*48/size,py=(y+.5)*48/size;
+          const distance=Math.min(...points.map((a,i)=>{const b=points[(i+1)%points.length],dx=b[0]-a[0],dy=b[1]-a[1];
+            return (dx*(py-a[1])-dy*(px-a[0]))/Math.hypot(dx,dy);}));
+          if(distance<1.5*48/size)continue;
+          minimum=Math.min(minimum,alpha);samples++;
+          if(alpha<254)throw Error('Transparent logo seam at '+JSON.stringify({size,x,y,alpha}));
+        }
+        if(samples<100)throw Error('Logo seam check did not cover its interior');
+        results.push({size,samples,minimumAlpha:minimum,maximumEdgeDeviation:edgeDeviation});
+      }
+      return results;
+    }""")
 
 
 def readable_surface(page, selector):
@@ -723,7 +766,7 @@ def check_appearance_reset(page, api, output, label):
 
 
 def check_home_color_correction(page, api, output, label):
-    """Exercise Home with saved colors, actual text, vector faces and scene pixels."""
+    """Keep original Home artwork and a red bell while saved text and icons change."""
     navigate(page, "home", ".hero")
     assert page.locator(".page-head h1").inner_text() == "Игровая панель"
     assert page.locator(".page-head h1 svg, .build-picker > span").count() == 0
@@ -736,12 +779,14 @@ def check_home_color_correction(page, api, output, label):
           const canvas=document.querySelector('#harborScene'),box=canvas.getBoundingClientRect();
           return {text:Object.fromEntries(['.hero .eyebrow','.hero h2','.hero .tag','.hero .secondary'].map(s=>[s,color(s)])),
             faces:['left','right','top'].map(face),filter:getComputedStyle(canvas).filter,
+            scene:canvas.toDataURL(),overlay:getComputedStyle(document.querySelector('.hero'),'::before').backgroundImage,
             bell:getComputedStyle(document.querySelector('.notification-dot')).backgroundColor,
             tiles:[...document.querySelectorAll('.tile-icon')].map(el=>getComputedStyle(el).color),
             pixels:{width:canvas.width,height:canvas.height,cssWidth:box.width,cssHeight:box.height,dpr:devicePixelRatio}};
         }""")
 
     before = snapshot()
+    logo_seams = check_logo_seams(page)
     assert before["faces"] == ["rgb(62, 184, 102)", "rgb(33, 130, 74)", "rgb(134, 235, 141)"], before
     pixels = before["pixels"]
     assert pixels["width"] >= pixels["cssWidth"] * min(3, pixels["dpr"]), pixels
@@ -755,15 +800,21 @@ def check_home_color_correction(page, api, output, label):
     navigate(page, "home", ".hero")
     after = snapshot()
     assert all(value == "rgb(240, 212, 233)" for value in after["text"].values()), after
-    assert before["filter"] != after["filter"] and before["faces"] != after["faces"], (before, after)
-    assert before["bell"] != after["bell"], (before, after)
+    assert before["filter"] == after["filter"] == "none", "The original panorama was color-filtered"
+    assert before["scene"] == after["scene"], "Changing colors altered the original scene pixels"
+    assert before["overlay"] == after["overlay"], "Changing colors repainted the original panorama gradient"
+    assert before["faces"] != after["faces"], "The independent logo hue stopped following the accent"
+    assert before["bell"] == after["bell"], "The notification badge must stay red"
     assert all(a != b for a, b in zip(before["tiles"], after["tiles"])), (before, after)
     geometry(page)
     page.screenshot(path=str(output / (label + "-home-custom.png")))
+    # Keep only compact evidence; the in-memory data URLs were compared above.
+    before.pop("scene")
+    after.pop("scene")
     navigate(page, "settings", ".appearance-color")
     page.locator('[data-experience="resetPreferences"]').click()
     wait_for_saved_palette(page)
-    return {"default": before, "custom": after, "persisted": True, "gamepadRemoved": True, "pickerLabelHidden": True}
+    return {"default": before, "custom": after, "logoSeams": logo_seams, "persisted": True, "gamepadRemoved": True, "pickerLabelHidden": True}
 
 
 def check_gallery(page, api, output, label):

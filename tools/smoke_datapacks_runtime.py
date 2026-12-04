@@ -296,16 +296,12 @@ def main():
         global_zip = a / "config/paxi/datapacks/bh-build-wide.zip"
         global_preview = preview_pack("bh-build-wide.zip", {"bh_acceptance_global:probe": GLOBAL_MARKER,
                                       "bh_acceptance_order:probe": "BH_ORDER_GLOBAL_UNORDERED"})
-        require(global_preview["paxiConsentRequired"], "Fresh global install did not request Paxi consent")
-        try:
-            service.install(global_preview["token"], backup=False, consent_paxi=False)
-        except ValueError as error:
-            require("согласие" in str(error), "Unexpected no-consent failure")
-        else:
-            raise AssertionError("Paxi was installed without consent")
-        require(not list((a / "mods").glob("*.jar")), "No-consent attempt wrote a mod")
-        report["paxiConsentEnforced"] = True
-        global_result = install_preview(global_preview, backup=True, consent=True)
+        require(not global_preview["paxiConsentRequired"], "Shared install still requires a redundant provider choice")
+        require({row["id"] for row in global_preview["automaticDependencies"]} == {"paxi", "yungsapi"},
+                "Shared install did not resolve its exact required provider dependencies")
+        require(not list((a / "mods").glob("*.jar")), "Preview unexpectedly installed a mod")
+        global_result = install_preview(global_preview, backup=True)
+        report["requiredDependenciesInstalledAutomatically"] = True
         require(len(global_result["snapshots"]) == 3, "Global installation did not back up the build and both worlds")
         run(a, "world-one", "05-global-existing-one", expect_world=True, expect_global=True)
         run(a, "world-two", "06-global-existing-two", expect_world=False, expect_global=True,

@@ -99,6 +99,100 @@ class DatapackTests(unittest.TestCase):
         self.assertFalse(self.service.root.exists())
         self.assertEqual([], self.downloads)
 
+    def test_world_overview_keeps_local_and_shared_packs_separate_without_walking_saves(self):
+        local = self.installed("local.zip")
+        local.parent.mkdir()
+        local.write_bytes(pack_bytes())
+        shared = self.root / "config/paxi/datapacks/shared.zip"
+        shared.parent.mkdir(parents=True)
+        shared.write_bytes(pack_bytes())
+        # A world can contain a large region tree; the overview must never use
+        # BuildCare's recursive sizing path just to show selectable worlds.
+        with patch.object(self.care, "worlds", side_effect=AssertionError("recursive save walk")), \
+                patch.object(self.service, "_paxi", wraps=self.service._paxi) as provider, \
+                patch.object(self.service, "_global", wraps=self.service._global) as global_inventory:
+            view = self.service.worlds(self.pid)
+        provider.assert_called_once()
+        global_inventory.assert_called_once()
+        self.assertEqual(self.pid, view["id"])
+        self.assertEqual("Все миры сборки «First build»", view["targetLabel"])
+        worlds = {row["name"]: row for row in view["worlds"]}
+        self.assertEqual({"One", "Two"}, set(worlds))
+        self.assertEqual(["local.zip"], [row["name"] for row in worlds["One"]["packs"]])
+        self.assertEqual([], worlds["Two"]["packs"])
+        self.assertTrue(all(row["supported"] for row in worlds.values()))
+        row = view["sharedPacks"][0]
+        self.assertEqual("shared.zip", row["name"])
+        self.assertTrue(row["readOnly"])
+        self.assertFalse(row["canChange"])
+        self.assertTrue(row["canRemoveFromBuild"])
+        self.assertFalse(row["providerReady"])
+        self.assertEqual("unconfirmed", row["applicationStatus"])
+        self.assertFalse(self.service.root.exists())
+        self.assertEqual([], self.downloads)
+
+    def test_world_overview_retains_shared_files_when_author_config_is_invalid(self):
+        shared = self.root / "config/paxi/datapacks/shared.zip"
+        shared.parent.mkdir(parents=True)
+        shared.write_bytes(pack_bytes())
+        order = shared.parent.parent / "datapack_load_order.json"
+        original = b'{"loadOrder":["../../outside.zip"]}'
+        order.write_bytes(original)
+        view = self.service.worlds(self.pid)
+        self.assertEqual({"One", "Two"}, {row["name"] for row in view["worlds"]})
+        self.assertEqual(["shared.zip"], [row["name"] for row in view["sharedPacks"]])
+        self.assertFalse(view["sharedPacks"][0]["canRemoveFromBuild"])
+        self.assertTrue(view["warnings"])
+        self.assertEqual(original, order.read_bytes())
+        self.assertEqual([], self.downloads)
+
+    def test_world_overview_does_not_follow_a_redirected_level_file(self):
+        outside = Path(self.temp.name) / "outside-level.dat"
+        outside.write_bytes(b"outside world")
+        level = self.root / "saves/One/level.dat"
+        level.unlink()
+        try:
+            level.symlink_to(outside)
+        except OSError:
+            self.skipTest("Creating links requires native host privileges")
+        view = self.service.worlds(self.pid)
+        worlds = {row["name"]: row for row in view["worlds"]}
+        self.assertFalse(worlds["One"]["supported"])
+        self.assertIn("ссылкой", worlds["One"]["reason"])
+        self.assertEqual([], worlds["One"]["packs"])
+        self.assertTrue(worlds["Two"]["supported"])
+        self.assertEqual(b"outside world", outside.read_bytes())
+
+    def test_world_overview_does_not_follow_a_redirected_shared_provider_folder(self):
+        outside = Path(self.temp.name) / "outside-provider"
+        outside.mkdir()
+        (outside / "datapacks").mkdir()
+        raw = pack_bytes()
+        (outside / "datapacks/outside.zip").write_bytes(raw)
+        config = self.root / "config"
+        config.mkdir(exist_ok=True)
+        try:
+            (config / "paxi").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("Creating links requires native host privileges")
+        view = self.service.worlds(self.pid)
+        self.assertEqual({"One", "Two"}, {row["name"] for row in view["worlds"]})
+        self.assertEqual([], view["sharedPacks"])
+        self.assertTrue(view["warnings"])
+        self.assertEqual(raw, (outside / "datapacks/outside.zip").read_bytes())
+
+    def test_world_local_install_does_not_repair_a_broken_optional_provider(self):
+        (self.root / "mods/broken.jar").write_bytes(b"not a zip")
+        with patch.object(self.service, "_paxi", side_effect=ValueError("provider metadata is unreadable")):
+            view = self.service.worlds(self.pid)
+            self.assertTrue(all(row["supported"] for row in view["worlds"]))
+            preview = self.preview()
+            self.assertEqual([], preview["automaticDependencies"])
+            self.service.install(preview["token"], backup=False)
+        self.assertTrue(self.installed().exists())
+        self.assertEqual(b"not a zip", (self.root / "mods/broken.jar").read_bytes())
+        self.assertEqual([], self.downloads)
+
     def test_world_install_is_isolated_and_backup_restores_exact_world(self):
         before = (self.root / "saves/One/level.dat").read_bytes()
         raw = pack_bytes()
@@ -117,15 +211,14 @@ class DatapackTests(unittest.TestCase):
         self.assertEqual(before, (self.root / "saves/One/level.dat").read_bytes())
         self.assertFalse(self.installed().exists())
 
-    def test_build_requires_consent_and_uses_one_paxi_directory_for_existing_and_new_worlds(self):
+    def test_build_automatically_installs_required_provider_for_existing_and_new_worlds(self):
         preview = self.preview(scope="build", world="")
-        self.assertTrue(preview["paxiConsentRequired"])
+        self.assertFalse(preview["paxiConsentRequired"])
         self.assertEqual({"paxi", "yungsapi"}, {r["id"] for r in preview["paxi"]["required"]})
-        with self.assertRaisesRegex(ValueError, "согласие"):
-            self.service.install(preview["token"], backup=False)
+        self.assertEqual(preview["paxi"]["required"], preview["automaticDependencies"])
         self.assertEqual([], self.downloads)
         self.assertFalse((self.root / "config/paxi").exists())
-        self.service.install(preview["token"], backup=False, consent_paxi=True)
+        self.service.install(preview["token"], backup=False)
         self.assertEqual(["paxi.jar", "yungsapi.jar"], self.downloads)
         self.assertTrue((self.root / "config/paxi/datapacks/test.zip").exists())
         self.world("New")
@@ -136,6 +229,82 @@ class DatapackTests(unittest.TestCase):
             self.assertTrue(inherited[0]["readOnly"])
         self.assertEqual([], self.service.state(self.other, "world", "Other")["packs"])
         self.assertEqual([], list((self.store.folder(self.other) / "mods").glob("*.jar")))
+
+    def test_auto_dependencies_add_only_the_missing_mod_and_preserve_existing_paxi(self):
+        existing = self.root / "mods/paxi.jar"
+        existing.write_bytes(self.payloads["paxi.jar"])
+        before = existing.read_bytes()
+        preview = self.preview(scope="build", world="")
+        self.assertEqual(["yungsapi"], [row["id"] for row in preview["automaticDependencies"]])
+        # Legacy clients may still send false; it no longer suppresses a
+        # dependency that is required by the requested global installation.
+        self.service.install(preview["token"], backup=False, consent_paxi=False)
+        self.assertEqual(["yungsapi.jar"], self.downloads)
+        self.assertEqual(before, existing.read_bytes())
+
+    def test_reenabling_shared_pack_automatically_adds_missing_required_mods(self):
+        path = self.root / "config/paxi/datapacks/global.zip.disabled"
+        path.parent.mkdir(parents=True)
+        raw = pack_bytes()
+        path.write_bytes(raw)
+        row = self.service.state(self.pid)["packs"][0]
+        self.service.change(self.pid, "build", "", path.name, "enable", expected_sha256=row["sha256"], backup=False)
+        self.assertFalse(path.exists())
+        self.assertEqual(raw, path.with_suffix("").read_bytes())
+        self.assertEqual(["paxi.jar", "yungsapi.jar"], self.downloads)
+        self.assertEqual("ready", self.service.state(self.pid)["paxi"]["status"])
+
+    def test_reenabling_shared_pack_keeps_original_when_required_download_fails(self):
+        path = self.root / "config/paxi/datapacks/global.zip.disabled"
+        path.parent.mkdir(parents=True)
+        raw = pack_bytes()
+        path.write_bytes(raw)
+        row = self.service.state(self.pid)["packs"][0]
+        self.payloads["yungsapi.jar"] = b"wrong provider bytes"
+        with self.assertRaises(ValueError):
+            self.service.change(self.pid, "build", "", path.name, "enable", expected_sha256=row["sha256"], backup=False)
+        self.assertEqual(raw, path.read_bytes())
+        self.assertFalse(path.with_suffix("").exists())
+        self.assertEqual([], list((self.root / "mods").glob("*.jar")))
+
+    def test_reenabling_shared_pack_rolls_back_published_mods_and_original_zip_together(self):
+        from launcher import build_care
+        path = self.root / "config/paxi/datapacks/global.zip.disabled"
+        path.parent.mkdir(parents=True)
+        raw = pack_bytes()
+        path.write_bytes(raw)
+        row = self.service.state(self.pid)["packs"][0]
+        original = build_care.publish_new
+        count = 0
+
+        def fail_after_dependencies(source, target):
+            nonlocal count
+            count += 1
+            if count == 3:
+                raise OSError("injected final pack publication failure")
+            return original(source, target)
+
+        with patch("launcher.build_care.publish_new", side_effect=fail_after_dependencies), self.assertRaises(OSError):
+            self.service.change(self.pid, "build", "", path.name, "enable", expected_sha256=row["sha256"], backup=False)
+        self.assertEqual(3, count)
+        self.assertEqual(raw, path.read_bytes())
+        self.assertFalse(path.with_suffix("").exists())
+        self.assertEqual([], list((self.root / "mods").glob("*.jar")))
+        self.assertEqual(b"world One", (self.root / "saves/One/level.dat").read_bytes())
+
+    def test_owned_shared_pack_can_be_removed_without_installing_unsupported_provider(self):
+        pid = self.store.create("Vanilla imported build", "1.21.1", "vanilla")
+        root = self.store.folder(pid)
+        self.world("World", pid)
+        path = root / "config/paxi/datapacks/global.zip"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(pack_bytes())
+        row = self.service.worlds(pid)["sharedPacks"][0]
+        self.assertTrue(row["canRemoveFromBuild"])
+        self.service.change(pid, "build", "", path.name, "remove", expected_sha256=row["sha256"], backup=False, acknowledge_risk=True)
+        self.assertFalse(path.exists())
+        self.assertEqual([], self.downloads)
+        self.assertEqual(b"world World", (root / "saves/World/level.dat").read_bytes())
 
     def test_global_backups_offer_every_existing_world_and_build(self):
         preview = self.preview(scope="build", world="")

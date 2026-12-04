@@ -150,25 +150,28 @@
       colors[`--${key}-fill`] = readable(mix(colors["--card"], text, .09), text);
       if (key === "warning") colors["--warning-border"] = mix(colors["--line"], text, .4);
     }
-    const deletion = rotateHue("#c9434b", shift);
-    const deletionHover = mix(deletion, contrast("#ffffff", deletion) >= contrast("#000000", deletion) ? "#000000" : "#ffffff", .1);
-    // Hero lettering uses the user's text color. Its solid overlay is chosen
-    // to support that color, so light and dark text both remain legible over
-    // the independently color-corrected illustration.
-    const heroSurface = readable(colors["--card"], requestedText, 4.5);
+    // Keep destructive actions outlined and lightly tinted, like the original
+    // controls. Their semantic hue remains independent from the accent fill.
+    const lightPanels = contrast("#000000", colors["--card"]) >= contrast("#ffffff", colors["--card"]);
+    const deletionInk = readable(rotateHue(lightPanels ? "#a63832" : "#ffb5a9", shift), surfaces);
+    const deletionFill = readable(mix(colors["--card"], deletionInk, .08), deletionInk);
+    const deletionHover = readable(mix(colors["--card"], deletionInk, .15), deletionInk);
+    // The original panorama and its left gradient are fixed artwork. Resolve
+    // lettering against that fixed dark scene without recoloring the image.
+    const heroSurface = "#25372f";
+    const heroText = readable(requestedText, [heroSurface, "#344d44"]);
     const brand = ["#3eb866", "#21824a", "#86eb8d"].map(color => rotateHue(color, shift));
     const brandEdge = readable("#ffffff", colors["--side"], 3);
     Object.assign(colors, {
-      "--theme-hue-shift": shift + "deg", "--media-filter": `hue-rotate(${shift}deg)`,
+      "--theme-hue-shift": shift + "deg",
       "--brand-left": brand[0], "--brand-right": brand[1], "--brand-top": brand[2],
       "--brand-filter": brand.some(color => contrast(color, colors["--side"]) < 1.5) ? `drop-shadow(0 0 .7px ${brandEdge})` : "none",
-      "--delete-fill": deletion, "--delete-hover": deletionHover,
-      "--delete-ink": readable("#ffffff", [deletion, deletionHover]),
-      "--delete-border": readable(deletion, surfaces, 3),
-      "--notification-color": readable(rotateHue("#f76a70", shift), colors["--bg"], 3),
-      "--hero-surface": heroSurface, "--hero-text": requestedText,
-      "--hero-border": mix(heroSurface, requestedText, .3),
-      "--hero-hover": readable(mix(heroSurface, requestedText, .06), requestedText),
+      "--delete-fill": deletionFill, "--delete-hover": deletionHover, "--delete-ink": deletionInk,
+      "--delete-border": readable(mix(colors["--line"], deletionInk, .35), surfaces, 3),
+      "--notification-color": readable("#f76a70", colors["--bg"], 3),
+      "--hero-surface": heroSurface, "--hero-text": heroText,
+      "--hero-border": mix(heroSurface, heroText, .3),
+      "--hero-hover": readable(mix(heroSurface, heroText, .06), heroText),
       "--selection-text": readable(requestedText, colors["--selection-fill"]),
       "--selection-muted": readable(mix(requestedText, colors["--selection-fill"], .36), colors["--selection-fill"]),
     });

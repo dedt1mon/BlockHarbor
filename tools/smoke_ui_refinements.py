@@ -733,17 +733,20 @@ def check_screens(page, api, output, width, height, case):
     navigate(page, "profile", ".profile-panels")
     panels = page.locator(".profile-panels > .panel")
     assert panels.count() == 2
-    assert page.locator(".account-entry").count() == 0
+    assert page.locator('.account-entry, [data-act="officialAccount"]').count() == 0
     character, wardrobe = (panels.nth(i).bounding_box() for i in range(2))
     assert wardrobe["y"] >= character["y"] + character["height"], (character, wardrobe)
     assert abs(wardrobe["x"] - character["x"]) <= 1
     page.locator(".wardrobe-card").first.wait_for(state="visible")
-    for selector in ("#gameWardrobeHint", ".account-entry > p"):
-        assert page.locator(selector).evaluate("""el => {
-          const parent=el.parentElement, style=getComputedStyle(parent);
-          const available=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
-          return Math.abs(el.getBoundingClientRect().width-available) <= 2 && getComputedStyle(el).maxWidth === 'none';
-        }"""), "Profile paragraph was constrained instead of using the panel width: " + selector
+    # This fixture has an active build and a supported in-game wardrobe. Check
+    # its actual visible instruction before measuring, not an empty-build hint.
+    wardrobe_hint = page.locator("#gameWardrobeHint")
+    assert wardrobe_hint.is_visible(), "The supported wardrobe fixture lost its game instruction"
+    assert wardrobe_hint.evaluate("""el => {
+      const parent=el.parentElement, style=getComputedStyle(parent);
+      const available=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+      return Math.abs(el.getBoundingClientRect().width-available) <= 2 && getComputedStyle(el).maxWidth === 'none';
+    }"""), "Wardrobe paragraph was constrained instead of using the panel width"
     heading = page.locator(".wardrobe-heading")
     case["wardrobeHeading"] = row_metrics(heading, ":scope > h3, :scope > button")
     assert heading.evaluate("""el => {const card=el.closest('.panel'), c=card.getBoundingClientRect(), s=getComputedStyle(card);
@@ -756,14 +759,17 @@ def check_screens(page, api, output, width, height, case):
     page.locator(".profile-panels").screenshot(path=str(output / f"{width}-profile.png"))
     saved_mode = page.evaluate("state.mode")
     saved_settings = sum(row["action"] == "settings" for row in api.actions)
-    page.locator('.account-entry [data-act="officialAccount"]').click()
-    page.locator("#mode").wait_for(state="visible")
+    # Microsoft entry remains in Settings after removal of the profile promo.
+    # Changing the selector must still wait for the player's explicit Save.
+    navigate(page, "settings", "#mode")
+    page.locator("#mode").select_option("prism")
     settle(page)
     assert page.locator("#mode").input_value() == "prism"
     assert page.locator("#settingsGeneralTab").get_attribute("aria-selected") == "true"
     assert page.evaluate("state.mode") == saved_mode
-    assert sum(row["action"] == "settings" for row in api.actions) == saved_settings, "Official-account shortcut saved a mode without the user's Save action"
-    case["officialAccountShortcut"] = {"selectedMode": "prism", "persistedMode": saved_mode, "automaticallySaved": False}
+    assert sum(row["action"] == "settings" for row in api.actions) == saved_settings, "Changing the account mode saved settings without the user's Save action"
+    check_layout(page)
+    case["microsoftModeSelection"] = {"selectedMode": "prism", "persistedMode": saved_mode, "automaticallySaved": False, "profilePromotionAbsent": True}
     navigate(page, "friends", ".friends-panels")
     assert "Только по приглашению" not in page.locator(".friends-panels").inner_text()
     assert page.locator('.friends-panels [data-act="checkSteam"]').count() == 0

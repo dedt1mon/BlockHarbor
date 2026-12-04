@@ -281,6 +281,39 @@ class DatapackTests(unittest.TestCase):
         self.assertTrue(self.installed().exists())
         self.assertEqual(before, (self.root / "saves/Two/level.dat").read_bytes())
 
+    def test_remove_build_pack_preserves_author_order_and_all_worlds_and_restores(self):
+        self.globals()
+        self.service.install(self.preview()["token"], backup=False)
+        other_preview = self.preview(pid=self.other, world="Other", name="global.zip")
+        self.service.install(other_preview["token"], backup=False)
+        order = self.root / "config/paxi/datapack_load_order.json"
+        author_order = b'{\n  "loadOrder": [ "global.zip" ]\n}\n'
+        order.write_bytes(author_order)
+        mods_before = {path.name: path.read_bytes() for path in (self.root / "mods").iterdir()}
+        worlds_before = {world: (self.root / "saves" / world / "level.dat").read_bytes() for world in ("One", "Two")}
+        row = next(row for row in self.service.state(self.pid)["packs"] if row["name"] == "global.zip")
+        result = self.service.change(self.pid, "build", "", row["name"], "remove",
+                                     expected_sha256=row["sha256"], backup=True, acknowledge_risk=True)
+        self.assertFalse((self.root / "config/paxi/datapacks/global.zip").exists())
+        self.assertEqual([], self.service.state(self.pid)["packs"])
+        self.assertEqual(author_order, order.read_bytes())
+        self.assertEqual(mods_before, {path.name: path.read_bytes() for path in (self.root / "mods").iterdir()})
+        self.assertEqual(pack_bytes(), self.installed().read_bytes())
+        self.assertEqual(pack_bytes(), (self.store.folder(self.other) / "saves/Other/datapacks/global.zip").read_bytes())
+        for world, before in worlds_before.items():
+            self.assertEqual(before, (self.root / "saves" / world / "level.dat").read_bytes())
+            self.assertFalse(any(row["source"] == "build" for row in self.service.state(self.pid, "world", world)["packs"]))
+        snapshots = {row["id"]: row for row in self.care.state(self.pid)["snapshots"]}
+        self.assertEqual({("build", ""), ("world", "One"), ("world", "Two")},
+                         {(snapshots[sid]["scope"], snapshots[sid]["world"]) for sid in result["snapshots"]})
+        build_snapshot = next(sid for sid in result["snapshots"] if snapshots[sid]["scope"] == "build")
+        self.care.restore(self.pid, build_snapshot)
+        self.assertEqual(pack_bytes(), (self.root / "config/paxi/datapacks/global.zip").read_bytes())
+        self.assertEqual(author_order, order.read_bytes())
+        for world in worlds_before:
+            inherited = [row for row in self.service.state(self.pid, "world", world)["packs"] if row["source"] == "build"]
+            self.assertEqual(["global.zip"], [row["name"] for row in inherited])
+
     def test_existing_paxi_and_author_order_are_preserved_without_download(self):
         for record in self.catalog:
             (self.root / "mods" / ("renamed-" + record["id"] + ".jar")).write_bytes(self.payloads[record["filename"]])

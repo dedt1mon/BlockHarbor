@@ -17,7 +17,7 @@
   z-index: 1000;
 }
 #windowBar .window-caption { display: flex; align-items: center; gap: 8px; pointer-events: none; }
-#windowBar .window-caption img { width: 18px; height: 18px; }
+#windowBar .window-caption :is(img, .brand-mark) { width: 18px; height: 18px; }
 #windowBar .window-controls { display: flex; height: 100%; }
 #windowBar button { width: 44px; height: 100%; display: grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--text); }
 #windowBar button:hover { background: var(--card2); }

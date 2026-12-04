@@ -213,10 +213,10 @@ function observeProgress(job) {
   window.BatchUI?.observe(job);
   window.ExperienceUI?.observeNotifications(job.notificationUnread, job.notificationLatest);
 }
-function head(title, actions = "", sub = "") {
+function head(title, actions = "", sub = "", icon = "") {
   return (
-    '<div class="page-head"><div><h1>' +
-    esc(title) +
+    '<div class="page-head"><div><h1' + (icon ? ' class="game-panel-title"' : "") + '>' +
+    (icon ? ic(icon) : "") + esc(title) +
     "</h1>" +
     (sub ? "<p>" + sub + "</p>" : "") +
     '</div><div class="actions">' +
@@ -417,11 +417,12 @@ function homeBuildPicker() {
 function home() {
   const p = active();
   if (!p)
-    return head("Игровая панель") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><h2 id="welcomeTitle">Привет!</h2><p>BlockHarbor — это лаунчер, который берёт подготовку на себя: версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «а куда это всё положить».</p><p>Меньше возни с настройкой — больше времени на то, ради чего ты запускаешь Minecraft.</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>. А захочешь сразу в путь — выбирай готовую в <strong>Каталоге сборок</strong>.</p><p class="welcome-signoff">Удачи!</p></section>';
+    return head("Игровая панель", "", "", "game") + '<section class="welcome-panel" aria-labelledby="welcomeTitle"><h2 id="welcomeTitle">Привет!</h2><p>BlockHarbor — это лаунчер, который берёт подготовку на себя: версии Minecraft, моды и нужные компоненты собираются в одном месте. Без рекламы, десятка лишних окон и квеста «а куда это всё положить».</p><p>Меньше возни с настройкой — больше времени на то, ради чего ты запускаешь Minecraft.</p><p>Загляни в <strong>Сборки</strong> и нажми <strong>Новая сборка</strong>. А захочешь сразу в путь — выбирай готовую в <strong>Каталоге сборок</strong>.</p><p class="welcome-signoff">Удачи!</p></section>';
   return (
     head(
       "Игровая панель",
       homeBuildPicker() + btn("create", "Новая сборка", "plus"),
+      "", "game",
     ) +
     '<div class="hero"><canvas id="harborScene" aria-hidden="true"></canvas><div class="hero-body"><div class="eyebrow">Активная сборка</div><h2>' +
     esc(p.name) +
@@ -565,7 +566,6 @@ function builds() {
       btn("packCatalog", "Каталог сборок", "search") +
       btn("importBuild", "Загрузить сборку", "download") +
         btn("create", "Новая сборка", "plus", "main"),
-      "У каждой сборки свои миры, дополнения и настройки.",
     ) +
     (window.ExperienceUI?.filterBar() || "") +
     (state.profiles.length
@@ -649,11 +649,9 @@ function addons() {
     (p.version === "1.12.2" && p.loader === "forge" && state.capabilities?.cleanroom === true
       ? btn("cleanroomCopy", "Тестовая копия Cleanroom", "copy") : "") +
     "</div></div>" +
-    '<div class="tabs" aria-label="Содержимое сборки">' + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "datapacks" ? "on" : "") + '" data-kind="datapacks">Датапаки</button><button class="' + (kind === "worlds" ? "on" : "") + '" data-kind="worlds">Миры и копии</button><button class="' + (kind === "errors" ? "on" : "") + '" data-kind="errors">Ошибки сборки</button></div>' +
+    '<div class="tabs" aria-label="Содержимое сборки">' + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "worlds" ? "on" : "") + '" data-kind="worlds">Миры и копии</button><button class="' + (kind === "errors" ? "on" : "") + '" data-kind="errors">Ошибки сборки</button></div>' +
     (kind === "errors"
       ? '<section class="panel" id="buildErrorsPanel"><div class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions"><button type="button" class="btn" data-experience="diagnostics" data-experience-profile="' + esc(p.id) + '">' + ic("search") + 'Проверить сборку</button><button type="button" class="btn" data-experience="clearBuildErrors" data-experience-profile="' + esc(p.id) + '" disabled>' + ic("trash") + 'Очистить</button></div></div><div data-error-list aria-live="polite">Загружаем записи…</div></section>'
-      : kind === "datapacks"
-      ? (window.DatapacksUI?.render(p) || '<div class="empty">Подготавливаем датапаки…</div>')
       : kind === "worlds"
       ? (window.BuildCareUI?.worlds(p) || '<div class="empty">Подготавливаем список миров…</div>')
       : p.loader === "bta"
@@ -851,9 +849,6 @@ function profile() {
     (hasBuild && state.canUseFabricSkin && (state.skin || draft.file)
       ? '<label><span><input type="checkbox" id="useFabricSkin"> Установить Fabric для скина в выбранной сборке</span></label>'
       : "") +
-    (state.skin
-      ? '<div><button type="button" class="linkbtn" data-act="officialSkin">Установить скин в Java-профиле</button></div>'
-      : "") +
     "</div></section>" +
     (window.ExperienceUI?.wardrobe() || "") +
     '</div>'
@@ -911,17 +906,18 @@ function supportSettings() {
 }
 function uninstallSettings() {
   const available = state.uninstall?.available === true;
-  return `<section class="panel stack settings-card uninstall-settings"><h3>Удалить BlockHarbor</h3>${available ? "" : `<p class="note">${esc(state.uninstall?.reason || "Мастер удаления доступен в установленной версии BlockHarbor для Windows.")}</p>`}<div class="actions"><button type="button" class="btn danger" data-act="uninstallLauncher" ${available ? "" : "disabled"}>${ic("trash")}Открыть мастер удаления</button></div><p id="uninstallStatus" role="status" hidden></p></section>`;
+  const reason = available ? "" : state.uninstall?.reason || "Мастер удаления доступен в установленной версии BlockHarbor для Windows.";
+  return `<div class="settings-uninstall"><button type="button" class="btn danger" data-act="uninstallLauncher" ${available ? "" : `disabled aria-describedby="uninstallUnavailable" title="${esc(reason)}"`}>${ic("trash")}Удалить BlockHarbor</button>${reason ? `<span id="uninstallUnavailable" class="sr-only">${esc(reason)}</span>` : ""}</div>`;
 }
 function settings() {
   const sections = [["general", "settingsGeneralTab", "settings", "Основные"], ["downloads", "settingsDownloadsTab", "download", "Загрузки и обновления"], ["support", "settingsSupportTab", "star", "Улучшения и поддержка"]];
   const selected = sections.find(([key]) => key === settingsSection) || sections[0];
   settingsSection = selected[0];
   return head("Настройки") +
-    '<div class="tabs settings-tabs" role="tablist" aria-label="Разделы настроек">' +
-    sections.map(([key, id, icon, title]) => `<button type="button" role="tab" id="${id}" aria-controls="settingsPanel" aria-selected="${key === selected[0]}" class="${key === selected[0] ? "on" : ""}" data-settings-section="${key}">${ic(icon)}${title}</button>`).join("") + '</div>' +
+    '<div class="settings-toolbar"><div class="tabs settings-tabs" role="tablist" aria-label="Разделы настроек">' +
+    sections.map(([key, id, icon, title]) => `<button type="button" role="tab" id="${id}" aria-controls="settingsPanel" aria-selected="${key === selected[0]}" class="${key === selected[0] ? "on" : ""}" data-settings-section="${key}">${ic(icon)}${title}</button>`).join("") + '</div>' + uninstallSettings() + '</div><p id="uninstallStatus" class="note" role="status" hidden></p>' +
     '<section id="settingsPanel" role="tabpanel" aria-labelledby="' + selected[1] + '">' +
-    (selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>' + uninstallSettings()) + '</section>';
+    (selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>') + '</section>';
 }
 function updateModeHelp() {
   const mode = $("#mode").value;

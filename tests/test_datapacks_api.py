@@ -285,3 +285,67 @@ class DatapackApiTests(unittest.TestCase):
         target = self.worlds[self.pid, "Первый мир"] / "datapacks"
         self.assertFalse((target / "example.zip").exists())
         self.assertEqual((target / "example.zip.disabled").read_bytes(), pack())
+
+    def test_remove_enabled_and_disabled_zip_is_scoped_and_backup_restores_bytes(self):
+        # The same filename can legitimately exist in several worlds. The
+        # unified manager must send the selected scope, never delete by name
+        # across the whole profile (or across profiles).
+        for pid, world in self.worlds:
+            preview = self.preview(id=pid, world=world)
+            self.assertTrue(self.install(preview, backup=False)["ok"])
+        before = {key: (folder / "level.dat").read_bytes() for key, folder in self.worlds.items()}
+        target = self.worlds[self.pid, "Первый мир"] / "datapacks"
+        for disabled in (False, True):
+            with self.subTest(disabled=disabled):
+                row = self.call("/api/datapacks/state?" + self.query())["packs"][0]
+                body = {"id": self.pid, "scope": "world", "world": "Первый мир",
+                        "name": row["name"], "expectedSha256": row["sha256"],
+                        "backup": False, "acknowledgeRisk": True}
+                if disabled:
+                    result = self.terminal(self.call("/api/datapacks/change", {**body, "operation": "disable"}))
+                    self.assertTrue(result["ok"], result)
+                    body["name"] = "example.zip.disabled"
+                old_points = {row["id"] for row in self.app.care.state(self.pid)["snapshots"]}
+                result = self.terminal(self.call("/api/datapacks/change", {**body, "operation": "remove", "backup": True}))
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(result["datapackScope"], "world")
+                self.assertEqual(result["datapackWorld"], "Первый мир")
+                self.assertEqual(result["datapackOperation"], "remove")
+                self.assertEqual([], list(target.iterdir()))
+                self.assertEqual([], self.call("/api/datapacks/state?" + self.query())["packs"])
+                for key, folder in self.worlds.items():
+                    self.assertEqual((folder / "level.dat").read_bytes(), before[key])
+                    if folder / "datapacks" != target:
+                        self.assertEqual((folder / "datapacks/example.zip").read_bytes(), pack())
+                points = [row for row in self.app.care.state(self.pid)["snapshots"] if row["id"] not in old_points]
+                self.assertEqual([(row["scope"], row["world"]) for row in points], [("world", "Первый мир")])
+                self.app.care.restore(self.pid, points[0]["id"])
+                self.assertEqual((target / body["name"]).read_bytes(), pack())
+
+    def test_remove_running_world_cannot_start_job(self):
+        self.assertTrue(self.install(self.preview(), backup=False)["ok"])
+        row = self.call("/api/datapacks/state?" + self.query())["packs"][0]
+        body = {"id": self.pid, "scope": "world", "world": "Первый мир", "name": row["name"],
+                "operation": "remove", "expectedSha256": row["sha256"], "backup": True, "acknowledgeRisk": True}
+        previous_job = self.app.job_snapshot()["id"]
+        with patch.object(self.app, "profile_running", return_value=True):
+            result = self.assert_error(400, "/api/datapacks/change", body)
+            self.assertIn("Minecraft", result["error"])
+        self.assertEqual(self.app.job_snapshot()["id"], previous_job)
+        self.assertFalse(self.app.care.state(self.pid)["snapshots"])
+        self.assertEqual((self.worlds[self.pid, "Первый мир"] / "datapacks/example.zip").read_bytes(), pack())
+
+    def test_remove_stale_list_cannot_delete_changed_zip(self):
+        self.assertTrue(self.install(self.preview(), backup=False)["ok"])
+        row = self.call("/api/datapacks/state?" + self.query())["packs"][0]
+        target = self.worlds[self.pid, "Первый мир"] / "datapacks/example.zip"
+        changed = pack(41)
+        target.write_bytes(changed)
+        result = self.terminal(self.call("/api/datapacks/change", {
+            "id": self.pid, "scope": "world", "world": "Первый мир", "name": row["name"],
+            "operation": "remove", "expectedSha256": row["sha256"], "backup": True, "acknowledgeRisk": True,
+        }))
+        self.assertFalse(result["ok"])
+        self.assertIn("изменился", result["message"])
+        self.assertEqual(target.read_bytes(), changed)
+        self.assertFalse(self.app.care.state(self.pid)["snapshots"])

@@ -259,8 +259,13 @@ def colors_and_contrast(page):
       const result = {theme: document.documentElement.dataset.theme, accent: document.documentElement.dataset.accent,
         body: read('body'), panel: read('.appearance-settings'), field: read('#uiScale'),
         heading: read('.appearance-settings > h3', '.appearance-settings'),
-        primary: read('[data-act="saveSettings"]'), neutral: read('[data-experience="savePreferences"]')};
-      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'primary', 'neutral'].map(key => [key, contrast(result[key])]));
+        primary: read('[data-act="saveSettings"]'), neutral: read('[data-experience="savePreferences"]'),
+        deletion: read('[data-act="uninstallLauncher"]'), logo: read('.brand-mark', 'aside')};
+      result.logo.face = getComputedStyle(document.querySelector('.brand-face-left')).fill;
+      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'primary', 'neutral', 'deletion', 'logo'].map(key => [key, contrast(result[key])]));
+      if (result.deletion.background !== result.primary.background || result.deletion.text !== result.primary.text)
+        throw Error('Delete action does not follow the selected accent');
+      if (result.logo.face !== result.primary.background) throw Error('Logo does not follow the selected accent');
       return result;
     }""")
 
@@ -692,6 +697,10 @@ def check_gallery(page, api, output, label):
       const width=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
       return Math.abs(r.width-width)<1 && getComputedStyle(el).maxWidth==='none';
     })"""), "The welcome copy is constrained to a narrow text column"
+    assert page.locator(".welcome-signoff").evaluate("""el => {
+      const reference=getComputedStyle(el.previousElementSibling), style=getComputedStyle(el);
+      return style.color===reference.color && style.fontSize===reference.fontSize && style.fontWeight===reference.fontWeight;
+    }"""), "Welcome sign-off differs from the surrounding text"
     geometry(page)
     page.screenshot(path=str(output / (label + "-empty-home.png")))
     navigate(page, "gallery", "#view .empty")
@@ -929,21 +938,29 @@ def check_settings_actions(page, api, output, label):
     settle(page)
     assert api.steam_auto_start is False
     assert page.locator('[data-settings-section="uninstall"]').count() == 0
-    page.locator(".uninstall-settings").wait_for()
+    page.locator(".settings-uninstall").wait_for()
     assert page.locator('[data-act="uninstallLauncher"]').is_disabled()
     assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsGeneralTab"
-    assert page.locator(".uninstall-settings").evaluate("""el => {
-      const grid=el.previousElementSibling;
-      return grid?.classList.contains('settings-grid') && !el.nextElementSibling &&
-        el.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom;
-    }"""), "Uninstall must be the last section below both General settings cards"
+    assert page.locator(".settings-uninstall").evaluate("""el => {
+      const tabs=el.previousElementSibling, panel=document.querySelector('#settingsPanel');
+      return tabs?.classList.contains('settings-tabs') && !el.nextElementSibling &&
+        !el.closest('[role="tablist"], [role="tabpanel"]') &&
+        el.getBoundingClientRect().bottom <= panel.getBoundingClientRect().top;
+    }"""), "Uninstall must be an action after the settings tabs, outside the tablist"
     api.uninstall_available = True
     page.evaluate("refresh()")
     settle(page)
     button = page.locator('[data-act="uninstallLauncher"]')
     assert button.is_enabled()
     readable_surface(page, '[data-act="uninstallLauncher"]')
-    bounds = full_width_surface(page, ".uninstall-settings")
+    assert button.inner_text() == "Удалить BlockHarbor"
+    bounds = button.bounding_box()
+    support = page.locator("#settingsSupportTab").bounding_box()
+    if page.viewport_size["width"] >= 1200:
+        assert bounds["x"] >= support["x"] + support["width"], (bounds, support)
+        assert abs(bounds["y"] - support["y"]) < 12, (bounds, support)
+    else:
+        assert bounds["x"] >= support["x"] + support["width"] or bounds["y"] >= support["y"] + support["height"], (bounds, support)
     button.scroll_into_view_if_needed()
     geometry(page)
     page.screenshot(path=str(output / (label + "-uninstall-settings.png")))

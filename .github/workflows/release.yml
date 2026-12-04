@@ -7,7 +7,9 @@ on:
       - launcher/version.py
       - .github/workflows/release.yml
       - tools/collect_platform_release.py
+      - tools/prepare_release_downloads.py
       - tests/test_platform_release_collector.py
+      - tests/test_release_downloads.py
   workflow_dispatch:
 
 permissions:
@@ -524,6 +526,13 @@ jobs:
           python -u tools/collect_platform_release.py --repository "$env:GITHUB_REPOSITORY" --sha "$env:GITHUB_SHA" --branch "$env:GITHUB_REF_NAME" --version "$env:RELEASE_VERSION" --output $release --wait-seconds 2100
           if ($LASTEXITCODE -ne 0) { throw "Platform provenance or native verification failed; refusing to publish." }
 
+      - name: Prepare Windows-first downloads and shared checksums
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          python tools/prepare_release_downloads.py --directory $release --version "$env:RELEASE_VERSION" --sha "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw "Public download preparation failed; refusing to publish." }
+
       - name: Save verified release packages for platform regression
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -535,10 +544,12 @@ jobs:
             ${{ runner.temp }}/blockharbor-release/BlockHarbor-signatures.json
             ${{ runner.temp }}/blockharbor-release/SHA256SUMS.txt
             ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-linux-x86_64-test.flatpak
+            ${{ runner.temp }}/blockharbor-release/BlockHarbor-Setup-Linux-x86_64-${{ env.RELEASE_VERSION }}-test.flatpak
             ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-testing-README.txt
             ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-evidence.zip
             ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-SHA256SUMS.txt
             ${{ runner.temp }}/blockharbor-release/platform-release-assets.json
+            ${{ runner.temp }}/blockharbor-release/public-release-assets.json
           if-no-files-found: error
           retention-days: 14
 
@@ -550,26 +561,23 @@ jobs:
         run: |
           if ($env:GITHUB_REF -ne "refs/heads/main" -and -not $env:GITHUB_REF.StartsWith("refs/heads/preview/")) { throw "Only main and preview branches may publish GitHub Releases." }
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
-          $name = "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
-          $files = @(
-            (Join-Path $release $name),
-            (Join-Path $release "BlockHarbor.exe"),
-            (Join-Path $release "BlockHarbor-update.json"),
-            (Join-Path $release "BlockHarbor-signatures.json"),
-            (Join-Path $release "SHA256SUMS.txt")
+          # Preserve the exact Windows updater names. The Linux installer name
+          # sorts after Windows; diagnostics remain only in the Actions artifact.
+          $publicNames = @(Get-Content (Join-Path $release "public-release-assets.json") -Raw | ConvertFrom-Json)
+          $expectedPublicNames = @(
+            "BlockHarbor-Setup-$env:RELEASE_VERSION.exe",
+            "BlockHarbor-Setup-Linux-x86_64-$env:RELEASE_VERSION-test.flatpak",
+            "BlockHarbor.exe",
+            "BlockHarbor-update.json",
+            "BlockHarbor-signatures.json",
+            "SHA256SUMS.txt"
           )
-          $platformNames = @(Get-Content (Join-Path $release "platform-release-assets.json") -Raw | ConvertFrom-Json)
-          $expectedPlatformNames = @(
-            "BlockHarbor-$env:RELEASE_VERSION-linux-x86_64-test.flatpak",
-            "BlockHarbor-$env:RELEASE_VERSION-platform-testing-README.txt",
-            "BlockHarbor-$env:RELEASE_VERSION-platform-evidence.zip",
-            "BlockHarbor-$env:RELEASE_VERSION-platform-SHA256SUMS.txt"
-          )
-          if ($platformNames.Count -ne $expectedPlatformNames.Count -or @(Compare-Object $platformNames $expectedPlatformNames).Count -ne 0) { throw "Unexpected platform release asset allowlist." }
-          foreach ($platformName in $platformNames) {
-            $platformPath = Join-Path $release $platformName
-            if (-not (Test-Path -LiteralPath $platformPath -PathType Leaf)) { throw "Missing verified platform asset: $platformName" }
-            $files += $platformPath
+          if ($publicNames.Count -ne $expectedPublicNames.Count -or @(Compare-Object $publicNames $expectedPublicNames).Count -ne 0) { throw "Unexpected public release asset allowlist." }
+          $files = @()
+          foreach ($publicName in $publicNames) {
+            $publicPath = Join-Path $release $publicName
+            if (-not (Test-Path -LiteralPath $publicPath -PathType Leaf)) { throw "Missing verified public asset: $publicName" }
+            $files += $publicPath
           }
           $notes = "docs/releases/v$env:RELEASE_VERSION.md"
           if (!(Test-Path $notes)) { throw "Missing release notes: $notes" }

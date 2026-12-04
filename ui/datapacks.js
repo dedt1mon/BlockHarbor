@@ -48,7 +48,7 @@
   }
   function makeContext(host, target, dialog = null) {
     const ctx = {id: target.id, scope: target.scope, world: String(target.world || ""), host, dialog, data: null, preview: null,
-      page: "list", closed: false, busy: false, job: "", request: 0, timer: null, token: "", ownsJob: false};
+      selectedWorld: String(target.selectedWorld || target.world || ""), page: "list", closed: false, busy: false, job: "", request: 0, timer: null, token: "", ownsJob: false};
     panels.set(host, ctx);
     host.addEventListener("click", event => click(ctx, event));
     host.addEventListener("change", event => change(ctx, event));
@@ -71,7 +71,7 @@
   }
   function makeDialog(target) {
     if (dialogContext) retire(dialogContext);
-    modal(target.scope === "world" ? "Датапаки мира" : "Датапаки сборки", '<section class="datapack-panel datapack-dialog" data-datapack-dialog><div class="empty" role="status">Читаем датапаки…</div></section>', {size: "large"});
+    modal("Датапаки", '<section class="datapack-panel datapack-dialog" data-datapack-dialog><div class="empty" role="status">Читаем датапаки…</div></section>', {size: "large"});
     const host = document.querySelector("[data-datapack-dialog]");
     return dialogContext = makeContext(host, target, document.querySelector("#dialog"));
   }
@@ -79,6 +79,28 @@
     if (!id || !world) return;
     const ctx = makeDialog({id, scope: "world", world});
     await load(ctx);
+  }
+  async function openBuild(id) {
+    if (!id) return;
+    await load(makeDialog({id, scope: "build", world: ""}));
+  }
+  async function switchScope(ctx, scope) {
+    if (!alive(ctx) || ctx.busy || ctx.page !== "list" || !["world", "build"].includes(scope) || scope === "world" && !ctx.selectedWorld) return;
+    ++ctx.request;
+    ctx.scope = scope;
+    ctx.world = scope === "world" ? ctx.selectedWorld : "";
+    ctx.data = null;
+    ctx.host.innerHTML = '<div class="empty" role="status">Читаем датапаки…</div>';
+    return load(ctx);
+  }
+  function scopePicker(ctx) {
+    return `<div class="datapack-scopes" role="group" aria-label="Область датапаков">${button("scope-world", "Этот мир", "", `aria-pressed="${ctx.scope === "world"}" ${ctx.selectedWorld ? `title="${text(ctx.selectedWorld)}"` : 'disabled title="Сначала выбери мир"'}`)}${button("scope-build", "Все миры этой сборки", "", `aria-pressed="${ctx.scope === "build"}"`)}</div>`;
+  }
+  function inheritedManaged(ctx, row) {
+    // World state intentionally marks inherited rows read-only. A removal is
+    // reviewed only after fetching the writable build state and matching its
+    // filename and fingerprint, never by changing those flags locally.
+    return ctx.scope === "world" && row.source === "build" && /\.zip(?:\.disabled)?$/.test(row.name || "") && /^[a-f0-9]{64}$/.test(row.sha256 || "");
   }
   function error(ctx, message) {
     if (!alive(ctx)) return;
@@ -98,7 +120,11 @@
       : row.enabled === false ? "Отключён" : ctx.scope === "build" && ctx.data?.paxi?.status !== "ready"
         ? ctx.data?.paxi?.status === "missing" ? "Ожидает Paxi" : "Применение не подтверждено" : "Включён";
     const blocked = ctx.data?.running || ctx.data?.supported === false;
-    return `<article class="datapack-row${row.enabled === false ? " is-disabled" : ""}"><div class="datapack-row-info"><strong>${text(row.name || row.filename)}</strong><span>${text(row.description || row.filename || "")}</span><small>${text(origin)} · ${stateLabel}${size(row.size) ? " · " + text(size(row.size)) : ""}${row.worldgen ? " · Генерация мира" : ""}</small>${compatibility(row)}${row.reason ? `<small>${text(row.reason)}</small>` : ""}</div><div class="datapack-row-actions">${readonly ? '<span class="pill">' + (inherited ? "Из сборки" : "Конфигурация автора") + "</span>" : button(row.enabled === false ? "enable" : "disable", row.enabled === false ? "Включить" : "Отключить", row.enabled === false ? "check" : "close", `data-datapack-index="${index}" ${blocked ? "disabled" : ""}`) + button("remove", "Удалить", "trash", `data-datapack-index="${index}" ${blocked ? "disabled" : ""}`)}</div></article>`;
+    const attributes = `data-datapack-index="${index}" ${blocked ? "disabled" : ""}`;
+    const controls = readonly
+      ? '<span class="pill">' + (inherited ? "Из сборки" : "Конфигурация автора") + "</span>" + (inheritedManaged(ctx, row) ? button("remove", "Удалить", "trash", attributes) : "")
+      : button(row.enabled === false ? "enable" : "disable", row.enabled === false ? "Включить" : "Отключить", row.enabled === false ? "check" : "close", attributes) + button("remove", "Удалить", "trash", attributes);
+    return `<article class="datapack-row${row.enabled === false ? " is-disabled" : ""}"><div class="datapack-row-info"><strong>${text(row.name || row.filename)}</strong><span>${text(row.description || row.filename || "")}</span><small>${text(origin)} · ${stateLabel}${size(row.size) ? " · " + text(size(row.size)) : ""}${row.worldgen ? " · Генерация мира" : ""}</small>${compatibility(row)}${row.reason && !inheritedManaged(ctx, row) ? `<small>${text(row.reason)}</small>` : ""}</div><div class="datapack-row-actions">${controls}</div></article>`;
   }
   function paintList(ctx) {
     if (!alive(ctx) || !ctx.data) return;
@@ -108,11 +134,11 @@
     const inherited = rows.map((row, index) => ({row, index})).filter(({row}) => ctx.scope === "world" && row.source !== "world");
     const intro = ctx.scope === "world" ? "Пакеты устанавливаются только в этот мир. Дополнительный мод не нужен." : "Для всех существующих и новых миров этой сборки. Пакеты применятся при следующей загрузке мира.";
     const running = data.running ? [data.runningReason || "Выйди из Minecraft этой сборки перед изменением датапаков."] : [];
-    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${ctx.scope === "world" ? "Датапаки мира" : "Датапаки"}</h2><p class="datapack-target">${text(data.targetLabel)}</p><p>${intro}</p></div><div class="actions">${ctx.scope === "build" ? button("worlds", "Выбрать мир", "layers") : ""}${button("pick", "Добавить", "plus", `${data.supported === false || data.running ? "disabled" : ""}`)}${button("reload", "Обновить", "refresh")}</div></div>
-      ${warnings(running)}${data.supported === false && data.paxi?.status !== "unsupported" ? warnings([data.reason || data.paxi?.message || "Не удалось подготовить установку датапаков."]) : ""}
+    ctx.host.innerHTML = `${scopePicker(ctx)}<div class="datapack-heading"><div><h2>${ctx.scope === "world" ? "Датапаки мира" : "Датапаки сборки"}</h2><p class="datapack-target">${text(data.targetLabel)}</p><p>${intro}</p></div><div class="actions">${button("worlds", "Выбрать мир", "layers")}${button("pick", "Добавить", "plus", `${data.supported === false || data.running ? "disabled" : ""}`)}${button("reload", "Обновить", "refresh")}</div></div>
+      ${warnings(running)}${data.supported === false ? warnings([data.paxi?.status === "unsupported" ? "В этой сборке датапаки можно добавить в отдельный мир. Нажми «Выбрать мир»." : data.reason || data.paxi?.message || "Не удалось подготовить установку датапаков."]) : ""}
       ${ctx.scope === "build" && data.paxi?.status === "missing" ? `<div class="datapack-note"><strong>Для работы нужен Paxi</strong><p>${text(data.paxi.message || "Перед установкой датапака лаунчер предложит добавить совместимый Paxi и необходимые зависимости. Ты сможешь подтвердить или отменить установку.")}</p></div>` : ""}
       ${warnings(data.warnings)}<div class="datapack-list">${local.map(({row, index}) => packMarkup(ctx, row, index)).join("") || '<div class="empty">Датапаки пока не добавлены.</div>'}</div>
-      ${inherited.length ? `<section class="datapack-inherited"><h3>Из настроек сборки</h3><p>Эти пакеты действуют во всех её мирах. Управлять ими можно в разделе «Датапаки» сборки.</p><div class="datapack-list">${inherited.map(({row, index}) => packMarkup(ctx, row, index)).join("")}</div></section>` : ""}
+      ${inherited.length ? `<section class="datapack-inherited"><h3>Для всех миров этой сборки</h3><div class="datapack-list">${inherited.map(({row, index}) => packMarkup(ctx, row, index)).join("")}</div></section>` : ""}
       ${ctx.scope === "world" ? '<p class="datapack-footnote">Выбор датапаков внутри Minecraft сохраняется. Если пакет был отключён в самой игре, включи его там после загрузки мира.</p>' : ""}
       <p class="datapack-error" data-datapack-error role="alert" hidden></p><input type="file" data-datapack-file accept=".zip,application/zip" hidden>`;
   }
@@ -125,6 +151,7 @@
       if (!sameTarget(data, ctx)) throw Error("Ответ относится к другой сборке или миру. Открой датапаки ещё раз.");
       ctx.data = data;
       paintList(ctx);
+      return data;
     } catch (failure) {if (request === ctx.request) error(ctx, failure.message);}
   }
   function mount() {
@@ -193,8 +220,18 @@
     ctx.page = "change";
     ctx.operation = operation;
     ctx.row = row;
-    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${OPERATIONS[operation]} датапак?</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-review-file"><strong>${text(row.name)}</strong>${compatibility(row)}</div>${operation === "enable" ? '<p>Пакет будет доступен при следующей загрузке мира.</p>' : `<div class="datapack-warnings"><p>${RISK_WARNING}</p></div>`}${backupChoice(ctx)}${needsChangeRisk(operation, row) ? riskChoice() : ""}<p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>${text(targetName(ctx))}</span><div class="actions">${button("back", "Отмена")}${button("confirm-change", OPERATIONS[operation], operation === "remove" ? "trash" : "check", "data-datapack-confirm disabled")}</div></div>`;
+    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${OPERATIONS[operation]} датапак?</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-review-file"><strong>${text(row.name)}</strong>${compatibility(row)}</div>${operation === "enable" ? '<p>Пакет будет доступен при следующей загрузке мира.</p>' : `<div class="datapack-warnings"><p>${RISK_WARNING}</p></div>`}${backupChoice(ctx)}${needsChangeRisk(operation, row) ? riskChoice() : ""}<p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>${text(targetName(ctx))}</span><div class="actions">${button("back", "Отмена")}${button("confirm-change", OPERATIONS[operation], operation === "remove" ? "trash" : "check", "data-datapack-confirm disabled" + (operation === "remove" ? " data-datapack-removal" : ""))}</div></div>`;
     refreshConfirm(ctx);
+  }
+  async function reviewInheritedRemoval(ctx, listed) {
+    const data = await switchScope(ctx, "build");
+    if (!data || !alive(ctx) || ctx.scope !== "build") return;
+    const matches = cleanList(data.packs).filter(row => row.source === "build" && row.name === listed.name && row.sha256 === listed.sha256);
+    if (matches.length !== 1) return error(ctx, "Датапак изменился после открытия списка. Проверь актуальный файл и выбери действие заново.");
+    const row = matches[0];
+    if (row.readOnly || row.canChange === false) return error(ctx, row.reason || "Этот датапак сохраняется как часть авторской конфигурации.");
+    if (data.running || data.supported === false) return error(ctx, data.runningReason || data.reason || "Изменение датапаков сейчас недоступно.");
+    reviewChange(ctx, row, "remove");
   }
   function paintBusy(ctx, message = "Подготавливаем изменение…") {
     if (!alive(ctx)) return;
@@ -296,6 +333,7 @@
       if (action === "back") return await back(ctx);
       if (ctx.busy) return;
       if (action === "reload") return await load(ctx);
+      if (action === "scope-world" || action === "scope-build") return await switchScope(ctx, action === "scope-world" ? "world" : "build");
       if (action === "pick" && ctx.data?.supported !== false && !ctx.data?.running) return ctx.host.querySelector("[data-datapack-file]")?.click();
       if (action === "worlds") {
         if (ctx.dialog) closeDialog();
@@ -305,7 +343,10 @@
       if (action === "install" || action === "confirm-change") return await submit(ctx);
       if (Object.hasOwn(OPERATIONS, action)) {
         const row = cleanList(ctx.data?.packs)[Number(control.dataset.datapackIndex)];
-        if (row) reviewChange(ctx, row, action);
+        if (row) {
+          if (action === "remove" && inheritedManaged(ctx, row)) return await reviewInheritedRemoval(ctx, row);
+          reviewChange(ctx, row, action);
+        }
       }
     } catch (failure) {error(ctx, failure.message);}
   }
@@ -320,10 +361,11 @@
     if (input.matches("[data-datapack-consent], [data-datapack-risk]")) refreshConfirm(ctx);
   }
   document.addEventListener("click", event => {
-    const control = event.target.closest("[data-world-datapacks]");
+    const control = event.target.closest("[data-world-datapacks], [data-build-datapacks]");
     if (!control || control.disabled) return;
     const id = control.closest("[data-care-pid]")?.dataset.carePid;
-    openWorld(id, control.dataset.worldDatapacks).catch(failure => notice(failure.message, true));
+    const opened = control.hasAttribute("data-build-datapacks") ? openBuild(id) : openWorld(id, control.dataset.worldDatapacks);
+    opened.catch(failure => notice(failure.message, true));
   });
-  window.DatapacksUI = {render, mount, openWorld};
+  window.DatapacksUI = {render, mount, openWorld, openBuild};
 })();

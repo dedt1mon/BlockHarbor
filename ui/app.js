@@ -889,7 +889,7 @@ function generalSettings() {
     '"></label>' +
     '</div>' +
     '<fieldset class="steam-startup-setting" aria-label="Запуск Steam"><label class="inline-check"><input id="steamAutoStart" type="checkbox"' + (state.steamAutoStart === true ? " checked" : "") + '>Я согласен открывать Steam вместе с BlockHarbor</label></fieldset>' +
-    '<label class="inline-check"><input id="skinSharingEnabled" type="checkbox"' + (state.skinSharingEnabled !== false ? " checked" : "") + '>Публиковать ник и скин для друзей</label>' +
+    '<label class="inline-check skin-sharing-setting"><input id="skinSharingEnabled" type="checkbox"' + (state.skinSharingEnabled !== false ? " checked" : "") + '>Публиковать ник и скин для друзей</label>' +
     '<div class="actions">' +
     btn("saveSettings", "Сохранить настройки", "check", "main") +
     '<span id="authAction">' +

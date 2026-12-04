@@ -290,8 +290,8 @@
   .appearance-swatch-fill, .appearance-color-square, .appearance-hue { forced-color-adjust: none; }
   .appearance-popover { border-color: ButtonText; }
 }
-.steam-startup-setting .inline-check { white-space: normal; align-items: flex-start; line-height: 1.55; }
-.steam-startup-setting input { flex: 0 0 var(--checkbox-size); margin-top: 2px; }
+.steam-startup-setting .inline-check, .skin-sharing-setting { white-space: normal; align-items: flex-start; line-height: 1.55; }
+.steam-startup-setting input, .skin-sharing-setting > input { flex: 0 0 var(--checkbox-size); margin-top: 2px; }
 .steam-startup-setting > p { margin: 8px 0 0; }
 .steam-startup-setting legend { font-size: 13px; margin-bottom: 12px; font-weight: 600; }
 .uninstall-settings { width: 100%; }

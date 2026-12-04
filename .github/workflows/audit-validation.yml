@@ -39,7 +39,7 @@ jobs:
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: '21.0.13+9'
+          java-version: '21.0.13+100000002.0.LTS'
       - name: Rebuild every owned bridge class and test the shipped JAR on the real JVM
         run: python -u tools/verify_room_bridge_source.py --output artifacts/room-bridge-source.json
       - name: Python regressions and authenticated HTTP integration

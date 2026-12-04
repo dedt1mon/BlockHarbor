@@ -70,7 +70,9 @@ python tools/build_room_bridge.py --api /path/e4steam-api-1.1.0.jar --java /path
 Python-проверки находятся в `tests/test_room_bridge.py`.
 
 В pull request и перед публикацией релиза CI дополнительно выполняет
-`tools/verify_room_bridge_source.py` на закреплённом Temurin JDK 21.0.13+9.
+`tools/verify_room_bridge_source.py` на закреплённом Temurin JDK 21.0.13.1+2.
+Для `setup-java` используется точная версия из API Adoptium:
+`21.0.13+100000002.0.LTS`; суффикс build metadata является частью этого пина.
 Скрипт получает именно этот compile-only API с проверкой SHA-256, пересобирает
 JAR и сравнивает **все** его классы и ресурсы с поставляемым файлом. Лишняя,
 отсутствующая, изменённая или повторная запись останавливает проверку.

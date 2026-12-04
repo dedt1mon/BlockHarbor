@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import warnings
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from tools.verify_room_bridge_source import compare_artifacts
 
@@ -25,7 +25,11 @@ class RoomBridgeSourceTests(unittest.TestCase):
     def write(self, path, members):
         with ZipFile(path, "w") as archive:
             for name, content in members.items():
-                archive.writestr(name, content)
+                # ZipInfo's constructor normalizes backslashes on Windows. Keep
+                # the exact raw spelling so malformed fixtures test the reader.
+                info = ZipInfo(name)
+                info.filename = info.orig_filename = name
+                archive.writestr(info, content)
 
     def compare(self):
         return compare_artifacts(self.bundled, self.rebuilt, license_path=self.license)
@@ -78,6 +82,7 @@ class RoomBridgeSourceTests(unittest.TestCase):
         for name in ("../escaped.class", "/absolute.class", "nested\\alias.class", "directory/"):
             with self.subTest(name=name):
                 self.write(self.bundled, {**self.members, name: b"unexpected"})
+                self.assertIn(name.encode("utf-8"), self.bundled.read_bytes())
                 with self.assertRaisesRegex(ValueError, "Unexpected"):
                     self.compare()
 

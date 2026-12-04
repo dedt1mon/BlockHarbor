@@ -1148,9 +1148,10 @@ def main():
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/ui-refinements"))
+    parser.add_argument("--browser", default=next((shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser") if shutil.which(name)), None))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    executable = next((shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser") if shutil.which(name)), None)
+    executable = args.browser
     assert executable, "Chromium is required"
     report = []
     with sync_playwright() as driver:

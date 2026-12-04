@@ -199,10 +199,10 @@ class SignPathArtifactPolicyTests(unittest.TestCase):
                         patch.object(smoke, "test_runtime"), patch.object(smoke.subprocess, "run", side_effect=uninstall), \
                         patch("builtins.print"):
                     smoke.main()
-                verified = [Path(call.args[0]) for call in signer.verify.call_args_list]
-                self.assertEqual(verified[:2], [setup, portable])
+                verified = [Path(call.args[0]).resolve() for call in signer.verify.call_args_list]
+                self.assertEqual(verified[:2], [setup.resolve(), portable.resolve()])
                 self.assertEqual(verified[2].name, "BlockHarbor.exe")
-                self.assertNotEqual(verified[2], portable)
+                self.assertNotEqual(verified[2], portable.resolve())
                 self.assertEqual([p.name for p in verified[3:]], ["Uninstall.exe", "Uninstall.exe"] if inline else [])
 
 

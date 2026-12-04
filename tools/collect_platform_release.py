@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Collect exact-source platform evidence before the Windows release is published.
 
-Only the standalone Linux TEST bundle is a public installer. The internal Mac
+Only the standalone Linux TEST bundle is a public installer. Safe diagnostics
+are retained in the verified Actions artifact by prepare_release_downloads.py.
+The internal Mac
 DMG is verified in a temporary directory, then discarded. Loopback repositories,
 descriptors, keys and arbitrary artifact contents never become release assets.
 GitHub CLI owns authentication and redirects; credentials and signed URLs are
@@ -606,7 +608,7 @@ def collect(client, expected, output, deadline):
                     "sourceCommit": expected.sha, "sourceBranch": expected.branch,
                     "version": expected.version, "platforms": provenance,
                     "linuxPublicUpdateChannel": False, "macosPublicInstaller": False,
-                    "publicAssets": names}
+                    "collectedAssets": names}
         with zipfile.ZipFile(stage / names[2], "x", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("platform-provenance.json", json.dumps(identity, indent=2) + "\n")
             for platform, entries in reports.items():

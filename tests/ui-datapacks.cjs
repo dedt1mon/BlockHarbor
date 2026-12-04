@@ -52,7 +52,7 @@ function harness() {
     get host() {return host;}, get refreshes() {return refreshes;}, get lastJob() {return context.lastJob;},
     render: profile => context.window.DatapacksUI.render(profile),
     open: (id = target.id, world = target.world) => context.window.DatapacksUI.openWorld(id, world),
-    async loaded(data = state()) {const opened = context.window.DatapacksUI.openWorld(data.id, data.world); requests.at(-1).resolve(data); await opened;},
+    async loaded(data = state()) {const opened = data.scope === "build" ? context.window.DatapacksUI.openBuild(data.id) : context.window.DatapacksUI.openWorld(data.id, data.world); requests.at(-1).resolve(data); await opened;},
     async preview(data = preview()) {const pending = this.file(); requests.at(-1).resolve(data); await pending;},
     file(file = {name: "pack.zip", size: 512}) {const input = node({datapackFile: ""}); input.files = [file]; return host.listeners.change({target: input});},
     click(action, index = "0") {return host.listeners.click({target: node({datapackAction: action, datapackIndex: index})});},
@@ -89,16 +89,68 @@ test("world requests retain exact build/world and reject a different destination
   assert.equal(helpers.sameTarget(state({scope: "build", world: ""}), target), false);
 });
 
-test("inherited and author-configured files have no mutation controls", async () => {
+test("author-configured and unverified inherited files have no mutation controls", async () => {
   const h = harness();
   await h.loaded(state({packs: [
-    {...state().packs[0], source: "build", readOnly: true, name: '<img src=x onerror="evil">'},
+    {...state().packs[0], source: "build", readOnly: true, sha256: "", name: '<img src=x onerror="evil">'},
     {...state().packs[0], source: "configured", readOnly: true},
   ]}));
-  assert.match(h.host.innerHTML, /Из настроек сборки/);
+  assert.match(h.host.innerHTML, /Для всех миров этой сборки/);
   assert.doesNotMatch(h.host.innerHTML, /data-datapack-action="(?:disable|remove)"/);
   assert.doesNotMatch(h.host.innerHTML, /<img/);
   assert.match(h.host.innerHTML, /&lt;img/);
+});
+
+test("a build without a selected world opens the shared manager without inventing a world", async () => {
+  const h = harness();
+  await h.loaded(state({scope: "build", world: "", packs: []}));
+  assert.match(h.requests[0].url, /id=build-a&scope=build&world=$/);
+  assert.match(h.host.innerHTML, /data-datapack-action="scope-world"[^>]*disabled/);
+  assert.match(h.host.innerHTML, /data-datapack-action="worlds"/);
+  await h.click("scope-world");
+  assert.equal(h.requests.length, 1);
+});
+
+test("scope switching preserves the selected world and ignores stale responses", async () => {
+  const h = harness(); await h.loaded();
+  const toBuild = h.click("scope-build");
+  assert.match(h.requests[1].url, /scope=build&world=$/);
+  const toWorld = h.click("scope-world");
+  assert.match(h.requests[2].url, /scope=world&world=/);
+  h.requests[2].resolve(state()); await toWorld;
+  h.requests[1].resolve(state({scope: "build", world: "", targetLabel: "Устаревшая область сборки"})); await toBuild;
+  assert.match(h.host.innerHTML, /Датапаки мира/);
+  assert.doesNotMatch(h.host.innerHTML, /Устаревшая область сборки/);
+});
+
+test("inherited ZIP removal is revalidated and explicitly confirmed for all worlds", async () => {
+  const pack = {...state().packs[0], name: "shared.zip", source: "build"};
+  const h = harness();
+  await h.loaded(state({packs: [{...pack, readOnly: true, canChange: false}]}));
+  assert.match(h.host.innerHTML, /data-datapack-action="remove"/);
+  const remove = h.click("remove");
+  assert.match(h.requests[1].url, /scope=build&world=$/);
+  assert.equal(h.requests.filter(row => row.url.endsWith("/change")).length, 0);
+  h.requests[1].resolve(state({scope: "build", world: "", targetLabel: "Все миры сборки «Первая сборка»", packs: [pack]}));
+  await remove;
+  assert.match(h.host.innerHTML, /Все миры сборки «Первая сборка»/);
+  assert.match(h.host.innerHTML, /Создать копии всех миров этой сборки/);
+  assert.equal(h.host.querySelector("[data-datapack-confirm]").disabled, true);
+  await h.check("[data-datapack-risk]", true);
+  h.click("confirm-change");
+  assert.deepEqual(JSON.parse(h.requests[2].options.body), {id: target.id, scope: "build", world: "", name: "shared.zip", operation: "remove", expectedSha256: pack.sha256, backup: true, consentPaxi: false, acknowledgeRisk: true});
+});
+
+test("an inherited file changed or made read-only cannot be removed by its stale world row", async () => {
+  const pack = {...state().packs[0], name: "shared.zip", source: "build"};
+  for (const changed of [{...pack, sha256: "b".repeat(64)}, {...pack, readOnly: true, reason: "Порядок автора сохранён"}]) {
+    const h = harness(); await h.loaded(state({packs: [{...pack, readOnly: true}]}));
+    const remove = h.click("remove");
+    h.requests[1].resolve(state({scope: "build", world: "", packs: [changed]})); await remove;
+    assert.doesNotMatch(h.host.innerHTML, /data-datapack-confirm/);
+    assert.ok(h.host.querySelector("[data-datapack-error]").textContent);
+    assert.equal(h.requests.filter(row => row.url.endsWith("/change")).length, 0);
+  }
 });
 
 test("late preview after closing discards the token without installing", async () => {

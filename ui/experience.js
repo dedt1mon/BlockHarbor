@@ -314,10 +314,12 @@
       const data = await query("experienceState", {id:active()?.id}); if (!el.isConnected) return;
       const hint = $("#gameWardrobeHint"), game = data.gameWardrobe;
       if (hint && game) {
-        hint.hidden = !game.hint && !game.supported;
+        // Keep actionable availability feedback without repeating game-menu
+        // instructions beneath the wardrobe on every visit.
         hint.textContent = game.supported
-          ? `${game.ready ? "" : game.running ? "Для подключения гардероба один раз перезапусти сборку. " : "Гардероб подключится при запуске сборки. "}${game.hint} Выбор в игровом меню меняет скин сразу, без выхода из мира.`
-          : game.hint;
+          ? game.ready ? "" : game.running ? "Для подключения гардероба один раз перезапусти сборку." : "Гардероб подключится при запуске сборки."
+          : game.hint || "";
+        hint.hidden = !hint.textContent;
       }
       el.innerHTML = data.wardrobe.length ? data.wardrobe.map(s=>`<article class="wardrobe-card">${media(s.preview)?`<img src="${media(s.preview)}" alt="" loading="lazy">`:ic("user")}<strong>${esc(s.name)}</strong><small>${s.model==="slim"?"Slim":"Classic"}</small><div class="wardrobe-actions">${expButton("useSkin","Надеть","check",`data-skin="${s.id}"`)}${expButton("deleteSkin","Удалить","trash",`data-skin="${s.id}" ${wardrobeDeletes.has(s.id) ? "disabled" : ""}`)}</div></article>`).join("") : '<p class="note">В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.</p>';
     } catch(e) { if(el.isConnected) el.textContent = e.message; }
@@ -328,7 +330,7 @@
   }
   function gallery() {
     if (!active()) return head("Скриншоты") + '<div class="empty">У вас пока нет скриншотов</div>';
-    return head("Скриншоты", homeBuildPicker(), "Снимки Minecraft из папки screenshots выбранной сборки.") + `<div id="galleryControls" class="gallery-controls" aria-label="Управление скриншотами"></div><div id="screenshots" class="gallery-grid"><div class="empty">Читаем снимки…</div></div>`;
+    return head("Скриншоты", homeBuildPicker()) + `<div id="galleryControls" class="gallery-controls" aria-label="Управление скриншотами"></div><div id="screenshots" class="gallery-grid"><div class="empty">Читаем снимки…</div></div>`;
   }
   function screenshotActions(pid, name, token) {
     const attributes = `data-gallery-name="${esc(name)}" data-gallery-token="${esc(token)}" data-gallery-profile="${esc(pid)}" ${galleryState(pid).busy ? "disabled" : ""}`;

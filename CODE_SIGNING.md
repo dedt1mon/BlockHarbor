@@ -2,6 +2,7 @@
 
 ## Current status
 
+The maintainer submitted the SignPath Foundation application on December 4, 2026.
 SignPath Foundation integration is prepared, but no Foundation approval,
 certificate, organization or production signing token has been obtained for
 BlockHarbor. The default release mode is `none`; these builds are unsigned.

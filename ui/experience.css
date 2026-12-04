@@ -294,15 +294,17 @@
 .steam-startup-setting input, .skin-sharing-setting > input { flex: 0 0 var(--checkbox-size); margin-top: 2px; }
 .steam-startup-setting > p { margin: 8px 0 0; }
 .steam-startup-setting legend { font-size: 13px; margin-bottom: 12px; font-weight: 600; }
-.uninstall-settings { width: 100%; }
-.uninstall-settings p { max-width: none; }
+.settings-toolbar { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 24px; }
+.settings-toolbar > .settings-tabs { margin-bottom: 0; flex: 0 1 auto; min-width: 0; }
+.settings-uninstall { margin-left: auto; min-width: 0; }
+.settings-uninstall .btn { min-height: var(--control-height); }
 .welcome-panel { width: 100%; padding: clamp(20px, 3vw, 32px); border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at 10% 0, var(--selection-fill), transparent 75%), var(--card); }
 .welcome-panel h2 { margin: 0 0 16px; font-size: clamp(24px, 3vw, 38px); letter-spacing: -.035em; line-height: 1.15; }
 .welcome-panel p { width: 100%; max-width: none; font-size: 14px; line-height: 1.8; color: var(--muted); }
 .welcome-panel p + p { margin-top: 16px; }
 .welcome-panel .welcome-lead { margin: 0 0 24px; color: var(--text); font-size: 18px; }
 .welcome-panel strong { color: var(--text); font-weight: 600; }
-.welcome-panel .welcome-signoff { margin: 28px 0 0; color: var(--text); }
+.welcome-panel .welcome-signoff { margin: 16px 0 0; }
 .wardrobe-panel > .note, .account-entry > p { max-width: none; width: 100%; }
 .notification-anchor { position: relative; display: inline-flex; align-items: center; flex: none; }
 .notification-arrival { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); transform-origin: right center; z-index: 80; width: max-content; max-width: min(360px, calc(100vw - 140px)); padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 10px; color: var(--text); background: var(--card); box-shadow: 0 5px 18px #0002; font-size: 12px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; pointer-events: none; }
@@ -322,4 +324,41 @@
 .gallery-grid > .empty { grid-column: 1 / -1; }
 @media (forced-colors: active) {
   :root[data-theme] :is(select.field, .build-picker select) { background-image: none; }
+}
+
+/* The cube keeps its familiar geometry while its faces follow the selected
+   accent. A contrast-adjusted edge keeps black/white accents distinguishable. */
+.brand-mark { color: var(--lime); }
+.brand-mark path { stroke: currentColor; stroke-width: .7; stroke-linejoin: round; }
+.brand-face-left { fill: var(--accent-fill, var(--lime)); }
+.brand-face-right { fill: color-mix(in srgb, var(--accent-fill, var(--lime)) 72%, #000); }
+.brand-face-top { fill: color-mix(in srgb, var(--accent-fill, var(--lime)) 72%, #fff); }
+.game-panel-title { display: flex; align-items: center; gap: 12px; }
+.game-panel-title > i { color: var(--lime); }
+.game-panel-title > i svg { width: 27px; height: 27px; }
+
+/* Destructive controls share the same user accent as other actions. Semantic
+   errors/warnings keep their own colors; only clickable deletion is themed. */
+:root :is(.btn.danger, .btn.remove-confirm, .icon-button.danger, .build-remove,
+  .gallery-delete, .care-item-delete, .care-point-delete,
+  [data-care="remove"], [data-experience="deleteSkin"], [data-experience="deleteSelectedScreenshots"],
+  [data-experience="purgeScreenshots"], [data-datapack-action="remove"], [data-datapack-removal]) {
+  color: var(--ink);
+  background: var(--accent-fill, var(--lime));
+  border: 1px solid var(--accent-border, var(--lime));
+}
+:root :is(.btn.danger, .btn.remove-confirm, .icon-button.danger, .build-remove,
+  .gallery-delete, .care-item-delete, .care-point-delete,
+  [data-care="remove"], [data-experience="deleteSkin"], [data-experience="deleteSelectedScreenshots"],
+  [data-experience="purgeScreenshots"], [data-datapack-action="remove"], [data-datapack-removal]):hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--accent-hover, var(--accent-fill, var(--lime)));
+  border-color: var(--accent-border, var(--lime));
+}
+@media (max-width: 520px) {
+  .settings-toolbar { align-items: stretch; }
+  .settings-toolbar > .settings-tabs, .settings-uninstall { width: 100%; }
+  .settings-uninstall .btn { width: 100%; }
+  .game-panel-title { gap: 9px; }
+  .game-panel-title > i svg { width: 23px; height: 23px; }
 }

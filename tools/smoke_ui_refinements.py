@@ -738,15 +738,10 @@ def check_screens(page, api, output, width, height, case):
     assert wardrobe["y"] >= character["y"] + character["height"], (character, wardrobe)
     assert abs(wardrobe["x"] - character["x"]) <= 1
     page.locator(".wardrobe-card").first.wait_for(state="visible")
-    # This fixture has an active build and a supported in-game wardrobe. Check
-    # its actual visible instruction before measuring, not an empty-build hint.
+    # A ready wardrobe no longer repeats game-menu instructions in the UI.
     wardrobe_hint = page.locator("#gameWardrobeHint")
-    assert wardrobe_hint.is_visible(), "The supported wardrobe fixture lost its game instruction"
-    assert wardrobe_hint.evaluate("""el => {
-      const parent=el.parentElement, style=getComputedStyle(parent);
-      const available=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
-      return Math.abs(el.getBoundingClientRect().width-available) <= 2 && getComputedStyle(el).maxWidth === 'none';
-    }"""), "Wardrobe paragraph was constrained instead of using the panel width"
+    assert wardrobe_hint.is_hidden() and not wardrobe_hint.inner_text()
+    assert page.locator('[data-act="officialSkin"]').count() == 0
     heading = page.locator(".wardrobe-heading")
     case["wardrobeHeading"] = row_metrics(heading, ":scope > h3, :scope > button")
     assert heading.evaluate("""el => {const card=el.closest('.panel'), c=card.getBoundingClientRect(), s=getComputedStyle(card);

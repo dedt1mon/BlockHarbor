@@ -213,6 +213,7 @@ class CollectorFixture(unittest.TestCase):
             self.assertTrue(all(name.endswith(".json") for name in archive.namelist()))
             evidence = json.loads(archive.read("platform-provenance.json"))
             self.assertEqual(evidence["sourceCommit"], SHA)
+            self.assertEqual(evidence["collectedAssets"], names)
             self.assertFalse(evidence["macosPublicInstaller"])
             self.assertFalse(evidence["linuxPublicUpdateChannel"])
             internal = json.loads(archive.read("macos/" + collector.MAC_REPORTS[0]))

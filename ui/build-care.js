@@ -137,7 +137,7 @@ window.BuildCareUI = (() => {
   }
   function worlds(profile = active()) {
     if (!profile) return '<div class="empty">Создай сборку, чтобы управлять её мирами.</div>';
-    return `<section class="care-worlds" data-care-pid="${text(profile.id)}" data-care-worlds><div class="care-worlds-head"><div><h2>Миры · ${text(profile.name)}</h2></div><div class="actions">${actionButton("backup-all", "Скопировать все миры", "copy")}${actionButton("history", "Все копии", "refresh")}</div></div><div data-care-world-list><div class="empty">Читаем список миров…</div></div></section>`;
+    return `<section class="care-worlds" data-care-pid="${text(profile.id)}" data-care-worlds><div class="care-worlds-head"><div><h2>Миры · ${text(profile.name)}</h2></div><div class="actions"><button type="button" class="btn" data-build-datapacks>${ic("layers")}Датапаки</button>${actionButton("backup-all", "Скопировать все миры", "copy")}${actionButton("history", "Все копии", "refresh")}</div></div><div data-care-world-list><div class="empty">Читаем список миров…</div></div></section>`;
   }
   async function mountWorlds(container) {
     const pid = container.dataset.carePid, request = ++worldsRequest;

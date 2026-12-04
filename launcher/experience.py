@@ -836,7 +836,7 @@ class Experience:
             if action == "experienceUseSkin":
                 message = "Скин выбран для следующего запуска."
                 if wardrobe.get("ready") and wardrobe.get("running"):
-                    message = "Скин добавлен в гардероб игры. " + wardrobe["hint"] + " Выбор в игровом меню применяется сразу."
+                    message = "Скин добавлен в гардероб игры. Выбери его в игровом меню."
             return {"ok": True, "message": message, "gameWardrobe": wardrobe}
         if action == "experienceShortcut":
             return self.shortcut(p["id"])

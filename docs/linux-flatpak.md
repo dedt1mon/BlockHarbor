@@ -9,6 +9,23 @@ GitHub namespace. Его нельзя менять при обычном обн�
 Flathub не выполнялась. Использование Flathub как источника GNOME runtime
 не означает размещение там BlockHarbor.
 
+## Скачать отдельный пакет
+
+В [релизе 2.7.4](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.4)
+пакет называется **`BlockHarbor-Setup-Linux-x86_64-2.7.4-test.flatpak`** и находится
+сразу после Windows-установщика. Проверить файл можно по общему `SHA256SUMS.txt`.
+Отчёты сборки, локального обновления и платформенной проверки доступны в
+артефакте `verified-release-packages-2.7.4` соответствующего запуска
+[GitHub Actions](https://github.com/dedt1mon/BlockHarbor/actions/workflows/release.yml).
+
+```sh
+flatpak install --user ./BlockHarbor-Setup-Linux-x86_64-2.7.4-test.flatpak
+flatpak run io.github.dedt1mon.BlockHarbor
+```
+
+Пакет остаётся тестовым; новое имя файла не меняет ID приложения и расположение
+его данных. Постоянный публичный канал обновлений пока не опубликован.
+
 ## Состав пакета и данные
 
 Пакет использует GNOME Platform/SDK 49, GTK3, WebKitGTK 4.1, PyGObject и Python 3.13.
@@ -62,7 +79,7 @@ remote: следующий пакет устанавливают из того �
 4. Запускает Python внутри установленного sandbox, проверяет GTK/WebKit и
    зависимости, XDG-путь, недоступность контрольного файла в домашней папке
    и создаёт отмеченные тестовые данные.
-5. Собирает второй пакет той же версии 2.7.2 с другой меткой сборки и OSTree commit
+5. Собирает второй пакет той же версии лаунчера с другой меткой сборки и OSTree commit
    в **тот же** репозиторий с **тем же** ключом/ID/веткой,
    выполняет `flatpak update`, проверяет новый commit, прежний origin,
    фактическую метку загруженного пакета и неизменность тестовых файлов.

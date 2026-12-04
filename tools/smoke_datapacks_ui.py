@@ -143,7 +143,7 @@ def run(output, browser_path=None):
         browser = driver.chromium.launch(executable_path=browser_path, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
         report["browser_version"] = browser.version
         try:
-            for width, height in ((1366, 768), (1024, 640), (640, 360)):
+            for width, height in ((1366, 768), (1024, 640), (640, 360), (360, 720)):
                 context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
                 page = context.new_page()
                 errors = []
@@ -156,21 +156,23 @@ def run(output, browser_path=None):
                 before_nav = page.locator("aside nav button").evaluate_all("rows => rows.map(el => [el.dataset.view, el.textContent.trim()])")
                 page.locator('aside [data-view="builds"]').click()
                 page.locator('[data-build-settings="profile-a"]').click()
-                page.locator('[data-kind="datapacks"]').click()
-                page.locator('[data-datapack-panel] [data-datapack-file]').wait_for(state="attached")
-                assert fixture.profile["name"] in page.locator("[data-datapack-panel]").inner_text()
-                assert "всех существующих и новых миров этой сборки" in page.locator("[data-datapack-panel]").inner_text()
-                toolbar = page.locator("[data-datapack-panel] .datapack-heading .actions")
+                assert page.locator('[data-kind="datapacks"]').count() == 0
+                page.locator('[data-kind="worlds"]').click()
+                page.locator('[data-build-datapacks]').click()
+                page.locator('[data-datapack-dialog] [data-datapack-file]').wait_for(state="attached")
+                assert fixture.profile["name"] in page.locator("[data-datapack-dialog]").inner_text()
+                assert "всех существующих и новых миров этой сборки" in page.locator("[data-datapack-dialog]").inner_text()
+                assert page.locator('[data-datapack-action="scope-world"]').is_disabled()
+                toolbar = page.locator("[data-datapack-dialog] .datapack-heading .actions")
                 assert toolbar.locator("button").all_text_contents() == ["Выбрать мир", "Добавить", "Обновить"]
                 world_button = toolbar.locator('[data-datapack-action="worlds"]').bounding_box()
                 add_button = toolbar.locator('[data-datapack-action="pick"]').bounding_box()
                 assert world_button["x"] < add_button["x"] or world_button["y"] < add_button["y"]
-                geometry(page)
+                geometry(page, dialog=True)
                 page.screenshot(path=str(output / f"{width}x{height}-build.png"))
 
                 def choose(name):
-                    host = "[data-datapack-dialog]" if page.locator("#dialog").evaluate("el => el.open") else "[data-datapack-panel]"
-                    page.locator(host + " [data-datapack-file]").set_input_files({"name": name, "mimeType": "application/zip", "buffer": b"fixture"})
+                    page.locator("[data-datapack-dialog] [data-datapack-file]").set_input_files({"name": name, "mimeType": "application/zip", "buffer": b"fixture"})
                     page.locator("[data-datapack-confirm]").wait_for(state="attached")
 
                 choose("global-generation.zip")
@@ -199,7 +201,7 @@ def run(output, browser_path=None):
                 page.locator("[data-datapack-dialog] [data-datapack-file]").wait_for(state="attached")
                 assert "Мой первый мир" in page.locator(".datapack-target").inner_text()
                 assert page.locator(".datapack-inherited").count() == 1
-                assert page.locator(".datapack-inherited [data-datapack-action=remove]").count() == 0
+                assert page.locator(".datapack-inherited [data-datapack-action=remove]").count() == 1
                 choose("world-only.zip")
                 assert page.locator("[data-datapack-consent]").count() == 0
                 assert page.locator("[data-datapack-backup]").is_checked()
@@ -236,6 +238,22 @@ def run(output, browser_path=None):
                     page.locator("[data-datapack-file]").wait_for(state="attached")
                     assert fixture.changes[-1]["world"] == fixture.worlds[0]
                 assert not fixture.packs[fixture.worlds[0]]
+                # Removing an inherited ZIP resolves the writable build state,
+                # shows the all-world destination, and preserves world selection.
+                page.locator(".datapack-inherited [data-datapack-action=remove]").click()
+                page.locator("[data-datapack-confirm]").wait_for(state="attached")
+                assert "Все её миры" in page.locator(".datapack-target").inner_text()
+                assert "копии всех миров этой сборки" in page.locator("[data-datapack-dialog]").inner_text()
+                assert page.locator("[data-datapack-confirm]").is_disabled()
+                page.locator("[data-datapack-risk]").check()
+                page.locator("[data-datapack-confirm]").click()
+                page.locator("[data-datapack-file]").wait_for(state="attached")
+                assert fixture.changes[-1]["scope"] == "build" and fixture.changes[-1]["world"] == ""
+                assert not fixture.packs["build"] and not fixture.packs["Второй мир"]
+                page.locator('[data-datapack-action="scope-world"]').click()
+                page.locator("[data-datapack-file]").wait_for(state="attached")
+                assert "Мой первый мир" in page.locator(".datapack-target").inner_text()
+                assert page.locator(".datapack-inherited").count() == 0
                 fixture.running = True
                 page.locator("[data-datapack-action=reload]").click()
                 wait_for_ui(page, "document.querySelector('[data-datapack-action=pick]').disabled")
@@ -244,16 +262,24 @@ def run(output, browser_path=None):
                 fixture.running = False
 
                 fixture.profile["loader"] = "vanilla"
-                page.locator('[data-kind="datapacks"]').click()
-                page.locator("[data-datapack-panel] [data-datapack-action=worlds]").wait_for(state="visible")
-                assert page.locator("[data-datapack-panel] [data-datapack-action=pick]").is_disabled()
-                page.locator("[data-datapack-panel] [data-datapack-action=worlds]").click()
+                page.locator('[data-build-datapacks]').click()
+                page.locator("[data-datapack-dialog] [data-datapack-action=worlds]").wait_for(state="visible")
+                assert page.locator("[data-datapack-dialog] [data-datapack-action=pick]").is_disabled()
+                page.locator("[data-datapack-dialog] [data-datapack-action=worlds]").click()
                 page.locator("[data-world-datapacks]").first.wait_for(state="visible")
+                fixture.worlds = []
+                page.evaluate("render()")
+                page.locator('[data-build-datapacks]').click()
+                page.locator("[data-datapack-file]").wait_for(state="attached")
+                assert page.locator('[data-datapack-action="scope-world"]').is_disabled()
+                assert all(call["query"].get("scope") != "world" or call["query"].get("world") for call in fixture.datapack_calls)
+                geometry(page, dialog=True)
+                page.locator("#dialogClose").click()
                 assert page.locator("aside nav button").evaluate_all("rows => rows.map(el => [el.dataset.view, el.textContent.trim()])") == before_nav
                 assert not fixture.errors, fixture.errors
                 assert not errors, errors
                 report["cases"].append({"viewport": [width, height], "status": "PASS", "installations": len(fixture.installs), "changes": len(fixture.changes),
-                    "checks": ["no datapack calls on Home", "build target", "Paxi consent", "worldgen consent", "backup defaults", "per-world target", "inherited read-only", "incompatible blocked", "name conflict blocked", "disable-enable-remove", "running blocked", "vanilla individual-world alternative", "responsive geometry", "navigation unchanged"]})
+                    "checks": ["no datapack calls on Home", "single Worlds entry", "build target", "Paxi consent", "worldgen consent", "backup defaults", "per-world target", "inherited deletion uses confirmed build scope", "world selection retained", "incompatible blocked", "name conflict blocked", "disable-enable-remove", "running blocked", "vanilla individual-world alternative", "empty build entry", "responsive geometry", "navigation unchanged"]})
                 context.close()
         finally:
             browser.close()

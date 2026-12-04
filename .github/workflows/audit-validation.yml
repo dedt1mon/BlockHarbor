@@ -73,13 +73,23 @@ jobs:
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_build_import_ui.py --browser "$bh_browser" --output artifacts/import-ui
           python tools/smoke_catalog_loaders.py --browser "$bh_browser" --output artifacts/catalog-loaders
-      - name: Appearance extremes and edited user flows
+      - name: Appearance extremes and edited launcher actions
         if: ${{ !cancelled() }}
         shell: bash
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_ui_desktop.py --browser "$bh_browser" --output artifacts/desktop-ui
+      - name: Compact downloads, notifications and gallery actions
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_ui_refinements.py --browser "$bh_browser" --output artifacts/refinements-ui
+      - name: Datapack scopes and deletion controls
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_datapacks_ui.py --browser "$bh_browser" --output artifacts/datapacks-ui
       - name: Save browser evidence
         if: always()

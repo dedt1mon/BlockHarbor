@@ -240,7 +240,38 @@ def check_live_layout(page, api, output, label):
     return {"sameDocument": True, "wheelChecks": wheel_checks, "steps": observations}
 
 
+def wait_for_accent_actions(page):
+    # Live dragging updates the chosen HEX before the browser commits the next
+    # painted frame. Even reduced motion retains a .01ms CSS transition. Wait
+    # for the exact current target, including hover, without accepting an old
+    # drag point or replacing the application's animation settings.
+    try:
+        wait_for_ui(page, """() => {
+          const tokenColor=key=>{const hex=document.documentElement.style.getPropertyValue(key).trim();
+            return 'rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';};
+          return ['[data-act="saveSettings"]','[data-act="uninstallLauncher"]'].every(selector=>{
+            const el=document.querySelector(selector); if(!el)return false;
+            const style=getComputedStyle(el), hovered=el.matches(':hover')&&!el.disabled;
+            return style.backgroundColor===tokenColor(hovered?'--accent-hover':'--accent-fill') && style.color===tokenColor('--ink');
+          });
+        }""", timeout=3000)
+    except Exception as error:
+        observed = page.evaluate("""() => {
+          const root=document.documentElement.style;
+          return {tokens:Object.fromEntries(['--accent-fill','--accent-hover','--ink'].map(key=>[key,root.getPropertyValue(key)])),
+            controls:['[data-act="saveSettings"]','[data-act="uninstallLauncher"]'].map(selector=>{
+              const el=document.querySelector(selector); if(!el)return {selector,missing:true};
+              const style=getComputedStyle(el);
+              return {selector,background:style.backgroundColor,color:style.color,hovered:el.matches(':hover'),disabled:el.disabled,
+                transitionProperty:style.transitionProperty,transitionDuration:style.transitionDuration,
+                animations:el.getAnimations().map(a=>({state:a.playState,time:a.currentTime,progress:a.effect?.getComputedTiming().progress}))};
+            })};
+        }""")
+        raise AssertionError("Accent preview did not reach its exact target: " + json.dumps(observed, ensure_ascii=False)) from error
+
+
 def colors_and_contrast(page):
+    wait_for_accent_actions(page)
     result = page.evaluate("""() => {
       const read = (selector, backgroundSelector = selector) => {
         const style = getComputedStyle(document.querySelector(selector));
@@ -482,8 +513,6 @@ def check_color_picker(page, key, restored_color, output, label):
     assert button.get_attribute("data-color-value") == selected.lower()
     if key != "textColor":
         assert page.evaluate("([key,value]) => document.documentElement.style.getPropertyValue(({themeColor:'--bg',surfaceColor:'--card',accentColor:'--accent-fill'})[key]) === value", [key, selected.lower()])
-    rendered = colors_and_contrast(page)
-    assert all(ratio >= 4.5 for ratio in rendered["contrast"].values()), rendered
     channels = [int(selected[start:start + 2], 16) for start in (1, 3, 5)]
     expected_swatch = "rgb(" + ", ".join(str(channel) for channel in channels) + ")"
     # Input state updates synchronously. The universal reduced-motion rule
@@ -495,6 +524,8 @@ def check_color_picker(page, key, restored_color, output, label):
     }""", arg=[key, expected_swatch], timeout=3000)
     swatch = button.locator(".appearance-swatch-fill").evaluate("el=>getComputedStyle(el).backgroundColor")
     assert swatch == expected_swatch, (swatch, selected)
+    rendered = colors_and_contrast(page)
+    assert all(ratio >= 4.5 for ratio in rendered["contrast"].values()), rendered
     page.keyboard.press("Escape")
     assert panel.is_hidden() and button.get_attribute("aria-expanded") == "false"
     assert button.evaluate("el=>document.activeElement===el"), "Escape did not return focus to the color field"

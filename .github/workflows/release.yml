@@ -101,7 +101,7 @@ jobs:
         run: python tools/smoke_ui_layout.py
       - name: Check compact downloads, pagination, bell notifications and multiple launch controls
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        run: python -u tools/smoke_ui_refinements.py --output artifacts/ui-refinements
+        run: python -u tools/smoke_ui_refinements.py --browser "$(command -v google-chrome)" --output artifacts/ui-refinements
       - name: Verify the selected add-ons dialog in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |

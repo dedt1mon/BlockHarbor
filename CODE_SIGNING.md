@@ -33,6 +33,13 @@ source revision on GitHub-hosted runners. SignPath mode accepts the `main` branc
 of `dedt1mon/BlockHarbor` only. SignPath must independently enforce this repository,
 branch and trusted build system in its policy.
 
+The owned room-status bridge is independently recompiled in both PR and release
+validation using a pinned JDK and a SHA-256-pinned compile-only dependency. Every
+shipped class and resource must match the source build; unexpected or duplicate
+JAR members fail the gate. The real JVM contract runs against the shipped JAR.
+The only packaging allowance is the new root MIT license, supplied separately
+with the application and included inside newly rebuilt bridge archives.
+
 The workflow signs `BlockHarbor.exe`, verifies its returned payload and embedded
 signature, packages that signed executable, and separately requests the signature
 for `BlockHarbor-Setup-VERSION.exe`. The artifact configurations restrict exact

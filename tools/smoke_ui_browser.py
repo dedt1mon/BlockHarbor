@@ -63,6 +63,7 @@ class FixtureAPI:
         self.preview_error = ""
         self.preferences = {"theme": "dark", "accent": "green", "scale": 100, "reducedMotion": True}
         self.steam_auto_start = False
+        self.skin_sharing_enabled = True
         self.notifications = [{"id": 1, "created": 1770000000, "message": "Срок действия ссылки на сборку истёк. Сборка автоматически удалена с сервера", "level": "info", "read": False}]
         self.notification_keys = set()
         self.job = {"id": "", "busy": False, "ok": True, "message": "", "gameRunning": False, "localGameRunning": False, "runningProfiles": [], "gameExit": None, "launcherCount": 1}
@@ -84,6 +85,7 @@ class FixtureAPI:
                 "deletedProfiles": [], "active": self.profile["id"], "contents": self.contents,
                 "experience": {"preferences": copy.deepcopy(self.preferences), "notificationUnread": self.unread, "notificationLatest": self.latest},
                 "notificationUnread": self.unread, "notificationLatest": self.latest, "steamAutoStart": self.steam_auto_start,
+                "skinSharingEnabled": self.skin_sharing_enabled,
                 "uninstall": {"available": False, "reason": "Мастер удаления доступен в установленной версии для Windows."},
                 "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True, "message": "Готово"},
                 "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
@@ -141,6 +143,8 @@ class FixtureAPI:
         if action == "settings":
             assert type(data["steamAutoStart"]) is bool
             self.steam_auto_start = data["steamAutoStart"]
+            assert type(data["skinSharingEnabled"]) is bool
+            self.skin_sharing_enabled = data["skinSharingEnabled"]
             return {"ok": True}
         if action == "experienceDownloadScreenshot":
             assert data["id"] == self.profile["id"]

@@ -41,6 +41,7 @@ from launcher import (
     loader_catalog,
     modrinth,
     platforms,
+    privacy,
     preparation,
     room_bridge,
     skin_sync,
@@ -167,6 +168,7 @@ class App:
             curseforge.capture_environment_key()
         fresh_data = not (Path(root) / "settings.sqlite3").exists()
         self.store = WindowStore(root, recover=False)
+        privacy.consume_installer_preferences(self.store)
         skin_network.initialize_identity(self.store)
         if fresh_data:
             self.store.set("starterPending", "1")
@@ -596,6 +598,7 @@ class App:
             "experience": {"preferences": self.experience.preferences()},
             **{key: job[key] for key in ("notificationUnread", "notificationLatest")},
             "steamAutoStart": settings.get("steamAutoStart", "0") == "1",
+            "skinSharingEnabled": privacy.skin_sharing_enabled(s),
             "uninstall": uninstall.availability(),
             "profiles": profiles,
             "deletedProfiles": s.deleted(),
@@ -1487,11 +1490,16 @@ class App:
             steam_auto = p.get("steamAutoStart", s.get("steamAutoStart", "0") == "1")
             if not isinstance(steam_auto, bool):
                 raise ValueError("Подтверди выбор автоматического запуска Steam.")
+            skin_sharing = p.get("skinSharingEnabled", privacy.skin_sharing_enabled(s))
+            if type(skin_sharing) is not bool:
+                raise ValueError("Выбери, публиковать ли ник и скин для друзей.")
             s.set_many({"memory": str(memory), "clientId": client_id, "mode": mode,
-                        "steamAutoStart": "1" if steam_auto else "0"})
+                        "steamAutoStart": "1" if steam_auto else "0",
+                        "skinSharingEnabled": "1" if skin_sharing else "0"})
             if changed_client:
                 self.auth_generation += 1
                 self.account = None
+            privacy.save_snapshot(s)
         elif action == "uninstallLauncher":
             if not self.shutdown:
                 raise ValueError("Открой установленный BlockHarbor через его ярлык, чтобы запустить удаление.")
@@ -1753,6 +1761,7 @@ class App:
                         on_game=lambda child: self._track_game(child, pro, prism=True, run_id=run_id, folder=folder, slot=slot),
                         on_waiting=lambda child: self._prism_waiting(run_id, child),
                         on_done=lambda: self._prism_done(run_id),
+                        before_start=lambda: skin_network.enforce_privacy(s, folder),
                     )
                     with self.process_lock:
                         run = self.launch_runs.get(run_id)
@@ -1771,11 +1780,13 @@ class App:
                 memory = memory_for_launch()
                 if mode == "local":
                     process = game.launch_local(
-                        cache, folder, nick, memory_mb=memory, status=status
+                        cache, folder, nick, memory_mb=memory, status=status,
+                        before_start=lambda: skin_network.enforce_privacy(s, folder),
                     )
                 else:
                     process = game.launch(
-                        cache, folder, session, memory_mb=memory, status=status
+                        cache, folder, session, memory_mb=memory, status=status,
+                        before_start=lambda: skin_network.enforce_privacy(s, folder),
                     )
                 self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
                 return f"Запущен Minecraft {pro['version']} · {pro['name']} · окно {slot + 1}."

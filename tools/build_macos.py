@@ -194,6 +194,9 @@ def build(args):
                    "--add-data", str(staged / "launcher") + ":launcher",
                    "--add-data", str(staged / "bundled") + ":bundled",
                    "--add-data", str(PROJECT / "THIRD_PARTY.md") + ":.",
+                   "--add-data", str(PROJECT / "LICENSE") + ":.",
+                   "--add-data", str(PROJECT / "PRIVACY.md") + ":.",
+                   "--add-data", str(PROJECT / "CODE_SIGNING.md") + ":.",
                    "--osx-entitlements-file", PACKAGING / "entitlements.plist"]
         if signed:
             command.extend(["--codesign-identity", args.identity])

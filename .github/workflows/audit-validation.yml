@@ -35,6 +35,13 @@ jobs:
           cache: false
       - name: Install application and browser test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
+      - name: Set up the pinned JDK for owned bridge source verification
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9'
+      - name: Rebuild every owned bridge class and test the shipped JAR on the real JVM
+        run: python -u tools/verify_room_bridge_source.py --output artifacts/room-bridge-source.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -87,6 +94,7 @@ jobs:
             artifacts/refinements-ui
             artifacts/datapacks-ui
             artifacts/tests-linux.json
+            artifacts/room-bridge-source.json
             artifacts/go-*-linux.jsonl
           if-no-files-found: ignore
           retention-days: 14
@@ -145,6 +153,7 @@ jobs:
           install: mingw-w64-clang-x86_64-nsis mingw-w64-clang-x86_64-clang
       - name: Build and exercise actual Windows installer
         if: ${{ !cancelled() && steps.portable.outcome == 'success' && steps.msys2.outcome == 'success' }}
+        id: installer
         shell: pwsh
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
@@ -157,6 +166,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup and runtime smoke failed' }
+      - name: Prepare WebView2 for native installer privacy checks
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ensure_ci_webview2.ps1
+      - name: Verify native installer privacy choices and launcher startup
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
+          python tools/smoke_windows_desktop.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --output artifacts/windows-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Native installer privacy and desktop verification failed' }
       - name: Chromium UI scenarios on Windows
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -201,5 +223,6 @@ jobs:
             artifacts/datapacks-ui
             artifacts/tests-windows.json
             artifacts/go-*-windows.jsonl
+            artifacts/windows-desktop
           if-no-files-found: ignore
           retention-days: 14

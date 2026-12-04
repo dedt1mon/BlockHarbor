@@ -492,7 +492,6 @@ class UpdateService:
             raise ValueError("Выбери режим автоматического обновления.")
         self._require_open()
         self.store.set("autoUpdate", "1" if enabled else "0")
-        save_privacy_snapshot(self.store)
         self._cancel_automatic()
         with self.lock:
             self._observed_automatic = enabled
@@ -503,6 +502,7 @@ class UpdateService:
                 self.error = ""
             self._save()
         self.tick_auto()
+        save_privacy_snapshot(self.store)
         return {"ok": True, "enabled": enabled}
 
     def tick_auto(self):

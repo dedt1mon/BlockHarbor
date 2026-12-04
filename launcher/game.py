@@ -1299,6 +1299,7 @@ def launch(
     nickname: str = "",
     memory_mb: int = 4096,
     status: Status = _quiet,
+    *, before_start=None,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1310,7 +1311,7 @@ def launch(
             "Для прямого запуска сначала войди в Microsoft с Minecraft Java."
         )
     if nickname and nickname != session["name"]:
-        return launch_local(cache, instance, nickname, memory_mb, status)
+        return launch_local(cache, instance, nickname, memory_mb, status, before_start=before_start)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1331,6 +1332,7 @@ def launch(
         xuid,
         memory_mb,
         status,
+        before_start=before_start,
     )
 
 
@@ -1340,6 +1342,7 @@ def launch_local(
     nickname: str,
     memory_mb: int = 4096,
     status: Status = _quiet,
+    *, before_start=None,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1358,6 +1361,7 @@ def launch_local(
         "0",
         memory_mb,
         status,
+        before_start=before_start,
     )
 
 
@@ -1371,6 +1375,7 @@ def _start_java(
     xuid: str,
     memory_mb: int,
     status: Status,
+    *, before_start=None,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
@@ -1426,6 +1431,8 @@ def _start_java(
     try:
         from .diagnostics import game_stderr
         with game_stderr(instance) as stderr, lifecycle.guard():
+            if before_start is not None:
+                before_start()
             process = subprocess.Popen(
                 command,
                 cwd=instance,

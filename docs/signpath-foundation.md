@@ -13,6 +13,10 @@
   [описание сетевых функций и конфиденциальности](../PRIVACY.md).
 - [GitHub Actions](../.github/workflows/release.yml) компилирует Windows EXE,
   проверяет его и создаёт NSIS-установщик из той же ревизии.
+- Собственный room-status JAR пересобирается на закреплённом JDK 21.0.13+9:
+  CI сравнивает каждый класс и ресурс с поставляемым JAR и запускает настоящий
+  JVM-тест с API e4steam 1.1.0, проверенным по SHA-256. Проверка обязательна
+  и в pull request, и перед релизом; отчёт — `room-bridge-source.json`.
 - Режим `signpath` использует официальный action v3, закреплённый на коммите
   `a2c5b60d9c75f073142b653c354b632eedce097b`. Для каждой отправки сначала создаётся
   неизменяемый GitHub artifact, затем его ID передаётся action.
@@ -34,11 +38,12 @@
    Microsoft. Сам Evergreen Runtime устанавливается отдельно. Попроси
    Foundation подтвердить применимость исключения для System Libraries.
    Не называй этот DLL собственным OSS-кодом и не запрашивай его переподпись.
-2. В приложении есть сетевые функции, включая общие скины. Приложи
-   [PRIVACY.md](../PRIVACY.md) и описание существующего пользовательского выбора.
-   Условия Foundation требуют раскрытия и возможности отказаться от передачи
-   данных в соответствующих случаях. Согласуй с проверяющим необходимые
-   изменения установки/настроек до включения production-подписи.
+2. В приложении есть сетевые функции, включая общие скины. Установщик раскрывает
+   эти функции и позволяет отключить передачу общих скинов и автопроверку
+   обновлений; соответствующие настройки доступны и в лаунчере. Приложи
+   [PRIVACY.md](../PRIVACY.md) и покажи проверяющему эти элементы управления.
+   Foundation оценивает соответствие своей политике; наличие переключателей
+   само по себе не является одобрением проекта.
 
 Ядро Minecraft, клиент Steam и ядро e4steam не вложены в подписываемый пакет:
 они подготавливаются отдельно. e4steam включает сторонние Steamworks-компоненты;
@@ -80,8 +85,10 @@ BlockHarbor для соответствующих полей, а не выдум
 > the SDK redistribution terms and uses the separately installed Evergreen
 > Runtime. Please confirm whether this loader qualifies under your System
 > Libraries exception. Our privacy policy describes update checks, catalogs,
-> Microsoft authentication, optional build publication and shared skins. We will
-> address any required disclosure or opt-out changes before production signing.
+> Microsoft authentication, optional build publication and shared skins. The
+> installer discloses these functions and provides controls to disable shared
+> skin uploads and automatic update checks; the launcher retains these controls.
+> We will address any additional requirements raised during your review.
 
 Не обещай отсутствие коммерческого использования, принятие всех условий или
 чужое право собственности, если это не соответствует действительности. Фонд

@@ -10,6 +10,7 @@
 - Обновлено приветствие; убраны лишние пояснения, блок входа Microsoft в профиле и перевод на карту. В датапаках кнопка **Выбрать мир** стоит перед **Добавить**.
 - Исправлено подключение к проверенным HTTPS-источникам: системные корневые сертификаты дополняются уже входящим в приложение комплектом certifi. Загрузка e4steam может перейти к следующему закреплённому официальному адресу после ошибки первого. Проверка TLS и контрольных сумм обязательна.
 - Для собственного кода объявлена MIT License. Подготовлены проверяемая сборка и два этапа подписи через SignPath. До одобрения Foundation и настройки проекта выпуск остаётся без подписи издателя.
+- В установщике можно отключить общий сервис скинов и автоматические обновления. Публикация ника и скина также управляется в основных настройках; обновление сохраняет прежний выбор.
 
 [Описание выпуска](docs/releases/v2.7.3.md) · [Подключение SignPath Foundation](docs/signpath-foundation.md)
 
@@ -89,7 +90,7 @@ Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей н�
 
 ## Установка и первый запуск
 
-1. Скачай **BlockHarbor-Setup-2.7.2.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.2) и открой двойным щелчком. Мастер установки работает на русском языке.
+1. Скачай **BlockHarbor-Setup-2.7.3.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.3) и открой двойным щелчком. Мастер установки работает на русском языке.
 2. Выбери папку приложения. По умолчанию используется `%LOCALAPPDATA%\Programs\BlockHarbor` для текущего пользователя Windows.
 3. Отметь **Создать ярлык на рабочем столе**, если он нужен. Установщик также добавит BlockHarbor в список приложений меню **Пуск**. Можно отдельно выбрать помощь с закреплением на панели задач и на начальном экране. После установки мастер покажет инструкции и предложит открыть установленный ярлык в Проводнике; само закрепление подтверждается через меню Windows.
 4. Заверши установку и открой BlockHarbor через ярлык. Встроенный пакет включает Python, библиотеки и интерфейс. Первая распаковка выполняется без консоли; после открытия интерфейса результат подготовки сохраняется в истории уведомлений. До распаковки встроенной среды интерфейс ещё не запущен.
@@ -275,10 +276,10 @@ py -3.13 -m venv .venv
 
 ```powershell
 py -3.13 tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.2.exe --version 2.7.2 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
+py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.3.exe --version 2.7.3 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
 ```
 
-Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.2 --installer ..\BlockHarbor-Setup-2.7.2.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
+Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.3 --installer ..\BlockHarbor-Setup-2.7.3.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
 
 Если NSIS отсутствует в `PATH`, укажи компилятор явно через `--makensis "C:\Program Files (x86)\NSIS\makensis.exe"`. Для переносимого компилятора можно передать каталог данных NSIS через `--nsisdir`. Обе команды сборки принимают `--go` с путём к компилятору Go. Самостоятельный `BlockHarbor.exe` также запускается двойным щелчком и содержит тот же пакет приложения.
 

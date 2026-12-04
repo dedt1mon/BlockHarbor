@@ -227,6 +227,7 @@ def launch(
     on_game=None,
     on_waiting=None,
     on_done=None,
+    before_start=None,
 ) -> subprocess.Popen | ObservedEngine:
     """Start the online instance and return its CLI or observed Prism GUI.
 
@@ -256,6 +257,8 @@ def launch(
     status("Запускаем сборку через Prism. При первом запуске войди в Microsoft.")
     try:
         with lifecycle.guard():
+            if before_start is not None:
+                before_start()
             process = subprocess.Popen(
                 [str(runtime), "--dir", str(data), "--launch", identifier],
                 cwd=runtime.parent,

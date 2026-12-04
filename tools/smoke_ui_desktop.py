@@ -911,14 +911,19 @@ def check_settings_actions(page, api, output, label):
     navigate(page, "settings", "#steamAutoStart")
     consent = page.locator("#steamAutoStart")
     assert not consent.is_checked(), "Steam started enabled without consent"
+    sharing = page.locator("#skinSharingEnabled")
+    assert sharing.is_checked(), "Existing shared-skin behaviour changed without a choice"
+    sharing.uncheck()
     consent.check()
     page.locator('[data-act="saveSettings"]').click()
     settle(page)
     assert api.steam_auto_start is True
+    assert api.skin_sharing_enabled is False
     page.reload()
     wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     navigate(page, "settings", "#steamAutoStart")
     assert consent.is_checked(), "Saved Steam consent was lost on reload"
+    assert not sharing.is_checked(), "Saved shared-skin opt-out was lost on reload"
     consent.uncheck()
     page.locator('[data-act="saveSettings"]').click()
     settle(page)
@@ -947,7 +952,7 @@ def check_settings_actions(page, api, output, label):
     assert sum(row["action"] == "uninstallLauncher" for row in api.actions) == 1
     assert page.evaluate("window.BlockHarborClosing === true")
     assert button.is_disabled() and page.locator("#uninstallStatus").is_visible()
-    return {"consentDefaultOff": True, "consentPersisted": True, "nativeUninstallRequested": True, "uninstallBounds": bounds}
+    return {"consentDefaultOff": True, "consentPersisted": True, "skinSharingOptOutPersisted": True, "nativeUninstallRequested": True, "uninstallBounds": bounds}
 
 
 def main():

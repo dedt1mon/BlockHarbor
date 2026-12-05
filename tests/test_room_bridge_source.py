@@ -1,11 +1,19 @@
-"""Reject extra or altered bytecode/resources in the owned bundled bridge."""
+"""Verify owned JAR contents and bounded downloads of the pinned compile API."""
 
+from datetime import datetime, timezone
+from email.utils import format_datetime
+import hashlib
+import io
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 import warnings
 from zipfile import ZipFile, ZipInfo
 
+from tools import verify_room_bridge_source as verifier
 from tools.verify_room_bridge_source import compare_artifacts
 
 
@@ -85,6 +93,209 @@ class RoomBridgeSourceTests(unittest.TestCase):
                 self.assertIn(name.encode("utf-8"), self.bundled.read_bytes())
                 with self.assertRaisesRegex(ValueError, "Unexpected"):
                     self.compare()
+
+
+class CompileOnlyApiDownloadTests(unittest.TestCase):
+    def setUp(self):
+        self.data = b"Pinned compile-only API fixture"
+        self.elapsed, self.epoch, self.sleeps = 0.0, 1800000000.0, []
+        def sleep(delay):
+            self.sleeps.append(delay)
+            self.elapsed += delay
+        clock = SimpleNamespace(monotonic=lambda: self.elapsed,
+                                time=lambda: self.epoch + self.elapsed, sleep=sleep)
+        self.enterContext(patch.object(verifier, "time", clock))
+        self.enterContext(patch.object(verifier.build_room_bridge, "API_SHA256", hashlib.sha256(self.data).hexdigest()))
+        self.open = self.enterContext(patch.object(verifier, "urlopen"))
+        self.log = io.StringIO()
+        self.enterContext(patch.object(verifier.sys, "stderr", self.log))
+
+    def response(self, data=None):
+        class Response(io.BytesIO):
+            def read(self, size=-1):
+                self.read_size = size
+                return super().read(size)
+        return Response(self.data if data is None else data)
+
+    def error(self, code, retry_after=None):
+        body = io.BytesIO(b"HTTP error fixture")
+        headers = {} if retry_after is None else {"Retry-After": retry_after}
+        return HTTPError(verifier.API_URL, code, "Fixture response", headers, body), body
+
+    def test_success_reads_at_most_limit_plus_one_and_closes_response(self):
+        response = self.response()
+        self.open.return_value = response
+        with patch.object(verifier, "MAX_ARCHIVE", len(self.data)):
+            self.assertEqual(verifier.download_api(), self.data)
+        self.assertEqual(response.read_size, len(self.data) + 1)
+        self.assertTrue(response.closed)
+        self.open.assert_called_once_with(verifier.API_URL, timeout=45)
+        self.assertEqual(self.sleeps, [])
+
+    def test_only_requested_transient_http_codes_are_retried(self):
+        for code in (429, 502, 503, 504):
+            with self.subTest(code=code):
+                self.open.reset_mock()
+                self.elapsed, self.sleeps = 0.0, []
+                error, body = self.error(code)
+                response = self.response()
+                self.open.side_effect = [error, response]
+                self.assertEqual(verifier.download_api(), self.data)
+                self.assertEqual(self.sleeps, [5])
+                self.assertEqual(self.open.call_count, 2)
+                self.assertTrue(body.closed and response.closed)
+                self.assertIn(f"HTTP {code}", self.log.getvalue())
+                self.assertTrue(all(call.args == (verifier.API_URL,) for call in self.open.call_args_list))
+
+    def test_default_backoff_and_three_attempt_limit_close_every_http_error(self):
+        errors = [self.error(code) for code in (429, 503, 504)]
+        self.open.side_effect = [error for error, _ in errors]
+        with self.assertRaises(HTTPError) as caught:
+            verifier.download_api()
+        self.assertIs(caught.exception, errors[-1][0])
+        self.assertEqual(self.open.call_count, 3)
+        self.assertEqual(self.sleeps, [5, 15])
+        self.assertTrue(all(body.closed for _, body in errors))
+        self.assertIn("all 3", self.log.getvalue())
+
+    def test_retry_after_seconds_and_http_date_are_respected(self):
+        date = format_datetime(datetime.fromtimestamp(self.epoch + 23, timezone.utc), usegmt=True)
+        for header, delay in (("12", 12), (date, 23), ("0", 0)):
+            with self.subTest(header=header):
+                self.elapsed, self.sleeps = 0.0, []
+                error, body = self.error(429, header)
+                self.open.side_effect = [error, self.response()]
+                self.assertEqual(verifier.download_api(), self.data)
+                self.assertEqual(self.sleeps, [delay])
+                self.assertTrue(body.closed)
+
+    def test_retry_after_dates_use_current_wall_clock_and_past_dates_allow_immediate_retry(self):
+        date = format_datetime(datetime.fromtimestamp(self.epoch + 20, timezone.utc), usegmt=True)
+        first, first_body = self.error(429, "12")
+        second, second_body = self.error(503, date)
+        self.open.side_effect = [first, second, self.response()]
+        self.assertEqual(verifier.download_api(), self.data)
+        self.assertEqual(self.sleeps, [12, 8])
+        self.assertTrue(first_body.closed and second_body.closed)
+        past = format_datetime(datetime.fromtimestamp(self.epoch - 30, timezone.utc), usegmt=True)
+        self.sleeps = []
+        self.open.side_effect = [self.error(429, past)[0], self.response()]
+        self.assertEqual(verifier.download_api(), self.data)
+        self.assertEqual(self.sleeps, [0])
+
+    def test_unusable_retry_after_falls_back_without_retrying_permanent_errors(self):
+        for header in ("not a date", "-5", "1.5"):
+            with self.subTest(header=header):
+                self.elapsed, self.sleeps = 0.0, []
+                self.open.side_effect = [self.error(503, header)[0], self.response()]
+                self.assertEqual(verifier.download_api(), self.data)
+                self.assertEqual(self.sleeps, [5])
+        for code in (400, 403, 404, 500):
+            with self.subTest(code=code):
+                self.open.reset_mock()
+                self.sleeps = []
+                error, body = self.error(code)
+                self.open.side_effect = error
+                with self.assertRaises(HTTPError):
+                    verifier.download_api()
+                self.assertEqual(self.open.call_count, 1)
+                self.assertEqual(self.sleeps, [])
+                self.assertTrue(body.closed)
+
+    def test_retry_after_outside_budget_fails_without_an_early_retry(self):
+        date = format_datetime(datetime.fromtimestamp(self.epoch + 121, timezone.utc), usegmt=True)
+        for header in ("120", "121", "9" * 1000, date):
+            with self.subTest(header=header[:40]):
+                self.open.reset_mock()
+                self.elapsed, self.sleeps = 0.0, []
+                error, body = self.error(429, header)
+                self.open.side_effect = error
+                with self.assertRaisesRegex(TimeoutError, "no early retry"):
+                    verifier.download_api()
+                self.assertEqual(self.open.call_count, 1)
+                self.assertEqual(self.sleeps, [])
+                self.assertTrue(body.closed)
+
+    def test_request_time_is_in_budget_and_last_timeout_is_reduced(self):
+        responses = [self.error(503), self.error(502)]
+        response = self.response()
+        calls = []
+        def fetch(url, timeout):
+            calls.append((url, timeout))
+            self.elapsed += timeout
+            if len(calls) <= 2:
+                raise responses[len(calls) - 1][0]
+            return response
+        self.open.side_effect = fetch
+        self.assertEqual(verifier.download_api(), self.data)
+        self.assertEqual([timeout for _, timeout in calls], [45, 45, 10])
+        self.assertEqual(self.elapsed, 120)
+        self.assertEqual(self.sleeps, [5, 15])
+        self.assertTrue(response.closed)
+        self.assertTrue(all(body.closed for _, body in responses))
+
+    def test_delayed_retry_after_does_not_ignore_time_already_spent_requesting(self):
+        error, body = self.error(503, "80")
+        def fetch(*_, **__):
+            self.elapsed += 45
+            raise error
+        self.open.side_effect = fetch
+        with self.assertRaisesRegex(TimeoutError, "no early retry"):
+            verifier.download_api()
+        self.assertEqual(self.open.call_count, 1)
+        self.assertEqual(self.sleeps, [])
+        self.assertTrue(body.closed)
+
+    def test_overslept_or_over_budget_response_never_starts_another_request_or_returns_bytes(self):
+        error, body = self.error(503)
+        self.open.side_effect = error
+        with patch.object(verifier.time, "sleep", side_effect=lambda _: setattr(self, "elapsed", 120)):
+            with self.assertRaisesRegex(TimeoutError, "120-second budget"):
+                verifier.download_api()
+        self.assertEqual(self.open.call_count, 1)
+        self.assertTrue(body.closed)
+        self.elapsed = 0
+        response = self.response()
+        def late_response(*_, **__):
+            self.elapsed = 121
+            return response
+        self.open.side_effect = late_response
+        with self.assertRaisesRegex(TimeoutError, "120-second budget"):
+            verifier.download_api()
+        self.assertTrue(response.closed)
+
+    def test_integrity_and_size_failures_are_not_retried_or_written(self):
+        for data, limit, message in ((b"tampered API", verifier.MAX_ARCHIVE, "SHA-256"),
+                                     (self.data, len(self.data) - 1, "MAX_ARCHIVE")):
+            with self.subTest(message=message):
+                self.open.reset_mock()
+                response = self.response(data)
+                self.open.return_value = response
+                with patch.object(verifier, "MAX_ARCHIVE", limit), patch.object(Path, "write_bytes") as write, \
+                        patch.object(verifier.build_room_bridge, "build") as build:
+                    with self.assertRaisesRegex(ValueError, message):
+                        verifier.verify("unused-java", "unused-report.json")
+                    write.assert_not_called()
+                    build.assert_not_called()
+                self.assertEqual(self.open.call_count, 1)
+                self.assertEqual(self.sleeps, [])
+                self.assertTrue(response.closed)
+
+    def test_connection_and_body_errors_are_not_retried_and_response_is_closed(self):
+        self.open.side_effect = URLError("Fixture connection error")
+        with self.assertRaises(URLError):
+            verifier.download_api()
+        self.assertEqual(self.open.call_count, 1)
+        self.open.reset_mock()
+        self.open.side_effect = None
+        response = self.response()
+        self.open.return_value = response
+        with patch.object(response, "read", side_effect=OSError("Fixture read failure")):
+            with self.assertRaises(OSError):
+                verifier.download_api()
+        self.assertTrue(response.closed)
+        self.assertEqual(self.open.call_count, 1)
+        self.assertEqual(self.sleeps, [])
 
 
 if __name__ == "__main__":

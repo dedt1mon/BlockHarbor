@@ -110,7 +110,7 @@ def run(output, browser_path=None):
                 with page.expect_response(lambda response: urlsplit(response.url).path == "/api/action" and response.request.post_data_json.get("action") == "play"):
                     page.locator('[data-mod-conflicts-action="continue"]').click()
                 assert play_count(api) == 1
-                wait_for_ui(page, "Boolean(pendingPlayJob) && !playSubmission")
+                wait_for_ui(page, "job => !playSubmission && state.job.busy && state.job.id === job && state.job.kind === 'play'", arg=api.job["id"])
                 api.finish_job()
                 page.evaluate("tick(true)")
                 wait_for_ui(page, "!pendingPlayJob && !playSubmission && !state.job.busy")
@@ -134,7 +134,7 @@ def run(output, browser_path=None):
                 with page.expect_response(lambda response: urlsplit(response.url).path == "/api/action" and response.request.post_data_json.get("action") == "play"):
                     page.locator('[data-act="play"]').click()
                 assert play_count(api) == 2
-                wait_for_ui(page, "Boolean(pendingPlayJob) && !playSubmission")
+                wait_for_ui(page, "job => !playSubmission && state.job.busy && state.job.id === job && state.job.kind === 'play'", arg=api.job["id"])
                 api.finish_job()
                 page.evaluate("tick(true)")
                 wait_for_ui(page, "!pendingPlayJob && !playSubmission && !state.job.busy")

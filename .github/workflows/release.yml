@@ -95,6 +95,7 @@ jobs:
           browser="$(command -v google-chrome)"
           test -x "$browser"
           python -u tools/smoke_build_import_ui.py --browser "$browser" --output artifacts/ui-build-import
+          python -u tools/smoke_mod_conflicts_ui.py --browser "$browser" --output artifacts/ui-mod-conflicts
           python -u tools/smoke_datapacks_ui.py --browser "$browser" --output artifacts/ui-datapacks
           python -u tools/smoke_legacy_profiles_ui.py --browser "$browser" --output artifacts/ui-legacy-profiles
       - name: Save import, datapack and legacy profile previews
@@ -104,6 +105,7 @@ jobs:
           name: release-ui-import-datapacks-legacy
           path: |
             artifacts/ui-build-import
+            artifacts/ui-mod-conflicts
             artifacts/ui-datapacks
             artifacts/ui-legacy-profiles
           if-no-files-found: ignore

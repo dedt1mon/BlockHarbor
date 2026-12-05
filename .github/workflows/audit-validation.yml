@@ -72,6 +72,7 @@ jobs:
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_build_import_ui.py --browser "$bh_browser" --output artifacts/import-ui
+          python tools/smoke_mod_conflicts_ui.py --browser "$bh_browser" --output artifacts/mod-conflicts-ui
           python tools/smoke_catalog_loaders.py --browser "$bh_browser" --output artifacts/catalog-loaders
       - name: Appearance extremes and edited launcher actions
         if: ${{ !cancelled() }}
@@ -99,6 +100,7 @@ jobs:
           path: |
             artifacts/ui-audit
             artifacts/import-ui
+            artifacts/mod-conflicts-ui
             artifacts/catalog-loaders
             artifacts/desktop-ui
             artifacts/refinements-ui
@@ -206,6 +208,8 @@ jobs:
           if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
           python tools/smoke_build_import_ui.py --browser $bhBrowser --output artifacts/import-ui
           if ($LASTEXITCODE -ne 0) { throw 'Import UI checks failed' }
+          python tools/smoke_mod_conflicts_ui.py --browser $bhBrowser --output artifacts/mod-conflicts-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Mod conflict UI checks failed' }
           python tools/smoke_catalog_loaders.py --browser $bhBrowser --output artifacts/catalog-loaders
           if ($LASTEXITCODE -ne 0) { throw 'Catalog loader UI checks failed' }
       - name: Appearance extremes and edited user flows on Windows
@@ -228,6 +232,7 @@ jobs:
           path: |
             artifacts/ui-audit
             artifacts/import-ui
+            artifacts/mod-conflicts-ui
             artifacts/catalog-loaders
             artifacts/desktop-ui
             artifacts/refinements-ui

@@ -32,6 +32,7 @@ from launcher import (
     catalog_batch,
     catalog_search,
     catalog_sources,
+    compatibility,
     distances,
     e4steam,
     features,
@@ -84,6 +85,8 @@ STATIC = {
     "/catalog.js": "catalog.js",
     "/batch-install.js": "batch-install.js",
     "/compatibility.js": "compatibility.js",
+    "/mod-conflicts.js": "mod-conflicts.js",
+    "/mod-conflicts.css": "mod-conflicts.css",
     "/catalog-filters.js": "catalog-filters.js",
     "/style.css": "style.css",
     "/island.js": "island.js",
@@ -2020,6 +2023,14 @@ class Handler(BaseHTTPRequestHandler):
                     200,
                     modrinth.dependency_suggestions(q["q"]) if "q" in q else options,
                 )
+            elif u.path == "/api/mod-conflicts":
+                q = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+                if q.get("refresh", "0") not in {"0", "1"}:
+                    raise ValueError("Некорректный режим проверки модов.")
+                with lifecycle.bind(self.app.scope):
+                    result = compatibility.instance_report(self.app.store, q.get("id", ""),
+                                                           refresh=q.get("refresh") == "1")
+                self.reply(200, result)
             elif u.path == "/api/steam/check":
                 q = parse_qs(u.query)
                 self.reply(200, steam_network.check(self.app.store, q["id"][0]))

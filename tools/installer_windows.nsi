@@ -442,13 +442,13 @@ Function ShortcutPage
     ${NSD_CreateCheckbox} 0 10u 100% 16u "Создать ярлык на рабочем столе"
     Pop $DesktopCheckbox
     ${NSD_SetState} $DesktopCheckbox $DesktopShortcut
-    ${NSD_CreateCheckbox} 0 39u 100% 16u "Помочь закрепить на панели задач"
+    ${NSD_CreateCheckbox} 0 39u 100% 16u "Закрепление на панели задач"
     Pop $TaskbarPinCheckbox
     ${NSD_SetState} $TaskbarPinCheckbox $TaskbarPinHelp
-    ${NSD_CreateCheckbox} 0 65u 100% 16u "Помочь закрепить в меню «Пуск» (начальный экран)"
+    ${NSD_CreateCheckbox} 0 65u 100% 16u "Закрепление в меню «Пуск» (начальный экран)"
     Pop $StartPinCheckbox
     ${NSD_SetState} $StartPinCheckbox $StartPinHelp
-    ${NSD_CreateLabel} 0 96u 100% 35u "Если выбрать помощь, после установки появятся короткая инструкция и кнопка открытия ярлыка. Само закрепление выбирается в меню Windows."
+    ${NSD_CreateLabel} 0 96u 100% 35u "Для выбранных вариантов после установки появятся инструкция и кнопка открытия ярлыка. Закрепление выполняется через меню Windows."
     Pop $0
     Call ApplyTheme
     nsDialogs::Show

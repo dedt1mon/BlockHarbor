@@ -1,0 +1,16 @@
+.mod-conflicts{margin:18px 0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--card);color:var(--text);font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.mod-conflicts[hidden]{display:none!important}
+.mod-conflicts[data-status=warnings],.mod-conflicts[data-status=unknown]{border-color:var(--warning-border)}
+.mod-conflicts[data-status=conflicts]{border-color:var(--danger-border)}
+.mod-conflicts-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mod-conflicts-heading>strong{font-size:15px}
+.mod-conflicts-heading>.btn{min-height:var(--control-compact);padding:6px 12px;font-size:12px}
+.mod-conflicts p{margin:8px 0}
+.mod-conflicts .mod-conflicts-notice{color:var(--muted);font-size:12px;margin-bottom:0}
+.mod-conflicts details{margin:10px 0}
+.mod-conflicts summary{cursor:pointer;font-weight:600}
+.mod-conflicts-group{margin:10px 0}
+.mod-conflicts-group ul{margin:5px 0;padding-left:22px}
+.mod-conflicts-group li{padding:2px 0}
+.mod-conflicts-review{font-weight:600}
+.mod-conflicts>.actions{margin-top:12px;flex-wrap:wrap}

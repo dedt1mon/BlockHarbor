@@ -1624,7 +1624,7 @@ def run(args, report):
             timer.wait(lambda: native.send(desktop_box, 0xF0) == 1, "Themed checkbox did not respond to Space", 3)
             native.key(window, desktop_box, 0x20)
             timer.wait(lambda: native.send(desktop_box, 0xF0) == 0, "Themed checkbox did not toggle off with Space", 3)
-            native.check(native.control(window, "Помочь закрепить на панели задач"), True)
+            native.check(native.control(window, "Закрепление на панели задач"), True)
             capture(window, "setup-shortcuts")
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Нажми клавишу Win", 150)

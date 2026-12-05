@@ -977,19 +977,17 @@ def check_screens(page, api, output, width, height, case):
     no_confirmation(page)
     with page.expect_file_chooser() as chooser_event:
         page.locator('[data-act="importBuild"]').click()
-    chooser_event.value.set_files({"name": receipt["name"], "mimeType": "application/zip", "buffer": artifact.read_bytes()})
-    install_import = page.locator("[data-import-install]")
-    install_import.wait_for(state="visible")
-    settle(page)
-    assert install_import.is_enabled(), "A verified embedded ZIP should be installable from its preview"
-    assert "BlockHarbor ZIP" in page.locator("[data-import-meta]").inner_text()
-    assert not api.imports and not any(row["id"] == "profile-imported" for row in api.profiles), "Preview published the build before consent"
-    assert api.import_payload["sha256"] == digest and api.import_payload["bytes"] == len(raw), "Preview changed the exported ZIP bytes"
-    check_layout(page, dialog=True)
-    page.screenshot(path=str(output / f"{width}-import-preview.png"))
     with page.expect_response(lambda reply: urlsplit(reply.url).path == "/api/build-import/install" and reply.request.method == "POST") as install_event:
-        install_import.click()
+        chooser_event.value.set_files({"name": receipt["name"], "mimeType": "application/zip", "buffer": artifact.read_bytes()})
+    settle(page)
     assert install_event.value.status == 200 and install_event.value.json()["state"] == "installing"
+    assert page.locator("[data-import-install]").is_hidden(), "A ready archive still requires an extra install click"
+    assert "BlockHarbor ZIP" in page.locator("[data-import-meta]").inner_text()
+    assert api.import_payload["sha256"] == digest and api.import_payload["bytes"] == len(raw), "Preview changed the exported ZIP bytes"
+    assert page.locator("#buildImportHost .build-import").count() == 1
+    no_confirmation(page)
+    check_layout(page)
+    page.screenshot(path=str(output / f"{width}-import-automatic.png"))
     page.locator("[data-import-progress]").wait_for(state="visible")
     assert not api.imports and not any(row["id"] == "profile-imported" for row in api.profiles), "Installation published an unfinished build"
     api.finish_import()

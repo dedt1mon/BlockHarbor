@@ -127,6 +127,7 @@ function applyContentChanges(profileId, category, changes) {
   }
   state.contents[category] = [...rows.values()].sort((a, b) =>
     a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  if (category === "mods") window.ModConflictsUI?.invalidate(profileId);
   const tab = document.querySelector(`.tabs [data-kind="${category}"]`);
   if (tab) tab.textContent = kinds[category][0] + " · " + state.contents[category].length;
   return true;
@@ -454,6 +455,7 @@ function home() {
     (p.extraGameFolders || profileRunCount(p.id) > 1 ? "" : " hidden") + '>' +
     ic("folder") + "Папки окон</button>" +
     "</div>" + (window.PlayActivityUI?.render(state.playActivity) || "") + "</div></div>" +
+    (window.ModConflictsUI?.render(p, true) || "") +
     titleRow(
       "Дополнения сборки",
       '<button class="linkbtn" data-act="addons">Управление ' +
@@ -586,6 +588,7 @@ function builds() {
       btn("importBuild", "Загрузить сборку", "download") +
         btn("create", "Новая сборка", "plus", "main"),
     ) +
+    '<div id="buildImportHost"></div>' +
     (window.ExperienceUI?.filterBar() || "") +
     (state.profiles.length
       ? buildRows(window.ExperienceUI ? ExperienceUI.sortedProfiles(state.profiles) : state.profiles)
@@ -669,6 +672,7 @@ function addons() {
       ? btn("cleanroomCopy", "Тестовая копия Cleanroom", "copy") : "") +
     "</div></div>" +
     '<div class="tabs" aria-label="Содержимое сборки">' + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "worlds" ? "on" : "") + '" data-kind="worlds">Миры и копии</button><button class="' + (kind === "errors" ? "on" : "") + '" data-kind="errors">Ошибки сборки</button></div>' +
+    (kind === "mods" ? window.ModConflictsUI?.render(p) || "" : "") +
     (kind === "errors"
       ? '<section class="panel" id="buildErrorsPanel"><div class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions"><button type="button" class="btn" data-experience="diagnostics" data-experience-profile="' + esc(p.id) + '">' + ic("search") + 'Проверить сборку</button><button type="button" class="btn" data-experience="clearBuildErrors" data-experience-profile="' + esc(p.id) + '" disabled>' + ic("trash") + 'Очистить</button></div></div><div data-error-list aria-live="polite">Загружаем записи…</div></section>'
       : kind === "worlds"
@@ -973,6 +977,8 @@ function render() {
   window.BuildCareUI?.mount();
   window.DatapacksUI?.mount();
   window.PackHubUI?.mount();
+  window.BuildImportUI?.mount();
+  window.ModConflictsUI?.mount();
   window.UpdatesUI?.mount();
   if (archiveOpen && $(".deleted-builds")) $(".deleted-builds").open = true;
   for (const id of new Set([...buildRequests, ...buildPurgeJobs.keys()])) setBuildBusy(id, true);
@@ -1444,6 +1450,8 @@ async function dispatch(action) {
       playSubmission = true;
       updatePlayButtons();
       try {
+        if (window.ModConflictsUI && !(await window.ModConflictsUI.beforePlay(id,
+          () => view === "home" && state.active === id))) return;
         const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
         if (!confirmation) return;
         return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});
@@ -1944,7 +1952,7 @@ function loadBuildImportUI() {
       const script = document.createElement("script");
       script.src = "/build-import.js";
       script.onload = () => window.BuildImportUI?.open ? resolve(window.BuildImportUI) : reject(Error("Не удалось открыть импорт сборки."));
-      script.onerror = () => { script.remove(); stylesheet.remove(); reject(Error("Не удалось загрузить окно импорта. Выбери архив ещё раз.")); };
+      script.onerror = () => { script.remove(); stylesheet.remove(); reject(Error("Не удалось загрузить импорт сборки. Выбери архив ещё раз.")); };
       document.head.append(script);
     };
     stylesheet.onerror = () => { stylesheet.remove(); reject(Error("Не удалось загрузить оформление импорта. Выбери архив ещё раз.")); };

@@ -43,7 +43,16 @@ class Adapter {
     CSteamID lobby_;
     CSteamID owner_;
     bool hosting_ = false;
-    std::uint32_t createRequest_ = 0, joinRequest_ = 0;
+    enum class LobbyAction { None, Create, Join };
+    struct LobbyRequest {
+        LobbyAction action = LobbyAction::None;
+        std::uint32_t request = 0;
+        bool cancelled = false;
+        Clock::time_point deadline;
+    } pendingLobby_;
+    bool lobbyTimedOut_ = false;
+    using Now = Clock::time_point (*)();
+    Now now_;
     Bytes nonce_;
     std::map<std::uint64_t, Clock::time_point> grants_;
     std::set<std::uint64_t> joinedPeers_;
@@ -85,6 +94,23 @@ class Adapter {
     void error(std::uint32_t request, const char* code) {
         emit(255, request, Bytes(code, code + std::strlen(code)));
     }
+    std::uint32_t finishLobby(LobbyAction action, CSteamID lobby, bool entered) {
+        if (pendingLobby_.action != action || !pendingLobby_.request)
+            throw std::runtime_error("unexpected lobby result");
+        auto pending = pendingLobby_;
+        pendingLobby_ = {};
+        const bool expired = now_() >= pending.deadline;
+        if (pending.cancelled || expired) {
+            // Cancelling CCallResult only unregisters the callback. Steam may
+            // still enter this lobby, so retain the callback until it can leave.
+            if (entered) SteamMatchmaking()->LeaveLobby(lobby);
+            // Expected timeout handling must not unwind through the binary SDK
+            // callback stack. poll() fails closed after RunCallbacks returns.
+            if (expired) lobbyTimedOut_ = true;
+            return 0;
+        }
+        return pending.request;
+    }
     void closePeer(CSteamID peer, std::uint32_t request = 0) {
         auto value = peer.ConvertToUint64();
         grants_.erase(value); joinedPeers_.erase(value);
@@ -124,9 +150,10 @@ class Adapter {
         }
     }
     void onCreated(LobbyCreated_t* result, bool failed) {
-        auto request = createRequest_;
-        createRequest_ = 0;
-        if (failed || result->m_eResult != k_EResultOK) { close(); error(request, "lobby-create-failed"); return; }
+        const bool entered = !failed && result->m_eResult == k_EResultOK;
+        auto request = finishLobby(LobbyAction::Create, entered ? CSteamID(result->m_ulSteamIDLobby) : CSteamID(), entered);
+        if (!request) return;
+        if (!entered) { close(); error(request, "lobby-create-failed"); return; }
         lobby_ = CSteamID(result->m_ulSteamIDLobby);
         owner_ = SteamUser()->GetSteamID();
         hosting_ = true;
@@ -138,9 +165,10 @@ class Adapter {
         Bytes payload; bh::append(payload, lobby_.ConvertToUint64(), 8); emit(130, request, payload);
     }
     void onJoined(LobbyEnter_t* result, bool failed) {
-        auto request = joinRequest_;
-        joinRequest_ = 0;
-        if (failed || result->m_EChatRoomEnterResponse != k_EChatRoomEnterResponseSuccess) {
+        const bool entered = !failed && result->m_EChatRoomEnterResponse == k_EChatRoomEnterResponseSuccess;
+        auto request = finishLobby(LobbyAction::Join, entered ? CSteamID(result->m_ulSteamIDLobby) : CSteamID(), entered);
+        if (!request) return;
+        if (!entered) {
             close(); error(request, "lobby-join-failed"); return;
         }
         lobby_ = CSteamID(result->m_ulSteamIDLobby);
@@ -174,12 +202,15 @@ class Adapter {
         closePeer(peer);
     }
 public:
-    Adapter() : inviteCallback_(this, &Adapter::onInvite), sessionCallback_(this, &Adapter::onSession),
+    explicit Adapter(Now now = &Clock::now) : now_(now),
+                inviteCallback_(this, &Adapter::onInvite), sessionCallback_(this, &Adapter::onSession),
                 failedCallback_(this, &Adapter::onFailed) {}
 
     void close() {
-        createdResult_.Cancel(); joinedResult_.Cancel();
-        createRequest_ = joinRequest_ = 0;
+        // Keep the one outstanding SDK result registered. New room requests
+        // cannot replace it until the cancelled result is drained. A missing
+        // result expires in poll(), terminating the helper and its SDK session.
+        if (pendingLobby_.request) pendingLobby_.cancelled = true;
         for (const auto& grant : grants_) SteamNetworkingMessages()->CloseSessionWithUser(identity(CSteamID(static_cast<uint64>(grant.first))));
         if (owner_.IsValid() && owner_ != SteamUser()->GetSteamID()) SteamNetworkingMessages()->CloseSessionWithUser(identity(owner_));
         if (lobby_.IsValid()) SteamMatchmaking()->LeaveLobby(lobby_);
@@ -210,11 +241,18 @@ public:
             }
             emit(129, request, rows); break;
         }
-        case 2:
-            if (body.size() != 32 || lobby_.IsValid() || createRequest_ || joinRequest_) throw std::runtime_error("invalid create state");
-            nonce_ = body; createRequest_ = request;
-            createdResult_.Set(SteamMatchmaking()->CreateLobby(k_ELobbyTypePrivate, 9), this, &Adapter::onCreated);
+        case 2: {
+            if (body.size() != 32 || lobby_.IsValid()) throw std::runtime_error("invalid create state");
+            if (pendingLobby_.request) { error(request, "lobby-operation-pending"); break; }
+            nonce_ = body;
+            pendingLobby_ = {LobbyAction::Create, request, false, now_() + std::chrono::seconds(15)};
+            auto call = SteamMatchmaking()->CreateLobby(k_ELobbyTypePrivate, 9);
+            if (call == k_uAPICallInvalid) {
+                pendingLobby_ = {}; close(); error(request, "lobby-create-failed"); break;
+            }
+            createdResult_.Set(call, this, &Adapter::onCreated);
             break;
+        }
         case 3: {
             if (body.size() != 8 || !hosting_ || !lobby_.IsValid()) throw std::runtime_error("invalid invite state");
             auto peer = peerId(bh::number(body, 0, 8));
@@ -227,11 +265,16 @@ public:
             emit(134, request, body); break;
         }
         case 4: {
-            if (body.size() != 8 || lobby_.IsValid() || createRequest_ || joinRequest_) throw std::runtime_error("invalid join state");
+            if (body.size() != 8 || lobby_.IsValid()) throw std::runtime_error("invalid join state");
+            if (pendingLobby_.request) { error(request, "lobby-operation-pending"); break; }
             auto value = bh::number(body, 0, 8); auto invitation = invitations_.find(value);
             if (invitation == invitations_.end() || invitation->second.expires <= Clock::now()) { error(request, "invitation-expired"); break; }
-            joinRequest_ = request;
-            joinedResult_.Set(SteamMatchmaking()->JoinLobby(CSteamID(static_cast<uint64>(value))), this, &Adapter::onJoined);
+            pendingLobby_ = {LobbyAction::Join, request, false, now_() + std::chrono::seconds(15)};
+            auto call = SteamMatchmaking()->JoinLobby(CSteamID(static_cast<uint64>(value)));
+            if (call == k_uAPICallInvalid) {
+                pendingLobby_ = {}; close(); error(request, "lobby-join-failed"); break;
+            }
+            joinedResult_.Set(call, this, &Adapter::onJoined);
             break;
         }
         case 5: {
@@ -261,6 +304,8 @@ public:
         return true;
     }
     void poll() {
+        if (lobbyTimedOut_ || (pendingLobby_.request && now_() >= pendingLobby_.deadline))
+            throw std::runtime_error("lobby operation timed out");
         if (lobby_.IsValid() && !hosting_ && (!member(owner_) || SteamMatchmaking()->GetLobbyOwner(lobby_) != owner_)) {
             auto peer = owner_; close(); Bytes data; bh::append(data, peer.ConvertToUint64(), 8); emit(136, 0, data);
         }

@@ -62,6 +62,10 @@ jobs:
       - name: Install dependencies
         id: dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
+      - name: Install CJK fonts for real Chinese UI rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
       - name: Verify Python behavior, concurrent download targets and shipped static assets
         run: python -u tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: Save Linux Python test results
@@ -490,7 +494,7 @@ jobs:
           $portable = Join-Path $release "BlockHarbor.exe"
           python tools/verify_installer_languages.py --setup $setup --output artifacts/windows-release-smoke/installer-languages.json
           if ($LASTEXITCODE -ne 0) { throw "Installer multilingual version resource verification failed" }
-          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION
+          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.9-Setup.exe") --download-previous-setup
           if ($LASTEXITCODE -ne 0) { throw "Windows install and packaged runtime smoke test failed" }
 
       - name: Save Windows release diagnostics
@@ -520,7 +524,7 @@ jobs:
           # Classic shell ownership, live resizing and physical wheel input are required.
           # Its isolated profile must match the first allocated launcher session, slot 1.
           # Scroll the live Home page in compact bounds using its owned renderer viewport.
-          python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop
+          python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop --require-desktop
           if ($LASTEXITCODE -ne 0) { throw "Native Windows visual/desktop verification failed" }
 
       - name: Save native Windows interface preview

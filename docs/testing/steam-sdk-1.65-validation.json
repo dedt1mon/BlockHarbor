@@ -17,13 +17,13 @@
     "steamTwoClientAcceptance": "NOT_RUN",
     "sdkHeaderSha256": "2e936125192e54277657bc022688694c9e5ec40801d4e4fcdd939724b80d3670",
     "sources": {
-      "steam_helper.cpp": "025d481d2835d69d073bca25b67696eac891c26bd7ad64ba7c4de36a99a739e4",
+      "steam_helper.cpp": "4b82c96050010d261dd9421b64bc74fc24052eddfd98877a1340a0ea89959897",
       "wire.hpp": "20de37790055c4532320bbcacaa5f2c898d917e04d807f53875b942e9d199b90"
     },
     "files": {
       "blockharbor-steam-dev": {
         "size": 73488,
-        "sha256": "b2e442db606323d45aacf0384911716ce81fd34da724b223789974f8db2bf4d5"
+        "sha256": "6c2df89504faa427c1e33f5689f7a90e4b15766c7b8c92f987ded4ee51a6648d"
       },
       "libsteam_api.so": {
         "size": 385840,
@@ -56,5 +56,11 @@
   ],
   "windowsCompilation": "NOT_RUN",
   "twoSteamClients": "NOT_RUN",
-  "minecraftJoin": "NOT_RUN"
+  "minecraftJoin": "NOT_RUN",
+  "lifecycleRegression": {
+    "scope": "Actual native helper compiled with handwritten asynchronous API doubles; no Steam network",
+    "scenarios": 7,
+    "status": "PASS",
+    "test": "tests/test_steam_adapter_lifecycle.py"
+  }
 }

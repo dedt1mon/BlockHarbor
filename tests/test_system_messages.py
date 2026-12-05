@@ -6,13 +6,14 @@ import os
 import tempfile
 import threading
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from launcher import e4steam, localization, system_messages
+from launcher import compatibility, e4steam, localization, presentation_messages, system_messages
 from main import App, Handler, Server
 
 
@@ -59,6 +60,85 @@ class FixedMessageTests(unittest.TestCase):
         for locale in (None, {}, [], "../en", "en-US", "RU"):
             self.assertIs(system_messages.translate(source, locale), source)
         self.assertEqual(system_messages.translate("Операция не удалась.", "en"), "Operation failed.")
+
+    def test_reason_templates_are_complete_and_interpolation_never_interprets_parameters(self):
+        opaque = 'Готово. {version} "<&>" [file.__class__] %s.jar'
+        descriptor = {"key": "metadata-unreadable", "params": {"file": opaque}}
+        before = json.loads(json.dumps(descriptor))
+        for locale in localization.LANGUAGES[1:]:
+            text = presentation_messages.reason_text(descriptor, locale)
+            self.assertEqual(text.count(opaque), 1)
+            self.assertNotEqual(text, opaque)
+        self.assertEqual(descriptor, before)
+        for key, translations in presentation_messages.REASONS.items():
+            self.assertEqual(set(translations), set(localization.LANGUAGES) - {"ru"}, key)
+            params = {name: "opaque-" + name for name in presentation_messages.PARAMETERS[key]}
+            for locale in translations:
+                text = presentation_messages.reason_text({"key": key, "params": params}, locale)
+                for value in params.values():
+                    self.assertIn(value, text)
+
+    def test_invalid_reason_descriptors_keep_the_original_diagnostic(self):
+        descriptor = {"key": "metadata-unreadable", "params": {"file": "exact.jar"}}
+        invalid = [None, [], "metadata-unreadable", {"key": []},
+                   {"key": "../../outside", "params": {"file": "exact.jar"}},
+                   {**descriptor, "params": {}},
+                   {**descriptor, "params": {"file": 3}},
+                   {**descriptor, "params": {"file": "x" * 4097}},
+                   {**descriptor, "params": {"file": "exact.jar", "other": "unexpected"}}]
+        diagnostic = "Third-party log: Подготовка… in user/file.jar"
+        for value in invalid:
+            self.assertIsNone(presentation_messages.reason_text(value, "en"))
+            report = {"findings": [{"reason": diagnostic, "recommendation": diagnostic,
+                                    "reasonMessage": value, "source": {"name": "Готово."}}]}
+            self.assertEqual(system_messages.mod_conflicts(report, "en"), {
+                "findings": [{"reason": diagnostic, "recommendation": diagnostic, "source": {"name": "Готово."}}]})
+        for locale in (None, {}, [], "ru", "en-US", "../../en"):
+            self.assertIsNone(presentation_messages.reason_text(descriptor, locale))
+
+    def test_all_conflict_reason_variants_preserve_engine_metadata_and_have_translations(self):
+        profile = {"version": "1.20.1", "loader": "fabric", "java_major": 17, "loader_version": "0.16.0"}
+        meta = compatibility.Metadata
+        mods = {
+            "server.jar": meta(server_only=True),
+            "quilt.jar": meta(other_loaders={"quilt"}),
+            "unknown.jar": meta(),
+            "owner.jar": meta(provided={"owner": ("User title", "1")}, direct={"owner"}, rules=[
+                ("required", "java", (">=21",)), ("required", "forge", (">=1",)),
+                ("hard", "fabricloader", ("*",)), ("soft", "fabricloader", ("*",)),
+                ("hard", "duplicate", ("*",)), ("soft", "duplicate", ("*",)),
+                ("required", "opaque", (">=2",)), ("required", "missing", (">=2",)),
+                ("required", "minecraft", ("1.21.1",)), ("required", "duplicate", (">=3",)),
+            ]),
+            "opaque.jar": meta(provided={"opaque": ("Opaque", "custom-release")}, direct={"opaque"}),
+            **{f"duplicate-{index}.jar": meta(provided={"duplicate": ("Duplicate", "1")}, direct={"duplicate"})
+               for index in range(4)},
+            **{f"pair-{index}.jar": meta(provided={"pair": ("Pair", "1")}, direct={"pair"})
+               for index in range(2)},
+        }
+        original = compatibility._evaluate_report(profile, {}, mods, mods, explain=True)
+        before = json.loads(json.dumps(original))
+        self.assertEqual({row["reasonMessage"]["key"] for row in original["findings"]},
+                         set(presentation_messages.REASONS))
+        for locale in localization.LANGUAGES:
+            translated = system_messages.mod_conflicts(original, locale)
+            self.assertEqual(translated["conflicts"], original["conflicts"])
+            self.assertEqual(translated["warnings"], original["warnings"])
+            self.assertEqual(translated["required"], original["required"])
+            for source, shown in zip(original["findings"], translated["findings"]):
+                self.assertNotIn("reasonMessage", shown)
+                for field in ("source", "target", "related", "constraint", "confidence", "severity", "code"):
+                    self.assertEqual(shown[field], source[field])
+                if locale == "ru":
+                    self.assertEqual(shown["reason"], source["reason"])
+                    self.assertEqual(shown["recommendation"], source["recommendation"])
+                else:
+                    self.assertNotEqual(shown["reason"], source["reason"])
+                    self.assertNotEqual(shown["recommendation"], source["recommendation"])
+                    if source["search"]:
+                        self.assertEqual(shown["search"]["query"], source["search"]["query"])
+                        self.assertNotEqual(shown["search"]["label"], source["search"]["label"])
+        self.assertEqual(original, before)
 
 
 class SystemMessageBoundaryTests(unittest.TestCase):
@@ -181,6 +261,63 @@ class SystemMessageBoundaryTests(unittest.TestCase):
             e4steam.compatibility("1.21.1", "vanilla")["message"], "en"))
         self.assertFalse(state["steam"]["supported"])
         self.assertEqual(self.app.store.profile(pid)["name"], source)
+
+    def test_state_localizes_uninstall_and_skin_status_without_rewriting_saved_or_unknown_text(self):
+        self.app.store.set("nickname", "Player")
+        uninstall = {"available": False,
+                     "reason": "Для удаления через настройки открой установленный BlockHarbor через его ярлык."}
+        skin = {"state": "unavailable", "message": "Сервис общих скинов временно недоступен. Локальный скин сохранён.",
+                "canPlay": True, "recoverySaved": False}
+        original = json.loads(json.dumps([uninstall, skin]))
+        with patch("main.uninstall.availability", return_value=uninstall), \
+                patch("main.skin_network.sharing_status", return_value=skin):
+            for locale in localization.LANGUAGES:
+                self.app.store.set("language", locale)
+                state = self.app.state()
+                self.assertEqual(state["uninstall"], {**uninstall, "reason": system_messages.translate(uninstall["reason"], locale)})
+                self.assertEqual(state["skinSharing"], {**skin, "message": system_messages.translate(skin["message"], locale)})
+                if locale != "ru":
+                    self.assertNotEqual(state["uninstall"]["reason"], uninstall["reason"])
+                    self.assertNotEqual(state["skinSharing"]["message"], skin["message"])
+            self.assertEqual([uninstall, skin], original)
+            self.app.store.set("language", "en")
+            diagnostic = "Provider error for Настройки.jar: Готово."
+            skin["message"] = diagnostic
+            self.assertEqual(self.app.state()["skinSharing"]["message"], diagnostic)
+
+    def test_mod_conflict_http_follows_live_language_and_preserves_raw_names_cache_and_protocol(self):
+        self.start_server()
+        pid = self.app.store.create("Готово.", "1.20.1", "fabric")
+        folder = self.app.store.content_folder(pid, "mods")
+        filename = "Настройки {id}.jar"
+        with zipfile.ZipFile(folder / filename, "w") as archive:
+            archive.writestr("fabric.mod.json", json.dumps({"id": "owner", "name": "Готово.", "version": "1",
+                                                           "depends": {"missinglib": ">=3"}}))
+        with zipfile.ZipFile(folder / "unknown.jar", "w") as archive:
+            archive.writestr("readme.txt", "No loader metadata")
+        original = compatibility.instance_report(self.app.store, pid, refresh=True)
+        before = json.loads(json.dumps(original))
+        for locale in localization.LANGUAGES:
+            self.app.store.set("language", locale)
+            status, result = self.request("/api/mod-conflicts?id=" + pid)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["revision"], original["revision"])
+            self.assertEqual(result["profile"]["name"], "Готово.")
+            self.assertEqual(result["summary"], original["summary"])
+            self.assertEqual(result["notice"], system_messages.translate(original["notice"], locale))
+            missing = next(item for item in result["findings"] if item["code"] == "missing-dependency")
+            partial = next(item for item in result["findings"] if item["code"] == "incomplete-analysis")
+            self.assertEqual(missing["source"]["file"], filename)
+            self.assertEqual(missing["source"]["name"], "Готово.")
+            self.assertIn(filename, missing["reason"])
+            self.assertEqual(missing["constraint"], ">=3")
+            self.assertEqual(missing["search"]["query"], "missinglib")
+            self.assertNotIn("reasonMessage", missing)
+            if locale != "ru":
+                self.assertNotEqual(partial["reason"], "Часть файлов или условий совместимости не удалось проверить полностью.")
+                self.assertNotEqual(missing["search"]["label"], "Найти зависимость")
+        self.assertEqual(original, before)
+        self.assertEqual(compatibility.instance_report(self.app.store, pid)["findings"], original["findings"])
 
     def test_steam_compatibility_localizes_message_but_preserves_protocol_fields(self):
         self.start_server()

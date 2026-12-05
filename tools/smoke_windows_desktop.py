@@ -2,9 +2,10 @@
 
 No browser fixture, system Python/Java dependency in the launched application,
 user browser profile, Steam start or Minecraft download is used. A runner that
-does not expose an interactive desktop writes an explicit unavailable report;
-UI failures on an available desktop fail the check. Keep the existing functional
-Windows release smoke as a separate required gate.
+does not expose an interactive desktop writes an explicit unavailable report.
+Required CI gates pass --require-desktop so that unavailable is a failure,
+never a successful skipped acceptance. Keep the existing functional Windows
+release smoke as a separate required gate.
 """
 from __future__ import annotations
 
@@ -1987,6 +1988,8 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", type=Path, default=Path("artifacts/windows-desktop"))
     parser.add_argument("--timeout", type=int, default=420)
+    parser.add_argument("--require-desktop", action="store_true",
+                        help="Fail unless the actual native desktop checks finish with status passed")
     args = parser.parse_args()
     if not 60 <= args.timeout <= 540:
         parser.error("--timeout must be between 60 and 540 seconds")
@@ -1995,6 +1998,9 @@ def main():
     report = {"status": "failed", "interactiveDesktop": False, "captures": []}
     try:
         run(args, report)
+        if args.require_desktop and report.get("status") != "passed":
+            raise RuntimeError("Required native Windows desktop acceptance did not pass: "
+                               + str(report.get("status", "missing")))
     except Exception as error:
         # No raw authenticated launch arguments or startup logs are published.
         report["error"] = type(error).__name__ + ": " + str(error)

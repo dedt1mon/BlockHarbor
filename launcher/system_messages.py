@@ -1,13 +1,16 @@
 """Translate a bounded catalog of launcher-owned system messages.
 
-Call only at explicit presentation boundaries (HTTP errors, job status, Steam
-status). Exact lookup deliberately leaves filenames, third-party diagnostics,
-user text, interpolation-bearing messages, and unknown strings untouched.
+Call only at explicit presentation boundaries (errors, status and advice).
+Exact lookup deliberately leaves filenames, third-party diagnostics, user text
+and unknown strings untouched. Structured mod advice has a separate bounded
+template path with explicit source keys and opaque parameters.
 Internal histories and job state retain their original source messages;
 changing the preference affects the next response.
 """
 
 from __future__ import annotations
+
+from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
     "Выбери язык из списка.": {
@@ -569,6 +572,7 @@ _CATALOG = {
         "zh-CN": "模组检查模式无效。"
     }
 }
+_CATALOG.update(FIXED)
 
 
 def translate(message, locale="ru"):
@@ -581,3 +585,38 @@ def translate(message, locale="ru"):
     if not isinstance(message, str) or not isinstance(locale, str):
         return message
     return _CATALOG.get(message, {}).get(locale, message)
+
+
+def translate_field(value, field, locale="ru"):
+    """Copy one explicit presentation field; never traverse arbitrary data."""
+    if not isinstance(value, dict) or field not in value:
+        return value
+    return {**value, field: translate(value[field], locale)}
+
+
+def mod_conflicts(report, locale="ru"):
+    """Translate dialog explanations without modifying the cached advisory.
+
+    Original warnings/conflicts, identities, constraints and unknown messages
+    stay untouched. Only the engine's explicit reason descriptors are formatted.
+    Descriptors are internal presentation metadata, not additions to the API.
+    """
+    result = translate_field(report, "notice", locale)
+    if not isinstance(result, dict) or not isinstance(result.get("findings"), list):
+        return result
+    findings = []
+    for source in result["findings"]:
+        if not isinstance(source, dict):
+            findings.append(source)
+            continue
+        finding = {key: value for key, value in source.items() if key != "reasonMessage"}
+        reason = reason_text(source.get("reasonMessage"), locale)
+        if reason is not None:
+            finding["reason"] = reason[:1800]
+        else:
+            finding = translate_field(finding, "reason", locale)
+        finding = translate_field(finding, "recommendation", locale)
+        if isinstance(finding.get("search"), dict):
+            finding["search"] = translate_field(finding["search"], "label", locale)
+        findings.append(finding)
+    return {**result, "findings": findings}

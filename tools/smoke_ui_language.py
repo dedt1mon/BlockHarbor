@@ -20,6 +20,8 @@ from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_f
 LANGUAGES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN")
 NAV = {"ru": "Главная", "en": "Home", "de": "Startseite", "es": "Inicio",
        "fr": "Accueil", "pt-BR": "Início", "pl": "Strona główna", "zh-CN": "主页"}
+CJK_FONT_FAMILIES = frozenset({"microsoft yahei", "microsoft yahei ui", "微软雅黑",
+                               "noto sans cjk sc", "noto sans sc"})
 
 
 class LanguageAPI(FixtureAPI):
@@ -31,11 +33,15 @@ class LanguageAPI(FixtureAPI):
         # Deliberately identical to UI message keys: these belong to the user.
         self.profile["name"] = "Настройки"
         self.profile["description"] = "Удалить"
+        # The existing build list displays descriptions for cover cards. Exercise
+        # that real path rather than waiting for an element the plain row omits.
+        self.profile["cover"] = "a" * 64
         self.rows[0]["name"] = "Моды.jar"
 
     def state(self):
         result = super().state()
         result["language"] = self.language
+        result["profiles"][1].update(name="Главная", cover="")
         return result
 
     def action(self, data):
@@ -61,9 +67,66 @@ def attach(page, api, errors):
     settle(page)
 
 
+def chinese_font_receipt(page, output, stem):
+    """Check fonts that actually drew Han glyphs, not merely CSS declarations."""
+    selector = 'aside [data-view="home"] span[data-i18n]'
+    label = page.locator(selector)
+    assert label.is_visible() and label.inner_text() == NAV["zh-CN"]
+    page.evaluate("document.fonts.ready")
+    session = page.context.new_cdp_session(page)
+    try:
+        session.send("DOM.enable")
+        session.send("CSS.enable")
+        root = session.send("DOM.getDocument", {"depth": 1})["root"]["nodeId"]
+        node = session.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
+        assert node, "Chinese navigation label is absent from the rendered DOM"
+        usage = session.send("CSS.getPlatformFontsForNode", {"nodeId": node})["fonts"]
+    finally:
+        session.detach()
+    fonts = [font for font in usage if font.get("glyphCount", 0) > 0]
+    verified = bool(fonts) and all(
+        not font.get("isCustomFont") and font.get("familyName", "").casefold() in CJK_FONT_FAMILIES
+        for font in fonts
+    ) and sum(font["glyphCount"] for font in fonts) >= len(NAV["zh-CN"])
+    receipt = {"schema": 1, "language": "zh-CN", "platform": sys.platform, "selector": selector,
+               "text": NAV["zh-CN"], "fonts": usage, "verifiedCjkGlyphs": verified}
+    (output / (stem + "-fonts.json")).write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    assert verified, "Chinese glyphs were not rendered by an installed CJK font: " + json.dumps(usage, ensure_ascii=False)
+    return receipt
+
+
+def capture_language_settings(page, path):
+    """Show the language selector in evidence, then restore the user's scroll."""
+    saved = page.evaluate("""() => ({main: document.querySelector('main').scrollTop,
+      x: window.scrollX, y: window.scrollY})""")
+    try:
+        field = page.locator("#interfaceLanguage")
+        field.scroll_into_view_if_needed()
+        settle(page)
+        bounds = field.evaluate("""el => {
+          const r = el.getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect();
+          return {left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+            visible: r.width > 0 && r.height > 0 && r.left >= Math.max(0, main.left)
+              && r.right <= Math.min(innerWidth, main.right)
+              && r.top >= Math.max(0, main.top) && r.bottom <= Math.min(innerHeight, main.bottom)};
+        }""")
+        assert bounds["visible"], "Language selector is outside the settings screenshot"
+        page.screenshot(path=str(path))
+    finally:
+        page.evaluate("""saved => {document.querySelector('main').scrollTop = saved.main;
+          window.scrollTo(saved.x, saved.y);}""", saved)
+        settle(page)
+        restored = page.evaluate("document.querySelector('main').scrollTop")
+        assert abs(restored - saved["main"]) <= 1, "Capturing language evidence changed the saved scroll position"
+    return {"file": path.name, "selectorBounds": bounds, "scrollBefore": saved["main"],
+            "scrollRestored": restored}
+
+
 def live_changes(browser, output, width, height):
     api = LanguageAPI()
     errors = []
+    evidence = []
+    cjk_fonts = None
     context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
     page = context.new_page()
     try:
@@ -99,7 +162,9 @@ def live_changes(browser, output, width, height):
             assert page.locator("#downloadProgress").is_visible()
             geometry(page)
             if language in {"en", "de", "zh-CN"}:
-                page.screenshot(path=str(output / f"{width}x{height}-{language}-settings.png"))
+                evidence.append(capture_language_settings(page, output / f"{width}x{height}-{language}-settings.png"))
+            if language == "zh-CN":
+                cjk_fonts = chinese_font_receipt(page, output, f"{width}x{height}-zh-CN")
         assert len([request for request in api.requests if request["path"] == "/"]) == initial_documents, "Language change reloaded the page"
         assert len([a for a in api.actions if a["action"] == "settings"]) == 8
 
@@ -122,8 +187,9 @@ def live_changes(browser, output, width, height):
         settle(page)
         page.locator('aside [data-view="builds"]').click()
         settle(page)
-        assert page.locator(".build-name strong").first.inner_text() == "Настройки"
-        assert page.locator(".build-description").first.inner_text() == "Удалить"
+        assert page.locator('[data-profile="profile-a"] .build-name strong').inner_text() == "Настройки"
+        assert page.locator('[data-profile="profile-a"] .build-description').inner_text() == "Удалить"
+        assert page.locator('[data-profile="profile-b"] .build-name strong').inner_text() == "Главная"
         assert page.locator('aside [data-view="settings"]').inner_text().strip() == "Settings"
         assert not errors, errors
         assert not api.errors, api.errors
@@ -136,8 +202,10 @@ def live_changes(browser, output, width, height):
         assert second.locator('aside [data-view="home"]').inner_text().strip() == "Home"
         second.close()
         return {"viewport": [width, height], "languages": list(LANGUAGES), "result": "PASS",
+                "chineseFonts": cjk_fonts, "screenshots": evidence,
                 "checks": ["live changes", "eight language-only saves", "unsaved drafts", "active operation", "no reload",
-                           "failed save and retry", "user text unchanged", "backend persistence", "geometry"]}
+                           "failed save and retry", "user text unchanged", "backend persistence", "geometry",
+                           "actual installed CJK glyph font", "visible language selector", "screenshot scroll restored"]}
     finally:
         context.close()
 

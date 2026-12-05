@@ -30,7 +30,7 @@
   --switch-thumb: 16px;
   --switch-travel: 16px;
   --motion-fast: 150ms;
-  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  font-family: Inter, "Segoe UI", Arial, "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   font-size: 15px;
 }
 * {

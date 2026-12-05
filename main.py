@@ -611,7 +611,7 @@ class App:
             **{key: job[key] for key in ("notificationUnread", "notificationLatest")},
             "steamAutoStart": settings.get("steamAutoStart", "0") == "1",
             "skinSharingEnabled": privacy.skin_sharing_enabled(s),
-            "uninstall": uninstall.availability(),
+            "uninstall": system_messages.translate_field(uninstall.availability(), "reason", language),
             "profiles": profiles,
             "deletedProfiles": s.deleted(),
             "active": pid,
@@ -638,7 +638,8 @@ class App:
                 ),
             },
             "skinNetwork": bool(aliases.skin_release(version, loader)) or skin_sync.support(version, loader),
-            "skinSharing": skin_network.sharing_status(s, settings.get("nickname", ""))
+            "skinSharing": system_messages.translate_field(
+                skin_network.sharing_status(s, settings.get("nickname", "")), "message", language)
             if settings.get("mode", "local") == "local" else {"state": "official", "message": "", "canPlay": True, "recoverySaved": False},
             "skinSupport": bool(aliases.skin_release(version, loader)),
             "canUseFabricSkin": loader == "vanilla"
@@ -2069,7 +2070,7 @@ class Handler(BaseHTTPRequestHandler):
                 with lifecycle.bind(self.app.scope):
                     result = compatibility.instance_report(self.app.store, q.get("id", ""),
                                                            refresh=q.get("refresh") == "1")
-                self.reply(200, result)
+                self.reply(200, system_messages.mod_conflicts(result, localization.current(self.app.store)))
             elif u.path == "/api/steam/check":
                 q = parse_qs(u.query)
                 self.reply(200, steam_network.check(self.app.store, q["id"][0]))

@@ -127,7 +127,7 @@ class ClientAbuseTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         script = (root / "ui" / "pack-hub.js").read_text(encoding="utf-8")
         application = (root / "main.py").read_text(encoding="utf-8")
-        self.assertIn('modal("Повторная публикация"', script)
+        self.assertIn('modal((bhPackHubText("Повторная публикация"))', script)
         self.assertIn('readPublicationCapabilities(form);', script)
         self.assertIn('Сервер не подтвердил срок автоматического удаления.', script)
         self.assertIn('community-policy-status', script)

@@ -1,3 +1,5 @@
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhDesktopText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
 /* Desktop controls and loopback recovery. Never replay a mutation after a lost reply. */
 (() => {
   "use strict";
@@ -47,8 +49,8 @@
         if (parent?.aborted) throw error;
         connection(true);
         if (!read || attempt === 2 || window.BlockHarborClosing) {
-          const failure = Error(read ? "Нет ответа от приложения. Повторяем подключение…"
-            : "Ответ от приложения не получен. Проверь результат операции после восстановления связи.");
+          const failure = Error(read ? (bhDesktopText("Нет ответа от приложения. Повторяем подключение…"))
+            : (bhDesktopText("Ответ от приложения не получен. Проверь результат операции после восстановления связи.")));
           failure.connection = true;
           throw failure;
         }
@@ -87,10 +89,13 @@
         headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
         body: JSON.stringify({action: "windowControl", command, marker})},
         async response => ({response, result: await response.json()}));
-      if (!response.ok) throw Error(result.error || "Не удалось изменить окно.");
+      if (!response.ok) throw Error(result.error || (bhDesktopText("Не удалось изменить окно.")));
       const maximize = bar?.querySelector('[data-native-window="maximize"]');
       if (maximize && typeof result.maximized === "boolean") {
-        maximize.title = result.maximized ? "Восстановить окно" : "Развернуть";
+        const label = result.maximized ? "Восстановить окно" : "Развернуть";
+        maximize.setAttribute("data-i18n-title", label);
+        maximize.setAttribute("data-i18n-aria-label", label);
+        maximize.title = result.maximized ? (bhDesktopText("Восстановить окно")) : (bhDesktopText("Развернуть"));
         maximize.setAttribute("aria-label", maximize.title);
       }
     } catch (error) {

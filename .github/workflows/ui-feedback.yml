@@ -43,6 +43,13 @@ jobs:
           bh_browser="$(command -v google-chrome)"
           test -x "$bh_browser"
           python tools/smoke_mod_conflicts_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/mod-conflicts
+      - name: Live interface language and preserved user state
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome)"
+          test -x "$bh_browser"
+          python tools/smoke_ui_language.py --browser "$bh_browser" --output artifacts/ui-feedback/language
       - name: Save focused browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -1,9 +1,15 @@
 "use strict";
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhBuildImportText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhBuildImportHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
+
 
 // Loaded only after choosing an archive. No startup requests, timers or scans.
 (() => {
   const ACTIVE = new Set(["installing", "cancelling"]);
-  const LABELS = {blockharbor: "BlockHarbor ZIP", modrinth: "Modrinth .mrpack", curseforge: "CurseForge ZIP", bta: "Официальный профиль BTA"};
+  const LABELS = {blockharbor: "BlockHarbor ZIP", modrinth: "Modrinth .mrpack", curseforge: "CurseForge ZIP", get bta() { return (bhBuildImportText("Официальный профиль BTA")); }};
   const SOURCE_HOSTS = new Set(["modrinth.com", "www.modrinth.com", "cdn.modrinth.com", "cdn-raw.modrinth.com", "curseforge.com", "www.curseforge.com", "edge.forgecdn.net", "mediafilez.forgecdn.net", "github.com", "raw.githubusercontent.com", "gitlab.com"]);
   const PAGE_SIZE = 50;
   const MAX_ARCHIVE = 8 * 1024 ** 3;
@@ -28,18 +34,18 @@
   }
   function scanPresentation(scan) {
     const status = scan?.status;
-    const title = status === "clean" ? "Угроз не обнаружено"
-      : status === "threat" ? "Установка заблокирована: обнаружена угроза"
-      : status === "pending" ? "Антивирусная проверка перед завершением импорта"
-      : "Сканирование не выполнено";
+    const title = status === "clean" ? (bhBuildImportText("Угроз не обнаружено"))
+      : status === "threat" ? (bhBuildImportText("Установка заблокирована: обнаружена угроза"))
+      : status === "pending" ? (bhBuildImportText("Антивирусная проверка перед завершением импорта"))
+      : (bhBuildImportText("Сканирование не выполнено"));
     return {status: ["clean", "threat", "pending"].includes(status) ? status : "not-performed", title, message: typeof scan?.message === "string" ? scan.message : ""};
   }
   function byteSize(value) {
-    if (!Number.isFinite(value) || value < 0) return "Размер не указан";
-    if (value >= 1024 ** 3) return (value / 1024 ** 3).toFixed(2) + " ГБ";
-    if (value >= 1024 ** 2) return (value / 1024 ** 2).toFixed(1) + " МБ";
-    if (value >= 1024) return (value / 1024).toFixed(1) + " КБ";
-    return value + " Б";
+    if (!Number.isFinite(value) || value < 0) return (bhBuildImportText("Размер не указан"));
+    if (value >= 1024 ** 3) return (globalThis.BlockHarborI18n?.number(value / 1024 ** 3, {minimumFractionDigits: 2, maximumFractionDigits: 2}) ?? (value / 1024 ** 3).toFixed(2)) + (bhBuildImportText(" ГБ"));
+    if (value >= 1024 ** 2) return (globalThis.BlockHarborI18n?.number(value / 1024 ** 2, {minimumFractionDigits: 1, maximumFractionDigits: 1}) ?? (value / 1024 ** 2).toFixed(1)) + (bhBuildImportText(" МБ"));
+    if (value >= 1024) return (globalThis.BlockHarborI18n?.number(value / 1024, {minimumFractionDigits: 1, maximumFractionDigits: 1}) ?? (value / 1024).toFixed(1)) + (bhBuildImportText(" КБ"));
+    return value + (bhBuildImportText(" Б"));
   }
   if (typeof module !== "undefined" && module.exports) module.exports = {sourceUrl, selectedRows, missingRows, canInstall, scanPresentation, byteSize};
   if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -60,7 +66,7 @@
   }
   function openDetails(ctx = current) {
     if (!ctx || !alive(ctx) || ctx.data?.state === "complete") return;
-    modal("Импорт сборки", '<div data-import-dialog></div>', {size: "large"});
+    modal((bhBuildImportText("Импорт сборки")), '<div data-import-dialog></div>', {size: "large"});
     document.querySelector("[data-import-dialog]")?.append(ctx.host);
     if (ctx.data) paint(ctx);
   }
@@ -77,18 +83,18 @@
       : data?.state === "cancelled" ? "cancelled"
       : blocked || ctx.error || data?.state === "failed" ? "failed"
       : missing ? "waiting" : "preparing";
-    const message = ctx.error || (ctx.preparing ? "Читаем и проверяем архив…"
-      : ctx.manualPending ? "Проверяем выбранный файл…"
-      : data?.state === "cancelling" ? "Отменяем импорт…"
-      : ctx.installPending ? "Начинаем установку сборки…"
-      : blocked ? data.supportReason || "Установка остановлена проверкой."
-      : missing ? `Нужно добавить файлов: ${missing}.`
-      : data?.message || "Готовим файлы сборки…");
+    const message = ctx.error || (ctx.preparing ? (bhBuildImportText("Читаем и проверяем архив…"))
+      : ctx.manualPending ? (bhBuildImportText("Проверяем выбранный файл…"))
+      : data?.state === "cancelling" ? (bhBuildImportText("Отменяем импорт…"))
+      : ctx.installPending ? (bhBuildImportText("Начинаем установку сборки…"))
+      : blocked ? data.supportReason || (bhBuildImportText("Установка остановлена проверкой."))
+      : missing ? (bhBuildImportHtml)`Нужно добавить файлов: ${missing}.`
+      : data?.message || (bhBuildImportText("Готовим файлы сборки…")));
     window.DownloadProgressUI?.setImport(ctx.id, {
       phase, message, progress: data?.progress,
-      detailsLabel: missing ? "Добавить файлы" : ["failed", "cancelled"].includes(phase) ? "Что делать" : "Подробнее",
+      detailsLabel: missing ? (bhBuildImportText("Добавить файлы")) : ["failed", "cancelled"].includes(phase) ? (bhBuildImportText("Что делать")) : (bhBuildImportText("Подробнее")),
       details: () => openDetails(ctx), cancel: () => cancelOrClose(ctx),
-      cancelLabel: phase === "failed" || phase === "cancelled" ? "Закрыть" : "Отменить",
+      cancelLabel: phase === "failed" || phase === "cancelled" ? (bhBuildImportText("Закрыть")) : (bhBuildImportText("Отменить")),
       cancelling: ctx.cancelPending || data?.state === "cancelling",
     });
   }
@@ -137,29 +143,29 @@
     const install = ctx.host.querySelector("[data-import-install]");
     install.hidden = !data || pending || data.state === "complete" || (ctx.autoStart && data.state === "preview");
     install.disabled = busy || !canInstall(data, ctx.optional);
-    install.textContent = ctx.attempted || ["failed", "cancelled"].includes(data?.state) ? "Повторить установку" : "Продолжить установку";
+    install.textContent = ctx.attempted || ["failed", "cancelled"].includes(data?.state) ? (bhBuildImportText("Повторить установку")) : (bhBuildImportText("Продолжить установку"));
     const cancel = ctx.host.querySelector("[data-import-cancel]");
     cancel.hidden = !pending;
     cancel.disabled = ctx.cancelPending || data?.state === "cancelling";
-    cancel.textContent = cancel.disabled ? "Отменяем…" : "Отменить установку";
+    cancel.textContent = cancel.disabled ? (bhBuildImportText("Отменяем…")) : (bhBuildImportText("Отменить установку"));
     const leave = ctx.host.querySelector("[data-import-close]");
     leave.hidden = false;
     leave.disabled = false;
-    leave.textContent = "Закрыть";
+    leave.textContent = (bhBuildImportText("Закрыть"));
     for (const input of ctx.host.querySelectorAll("[data-import-optional], [data-import-file]")) input.disabled = busy || data?.state === "complete";
     publishProgress(ctx);
     if (!data) return;
     const missing = missingRows(data, ctx.optional);
     const hint = ctx.host.querySelector("[data-import-hint]");
-    hint.textContent = data.state === "complete" ? "Сборка добавлена в список."
-      : pending ? "При отмене уже скачанные и проверенные файлы сохранятся для повторной попытки."
-      : data.supported !== true ? data.supportReason || "Установка и запуск этого загрузчика не подтверждены для выбранной версии Minecraft."
-      : data.scan?.blocked || data.scan?.status === "threat" ? "Установка остановлена. Результат проверки показан ниже."
-      : missing.length ? `Нужно добавить обязательные или выбранные файлы: ${missing.length}. ${ctx.autoStart ? "После проверки файлов установка продолжится автоматически." : "Затем можно повторить установку."}`
-      : ctx.autoStart ? "Проверяем сборку и начинаем установку…" : "Существующие сборки и миры сохраняются.";
+    hint.textContent = data.state === "complete" ? (bhBuildImportText("Сборка добавлена в список."))
+      : pending ? (bhBuildImportText("При отмене уже скачанные и проверенные файлы сохранятся для повторной попытки."))
+      : data.supported !== true ? data.supportReason || (bhBuildImportText("Установка и запуск этого загрузчика не подтверждены для выбранной версии Minecraft."))
+      : data.scan?.blocked || data.scan?.status === "threat" ? (bhBuildImportText("Установка остановлена. Результат проверки показан ниже."))
+      : missing.length ? (bhBuildImportHtml)`Нужно добавить обязательные или выбранные файлы: ${missing.length}. ${ctx.autoStart ? (bhBuildImportText("После проверки файлов установка продолжится автоматически.")) : (bhBuildImportText("Затем можно повторить установку."))}`
+      : ctx.autoStart ? (bhBuildImportText("Проверяем сборку и начинаем установку…")) : (bhBuildImportText("Существующие сборки и миры сохраняются."));
     const rows = selected(ctx);
     const totals = ctx.host.querySelector("[data-import-totals]");
-    totals.textContent = `Выбрано файлов: ${rows.length} · Автоматически: ${rows.filter(row => row.mode === "automatic").length} · Из архива: ${rows.filter(row => row.mode === "embedded").length} · Вручную: ${rows.filter(row => ["manual", "unavailable"].includes(row.mode)).length}`;
+    totals.textContent = (bhBuildImportHtml)`Выбрано файлов: ${rows.length} · Автоматически: ${rows.filter(row => row.mode === "automatic").length} · Из архива: ${rows.filter(row => row.mode === "embedded").length} · Вручную: ${rows.filter(row => ["manual", "unavailable"].includes(row.mode)).length}`;
   }
   function paintProgress(ctx) {
     if (!alive(ctx) || !ctx.data) return;
@@ -172,7 +178,7 @@
       meter.max = total;
       meter.value = Math.max(0, Math.min(done, total));
     } else meter.removeAttribute("value");
-    ctx.host.querySelector("[data-import-message]").textContent = data.message || (active(ctx) ? "Готовим файлы сборки…" : "");
+    ctx.host.querySelector("[data-import-message]").textContent = data.message || (active(ctx) ? (bhBuildImportText("Готовим файлы сборки…")) : "");
     const scan = scanPresentation(data.scan);
     const scanBox = ctx.host.querySelector("[data-import-scan]");
     scanBox.dataset.status = scan.status;
@@ -183,28 +189,28 @@
   function fileMarkup(ctx, row) {
     const optional = !required(row), included = !optional || ctx.optional.has(row.id);
     const ready = row.ready === true;
-    const mode = ready && ["manual", "unavailable"].includes(row.mode) ? "Файл проверен"
-      : row.mode === "automatic" ? "Скачается автоматически"
-      : row.mode === "embedded" ? "Есть в архиве"
-      : row.mode === "manual" ? "Добавь скачанный файл" : "Автоматическая установка недоступна";
+    const mode = ready && ["manual", "unavailable"].includes(row.mode) ? (bhBuildImportText("Файл проверен"))
+      : row.mode === "automatic" ? (bhBuildImportText("Скачается автоматически"))
+      : row.mode === "embedded" ? (bhBuildImportText("Есть в архиве"))
+      : row.mode === "manual" ? (bhBuildImportText("Добавь скачанный файл")) : (bhBuildImportText("Автоматическая установка недоступна"));
     const official = sourceUrl(row.sourceUrl);
     const manual = ["manual", "unavailable"].includes(row.mode);
     const choose = row.mode === "manual";
     return `<article class="build-import-file${included ? "" : " is-skipped"}">
       <div class="build-import-file-info">${optional ? `<label class="build-import-choice"><input type="checkbox" data-import-optional="${esc(row.id)}"${included ? " checked" : ""}><strong>${esc(row.name || row.path || row.id)}</strong></label>` : `<strong>${esc(row.name || row.path || row.id)}</strong>`}
         <span class="build-import-file-path">${esc(row.path || "")}</span>
-        <span class="build-import-file-meta">${optional ? "Необязательный" : "Обязательный"} · ${esc(byteSize(row.size))} · ${esc(mode)}</span>
+        <span class="build-import-file-meta">${optional ? (bhBuildImportText("Необязательный")) : (bhBuildImportText("Обязательный"))} · ${esc(byteSize(row.size))} · ${esc(mode)}</span>
         ${row.reason ? `<p>${esc(row.reason)}</p>` : ""}
-      </div>${manual && (official || choose) ? `<div class="build-import-file-actions">${official ? `<a class="btn" href="${esc(official)}" target="_blank" rel="noopener noreferrer">Официальный источник ${ic("link")}</a>` : ""}${choose ? `<button class="btn" type="button" data-import-file="${esc(row.id)}">${ic("upload")}${ready ? "Выбрать другой файл" : "Выбрать файл"}</button>` : ""}</div>` : ""}
+      </div>${manual && (official || choose) ? `<div class="build-import-file-actions">${official ? (bhBuildImportHtml)`<a class="btn" href="${esc(official)}" target="_blank" rel="noopener noreferrer">Официальный источник ${ic("link")}</a>` : ""}${choose ? `<button class="btn" type="button" data-import-file="${esc(row.id)}">${ic("upload")}${ready ? (bhBuildImportText("Выбрать другой файл")) : (bhBuildImportText("Выбрать файл"))}</button>` : ""}</div>` : ""}
     </article>`;
   }
   function paintFiles(ctx) {
     if (!alive(ctx) || !ctx.data) return;
     const rows = (Array.isArray(ctx.data.files) ? ctx.data.files : []).filter(row => !ctx.query || [row.name, row.path].some(value => String(value || "").toLocaleLowerCase("ru-RU").includes(ctx.query)));
-    ctx.host.querySelector("[data-import-files]").innerHTML = rows.slice(0, ctx.visible).map(row => fileMarkup(ctx, row)).join("") || '<p class="note">Файлов по этому запросу нет.</p>';
+    ctx.host.querySelector("[data-import-files]").innerHTML = rows.slice(0, ctx.visible).map(row => fileMarkup(ctx, row)).join("") || (bhBuildImportText('<p class="note">Файлов по этому запросу нет.</p>'));
     const more = ctx.host.querySelector("[data-import-more]");
     more.hidden = rows.length <= ctx.visible;
-    more.textContent = `Показать ещё ${Math.min(PAGE_SIZE, Math.max(0, rows.length - ctx.visible))} · осталось ${Math.max(0, rows.length - ctx.visible)}`;
+    more.textContent = (bhBuildImportHtml)`Показать ещё ${Math.min(PAGE_SIZE, Math.max(0, rows.length - ctx.visible))} · осталось ${Math.max(0, rows.length - ctx.visible)}`;
     refreshButtons(ctx);
   }
   function paint(ctx) {
@@ -212,20 +218,20 @@
     const data = ctx.data;
     ctx.host.querySelector("[data-import-loading]").hidden = true;
     ctx.host.querySelector("[data-import-content]").hidden = false;
-    ctx.host.querySelector("[data-import-name]").textContent = data.result?.name || data.name || "Сборка";
-    const meta = [LABELS[String(data.format).toLowerCase()] || data.format, "Minecraft " + data.minecraft, (loaders[data.loader] || data.loader || "Загрузчик не указан") + (data.loaderVersion ? " " + data.loaderVersion : "")];
+    ctx.host.querySelector("[data-import-name]").textContent = data.result?.name || data.name || (bhBuildImportText("Сборка"));
+    const meta = [LABELS[String(data.format).toLowerCase()] || data.format, "Minecraft " + data.minecraft, (loaders[data.loader] || data.loader || (bhBuildImportText("Загрузчик не указан"))) + (data.loaderVersion ? " " + data.loaderVersion : "")];
     ctx.host.querySelector("[data-import-meta]").textContent = meta.filter(Boolean).join(" · ");
     const warnings = Array.isArray(data.warnings) ? data.warnings : [];
     const components = data.format === "bta" && Array.isArray(data.components)
-      ? '<p><strong>Компоненты профиля:</strong> ' + data.components.slice(0, 12).map(value => esc(typeof value === "string" ? value : [value.name, value.version].filter(Boolean).join(" "))).join(" · ") + '</p><p>После установки запускай сборку обычной кнопкой «Играть». Prism устанавливать не нужно.</p>' : "";
+      ? (bhBuildImportText('<p><strong>Компоненты профиля:</strong> ')) + data.components.slice(0, 12).map(value => esc(typeof value === "string" ? value : [value.name, value.version].filter(Boolean).join(" "))).join(" · ") + (bhBuildImportText('</p><p>После установки запускай сборку обычной кнопкой «Играть». Prism устанавливать не нужно.</p>')) : "";
     ctx.host.querySelector("[data-import-warnings]").innerHTML = components + warnings.map(value => `<p>${esc(typeof value === "string" ? value : value.message || "")}</p>`).join("");
     if (missingRows(data, ctx.optional).length || data.supported !== true || ["failed", "cancelled"].includes(data.state) || data.scan?.blocked || data.scan?.status === "threat") ctx.host.querySelector("[data-import-details]").open = true;
     paintFiles(ctx);
     paintProgress(ctx);
   }
   async function accept(ctx, data) {
-    if (!data || typeof data.token !== "string") throw Error("Лаунчер не подтвердил описание архива. Выбери файл ещё раз.");
-    if (ctx.token && ctx.token !== data.token) throw Error("Ответ относится к другому импорту. Выбери архив ещё раз.");
+    if (!data || typeof data.token !== "string") throw Error((bhBuildImportText("Лаунчер не подтвердил описание архива. Выбери файл ещё раз.")));
+    if (ctx.token && ctx.token !== data.token) throw Error((bhBuildImportText("Ответ относится к другому импорту. Выбери архив ещё раз.")));
     if (!alive(ctx)) {
       release(ctx, data.token, ACTIVE.has(data.state));
       return;
@@ -242,17 +248,17 @@
     ctx.optional = new Set([...ctx.optional].filter(id => ids.has(id)));
     if (previousState !== data.state || !ACTIVE.has(data.state)) paint(ctx);
     else paintProgress(ctx);
-    if (data.state === "failed") errorMessage(ctx, data.message || "Установка не завершена. Исправь причину и повтори попытку.");
-    else if (data.state === "cancelled") errorMessage(ctx, "Импорт отменён. Проверенные скачанные файлы сохранены; можно повторить установку.");
+    if (data.state === "failed") errorMessage(ctx, data.message || (bhBuildImportText("Установка не завершена. Исправь причину и повтори попытку.")));
+    else if (data.state === "cancelled") errorMessage(ctx, (bhBuildImportText("Импорт отменён. Проверенные скачанные файлы сохранены; можно повторить установку.")));
     if (data.state === "complete" && !ctx.refreshed) {
       ctx.refreshed = true;
       hideDetails(ctx);
       window.DownloadProgressUI?.clearImport(ctx.id);
       // The ordinary job completion uses the same text, allowing the existing
       // notification delivery to deduplicate a fast completion between polls.
-      notice("Сборка «" + (data.result?.name || data.name || "Сборка") + "» импортирована." + (data.scan?.message ? " " + data.scan.message : ""));
+      notice((bhBuildImportText("Сборка «")) + (data.result?.name || data.name || (bhBuildImportText("Сборка"))) + (bhBuildImportText("» импортирована.")) + (data.scan?.message ? " " + data.scan.message : ""));
       try { await refresh(); }
-      catch (error) { if (alive(ctx)) notice("Сборка создана, но список пока не обновился. " + error.message, true); }
+      catch (error) { if (alive(ctx)) notice((bhBuildImportText("Сборка создана, но список пока не обновился. ")) + error.message, true); }
       finally {
         // Completion no longer leaves a review card with a Done button. Free
         // this preview's temporary files without cancelling a finished worker
@@ -278,7 +284,7 @@
       await accept(ctx, data);
     } catch (error) {
       if (error.name !== "AbortError" && alive(ctx)) {
-        errorMessage(ctx, error.message + " Проверяем состояние установки повторно…");
+        errorMessage(ctx, error.message + (bhBuildImportText(" Проверяем состояние установки повторно…")));
         delay = 2000;
       }
     } finally { ctx.polling = false; schedule(ctx, delay); }
@@ -306,7 +312,7 @@
           ctx.installPending = false;
           await accept(ctx, data);
         } catch (stateError) {
-          if (stateError.name !== "AbortError") errorMessage(ctx, "Проверяем, принята ли установка… " + stateError.message);
+          if (stateError.name !== "AbortError") errorMessage(ctx, (bhBuildImportText("Проверяем, принята ли установка… ")) + stateError.message);
         }
       }
     } finally { ctx.installFlight = false; refreshButtons(ctx); schedule(ctx); }
@@ -327,12 +333,12 @@
     if (!alive(ctx) || occupied(ctx) || ctx.data?.state === "complete" || !file) return;
     const row = ctx.data.files?.find(value => value.id === id);
     if (!row || row.mode !== "manual") return;
-    if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > MAX_FILE) return errorMessage(ctx, "Выбери файл размером до 512 МБ.");
-    if (Number.isFinite(row.size) && row.size >= 0 && file.size !== row.size) return errorMessage(ctx, "Размер выбранного файла не совпадает с указанным источником. Скачай именно нужный выпуск.");
+    if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > MAX_FILE) return errorMessage(ctx, (bhBuildImportText("Выбери файл размером до 512 МБ.")));
+    if (Number.isFinite(row.size) && row.size >= 0 && file.size !== row.size) return errorMessage(ctx, (bhBuildImportText("Размер выбранного файла не совпадает с указанным источником. Скачай именно нужный выпуск.")));
     ctx.manualPending = true;
     errorMessage(ctx, "");
     refreshButtons(ctx);
-    ctx.host.querySelector("[data-import-message]").textContent = "Проверяем выбранный файл…";
+    ctx.host.querySelector("[data-import-message]").textContent = (bhBuildImportText("Проверяем выбранный файл…"));
     try {
       const data = await api("/api/build-import/manual?" + new URLSearchParams({token: ctx.token, file: id}), {
         method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file, signal: ctx.controller.signal,
@@ -349,18 +355,18 @@
   }
   async function open(file) {
     if (!file || !file.size || file.size > MAX_ARCHIVE) {
-      notice("Выбери ZIP или .mrpack размером до 8 ГБ.", true);
+      notice((bhBuildImportText("Выбери ZIP или .mrpack размером до 8 ГБ.")), true);
       return;
     }
     if (current && occupied(current)) {
-      notice("Сначала дождись завершения текущего импорта или отмени его в нижней панели.", true);
+      notice((bhBuildImportText("Сначала дождись завершения текущего импорта или отмени его в нижней панели.")), true);
       return;
     }
     if (current) retire(current);
     const host = document.createElement("section");
     host.className = "build-import";
-    host.setAttribute("aria-label", "Импорт сборки");
-    host.innerHTML = `
+    host.setAttribute("aria-label", (bhBuildImportText("Импорт сборки")));
+    host.innerHTML = (bhBuildImportHtml)`
       <div class="build-import-heading"><h3 data-import-name>Загрузка сборки</h3><p data-import-meta>${esc(file.name)}</p></div>
       <p class="note" data-import-loading role="status">Читаем описание архива ${esc(file.name)}…</p>
       <div data-import-content hidden>
@@ -428,7 +434,7 @@
       startWhenReady(ctx);
     } catch (error) {
       if (error.name !== "AbortError" && alive(ctx)) {
-        host.querySelector("[data-import-loading]").textContent = "Архив не удалось подготовить.";
+        host.querySelector("[data-import-loading]").textContent = (bhBuildImportText("Архив не удалось подготовить."));
         errorMessage(ctx, error.message);
       }
     } finally { ctx.preparing = false; refreshButtons(ctx); }

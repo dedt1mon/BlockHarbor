@@ -1,0 +1,290 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const i18n = require("../ui/i18n.js");
+const core = require("../ui/i18n-core.js");
+const extra = require("../ui/i18n-extra.js");
+
+test("all bundled messages have all seven translations and locale identifiers stay bounded", () => {
+  const locales = ["ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN"];
+  assert.deepEqual(i18n.languages.map(row => row.code), locales);
+  assert.ok(Object.keys(i18n.messages).length >= 970);
+  for (const [source, translations] of Object.entries({...extra, ...core})) {
+    assert.ok(source.trim(), "Source keys must be nonempty");
+    for (const locale of locales.slice(1)) {
+      assert.equal(typeof translations[locale], "string", source + ": " + locale);
+      assert.ok(translations[locale].trim(), source + ": " + locale);
+      assert.doesNotMatch(translations[locale], /[<>]/, "Translations contain text, never HTML");
+    }
+  }
+  for (const value of ["../../en", "en\u0000", "en<script>", {}, null, "constructor", "EN", "", "ar"])
+    assert.equal(i18n.normalize(value), "ru");
+});
+
+test("changing language translates source fragments but leaves interpolated names, paths and logs intact", () => {
+  i18n.setLanguage("en");
+  assert.equal(i18n.source("  Играть  "), "  Play  ");
+  assert.equal(i18n.source('<button title="Скачать">Скачать</button>'), '<button title="Download">Download</button>');
+  const name = "Удалить", file = "C:\\Моды\\Моды.jar", log = "Ошибка: неизвестный мод";
+  assert.equal(i18n.html`<span>Сборки</span><b>${name}</b><code>${file}</code><pre>${log}</pre>`,
+    `<span>Instances</span><b>${name}</b><code>${file}</code><pre>${log}</pre>`);
+  assert.equal(i18n.text("This text is not registered"), "This text is not registered");
+  i18n.setLanguage("de");
+  assert.equal(i18n.text("Играть"), "Spielen");
+  i18n.setLanguage("ru");
+  assert.equal(i18n.source("  Играть  "), "  Играть  ");
+});
+
+test("catalog labels translate only allowlisted schema IDs and option groups", () => {
+  i18n.setLanguage("en");
+  assert.equal(i18n.catalogLabel("group", "category", "Категория"), "Category");
+  assert.equal(i18n.catalogLabel("option", "library", "Библиотеки", "category"), "Libraries");
+  assert.equal(i18n.catalogLabel("option", "telemetry_opt_in", "Телеметрия по согласию", "exclude"), "Opt-in telemetry");
+  assert.equal(i18n.catalogLabel("sort", "downloads", "По скачиваниям"), "Most downloaded");
+  assert.equal(i18n.catalogLabel("option", "library", "Библиотеки", "performance"), "Библиотеки");
+  assert.equal(i18n.catalogLabel("option", "16x", "16×", "resolution"), "16×");
+  assert.equal(i18n.catalogLabel("option", "fabric", "Fabric", "loader"), "Fabric");
+  assert.equal(i18n.catalogLabel("option", "library", "Настройки", "loader"), "Настройки");
+  for (const id of ["unknown", "constructor", "__proto__", "toString", null]) {
+    assert.equal(i18n.catalogLabel("group", id, "Играть"), "Играть");
+    assert.equal(i18n.catalogLabel("option", id, "Играть", "category"), "Играть");
+    assert.equal(i18n.catalogLabel("option", "library", "Играть", id), "Играть");
+  }
+  for (const {code} of i18n.languages) {
+    i18n.setLanguage(code);
+    assert.equal(i18n.catalogLabel("option", "library", "Библиотеки", "category"), i18n.text("Библиотеки"));
+    assert.equal(i18n.catalogLabel("group", "performance", "Нагрузка на компьютер"), i18n.text("Нагрузка на компьютер"));
+  }
+  i18n.setLanguage("ru");
+});
+
+test("catalog renderer translates schema labels live but preserves metadata and escapes it", async () => {
+  const nodes = new Map();
+  const node = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, {innerHTML: "", focus() {}});
+    return nodes.get(selector);
+  };
+  const panel = {hidden: true, innerHTML: "", addEventListener() {}, querySelector: node, querySelectorAll: () => []};
+  let openPanel;
+  const toggle = {setAttribute() {}, addEventListener(type, callback) { if (type === "click") openPanel = callback; }};
+  const browse = {hidden: false};
+  const catalog = {isConnected: true, dataset: {}, closest: () => ({}), querySelector(selector) {
+    return selector === ".catalog-browse" ? browse : selector === ".catalog-filter-panel" ? panel : toggle;
+  }};
+  const schema = {groups: [
+    {id: "category", name: "Категория", description: "Удалить", mode: "both", options: [
+      {id: "library", name: "Библиотеки", supportMessage: "Играть"},
+      {id: "unknown-provider-value", name: "Настройки <script>"},
+    ]},
+    {id: "unknown-provider-group", name: "Играть", mode: "both", options: []},
+  ]};
+  const before = JSON.stringify(schema);
+  const context = {BlockHarborI18n: i18n, catalog, schema, clearTimeout, setTimeout,
+    esc: value => String(value).replace(/[&<>"']/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]),
+    ic: () => "", whenDialogClosed() {}, api: async () => schema};
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/catalog-filters.js"), "utf8"), context);
+  vm.runInContext('setupCatalogFilters(catalog, {id:"user-instance",version:"1.21.1",loader:"neoforge"}, "mods", () => {}, () => {})', context);
+  for (const locale of ["en", "de", "zh-CN", "ru"]) {
+    i18n.setLanguage(locale);
+    await openPanel();
+    const markup = node(".catalog-filter-groups").innerHTML;
+    assert.ok(markup.includes(`<legend>${i18n.text("Категория")}</legend>`));
+    assert.ok(markup.includes(`<span>${i18n.text("Библиотеки")}</span>`));
+    assert.ok(markup.includes('<p class="catalog-filter-hint">Удалить</p>'));
+    assert.ok(markup.includes('<legend>Играть</legend>'));
+    assert.ok(markup.includes('title="Играть"'));
+    assert.ok(markup.includes("Настройки &lt;script&gt;"));
+    assert.doesNotMatch(markup, /<script>/);
+  }
+  assert.equal(JSON.stringify(schema), before, "Rendering must not mutate the cached provider schema");
+});
+
+test("translated HTML source and attribute fragments escape catalog markup", () => {
+  const context = {BlockHarborMessagesCore: {"Ключ": {en: '\"><img src=x onerror=alert(1)>&'}}, Intl};
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/i18n.js"), "utf8"), context);
+  const local = context.BlockHarborI18n;
+  local.setLanguage("en");
+  assert.equal(local.source('<span title="Ключ">Ключ</span>'),
+    '<span title="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&amp;">&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&amp;</span>');
+  assert.equal(local.source('title="Ключ'), 'title="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&amp;');
+});
+
+test("static translation only changes explicitly opted-in labels and safe attributes", () => {
+  const opted = {attributes: {"data-i18n": "Главная"}, textContent: "Главная", getAttribute(key) { return this.attributes[key]; }};
+  const title = {attributes: {"data-i18n-title": "Играть"}, getAttribute(key) { return this.attributes[key]; }, setAttribute(key, value) { this.attributes[key] = value; }};
+  const userName = {textContent: "Главная"};
+  const document = {documentElement: {lang: "ru"}, querySelectorAll(selector) {
+    if (selector === "[data-i18n]") return [opted];
+    if (selector === "[data-i18n-title]") return [title];
+    return [];
+  }};
+  const context = {BlockHarborMessagesCore: core, BlockHarborMessagesExtra: extra, document, Intl,
+    localStorage: {getItem() { throw new Error("Storage unavailable"); }, setItem() { throw new Error("Storage unavailable"); }}};
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/i18n.js"), "utf8"), context);
+  context.BlockHarborI18n.setLanguage("en");
+  assert.equal(document.documentElement.lang, "en");
+  assert.equal(opted.textContent, "Home");
+  assert.equal(title.attributes.title, "Play");
+  assert.equal(userName.textContent, "Главная");
+  context.BlockHarborI18n.setLanguage("pl");
+  assert.equal(opted.textContent, "Strona główna");
+  assert.equal(title.attributes.title, "Graj");
+});
+
+test("day plurals and number/date formatting follow the selected language after live changes", () => {
+  const forms = {one: "день", few: "дня", many: "дней", other: "дней"};
+  i18n.setLanguage("en");
+  assert.equal(i18n.plural(1, forms), "day");
+  assert.equal(i18n.plural(21, forms), "days");
+  assert.equal(i18n.number(1234.5), "1,234.5");
+  i18n.setLanguage("de");
+  assert.equal(i18n.number(1234.5), "1.234,5");
+  assert.match(i18n.date(new Date("2026-12-05T12:00:00Z"), {month: "long", timeZone: "UTC"}), /Dezember/);
+  i18n.setLanguage("pl");
+  assert.equal(i18n.plural(21, forms), "dni");
+  i18n.setLanguage("ru");
+  assert.equal(i18n.plural(21, forms), "день");
+  assert.equal(i18n.plural(22, forms), "дня");
+});
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return {promise, resolve, reject};
+}
+const response = (data, ok = true) => ({ok, json: async () => data});
+function languageHarness() {
+  const events = new Map(), requests = [], states = [], notices = [], progress = [];
+  const defaults = {mode: "local", ram: "4096", clientId: "", skinSharingEnabled: true};
+  let fields = {};
+  const field = (id, value, checked = false) => ({id, value, checked, type: "text", disabled: false,
+    closest() { return null; }, addEventListener() {}, focus() {}, selectionStart: null, selectionEnd: null});
+  const rebuild = () => {
+    for (const [id, value] of Object.entries(defaults)) fields[id] = field(id, typeof value === "string" ? value : "on", value === true);
+    fields.interfaceLanguage = field("interfaceLanguage", "ru");
+    fields.languageSaveStatus = {textContent: "", hidden: false};
+    fields.advancedAuth = {hidden: true}; fields.authAction = {hidden: true};
+  };
+  rebuild();
+  const main = {scrollTop: 42}, dummy = {addEventListener() {}, classList: {toggle() {}}, querySelector() { return dummy; }};
+  const context = {BlockHarborMessagesCore: core, BlockHarborMessagesExtra: extra, Intl,
+    document: {hidden: false, documentElement: {lang: "ru"}, activeElement: null,
+      querySelector(selector) { return selector === "main" ? main : fields[selector.slice(1)] || dummy; },
+      getElementById(id) { return fields[id] || null; },
+      querySelectorAll(selector) { return selector.startsWith("#settingsPanel input") ? Object.values(fields).filter(row => row.id) : []; },
+      addEventListener(type, callback) { if (!events.has(type)) events.set(type, []); events.get(type).push(callback); }},
+    window: {addEventListener() {}, scrollTo() {}, DownloadProgressUI: {observe: job => progress.push(job.id)}},
+    location: {hash: "#language-test-token", pathname: "/"},
+    sessionStorage: {setItem() {}, getItem: () => "language-test-token"}, history: {replaceState() {}},
+    setTimeout: () => 1, clearTimeout() {}, URLSearchParams, AbortController,
+    fetch(url, options) {
+      const pending = deferred();
+      if (url === "/api/state") states.push(pending);
+      else {
+        assert.equal(url, "/api/action");
+        requests.push({...pending, data: JSON.parse(options.body)});
+      }
+      return pending.promise;
+    },
+    rebuild, recordNotice: message => notices.push(message),
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/i18n.js"), "utf8"), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/app.js"), "utf8"), context);
+  const run = code => vm.runInContext(code, context);
+  run(`state = {language:'ru', profiles:[], job:{id:'active-download',busy:true}};
+    view='settings'; settingsSection='general';
+    render = () => rebuild(); notice = message => recordNotice(message);`);
+  return {context, run, requests, states, notices, progress, main,
+    get fields() { return fields; },
+    change(language) {
+      const target = fields.interfaceLanguage; target.value = language;
+      return Promise.all((events.get("change") || []).map(callback => callback({target})));
+    }};
+}
+
+test("actual language change handler sends one partial update and retains drafts and running job", async () => {
+  const h = languageHarness();
+  h.fields.mode.value = "direct";
+  h.fields.ram.value = "8192";
+  h.fields.clientId.value = "unsaved-client-id";
+  h.fields.skinSharingEnabled.checked = false;
+  const pending = h.change("en");
+  assert.equal(h.fields.interfaceLanguage.disabled, true);
+  assert.deepEqual(h.requests[0].data, {action: "settings", language: "en"});
+  assert.equal(h.run("state.language"), "ru", "Unacknowledged choice must not replace persisted state");
+  h.fields.ram.value = "12288"; // A later edit while the request is pending wins.
+  h.requests[0].resolve(response({ok: true, language: "en"}));
+  await pending;
+  assert.equal(h.run("state.language"), "en");
+  assert.equal(h.context.document.documentElement.lang, "en");
+  assert.equal(h.fields.ram.value, "12288");
+  assert.equal(h.fields.mode.value, "direct");
+  assert.equal(h.fields.clientId.value, "unsaved-client-id");
+  assert.equal(h.fields.skinSharingEnabled.checked, false);
+  assert.equal(h.fields.advancedAuth.hidden, false);
+  assert.equal(h.fields.languageSaveStatus.textContent, "Language saved.");
+  assert.equal(h.run("state.job.id"), "active-download");
+  assert.deepEqual(h.progress, ["active-download"]);
+  assert.equal(h.main.scrollTop, 42);
+  assert.deepEqual(h.notices, []);
+});
+
+test("failed locale save preserves the acknowledged language and allows an explicit retry", async () => {
+  const h = languageHarness();
+  const pending = h.change("de");
+  h.requests[0].resolve(response({error: "Offline"}, false));
+  await pending;
+  assert.equal(h.run("state.language"), "ru");
+  assert.equal(h.fields.interfaceLanguage.value, "ru");
+  assert.equal(h.fields.interfaceLanguage.disabled, false);
+  assert.match(h.fields.languageSaveStatus.textContent, /Не удалось сохранить язык/);
+  assert.deepEqual(h.notices, ["Offline"]);
+  const retry = h.change("de");
+  h.requests[1].resolve(response({ok: true, language: "de"}));
+  await retry;
+  assert.equal(h.run("state.language"), "de");
+});
+
+test("a full state response requested before the saved language cannot roll it back", async () => {
+  const h = languageHarness();
+  const stale = h.run("updateAppState()");
+  const pending = h.change("fr");
+  h.requests[0].resolve(response({ok: true, language: "fr"}));
+  await pending;
+  h.states.at(-1).resolve(response({language: "ru", profiles: [], job: {id: "stale", busy: false}}));
+  assert.equal(await stale, false);
+  assert.equal(h.run("state.language"), "fr");
+  assert.equal(h.context.document.documentElement.lang, "fr");
+  assert.equal(h.run("state.job.id"), "active-download");
+});
+
+test("module-level conflict titles follow live locale changes while exact filenames stay intact", () => {
+  // Load the module before choosing a locale: cached translated labels would
+  // otherwise stay Russian for the whole process.
+  const conflicts = require("../ui/mod-conflicts.js");
+  const original = globalThis.BlockHarborI18n;
+  const finding = {code: "wrong-loader", severity: "warning", confidence: "unknown",
+    source: {name: "Удалить", file: "Моды.jar", id: "example", ids: ["example"], version: "1.0"},
+    target: null, related: [], relatedTotal: 0, reason: "Raw diagnostic: Настройки", recommendation: "Raw recommendation", search: null};
+  try {
+    globalThis.BlockHarborI18n = i18n;
+    for (const locale of ["en", "de", "ru", "zh-CN"]) {
+      i18n.setLanguage(locale);
+      const markup = conflicts.findingMarkup(finding, 0);
+      assert.ok(markup.includes(i18n.text("Мод для другого загрузчика")));
+      assert.ok(markup.includes("Моды.jar"));
+      assert.ok(markup.includes("Raw diagnostic: Настройки"));
+      assert.ok(markup.includes("<strong>Удалить</strong>"));
+    }
+  } finally {
+    i18n.setLanguage("ru");
+    if (original === undefined) delete globalThis.BlockHarborI18n;
+    else globalThis.BlockHarborI18n = original;
+  }
+});

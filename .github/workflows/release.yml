@@ -116,6 +116,20 @@ jobs:
             artifacts/ui-legacy-profiles
           if-no-files-found: ignore
           retention-days: 14
+      - name: Verify live interface languages and preserved settings
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python -u tools/smoke_ui_language.py --browser "$browser" --output artifacts/ui-language
+      - name: Save live interface language previews
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-ui-language
+          path: artifacts/ui-language
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Verify shared UI geometry in Chromium
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python tools/smoke_ui_layout.py
@@ -474,9 +488,8 @@ jobs:
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
           $setup = Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
           $portable = Join-Path $release "BlockHarbor.exe"
-          $description = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($setup).FileDescription
-          if ($description -cne "Установщик BlockHarbor") { throw "Installer Russian version resource mismatch: $description" }
-          Write-Host "PASS: compiled Cyrillic FileDescription"
+          python tools/verify_installer_languages.py --setup $setup --output artifacts/windows-release-smoke/installer-languages.json
+          if ($LASTEXITCODE -ne 0) { throw "Installer multilingual version resource verification failed" }
           python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION
           if ($LASTEXITCODE -ne 0) { throw "Windows install and packaged runtime smoke test failed" }
 
@@ -536,21 +549,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Collect verified platform packages from this exact source commit
-        timeout-minutes: 36
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
-          python -u tools/collect_platform_release.py --repository "$env:GITHUB_REPOSITORY" --sha "$env:GITHUB_SHA" --branch "$env:GITHUB_REF_NAME" --version "$env:RELEASE_VERSION" --output $release --wait-seconds 2100
-          if ($LASTEXITCODE -ne 0) { throw "Platform provenance or native verification failed; refusing to publish." }
-
-      - name: Prepare Windows-first downloads and shared checksums
+      # macOS and Linux/Steam Deck are paused. Do not await their manual
+      # workflows or reuse an older platform artifact in a new Windows release.
+      - name: Prepare verified Windows downloads and checksums
         shell: pwsh
         run: |
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
-          python tools/prepare_release_downloads.py --directory $release --version "$env:RELEASE_VERSION" --sha "$env:GITHUB_SHA"
+          python tools/prepare_release_downloads.py --windows-only --directory $release --version "$env:RELEASE_VERSION" --sha "$env:GITHUB_SHA"
           if ($LASTEXITCODE -ne 0) { throw "Public download preparation failed; refusing to publish." }
 
       - name: Save verified release packages for platform regression
@@ -563,12 +568,6 @@ jobs:
             ${{ runner.temp }}/blockharbor-release/BlockHarbor-update.json
             ${{ runner.temp }}/blockharbor-release/BlockHarbor-signatures.json
             ${{ runner.temp }}/blockharbor-release/SHA256SUMS.txt
-            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-linux-x86_64-test.flatpak
-            ${{ runner.temp }}/blockharbor-release/BlockHarbor-Setup-Linux-x86_64-${{ env.RELEASE_VERSION }}-test.flatpak
-            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-testing-README.txt
-            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-evidence.zip
-            ${{ runner.temp }}/blockharbor-release/BlockHarbor-${{ env.RELEASE_VERSION }}-platform-SHA256SUMS.txt
-            ${{ runner.temp }}/blockharbor-release/platform-release-assets.json
             ${{ runner.temp }}/blockharbor-release/public-release-assets.json
           if-no-files-found: error
           retention-days: 14
@@ -581,12 +580,11 @@ jobs:
         run: |
           if ($env:GITHUB_REF -ne "refs/heads/main" -and -not $env:GITHUB_REF.StartsWith("refs/heads/preview/")) { throw "Only main and preview branches may publish GitHub Releases." }
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
-          # Preserve the exact Windows updater names. The Linux installer name
-          # sorts after Windows; diagnostics remain only in the Actions artifact.
+          # Preserve the exact Windows updater names. Paused platforms and
+          # internal diagnostics cannot enter this public release allowlist.
           $publicNames = @(Get-Content (Join-Path $release "public-release-assets.json") -Raw | ConvertFrom-Json)
           $expectedPublicNames = @(
             "BlockHarbor-Setup-$env:RELEASE_VERSION.exe",
-            "BlockHarbor-Setup-Linux-x86_64-$env:RELEASE_VERSION-test.flatpak",
             "BlockHarbor.exe",
             "BlockHarbor-update.json",
             "BlockHarbor-signatures.json",

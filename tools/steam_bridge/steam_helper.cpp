@@ -34,7 +34,7 @@ static void emit(std::uint8_t kind, std::uint32_t request, const Bytes& data = {
     if (!std::cout) throw std::runtime_error("parent pipe closed");
 }
 static CSteamID peerId(std::uint64_t value) {
-    CSteamID peer(value);
+    CSteamID peer(static_cast<uint64>(value));
     if (!peer.IsValid() || !peer.BIndividualAccount()) throw std::runtime_error("invalid peer identity");
     return peer;
 }
@@ -180,7 +180,7 @@ public:
     void close() {
         createdResult_.Cancel(); joinedResult_.Cancel();
         createRequest_ = joinRequest_ = 0;
-        for (const auto& grant : grants_) SteamNetworkingMessages()->CloseSessionWithUser(identity(CSteamID(grant.first)));
+        for (const auto& grant : grants_) SteamNetworkingMessages()->CloseSessionWithUser(identity(CSteamID(static_cast<uint64>(grant.first))));
         if (owner_.IsValid() && owner_ != SteamUser()->GetSteamID()) SteamNetworkingMessages()->CloseSessionWithUser(identity(owner_));
         if (lobby_.IsValid()) SteamMatchmaking()->LeaveLobby(lobby_);
         lobby_.Clear(); owner_.Clear(); hosting_ = false; grants_.clear(); nonce_.clear();
@@ -231,7 +231,7 @@ public:
             auto value = bh::number(body, 0, 8); auto invitation = invitations_.find(value);
             if (invitation == invitations_.end() || invitation->second.expires <= Clock::now()) { error(request, "invitation-expired"); break; }
             joinRequest_ = request;
-            joinedResult_.Set(SteamMatchmaking()->JoinLobby(CSteamID(value)), this, &Adapter::onJoined);
+            joinedResult_.Set(SteamMatchmaking()->JoinLobby(CSteamID(static_cast<uint64>(value))), this, &Adapter::onJoined);
             break;
         }
         case 5: {
@@ -265,7 +265,7 @@ public:
             auto peer = owner_; close(); Bytes data; bh::append(data, peer.ConvertToUint64(), 8); emit(136, 0, data);
         }
         for (auto it = grants_.begin(); it != grants_.end();) {
-            auto value = it->first; auto peer = CSteamID(value);
+            auto value = it->first; auto peer = CSteamID(static_cast<uint64>(value));
             const bool present = member(peer);
             const bool active = joinedPeers_.find(value) != joinedPeers_.end();
             if (present && (active || it->second > Clock::now())) joinedPeers_.insert(value);

@@ -62,7 +62,7 @@ class CatalogDiagnosticsLayoutTests(unittest.TestCase):
         self.assertIn("border-radius: 999px;", thumb)
 
     def test_report_can_return_without_new_diagnostic_query(self):
-        self.assertIn('expButton("backToDiagnostics","Вернуться обратно","back")', self.script)
+        self.assertIn('expButton("backToDiagnostics",(bhExperienceText("Вернуться обратно")),"back")', self.script)
         self.assertIn('diagnosticSession = {profileId: p.id, data};', self.script)
         self.assertIn('const previous = diagnosticSession;', self.script)
         self.assertIn('report = $("#diagnosticReport")?.value ?? report;', self.script)
@@ -72,13 +72,13 @@ class CatalogDiagnosticsLayoutTests(unittest.TestCase):
 
     def test_diagnostic_action_is_next_to_error_section_heading(self):
         header = self.app.split('function addons()', 1)[1].split('async function showSteamCheck()', 1)[0]
-        self.assertIn('btn("folder", "Папка сборки", "folder")', header)
+        self.assertIn('btn("folder", (bhAppText("Папка сборки")), "folder")', header)
         self.assertIn('kind === "errors"', header)
         self.assertIn('class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions">', header)
         self.assertIn('data-experience="diagnostics"', header)
         self.assertLess(header.index('window.ModConflictsUI?.button(p)'), header.index('data-experience="diagnostics"'))
         self.assertLess(header.index('data-experience="diagnostics"'), header.index('data-experience="clearBuildErrors"'))
-        self.assertLess(header.index('btn("folder", "Папка сборки", "folder")'),
+        self.assertLess(header.index('btn("folder", (bhAppText("Папка сборки")), "folder")'),
                         header.index('data-experience="diagnostics"'))
         listing = self.script.split('async function loadBuildErrors()', 1)[1].split('function showDiagnosticResults', 1)[0]
         self.assertNotIn('expButton("diagnostics"', listing)
@@ -92,8 +92,8 @@ class CatalogDiagnosticsLayoutTests(unittest.TestCase):
 
     def test_report_buttons_have_requested_order_and_short_label(self):
         report = self.script.split('if (action === "report")', 1)[1].split('if (action === "backToDiagnostics")', 1)[0]
-        self.assertIn('expButton("backToDiagnostics","Вернуться обратно","back")', report)
-        self.assertIn('expButton("saveReport","Сохранить отчёт","download")', report)
+        self.assertIn('expButton("backToDiagnostics",(bhExperienceText("Вернуться обратно")),"back")', report)
+        self.assertIn('expButton("saveReport",(bhExperienceText("Сохранить отчёт")),"download")', report)
         self.assertLess(report.index('expButton("backToDiagnostics"'), report.index('expButton("saveReport"'))
         self.assertNotIn('Сохранить проверенный отчёт', report)
 

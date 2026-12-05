@@ -97,6 +97,12 @@ jobs:
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_datapacks_ui.py --browser "$bh_browser" --output artifacts/datapacks-ui
+      - name: Live interface language and preserved user state
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_ui_language.py --browser "$bh_browser" --output artifacts/language-ui
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -110,6 +116,7 @@ jobs:
             artifacts/desktop-ui
             artifacts/refinements-ui
             artifacts/datapacks-ui
+            artifacts/language-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/go-*-linux.jsonl
@@ -182,6 +189,8 @@ jobs:
           $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
           python tools/build_installer.py --launcher "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --output "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          python tools/verify_installer_languages.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --output artifacts/windows-release-smoke/installer-languages.json
+          if ($LASTEXITCODE -ne 0) { throw 'Compiled installer language resources failed verification' }
           python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup and runtime smoke failed' }
       - name: Prepare WebView2 for native installer privacy checks
@@ -235,6 +244,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'UI refinements checks failed' }
           python tools/smoke_datapacks_ui.py --browser $bhBrowser --output artifacts/datapacks-ui
           if ($LASTEXITCODE -ne 0) { throw 'Datapack UI checks failed' }
+      - name: Live interface languages on Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_ui_language.py --browser $bhBrowser --output artifacts/language-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Live language UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -249,7 +266,9 @@ jobs:
             artifacts/refinements-ui
             artifacts/datapacks-ui
             artifacts/tests-windows.json
+            artifacts/language-ui
             artifacts/go-*-windows.jsonl
+            artifacts/windows-release-smoke
             artifacts/windows-desktop
           if-no-files-found: ignore
           retention-days: 14

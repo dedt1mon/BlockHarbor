@@ -1030,6 +1030,106 @@ def kill_owned(process):
         process.wait(timeout=15)
 
 
+def preview_installer_languages(native, setup, root, timer, output, report, environment, actual_data):
+    """Read every non-Russian wizard before cancelling, without installing."""
+    from installer_localization import read_catalog
+
+    for locale, text in read_catalog().items():
+        if locale == "ru":  # The full install/update/uninstall scenario below uses Russian.
+            continue
+        target = root / ("language-preview-" + locale)
+        process = subprocess.Popen(subprocess.list2cmdline([str(setup), "/LANG=" + locale])
+                                   + " /D=" + str(target), env=environment)
+        record = {"language": locale, "pages": []}
+        try:
+            for key in ("WelcomeBody", "DirectoryBody", "PrivacyBody", "ShortcutBody"):
+                window = page(native, process, timer, text[key].splitlines()[0][:60])
+                record["pages"].append(key)
+                if key == "PrivacyBody":
+                    label = native.control(window, text[key].splitlines()[0][:60])
+                    measure = native.text_fit(label)
+                    record["privacyText"] = measure
+                    if measure["required"] is not None:
+                        assert measure["required"][0] <= measure["client"][0], "Translated privacy text is too wide: " + locale
+                        assert measure["required"][1] <= measure["client"][1], "Translated privacy text is clipped: " + locale
+                    shot = native.capture(window, output / ("setup-privacy-" + locale + ".png"))
+                    report["captures"].append(shot)
+                    assert shot["palettePixels"]["background"] > 1000
+                    assert shot["palettePixels"]["accent"] > 20
+                if key != "ShortcutBody":
+                    native.click(native.user.GetDlgItem(window, 1))
+            native.click(native.user.GetDlgItem(window, 2))
+            cancel = page(native, process, timer, text["CancelSetup"].splitlines()[0])
+            native.click(native.user.GetDlgItem(cancel, 6))  # IDYES: cancel before the copy section.
+            timer.wait(lambda: process.poll() is not None, "Language preview did not cancel: " + locale, 10)
+            assert process.returncode == 1, "Language preview did not exit as a user cancellation"
+            assert not target.exists(), "Preview copied application files before consent"
+            assert not os.path.lexists(actual_data), "Cancelled preview wrote user preferences"
+            record["cancelledBeforeInstall"] = True
+            report.setdefault("installerLanguagePreviews", []).append(record)
+        finally:
+            kill_owned(process)
+
+
+def preview_uninstaller_languages(native, uninstaller, install_dir, timer, output, report, environment, actual_data):
+    """Check retained-language selection and translated destructive disclosures.
+
+    Each run cancels on the confirmation page. The only fixture is our own
+    newly-created language INI in the previously absent KnownFolder data root.
+    """
+    from installer_localization import read_catalog
+
+    if os.path.lexists(actual_data):
+        raise RuntimeError("Language preview refused pre-existing launcher data")
+    actual_data.mkdir()
+    snapshot = actual_data / "language-preferences.ini"
+    try:
+        for locale, text in read_catalog().items():
+            if locale == "ru":
+                continue
+            snapshot.write_bytes(b"\xff\xfe" + ("[interface]\r\nlanguage=" + locale + "\r\n").encode("utf-16-le"))
+            process = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)])
+                                       + " _?=" + str(install_dir), env=environment)
+            record = {"language": locale, "snapshotRead": True}
+            try:
+                window = page(native, process, timer, text["RemoveApp"])
+                for key in ("RemoveDataBody", "DataLocation"):
+                    label = native.control(window, text[key].splitlines()[0][:60])
+                    measure = native.text_fit(label)
+                    record[key] = measure
+                    if measure["required"] is not None:
+                        assert measure["required"][0] <= measure["client"][0], "Translated removal warning is too wide: " + locale
+                        assert measure["required"][1] <= measure["client"][1], "Translated removal warning is clipped: " + locale
+                shot = native.capture(window, output / ("uninstall-choices-" + locale + ".png"))
+                report["captures"].append(shot)
+                assert shot["palettePixels"]["background"] > 1000
+                assert shot["palettePixels"]["accent"] > 20
+                native.click(native.control(window, text["RemoveAll"]))
+                native.click(native.user.GetDlgItem(window, 1))
+                window = page(native, process, timer, text["RemoveAllSummary"].splitlines()[0][:60])
+                assert native.control(window, text["RemoveAllSummary"].splitlines()[-1]), "Translated server-retention disclosure is missing"
+                native.click(native.user.GetDlgItem(window, 2))
+                timer.wait(lambda: process.poll() is not None, "Translated uninstaller did not cancel: " + locale, 10)
+                assert process.returncode == 1
+                assert (install_dir / "BlockHarbor.exe").is_file(), "Preview removed the application"
+                assert snapshot.is_file(), "Preview removed local data"
+                record["cancelledBeforeRemoval"] = True
+                report.setdefault("uninstallerLanguagePreviews", []).append(record)
+            finally:
+                kill_owned(process)
+        assert set(actual_data.iterdir()) == {snapshot}, "Unexpected files appeared during language previews"
+        snapshot.unlink()
+        actual_data.rmdir()
+    except Exception:
+        # Never recursively remove a changed or unknown user-data root.
+        if (actual_data.is_dir() and not actual_data.is_symlink()
+                and not getattr(actual_data.lstat(), "st_file_attributes", 0) & 0x400
+                and set(actual_data.iterdir()) == {snapshot}):
+            snapshot.unlink()
+            actual_data.rmdir()
+        raise
+
+
 def assert_no_steam():
     import winreg
     # Refuse to start the application if this runner can launch a real client.
@@ -1185,12 +1285,14 @@ def owned_app_address(native, window, marker, *, expected_executable=None, expec
     return match.group(1), match.group(3)
 
 
-def desktop(native, installed, root, timer, output, report, version, *, privacy_choices=None):
+def desktop(native, installed, root, timer, output, report, version, *, privacy_choices=None, language_choice=None):
     local, data = root / "local", root / "data"
     local.mkdir()
     data.mkdir()
     if privacy_choices is not None:
         (data / "installer-privacy.json").write_bytes(privacy_choices)
+    if language_choice is not None:
+        (data / "installer-language.json").write_bytes(language_choice)
     # Use the application's settings contract before startup so no automatic
     # update or network-dependent game preparation is needed for this UI check.
     with closing(sqlite3.connect(data / "settings.sqlite3")) as database:
@@ -1288,6 +1390,10 @@ def desktop(native, installed, root, timer, output, report, version, *, privacy_
         # state. Never attach on its behalf: PID discovery can precede WebView2.
         frontend = timer.wait(loaded, "Classic frontend did not complete its actual page/window handshakes", 30)
         assert frontend["appVersion"] == version
+        if language_choice is not None:
+            assert frontend["language"] == "ru", "Installed launcher ignored the installer's language seed"
+            assert not (data / "installer-language.json").exists(), "Installer language was not consumed once"
+            report["installerLanguageHandoff"] = {"language": "ru", "consumedOnce": True}
         if privacy_choices is not None:
             assert frontend["skinSharingEnabled"] is False, "Installed launcher ignored the installer skin opt-out"
             assert not (data / "installer-privacy.json").exists(), "Installer privacy choice was not consumed once"
@@ -1481,6 +1587,8 @@ def run(args, report):
         wizard_temp = root / "wizard-temp"
         wizard_temp.mkdir()
         wizard_environment = dict(os.environ, TEMP=str(wizard_temp), TMP=str(wizard_temp))
+        preview_installer_languages(native, args.setup.resolve(), root, timer, args.output,
+                                    report, wizard_environment, actual_data)
         setup = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve())]) + " /D=" + str(folder), env=wizard_environment)
         reinstall_process = None
         uninstaller_process = None
@@ -1537,6 +1645,20 @@ def run(args, report):
                 assert "Учётные записи Microsoft и Steam сохранятся." in note["text"]
                 assert description["outer"][3] <= note["outer"][1], "Full-removal description overlaps the accounts note"
 
+            language_window = timer.wait(
+                lambda: next((handle for handle in native.windows(setup)
+                              if native.text(handle) == "BlockHarbor · Language"), None),
+                "Branded language selector did not appear", 25)
+            combo = next(row["hwnd"] for row in native.controls(language_window) if row["class"] == "ComboBox")
+            assert native.send(combo, 0x0146) == 8, "Installer must offer all eight supported languages"  # CB_GETCOUNT
+            russian = ctypes.create_unicode_buffer("Русский")
+            assert native.send(combo, 0x014D, -1, ctypes.addressof(russian)) >= 0  # CB_SELECTSTRING
+            language_shot = native.capture(language_window, args.output / "setup-language.png", primary_id=1)
+            report["captures"].append(language_shot)
+            assert language_shot["palettePixels"]["background"] > 1000, "Language selector lost the installer background"
+            assert language_shot["palettePixels"]["accent"] > 20, "Language selector lost the installer accent"
+            report["installerLanguages"] = {"count": 8, "chosen": "ru", "nativeComboBox": True, "branded": True}
+            native.click(native.user.GetDlgItem(language_window, 1))
             window = page(native, setup, timer, "Мастер установит")
             capture(window, "setup-welcome")
             native.click(native.user.GetDlgItem(window, 2))
@@ -1648,16 +1770,24 @@ def run(args, report):
             privacy_file = actual_data / "installer-privacy.json"
             privacy_choices = privacy_file.read_bytes()
             assert json.loads(privacy_choices) == {"format": 1, "skinSharingEnabled": 0, "autoUpdate": 0}
-            assert set(actual_data.iterdir()) == {privacy_file}, "Unexpected files appeared in the installer handoff root"
+            language_file = actual_data / "installer-language.json"
+            language_choice = language_file.read_bytes()
+            assert json.loads(language_choice) == {"format": 1, "language": "ru"}
+            assert set(actual_data.iterdir()) == {privacy_file, language_file}, "Unexpected files appeared in the installer handoff root"
             privacy_file.unlink()
+            language_file.unlink()
             actual_data.rmdir()
-            desktop(native, installed, root, timer, args.output, report, args.version, privacy_choices=privacy_choices)
+            desktop(native, installed, root, timer, args.output, report, args.version,
+                    privacy_choices=privacy_choices, language_choice=language_choice)
             if os.path.lexists(actual_data) or shared_skin_credential_targets(vault, _Credential):
                 raise RuntimeError("Full-uninstall fixture environment changed before credential creation")
             fixture_seeded = True
             vault.remember(fixture_origin, fixture_name, fixture_key)
             assert vault.read(fixture_origin, fixture_name) == [fixture_key], "Fixture credential was not saved intact"
             assert shared_skin_credential_targets(vault, _Credential) == {fixture_target}, "Unexpected shared-skin credential appeared"
+            preview_uninstaller_languages(native, uninstaller, folder, timer, args.output,
+                                          report, wizard_environment, actual_data)
+            assert vault.read(fixture_origin, fixture_name) == [fixture_key], "Cancelled language previews changed the protected skin key"
             # _?= keeps NSIS on this exact executable/process for reliable GUI
             # ownership. NSIS documents that it must be the unquoted last arg.
             import winreg
@@ -1747,7 +1877,7 @@ def run(args, report):
             # Reinstall only the same temporary app. The helper will operate on
             # the real KnownFolder, so create it exclusively and verify every
             # entry immediately before clicking the destructive Remove button.
-            reinstall_process = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve()), "/S"])
+            reinstall_process = subprocess.Popen(subprocess.list2cmdline([str(args.setup.resolve()), "/S", "/LANG=ru"])
                 + " /D=" + str(folder), env=wizard_environment)
             timer.wait(lambda: reinstall_process.poll() is not None, "Silent reinstall for full removal did not finish", 150)
             assert reinstall_process.returncode == 0

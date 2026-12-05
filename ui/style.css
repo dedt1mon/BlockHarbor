@@ -2293,3 +2293,9 @@ select.field:focus,
 .new-build-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 12px; margin-top: 12px; }
 .new-build-actions > .btn { min-width: 0; min-height: 44px; white-space: normal; }
 #newForm #buildSteamStatus { margin: 0; }
+
+.language-setting { display: grid; gap: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.language-setting h3 { margin-bottom: 2px; }
+.language-setting label { color: var(--muted); font-size: .86rem; }
+.language-setting .field { margin: 0; }
+#languageSaveStatus { min-height: 1.4em; line-height: 1.4; }

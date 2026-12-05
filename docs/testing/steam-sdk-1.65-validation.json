@@ -1,0 +1,60 @@
+{
+  "scope": "SDK API compile and absent-client guards; not Windows or live Steam multiplayer acceptance",
+  "sdkArchive": {
+    "name": "steamworks_sdk_165.zip",
+    "bytes": 25023007,
+    "sha256": "8c42792e09100988e31e3dc069de2eb1bc60702a0445bb37298ba0c54067c202",
+    "entries": 270,
+    "unpackedBytes": 56915034
+  },
+  "nativeBuild": {
+    "schema": 1,
+    "mode": "development-480",
+    "appId": 480,
+    "target": "linux-x86_64",
+    "sdkVersion": "1.65",
+    "productionReady": false,
+    "steamTwoClientAcceptance": "NOT_RUN",
+    "sdkHeaderSha256": "2e936125192e54277657bc022688694c9e5ec40801d4e4fcdd939724b80d3670",
+    "sources": {
+      "steam_helper.cpp": "025d481d2835d69d073bca25b67696eac891c26bd7ad64ba7c4de36a99a739e4",
+      "wire.hpp": "20de37790055c4532320bbcacaa5f2c898d917e04d807f53875b942e9d199b90"
+    },
+    "files": {
+      "blockharbor-steam-dev": {
+        "size": 73488,
+        "sha256": "b2e442db606323d45aacf0384911716ce81fd34da724b223789974f8db2bf4d5"
+      },
+      "libsteam_api.so": {
+        "size": 385840,
+        "sha256": "eb2dd015b84177cf4f4326fe578aab375fd8931bbbd719c7492420d9777007fe"
+      },
+      "steam_appid.txt": {
+        "size": 4,
+        "sha256": "66c342932aa7c18f7bf1fa212aa011069fc2e50e0c7e9e4c73fcaa6851854c47"
+      }
+    },
+    "sdkTerms": "https://partner.steamgames.com/documentation/sdk_access_agreement/"
+  },
+  "checks": [
+    {
+      "arguments": [],
+      "exitCode": 64,
+      "stdoutBytes": 0,
+      "expected": true,
+      "steamClientPresent": false
+    },
+    {
+      "arguments": [
+        "--development-480"
+      ],
+      "exitCode": 69,
+      "stdoutBytes": 0,
+      "expected": true,
+      "steamClientPresent": false
+    }
+  ],
+  "windowsCompilation": "NOT_RUN",
+  "twoSteamClients": "NOT_RUN",
+  "minecraftJoin": "NOT_RUN"
+}

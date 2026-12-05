@@ -11,6 +11,7 @@ import json
 import os
 import platform
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,18 @@ def sdk_file(root, relative):
     if path.is_symlink() or not path.is_file() or path.resolve().relative_to(root) != Path(relative):
         raise ValueError("The supplied official SDK does not contain the expected regular file: " + relative)
     return path
+
+
+def sdk_version(root):
+    """Record the provided SDK's label; it is not an authenticity assertion."""
+    readme = root / "Readme.txt"
+    if not readme.exists():
+        return None
+    readme = sdk_file(root, "Readme.txt")
+    with readme.open("rb") as source:
+        text = source.read(256 * 1024).decode("utf-8", errors="replace")
+    match = re.search(r"(?m)^v([0-9]+\.[0-9]+(?:\.[0-9]+)?)\b", text)
+    return match[1] if match else None
 
 
 def build(sdk, output, compiler=None):
@@ -65,6 +78,8 @@ def build(sdk, output, compiler=None):
         (staged / "steam_appid.txt").write_bytes(b"480\n")
         receipt = {
             "schema": 1, "mode": "development-480", "appId": 480,
+            "target": "windows-x64" if windows else "linux-x86_64",
+            "sdkVersion": sdk_version(sdk),
             "productionReady": False, "steamTwoClientAcceptance": "NOT_RUN",
             "sdkHeaderSha256": digest(header),
             "sources": {path.name: digest(path) for path in SOURCES},

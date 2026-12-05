@@ -190,6 +190,38 @@ class ReleaseDownloadsTests(unittest.TestCase):
             downloads.prepare(self.directory, self.VERSION, "main")
         self.assert_not_publishable()
 
+    def test_windows_only_release_needs_no_paused_platform_artifacts(self):
+        for name in [*self.platform, "platform-release-assets.json"]:
+            (self.directory / name).unlink()
+        names = downloads.prepare(self.directory, self.VERSION, self.SHA, include_linux=False)
+        self.assertEqual(names, [self.names[0], "BlockHarbor.exe", "BlockHarbor-update.json",
+                                 "BlockHarbor-signatures.json", "SHA256SUMS.txt"])
+        self.assertEqual(downloads.verify_sums(self.directory, "SHA256SUMS.txt", names[:-1])[names[0]],
+                         hashlib.sha256(self.payload).hexdigest())
+        self.assertEqual(json.loads((self.directory / downloads.PUBLIC_MANIFEST).read_text()), names)
+
+    def test_stale_platform_files_cannot_enter_windows_only_public_allowlist(self):
+        names = downloads.prepare(self.directory, self.VERSION, self.SHA, include_linux=False)
+        self.assertTrue(set(names).isdisjoint(self.platform))
+        self.assertFalse((self.directory / self.names[1]).exists())
+        self.assertEqual((self.directory / self.platform[0]).read_bytes(), self.linux)
+        with self.assertRaisesRegex(ValueError, "overwrite"):
+            downloads.prepare(self.directory, self.VERSION, self.SHA, include_linux=False)
+
+    def test_windows_only_release_still_rejects_tampering_and_wrong_update_metadata(self):
+        installer = self.directory / self.names[0]
+        installer.write_bytes(self.payload + b"tampered")
+        with self.assertRaisesRegex(ValueError, "bytes changed"):
+            downloads.prepare(self.directory, self.VERSION, self.SHA, include_linux=False)
+        self.assertFalse((self.directory / downloads.PUBLIC_MANIFEST).exists())
+        installer.write_bytes(self.payload)
+        self.metadata["installer"]["sha256"] = "b" * 64
+        self.write_json("BlockHarbor-update.json", self.metadata)
+        self.write_windows_sums()
+        with self.assertRaisesRegex(ValueError, "Update metadata"):
+            downloads.prepare(self.directory, self.VERSION, self.SHA, include_linux=False)
+        self.assertFalse((self.directory / downloads.PUBLIC_MANIFEST).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

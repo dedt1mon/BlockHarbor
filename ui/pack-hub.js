@@ -1,10 +1,16 @@
 "use strict";
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhPackHubText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhPackHubHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
+
 
 // The catalog uses the existing modal host; filters, results and chosen releases
 // stay independent of the build list and background refreshes.
 (() => {
   const catalog = {q: "", version: "", loader: "", category: "", sort: "relevance", offset: 0, nextOffset: 0, page: null, error: "", busy: false, needsSearch: true};
-  const categories = {adventure: "Приключения", challenging: "Испытания", combat: "Сражения", "kitchen-sink": "Всё вместе", lightweight: "Лёгкие сборки", magic: "Магия", multiplayer: "Для друзей", optimization: "Оптимизация", quests: "Квесты", technology: "Технологии"};
+  const categories = {get adventure() { return (bhPackHubText("Приключения")); }, get challenging() { return (bhPackHubText("Испытания")); }, get combat() { return (bhPackHubText("Сражения")); }, get "kitchen-sink"() { return (bhPackHubText("Всё вместе")); }, get lightweight() { return (bhPackHubText("Лёгкие сборки")); }, get magic() { return (bhPackHubText("Магия")); }, get multiplayer() { return (bhPackHubText("Для друзей")); }, get optimization() { return (bhPackHubText("Оптимизация")); }, get quests() { return (bhPackHubText("Квесты")); }, get technology() { return (bhPackHubText("Технологии")); }};
   const community = {page: null, fetchedAt: 0, attemptedAt: 0, busy: false, error: "", needsSearch: true, controller: null};
   const publicationCache = new Map();
   const publicationRequests = new Map();
@@ -25,7 +31,7 @@
   const button = (attr, label, icon = "", cls = "") => `<button type="button" class="btn ${cls}" ${attr}>${icon ? ic(icon) : ""}${label}</button>`;
   const option = (value, label, selected) => `<option value="${esc(value)}"${selected === value ? " selected" : ""}>${esc(label)}</option>`;
   const empty = (message) => `<div class="empty">${esc(message)}</div>`;
-  const number = new Intl.NumberFormat("ru-RU");
+  const number = ({format: value => (globalThis.BlockHarborI18n ? globalThis.BlockHarborI18n.number(value) : new Intl.NumberFormat("ru-RU").format(value))});
 
   function discardPrepared() {
     previewSteamAccepted = new Set();
@@ -64,7 +70,7 @@
     discardPrepared();
     releaseController?.abort();
     releaseController = null;
-    packModal("Каталог сборок", renderPacks(), "catalog");
+    packModal((bhPackHubText("Каталог сборок")), renderPacks(), "catalog");
     loadArt();
     const host = document.querySelector(".pack-hub");
     host.querySelector(".pack-results").scrollTop = catalogScroll;
@@ -77,42 +83,42 @@
 
   function results() {
     if (!catalog.page) return "";
-    if (!catalog.page.hits.length) return empty("Модпаки не найдены. Попробуй другие фильтры.");
-    return `<div class="pack-grid">${catalog.page.hits.map(item => `<article class="pack-card">
+    if (!catalog.page.hits.length) return empty((bhPackHubText("Модпаки не найдены. Попробуй другие фильтры.")));
+    return `<div class="pack-grid">${catalog.page.hits.map(item => (bhPackHubHtml)`<article class="pack-card">
       <div class="pack-card-top"><span class="pack-art" data-pack-icon="${esc(item.icon)}">${ic("layers")}</span><div><h3>${esc(item.title)}</h3><span class="meta">${esc(item.author)}</span></div></div>
-      <p>${esc(item.description)}</p><div class="pack-card-footer"><span class="meta">${number.format(item.downloads)} загрузок</span>${button(`data-pack-project="${esc(item.id)}"`, "Выбрать выпуск", "arrow")}</div>
+      <p>${esc(item.description)}</p><div class="pack-card-footer"><span class="meta">${number.format(item.downloads)} загрузок</span>${button(`data-pack-project="${esc(item.id)}"`, (bhPackHubText("Выбрать выпуск")), "arrow")}</div>
     </article>`).join("")}</div>`;
   }
 
   function pager() {
     const page = catalog.page;
     if (!page || exactCommunityId()) return "";
-    return `<div class="pack-pager" aria-label="Страницы модпаков">${button('data-pack-page="previous"' + (catalog.offset <= 0 || catalog.busy ? " disabled" : ""), "Назад", "back")}<span class="meta">Модпаки · ${page.total ? `${page.offset + 1}–${Math.min(page.total, page.offset + page.limit)} из ${number.format(page.total)}` : "0 результатов"}</span>${button('data-pack-page="next"' + (catalog.offset + page.limit >= page.total || catalog.busy ? " disabled" : ""), "Далее", "arrow")}</div>`;
+    return (bhPackHubHtml)`<div class="pack-pager" aria-label="Страницы модпаков">${button('data-pack-page="previous"' + (catalog.offset <= 0 || catalog.busy ? " disabled" : ""), (bhPackHubText("Назад")), "back")}<span class="meta">Модпаки · ${page.total ? (bhPackHubHtml)`${page.offset + 1}–${Math.min(page.total, page.offset + page.limit)} из ${number.format(page.total)}` : (bhPackHubText("0 результатов"))}</span>${button('data-pack-page="next"' + (catalog.offset + page.limit >= page.total || catalog.busy ? " disabled" : ""), (bhPackHubText("Далее")), "arrow")}</div>`;
   }
 
   function communityResults() {
     if (!sharingEnabled()) return "";
     const page = community.page;
     let status = "";
-    if (community.error) status = `<p class="pack-status pack-error" role="status">${esc(community.error)} ${button("data-pack-community-retry", "Повторить")}</p>`;
-    else if (community.busy) status = '<p class="pack-status" role="status">Ищем сборки игроков…</p>';
-    else if (page?.warning || ["github", "github-legacy"].includes(page?.source)) status = `<p class="pack-status pack-error" role="status">${esc(page.warning || "Основной каталог недоступен. В резервном каталоге нет новых часовых публикаций.")}</p>`;
-    else if (page && !page.hits.length) status = '<p class="pack-status" role="status">Сборок игроков по этому запросу пока нет.</p>';
+    if (community.error) status = `<p class="pack-status pack-error" role="status">${esc(community.error)} ${button("data-pack-community-retry", (bhPackHubText("Повторить")))}</p>`;
+    else if (community.busy) status = (bhPackHubText('<p class="pack-status" role="status">Ищем сборки игроков…</p>'));
+    else if (page?.warning || ["github", "github-legacy"].includes(page?.source)) status = `<p class="pack-status pack-error" role="status">${esc(page.warning || (bhPackHubText("Основной каталог недоступен. В резервном каталоге нет новых часовых публикаций.")))}</p>`;
+    else if (page && !page.hits.length) status = (bhPackHubText('<p class="pack-status" role="status">Сборок игроков по этому запросу пока нет.</p>'));
     else if (page?.source === "primary" && page.hits.some(item => !item.expiresAt))
-      status = '<p class="pack-status" role="status">Основной сервер ещё не подтверждает часовое автоудаление публикаций.</p>';
+      status = (bhPackHubText('<p class="pack-status" role="status">Основной сервер ещё не подтверждает часовое автоудаление публикаций.</p>'));
     const cards = (page?.hits || []).map(item => `<article class="pack-card"><h4>${esc(item.name)}</h4>
       <p>Minecraft ${esc(item.minecraft)} · ${esc(loaders[item.loader] || item.loader)} · ${esc(categories[item.category] || item.category)}</p>
-      <div class="pack-card-footer"><span class="meta">${esc(item.id)} · ${fmt(item.size)}</span>${button(`data-pack-community="${esc(item.id)}"${communityDownloads.has(item.id) ? ' disabled aria-busy="true"' : ""}`, "Скачать", "download")}</div></article>`).join("");
-    return `<h3 class="pack-source-title">Сборки игроков BlockHarbor</h3>${status}<div class="pack-grid" aria-busy="${community.busy}">${cards}</div>`;
+      <div class="pack-card-footer"><span class="meta">${esc(item.id)} · ${fmt(item.size)}</span>${button(`data-pack-community="${esc(item.id)}"${communityDownloads.has(item.id) ? ' disabled aria-busy="true"' : ""}`, (bhPackHubText("Скачать")), "download")}</div></article>`).join("");
+    return (bhPackHubHtml)`<h3 class="pack-source-title">Сборки игроков BlockHarbor</h3>${status}<div class="pack-grid" aria-busy="${community.busy}">${cards}</div>`;
   }
 
   function communityPager() {
     if (!sharingEnabled()) return "";
     const page = community.page;
     if (!page || page.total <= page.limit) return "";
-    return `<div class="pack-pager" aria-label="Страницы сборок игроков">${button('data-pack-community-page="prev"' + (community.busy || !page.offset ? " disabled" : ""), "Назад", "back")}
+    return (bhPackHubHtml)`<div class="pack-pager" aria-label="Страницы сборок игроков">${button('data-pack-community-page="prev"' + (community.busy || !page.offset ? " disabled" : ""), (bhPackHubText("Назад")), "back")}
       <span class="meta">Игроки · ${page.offset + 1}–${Math.min(page.total, page.offset + page.limit)} из ${number.format(page.total)}</span>
-      ${button('data-pack-community-page="next"' + (community.busy || page.offset + page.limit >= page.total ? " disabled" : ""), "Далее", "arrow")}</div>`;
+      ${button('data-pack-community-page="next"' + (community.busy || page.offset + page.limit >= page.total ? " disabled" : ""), (bhPackHubText("Далее")), "arrow")}</div>`;
   }
 
   function updateCommunityResults(host) {
@@ -173,8 +179,8 @@
       if (control.dataset.packShare !== id) continue;
       const name = state.profiles.find(p => p.id === id)?.name || "";
       control.classList.toggle("is-published", published);
-      control.title = uncertain ? "Проверить публикацию" : published ? "Управление публикацией" : "Поделиться сборкой";
-      const title = uncertain ? "Проверить публикацию" : published ? "Опубликовано" : "Поделиться";
+      control.title = uncertain ? (bhPackHubText("Проверить публикацию")) : published ? (bhPackHubText("Управление публикацией")) : (bhPackHubText("Поделиться сборкой"));
+      const title = uncertain ? (bhPackHubText("Проверить публикацию")) : published ? (bhPackHubText("Опубликовано")) : (bhPackHubText("Поделиться"));
       control.setAttribute("aria-label", title + ": " + name);
       const label = control.querySelector("span");
       if (label) label.textContent = title;
@@ -230,17 +236,17 @@
 
   function publicationRows(list) {
     if (!list.length) return "";
-    return `<div class="community-publications">${list.map(row => `<section class="community-receipt">
+    return `<div class="community-publications">${list.map(row => (bhPackHubHtml)`<section class="community-receipt">
       ${list.length > 1 ? `<p class="community-receipt-name">${esc(row.name)}</p>` : ""}
       <label class="community-code-label">Код или ссылка на сборку</label>
       <p class="community-expiry">${row.expiresAt
-        ? (row.statusUnverified ? "Последний подтверждённый срок: " : "Публикация доступна до ") + esc(new Date(row.expiresAt * 1000).toLocaleString("ru-RU", {dateStyle:"short", timeStyle:"short"})) + ", затем автоматически удалится из каталога."
-        : "Сервер не подтвердил срок автоматического удаления. Когда публикация станет не нужна, удали её вручную."} Локальная сборка сохранится.</p>
+        ? (row.statusUnverified ? (bhPackHubText("Последний подтверждённый срок: ")) : (bhPackHubText("Публикация доступна до "))) + esc(new Date(row.expiresAt * 1000).toLocaleString(globalThis.BlockHarborI18n?.locale || "ru-RU", {dateStyle:"short", timeStyle:"short"})) + (bhPackHubText(", затем автоматически удалится из каталога."))
+        : (bhPackHubText("Сервер не подтвердил срок автоматического удаления. Когда публикация станет не нужна, удали её вручную."))} Локальная сборка сохранится.</p>
       <div class="community-id"><input class="field" readonly aria-label="Код сборки ${esc(row.name)}" data-publication-id="${esc(row.build)}" value="${esc(row.build)}">
-        ${button("data-pack-copy-id", "Скопировать ID", "copy")}</div>
+        ${button("data-pack-copy-id", (bhPackHubText("Скопировать ID")), "copy")}</div>
       <div class="community-published-actions" role="group" aria-label="Действия с публикацией ${esc(row.name)}">
-        ${row.shareUrl ? button(`data-pack-copy-link="${esc(row.shareUrl)}"`, "Скопировать ссылку", "copy") : ""}
-        ${button(`data-pack-withdraw="${esc(row.build)}"`, "Удалить публикацию", "trash", "danger")}
+        ${row.shareUrl ? button(`data-pack-copy-link="${esc(row.shareUrl)}"`, (bhPackHubText("Скопировать ссылку")), "copy") : ""}
+        ${button(`data-pack-withdraw="${esc(row.build)}"`, (bhPackHubText("Удалить публикацию")), "trash", "danger")}
       </div>
       <p class="note">Друг может вставить ID или ссылку в «Каталог сборок». Ссылка также скачивает ZIP в браузере, пока публикация доступна.</p>
     </section>`).join("")}</div>`;
@@ -261,9 +267,9 @@
       syncPublicationSubmit(form);
       form.querySelector(".community-publication-status").textContent = publications.length
         ? publications.some(row => row.statusUnverified)
-          ? "Статус: доступность публикации не подтверждена. Код и удаление доступны."
-          : "Статус: опубликовано. Автоматическое удаление через 1 час после публикации."
-        : "Статус: не опубликовано.";
+          ? (bhPackHubText("Статус: доступность публикации не подтверждена. Код и удаление доступны."))
+          : (bhPackHubText("Статус: опубликовано. Автоматическое удаление через 1 час после публикации."))
+        : (bhPackHubText("Статус: не опубликовано."));
       if (pendingPublication?.id === form.dataset.packPublish) {
         setPublicationBusy(form, true, pendingPublication.progress);
       }
@@ -271,10 +277,10 @@
       if (!form.isConnected || host.dataset.revision !== revision) return;
       form.classList.add("is-checking");
       syncPublicationSubmit(form);
-      form.querySelector(".community-publication-status").textContent = "Не удалось проверить статус публикации.";
+      form.querySelector(".community-publication-status").textContent = (bhPackHubText("Не удалось проверить статус публикации."));
       host.innerHTML = `<p class="pack-error" role="alert">${esc(error.message)}</p>
         <div class="community-retry-actions" role="group">
-          ${button("data-pack-publication-retry", "Повторить проверку")}
+          ${button("data-pack-publication-retry", (bhPackHubText("Повторить проверку")))}
         </div>`;
     }
   }
@@ -297,14 +303,14 @@
     try {
       const policy = await feature("communityCapabilities");
       if (!sharingEnabled() || !form.isConnected || !status) return;
-      status.textContent = policy?.message || "Не удалось подтвердить правила публикации на сервере.";
+      status.textContent = policy?.message || (bhPackHubText("Не удалось подтвердить правила публикации на сервере."));
       status.dataset.mode = policy?.enabled === true ? "verified" : "unverified";
       form.dataset.policyVerified = String(policy?.enabled === true);
       syncPublicationSubmit(form);
       if (retry) retry.hidden = policy?.enabled === true;
     } catch (error) {
       if (!form.isConnected || !status) return;
-      status.textContent = "Невозможно проверить сервер. Часовое удаление и антиспам не подтверждены.";
+      status.textContent = (bhPackHubText("Невозможно проверить сервер. Часовое удаление и антиспам не подтверждены."));
       status.dataset.mode = "unverified";
       if (retry) retry.hidden = false;
     } finally {
@@ -319,7 +325,7 @@
     const previous = (publicationCache.get(id)?.publications || []).filter(row =>
       !row.expiresAt || row.expiresAt * 1000 > Date.now());
     const knownPublished = previous.length > 0;
-    modal("Поделиться сборкой", `<form id="communityPublishForm" class="community-publish ${knownPublished ? "is-published" : "is-checking"}" data-pack-publish="${esc(id)}">
+    modal((bhPackHubText("Поделиться сборкой")), (bhPackHubHtml)`<form id="communityPublishForm" class="community-publish ${knownPublished ? "is-published" : "is-checking"}" data-pack-publish="${esc(id)}">
       <label>Название в каталоге<input class="field" name="name" value="${esc(profile.name)}" required maxlength="48"></label>
       <div class="field-group"><label>Версия Minecraft<input class="field" readonly value="${esc(profile.version)}"></label>
       <label>Загрузчик<input class="field" readonly value="${esc(loaders[profile.loader] || profile.loader)}"></label></div>
@@ -349,20 +355,20 @@
   function showPublicationBan(details) {
     const seconds = Math.max(0, Number(details?.retryAfterSeconds) || 300);
     const totalMinutes = Math.ceil(seconds / 60);
-    const remaining = totalMinutes + " мин";
+    const remaining = totalMinutes + (bhPackHubText(" мин"));
     const until = Number(details?.blockedUntil);
     const date = Number.isSafeInteger(until) && until > Date.now() / 1000 &&
       until < Date.now() / 1000 + seconds + 60
-        ? new Date(until * 1000).toLocaleString("ru-RU", {dateStyle:"short", timeStyle:"short"})
+        ? new Date(until * 1000).toLocaleString(globalThis.BlockHarborI18n?.locale || "ru-RU", {dateStyle:"short", timeStyle:"short"})
         : "";
-    modal("Повторная публикация", `
+    modal((bhPackHubText("Повторная публикация")), (bhPackHubHtml)`
       <section class="community-ban-dialog" role="alert">
         <h3>Подожди перед следующей попыткой</h3>
         <p>Для этой сборки использованы 3 быстрые попытки. Следующая попытка станет доступна после паузы; далее можно пробовать не чаще одного раза в 5 минут.</p>
-        <p><strong>Осталось: ${esc(remaining)}</strong>${date ? " · До " + esc(date) : ""}</p>
+        <p><strong>Осталось: ${esc(remaining)}</strong>${date ? (bhPackHubText(" · До ")) + esc(date) : ""}</p>
         <p class="note">Остальные возможности BlockHarbor работают как обычно: ты можешь запускать Minecraft, устанавливать моды и скачивать сборки игроков.</p>
         <div class="dialog-actions community-ban-actions">
-          ${button('data-act="close"', "Понятно")}
+          ${button('data-act="close"', (bhPackHubText("Понятно")))}
         </div>
       </section>`);
   }
@@ -395,11 +401,11 @@
 
   async function publicationAction(form, action, params) {
     if (!sharingEnabled()) return;
-    if (pendingPublication) return notice("Дождись завершения текущей публикации.", true);
+    if (pendingPublication) return notice((bhPackHubText("Дождись завершения текущей публикации.")), true);
     const publishing = action === "communityPublish";
     const request = {id: form.dataset.packPublish, job: null,
-      progress: publishing ? "Публикуем сборку…" : "Снимаем сборку с публикации…",
-      done: publishing ? "Сборка опубликована. Её ID можно скопировать ниже." : "Сборка снята с публикации."};
+      progress: publishing ? (bhPackHubText("Публикуем сборку…")) : (bhPackHubText("Снимаем сборку с публикации…")),
+      done: publishing ? (bhPackHubText("Сборка опубликована. Её ID можно скопировать ниже.")) : (bhPackHubText("Сборка снята с публикации."))};
     pendingPublication = request;
     setPublicationBusy(form, true, request.progress);
     try {
@@ -414,14 +420,14 @@
 
   function renderPacks() {
     const sharing = sharingEnabled();
-    const searchLabel = sharing ? "Название сборки, ID или ссылка" : "Название модпака";
-    return `<section class="pack-hub"><div class="pack-intro"><p>Готовые сборки устанавливаются отдельно, со своей версией Minecraft и настройками.</p></div><form class="pack-search" data-pack-search role="search"><input type="search" class="field" name="q" maxlength="180" placeholder="${searchLabel}" aria-label="${searchLabel}" value="${esc(catalog.q)}"><button class="btn main" type="submit">${ic("search")}Найти</button></form>
-      <div class="pack-filters"><label>Minecraft<select class="field" data-pack-filter="version">${option("", "Все версии", catalog.version)}${(state.versions || []).map(v => option(v, v, catalog.version)).join("")}</select></label>
-      <label>Загрузчик<select class="field" data-pack-filter="loader">${option("", "Любой", catalog.loader)}${Object.entries(loaders).map(([v, label]) => option(v, label, catalog.loader)).join("")}</select></label>
-      <label>Категория<select class="field" data-pack-filter="category">${Object.entries({"": "Все категории", ...categories}).map(([v, label]) => option(v, label, catalog.category)).join("")}</select></label>
-      <label>Сортировка<select class="field" data-pack-filter="sort">${Object.entries({relevance: "По релевантности", downloads: "По загрузкам", follows: "По подписчикам", newest: "Сначала новые", updated: "Недавно обновлённые"}).map(([v, label]) => option(v, label, catalog.sort)).join("")}</select></label></div>
-      <div class="pack-results">${sharing ? `<section class="community-results" aria-label="Сборки игроков BlockHarbor">${communityResults()}</section>` : ""}
-      <section class="pack-modrinth" aria-label="Модпаки"${exactCommunityId() ? " hidden" : ""}><h3 class="pack-source-title">Модпаки</h3><p class="pack-status${catalog.error ? " pack-error" : ""}" role="status">${esc(catalog.error || (catalog.busy ? "Загружаем каталог…" : ""))}</p><div class="pack-source-results" aria-busy="${catalog.busy}">${results()}</div></section></div><footer class="pack-pagination">${sharing ? `<div class="community-page-host">${communityPager()}</div>` : ""}<div class="pack-page-host">${pager()}</div></footer></section>`;
+    const searchLabel = sharing ? (bhPackHubText("Название сборки, ID или ссылка")) : (bhPackHubText("Название модпака"));
+    return (bhPackHubHtml)`<section class="pack-hub"><div class="pack-intro"><p>Готовые сборки устанавливаются отдельно, со своей версией Minecraft и настройками.</p></div><form class="pack-search" data-pack-search role="search"><input type="search" class="field" name="q" maxlength="180" placeholder="${searchLabel}" aria-label="${searchLabel}" value="${esc(catalog.q)}"><button class="btn main" type="submit">${ic("search")}Найти</button></form>
+      <div class="pack-filters"><label>Minecraft<select class="field" data-pack-filter="version">${option("", (bhPackHubText("Все версии")), catalog.version)}${(state.versions || []).map(v => option(v, v, catalog.version)).join("")}</select></label>
+      <label>Загрузчик<select class="field" data-pack-filter="loader">${option("", (bhPackHubText("Любой")), catalog.loader)}${Object.entries(loaders).map(([v, label]) => option(v, label, catalog.loader)).join("")}</select></label>
+      <label>Категория<select class="field" data-pack-filter="category">${Object.entries({"": (bhPackHubText("Все категории")), ...categories}).map(([v, label]) => option(v, label, catalog.category)).join("")}</select></label>
+      <label>Сортировка<select class="field" data-pack-filter="sort">${Object.entries({relevance: (bhPackHubText("По релевантности")), downloads: (bhPackHubText("По загрузкам")), follows: (bhPackHubText("По подписчикам")), newest: (bhPackHubText("Сначала новые")), updated: (bhPackHubText("Недавно обновлённые"))}).map(([v, label]) => option(v, label, catalog.sort)).join("")}</select></label></div>
+      <div class="pack-results">${sharing ? (bhPackHubHtml)`<section class="community-results" aria-label="Сборки игроков BlockHarbor">${communityResults()}</section>` : ""}
+      <section class="pack-modrinth" aria-label="Модпаки"${exactCommunityId() ? " hidden" : ""}><h3 class="pack-source-title">Модпаки</h3><p class="pack-status${catalog.error ? " pack-error" : ""}" role="status">${esc(catalog.error || (catalog.busy ? (bhPackHubText("Загружаем каталог…")) : ""))}</p><div class="pack-source-results" aria-busy="${catalog.busy}">${results()}</div></section></div><footer class="pack-pagination">${sharing ? `<div class="community-page-host">${communityPager()}</div>` : ""}<div class="pack-page-host">${pager()}</div></footer></section>`;
   }
 
   function loadArt() {
@@ -448,7 +454,7 @@
     host.querySelector(".pack-source-results").setAttribute("aria-busy", String(catalog.busy));
     host.querySelector(".pack-page-host").innerHTML = pager();
     const status = host.querySelector(".pack-modrinth .pack-status");
-    status.textContent = catalog.error || (catalog.busy ? "Загружаем каталог…" : "");
+    status.textContent = catalog.error || (catalog.busy ? (bhPackHubText("Загружаем каталог…")) : "");
     status.classList.toggle("pack-error", !!catalog.error);
     loadArt();
   }
@@ -473,7 +479,7 @@
     const host = document.querySelector(".pack-hub");
     if (host) {
       host.querySelector(".pack-source-results").setAttribute("aria-busy", "true");
-      host.querySelector(".pack-modrinth .pack-status").textContent = "Загружаем каталог…";
+      host.querySelector(".pack-modrinth .pack-status").textContent = (bhPackHubText("Загружаем каталог…"));
       host.querySelector(".pack-page-host").innerHTML = pager();
     }
     try {
@@ -504,9 +510,9 @@
     releaseController = controller;
     selectedProject = project;
     selectedCommunity = null;
-    packModal("Выбрать выпуск", '<div class="pack-release" role="status">Получаем версии…</div>', "releases", {
+    packModal((bhPackHubText("Выбрать выпуск")), (bhPackHubText('<div class="pack-release" role="status">Получаем версии…</div>')), "releases", {
       contentSized: true,
-      headerActions: button('data-pack-back="catalog"', "К каталогу", "back") + button("data-pack-prepare disabled", "Подготовить установку", "download", "main"),
+      headerActions: button('data-pack-back="catalog"', (bhPackHubText("К каталогу")), "back") + button("data-pack-prepare disabled", (bhPackHubText("Подготовить установку")), "download", "main"),
     });
     const host = document.querySelector(".pack-release");
     try {
@@ -514,9 +520,9 @@
       if (!host.isConnected || controller.signal.aborted || selectedProject !== project) return;
       releaseRows.set(project, data.versions);
       const selected = data.versions.find(v => v.id === choices.get(project))?.id || data.versions.find(v => v.type === "release")?.id || data.versions[0]?.id;
-      if (!selected) {host.innerHTML = empty("У этого модпака нет доступных выпусков .mrpack."); return;}
+      if (!selected) {host.innerHTML = empty((bhPackHubText("У этого модпака нет доступных выпусков .mrpack."))); return;}
       choices.set(project, selected);
-      host.innerHTML = `<h3>${esc(data.title)}</h3><p>${esc(data.description)}</p><label>Выпуск<select class="field" data-pack-version="${esc(project)}">${data.versions.map(v => option(v.id, `${v.number || v.name} · ${v.minecraft.join(", ")} · ${v.loaders.join(", ")}${v.type !== "release" ? " · " + v.type : ""}`, selected)).join("")}</select></label><p class="note">Выбранный выпуск сразу установится в отдельную сборку. Необязательные компоненты не добавляются.</p><p class="note" data-pack-steam-note></p><p class="pack-status" data-pack-install-status role="status" aria-live="polite"></p>`;
+      host.innerHTML = (bhPackHubHtml)`<h3>${esc(data.title)}</h3><p>${esc(data.description)}</p><label>Выпуск<select class="field" data-pack-version="${esc(project)}">${data.versions.map(v => option(v.id, `${v.number || v.name} · ${v.minecraft.join(", ")} · ${v.loaders.join(", ")}${v.type !== "release" ? " · " + v.type : ""}`, selected)).join("")}</select></label><p class="note">Выбранный выпуск сразу установится в отдельную сборку. Необязательные компоненты не добавляются.</p><p class="note" data-pack-steam-note></p><p class="pack-status" data-pack-install-status role="status" aria-live="polite"></p>`;
       updateReleaseSelection();
       host.querySelector("select")?.focus({preventScroll: true});
     } catch (error) {
@@ -541,14 +547,14 @@
     }
     select.disabled = Boolean(pending);
     host.querySelector("[data-pack-install-status]").textContent = pending
-      ? pending.submitting ? "Запускаем установку…" : "Загружаем и проверяем модпак…"
+      ? pending.submitting ? (bhPackHubText("Запускаем установку…")) : (bhPackHubText("Загружаем и проверяем модпак…"))
       : "";
     const steam = release?.steam;
     host.querySelector("[data-pack-steam-note]").textContent = steam?.supported
-      ? "Если встроенное подключение через Steam недоступно, сборка установится без него."
+      ? (bhPackHubText("Если встроенное подключение через Steam недоступно, сборка установится без него."))
       : !steam || steam.unknown
-        ? "Поддержка Steam уточнится при установке. Если совместимого компонента нет, сборка установится без него."
-        : "Встроенное подключение через Steam доступно не для всех вариантов этого выпуска. При необходимости сборка установится без него.";
+        ? (bhPackHubText("Поддержка Steam уточнится при установке. Если совместимого компонента нет, сборка установится без него."))
+        : (bhPackHubText("Встроенное подключение через Steam доступно не для всех вариантов этого выпуска. При необходимости сборка установится без него."));
   }
 
   async function installRelease() {
@@ -556,7 +562,7 @@
     const project = selectedProject;
     const version = choices.get(project);
     const release = releaseRows.get(project)?.find(row => row.id === version);
-    if (!release) throw new Error("Выбери выпуск модпака ещё раз.");
+    if (!release) throw new Error((bhPackHubText("Выбери выпуск модпака ещё раз.")));
     const key = `${project}:${version}`;
     if (releaseInstalls.has(key)) return;
     const isCurrent = () => host?.isConnected && document.querySelector("#dialog").open
@@ -568,7 +574,7 @@
     feedback.classList.remove("pack-error");
     updateReleaseSelection();
     let failure = null;
-    window.DownloadProgressUI?.begin("pack-preview:" + key, "Загрузка сборки", "Загружаем и проверяем модпак…");
+    window.DownloadProgressUI?.begin("pack-preview:" + key, (bhPackHubText("Загрузка сборки")), (bhPackHubText("Загружаем и проверяем модпак…")));
     try {
       const data = await act("packPreview", {project, version});
       request.token = data.token;
@@ -602,11 +608,11 @@
     prepared = data;
     previewSteamAccepted = acceptedPairs;
     selectedProject = project;
-    packModal("Установить модпак", `${button(`data-pack-back="${project ? "releases" : "catalog"}"`, project ? "К выпускам" : "К каталогу", "back", "pack-back")}<section class="pack-preview"><h3>${esc(data.title)}</h3><p>${esc(data.summary)}</p><div class="tags"><span class="pill">Minecraft ${esc(data.minecraft)}</span><span class="pill">${esc(loaders[data.loader] || data.loader)} ${esc(data.loaderVersion || "")}</span><span class="pill">${data.files} файлов</span><span class="pill">${fmt(data.downloadBytes)} загрузка</span></div>
+    packModal((bhPackHubText("Установить модпак")), (bhPackHubHtml)`${button(`data-pack-back="${project ? "releases" : "catalog"}"`, project ? (bhPackHubText("К выпускам")) : (bhPackHubText("К каталогу")), "back", "pack-back")}<section class="pack-preview"><h3>${esc(data.title)}</h3><p>${esc(data.summary)}</p><div class="tags"><span class="pill">Minecraft ${esc(data.minecraft)}</span><span class="pill">${esc(loaders[data.loader] || data.loader)} ${esc(data.loaderVersion || "")}</span><span class="pill">${data.files} файлов</span><span class="pill">${fmt(data.downloadBytes)} загрузка</span></div>
       <label>Название новой сборки<input class="field" data-pack-name maxlength="48" value="${esc(data.name)}"></label>
-      ${data.optional.length ? `<h4>Необязательные компоненты</h4><div class="pack-optional">${data.optional.map(row => `<label><input type="checkbox" data-pack-optional value="${esc(row.path)}"><span>${esc(row.path)}</span><small>${fmt(row.size)}</small></label>`).join("")}</div>` : ""}
-      ${data.unsupported ? `<p class="note">${data.unsupported} файлов только для выделенного сервера будут пропущены.</p>` : ""}
-      <p class="note">Текущие сборки останутся на месте. Файлы проверяются по размеру, SHA-1 и SHA-512.</p><div class="dialog-actions">${button("data-pack-install", "Установить отдельную сборку", "download", "main")}</div></section>`, "preview");
+      ${data.optional.length ? (bhPackHubHtml)`<h4>Необязательные компоненты</h4><div class="pack-optional">${data.optional.map(row => `<label><input type="checkbox" data-pack-optional value="${esc(row.path)}"><span>${esc(row.path)}</span><small>${fmt(row.size)}</small></label>`).join("")}</div>` : ""}
+      ${data.unsupported ? (bhPackHubHtml)`<p class="note">${data.unsupported} файлов только для выделенного сервера будут пропущены.</p>` : ""}
+      <p class="note">Текущие сборки останутся на месте. Файлы проверяются по размеру, SHA-1 и SHA-512.</p><div class="dialog-actions">${button("data-pack-install", (bhPackHubText("Установить отдельную сборку")), "download", "main")}</div></section>`, "preview");
   }
 
   document.addEventListener("submit", event => {
@@ -617,7 +623,7 @@
       if (form.classList.contains("is-checking") || form.classList.contains("is-published") || form.dataset.policyVerified !== "true") return;
       const data = new FormData(form);
       const name = data.get("name").trim();
-      if (!name) {form.elements.name.focus(); return notice("Введи название сборки.", true);}
+      if (!name) {form.elements.name.focus(); return notice((bhPackHubText("Введи название сборки.")), true);}
       return void publicationAction(form, "communityPublish", {name, category: data.get("category"), includeConfigs: data.has("includeConfigs")});
     }
     if (!form.matches("[data-pack-search]")) return;
@@ -655,16 +661,16 @@
         const input = target.closest(".community-id").querySelector("input");
         input.value = input.dataset.publicationId || input.value;
         input.focus(); input.select();
-        try {await navigator.clipboard.writeText(input.value); notice("ID сборки скопирован.");}
-        catch {notice("ID выделен. Нажми Ctrl+C, чтобы скопировать.");}
+        try {await navigator.clipboard.writeText(input.value); notice((bhPackHubText("ID сборки скопирован.")));}
+        catch {notice((bhPackHubText("ID выделен. Нажми Ctrl+C, чтобы скопировать.")));}
         return;
       }
       if (d.packCopyLink) {
         const input = target.closest(".community-receipt").querySelector(".community-id input");
         input.value = d.packCopyLink;
         input.focus(); input.select();
-        try {await navigator.clipboard.writeText(input.value); notice("Ссылка на сборку скопирована.");}
-        catch {notice("Ссылка выделена. Нажми Ctrl+C, чтобы скопировать.");}
+        try {await navigator.clipboard.writeText(input.value); notice((bhPackHubText("Ссылка на сборку скопирована.")));}
+        catch {notice((bhPackHubText("Ссылка выделена. Нажми Ctrl+C, чтобы скопировать.")));}
         return;
       }
       if (d.packWithdraw) return await publicationAction(target.closest("form"), "communityUnpublish", {build: d.packWithdraw});

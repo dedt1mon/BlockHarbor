@@ -1,14 +1,7 @@
-name: Build internal Apple Silicon DMG
+name: Paused platform — manual internal Apple Silicon DMG
 
 on:
-  push:
-    branches: [main, 'preview/**', 'feature/platform-installers-*']
-    # Every release input must produce evidence for that same push SHA.
-    # Keep this aligned with the Flatpak trigger used by the release collector.
-    paths-ignore:
-      - docs/**
-      - README.md
-      - CHANGELOG.md
+  # Paused by the maintainer. Existing source remains available for later work.
   workflow_dispatch:
     inputs:
       mode:

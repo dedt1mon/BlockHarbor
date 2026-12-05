@@ -1,4 +1,10 @@
 "use strict";
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhCatalogFiltersText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhCatalogFiltersHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
+
 
 // Filter choices belong to the build and category that the user was browsing.
 const catalogPreferences = new Map();
@@ -27,7 +33,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
       (n, items) => n + items.length,
       0,
     );
-    toggle.textContent = total ? "Фильтры · " + total : "Фильтры";
+    toggle.textContent = total ? (bhCatalogFiltersText("Фильтры · ")) + total : (bhCatalogFiltersText("Фильтры"));
   }
 
   async function loadSchema() {
@@ -72,17 +78,18 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
     button.setAttribute(
       "aria-label",
       button.textContent.trim() +
-        (excluded ? " · исключено" : included ? " · включено" : ""),
+        (excluded ? (bhCatalogFiltersText(" · исключено")) : included ? (bhCatalogFiltersText(" · включено")) : ""),
     );
   }
   function renderGroups() {
+    const label = (kind, id, fallback, groupId) => globalThis.BlockHarborI18n?.catalogLabel(kind, id, fallback, groupId) ?? fallback;
     find(".catalog-filter-groups").innerHTML = schema.groups
       .map(
         (group) =>
-          `<fieldset><legend>${esc(group.name)}</legend>${group.description ? `<p class="catalog-filter-hint">${esc(group.description)}</p>` : ""}<div class="catalog-filter-options">${group.options
+          `<fieldset><legend>${esc(label("group", group.id, group.name))}</legend>${group.description ? `<p class="catalog-filter-hint">${esc(group.description)}</p>` : ""}<div class="catalog-filter-options">${group.options
             .map(
               (option) =>
-                `<button type="button" class="catalog-filter-chip ${group.id === "loader" ? "catalog-loader-chip" : ""}" data-group="${esc(group.id)}" data-value="${esc(option.id)}" ${option.supportMessage ? `title="${esc(option.supportMessage)}"` : ""}><span>${esc(option.name)}</span>${group.id === "loader" ? `<small>${esc(loaderStatus(option))}</small>` : ""}</button>`,
+                `<button type="button" class="catalog-filter-chip ${group.id === "loader" ? "catalog-loader-chip" : ""}" data-group="${esc(group.id)}" data-value="${esc(option.id)}" ${option.supportMessage ? `title="${esc(option.supportMessage)}"` : ""}><span>${esc(label("option", option.id, option.name, group.id))}</span>${group.id === "loader" ? `<small>${esc(loaderStatus(option))}</small>` : ""}</button>`,
             )
             .join("")}</div>${(group.messages || []).map(message => `<p class="catalog-filter-hint">${esc(message)}</p>`).join("")}</fieldset>`,
       )
@@ -91,21 +98,21 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
       updateChip(button);
   }
   function loaderStatus(option) {
-    const source = "Есть в каталоге: " + (option.sourceNames || []).join(", ") + (option.sourceStale ? " (сохранённые данные)" : "");
-    const support = option.installSupported === true ? "Установка и запуск поддерживаются" : option.installSupported === false ? "Установка и запуск не поддерживаются" : "Поддержка установки не подтверждена";
-    return source + " · " + support + " для Minecraft " + profile.version + (option.supportStale ? " (по сохранённым данным совместимости)" : "");
+    const source = (bhCatalogFiltersText("Есть в каталоге: ")) + (option.sourceNames || []).join(", ") + (option.sourceStale ? (bhCatalogFiltersText(" (сохранённые данные)")) : "");
+    const support = option.installSupported === true ? (bhCatalogFiltersText("Установка и запуск поддерживаются")) : option.installSupported === false ? (bhCatalogFiltersText("Установка и запуск не поддерживаются")) : (bhCatalogFiltersText("Поддержка установки не подтверждена"));
+    return source + " · " + support + (bhCatalogFiltersText(" для Minecraft ")) + profile.version + (option.supportStale ? (bhCatalogFiltersText(" (по сохранённым данным совместимости)")) : "");
   }
   function renderDependencies() {
     find(".catalog-dependencies").innerHTML = (draft.dependencies || [])
       .map(
         (dep) =>
-          `<div class="catalog-dependency" data-dep-id="${esc(dep.id)}">
+          (bhCatalogFiltersHtml)`<div class="catalog-dependency" data-dep-id="${esc(dep.id)}">
         <strong>${esc(saved.titles.get(dep.id) || dep.id)}</strong>
         <button class="linkbtn" type="button" data-dep-remove aria-label="Убрать зависимость ${esc(saved.titles.get(dep.id) || dep.id)}">${ic("close")}</button>
         <div class="catalog-dep-types">${Object.entries({
-          required: "Обязательная",
-          optional: "Необязательная",
-          embedded: "Встроенная",
+          required: (bhCatalogFiltersText("Обязательная")),
+          optional: (bhCatalogFiltersText("Необязательная")),
+          embedded: (bhCatalogFiltersText("Встроенная")),
         })
           .map(
             ([key, name]) =>
@@ -133,7 +140,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
     panel.hidden = false;
     catalog.dataset.catalogView = "filters";
     toggle.setAttribute("aria-expanded", "true");
-    panel.innerHTML = `
+    panel.innerHTML = (bhCatalogFiltersHtml)`
       <div class="catalog-filter-heading"><h3>Фильтры</h3></div>
       <div class="catalog-filter-scroll">
         <p class="catalog-filter-hint">Знак «+» включает параметр, знак «−» исключает. Нажми на параметр ещё раз, чтобы сменить его состояние.</p>
@@ -155,7 +162,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
       } catch (error) {
         if (!panel.hidden)
           find(".catalog-filter-groups").textContent =
-            error.message + " Открой фильтры ещё раз.";
+            error.message + (bhCatalogFiltersText(" Открой фильтры ещё раз."));
         return;
       }
     }
@@ -169,7 +176,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
     suggestions = controller;
     const options = find(".catalog-dep-options");
     const status = find(".catalog-dep-status");
-    status.textContent = "Ищем проекты…";
+    status.textContent = (bhCatalogFiltersText("Ищем проекты…"));
     try {
       const data = await api(url + "&q=" + encodeURIComponent(query), {
         signal: controller.signal,
@@ -183,7 +190,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
             `<button type="button" class="catalog-dep-hit" data-add-dep="${esc(item.id)}" data-dep-title="${esc(item.title)}"><strong>${esc(item.title)}</strong> <small>${esc(item.author)}</small></button>`,
         )
         .join("");
-      status.textContent = hits.length ? "" : "Подходящих проектов нет.";
+      status.textContent = hits.length ? "" : (bhCatalogFiltersText("Подходящих проектов нет."));
     } catch (error) {
       if (suggestions === controller) status.textContent = error.message;
     }
@@ -234,7 +241,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
       const deps = (draft.dependencies ||= []);
       if (deps.length >= 16) {
         find(".catalog-dep-status").textContent =
-          "Можно выбрать до 16 проектов.";
+          (bhCatalogFiltersText("Можно выбрать до 16 проектов."));
         return;
       }
       deps.push({ id: addDep, types: ["required"], exclude: false });

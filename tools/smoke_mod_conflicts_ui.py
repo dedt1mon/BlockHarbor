@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from smoke_ui_browser import ORIGIN, TOKEN, geometry, settle, wait_for_ui
+from smoke_ui_browser import ORIGIN, TOKEN, geometry, wait_for_ui
 from smoke_ui_refinements import RefinementAPI
 
 
@@ -116,7 +116,7 @@ def run(output, browser_path=None):
                 wait_for_ui(page, "!pendingPlayJob && !playSubmission && !state.job.busy")
 
                 # A real switch goes through BuildCare -> API -> app invalidation.
-                page.locator('[data-act="addons"]').click()
+                page.get_by_role("button", name="Содержимое", exact=True).click()
                 page.locator('[data-care-toggle="problem.jar"]').wait_for(state="visible")
                 panel = page.locator('[data-mod-conflicts="profile-a"]')
                 assert panel.is_visible()
@@ -129,7 +129,7 @@ def run(output, browser_path=None):
                 geometry(page)
                 page.screenshot(path=str(output / f"{width}x{height}-disabled-clear.png"))
                 page.locator('aside [data-view="home"]').click()
-                settle(page)
+                wait_for_ui(page, "view === 'home' && document.querySelector('[data-mod-conflicts=\"profile-a\"]')?.dataset.status === 'clear'")
                 assert page.locator('[data-mod-conflicts="profile-a"]').is_hidden()
                 with page.expect_response(lambda response: urlsplit(response.url).path == "/api/action" and response.request.post_data_json.get("action") == "play"):
                     page.locator('[data-act="play"]').click()

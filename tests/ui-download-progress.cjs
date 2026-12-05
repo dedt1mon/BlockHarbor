@@ -290,3 +290,101 @@ test("opening batch details keeps cancellation in the download panel", async () 
   assert.equal(h.panel.hidden, true);
   assert.equal(h.panel.popoverOpen, false);
 });
+
+test("archive checking uses bottom progress without borrowing unrelated transfer counts", () => {
+  const h = harness();
+  h.ui.observe(snapshot({busy: true, kind: "catalog-install", items: [{status: "queued"}],
+    contentTransfers: {tasks: [transfer()]}}));
+  h.ui.setImport("import:a", {phase: "preparing", message: "Читаем и проверяем архив…", cancel: () => {}});
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-title]"].textContent, "Импорт сборки");
+  assert.equal(h.fields["[data-download-message]"].textContent, "Читаем и проверяем архив…");
+  assert.equal(h.fields.progress.value, undefined);
+  assert.equal(h.fields.progress.hidden, false);
+  assert.equal(h.fields["[data-download-metric]"].hidden, true);
+  assert.equal(h.fields["[data-download-summary]"].hidden, true);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "Подготовка…");
+  assert.deepEqual(h.calls, []);
+});
+
+test("manual exceptions expose an explicit file action and remain paused across ordinary job polls", async () => {
+  const h = harness();
+  let opened = 0;
+  h.ui.setImport("import:a", {phase: "waiting", message: "Нужно добавить файлов: 1.",
+    detailsLabel: "Добавить файлы", details: () => {opened++;}, cancel: () => {}});
+  h.ui.observe(snapshot({action: "saveProfile", busy: true, message: "Профиль сохранён"}));
+  assert.equal(h.panel.hidden, false);
+  assert.equal(opened, 0, "Details opened without an explicit request");
+  assert.equal(h.fields["[data-download-details]"].textContent, "Добавить файлы");
+  assert.equal(h.fields["[data-download-percent]"].textContent, "Ожидание");
+  assert.equal(h.fields.progress.hidden, true, "Waiting must not look like a running download");
+  await h.click("[data-download-details]");
+  assert.equal(opened, 1);
+  assert.deepEqual(h.calls, []);
+});
+
+test("import counts survive between files and accepted import transfers provide actual bytes", async () => {
+  const h = harness();
+  h.ui.setImport("import:a", {phase: "installing", message: "Устанавливаем файлы…", progress: {done: 2, total: 8}});
+  assert.equal(h.fields.progress.value, 2);
+  assert.equal(h.fields.progress.max, 8);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "25%");
+  assert.equal(h.fields["[data-download-summary]"].textContent, "Файлов: 2 из 8");
+  h.ui.observe(snapshot({kind: "build-import", busy: true, contentTransfers: {tasks: [transfer()]}}));
+  assert.equal(h.fields.progress.value, 1024);
+  assert.equal(h.fields.progress.max, 4096);
+  assert.match(h.fields["[data-download-metric]"].textContent, /25% · 1.0 КБ \/ 4.0 КБ · 512 Б\/с/);
+  assert.equal(h.fields["[data-download-summary]"].textContent, "Файлов: 2 из 8");
+  h.ui.observe(snapshot({kind: "build-import", busy: true}));
+  assert.equal(h.fields.progress.value, 2);
+  assert.equal(h.fields["[data-download-metric]"].hidden, true);
+  h.ui.observe(snapshot({kind: "catalog-install", busy: true, contentTransfers: {tasks: [transfer()]}}));
+  assert.equal(h.fields.progress.value, 2, "An unrelated job replaced import progress");
+});
+
+test("import cancellation targets its own callback exactly once while pending", async () => {
+  const h = harness();
+  let cancelled = 0, resolve;
+  const pending = new Promise(yes => {resolve = yes;});
+  const descriptor = {phase: "installing", cancel: () => {cancelled++; return pending;}};
+  h.ui.observe(snapshot({kind: "build-import", busy: true, contentTransfers: {tasks: [transfer()]}}));
+  h.ui.setImport("import:a", descriptor);
+  const cancelling = h.click("[data-download-cancel]");
+  await h.click("[data-download-cancel]");
+  assert.equal(cancelled, 1);
+  assert.deepEqual(h.calls, [], "Import used a catalog or transfer cancellation endpoint");
+  assert.equal(h.fields["[data-download-cancel]"].disabled, true);
+  h.ui.setImport("import:a", {...descriptor, cancelling: true});
+  resolve();
+  await cancelling;
+  assert.equal(h.fields["[data-download-cancel]"].disabled, true, "Accepted cancellation must remain disabled until the snapshot changes");
+  h.ui.setImport("import:a", {...descriptor, phase: "cancelled", cancelLabel: "Закрыть"});
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  assert.equal(h.fields["[data-download-cancel]"].textContent, "Закрыть");
+  assert.equal(h.fields.progress.hidden, true);
+});
+
+test("releasing an old import cannot hide the next one and restores concurrent downloads", () => {
+  const h = harness();
+  h.ui.observe(snapshot({updater: {transfers: {tasks: [transfer({category: "launcher-update"})]}}}));
+  h.ui.setImport("import:a", {phase: "preparing", message: "Первый архив"});
+  h.ui.setImport("import:b", {phase: "preparing", message: "Второй архив"});
+  h.ui.clearImport("import:a");
+  assert.equal(h.fields["[data-download-message]"].textContent, "Второй архив");
+  h.ui.clearImport("import:b");
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-title]"].textContent, "Обновление BlockHarbor");
+  h.ui.observe(snapshot());
+  assert.equal(h.panel.hidden, true);
+  assert.equal(h.scheduled, 3, "Stale cleanup scheduled an unnecessary poll");
+});
+
+test("an active backend import remains visible before its lazy controller is loaded", () => {
+  const h = harness();
+  h.ui.observe(snapshot({kind: "build-import", busy: true, message: "Распаковываем архив…"}));
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-message]"].textContent, "Распаковываем архив…");
+  assert.equal(h.fields["[data-download-cancel]"].hidden, true, "No unknown token cancellation may be offered");
+  h.ui.observe(snapshot({kind: "build-import", busy: false, ok: true}));
+  assert.equal(h.panel.hidden, true);
+});

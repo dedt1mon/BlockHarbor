@@ -316,11 +316,12 @@ function navigate(v) {
 async function navigateFresh(v, section = null) {
   const request = ++navigationRequest;
   await updateAppState(() => request === navigationRequest);
-  if (request !== navigationRequest) return;
+  if (request !== navigationRequest) return false;
   // A job or newer refresh can supersede the fetched snapshot without
   // cancelling the user's still-current choice of destination.
   if (section !== null) settingsSection = ["downloads", "support"].includes(section) ? section : "general";
   navigate(v);
+  return true;
 }
 function showSettingsSection(section) {
   settingsSection = ["downloads", "support"].includes(section) ? section : "general";
@@ -455,7 +456,6 @@ function home() {
     (p.extraGameFolders || profileRunCount(p.id) > 1 ? "" : " hidden") + '>' +
     ic("folder") + "Папки окон</button>" +
     "</div>" + (window.PlayActivityUI?.render(state.playActivity) || "") + "</div></div>" +
-    (window.ModConflictsUI?.render(p, true) || "") +
     titleRow(
       "Дополнения сборки",
       '<button class="linkbtn" data-act="addons">Управление ' +
@@ -588,7 +588,6 @@ function builds() {
       btn("importBuild", "Загрузить сборку", "download") +
         btn("create", "Новая сборка", "plus", "main"),
     ) +
-    '<div id="buildImportHost"></div>' +
     (window.ExperienceUI?.filterBar() || "") +
     (state.profiles.length
       ? buildRows(window.ExperienceUI ? ExperienceUI.sortedProfiles(state.profiles) : state.profiles)
@@ -672,9 +671,8 @@ function addons() {
       ? btn("cleanroomCopy", "Тестовая копия Cleanroom", "copy") : "") +
     "</div></div>" +
     '<div class="tabs" aria-label="Содержимое сборки">' + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "worlds" ? "on" : "") + '" data-kind="worlds">Миры и копии</button><button class="' + (kind === "errors" ? "on" : "") + '" data-kind="errors">Ошибки сборки</button></div>' +
-    (kind === "mods" ? window.ModConflictsUI?.render(p) || "" : "") +
     (kind === "errors"
-      ? '<section class="panel" id="buildErrorsPanel"><div class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions"><button type="button" class="btn" data-experience="diagnostics" data-experience-profile="' + esc(p.id) + '">' + ic("search") + 'Проверить сборку</button><button type="button" class="btn" data-experience="clearBuildErrors" data-experience-profile="' + esc(p.id) + '" disabled>' + ic("trash") + 'Очистить</button></div></div><div data-error-list aria-live="polite">Загружаем записи…</div></section>'
+      ? '<section class="panel" id="buildErrorsPanel"><div class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions">' + (window.ModConflictsUI?.button(p) || "") + '<button type="button" class="btn" data-experience="diagnostics" data-experience-profile="' + esc(p.id) + '">' + ic("search") + 'Проверить сборку</button><button type="button" class="btn" data-experience="clearBuildErrors" data-experience-profile="' + esc(p.id) + '" disabled>' + ic("trash") + 'Очистить</button></div></div><div data-error-list aria-live="polite">Загружаем записи…</div></section>'
       : kind === "worlds"
       ? (window.BuildCareUI?.worlds(p) || '<div class="empty">Подготавливаем список миров…</div>')
       : p.loader === "bta"
@@ -977,7 +975,6 @@ function render() {
   window.BuildCareUI?.mount();
   window.DatapacksUI?.mount();
   window.PackHubUI?.mount();
-  window.BuildImportUI?.mount();
   window.ModConflictsUI?.mount();
   window.UpdatesUI?.mount();
   if (archiveOpen && $(".deleted-builds")) $(".deleted-builds").open = true;
@@ -1450,8 +1447,6 @@ async function dispatch(action) {
       playSubmission = true;
       updatePlayButtons();
       try {
-        if (window.ModConflictsUI && !(await window.ModConflictsUI.beforePlay(id,
-          () => view === "home" && state.active === id))) return;
         const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
         if (!confirmation) return;
         return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});

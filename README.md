@@ -1,8 +1,18 @@
-# BlockHarbor 2.7.8
+# BlockHarbor 2.7.9
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft для игры с друзьями через Steam. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.8/BlockHarbor-Setup-2.7.8.exe)** · **[Linux x86-64 — тестовый Flatpak](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.8/BlockHarbor-Setup-Linux-x86_64-2.7.8-test.flatpak)** · [Все файлы 2.7.8](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.8) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.9/BlockHarbor-Setup-2.7.9.exe)** · **[Linux x86-64 — тестовый Flatpak](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.9/BlockHarbor-Setup-Linux-x86_64-2.7.9-test.flatpak)** · [Все файлы 2.7.9](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.9) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+
+## Что изменилось в 2.7.9
+
+- Проверка конфликтов открывается кнопкой **Конфликты модов** в **Ошибках сборки**, слева от **Проверить сборку**. Окно показывает конкретные файлы, причины и действия через штатный каталог и управление модами.
+- Предупреждения о конфликтах убраны с Главной и из списка модов. Обычный запуск игры не открывает дополнительную проверку конфликтов.
+- Автоматическая проверка и установка архива отображаются в нижнем индикаторе загрузок. Успешный импорт не оставляет отдельную карточку результата в списке сборок; подробности доступны по запросу.
+- [Принят подход к оптимизации](docs/performance/optimization-policy.md): Python остаётся основным backend, перенос отдельных операций оценивается по полному пользовательскому сценарию.
+- Добавлен [отдельный прототип Steam-компонента](docs/steam-universal-bridge.md): TCP, закрытый обмен с дочерним процессом и исходники адаптера Steamworks. Для его сборки нужен официальный SDK; обычный выпуск не включает новый транспорт до проверки двух Steam-клиентов.
+
+[Описание выпуска](docs/releases/v2.7.9.md)
 
 ## Что изменилось в 2.7.8
 
@@ -140,7 +150,7 @@ Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей н�
 
 ## Установка и первый запуск
 
-1. Скачай **BlockHarbor-Setup-2.7.8.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.8) и открой двойным щелчком. Мастер установки работает на русском языке.
+1. Скачай **BlockHarbor-Setup-2.7.9.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.9) и открой двойным щелчком. Мастер установки работает на русском языке.
 2. Выбери папку приложения. По умолчанию используется `%LOCALAPPDATA%\Programs\BlockHarbor` для текущего пользователя Windows.
 3. Отметь **Создать ярлык на рабочем столе**, если он нужен. Установщик также добавит BlockHarbor в список приложений меню **Пуск**. Можно отдельно выбрать помощь с закреплением на панели задач и на начальном экране. После установки мастер покажет инструкции и предложит открыть установленный ярлык в Проводнике; само закрепление подтверждается через меню Windows.
 4. Заверши установку и открой BlockHarbor через ярлык. Встроенный пакет включает Python, библиотеки и интерфейс. Первая распаковка выполняется без консоли; после открытия интерфейса результат подготовки сохраняется в истории уведомлений. До распаковки встроенной среды интерфейс ещё не запущен.
@@ -326,10 +336,10 @@ py -3.13 -m venv .venv
 
 ```powershell
 py -3.13 tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.8.exe --version 2.7.8 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
+py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.9.exe --version 2.7.9 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
 ```
 
-Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.8 --installer ..\BlockHarbor-Setup-2.7.8.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
+Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.9 --installer ..\BlockHarbor-Setup-2.7.9.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
 
 Если NSIS отсутствует в `PATH`, укажи компилятор явно через `--makensis "C:\Program Files (x86)\NSIS\makensis.exe"`. Для переносимого компилятора можно передать каталог данных NSIS через `--nsisdir`. Обе команды сборки принимают `--go` с путём к компилятору Go. Самостоятельный `BlockHarbor.exe` также запускается двойным щелчком и содержит тот же пакет приложения.
 

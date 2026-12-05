@@ -73,7 +73,7 @@ jobs:
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_build_import_ui.py --browser "$bh_browser" --output artifacts/import-ui
           python tools/smoke_catalog_loaders.py --browser "$bh_browser" --output artifacts/catalog-loaders
-      - name: Mod conflict warnings in Chromium
+      - name: Mod conflict dialog and guided fixes in Chromium
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -215,7 +215,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Import UI checks failed' }
           python tools/smoke_catalog_loaders.py --browser $bhBrowser --output artifacts/catalog-loaders
           if ($LASTEXITCODE -ne 0) { throw 'Catalog loader UI checks failed' }
-      - name: Mod conflict warnings in Chromium on Windows
+      - name: Mod conflict dialog and guided fixes in Chromium on Windows
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |

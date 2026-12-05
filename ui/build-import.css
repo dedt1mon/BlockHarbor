@@ -1,5 +1,6 @@
-/* Imported on demand; the panel stays with the operation across navigation. */
-.build-import { min-width: 0; padding: 20px; margin-bottom: 22px; border: 1px solid var(--line); border-radius: var(--surface-radius, 12px); background: var(--card); }
+/* Imported on demand. These are explicitly opened details, never a page card. */
+#dialog[open]:has(.build-import) { width: min(840px, 94vw); }
+.build-import { min-width: 0; }
 .build-import [hidden] { display: none !important; }
 .build-import-details { margin-top: 16px; }
 .build-import-details > summary { cursor: pointer; padding: 9px 0; color: var(--text); font-size: 13px; }
@@ -37,4 +38,11 @@
 @media (max-width: 640px) {
   .build-import-file { flex-direction: column; align-items: stretch; }
   .build-import-file-actions { flex: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
+}
+@media (max-height: 560px) {
+  #dialog[open]:has(.build-import) { padding: 12px; max-height: calc(100dvh - 16px); }
+  #dialog:has(.build-import) .dialog-top { margin-bottom: 8px; }
+  .build-import-heading h3 { font-size: 16px; }
+  .build-import-heading p, .build-import-totals { margin: 6px 0 10px; }
+  .build-import-files { max-height: min(240px, 34dvh); }
 }

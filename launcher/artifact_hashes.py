@@ -49,8 +49,14 @@ def executable(url, path):
 
 def library_url(cache, path, metadata):
     """Resolve a declared Maven library; an explicit empty URL is local output."""
+    from .preparation import _canonical_comparison_path
+
     root = (Path(cache) / "libraries").resolve()
-    relative = Path(path).resolve().relative_to(root).as_posix()
+    # Windows can resolve a newly created parent with an extended namespace,
+    # while its existing root has the normal spelling. Compare those aliases
+    # only after resolution; the actual target path remains untouched.
+    relative = _canonical_comparison_path(Path(path).resolve()).relative_to(
+        _canonical_comparison_path(root)).as_posix()
     if "name" in metadata:
         origin = metadata.get("url", "https://libraries.minecraft.net")
         address = origin.rstrip("/") + "/" + relative if origin else ""
@@ -87,10 +93,13 @@ def sidecar_digest(raw, url, algorithm):
 def _receipt(cache, url):
     if cache is None:
         return None
+    from .preparation import _canonical_comparison_path
+
     root = Path(cache).resolve()
     path = root / "artifact-checksums" / (hashlib.sha256(url.encode()).hexdigest() + ".json")
     for item in (path.parent, path):
-        if item.is_symlink() or getattr(item, "is_junction", lambda: False)() or item.resolve() != item:
+        if (item.is_symlink() or getattr(item, "is_junction", lambda: False)()
+                or _canonical_comparison_path(item.resolve()) != _canonical_comparison_path(item)):
             raise ValueError("Кэш контрольных сумм перенаправлен.")
     return path
 

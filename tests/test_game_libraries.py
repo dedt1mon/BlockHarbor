@@ -355,7 +355,8 @@ class GameLibraryTests(unittest.TestCase):
     def test_legacy_loader_metadata_still_requires_its_maven_library(self):
         for name in ("org.example:loader:1", "org.example:loader:1:runtime"):
             with self.subTest(coordinate=name):
-                self._write_metadata([{"name": name, "url": "https://example.invalid/"}])
+                self._write_metadata([{"name": name, "url": "https://example.invalid/",
+                                       "sha1": hashlib.sha1(self.artifact_bytes).hexdigest()}])
                 path = self.cache / "libraries" / self._maven_relative(name)
                 self.assertEqual(self._missing(), path.name)
                 self._put({"path": self._maven_relative(name)}, self.artifact_bytes)

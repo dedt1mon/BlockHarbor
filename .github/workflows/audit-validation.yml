@@ -3,7 +3,6 @@ name: Validate stabilization branch (no release)
 on:
   push:
     branches: ['audit/**']
-    paths-ignore: ['docs/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,6 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
@@ -116,6 +116,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
       - name: Prepare isolated audit output directory
         shell: pwsh
         run: |
@@ -236,3 +237,24 @@ jobs:
             artifacts/windows-desktop
           if-no-files-found: ignore
           retention-days: 14
+
+  validation-gate:
+    name: Validation gate
+    needs: [linux, windows]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require Linux and Windows validation to succeed
+        shell: python
+        env:
+          LINUX_RESULT: ${{ needs.linux.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+        run: |
+          import os
+          results = {"Linux": os.environ["LINUX_RESULT"], "Windows": os.environ["WINDOWS_RESULT"]}
+          failed = [platform + ": " + result for platform, result in results.items() if result != "success"]
+          if failed:
+              raise SystemExit("Validation did not succeed: " + ", ".join(failed))
+          print("Linux and Windows validation passed for this revision.")

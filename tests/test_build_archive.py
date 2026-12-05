@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import struct
 import tempfile
 import unittest
 import warnings
@@ -166,6 +167,27 @@ class BuildArchiveTests(unittest.TestCase):
         self.assertEqual(self.store.all(), before)
         self.assertEqual(self.store.get("active"), old)
         self.assertEqual(len(list(self.store.instances.iterdir())), len(before))
+
+    def test_forged_directory_count_rejected_before_zipfile_or_writes(self):
+        data = bytearray(sample_zip([("mods/first.jar", b"first"), ("mods/second.jar", b"second")]).getvalue())
+        end = data.rfind(b"PK\x05\x06")
+        struct.pack_into("<HH", data, end + 8, 1, 1)
+        before, active = self.store.all(), self.store.get("active")
+        on_disk = set(self.store.instances.iterdir())
+        with patch.object(archive.zipfile, "ZipFile") as constructor:
+            with self.assertRaisesRegex(ValueError, "каталог ZIP"):
+                archive.import_build(self.store, io.BytesIO(data))
+            constructor.assert_not_called()
+        self.assertEqual(self.store.all(), before)
+        self.assertEqual(self.store.get("active"), active)
+        self.assertEqual(set(self.store.instances.iterdir()), on_disk)
+
+    def test_small_zip64_import_keeps_portable_build_support(self):
+        with patch.object(zipfile, "ZIP_FILECOUNT_LIMIT", 0):
+            source = sample_zip([("config/test.cfg", b"value=true")])
+        self.assertIn(b"PK\x06\x06", source.getvalue())
+        result = archive.import_build(self.store, source)
+        self.assertEqual((self.store.folder(result["id"]) / "config/test.cfg").read_bytes(), b"value=true")
 
     def test_backslash_member_is_present_on_wire_and_rejected(self):
         payload = sample_zip([("mods\\file.jar", b"!")])

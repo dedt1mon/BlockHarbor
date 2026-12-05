@@ -101,42 +101,105 @@ DESCRIPTORS = (
 )
 
 
-def _bounded_directory(stream):
-    """Bound ZIP metadata allocation before constructing ZipInfo objects."""
+def zip_directory(stream, *, max_entries, max_directory_size, allow_zip64=False):
+    """Validate the actual central directory before ZipFile allocates ZipInfo.
+
+    Only an exact directory/EOCD layout is accepted. In particular, do not let
+    ZipFile's concatenated-archive fallback reinterpret a checked offset, and
+    do not trust the EOCD entry count without walking the bounded directory.
+    This inspects metadata only; callers still validate paths and payloads.
+    """
+    def invalid(message):
+        raise zipfile.BadZipFile(message)
+
     length = stream.seek(0, os.SEEK_END)
     stream.seek(max(0, length - 65557))
     tail = stream.read(65557)
-    offset = tail.rfind(b"PK\x05\x06")
+    # Match ZipFile's no-comment fast path before its last-signature search.
+    offset = (len(tail) - 22 if len(tail) >= 22 and tail[-22:-18] == b"PK\x05\x06"
+              and tail[-2:] == b"\0\0" else tail.rfind(b"PK\x05\x06"))
     if offset < 0 or len(tail) - offset < 22:
-        return False
+        invalid("Не найден полный конец каталога ZIP.")
     end = length - len(tail) + offset
+    _, disk, central_disk, here, count, size, location, comment = struct.unpack_from("<4s4H2IH", tail, offset)
+    if disk or central_disk or here != count or offset + 22 + comment != len(tail):
+        invalid("Каталог ZIP повреждён или разделён на несколько томов.")
+
+    directory_end = end
+    locator = b""
     if end >= 20:
         stream.seek(end - 20)
-        if stream.read(4) == b"PK\x06\x07":
-            return False  # ZIP64 is not needed for a supported <=512 MiB JAR.
-    _, disk, central_disk, here, count, size, location, comment = struct.unpack_from("<4s4H2IH", tail, offset)
-    if not (disk == central_disk == 0 and here == count and 0 < count <= 32768 and size <= 16 * 1024**2 and location + size <= end and offset + 22 + comment == len(tail)):
-        return False
-    stream.seek(end - size)
-    raw, position, actual = stream.read(size), 0, 0
-    while position < len(raw):
-        if actual >= count or position + 46 > len(raw) or raw[position:position + 4] != b"PK\x01\x02":
-            return False
-        name, extra, comment = struct.unpack_from("<3H", raw, position + 28)
-        position += 46 + name + extra + comment
+        locator = stream.read(20)
+    if locator.startswith(b"PK\x06\x07"):
+        if not allow_zip64 or len(locator) != 20 or end < 76:
+            invalid("ZIP64 недоступен для этого вида проверки архива.")
+        _, record_disk, record_offset, disks = struct.unpack("<4sIQI", locator)
+        directory_end = end - 76
+        if record_disk or disks != 1 or record_offset != directory_end:
+            invalid("Неподдерживаемое смещение каталога ZIP64.")
+        stream.seek(record_offset)
+        record = stream.read(56)
+        if len(record) != 56 or record[:4] != b"PK\x06\x06":
+            invalid("Не найдена полная запись каталога ZIP64.")
+        _, record_size, _made, _needed, disk, central_disk, here64, count64, size64, location64 = struct.unpack("<4sQ2H2I4Q", record)
+        if (record_size != 44 or disk or central_disk or here64 != count64
+                or count not in (count64, 0xFFFF) or here not in (here64, 0xFFFF)
+                or size not in (size64, 0xFFFFFFFF) or location not in (location64, 0xFFFFFFFF)):
+            invalid("Записи каталога ZIP и ZIP64 противоречат друг другу.")
+        count, size, location = count64, size64, location64
+    elif size == 0xFFFFFFFF or location == 0xFFFFFFFF:
+        invalid("Отсутствует обязательный каталог ZIP64.")
+
+    if not 0 < count <= max_entries or not 46 * count <= size <= max_directory_size:
+        invalid("Каталог ZIP превышает допустимое число записей или размер.")
+    if location + size != directory_end:
+        invalid("Неподдерживаемое смещение каталога ZIP; выбери обычный ZIP/JAR без склеенных архивов.")
+
+    stream.seek(location)
+    remaining, actual, names = size, 0, set()
+    while remaining:
+        lifecycle.check()
+        if actual >= count or remaining < 46:
+            invalid("Число записей ZIP не совпадает с каталогом.")
+        header = stream.read(46)
+        if len(header) != 46 or header[:4] != b"PK\x01\x02":
+            invalid("Повреждена запись каталога ZIP.")
+        if struct.unpack_from("<H", header, 34)[0]:
+            invalid("Многотомные записи ZIP не поддерживаются.")
+        name_size, extra_size, comment_size = struct.unpack_from("<3H", header, 28)
+        entry_size = 46 + name_size + extra_size + comment_size
+        if not name_size or entry_size > remaining:
+            invalid("Запись выходит за пределы каталога ZIP.")
+        raw_name = stream.read(name_size)
+        if len(raw_name) != name_size:
+            invalid("Имя файла в каталоге ZIP передано не полностью.")
+        try:
+            flags = struct.unpack_from("<H", header, 8)[0]
+            name = raw_name.decode("utf-8" if flags & 0x800 else "cp437")
+        except UnicodeDecodeError:
+            invalid("Некорректная кодировка имени файла в ZIP.")
+        if "\0" in name or name in names:
+            invalid("В ZIP повторяется имя файла или используется неоднозначное имя.")
+        names.add(name)
+        stream.seek(extra_size + comment_size, os.SEEK_CUR)
+        remaining -= entry_size
         actual += 1
-    return position == size and actual == count
+    if actual != count:
+        invalid("Число записей ZIP не совпадает с каталогом.")
+    stream.seek(0)
+    return actual
 
 
 @contextmanager
-def metadata_zip(source):
+def metadata_zip(source, *, max_entries=32768, max_directory_size=16 * 1024**2, allow_zip64=False):
     owned = not hasattr(source, "read")
     stream = open(source, "rb") if owned else source
     try:
-        if not _bounded_directory(stream):
-            raise zipfile.BadZipFile("Archive metadata exceeds the inspection limits")
-        stream.seek(0)
+        count = zip_directory(stream, max_entries=max_entries,
+                              max_directory_size=max_directory_size, allow_zip64=allow_zip64)
         with zipfile.ZipFile(stream) as archive:
+            if len(archive.infolist()) != count:
+                raise zipfile.BadZipFile("Каталог ZIP изменился во время проверки.")
             yield archive
     finally:
         if owned:

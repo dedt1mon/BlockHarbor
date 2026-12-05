@@ -324,9 +324,10 @@ class DirectPlayTests(unittest.TestCase):
 
         with (
             patch.object(
-                preparation, "urlopen", return_value=response(b"bad response")
+                preparation, "urlopen", side_effect=lambda *_args, **_kwargs: response(b"bad response")
             ),
-            self.assertRaisesRegex(ValueError, "проверить"),
+            patch.object(preparation.lifecycle, "wait"),
+            self.assertRaises(preparation.DownloadError),
         ):
             game._repair_loader_files(self.cache, installed, lambda _msg: None)
         self.assertEqual(self.library.read_bytes(), b"partial")

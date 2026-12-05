@@ -640,6 +640,23 @@ class Native:
         if self.report is not None:
             self.report.setdefault("nativeClicks", []).append(row)
         try:
+            current_pid = wt.DWORD()
+            self.user.GetWindowThreadProcessId(root, ctypes.byref(current_pid))
+            if (current_pid.value != pid.value or current_pid.value not in self.owned_pids
+                    or self.user.GetAncestor(root, 2) != root or self.text(root, kind=True) != "#32770"
+                    or not self.user.IsWindowVisible(root) or not self.user.IsWindowEnabled(root)):
+                raise AssertionError("Owned installer dialog changed before input activation")
+            # A hosted-runner console can rise after SendInput queues the click.
+            # Keep only this verified dialog above unrelated windows until its
+            # wizard destroys it. Do not raise a disabled owner over its modal.
+            row["topmostBefore"] = bool(self.user.GetWindowLongPtrW(root, -20) & 0x8)
+            if not row["topmostBefore"]:
+                row["topmostRequested"] = bool(self.user.SetWindowPos(root, wt.HWND(-1), 0, 0, 0, 0, 0x13))
+                if not row["topmostRequested"]:
+                    raise RuntimeError("Owned installer dialog could not retain its input z-order")
+            row["topmostPinned"] = bool(self.user.GetWindowLongPtrW(root, -20) & 0x8)
+            if not row["topmostPinned"]:
+                raise RuntimeError("Owned installer dialog did not retain its input z-order")
             # BM_CLICK can silently do nothing when a dialog is inactive. Use
             # actual mouse input after verified activation, without attaching
             # input queues or retrying a reused Next/Install/Finish button.
@@ -883,10 +900,22 @@ class Native:
         return result[0] if result else None
 
     def capture(self, window, path, *, focus=True, primary_id=1):
-        if focus:
-            self.user.SetForegroundWindow(window)
-            self.user.SetWindowPos(window, wt.HWND(-1), 0, 0, 0, 0, 0x13)
-            time.sleep(0.25)
+        was_topmost = bool(self.user.GetWindowLongPtrW(window, -20) & 0x8) if focus else False
+        try:
+            if focus:
+                self.user.SetForegroundWindow(window)
+                if not was_topmost:
+                    self.user.SetWindowPos(window, wt.HWND(-1), 0, 0, 0, 0, 0x13)
+                time.sleep(0.25)
+            return self._capture_pixels(window, path, primary_id=primary_id)
+        finally:
+            # Preserve a wizard-lifetime pin, including its owned modal. A
+            # temporary capture lift alone must restore its original z-order,
+            # even if bounds/GDI validation raises before pixels are available.
+            if focus and not was_topmost:
+                self.user.SetWindowPos(window, wt.HWND(-2), 0, 0, 0, 0, 0x13)
+
+    def _capture_pixels(self, window, path, *, primary_id=1):
         rect = wt.RECT()
         assert self.user.GetWindowRect(window, ctypes.byref(rect)), "Native window bounds are unavailable"
         left, top = max(rect.left, 0), max(rect.top, 0)
@@ -949,8 +978,6 @@ class Native:
             self.gdi.DeleteObject(bitmap)
             self.gdi.DeleteDC(memory)
             self.user.ReleaseDC(None, screen)
-            if focus:
-                self.user.SetWindowPos(window, wt.HWND(-2), 0, 0, 0, 0, 0x13)
         client, origin = wt.RECT(), wt.POINT(0, 0)
         self.user.GetClientRect(window, ctypes.byref(client))
         self.user.ClientToScreen(window, ctypes.byref(origin))

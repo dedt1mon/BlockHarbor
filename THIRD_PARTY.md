@@ -8,11 +8,11 @@
 поставки и перечислены ниже. Minecraft и Steam устанавливаются отдельно;
 лицензия BlockHarbor не предоставляет прав на эти продукты.
 
-BlockHarbor 2.7.8 для Windows x64. Имена файлов, адреса загрузки и контрольные суммы SHA-256 зафиксированы в `tools/windows-lock.json`. Исходники оболочки `BlockHarbor.exe` находятся в `tools/bootstrap_windows.go` и `tools/bootstrap_payload.go`, компонента удаления данных — в `tools/data_cleanup`. В установленном приложении файлы разработки, тесты и документация собраны в `source/BlockHarbor-development.zip`; перед сборкой из этой копии распакуй архив в корень распакованной версии приложения с сохранением каталогов. Полное дерево исходников также доступно в [теге v2.7.8](https://github.com/dedt1mon/BlockHarbor/tree/v2.7.8). Сборка приложения и установщика из исходников выполняется командами ниже.
+BlockHarbor 2.7.9 для Windows x64. Имена файлов, адреса загрузки и контрольные суммы SHA-256 зафиксированы в `tools/windows-lock.json`. Исходники оболочки `BlockHarbor.exe` находятся в `tools/bootstrap_windows.go` и `tools/bootstrap_payload.go`, компонента удаления данных — в `tools/data_cleanup`. В установленном приложении файлы разработки, тесты и документация собраны в `source/BlockHarbor-development.zip`; перед сборкой из этой копии распакуй архив в корень распакованной версии приложения с сохранением каталогов. Полное дерево исходников также доступно в [теге v2.7.9](https://github.com/dedt1mon/BlockHarbor/tree/v2.7.9). Сборка приложения и установщика из исходников выполняется командами ниже.
 
 ```powershell
 python tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.8.exe --version 2.7.8
+python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.9.exe --version 2.7.9
 ```
 
 Для сборки приложения и компонента удаления нужны Python 3.10 или новее, компилятор Go 1.25 или новее и интернет для первой загрузки. Для установщика нужен NSIS 3.13 или новее. Поставляемая оболочка и компонент удаления собраны с Go 1.27.4. Каталог назначения должен быть новым или пустым. Команда сохраняет проверенные архивы во временном каталоге пользователя и использует их при повторной сборке. Результат сборки — один `BlockHarbor.exe` со встроенным ZIP, Python и приложением. При первом запуске пакет проверяется по SHA-256 и распаковывается в пользовательский каталог. Файлы лицензий, исходники Python/интерфейса и архив разработки доступны внутри распакованной версии в `%LOCALAPPDATA%\BlockHarbor\app`. Лицензии и исходные комплекты сторонних компонентов в `runtime` и `bundled` сохраняют прежние пути; они не перенесены в архив разработки.
@@ -44,6 +44,16 @@ BlockHarbor при первом запуске сетевой сборки ав�
 - [Лицензии включённых в e4steam компонентов](https://github.com/Kamilhik/e4steam/blob/v0.3.6/THIRD_PARTY_NOTICES.md)
 - [e4steam Public Servers 0.1.0](https://github.com/K2-Studio-Development/e4steam-Public-Servers/releases/tag/v0.1.0)
 - [Fabric API](https://github.com/FabricMC/fabric)
+
+Отдельный отладочный компонент `tools/steam_bridge` — собственный код BlockHarbor.
+Официальный Steamworks SDK, его заголовки и нативные библиотеки не включены в
+исходники этого компонента и не загружаются его сборочным инструментом.
+Разработчик предоставляет SDK, полученный на условиях
+[Steamworks SDK Access Agreement](https://partner.steamgames.com/documentation/sdk_access_agreement/).
+MIT License BlockHarbor не заменяет эти условия. Отладочная сборка с App ID 480
+не включается в обычный установщик и не подтверждает готовность собственного
+публичного Steamworks-приложения. Порядок сборки и фактические ограничения
+описаны в [документации компонента](docs/steam-universal-bridge.md).
 
 ## Скины персонажа
 

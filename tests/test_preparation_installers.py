@@ -133,8 +133,8 @@ class NeoForgeInstallerTests(unittest.TestCase):
               self.assertRaises(preparation.DownloadError)):
             self.downloader()(self.url, target)
         self.assertFalse(target.exists())
-        self.assertEqual([call.args[0] for call in primary.call_args_list], [self.url, self.url])
-        self.assertEqual([call.args[0] for call in alternate.call_args_list], [self.url])
+        primary.assert_not_called()
+        alternate.assert_not_called()
 
     def test_bad_mirror_does_not_replace_a_target_or_enter_verified_cache(self):
         target = self.root / "vendor.jar"

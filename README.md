@@ -1,8 +1,16 @@
-# BlockHarbor 2.7.6
+# BlockHarbor 2.7.7
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft для игры с друзьями через Steam. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.6/BlockHarbor-Setup-2.7.6.exe)** · **[Linux x86-64 — тестовый Flatpak](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.6/BlockHarbor-Setup-Linux-x86_64-2.7.6-test.flatpak)** · [Все файлы 2.7.6](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.6) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.7/BlockHarbor-Setup-2.7.7.exe)** · **[Linux x86-64 — тестовый Flatpak](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.7/BlockHarbor-Setup-Linux-x86_64-2.7.7-test.flatpak)** · [Все файлы 2.7.7](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.7) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+
+## Что изменилось в 2.7.7
+
+- Архивы дополнений и сборок проходят раннюю проверку структуры и количества записей до разбора ZIP/JAR. Поддельный счётчик файлов больше не позволяет обойти лимит.
+- Для исполняемых компонентов загрузчиков обязательна ожидаемая контрольная сумма из проверяемого источника. Недоступная сумма останавливает установку; переход к непроверенному файлу убран.
+- Публикация Windows-релиза зависит от успешного анализа Python-зависимостей, Python-кода, GitHub Actions и Windows Go-компонентов того же исходного коммита.
+
+[Описание выпуска](docs/releases/v2.7.7.md) · [Проверки безопасности](docs/security-checks.md)
 
 ## Что изменилось в 2.7.6
 
@@ -122,7 +130,7 @@ Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей н�
 
 ## Установка и первый запуск
 
-1. Скачай **BlockHarbor-Setup-2.7.6.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.6) и открой двойным щелчком. Мастер установки работает на русском языке.
+1. Скачай **BlockHarbor-Setup-2.7.7.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.7) и открой двойным щелчком. Мастер установки работает на русском языке.
 2. Выбери папку приложения. По умолчанию используется `%LOCALAPPDATA%\Programs\BlockHarbor` для текущего пользователя Windows.
 3. Отметь **Создать ярлык на рабочем столе**, если он нужен. Установщик также добавит BlockHarbor в список приложений меню **Пуск**. Можно отдельно выбрать помощь с закреплением на панели задач и на начальном экране. После установки мастер покажет инструкции и предложит открыть установленный ярлык в Проводнике; само закрепление подтверждается через меню Windows.
 4. Заверши установку и открой BlockHarbor через ярлык. Встроенный пакет включает Python, библиотеки и интерфейс. Первая распаковка выполняется без консоли; после открытия интерфейса результат подготовки сохраняется в истории уведомлений. До распаковки встроенной среды интерфейс ещё не запущен.
@@ -308,10 +316,10 @@ py -3.13 -m venv .venv
 
 ```powershell
 py -3.13 tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.6.exe --version 2.7.6 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
+py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.7.exe --version 2.7.7 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
 ```
 
-Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.6 --installer ..\BlockHarbor-Setup-2.7.6.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
+Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.7 --installer ..\BlockHarbor-Setup-2.7.7.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
 
 Если NSIS отсутствует в `PATH`, укажи компилятор явно через `--makensis "C:\Program Files (x86)\NSIS\makensis.exe"`. Для переносимого компилятора можно передать каталог данных NSIS через `--nsisdir`. Обе команды сборки принимают `--go` с путём к компилятору Go. Самостоятельный `BlockHarbor.exe` также запускается двойным щелчком и содержит тот же пакет приложения.
 

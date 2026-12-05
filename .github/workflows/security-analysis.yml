@@ -1,0 +1,173 @@
+name: Security analysis
+
+on:
+  workflow_call:
+
+# Same-commit callers provide only read access and never forward secrets.
+# No concurrency group here: a reusable call must not cancel its parent or an
+# independent standalone audit of the same revision.
+permissions:
+  contents: read
+
+jobs:
+  python-dependencies:
+    name: Python dependency advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install pinned audit tool
+        run: python -m pip install pip-audit==2.10.1
+      - name: Audit the fully pinned runtime requirements without installing them
+        run: |
+          mkdir -p artifacts
+          pip-audit --requirement requirements.txt --no-deps --disable-pip --strict --progress-spinner off --format json --output artifacts/python-dependencies.json
+      - name: Save dependency report even when vulnerabilities are found
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-python-dependencies
+          path: artifacts/python-dependencies.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  python-source:
+    name: Python SAST (high severity and confidence gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install pinned source analyzer
+        run: python -m pip install 'bandit[sarif]==1.9.4'
+      - name: Save all findings and enforce the documented severity gate
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          # Bandit returns 1 for findings. Preserve the full report, then apply
+          # the explicit high-severity/high-confidence gate below.
+          report_status=0
+          bandit -r launcher tools main.py -f sarif -o artifacts/bandit.sarif || report_status=$?
+          if [ "$report_status" -gt 1 ]; then exit "$report_status"; fi
+          bandit -r launcher tools main.py -lll -iii -f txt -o artifacts/bandit-high.txt
+      - name: Save all Python findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-bandit
+          path: |
+            artifacts/bandit.sarif
+            artifacts/bandit-high.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  actions-source:
+    name: Actions SAST (high severity and confidence gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install pinned workflow analyzer
+        run: python -m pip install zizmor==1.33.1
+      - name: Analyze workflows without running them or using a GitHub API token
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          zizmor --offline --format sarif .github/workflows > artifacts/zizmor.sarif
+          # SARIF output deliberately does not use findings as an exit code.
+          # Run the explicit gate too, so a serious finding fails this job.
+          zizmor --offline --min-severity high --min-confidence high .github/workflows 2>&1 | tee artifacts/zizmor-high.txt
+      - name: Save all workflow findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-zizmor
+          path: |
+            artifacts/zizmor.sarif
+            artifacts/zizmor-high.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  go-dependencies:
+    name: Windows Go binary dependency advisories
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOFLAGS: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Install pinned Go vulnerability checker
+        shell: pwsh
+        run: |
+          $env:GOBIN = Join-Path $env:RUNNER_TEMP 'security-tools'
+          New-Item -ItemType Directory -Force $env:GOBIN | Out-Null
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'govulncheck installation failed' }
+      - name: Compile the three Windows programs without running them
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'security-go-build'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          go build -trimpath -buildvcs=false -o "$output\bootstrap.exe" tools/bootstrap_windows.go tools/bootstrap_payload.go
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrap build failed' }
+          go build -trimpath -buildvcs=false -o "$output\native-window.exe" tools/native_window_windows.go tools/native_window_policy.go
+          if ($LASTEXITCODE -ne 0) { throw 'Native window build failed' }
+          go -C tools/data_cleanup build -trimpath -buildvcs=false -o "$output\data-cleanup.exe" .
+          if ($LASTEXITCODE -ne 0) { throw 'Data cleanup build failed' }
+      - name: Audit the Go standard library and linked modules in each binary
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $checker = Join-Path $env:RUNNER_TEMP 'security-tools\govulncheck.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'security-go-build'
+          New-Item -ItemType Directory -Force artifacts/go-dependencies | Out-Null
+          $failed = $false
+          foreach ($target in @('bootstrap', 'native-window', 'data-cleanup')) {
+            # SARIF mode returns 0 even for findings; the text invocation below
+            # provides the actual vulnerability gate. Neither invokes the EXE.
+            & $checker -mode binary -format sarif "$output\$target.exe" |
+              Out-File -FilePath "artifacts/go-dependencies/$target.sarif" -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            & $checker -mode binary "$output\$target.exe" 2>&1 |
+              Tee-Object -FilePath "artifacts/go-dependencies/$target.txt"
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          if ($failed) { throw 'Go dependency audit found vulnerabilities or could not complete; inspect the reports' }
+      - name: Save dependency reports only (no executable upload)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-go-dependencies
+          path: artifacts/go-dependencies
+          if-no-files-found: warn
+          retention-days: 30

@@ -11,15 +11,15 @@ Flathub не выполнялась. Использование Flathub как �
 
 ## Скачать отдельный пакет
 
-В [релизе 2.7.6](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.6)
-пакет называется **`BlockHarbor-Setup-Linux-x86_64-2.7.6-test.flatpak`** и находится
+В [релизе 2.7.7](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.7)
+пакет называется **`BlockHarbor-Setup-Linux-x86_64-2.7.7-test.flatpak`** и находится
 сразу после Windows-установщика. Проверить файл можно по общему `SHA256SUMS.txt`.
 Отчёты сборки, локального обновления и платформенной проверки доступны в
-артефакте `verified-release-packages-2.7.6` соответствующего запуска
+артефакте `verified-release-packages-2.7.7` соответствующего запуска
 [GitHub Actions](https://github.com/dedt1mon/BlockHarbor/actions/workflows/release.yml).
 
 ```sh
-flatpak install --user ./BlockHarbor-Setup-Linux-x86_64-2.7.6-test.flatpak
+flatpak install --user ./BlockHarbor-Setup-Linux-x86_64-2.7.7-test.flatpak
 flatpak run io.github.dedt1mon.BlockHarbor
 ```
 

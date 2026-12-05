@@ -1,0 +1,185 @@
+"""Exercise required-check failure handling and the release's security boundary.
+
+The tiny readers below inspect this repository's fixed workflow structure; they
+are not a YAML parser. The executable aggregate scripts are tested directly, so
+these regressions need no additional application/runtime dependency.
+"""
+
+import contextlib
+import io
+import itertools
+import os
+from pathlib import Path
+import re
+import textwrap
+import unittest
+from unittest.mock import patch
+
+
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+RESULTS = ("success", "failure", "cancelled", "skipped", "", "unknown")
+
+
+def workflow(name):
+    return (WORKFLOWS / name).read_text(encoding="utf-8")
+
+
+def job(source, name):
+    jobs = source.split("\njobs:\n", 1)[1]
+    match = re.search(r"^  " + re.escape(name) + r":\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+                      jobs, re.M | re.S)
+    if not match:
+        raise AssertionError("Missing workflow job: " + name)
+    return match.group(1)
+
+
+def field(source, name):
+    match = re.search(r"^    " + re.escape(name) + r": (.*)$", source, re.M)
+    if not match:
+        raise AssertionError("Missing job field: " + name)
+    return match.group(1)
+
+
+def needs(source):
+    raw = field(source, "needs")
+    if not raw.startswith("[") or not raw.endswith("]"):
+        raise AssertionError("Expected an explicit dependency list")
+    return {value.strip() for value in raw[1:-1].split(",")}
+
+
+def script(source):
+    matches = re.findall(r"^        run: \|\n((?:          [^\n]*\n|\n)+)", source, re.M)
+    if len(matches) != 1:
+        raise AssertionError("Expected one explicit aggregate script")
+    return textwrap.dedent(matches[0])
+
+
+class AggregateResultsTests(unittest.TestCase):
+    def execute(self, filename, name, environment):
+        source = script(job(workflow(filename), name))
+        output = io.StringIO()
+        with patch.dict(os.environ, environment), contextlib.redirect_stdout(output):
+            exec(compile(source, filename + ":" + name, "exec"), {})
+        return output.getvalue()
+
+    def test_security_gate_accepts_only_success(self):
+        for result in RESULTS:
+            with self.subTest(result=result):
+                if result == "success":
+                    self.assertIn("passed", self.execute("security-audit.yml", "security-gate",
+                                                         {"ANALYSIS_RESULT": result}))
+                else:
+                    with self.assertRaises(SystemExit):
+                        self.execute("security-audit.yml", "security-gate", {"ANALYSIS_RESULT": result})
+
+    def test_validation_gate_requires_both_platforms_even_after_failure_or_skip(self):
+        for linux, windows in itertools.product(RESULTS, repeat=2):
+            with self.subTest(linux=linux, windows=windows):
+                environment = {"LINUX_RESULT": linux, "WINDOWS_RESULT": windows}
+                if linux == windows == "success":
+                    self.assertIn("passed", self.execute("audit-validation.yml", "validation-gate", environment))
+                else:
+                    with self.assertRaises(SystemExit):
+                        self.execute("audit-validation.yml", "validation-gate", environment)
+
+
+class WorkflowTrustTests(unittest.TestCase):
+    def test_required_checks_have_stable_names_and_unfiltered_pr_triggers(self):
+        for filename, identifier, name, dependencies in (
+            ("security-audit.yml", "security-gate", "Security gate", {"analysis"}),
+            ("audit-validation.yml", "validation-gate", "Validation gate", {"linux", "windows"}),
+        ):
+            with self.subTest(workflow=filename):
+                source = workflow(filename)
+                trigger = source.split("\npermissions:\n", 1)[0]
+                self.assertRegex(trigger, r"(?m)^  pull_request:\n    branches: \[main\]$")
+                self.assertNotRegex(trigger, r"(?m)^\s+(?:paths|paths-ignore):")
+                aggregate = job(source, identifier)
+                self.assertEqual(field(aggregate, "name"), name)
+                self.assertEqual(needs(aggregate), dependencies)
+                self.assertEqual(field(aggregate, "if"), "${{ always() }}")
+                self.assertEqual(field(aggregate, "permissions"), "{}")
+                self.assertNotIn("uses:", aggregate)
+                self.assertIn("shell: python", aggregate)
+                for dependency in dependencies:
+                    self.assertIn(dependency.upper() + "_RESULT: ${{ needs." + dependency + ".result }}",
+                                  aggregate)
+
+    def test_standalone_security_keeps_push_pr_schedule_and_dispatch(self):
+        trigger = workflow("security-audit.yml").split("\npermissions:\n", 1)[0]
+        self.assertRegex(trigger, r"(?m)^  push:\n    branches: \[main\]$")
+        for event in ("pull_request", "schedule", "workflow_dispatch"):
+            self.assertRegex(trigger, r"(?m)^  " + event + ":")
+
+    def test_all_security_scanners_analyze_callers_exact_sha_without_write_tokens(self):
+        source = workflow("security-analysis.yml")
+        self.assertRegex(source, r"(?m)^on:\n  workflow_call:\n$")
+        self.assertIn("\npermissions:\n  contents: read\n", source)
+        self.assertNotIn("concurrency:", source)
+        self.assertNotIn("secrets:", source)
+        self.assertNotIn("continue-on-error:", source)
+        self.assertNotRegex(source, r"(?m)^\s+\w[\w-]*: write\s*$")
+        expected = {"python-dependencies", "python-source", "actions-source", "go-dependencies"}
+        jobs = source.split("\njobs:\n", 1)[1]
+        self.assertEqual(set(re.findall(r"^  ([a-z][a-z0-9-]*):$", jobs, re.M)), expected)
+        for name in expected:
+            with self.subTest(scanner=name):
+                scanner = job(source, name)
+                self.assertNotRegex(scanner, r"(?m)^    if:")
+                self.assertIn("persist-credentials: false\n          ref: ${{ github.sha }}", scanner)
+                self.assertNotIn("secrets.", scanner)
+
+    def test_read_only_reuse_is_local_and_does_not_forward_secrets_or_choose_another_ref(self):
+        for filename, name in (("security-audit.yml", "analysis"), ("release.yml", "security")):
+            with self.subTest(workflow=filename):
+                caller = job(workflow(filename), name)
+                self.assertEqual(field(caller, "uses"), "$/.github/workflows/security-analysis.yml")
+                self.assertIn("    permissions:\n      contents: read\n", caller)
+                self.assertNotIn("secrets:", caller)
+                self.assertNotIn("with:", caller)
+                self.assertNotIn("continue-on-error:", caller)
+
+    def test_every_release_route_requires_successful_security_dependency(self):
+        source = workflow("release.yml")
+        release = job(source, "release")
+        self.assertEqual(needs(release), {"security", "tests", "windows-session-records"})
+        # The release and its audit accept exactly the same trusted branch set.
+        # Neither uses an override such as always() to bypass failed dependencies.
+        condition = field(release, "if")
+        self.assertEqual(field(job(source, "security"), "if"), condition)
+        self.assertNotRegex(condition, r"\b(?:always|cancelled|failure)\s*\(")
+        self.assertIn("github.ref == 'refs/heads/main'", condition)
+        self.assertIn("refs/heads/preview/", condition)
+        self.assertIn("refs/heads/feature/platform-installers-", condition)
+        trigger = source.split("\npermissions:\n", 1)[0]
+        self.assertIn("  workflow_dispatch:", trigger)
+        for name in ("tests", "windows-session-records", "release"):
+            self.assertIn("persist-credentials: false\n          ref: ${{ github.sha }}", job(source, name))
+
+    def test_sarif_publishing_cannot_execute_checkout_code_or_supply_the_release_gate(self):
+        publish = job(workflow("security-audit.yml"), "publish-sarif")
+        self.assertEqual(needs(publish), {"analysis"})
+        condition = field(publish, "if")
+        self.assertIn("github.ref == 'refs/heads/main'", condition)
+        self.assertIn("github.event_name != 'pull_request'", condition)
+        self.assertIn("!cancelled()", condition)
+        self.assertIn("      security-events: write", publish)
+        self.assertNotIn("checkout@", publish)
+        self.assertNotIn("run:", publish)
+        self.assertNotIn("run-id:", publish)
+        self.assertNotIn("repository:", publish)
+        self.assertNotIn("publish-sarif", needs(job(workflow("security-audit.yml"), "security-gate")))
+
+    def test_no_privileged_pr_trigger_unpinned_action_or_fail_open_override_is_added(self):
+        for filename in ("security-audit.yml", "security-analysis.yml", "release.yml", "audit-validation.yml"):
+            with self.subTest(workflow=filename):
+                source = workflow(filename)
+                self.assertNotRegex(source, r"(?m)^  (?:workflow_run|pull_request_target):")
+                self.assertNotIn("continue-on-error:", source)
+                for action in re.findall(r"\buses: ([^\s#]+)", source):
+                    self.assertTrue(action.startswith("$/.github/workflows/")
+                                    or re.fullmatch(r"[^@]+@[a-f0-9]{40}", action), action)
+
+
+if __name__ == "__main__":
+    unittest.main()

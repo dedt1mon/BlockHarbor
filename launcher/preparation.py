@@ -26,7 +26,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from . import forge_install, lifecycle
+from . import artifact_hashes, forge_install, lifecycle
 from .io_errors import storage_message
 from .tls import context as tls_context
 from .version import VERSION
@@ -557,6 +557,42 @@ def _forge_checksum(url, *, deadline):
     raise AssertionError("unreachable")
 
 
+def _library_checksum(url, *, cache=None):
+    """Fetch an expected digest from this exact official artifact's sidecar."""
+    name = urlsplit(url).path.rsplit("/", 1)[-1]
+    try:
+        artifact_hashes.official_maven(url)
+    except ValueError:
+        raise DownloadError("Не удалось проверить " + name + ": нет контрольной суммы из разрешённого источника.", url=url) from None
+    deadline = time.monotonic() + CHECKSUM_SECONDS
+    for algorithm in ("sha256", "sha1"):
+        address = url + "." + algorithm
+        for attempt in range(ATTEMPTS):
+            try:
+                data = io.BytesIO()
+                _, effective = _receive(address, data, 1024, deadline=min(
+                    deadline, time.monotonic() + CHECKSUM_ATTEMPT_SECONDS))
+                if effective != address:
+                    raise ValueError("Источник перенаправил контрольную сумму библиотеки.")
+                digest = artifact_hashes.sidecar_digest(data.getvalue(), url, algorithm)
+                artifact_hashes.remember(cache, url, algorithm, digest)
+                return {algorithm: digest}
+            except HTTPError as error:
+                status = error.code
+                error.close()
+                if status in {404, 410}:
+                    break  # Older official repositories publish SHA-1 only.
+                if not _retry(error) or attempt + 1 == ATTEMPTS:
+                    raise DownloadError("Не удалось проверить " + name + ": " + _error(address, error), url=address) from None
+            except (URLError, HTTPException, TimeoutError, ConnectionError, _Incomplete) as error:
+                if not _retry(error) or attempt + 1 == ATTEMPTS or time.monotonic() >= deadline:
+                    raise DownloadError("Не удалось проверить " + name + ": " + _error(address, error), url=address) from None
+            except (UnicodeError, ValueError) as error:
+                raise DownloadError("Не удалось проверить " + name + ": " + str(error), url=address) from None
+            lifecycle.wait(min(0.5 * (attempt + 1), max(0, deadline - time.monotonic())))
+    raise DownloadError("Не удалось проверить " + name + ": официальный источник не предоставил контрольную сумму. Подготовка остановлена.", url=url)
+
+
 def metadata_response(url, *, quick_catalog=False, **_kwargs):
     """The response shape used by launcher-lib's catalog/XML routines."""
     import io
@@ -609,19 +645,24 @@ def json_document(url, *, quick_catalog=False):
         ) from None
 
 
-def _valid(path, digest=None):
+def _valid(path, digest=None, *, sha256=None):
     lifecycle.check()
     if not path.is_file() or path.is_symlink():
         return False
-    if digest:
+    if digest or sha256:
         with path.open("rb") as src:
             # Match Mojang/Maven's protocol digest. This integrity comparison
             # is not independent publisher authentication; source trust is separate.
-            result = hashlib.sha1(usedforsecurity=False)
+            checks = {name: hashlib.new(name, usedforsecurity=False)
+                      for name in artifact_hashes.checksums(digest, sha256)}
             while block := src.read(1024 * 1024):
                 lifecycle.check()
-                result.update(block)
-            return result.hexdigest() == digest
+                for check in checks.values():
+                    check.update(block)
+            expected = artifact_hashes.checksums(digest, sha256)
+            return all(check.hexdigest() == expected[name] for name, check in checks.items())
+    if artifact_hashes.executable("", path):
+        return False
     if not path.stat().st_size:
         return False
     if path.suffix.lower() in (".jar", ".zip"):
@@ -745,6 +786,62 @@ class Download:
         self._sessions_lock = threading.Lock()
         self._target_locks = {}
         self._preferred_neo_source = None
+        self._expected_hashes = {}
+        self._library_roots = set()
+
+    def expected_hashes(self, url, path, *, sha1=None, sha256=None, required=False):
+        """Resolve provenance before touching/reusing any executable artifact."""
+        expected = artifact_hashes.checksums(sha1, sha256)
+        if expected:
+            with self._sessions_lock:
+                self._expected_hashes[url] = expected
+            return expected
+        with self._sessions_lock:
+            known = self._expected_hashes.get(url)
+            library = any(_canonical_comparison_path(path.resolve()).is_relative_to(root)
+                          for root in self._library_roots)
+        if known:
+            return dict(known)
+        if not required and not artifact_hashes.executable(url, path):
+            return {}
+        # launcher-lib's speculative, unsigned base-JAR request is unnecessary
+        # for classifier-only/explicit artifacts and must not fetch guessed bytes.
+        if library and not required:
+            raise DownloadError("Библиотека не объявлена среди проверенных файлов: " + path.name, url=url)
+        expected = artifact_hashes.cached(self.cache, url)
+        if not expected:
+            self.progress("Проверяем контрольную сумму " + path.name + "…")
+            expected = _library_checksum(url, cache=self.cache)
+        with self._sessions_lock:
+            self._expected_hashes[url] = expected
+        return expected
+
+    def prepare_libraries(self, libraries, root):
+        """Preflight outside launcher-lib's exception-swallowing first download."""
+        from .game import _library_files
+
+        root = Path(root).resolve()
+        with self._sessions_lock:
+            self._library_roots.add(_canonical_comparison_path(root / "libraries"))
+        targets = _library_files(root, {"libraries": libraries})
+
+        def prepare(item):
+            path, metadata = item
+            address = artifact_hashes.library_url(root, path, metadata)
+            if not address:
+                # Forge processors create local artifacts with an explicit empty
+                # URL. They are not remote downloads and have no Maven sidecar.
+                return
+            expected = self.expected_hashes(address, path, sha1=metadata.get("sha1"),
+                                            sha256=metadata.get("sha256"), required=True)
+            self(address, path, minecraft_directory=root, **expected)
+            if metadata.get("size") is not None and path.stat().st_size != metadata["size"]:
+                raise DownloadError("Размер библиотеки не совпал с описанием: " + path.name, url=address)
+
+        with lifecycle.Executor(max_workers=6) as executor:
+            futures = [executor.submit(prepare, item) for item in targets]
+            for future in futures:
+                future.result()
 
     @contextmanager
     def _target(self, resolved):
@@ -855,10 +952,10 @@ class Download:
             self.progress("Подготовка файлов NeoForge · проверяем контрольную сумму…")
             try:
                 sha1 = _installer_checksum(url, deadline=deadline)
-            except DownloadError:
-                # Preserve the previous primary-only behavior for releases
-                # without a trusted digest. Never mirror or cache such bytes.
-                pass
+            except DownloadError as error:
+                raise DownloadError("Не удалось проверить установщик NeoForge: ожидаемая контрольная сумма недоступна. "
+                                    "Подготовка остановлена. " + str(error), url=error.url,
+                                    status_code=error.status_code) from None
         if not overwrite and _valid(path, sha1):
             return False
         if paths and sha1:
@@ -956,6 +1053,7 @@ class Download:
         session=None,
         minecraft_directory=None,
         overwrite=False,
+        *, sha256=None,
     ):
         lifecycle.check()
         path = Path(path)
@@ -970,7 +1068,12 @@ class Download:
         forge = forge_install.coordinate(url) if not lzma_compressed else None
         try:
             with self._target(resolved):
-                if not installer and not forge and not overwrite and _valid(path, sha1):
+                if not installer and not forge:
+                    expected = self.expected_hashes(url, path, sha1=sha1, sha256=sha256)
+                    sha1, sha256 = expected.get("sha1"), expected.get("sha256")
+                elif sha256 is not None:
+                    raise ValueError("Установщик требует ожидаемую SHA-1 официального Maven-источника.")
+                if not installer and not forge and not overwrite and _valid(path, sha1, sha256=sha256):
                     return False
                 self.progress.start()
                 # Duplicate destinations wait without occupying transfer slots;
@@ -983,7 +1086,8 @@ class Download:
                         return self._fetch_installer(installer, path, sha1, overwrite=overwrite)
                     if forge:
                         return self._fetch_forge_installer(url, path, sha1, overwrite=overwrite)
-                    return self.fetch(url, path, sha1, lzma_compressed)
+                    return self.fetch(url, path, sha1, lzma_compressed,
+                                      **({"sha256": sha256} if sha256 else {}))
                 finally:
                     _THREADS.release()
         except OSError as error:
@@ -992,8 +1096,11 @@ class Download:
                 raise DownloadError(message) from error
             raise
 
-    def fetch(self, url, path, sha1, compressed, *, deadline=None, partial=None, validator=None):
+    def fetch(self, url, path, sha1, compressed, *, deadline=None, partial=None, validator=None, sha256=None):
         lifecycle.check()
+        expected = artifact_hashes.checksums(sha1, sha256)
+        if not expected and artifact_hashes.executable(url, path):
+            raise DownloadError("Нет ожидаемой контрольной суммы исполняемого файла: " + path.name, url=url)
         path.parent.mkdir(parents=True, exist_ok=True)
         relative = _neo_path(url)
         if relative is not None:
@@ -1078,7 +1185,7 @@ class Download:
                             if output.tell() + len(block) > MAX_DOWNLOAD:
                                 raise _Incomplete("Файл Java слишком велик.")
                             output.write(block)
-                if not _valid(plain, sha1):
+                if not _valid(plain, sha1, sha256=sha256):
                     if resumable is not None:
                         packed.unlink(missing_ok=True)
                         resumable.record.unlink(missing_ok=True)
@@ -1344,6 +1451,8 @@ def _environment_locked(progress, stack, ThreadPoolExecutor, requests, _helper, 
         importlib.import_module("minecraft_launcher_lib." + name) for name in names
     ]
     original = _helper.download_file
+    original_libraries = next(module.install_libraries for module in modules
+                              if module.__name__ == "minecraft_launcher_lib.install")
     downloader = Download(progress, cache=cache)
     stack.callback(downloader.close)
     native_extraction = threading.Lock()
@@ -1353,6 +1462,23 @@ def _environment_locked(progress, stack, ThreadPoolExecutor, requests, _helper, 
 
     def executor(max_workers=None, **kwargs):
         return lifecycle.Executor(max_workers=min(max_workers or 6, 6), **kwargs)
+
+    def libraries(version, entries, directory, callback, max_workers=None):
+        # The vendor intentionally swallows failures of its initial unsigned
+        # Maven guess. Resolve/verify the real declared files before that code,
+        # including Forge's separately imported installer-library alias.
+        downloader.prepare_libraries(entries, directory)
+        return original_libraries(version, entries, directory, callback, max_workers=max_workers)
+
+    def runtime_download(url, path, *args, **kwargs):
+        # Runtime manifests also contain executable Unix helpers without a file
+        # extension. Every downloaded runtime member needs the vendor's raw-byte
+        # checksum before cache reuse, chmod or the vendor's local SHA inventory.
+        digest = kwargs.get("sha1", args[1] if len(args) > 1 else None)
+        if not artifact_hashes.checksums(digest):
+            raise DownloadError("В описании Java отсутствует ожидаемая контрольная сумма файла "
+                                + Path(path).name + ". Подготовка остановлена.", url=url)
+        return downloader(url, path, *args, **kwargs)
 
     def extraction(original):
         def guarded(*args, **kwargs):
@@ -1373,8 +1499,11 @@ def _environment_locked(progress, stack, ThreadPoolExecutor, requests, _helper, 
         return guarded
 
     for module in modules:
+        if getattr(module, "install_libraries", None) is original_libraries:
+            stack.enter_context(_replace(module, "install_libraries", libraries))
         if getattr(module, "download_file", None) is original:
-            stack.enter_context(_replace(module, "download_file", downloader))
+            replacement = runtime_download if module.__name__ == "minecraft_launcher_lib.runtime" else downloader
+            stack.enter_context(_replace(module, "download_file", replacement))
         if getattr(module, "requests", None) is requests:
             stack.enter_context(_replace(module, "requests", network))
         if getattr(module, "ThreadPoolExecutor", None) is ThreadPoolExecutor:

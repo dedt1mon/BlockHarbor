@@ -156,9 +156,8 @@ class PreparationTests(unittest.TestCase):
               patch.object(lifecycle, "wait"),
               self.assertRaisesRegex(preparation.DownloadError, "bus-1.jar")):
             preparation.Download(self.progress)(original, target)
-        self.assertEqual(first.call_count, 2)
-        self.assertEqual(alternate.call_count, 1)
-        self.assertEqual(alternate.call_args.args[0], original)
+        self.assertEqual([call.args[0] for call in first.call_args_list], [original + ".sha256"] * preparation.ATTEMPTS)
+        alternate.assert_not_called()
         self.assertFalse(target.exists())
 
     def test_neoforge_installer_uses_official_checksum_for_fallback(self):
@@ -371,7 +370,9 @@ class PreparationTests(unittest.TestCase):
             preparation.environment(self.progress),
         ):
             self.assertIsInstance(mc.install.download_file, preparation.Download)
-            self.assertIs(mc.runtime.download_file, mc.install.download_file)
+            self.assertIsNot(mc.runtime.download_file, old[1])
+            with self.assertRaises(preparation.DownloadError):
+                mc.runtime.download_file("https://example.invalid/runtime-object", self.root / "jspawnhelper")
             self.assertIs(mc.install.requests.get, preparation.metadata_response)
             with mc.install.ThreadPoolExecutor() as workers:
                 self.assertEqual(workers._max_workers, 6)

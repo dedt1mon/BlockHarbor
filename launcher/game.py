@@ -262,12 +262,21 @@ def _forge_preview_profile(cache, installed, version, coordinate, metadata):
 
 
 def _repair_loader_files(cache: Path, installed: str, status: Status) -> None:
-    """Loader Maven metadata uses optional checksums that launcher-lib does not read."""
+    """Verify Maven inputs using publisher metadata or exact official sidecars."""
+    manifest = json.loads(_manifest_path(cache, installed).read_text(encoding="utf-8"))
+    progress = status if isinstance(status, preparation.Progress) else preparation.Progress(status)
+    downloader = preparation.Download(progress, cache=cache)
+    try:
+        _repair_maven_libraries(cache, manifest["libraries"], downloader, status)
+    finally:
+        downloader.close()
+
+
+def _repair_maven_libraries(cache, libraries, downloader, status):
     from minecraft_launcher_lib.command import get_library_path, parse_rule_list
 
     libs_dir = (cache / "libraries").resolve()
-    manifest = json.loads(_manifest_path(cache, installed).read_text(encoding="utf-8"))
-    for entry in manifest["libraries"]:
+    for entry in libraries:
         lifecycle.check()
         # Explicit downloads are handled by the version installer. In particular,
         # a classifiers-only entry does not declare an ordinary Maven artifact.
@@ -279,35 +288,28 @@ def _repair_loader_files(cache: Path, installed: str, status: Status) -> None:
         if not path.is_relative_to(libs_dir):
             raise ValueError("Некорректный путь библиотеки загрузчика.")
 
+        url = preparation.artifact_hashes.library_url(cache, path, entry)
+        if not url:
+            # Explicit local processor output must not cause a network lookup.
+            continue
+        expected = downloader.expected_hashes(url, path, sha1=entry.get("sha1"),
+                                             sha256=entry.get("sha256"), required=True)
+
         def valid(file: Path) -> bool:
             if not file.is_file() or not zipfile.is_zipfile(file):
                 return False
             if entry.get("size") and file.stat().st_size != entry["size"]:
                 return False
-            expected = entry.get("sha256") or entry.get("sha1")
-            if expected:
-                algorithm = "sha256" if entry.get("sha256") else "sha1"
-                with file.open("rb") as src:
-                    return hashlib.file_digest(src, algorithm).hexdigest() == expected
-            return True
+            return preparation._valid(file, expected.get("sha1"), sha256=expected.get("sha256"))
 
         if valid(path):
             continue
-        root = entry.get("url") or "https://libraries.minecraft.net"
-        if urlsplit(root).scheme != "https":
-            raise ValueError("Загрузчик указал неподдерживаемый адрес библиотеки.")
-        url = root.rstrip("/") + "/" + path.relative_to(libs_dir).as_posix()
         status("Скачиваем " + path.name + "…")
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
             temp = Path(handle.name)
         try:
-            progress = (
-                status
-                if isinstance(status, preparation.Progress)
-                else preparation.Progress(status)
-            )
-            preparation.Download(progress)(url, temp, sha1=entry.get("sha1"))
+            downloader(url, temp, **expected)
 
             if not valid(temp):
                 raise ValueError(
@@ -551,7 +553,7 @@ def _library_files(cache: Path, metadata: dict) -> list[tuple[Path, dict]]:
             entry = (
                 library["downloads"]["classifiers"][native]
                 if "downloads" in library
-                else {}
+                else {"name": library["name"], "url": library.get("url", "https://libraries.minecraft.net")}
             )
             add(entry, maven.with_name(maven.stem + "-" + native + maven.suffix))
     return files
@@ -639,7 +641,17 @@ def _missing_install_file(cache: Path, base: str, installed: str) -> str | None:
             required.append(Path(library).resolve())
     for path in dict.fromkeys(required):
         lifecycle.check()
-        if not _verified_install_file(path, declared.get(path, {})):
+        entry = declared.get(path, {})
+        if entry and not any(entry.get(key) for key in ("sha1", "sha256")):
+            address = preparation.artifact_hashes.library_url(cache, path, entry)
+            if address:
+                # A structural/nonempty cache hit is not proof of a publisher's
+                # remote artifact. Reuse only a saved expected sidecar/pin.
+                expected = preparation.artifact_hashes.cached(cache, address)
+                if not expected:
+                    return path.name
+                entry = {**entry, **expected}
+        if not _verified_install_file(path, entry):
             return path.name
     if metadata.get("logging", {}).get("client"):
         log_file = metadata["logging"]["client"]["file"]

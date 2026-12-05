@@ -48,8 +48,9 @@ class DownloadConcurrencyTests(unittest.TestCase):
 
         with patch.object(preparation, "_receive", side_effect=receive), ThreadPoolExecutor(max_workers=3) as pool:
             try:
-                # launcher-lib first requests the shared base JAR without SHA,
-                # then uses the manifest's digest in another parallel entry.
+                # The wrapper resolves the manifest's expected digest before
+                # launcher-lib's unsigned base request and classifier request.
+                self.downloader.expected_hashes(self.url, self.target, sha1=self.digest)
                 first = pool.submit(self.downloader, self.url, self.target, minecraft_directory=self.root)
                 self.assertTrue(entered.wait(3))
                 duplicate = pool.submit(self.downloader, self.url, self.target, sha1=self.digest,

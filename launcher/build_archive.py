@@ -364,19 +364,13 @@ def export_build(store, pid, file, worlds=False, *, catalog_name=None, max_bytes
 
 
 def _directory_limit(file):
-    # Read the small EOCD before letting ZipFile allocate one object per entry.
-    end = zipfile._EndRecData(file)
-    if (
-        not end
-        or end[3] < 1
-        or end[4] > MAX_FILES
-        or end[5] > 24 * 1024**2
-        or end[1]
-        or end[2]
-        or end[3] != end[4]
-    ):
-        raise ValueError("Недопустимый каталог ZIP или слишком много файлов.")
-    file.seek(0)
+    # Shared with addon/metadata inspection: verify the actual bounded central
+    # directory, including ZIP64, before ZipFile allocates its entry objects.
+    try:
+        modfiles.zip_directory(file, max_entries=MAX_FILES,
+                               max_directory_size=24 * 1024**2, allow_zip64=True)
+    except zipfile.BadZipFile as exc:
+        raise ValueError("Недопустимый каталог ZIP: " + str(exc)) from exc
 
 
 def _members(archive, worlds, *, catalog=False, configs=False, loader_bundle=False):

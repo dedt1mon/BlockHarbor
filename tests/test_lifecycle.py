@@ -186,7 +186,12 @@ class ScopeTests(unittest.TestCase):
             scope.cancel()
             raise lifecycle.OperationCancelled("closed")
 
-        with tempfile.TemporaryDirectory() as temp, patch.object(install, "extract_natives_file") as extract:
+        # Checksum preflight is a completed earlier stage here. Keep this case
+        # focused on the vendor swallowing cancellation before native extraction;
+        # executable-integrity tests exercise the real preflight separately.
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.object(preparation.Download, "prepare_libraries"),
+              patch.object(install, "extract_natives_file") as extract):
             with self.assertRaises(lifecycle.OperationCancelled):
                 with lifecycle.bind(scope), preparation.environment(preparation.Progress(lambda _: None)):
                     with patch.object(install, "download_file", side_effect=failed):

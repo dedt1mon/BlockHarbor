@@ -12,11 +12,15 @@ from pathlib import Path
 
 from . import lifecycle, version_ids
 from .content_icons import IconCache
-from .modfiles import DESCRIPTORS, file_stamp, read_archive_entry
+from .modfiles import DESCRIPTORS, file_stamp, metadata_zip, read_archive_entry
 
 LOADERS = ("forge", "fabric", "neoforge", "quilt", "vanilla", "bta", "cleanroom")
 KINDS = {"mods": ".jar", "shaderpacks": ".zip", "resourcepacks": ".zip"}
 MAX_ADDON = 512 * 1024 * 1024
+# Installation accepts large resource/shader packs, independently of the much
+# smaller advisory metadata/icon readers. Count every ZIP record, not names.
+MAX_ADDON_ENTRIES = 180_000
+MAX_ADDON_DIRECTORY = 64 * 1024 * 1024
 # Snapshot of all published release IDs in Mojang's v2 manifest, newest first.
 FALLBACK_VERSIONS = json.loads(
     Path(__file__).with_name("minecraft_releases.json").read_text(encoding="utf-8")
@@ -81,10 +85,11 @@ def verify_pack(path, kind, loader):
     if loader == "bta":
         raise ValueError("Этот выпуск Better than Adventure поддерживает официальный профиль без дополнительных модов, шейдеров и современных ресурс-паков.")
     try:
-        with zipfile.ZipFile(path) as archive:
-            names = set(archive.namelist())
-            if len(names) > 180_000:
-                raise ValueError("Слишком много файлов в архиве.")
+        with metadata_zip(path, max_entries=MAX_ADDON_ENTRIES,
+                          max_directory_size=MAX_ADDON_DIRECTORY, allow_zip64=True) as archive:
+            names = {entry.filename for entry in archive.infolist()}
+            if len(names) != len(archive.infolist()):
+                raise ValueError("В ZIP/JAR повторяется имя файла.")
             if kind == "mods":
                 if loader == "vanilla":
                     raise ValueError(
@@ -132,7 +137,9 @@ def verify_pack(path, kind, loader):
                 raise ValueError(
                     "В корне ZIP шейдерпака нужна папка shaders с файлами."
                 )
-    except (zipfile.BadZipFile, OSError) as exc:
+    except zipfile.BadZipFile as exc:
+        raise ValueError("Файл не удалось прочитать как ZIP/JAR: " + str(exc)) from exc
+    except (OSError, UnicodeError, NotImplementedError) as exc:
         raise ValueError("Файл не удалось прочитать как ZIP/JAR.") from exc
 
 

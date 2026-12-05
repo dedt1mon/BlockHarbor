@@ -114,7 +114,7 @@ def run(output, browser_path=None):
                         page.locator('aside [data-view="home"]').click()
                         api.allow_complete = True
                     page.locator('aside [data-view="builds"]').click()
-                    wait_for_ui(page, "document.querySelector('[data-import-close]').textContent === 'Готово'")
+                    wait_for_ui(page, "view === 'builds' && document.querySelector('[data-import-close]')?.textContent === 'Готово'")
                     assert page.locator("[data-import-scan] strong").inner_text() == "Сканирование не выполнено"
                     assert page.locator("[data-import-files]").text_content().find("manual.jar") >= 0
                     assert api.snapshots >= 1

@@ -95,9 +95,15 @@ jobs:
           browser="$(command -v google-chrome)"
           test -x "$browser"
           python -u tools/smoke_build_import_ui.py --browser "$browser" --output artifacts/ui-build-import
-          python -u tools/smoke_mod_conflicts_ui.py --browser "$browser" --output artifacts/ui-mod-conflicts
           python -u tools/smoke_datapacks_ui.py --browser "$browser" --output artifacts/ui-datapacks
           python -u tools/smoke_legacy_profiles_ui.py --browser "$browser" --output artifacts/ui-legacy-profiles
+      - name: Verify inline mod conflict warnings in Chromium
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          browser="$(command -v google-chrome)"
+          test -x "$browser"
+          python -u tools/smoke_mod_conflicts_ui.py --browser "$browser" --output artifacts/ui-mod-conflicts
       - name: Save import, datapack and legacy profile previews
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

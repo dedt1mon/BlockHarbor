@@ -15,6 +15,22 @@ ManifestDPIAware true
 !define APP_REG "Software\BlockHarbor"
 !define UNINSTALL_REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
 
+; Only build_installer.py --diagnostic-failure-codes opts an audit build in.
+; Ordinary builds emit exactly the historical exit 2 at every failure guard.
+; Success/cancel codes, guard conditions, Abort and cleanup remain unchanged.
+!ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+    !if ${BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES} != 1
+        !error "BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES must be 1 when explicitly enabled"
+    !endif
+!endif
+!macro BHFailureExit CODE
+    !ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+        SetErrorLevel ${CODE}
+    !else
+        SetErrorLevel 2
+    !endif
+!macroend
+
 Name "BlockHarbor"
 OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\BlockHarbor"
@@ -250,7 +266,7 @@ Function ${PREFIX}AcquireSetupLock
     ${If} $0 == 0
     ${OrIf} $1 == 183
         !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "$(BH_SetupBusy)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_SETUP_LOCK}
         Call ${PREFIX}CloseTheme
         Abort
     ${EndIf}
@@ -294,7 +310,7 @@ Function ${PREFIX}RequireClosed
     Return
     busy:
     !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BH_LauncherBusy)" "/SD IDCANCEL IDRETRY retry"
-    SetErrorLevel 2
+    !insertmacro BHFailureExit ${BH_FAILURE_LAUNCHER_BUSY}
     Abort
 FunctionEnd
 !macroend
@@ -404,7 +420,7 @@ Function ChooseLanguage
         Call LanguageCodeToID
         ${If} $LanguageValid != 1
             !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_InvalidLanguage)" "/SD IDOK"
-            SetErrorLevel 2
+            !insertmacro BHFailureExit ${BH_FAILURE_INVALID_LANGUAGE}
             Call CloseTheme
             Abort
         ${EndIf}
@@ -435,7 +451,7 @@ Function SaveLanguageChoice
     WriteRegDWORD HKCU "${APP_REG}" "InstallerLanguage" $LANGUAGE
     ${If} ${Errors}
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_LanguageSaveError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_LANGUAGE_REGISTRY}
         Abort
     ${EndIf}
     ; A launcher that already has a saved language keeps it. It consumes this
@@ -464,7 +480,7 @@ Function SaveLanguageChoice
     language_save_failed:
     Delete "$LanguageTemp"
     !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_LanguageSaveError)" "/SD IDOK"
-    SetErrorLevel 2
+    !insertmacro BHFailureExit ${BH_FAILURE_LANGUAGE_HANDOFF}
     Abort
     language_saved:
 FunctionEnd
@@ -481,7 +497,7 @@ Function .onInit
         StrCpy $AutoUpdate 1
         SetSilent silent
         IfFileExists "$INSTDIR\BlockHarbor.exe" automatic_target_ready
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_AUTOUPDATE_TARGET_MISSING}
         Call CloseTheme
         Abort
         automatic_target_ready:
@@ -598,7 +614,7 @@ Function SavePrivacyChoices
     privacy_choices_failed:
     Delete "$PrivacyTemp"
     !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_PrivacySaveError)" "/SD IDOK"
-    SetErrorLevel 2
+    !insertmacro BHFailureExit ${BH_FAILURE_PRIVACY_HANDOFF}
     Abort
     privacy_choices_done:
 FunctionEnd
@@ -745,7 +761,7 @@ Section "BlockHarbor" SEC_APP
     CopyFiles /SILENT "$PLUGINSDIR\BlockHarbor.exe" "$PendingFile"
     ${If} ${Errors}
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_WriteAppError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_APPLICATION_COPY}
         Abort
     ${EndIf}
     commit:
@@ -753,7 +769,7 @@ Section "BlockHarbor" SEC_APP
     System::Call 'kernel32::MoveFileExW(w "$PendingFile", w "$INSTDIR\BlockHarbor.exe", i 9) i .r0'
     ${If} $0 == 0
         !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BH_ReplaceAppError)" "/SD IDCANCEL IDRETRY commit"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_APPLICATION_REPLACE}
         Abort
     ${EndIf}
     StrCpy $PendingFile ""
@@ -761,7 +777,7 @@ Section "BlockHarbor" SEC_APP
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     ${If} ${Errors}
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_WriteUninstallerError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_UNINSTALLER_WRITE}
         Abort
     ${EndIf}
 
@@ -802,7 +818,7 @@ Section "BlockHarbor" SEC_APP
     !endif
     ${If} ${Errors}
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_RegistrationError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_INSTALL_REGISTRATION}
         Abort
     ${EndIf}
     Call SaveLanguageChoice
@@ -841,7 +857,7 @@ Function un.WaitForLauncherExit
     ${EndIf}
     ${If} $3 != 0
         !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "$(BH_WaitError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_UNINSTALL_OWNER_WAIT}
         Call un.CloseTheme
         Abort
     ${EndIf}
@@ -939,7 +955,7 @@ Function un.RemoveLocalData
     Call un.CheckRegisteredInstall
     ${If} $RegisteredUninstall != 1
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_WrongInstallError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_UNREGISTERED_DATA_REMOVAL}
         Abort
     ${EndIf}
     ClearErrors
@@ -948,7 +964,7 @@ Function un.RemoveLocalData
     ${If} ${Errors}
     ${OrIf} $PLUGINSDIR == ""
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_CleanupTempError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_TEMP}
         Abort
     ${EndIf}
     ; This executable and the uninstaller run outside the data being removed.
@@ -957,14 +973,14 @@ Function un.RemoveLocalData
     File /oname=BlockHarborDataCleanup.exe "${CLEANUP_EXE}"
     ${If} ${Errors}
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_CleanupExtractError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_EXTRACT}
         Abort
     ${EndIf}
     ClearErrors
     ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --remove-data --install-dir "$INSTDIR" --owner-window "$HWNDPARENT" --language "$InterfaceLanguage"' $0
     ${If} ${Errors}
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_CleanupRunError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_START}
         Abort
     ${EndIf}
     ${If} $0 == 3
@@ -976,7 +992,7 @@ Function un.RemoveLocalData
         ; The helper has already displayed the specific error. Do not report a
         ; successful uninstall or unregister an installation after partial work.
         DetailPrint "$(BH_CleanupFailed)"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_FAILED}
         Abort
     ${EndIf}
 FunctionEnd
@@ -994,7 +1010,7 @@ Section "Uninstall"
     Delete "$INSTDIR\BlockHarbor.exe"
     ${If} ${Errors}
         !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_RemoveAppError)" "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_APPLICATION_REMOVE}
         Abort
     ${EndIf}
     app_removed:

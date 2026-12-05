@@ -183,6 +183,147 @@ class UpgradeRetentionTests(unittest.TestCase):
             release.verify_upgrade_state(self.root, self.before)
 
 
+class OwnedRuntimeShutdownTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Native exclusive file handles require Windows")
+    def test_native_probe_observes_sharing_and_releases_its_own_handle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "owned-executable-fixture.exe"
+            path.write_bytes(b"owned exclusive-open fixture")
+            self.assertIsNone(release.exclusive_launcher_error(path))
+            with path.open("rb"):
+                self.assertEqual(release.exclusive_launcher_error(path), 32)
+            self.assertIsNone(release.exclusive_launcher_error(path))
+            path.unlink()
+
+    def test_already_free_executable_is_recorded_without_waiting_or_retrying_setup(self):
+        receipt = {}
+        with patch.object(release, "exclusive_launcher_error", return_value=None) as probe, \
+                patch.object(release.time, "monotonic", side_effect=[10, 10.003]), \
+                patch.object(release.time, "sleep") as sleep, patch.object(release, "install") as install:
+            release.wait_for_owned_launcher_release(Path("owned.exe"), receipt)
+        probe.assert_called_once_with(Path("owned.exe"))
+        sleep.assert_not_called()
+        install.assert_not_called()
+        self.assertEqual(receipt, {"status": "passed", "attempts": 1, "elapsedSeconds": 0.003,
+                                   "alreadyFree": True, "win32Errors": [], "finalWin32Error": 0})
+
+    def test_delayed_owned_file_release_records_the_actual_sharing_error(self):
+        receipt = {}
+        with patch.object(release, "exclusive_launcher_error", side_effect=[32, None]), \
+                patch.object(release.time, "monotonic", side_effect=[10, 10, 10.1]), \
+                patch.object(release.time, "sleep") as sleep:
+            release.wait_for_owned_launcher_release(Path("owned.exe"), receipt)
+        sleep.assert_called_once_with(0.1)
+        self.assertEqual(receipt["status"], "passed")
+        self.assertEqual(receipt["attempts"], 2)
+        self.assertFalse(receipt["alreadyFree"])
+        self.assertEqual(receipt["elapsedSeconds"], 0.1)
+        self.assertEqual(receipt["win32Errors"], [32])
+        self.assertEqual(receipt["finalWin32Error"], 0)
+
+    def test_timeout_and_non_lock_errors_fail_without_starting_setup(self):
+        for error, times, timeout, attempts in [(32, [10, 10, 11], 1, 2),
+                                                (5, [10, 10], 15, 1), (2, [10, 10], 15, 1)]:
+            receipt = {}
+            with self.subTest(error=error), \
+                    patch.object(release, "exclusive_launcher_error", return_value=error), \
+                    patch.object(release.time, "monotonic", side_effect=times), \
+                    patch.object(release.time, "sleep"), patch.object(release, "install") as install:
+                with self.assertRaisesRegex(RuntimeError, f"Win32 error {error}"):
+                    release.wait_for_owned_launcher_release(Path("owned.exe"), receipt, timeout=timeout)
+                install.assert_not_called()
+            self.assertEqual(receipt["status"], "failed")
+            self.assertEqual(receipt["attempts"], attempts)
+            self.assertEqual(receipt["finalWin32Error"], error)
+
+    def test_only_owned_process_tree_is_stopped_and_handle_closed_before_probe(self):
+        receipt, events = {}, []
+        process = Mock(pid=321, poll=Mock(return_value=None))
+        process.wait.side_effect = lambda **kwargs: events.append("wait-owned") or 1
+        process._handle.Close.side_effect = lambda: events.append("close-owned-handle")
+        def probe(path, report):
+            self.assertEqual(path, Path("owned.exe"))
+            self.assertTrue(receipt["processHandleClosed"])
+            events.append("probe-exclusive")
+            report["status"] = "passed"
+        with patch.object(release.subprocess, "run", return_value=Mock(returncode=0)) as taskkill, \
+                patch.object(release, "wait_for_owned_launcher_release", side_effect=probe):
+            release.stop_upgrade_runtime(process, Path("owned.exe"), receipt)
+        taskkill.assert_called_once_with(["taskkill", "/PID", "321", "/T", "/F"], timeout=15,
+                                         check=False, stdout=subprocess.DEVNULL)
+        self.assertEqual(events, ["wait-owned", "close-owned-handle", "probe-exclusive"])
+        self.assertEqual(receipt["status"], "passed")
+        self.assertEqual(receipt["bootstrapExitCode"], 1)
+
+    def test_wait_failure_is_not_hidden_by_an_exclusive_probe(self):
+        receipt = {}
+        process = Mock(pid=321, poll=Mock(return_value=None))
+        process.wait.side_effect = subprocess.TimeoutExpired("owned-runtime", 20)
+        with patch.object(release.subprocess, "run", return_value=Mock(returncode=0)), \
+                patch.object(release, "wait_for_owned_launcher_release") as probe:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                release.stop_upgrade_runtime(process, Path("owned.exe"), receipt)
+        probe.assert_not_called()
+        process._handle.Close.assert_not_called()
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["exclusiveProbe"]["status"], "not-run")
+
+    def test_failed_tree_termination_cannot_pass_when_the_bootstrap_has_exited(self):
+        receipt = {}
+        process = Mock(pid=321, poll=Mock(return_value=None), wait=Mock(return_value=0))
+        with patch.object(release.subprocess, "run", return_value=Mock(returncode=5)), \
+                patch.object(release, "wait_for_owned_launcher_release") as probe:
+            with self.assertRaisesRegex(RuntimeError, "child shutdown is not confirmed"):
+                release.stop_upgrade_runtime(process, Path("owned.exe"), receipt)
+        probe.assert_not_called()
+        process._handle.Close.assert_called_once_with()
+        self.assertEqual(receipt["taskkillExitCode"], 5)
+        self.assertEqual(receipt["status"], "failed")
+
+    def test_already_exited_bootstrap_is_not_killed_by_pid(self):
+        receipt = {}
+        process = Mock(pid=321, poll=Mock(return_value=0), wait=Mock(return_value=0))
+        with patch.object(release.subprocess, "run") as taskkill, \
+                patch.object(release, "wait_for_owned_launcher_release") as probe:
+            release.stop_upgrade_runtime(process, Path("owned.exe"), receipt)
+        taskkill.assert_not_called()
+        process._handle.Close.assert_called_once_with()
+        probe.assert_called_once()
+        self.assertIsNone(receipt["taskkillExitCode"])
+        self.assertEqual(receipt["status"], "passed")
+
+
+class UpgradeProgressReceiptTests(unittest.TestCase):
+    def test_native_error_preserves_the_failed_stage_and_compile_time_guard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "report.json"
+            report = {"status": "failed", "stage": None, "completedStages": []}
+            release.upgrade_checkpoint(output, report, "previous-to-current-upgrade")
+            release.upgrade_checkpoint(output, report, "upgraded-runtime-localization", previousToCurrentUpgrade=True)
+            release.upgrade_checkpoint(output, report, "silent-update-with-conflicting-language")
+            release.record_upgrade_failure(report, subprocess.CalledProcessError(41, "owned-setup"))
+            release.write_upgrade_report(output, report)
+            actual = json.loads(output.read_text())
+        self.assertEqual(actual["status"], "failed")
+        self.assertEqual(actual["stage"], "silent-update-with-conflicting-language")
+        self.assertEqual(actual["completedStages"], ["previous-to-current-upgrade", "upgraded-runtime-localization"])
+        self.assertTrue(actual["previousToCurrentUpgrade"])
+        self.assertEqual(actual["setupExitCode"], 41)
+        self.assertEqual(actual["diagnosticGuard"], "launcher-busy")
+        self.assertEqual(actual["errorType"], "CalledProcessError")
+        self.assertIn("41", actual["error"])
+
+    def test_generic_installer_failure_and_assertion_are_not_assigned_an_invented_guard(self):
+        for error, exit_code in [(subprocess.CalledProcessError(2, "owned-setup"), 2),
+                                 (AssertionError("world bytes changed"), None)]:
+            report = {"stage": "preserve-worlds", "completedStages": []}
+            release.record_upgrade_failure(report, error)
+            self.assertEqual(report["status"], "failed")
+            self.assertEqual(report["stage"], "preserve-worlds")
+            self.assertEqual(report["setupExitCode"], exit_code)
+            self.assertIsNone(report["diagnosticGuard"])
+
+
 class OwnedUninstallerTests(unittest.TestCase):
     def test_owned_uninstaller_uses_nsis_wait_mode_then_verifies_registration_cleanup(self):
         folder = PureWindowsPath(r"C:\runner temp\Обновление приложения")

@@ -1,6 +1,7 @@
 """Real installer/packaged application smoke test on an ephemeral Windows CI runner."""
 import argparse
 from contextlib import closing, contextmanager
+import ctypes
 import gzip
 import hashlib
 import io
@@ -22,9 +23,11 @@ from urllib.error import HTTPError
 from zipfile import ZipFile
 
 if __package__:
+    from .installer_diagnostics import DIAGNOSTIC_EXIT_CODES
     from .windows_payload import read_payload
     from .windows_signing import Signer
 else:
+    from installer_diagnostics import DIAGNOSTIC_EXIT_CODES
     from windows_payload import read_payload
     from windows_signing import Signer
 
@@ -163,8 +166,97 @@ def download_previous_setup(path):
         raise RuntimeError("Previous installer download failed: " + type(error).__name__) from None
 
 
+def exclusive_launcher_error(installed):
+    """Probe the owned EXE with exactly the sharing mode used by NSIS."""
+    if sys.platform != "win32":
+        raise RuntimeError("The owned runtime release probe requires Windows")
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                  ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.CreateFileW(str(installed), 0x80000000, 0, None, 3, 0, None)
+    if handle in (None, ctypes.c_void_p(-1).value):
+        return ctypes.get_last_error()
+    if not kernel.CloseHandle(handle):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return None
+
+
+def wait_for_owned_launcher_release(installed, receipt, *, timeout=15):
+    """Wait only for our terminated fixture's file handles, never retry setup."""
+    started = time.monotonic()
+    receipt.update(status="waiting", attempts=0, elapsedSeconds=0, alreadyFree=False,
+                   win32Errors=[], finalWin32Error=None)
+    while True:
+        error = exclusive_launcher_error(installed)
+        receipt["attempts"] += 1
+        elapsed = time.monotonic() - started
+        receipt["elapsedSeconds"] = round(elapsed, 3)
+        receipt["finalWin32Error"] = 0 if error is None else error
+        if error is None:
+            receipt.update(status="passed", alreadyFree=receipt["attempts"] == 1)
+            return
+        receipt["win32Errors"].append(error)
+        # Only sharing/lock violations can mean delayed release by an owner.
+        # Missing files, permissions and all other errors are immediate failures.
+        if error not in (32, 33) or elapsed >= timeout:
+            receipt["status"] = "failed"
+            raise RuntimeError(f"Owned runtime EXE release probe failed: Win32 error {error}; "
+                               f"{receipt['attempts']} attempts in {elapsed:.3f}s")
+        time.sleep(min(0.1, timeout - elapsed))
+
+
+def stop_upgrade_runtime(process, installed, receipt):
+    receipt.update(status="stopping", ownedBootstrapPid=process.pid, taskkillExitCode=None,
+                   bootstrapExitCode=None, processHandleClosed=False,
+                   exclusiveProbe={"status": "not-run"})
+    try:
+        if process.poll() is None:
+            result = subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], timeout=15,
+                                    check=False, stdout=subprocess.DEVNULL)
+            receipt["taskkillExitCode"] = result.returncode
+        receipt["bootstrapExitCode"] = process.wait(timeout=20)
+        # CPython's Windows Popen retains its process Handle after wait(). Close
+        # our handle before probing, rather than depend on generator/GC lifetime.
+        # Handle.Close() is idempotent, so Popen's later destructor remains safe.
+        process._handle.Close()
+        receipt["processHandleClosed"] = True
+        if receipt["taskkillExitCode"] not in (None, 0):
+            raise RuntimeError(f"Owned runtime tree termination failed: taskkill exit code "
+                               f"{receipt['taskkillExitCode']}; child shutdown is not confirmed")
+        wait_for_owned_launcher_release(installed, receipt["exclusiveProbe"])
+        receipt["status"] = "passed"
+    except BaseException as error:
+        receipt.update(status="failed", errorType=type(error).__name__, error=str(error))
+        raise
+
+
+def write_upgrade_report(output, report):
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def upgrade_checkpoint(output, report, stage, **values):
+    if report.get("stage") is not None:
+        report["completedStages"].append(report["stage"])
+    report.update(stage=stage, **values)
+    write_upgrade_report(output, report)
+
+
+def record_upgrade_failure(report, error):
+    report.update(status="failed", errorType=type(error).__name__, error=str(error),
+                  setupExitCode=None, diagnosticGuard=None)
+    if isinstance(error, subprocess.CalledProcessError):
+        report.update(error=f"Native installer command returned exit code {error.returncode}",
+                      setupExitCode=error.returncode,
+                      diagnosticGuard=DIAGNOSTIC_EXIT_CODES.get(error.returncode))
+
+
 @contextmanager
-def upgrade_runtime(installed, local, data, version):
+def upgrade_runtime(installed, local, data, version, *, shutdowns=None, on_shutdown=None):
     """Start each real packaged release against one shared, isolated data root."""
     local.mkdir()
     environment = dict(os.environ, LOCALAPPDATA=str(local))
@@ -203,10 +295,14 @@ def upgrade_runtime(installed, local, data, version):
         assert call("api/state")["appVersion"] == version, "Upgrade gate started the wrong packaged release"
         yield call
     finally:
-        if process.poll() is None:
-            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], timeout=15,
-                           check=False, stdout=subprocess.DEVNULL)
-            process.wait(timeout=20)
+        shutdown = {"version": version, "runtime": local.name}
+        if shutdowns is not None:
+            shutdowns.append(shutdown)
+        try:
+            stop_upgrade_runtime(process, installed, shutdown)
+        finally:
+            if on_shutdown is not None:
+                on_shutdown()
 
 
 def upgrade_state(data, files):
@@ -258,23 +354,35 @@ def test_previous_upgrade(previous, setup, portable, version, output):
     actual_data = known_local_app_data() / "BlockHarbor"
     if os.path.lexists(actual_data):
         raise RuntimeError("Upgrade gate refused a pre-existing default data root")
-    report = {"status": "failed", "previous": previous_receipt, "targetVersion": version,
-              "minecraftLaunched": False, "dataScope": "isolated CI build and world fixtures"}
+    report = {"schema": 2, "status": "failed", "previous": previous_receipt, "targetVersion": version,
+              "minecraftLaunched": False, "dataScope": "isolated CI build and world fixtures",
+              "stage": None, "completedStages": [], "runtimeShutdowns": []}
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bh-upgrade-smoke-", dir=os.environ["RUNNER_TEMP"]) as temporary:
         root = Path(temporary)
         folder, data = root / "Обновление приложения", root / "user-data"
-        prepare_upgrade_data(data)
         installed, uninstaller = folder / "BlockHarbor.exe", folder / "Uninstall.exe"
         snapshot = actual_data / "language-preferences.ini"
         mirrored_snapshot = None
+        def checkpoint(stage, **values):
+            upgrade_checkpoint(output, report, stage, **values)
+
+        def runtime(local, runtime_version):
+            return upgrade_runtime(installed, local, data, runtime_version,
+                                   shutdowns=report["runtimeShutdowns"],
+                                   on_shutdown=lambda: write_upgrade_report(output, report))
+
         try:
+            checkpoint("prepare-isolated-data")
+            prepare_upgrade_data(data)
+            checkpoint("install-previous")
             # Recheck immediately before executing the historical installer.
             verify_previous_setup(previous)
             install(previous, folder)
             check_registry(folder, PREVIOUS_VERSION)
             old_payload = digest(installed)
-            with upgrade_runtime(installed, root / "previous-runtime", data, PREVIOUS_VERSION) as call:
+            checkpoint("previous-runtime-fixtures", previousInstalled=True)
+            with runtime(root / "previous-runtime", PREVIOUS_VERSION) as call:
                 for name, minecraft in (("Сборка до обновления", "1.20.1"), ("Second retained build", "1.21.1")):
                     call("api/action", {"action": "create", "name": name, "version": minecraft,
                                         "loader": "vanilla", "allowWithoutSteam": True})
@@ -283,6 +391,7 @@ def test_previous_upgrade(previous, setup, portable, version, output):
                                     "steamAutoStart": False, "skinSharingEnabled": False})
                 profiles = call("api/state")["profiles"]
                 assert len(profiles) == 2, "Previous release did not create the isolated build fixtures"
+            checkpoint("seed-world-fixtures", previousRuntimeStarted=True, fixtureBuilds=len(profiles))
             files = []
             for profile in profiles:
                 assert re.fullmatch(r"[a-f0-9]{32}", profile["id"]), "Unexpected fixture build identifier"
@@ -300,12 +409,14 @@ def test_previous_upgrade(previous, setup, portable, version, output):
                     files.append(relative)
             before = upgrade_state(data, files)
             assert "language" not in before["settings"], "Previous release unexpectedly supplied language support"
+            checkpoint("previous-to-current-upgrade", fixtureUserFiles=len(files))
             install(setup, folder, upgrade=True)
             assert digest(installed) == digest(portable) and digest(installed) != old_payload
             check_registry(folder, version)
             verify_upgrade_state(data, before)
             assert not os.path.lexists(actual_data), "Automatic upgrade wrote new installer preferences"
-            with upgrade_runtime(installed, root / "upgraded-runtime", data, version) as call:
+            checkpoint("upgraded-runtime-localization", previousToCurrentUpgrade=True)
+            with runtime(root / "upgraded-runtime", version) as call:
                 state = call("api/state")
                 assert state["language"] == "ru", "Legacy data did not get the documented default language"
                 assert state["mode"] == "direct" and state["memory"] == 6144 and not state["skinSharingEnabled"]
@@ -315,12 +426,15 @@ def test_previous_upgrade(previous, setup, portable, version, output):
                 verify_upgrade_state(data, before)
             localized = upgrade_state(data, files)
             assert localized["settings"]["language"] == "de"
+            checkpoint("mirror-saved-language", upgradedRuntimeStarted=True,
+                       accountAndPrivacyPreserved=True, legacyDefaultLanguage="ru", savedLanguage="de")
             # The CLI data root is isolated; mirror only its exact INI to the
             # absent KnownFolder root so the actual NSIS updater reads the same
             # preference. This never copies worlds or opens another user's DB.
             mirrored_snapshot = (data / "language-preferences.ini").read_bytes()
             actual_data.mkdir()
             snapshot.write_bytes(mirrored_snapshot)
+            checkpoint("silent-update-with-conflicting-language")
             install(setup, folder, upgrade=True, language="ru")
             verify_upgrade_state(data, localized)
             assert set(actual_data.iterdir()) == {snapshot}
@@ -333,10 +447,12 @@ def test_previous_upgrade(previous, setup, portable, version, output):
             snapshot.unlink()
             actual_data.rmdir()
             mirrored_snapshot = None
-            with upgrade_runtime(installed, root / "localized-runtime", data, version) as call:
+            checkpoint("localized-runtime", silentUpdatePreservedLanguage=True)
+            with runtime(root / "localized-runtime", version) as call:
                 state = call("api/state")
                 assert state["language"] == "de" and state["mode"] == "direct" and not state["skinSharingEnabled"]
                 verify_upgrade_state(data, localized)
+            checkpoint("app-only-uninstall", localizedRuntimeStarted=True)
             uninstall_owned(uninstaller, folder)
             deadline = time.monotonic() + 30
             while installed.exists() and time.monotonic() < deadline:
@@ -344,14 +460,15 @@ def test_previous_upgrade(previous, setup, portable, version, output):
             assert not installed.exists(), "Upgraded application did not uninstall"
             verify_upgrade_state(data, localized)
             ensure_ci()
-            report.update(status="passed", previousRuntimeStarted=True, upgradedRuntimeStarted=True,
-                          previousToCurrentUpgrade=True, buildsPreserved=len(profiles), userFilesPreserved=len(files),
-                          accountAndPrivacyPreserved=True, legacyDefaultLanguage="ru", savedLanguage="de",
-                          silentUpdatePreservedLanguage=True, appOnlyUninstallPreservedData=True)
+            checkpoint("complete", status="passed", buildsPreserved=len(profiles),
+                       userFilesPreserved=len(files), appOnlyUninstallPreservedData=True)
             print("PASS: real " + PREVIOUS_VERSION + " -> " + version
                   + " upgrade; two builds, world bytes, account/privacy settings and saved German language retained")
+        except BaseException as error:
+            record_upgrade_failure(report, error)
+            raise
         finally:
-            output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            write_upgrade_report(output, report)
             if mirrored_snapshot is not None and actual_data.is_dir() and not actual_data.is_symlink():
                 if (not getattr(actual_data.lstat(), "st_file_attributes", 0) & 0x400
                         and set(actual_data.iterdir()) == {snapshot}

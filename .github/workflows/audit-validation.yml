@@ -152,9 +152,6 @@ jobs:
           cache: false
       - name: Install application and browser test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
-      - name: Python regressions on a fresh Windows runner
-        timeout-minutes: 15
-        run: python -u tools/run_test_suite.py --output artifacts/tests-windows.json
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
         id: portable
@@ -187,15 +184,17 @@ jobs:
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
+          New-Item -ItemType Directory -Force artifacts/windows-release-smoke | Out-Null
+          $installerTrace = "artifacts/windows-release-smoke/installer-step.log"
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
           $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
           $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
-          python tools/build_installer.py --launcher "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --output "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
+          python tools/build_installer.py --launcher "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --output "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor' --diagnostic-failure-codes 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
-          python tools/verify_installer_languages.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --output artifacts/windows-release-smoke/installer-languages.json
+          python tools/verify_installer_languages.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --output artifacts/windows-release-smoke/installer-languages.json 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Compiled installer language resources failed verification' }
-          python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --previous-setup "$env:BH_AUDIT_OUTPUT\previous-2.7.9-Setup.exe" --download-previous-setup
+          python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --previous-setup "$env:BH_AUDIT_OUTPUT\previous-2.7.9-Setup.exe" --download-previous-setup 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup and runtime smoke failed' }
       - name: Prepare WebView2 for native installer privacy checks
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
@@ -210,6 +209,23 @@ jobs:
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           python tools/smoke_windows_desktop.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --output artifacts/windows-desktop --require-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Native installer privacy and desktop verification failed' }
+      - name: Save early Windows installer diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: audit-windows-installer-diagnostics
+          path: |
+            artifacts/windows-release-smoke
+            artifacts/windows-desktop
+          if-no-files-found: ignore
+          retention-days: 14
+      # Match the release graph: exercise the real package first and preserve
+      # its diagnostics immediately. The complete suite remains mandatory even
+      # if an earlier acceptance step failed; no failing job can pass the gate.
+      - name: Python regressions on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: python -u tools/run_test_suite.py --output artifacts/tests-windows.json
       - name: Chromium UI scenarios on Windows
         if: ${{ !cancelled() }}
         shell: pwsh

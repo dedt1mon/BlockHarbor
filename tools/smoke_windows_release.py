@@ -235,6 +235,17 @@ def verify_upgrade_state(data, expected):
         "Upgrade changed a saved language, account configuration or privacy choice"
 
 
+def prepare_upgrade_data(data):
+    """Seed an existing isolated profile, with first-run creation already done."""
+    data.mkdir()
+    with closing(sqlite3.connect(data / "settings.sqlite3")) as database:
+        with database:
+            database.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            database.executemany("INSERT INTO settings VALUES (?, ?)", [
+                ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "0"),
+                ("steamAutoStart", "0"), ("skinSharingEnabled", "0")])
+
+
 def test_previous_upgrade(previous, setup, portable, version, output):
     previous_receipt = verify_previous_setup(previous)
     if (not re.fullmatch(r"\d+\.\d+\.\d+", version)
@@ -253,13 +264,7 @@ def test_previous_upgrade(previous, setup, portable, version, output):
     with tempfile.TemporaryDirectory(prefix="bh-upgrade-smoke-", dir=os.environ["RUNNER_TEMP"]) as temporary:
         root = Path(temporary)
         folder, data = root / "Обновление приложения", root / "user-data"
-        data.mkdir()
-        with closing(sqlite3.connect(data / "settings.sqlite3")) as database:
-            with database:
-                database.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-                database.executemany("INSERT INTO settings VALUES (?, ?)", [
-                    ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "1"),
-                    ("steamAutoStart", "0"), ("skinSharingEnabled", "0")])
+        prepare_upgrade_data(data)
         installed, uninstaller = folder / "BlockHarbor.exe", folder / "Uninstall.exe"
         snapshot = actual_data / "language-preferences.ini"
         mirrored_snapshot = None

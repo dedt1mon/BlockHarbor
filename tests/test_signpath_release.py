@@ -186,9 +186,10 @@ class SignPathArtifactPolicyTests(unittest.TestCase):
                     (folder / "BlockHarbor.exe").write_bytes(portable.read_bytes())
                     (folder / "Uninstall.exe").write_bytes(b"uninstaller fixture")
 
-                def uninstall(command, **_kwargs):
-                    path = Path(command[0])
+                def uninstall(path, folder):
+                    path = Path(path)
                     self.assertEqual(path.name, "Uninstall.exe")
+                    self.assertEqual(path.parent, folder)
                     (path.parent / "BlockHarbor.exe").unlink()
 
                 argv = ["smoke_windows_release.py", "--setup", str(setup), "--portable", str(portable), "--version", "2.7.3"]
@@ -196,7 +197,7 @@ class SignPathArtifactPolicyTests(unittest.TestCase):
                         patch.dict(os.environ, {"RUNNER_TEMP": str(root)}), \
                         patch.object(smoke, "ensure_ci"), patch.object(smoke.Signer, "from_environment", return_value=signer), \
                         patch.object(smoke, "install", side_effect=install), patch.object(smoke, "check_registry"), \
-                        patch.object(smoke, "test_runtime"), patch.object(smoke.subprocess, "run", side_effect=uninstall), \
+                        patch.object(smoke, "test_runtime"), patch.object(smoke, "uninstall_owned", side_effect=uninstall), \
                         patch("builtins.print"):
                     smoke.main()
                 verified = [Path(call.args[0]).resolve() for call in signer.verify.call_args_list]

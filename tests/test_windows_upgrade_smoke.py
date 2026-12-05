@@ -105,6 +105,37 @@ class PinnedPreviousInstallerTests(unittest.TestCase):
                 release.verify_previous_setup(self.path)
 
 
+class UpgradeFixtureStartupTests(unittest.TestCase):
+    def test_real_startup_keeps_exactly_the_two_explicit_upgrade_builds(self):
+        import main
+
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary).resolve() / "data"
+            release.prepare_upgrade_data(data)
+            expected = [("Сборка до обновления", "1.20.1"), ("Second retained build", "1.21.1")]
+            with patch("launcher.aliases.ensure_skin_support"):
+                app = main.App(data)
+                try:
+                    app.initialize_first_run()
+                    self.assertEqual(app.store.all(), [])
+                    for name, version in expected:
+                        app.action("create", {"name": name, "version": version,
+                                              "loader": "vanilla", "allowWithoutSteam": True})
+                    self.assertEqual(sorted((p["name"], p["version"]) for p in app.store.all()),
+                                     sorted(expected))
+                finally:
+                    app.close()
+                reopened = main.App(data)
+                try:
+                    reopened.initialize_first_run()
+                    self.assertEqual(sorted((p["name"], p["version"]) for p in reopened.store.all()),
+                                     sorted(expected))
+                    for setting in ("checkUpdatesOnStart", "autoUpdate", "steamAutoStart", "skinSharingEnabled"):
+                        self.assertEqual(reopened.store.get(setting), "0")
+                finally:
+                    reopened.close()
+
+
 class UpgradeRetentionTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

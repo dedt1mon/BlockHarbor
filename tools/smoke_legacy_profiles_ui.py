@@ -18,7 +18,7 @@ from smoke_ui_browser import ORIGIN, TOKEN, geometry, wait_for_ui
 
 class Legacy(Imports):
     def __init__(self):
-        super().__init__()
+        super().__init__(manual=False)
         self.ready = False
         catalog = json.loads((Path(__file__).resolve().parents[1] / "launcher/bta_catalog.json").read_text())
         self.profile.update(name="Forge 1.12.2 для проверки", version="1.12.2", loader="forge")
@@ -123,12 +123,17 @@ def run(output, browser_path=None):
                 assert "Официальный профиль BTA" in page.locator("[data-import-meta]").inner_text()
                 assert "Temurin Java 17.0.19+10" in page.locator("[data-import-warnings]").inner_text()
                 assert "Prism устанавливать не нужно" in page.locator("[data-import-warnings]").inner_text()
-                assert "Выбрано файлов: 272" in page.locator("[data-import-totals]").inner_text()
-                assert "Автоматически: 271" in page.locator("[data-import-totals]").inner_text()
+                assert "Выбрано файлов: 272" in page.locator("[data-import-totals]").text_content()
+                assert "Автоматически: 271" in page.locator("[data-import-totals]").text_content()
                 assert page.locator(".build-import-file").count() == 50
-                assert not page.locator("[data-import-install]").is_disabled()
-                geometry(page, dialog=True)
-                page.screenshot(path=str(output / f"{width}x{height}-bta-preview.png"))
+                wait_for_ui(page, "!document.querySelector('[data-import-cancel]').hidden")
+                assert api.import_calls.count("/api/build-import/install") == 1
+                assert page.locator("[data-import-install]").is_hidden()
+                assert page.locator("#dialog").evaluate("el => !el.open")
+                geometry(page)
+                page.screenshot(path=str(output / f"{width}x{height}-bta-automatic.png"))
+                api.allow_complete = True
+                wait_for_ui(page, "document.querySelector('[data-import-close]').textContent === 'Готово'")
                 page.locator("[data-import-close]").click()
 
                 page.evaluate("refresh()")

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import ast
 import copy
+import hashlib
 import json
 import math
 import mimetypes
@@ -91,6 +92,19 @@ class FixtureAPI:
                 "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
                 "account": "", "memory": 4096, "autoMemory": True, "distanceSettings": True, "recommendedMemory": 4096, "clientId": "", "versions": ["1.20.1", "1.21.1"],
                 "job": {**self.job, "notificationUnread": self.unread}, "mode": "local", "gameRunning": False, "gameExit": None, "localGameRunning": False, "runningProfiles": [], "launcherCount": 1}
+
+    def mod_conflicts(self, pid, refresh=False):
+        """Known-compatible fixture metadata; never infer real JAR compatibility."""
+        snapshot = self.state()
+        profile = next(row for row in snapshot["profiles"] if row["id"] == pid)
+        rows = snapshot["contents"].get("mods", []) if snapshot["active"] == pid else []
+        enabled = [row for row in rows if row.get("enabled", True) and not row["name"].endswith(".disabled")]
+        signature = [pid, profile["version"], profile["loader"], [(row["name"], row.get("size"), row.get("enabled", True)) for row in rows]]
+        return {"profile": copy.deepcopy(profile), "revision": hashlib.sha256(json.dumps(signature).encode()).hexdigest(),
+                "status": "clear", "conflicts": [], "warnings": [], "required": [],
+                "summary": {"active": len(enabled), "disabled": len(rows) - len(enabled), "checked": len(enabled),
+                            "described": len(enabled), "unknown": 0, "missing": 0, "conflicts": 0, "warnings": 0, "partial": False},
+                "notice": "Проверка основана на метаданных включённых модов."}
 
     def feature(self, action):
         assert not action.startswith("community"), "Disabled sharing requested feature: " + action
@@ -222,6 +236,9 @@ class FixtureAPI:
                 assert request.headers.get("authorization") == "Bearer " + TOKEN, "Missing local API authentication"
                 if path == "/api/state":
                     result = self.state()
+                elif path == "/api/mod-conflicts":
+                    assert request.method == "GET" and first("refresh") in {"0", "1"}
+                    result = self.mod_conflicts(first("id"), first("refresh") == "1")
                 elif path == "/api/job":
                     result = {**self.job, "notificationUnread": self.unread, "notificationLatest": self.latest}
                 elif path == "/api/feature":

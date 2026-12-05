@@ -1,6 +1,9 @@
-/* Imported on demand; every rule belongs to the existing import dialog. */
-dialog:has(.build-import) { width: min(900px, calc(100vw - 24px)); max-height: min(860px, 90dvh); }
-.build-import { min-width: 0; }
+/* Imported on demand; the panel stays with the operation across navigation. */
+.build-import { min-width: 0; padding: 20px; margin-bottom: 22px; border: 1px solid var(--line); border-radius: var(--surface-radius, 12px); background: var(--card); }
+.build-import [hidden] { display: none !important; }
+.build-import-details { margin-top: 16px; }
+.build-import-details > summary { cursor: pointer; padding: 9px 0; color: var(--text); font-size: 13px; }
+.build-import-details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .build-import-heading h3 { margin: 0; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
 .build-import-heading p, .build-import-totals { margin: 9px 0 16px; color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .build-import-warnings p, .build-import-error { border: 1px solid var(--line); border-radius: var(--surface-radius, 12px); background: var(--card2); padding: 12px 14px; line-height: 1.6; overflow-wrap: anywhere; }

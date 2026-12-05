@@ -316,6 +316,17 @@ def colors_and_contrast(page):
 def check_accent_logo(page, selector, surface):
     # There are two cubes. The native caption is intentionally hidden in the
     # classic shell, so its unpainted SVG must not stand in for the sidebar.
+    # Reduced motion still sets a .01ms transition on every descendant. A
+    # picker drag can update the root token before the SVG's next paint, just
+    # like the swatch below. Require the exact current target within a bound;
+    # a persistently wrong logo must still fail all the original assertions.
+    wait_for_ui(page, """selector => {
+      const el=document.querySelector(selector),face=el?.querySelector('.brand-face-left');
+      const hex=document.documentElement.style.getPropertyValue('--brand-left').trim();
+      if(!face || !/^#[0-9a-f]{6}$/i.test(hex))return false;
+      const expected='rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';
+      return getComputedStyle(face).fill===expected;
+    }""", arg=selector, timeout=3000)
     result = page.locator(selector).evaluate("""(el, surface) => {
       const face=getComputedStyle(el.querySelector('.brand-face-left'));
       const background=getComputedStyle(document.querySelector(surface)).backgroundColor;

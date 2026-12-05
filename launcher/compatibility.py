@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import io
+import copy
+import hashlib
 import json
+import os
 import re
+import stat
+import threading
+import time
 import zipfile
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -34,6 +41,19 @@ _KINDS = {
     "breaks": "hard",
     "conflicts": "soft",
 }
+
+# The whole-build view is advisory. Its cheap stat cache is deliberately separate
+# from file_stamp()/the metadata cache used by actual installation transactions:
+# on a Windows volume without USN, file_stamp must hash the full file.
+_INSTANCE_TTL = 1.0
+_INSTANCE_MAX_PROFILES = 32
+_INSTANCE_MAX_CACHED_FILES = 8192
+_INSTANCE_MAX_FILES = 4096
+_INSTANCE_MAX_DIRECTORY_ENTRIES = 8192
+_INSTANCE_MAX_METADATA_ITEMS = 65536
+_INSTANCE_MAX_SECONDS = 3.0
+_INSTANCE_LOCK = threading.RLock()
+_INSTANCE_CACHE = OrderedDict()
 
 
 def report():
@@ -343,7 +363,33 @@ def _any_match(version, bounds):
 
 def local_report(profile, existing, additions):
     """Check only relations involving incoming files, including installed reverse rules."""
+    mods = {name: _metadata(path, file_stamp(path), profile["loader"])
+            for name, path in [*existing.items(), *additions.items()]}
+    return _evaluate_report(profile, existing, additions, mods)
+
+
+def _finish_report(result):
+    for group in ("warnings", "conflicts"):
+        result[group] = list(dict.fromkeys(result[group]))
+    result["blocked"] = bool(result["conflicts"])
+    return result
+
+
+def _evaluate_report(profile, existing, additions, mods, *, budget=None):
+    """Evaluate an already read snapshot; an advisory may bound its work."""
     result = report()
+
+    def bounded():
+        return budget is not None and (
+            budget < 0 or len(result["warnings"]) + len(result["conflicts"]) >= 256
+            or len(result["required"]) + len(result["optional"]) >= 4096
+        )
+
+    def incomplete():
+        result["partial"] = True
+        result["warnings"].append("В сборке много условий совместимости. Показана ограниченная часть предупреждений; совместимость остальных условий не подтверждена.")
+        return _finish_report(result)
+
     loader = profile["loader"]
     providers = {"minecraft": [("", "Minecraft", profile["version"])]}
     platform = {"java": str(profile.get("java_major") or "")}
@@ -354,13 +400,13 @@ def local_report(profile, existing, additions):
         # Quilt exports Fabric Loader compatibility, but its version is not the
         # Quilt Loader version. Check a declared bound only when it is known.
         platform["fabricloader"] = ""
-    mods = {}
-    for name, path in [*existing.items(), *additions.items()]:
-        meta = _metadata(path, file_stamp(path), loader)
-        mods[name] = meta
+    for name, meta in mods.items():
         for key, (label, version) in meta.provided.items():
             providers.setdefault(key, []).append((name, label, version))
+    duplicate_ids = set()
     for name, meta in mods.items():
+        if bounded():
+            return incomplete()
         incoming = name in additions
         if incoming and meta.server_only:
             result["conflicts"].append(
@@ -373,12 +419,24 @@ def local_report(profile, existing, additions):
         if incoming:
             # Multiple mods may bundle the same nested library.
             for key in meta.direct:
-                for other, _, _ in providers[key]:
-                    if other and other != name and key in mods[other].direct:
-                        result["conflicts"].append(
-                            f"{name} и {other} объявляют один мод ({key}). Оставь один из файлов."
-                        )
+                if bounded():
+                    return incomplete()
+                if key in duplicate_ids:
+                    continue
+                roots = [other for other, _, _ in providers[key]
+                         if other and key in mods[other].direct]
+                if len(roots) > 1:
+                    duplicate_ids.add(key)
+                    names = " и ".join(roots[:3])
+                    extra = f" и ещё {len(roots) - 3}" if len(roots) > 3 else ""
+                    result["conflicts"].append(
+                        f"{names}{extra} объявляют один мод ({key}). Оставь один из файлов."
+                    )
         for relation, key, bounds in meta.rules:
+            if budget is not None:
+                budget -= 1 + 5 * len(providers.get(key, ()))
+                if bounded():
+                    return incomplete()
             if key in _PLATFORM:
                 if incoming and relation in ("required", "hard", "soft"):
                     version = platform.get(key, "")
@@ -412,6 +470,8 @@ def local_report(profile, existing, additions):
                 # provider. A definite failure requires all candidates to match.
                 definite = all(_any_match(v, bounds) is True for _, _, v in matches)
                 for file, _, v in matches:
+                    if bounded():
+                        return incomplete()
                     if file == name or (not incoming and file not in additions):
                         continue
                     yes = _any_match(v, bounds)
@@ -457,7 +517,147 @@ def local_report(profile, existing, additions):
                     if key == "minecraft"
                     else f"{name} требует {key} {expr}. У {other} другая версия."
                 )
-    for group in ("warnings", "conflicts"):
-        result[group] = list(dict.fromkeys(result[group]))
-    result["blocked"] = bool(result["conflicts"])
-    return result
+    return _finish_report(result)
+
+
+def _advisory_stamp(value):
+    return (value.st_size, value.st_mtime_ns, value.st_ctime_ns,
+            value.st_dev, value.st_ino)
+
+
+def _reparse_stat(value):
+    return stat.S_ISLNK(value.st_mode) or bool(
+        getattr(value, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    )
+
+
+def instance_report(store, pid, *, refresh=False):
+    """Return a bounded offline advisory for enabled JARs in one build.
+
+    UI polling reuses a directory/profile snapshot for at most one second. An
+    unchanged stat inventory then reuses the report. Explicit refresh (including
+    a pre-play check) reads descriptors again even if an external editor restored
+    timestamps. No game code, network access, or full-content hashes are used.
+    This advisory never replaces the strict installation/mutation checks.
+    """
+    from . import lifecycle
+
+    profile = store.profile(pid)
+    root = store.folder(pid)
+    folder = root / "mods"
+    key = (str(root), pid)
+    basic = tuple(profile.get(k) for k in ("id", "name", "version", "loader"))
+    try:
+        directory = folder.lstat()
+    except FileNotFoundError:
+        directory = None
+    if directory is not None and (_reparse_stat(directory) or not stat.S_ISDIR(directory.st_mode)):
+        raise ValueError("Папка модов перенаправлена или недоступна для проверки.")
+    directory_stamp = _advisory_stamp(directory) if directory is not None else None
+    now = time.monotonic()
+    with _INSTANCE_LOCK:
+        previous = _INSTANCE_CACHE.get(key)
+        if (not refresh and previous and previous["basic"] == basic
+                and previous["directory"] == directory_stamp
+                and now - previous["time"] < _INSTANCE_TTL):
+            _INSTANCE_CACHE.move_to_end(key)
+            return copy.deepcopy(previous["result"])
+
+        files, active, disabled, unreadable = [], 0, 0, 0
+        limited = False
+        if directory is not None:
+            with os.scandir(folder) as entries:
+                for index, entry in enumerate(entries):
+                    lifecycle.check()
+                    if index >= _INSTANCE_MAX_DIRECTORY_ENTRIES:
+                        limited = True
+                        break
+                    lower = entry.name.lower()
+                    if not lower.endswith((".jar", ".jar.disabled")):
+                        continue
+                    if active + disabled >= _INSTANCE_MAX_FILES:
+                        limited = True
+                        break
+                    if lower.endswith(".disabled"):
+                        disabled += 1
+                        continue
+                    active += 1
+                    try:
+                        value = entry.stat(follow_symlinks=False)
+                        if _reparse_stat(value) or not stat.S_ISREG(value.st_mode):
+                            unreadable += 1
+                            continue
+                        files.append((entry.name, _advisory_stamp(value)))
+                    except OSError:
+                        unreadable += 1
+        files.sort(key=lambda value: value[0].casefold())
+        verified_profile = installation_profile(store, pid)
+        context = {k: verified_profile.get(k) for k in
+                   ("id", "name", "version", "loader", "loader_version", "java_major")}
+        fingerprint = (tuple(context.items()), tuple(files), active, disabled, unreadable, limited)
+        if (not refresh and previous and previous["fingerprint"] == fingerprint
+                and not previous["resume"]):
+            previous.update({"time": now, "directory": directory_stamp})
+            _INSTANCE_CACHE.move_to_end(key)
+            return copy.deepcopy(previous["result"])
+
+        metadata, records = {}, {}
+        old_metadata = previous["metadata"] if previous and previous["basic"][2:] == basic[2:] else {}
+        deadline = time.monotonic() + _INSTANCE_MAX_SECONDS
+        remaining = _INSTANCE_MAX_METADATA_ITEMS
+        resume = False
+        for name, stamp in files:
+            lifecycle.check()
+            if time.monotonic() >= deadline:
+                resume = True
+                break
+            cached = old_metadata.get(name)
+            if not refresh and cached and cached[0] == stamp:
+                meta = cached[1]
+            else:
+                # Do not seed the integrity metadata cache with a weak stat key.
+                meta = _metadata.__wrapped__(folder / name, stamp, profile["loader"])
+            remaining -= len(meta.provided) + len(meta.rules)
+            if remaining < 0:
+                limited = True
+                break
+            metadata[name] = (stamp, meta)
+            records[name] = meta
+        additions = {name: folder / name for name in records}
+        result = _evaluate_report(verified_profile, {}, additions, records, budget=100000)
+        described = sum(
+            bool(value.provided) or value.server_only for value in records.values()
+        )
+        unknown = active - described
+        if unreadable:
+            result["warnings"].append(f"Не удалось безопасно прочитать файлов модов: {unreadable}. Перенаправленные файлы не проверяются.")
+        if limited or resume:
+            result["warnings"].append("Проверена часть файлов сборки: достигнут предел объёма или времени анализа. Обнови проверку после исправления найденных проблем.")
+        evaluation_partial = result.pop("partial", False)
+        partial = bool(unreadable or limited or resume or evaluation_partial or unknown)
+        result = _finish_report(result)
+        semantic = [(name, sorted(meta.provided.items()), sorted(meta.direct), meta.rules, meta.server_only)
+                    for name, meta in records.items()]
+        revision = hashlib.sha256(json.dumps(
+            {"snapshot": fingerprint, "metadata": semantic, "partial": partial},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        missing = sum(not row["installed"] for row in result["required"])
+        result.update({
+            "profile": {k: profile[k] for k in ("id", "name", "version", "loader")},
+            "summary": {"active": active, "disabled": disabled, "checked": len(records),
+                        "described": described, "unknown": unknown,
+                        "missing": missing, "conflicts": len(result["conflicts"]),
+                        "warnings": len(result["warnings"]), "partial": partial},
+            "status": "conflicts" if result["conflicts"] else "warnings" if result["warnings"] or missing or partial else "clear",
+            "notice": "Проверка основана на метаданных включённых модов. Конфликты поведения без такого описания могут проявиться только в игре.",
+            "checkedAt": time.time(), "revision": revision,
+        })
+        _INSTANCE_CACHE[key] = {"basic": basic, "directory": directory_stamp, "time": time.monotonic(),
+                                "fingerprint": fingerprint, "metadata": metadata,
+                                "resume": resume, "result": result}
+        _INSTANCE_CACHE.move_to_end(key)
+        while (len(_INSTANCE_CACHE) > _INSTANCE_MAX_PROFILES or
+               sum(len(value["metadata"]) for value in _INSTANCE_CACHE.values()) > _INSTANCE_MAX_CACHED_FILES):
+            _INSTANCE_CACHE.popitem(last=False)
+        return copy.deepcopy(result)

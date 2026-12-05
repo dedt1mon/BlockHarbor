@@ -216,6 +216,87 @@ class ModConflictAdvisoryTests(unittest.TestCase):
         self.assertTrue(result["partial"])
         self.assertLessEqual(len(result["warnings"]), 257)
 
+    def test_explained_conflict_identifies_exact_files_versions_rule_and_safe_choices(self):
+        self.jar("first-release.jar", {"id": "first", "name": "Одинаковое имя", "version": "1", "breaks": {"second": ">=2"}})
+        self.jar("second-release.jar", {"id": "second", "name": "Одинаковое имя", "version": "3"})
+        finding = next(item for item in self.check()["findings"] if item["code"] == "declared-conflict")
+        self.assertEqual(finding["source"]["file"], "first-release.jar")
+        self.assertEqual(finding["target"]["file"], "second-release.jar")
+        self.assertEqual(finding["target"]["version"], "3")
+        self.assertEqual(finding["constraint"], ">=2")
+        self.assertEqual(finding["confidence"], "confirmed")
+        self.assertIn("проверкой зависимостей", finding["recommendation"])
+        self.assertEqual(finding["search"]["query"], "second")
+
+    def test_missing_dependency_and_wrong_dependency_version_have_different_advice(self):
+        self.jar("owner.jar", {"id": "owner", "version": "1", "depends": {"absent": ">=2", "oldlib": ">=3"}})
+        self.jar("old.jar", {"id": "oldlib", "version": "1"})
+        findings = {item["code"]: item for item in self.check()["findings"]}
+        missing, wrong = findings["missing-dependency"], findings["dependency-version"]
+        self.assertEqual(missing["target"]["file"], "")
+        self.assertEqual(missing["target"]["id"], "absent")
+        self.assertEqual(missing["search"]["query"], "absent")
+        self.assertEqual(wrong["target"]["file"], "old.jar")
+        self.assertEqual(wrong["target"]["version"], "1")
+        self.assertEqual(wrong["constraint"], ">=3")
+        self.assertIn("остальных модов", wrong["recommendation"])
+
+    def test_unknown_ranges_do_not_offer_a_verified_compatible_replacement(self):
+        self.jar("a.jar", {"id": "a", "version": "1", "breaks": {"b": ">=custom"}})
+        self.jar("b.jar", {"id": "b", "version": "release-custom"})
+        finding = next(item for item in self.check()["findings"] if item["code"] == "declared-conflict")
+        self.assertEqual(finding["confidence"], "unknown")
+        self.assertEqual(finding["severity"], "warning")
+        self.assertIn("не распознаны", finding["recommendation"])
+        self.assertNotIn("version", finding["search"])
+
+    def test_other_loader_metadata_has_a_separate_explanation(self):
+        with zipfile.ZipFile(self.folder / "quilt-only.jar", "w") as archive:
+            archive.writestr("quilt.mod.json", json.dumps({"quilt_loader": {"id": "quilt_only", "version": "1"}}))
+        result = self.check()
+        finding = next(item for item in result["findings"] if item["code"] == "wrong-loader")
+        self.assertIn("quilt", finding["reason"])
+        self.assertIn("fabric", finding["reason"])
+        self.assertEqual(finding["source"]["file"], "quilt-only.jar")
+        self.assertTrue(result["summary"]["partial"])
+
+    def test_game_and_java_requirements_do_not_invent_another_mod(self):
+        self.jar("a.jar", {"id": "a", "version": "1", "depends": {"minecraft": "1.21.1", "java": ">=21"}})
+        findings = {item["code"]: item for item in self.check()["findings"]}
+        self.assertEqual(findings["game-version"]["target"]["id"], "minecraft")
+        self.assertEqual(findings["game-version"]["target"]["version"], "1.20.1")
+        java = findings["platform-unverified"]
+        self.assertEqual(java["target"]["id"], "java")
+        self.assertEqual(java["target"]["file"], "")
+        self.assertEqual(java["confidence"], "unknown")
+
+    def test_duplicate_advice_lists_bounded_exact_files_and_does_not_change_them(self):
+        paths = [self.jar(f"copy-{index:02d}.jar", {"id": "same", "version": str(index)}) for index in range(12)]
+        before = {path.name: path.read_bytes() for path in paths}
+        finding = next(item for item in self.check()["findings"] if item["code"] == "duplicate-id")
+        self.assertEqual(finding["relatedTotal"], 12)
+        self.assertEqual(len(finding["related"]), 8)
+        self.assertEqual({path.name: path.read_bytes() for path in paths}, before)
+
+    def test_explanations_are_bounded_for_many_missing_dependencies(self):
+        mods = {"owner.jar": compatibility.Metadata(
+            provided={"owner": ("Owner", "1")}, direct={"owner"},
+            rules=[("required", f"missing_{index}", ("*",)) for index in range(600)],
+        )}
+        result = compatibility._evaluate_report(self.store.profile(self.pid), {}, mods, mods, budget=100000, explain=True)
+        self.assertTrue(result["partial"])
+        self.assertLessEqual(len(result["findings"]), 256)
+        self.assertLessEqual(len(result["required"]), 256)
+
+    def test_multi_mod_jar_is_identified_as_file_without_assigning_a_rule_to_the_wrong_name(self):
+        meta = compatibility.Metadata(provided={"first": ("First", "1"), "second": ("Second", "2")},
+                                      direct={"first", "second"}, rules=[("required", "absent", ("*",))])
+        result = compatibility._evaluate_report(self.store.profile(self.pid), {}, {"bundle.jar": None}, {"bundle.jar": meta}, budget=100000, explain=True)
+        source = result["findings"][0]["source"]
+        self.assertEqual(source["name"], "bundle.jar")
+        self.assertEqual(source["id"], "")
+        self.assertEqual(source["ids"], ["first", "second"])
+
 
 if __name__ == "__main__":
     unittest.main()

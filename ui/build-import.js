@@ -8,7 +8,7 @@
   const PAGE_SIZE = 50;
   const MAX_ARCHIVE = 8 * 1024 ** 3;
   const MAX_FILE = 512 * 1024 ** 2;
-  let current = null;
+  let current = null, sequence = 0;
 
   function sourceUrl(value) {
     try {
@@ -47,43 +47,88 @@
   const json = (endpoint, data, options = {}) => api("/api/build-import/" + endpoint, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data), ...options,
   });
-  // The import owns its state, not the current tab or any unrelated dialog.
-  // render() can detach the panel; mount() reattaches the same DOM and listeners.
+  // The import owns its state. Its only automatic surface is the existing
+  // bottom progress panel; the detached details view opens on explicit request.
   const alive = ctx => current === ctx && !ctx.closed;
   const active = ctx => ctx.installPending || ACTIVE.has(ctx.data?.state);
   const occupied = ctx => ctx.preparing || active(ctx) || ctx.installFlight || ctx.manualPending || ctx.cancelPending;
 
-  function mount() {
-    const target = document.querySelector("#buildImportHost");
-    if (target && current && !current.closed && current.host.parentNode !== target) target.append(current.host);
+  function hideDetails(ctx) {
+    const dialog = document.querySelector("#dialog");
+    if (dialog?.open && dialog.contains(ctx.host)) closeDialog();
+    ctx.host.remove();
+  }
+  function openDetails(ctx = current) {
+    if (!ctx || !alive(ctx) || ctx.data?.state === "complete") return;
+    modal("Импорт сборки", '<div data-import-dialog></div>', {size: "large"});
+    document.querySelector("[data-import-dialog]")?.append(ctx.host);
+    if (ctx.data) paint(ctx);
+  }
+  function publishProgress(ctx) {
+    if (!alive(ctx)) return;
+    if (ctx.data?.state === "complete") {
+      window.DownloadProgressUI?.clearImport(ctx.id);
+      return;
+    }
+    const data = ctx.data, missing = data ? missingRows(data, ctx.optional).length : 0;
+    const blocked = data && (data.supported !== true || data.scan?.blocked || data.scan?.status === "threat");
+    const phase = ctx.preparing || ctx.manualPending ? "preparing"
+      : active(ctx) ? "installing"
+      : data?.state === "cancelled" ? "cancelled"
+      : blocked || ctx.error || data?.state === "failed" ? "failed"
+      : missing ? "waiting" : "preparing";
+    const message = ctx.error || (ctx.preparing ? "Читаем и проверяем архив…"
+      : ctx.manualPending ? "Проверяем выбранный файл…"
+      : data?.state === "cancelling" ? "Отменяем импорт…"
+      : ctx.installPending ? "Начинаем установку сборки…"
+      : blocked ? data.supportReason || "Установка остановлена проверкой."
+      : missing ? `Нужно добавить файлов: ${missing}.`
+      : data?.message || "Готовим файлы сборки…");
+    window.DownloadProgressUI?.setImport(ctx.id, {
+      phase, message, progress: data?.progress,
+      detailsLabel: missing ? "Добавить файлы" : ["failed", "cancelled"].includes(phase) ? "Что делать" : "Подробнее",
+      details: () => openDetails(ctx), cancel: () => cancelOrClose(ctx),
+      cancelLabel: phase === "failed" || phase === "cancelled" ? "Закрыть" : "Отменить",
+      cancelling: ctx.cancelPending || data?.state === "cancelling",
+    });
   }
 
   function errorMessage(ctx, message) {
     if (!alive(ctx)) return;
+    ctx.error = message;
     const target = ctx.host.querySelector("[data-import-error]");
     target.textContent = message;
     target.hidden = !message;
+    publishProgress(ctx);
   }
   function stop(ctx) {
     clearTimeout(ctx.timer);
     ctx.timer = null;
     ctx.controller.abort();
   }
+  function release(ctx, token, running) {
+    if (!token || ctx.releasedToken === token) return;
+    ctx.releasedToken = token;
+    json(running ? "cancel" : "discard", {token}).catch(() => {});
+  }
   function retire(ctx) {
     if (ctx.closed) return;
     ctx.closed = true;
     stop(ctx);
     if (current === ctx) current = null;
-    ctx.host.remove();
-    if (ctx.token) {
-      // A close never discards files while a worker still owns them. The
-      // backend cancels its operation and retains verified cache objects.
-      json(active(ctx) ? "cancel" : "discard", {token: ctx.token}).catch(() => {});
-    }
+    hideDetails(ctx);
+    window.DownloadProgressUI?.clearImport(ctx.id);
+    // A close never discards files while a worker still owns them. The
+    // backend cancels its operation and retains verified cache objects.
+    release(ctx, ctx.token, active(ctx));
   }
   function close(ctx) {
-    if (!alive(ctx) || active(ctx) || ctx.installFlight || ctx.cancelPending) return;
-    retire(ctx);
+    if (alive(ctx)) hideDetails(ctx);
+  }
+  function cancelOrClose(ctx) {
+    if (!alive(ctx)) return;
+    if (active(ctx)) return cancel(ctx);
+    if (!ctx.installFlight && !ctx.cancelPending) retire(ctx);
   }
   function selected(ctx) { return selectedRows(ctx.data, ctx.optional); }
   function refreshButtons(ctx) {
@@ -98,10 +143,11 @@
     cancel.disabled = ctx.cancelPending || data?.state === "cancelling";
     cancel.textContent = cancel.disabled ? "Отменяем…" : "Отменить установку";
     const leave = ctx.host.querySelector("[data-import-close]");
-    leave.hidden = pending;
-    leave.disabled = ctx.installFlight || ctx.cancelPending;
-    leave.textContent = ctx.preparing ? "Отменить проверку" : ctx.manualPending ? "Отменить проверку файла" : data?.state === "complete" ? "Готово" : "Закрыть";
+    leave.hidden = false;
+    leave.disabled = false;
+    leave.textContent = "Закрыть";
     for (const input of ctx.host.querySelectorAll("[data-import-optional], [data-import-file]")) input.disabled = busy || data?.state === "complete";
+    publishProgress(ctx);
     if (!data) return;
     const missing = missingRows(data, ctx.optional);
     const hint = ctx.host.querySelector("[data-import-hint]");
@@ -181,7 +227,7 @@
     if (!data || typeof data.token !== "string") throw Error("Лаунчер не подтвердил описание архива. Выбери файл ещё раз.");
     if (ctx.token && ctx.token !== data.token) throw Error("Ответ относится к другому импорту. Выбери архив ещё раз.");
     if (!alive(ctx)) {
-      json(ACTIVE.has(data.state) ? "cancel" : "discard", {token: data.token}).catch(() => {});
+      release(ctx, data.token, ACTIVE.has(data.state));
       return;
     }
     // A cancellation can overtake the response to an earlier installation.
@@ -200,8 +246,19 @@
     else if (data.state === "cancelled") errorMessage(ctx, "Импорт отменён. Проверенные скачанные файлы сохранены; можно повторить установку.");
     if (data.state === "complete" && !ctx.refreshed) {
       ctx.refreshed = true;
+      hideDetails(ctx);
+      window.DownloadProgressUI?.clearImport(ctx.id);
+      // The ordinary job completion uses the same text, allowing the existing
+      // notification delivery to deduplicate a fast completion between polls.
+      notice("Сборка «" + (data.result?.name || data.name || "Сборка") + "» импортирована." + (data.scan?.message ? " " + data.scan.message : ""));
       try { await refresh(); }
-      catch (error) { errorMessage(ctx, "Сборка создана, но список пока не обновился. " + error.message); }
+      catch (error) { if (alive(ctx)) notice("Сборка создана, но список пока не обновился. " + error.message, true); }
+      finally {
+        // Completion no longer leaves a review card with a Done button. Free
+        // this preview's temporary files without cancelling a finished worker
+        // or disturbing a newer import that may have started during refresh.
+        if (ctx.data?.state === "complete") retire(ctx);
+      }
     }
   }
   function schedule(ctx, delay = 1000) {
@@ -232,6 +289,7 @@
     ctx.installPending = true;
     ctx.autoStart = false;
     ctx.attempted = true;
+    hideDetails(ctx);
     errorMessage(ctx, "");
     refreshButtons(ctx);
     try {
@@ -295,8 +353,7 @@
       return;
     }
     if (current && occupied(current)) {
-      navigate("builds");
-      notice("Сначала дождись завершения текущего импорта или отмени его в списке сборок.", true);
+      notice("Сначала дождись завершения текущего импорта или отмени его в нижней панели.", true);
       return;
     }
     if (current) retire(current);
@@ -322,14 +379,13 @@
         </details>
       </div>
       <p class="build-import-error" data-import-error role="alert" hidden></p>
-      <div class="build-import-actions"><button class="btn" type="button" data-import-close>Отменить проверку</button><button class="btn" type="button" data-import-cancel hidden>Отменить установку</button><button class="btn main" type="button" data-import-install disabled hidden>Повторить установку</button></div>
+      <div class="build-import-actions"><button class="btn" type="button" data-import-close>Закрыть</button><button class="btn" type="button" data-import-cancel hidden>Отменить установку</button><button class="btn main" type="button" data-import-install disabled hidden>Повторить установку</button></div>
       <input type="file" data-import-manual hidden>
     `;
-    const ctx = {host, token: null, data: null, optional: new Set(), controller: new AbortController(), closed: false, timer: null,
+    const ctx = {id: "build-import:" + (++sequence), host, error: "", token: null, data: null, optional: new Set(), controller: new AbortController(), closed: false, timer: null,
       visible: PAGE_SIZE, query: "", preparing: true, autoStart: true, attempted: false, installPending: false, installFlight: false, manualPending: false, cancelPending: false, polling: false, refreshed: false, manualId: null};
     current = ctx;
-    navigate("builds");
-    mount();
+    publishProgress(ctx);
     host.addEventListener("click", event => {
       const button = event.target.closest("button");
       if (!button || button.disabled) return;
@@ -377,5 +433,5 @@
       }
     } finally { ctx.preparing = false; refreshButtons(ctx); }
   }
-  window.BuildImportUI = {open, mount};
+  window.BuildImportUI = {open, openDetails};
 })();

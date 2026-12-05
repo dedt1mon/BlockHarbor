@@ -76,6 +76,7 @@ class CatalogDiagnosticsLayoutTests(unittest.TestCase):
         self.assertIn('kind === "errors"', header)
         self.assertIn('class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions">', header)
         self.assertIn('data-experience="diagnostics"', header)
+        self.assertLess(header.index('window.ModConflictsUI?.button(p)'), header.index('data-experience="diagnostics"'))
         self.assertLess(header.index('data-experience="diagnostics"'), header.index('data-experience="clearBuildErrors"'))
         self.assertLess(header.index('btn("folder", "Папка сборки", "folder")'),
                         header.index('data-experience="diagnostics"'))

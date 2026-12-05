@@ -12,6 +12,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import traceback
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -896,7 +897,7 @@ def check_screens(page, api, output, width, height, case):
     clear_errors = page.locator('[data-experience="clearBuildErrors"]')
     wait_for_ui(page, "document.querySelector('[data-experience=clearBuildErrors]')?.disabled === false")
     case["errorActions"] = row_metrics(page.locator(".build-error-actions"), ":scope > button")
-    assert [row["text"] for row in case["errorActions"]] == ["Проверить сборку", "Очистить"]
+    assert [row["text"] for row in case["errorActions"]] == ["Конфликты модов", "Проверить сборку", "Очистить"]
     clear_errors.click()
     settle(page)
     last_action(api, "experienceClearBuildErrors", id="profile-a", throughId=1)
@@ -982,13 +983,15 @@ def check_screens(page, api, output, width, height, case):
     settle(page)
     assert install_event.value.status == 200 and install_event.value.json()["state"] == "installing"
     assert page.locator("[data-import-install]").is_hidden(), "A ready archive still requires an extra install click"
-    assert "BlockHarbor ZIP" in page.locator("[data-import-meta]").inner_text()
     assert api.import_payload["sha256"] == digest and api.import_payload["bytes"] == len(raw), "Preview changed the exported ZIP bytes"
-    assert page.locator("#buildImportHost .build-import").count() == 1
+    assert page.locator("#buildImportHost").count() == 0, "Import added a persistent panel to the build list"
+    assert page.locator(".build-import").count() == 0, "Import details opened without a user request"
+    page.locator("#downloadProgress:not([hidden])").wait_for(state="visible")
+    assert page.locator("[data-download-title]").inner_text() == "Импорт сборки"
     no_confirmation(page)
     check_layout(page)
     page.screenshot(path=str(output / f"{width}-import-automatic.png"))
-    page.locator("[data-import-progress]").wait_for(state="visible")
+    assert page.locator("#downloadProgress").is_visible(), "Automatic import has no bottom progress indicator"
     assert not api.imports and not any(row["id"] == "profile-imported" for row in api.profiles), "Installation published an unfinished build"
     api.finish_import()
     page.locator('[data-profile="profile-imported"]').wait_for(state="visible")
@@ -998,10 +1001,12 @@ def check_screens(page, api, output, width, height, case):
     assert page.locator("#buildZipPick").is_enabled()
     case["import"] = copy.deepcopy(api.imports[0])
     assert not any(row["path"] == "/api/build-import" for row in api.requests), "UI used the retired one-step import endpoint"
-    assert page.locator("[data-import-close]").inner_text() == "Готово"
-    page.locator("[data-import-close]").click()
-    settle(page)
-    assert api.import_session is None, "Closing the completed import did not discard its preview token"
+    page.locator("#downloadProgress").wait_for(state="hidden")
+    assert page.locator(".build-import").count() == 0, "Completed import left a result panel on screen"
+    deadline = time.monotonic() + 5
+    while api.import_session is not None and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert api.import_session is None, "Completed import did not automatically discard its preview token"
     no_confirmation(page)
     sharing_disabled(page, api)
     for cycle in range(2):

@@ -34,26 +34,31 @@ function preview(overrides = {}) {
     scan: {status: "pending"}, ...overrides};
 }
 function harness() {
-  let host, slot, view = "home", timerId = 0, refreshes = 0, modalCalls = 0;
+  let host, dialogSlot, progress = null, view = "builds", timerId = 0, refreshes = 0, modalCalls = 0;
+  let onRefresh = async () => {};
   const requests = [], timers = new Map(), notices = [];
-  const dialog = {open: false};
-  const context = {window: {}, URL, URLSearchParams, AbortController, Set, Intl,
+  const dialog = {open: false, contains(target) {return target?.parentNode === dialogSlot;}};
+  const context = {window: {DownloadProgressUI: {
+    setImport(id, descriptor) {progress = {...descriptor, id};},
+    clearImport(id) {if (progress?.id === id) progress = null;},
+  }}, URL, URLSearchParams, AbortController, Set, Intl,
     document: {
-      createElement() {host = node(); return host;},
-      querySelector(selector) {return selector === "#buildImportHost" ? slot : selector === "#dialog" ? dialog : null;},
+      createElement() {host = node(); host.isConnected = false; return host;},
+      querySelector(selector) {return selector === "[data-import-dialog]" ? dialogSlot : selector === "#dialog" ? dialog : null;},
     },
-    modal() {modalCalls++; dialog.open = true;},
+    modal() {
+      modalCalls++; dialog.open = true;
+      if (host?.parentNode === dialogSlot) {host.parentNode = null; host.isConnected = false;}
+      dialogSlot = node();
+    },
     closeDialog() {dialog.open = false;},
     navigate(destination) {
       view = destination;
-      if (host) {host.parentNode = null; host.isConnected = false;}
-      slot = view === "builds" ? node() : null;
-      context.window.BuildImportUI?.mount();
     },
     api(url, options = {}) {
       const pending = deferred(); requests.push({url, options, ...pending}); return pending.promise;
     },
-    refresh: async () => {refreshes++; context.navigate(view);},
+    refresh: async () => {refreshes++; await onRefresh(); context.navigate(view);},
     notice: (...args) => notices.push(args),
     esc: value => String(value ?? "").replace(/[&<>"']/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]),
     ic: () => "", loaders: {neoforge: "NeoForge"},
@@ -65,13 +70,17 @@ function harness() {
   return {
     requests, timers, notices, dialog,
     get host() {return host;}, get refreshes() {return refreshes;}, get modalCalls() {return modalCalls;}, get view() {return view;},
+    get progress() {return progress;},
+    set onRefresh(callback) {onRefresh = callback;},
     open: file => context.window.BuildImportUI.open(file || {name: "anything.zip", size: 400}),
-    click(dataset) {host.listeners.click({target: node(dataset)});},
+    click(dataset) {assert.equal(dialog.open, true, "Details must be opened explicitly"); host.listeners.click({target: node(dataset)});},
+    bottomDetails() {assert.ok(progress); progress.details();},
+    bottomCancel() {assert.ok(progress); return progress.cancel();},
     optional(id, checked) {const target = node({importOptional: id}); target.checked = checked; host.listeners.change({target});},
     search(value) {const target = node({importSearch: ""}); target.value = value; host.listeners.input({target});},
     manual(file) {const target = node({importManual: ""}); target.files = [file]; host.listeners.change({target});},
     navigate: context.navigate,
-    unrelatedDialog() {context.modal(); context.closeDialog();},
+    unrelatedDialog(keepOpen = false) {context.modal(); if (!keepOpen) context.closeDialog();},
     async tick() {const [id, timer] = timers.entries().next().value || []; assert.ok(timer, "No scheduled state request"); timers.delete(id); timer.callback(); await flush();},
     async loaded(data = preview()) {const pending = context.window.BuildImportUI.open({name: "anything.zip", size: 400}); requests.at(-1).resolve(data); await pending;},
   };
@@ -115,15 +124,18 @@ test("manual links are restricted to official HTTPS origins", () => {
   for (const value of ["javascript:alert(1)", "file:///private", "http://modrinth.com/mod/x", "https://modrinth.com.evil.test/x", "https://token@modrinth.com/mod/x", "https://modrinth.com:8443/mod/x", null]) assert.equal(helpers.sourceUrl(value), "");
 });
 
-test("ready preview installs once automatically in the builds panel without a modal", async () => {
+test("ready preview installs once in bottom progress without a page card or modal", async () => {
   const h = harness();
   await h.loaded();
   assert.equal(h.view, "builds");
-  assert.ok(h.host.parentNode);
+  assert.equal(h.host.parentNode, null);
+  assert.equal(h.host.isConnected, false);
+  assert.equal(h.progress.phase, "installing");
   assert.equal(h.modalCalls, 0);
   assert.equal(h.dialog.open, false);
   assert.equal(h.requests[1].url, "/api/build-import/install");
   assert.deepEqual(JSON.parse(h.requests[1].options.body), {token: "token-one", revision: 1, optional: []});
+  h.bottomDetails();
   h.click({importInstall: ""});
   h.click({importInstall: ""});
   assert.equal(h.requests.filter(item => item.url.endsWith("/install")).length, 1);
@@ -135,6 +147,9 @@ test("unsupported loaders and blocked scans remain visible without auto-install"
     await h.loaded(data);
     assert.equal(h.requests.length, 1);
     assert.equal(h.modalCalls, 0);
+    assert.equal(h.host.parentNode, null);
+    assert.equal(h.progress.phase, "failed");
+    assert.equal(h.progress.detailsLabel, "Что делать");
     assert.equal(h.host.querySelector("[data-import-details]").open, true);
     assert.equal(h.host.querySelector("[data-import-install]").disabled, true);
   }
@@ -155,6 +170,7 @@ test("preview renders a bounded file page and escapes archive-controlled text", 
   assert.equal((rendered().match(/<article/g) || []).length, 50);
   assert.doesNotMatch(rendered(), /<img/);
   assert.match(rendered(), /&lt;img/);
+  h.bottomDetails();
   h.click({importMore: ""});
   assert.equal((rendered().match(/<article/g) || []).length, 100);
   h.search("file119.jar");
@@ -164,7 +180,7 @@ test("preview renders a bounded file page and escapes archive-controlled text", 
 test("cancelling archive checking discards a late preview token without installing", async () => {
   const h = harness();
   const opening = h.open();
-  h.click({importClose: ""});
+  h.bottomCancel();
   h.requests[0].resolve(preview());
   await opening;
   assert.equal(h.requests.length, 2);
@@ -172,6 +188,7 @@ test("cancelling archive checking discards a late preview token without installi
   assert.deepEqual(JSON.parse(h.requests[1].options.body), {token: "token-one"});
   assert.equal(h.timers.size, 0);
   assert.equal(h.refreshes, 0);
+  assert.equal(h.progress, null);
 });
 
 test("navigation and unrelated dialogs preserve the import and its polling", async () => {
@@ -192,8 +209,82 @@ test("navigation and unrelated dialogs preserve the import and its polling", asy
   assert.equal(h.timers.size, 0);
   h.navigate("builds");
   assert.equal(h.host, panel);
-  assert.ok(panel.parentNode);
-  assert.equal(panel.querySelector("[data-import-close]").textContent, "Готово");
+  assert.equal(panel.parentNode, null);
+  assert.equal(h.progress, null, "Success must remove the bottom task too");
+  assert.equal(h.modalCalls, 1, "Only the unrelated explicit dialog should have opened");
+});
+
+test("completed import releases its token once without a review card or closing another dialog", async () => {
+  const h = harness();
+  h.navigate("home");
+  await h.loaded();
+  h.unrelatedDialog(true);
+  h.requests[1].resolve(preview({revision: 2, state: "complete", result: {name: "Pinned pack"},
+    scan: {status: "not-performed", message: "Scanner unavailable"}}));
+  await flush();
+  assert.equal(h.refreshes, 1);
+  assert.equal(h.view, "home");
+  assert.equal(h.dialog.open, true, "Completion closed a dialog owned by another screen");
+  assert.equal(h.modalCalls, 1, "Import opened an automatic modal");
+  assert.equal(h.host.parentNode, null);
+  assert.equal(h.progress, null);
+  assert.equal(h.timers.size, 0);
+  assert.deepEqual(h.requests.filter(item => /\/(cancel|discard)$/.test(item.url))
+    .map(item => ({url: item.url, body: JSON.parse(item.options.body)})),
+    [{url: "/api/build-import/discard", body: {token: "token-one"}}]);
+  assert.deepEqual(h.notices, [["Сборка «Pinned pack» импортирована. Scanner unavailable"]]);
+  h.requests.at(-1).resolve({ok: true});
+  await h.loaded(preview({token: "token-two", files: [{id: "manual", mode: "manual", required: true}]}));
+  assert.equal(h.requests.filter(item => item.url.endsWith("/discard")).length, 1, "The next import released the completed token again");
+});
+
+test("completion frees its preview even if refreshing the build list fails", async () => {
+  const h = harness();
+  h.onRefresh = async () => {throw new Error("offline");};
+  await h.loaded();
+  h.requests[1].resolve(preview({state: "complete"}));
+  await flush();
+  assert.equal(h.progress, null);
+  assert.equal(h.requests.at(-1).url, "/api/build-import/discard");
+  assert.equal(h.notices.at(-1)[1], true);
+  assert.match(h.notices.at(-1)[0], /Сборка создана, но список пока не обновился/);
+  assert.equal(h.requests.some(item => item.url.endsWith("/cancel")), false);
+});
+
+test("late completion refresh cannot clear a newer import or discard its token", async () => {
+  const h = harness(), refresh = deferred();
+  await h.loaded();
+  h.requests[1].resolve(preview({revision: 2, state: "installing"}));
+  await flush();
+  h.onRefresh = () => refresh.promise;
+  await h.tick();
+  h.requests[2].resolve({token: "token-one", revision: 3, state: "complete"});
+  await flush();
+  await h.loaded(preview({token: "token-two", files: [{id: "manual", mode: "manual", required: true}]}));
+  const newer = h.progress.id;
+  h.bottomDetails();
+  refresh.resolve();
+  await flush();
+  assert.equal(h.progress.id, newer);
+  assert.equal(h.progress.phase, "waiting");
+  assert.equal(h.dialog.open, true);
+  assert.deepEqual(h.requests.filter(item => /\/(cancel|discard)$/.test(item.url))
+    .map(item => JSON.parse(item.options.body)), [{token: "token-one"}]);
+});
+
+test("closing explicit file details preserves the waiting import and chosen optional files", async () => {
+  const h = harness();
+  await h.loaded(preview({files: [{id: "manual", mode: "manual", required: true},
+    {id: "optional", mode: "automatic", required: false}]}));
+  h.bottomDetails();
+  h.optional("optional", true);
+  h.click({importClose: ""});
+  assert.equal(h.dialog.open, false);
+  assert.equal(h.progress.phase, "waiting");
+  assert.equal(h.requests.length, 1, "Closing details discarded or cancelled an import");
+  h.bottomDetails();
+  assert.match(h.host.querySelector("[data-import-files]").innerHTML, /data-import-optional="optional" checked/);
+  assert.equal(h.modalCalls, 2);
 });
 
 test("a second archive never replaces a preparing or installing operation", async () => {
@@ -218,11 +309,15 @@ test("manual verification resumes automatically with selected optionals and shor
   const optional = {id: "extra", required: false, mode: "automatic", path: "mods/extra.jar"};
   await h.loaded(preview({files: [row, optional]}));
   assert.equal(h.requests.length, 1);
+  assert.equal(h.progress.phase, "waiting");
+  assert.equal(h.modalCalls, 0);
+  h.bottomDetails();
   h.optional("extra", true);
   h.click({importFile: "manual"});
   h.manual({name: "manual.jar", size: 20});
   h.requests[1].resolve(preview({revision: 2, files: [{...row, ready: true}, optional]}));
   await flush();
+  assert.equal(h.dialog.open, false, "Verified manual file continues in bottom progress");
   assert.deepEqual(JSON.parse(h.requests[2].options.body), {token: "token-one", revision: 2, optional: ["extra"]});
   h.requests[2].resolve({token: "token-one", revision: 3, state: "installing", progress: {done: 0, total: 2}});
   await flush();
@@ -255,6 +350,7 @@ test("manual file is submitted by token and file ID; installation waits for back
   const file = {name: "not-trusted-name.jar", size: 20};
   const row = {id: "source:123/456", name: "pinned.jar", required: true, mode: "manual", size: 20, ready: false};
   await h.loaded(preview({files: [row]}));
+  h.bottomDetails();
   h.click({importFile: row.id});
   h.manual(file);
   assert.equal(h.requests[1].url, "/api/build-import/manual?token=token-one&file=source%3A123%2F456");
@@ -270,6 +366,7 @@ test("manual file is submitted by token and file ID; installation waits for back
 test("invalid manual size does not upload, and mismatch keeps the required file blocked", async () => {
   const h = harness();
   await h.loaded(preview({files: [{id: "manual", mode: "manual", required: true, size: 20}]}));
+  h.bottomDetails();
   h.click({importFile: "manual"});
   h.manual({name: "wrong.jar", size: 21});
   assert.equal(h.requests.length, 1);
@@ -286,10 +383,11 @@ test("a pending manual upload can be cancelled without a late automatic install"
   const h = harness();
   const row = {id: "manual", mode: "manual", required: true, size: 20, ready: false};
   await h.loaded(preview({files: [row]}));
+  h.bottomDetails();
   h.click({importFile: "manual"});
   h.manual({name: "file.jar", size: 20});
   assert.equal(h.host.querySelector("[data-import-close]").disabled, false);
-  h.click({importClose: ""});
+  h.bottomCancel();
   assert.equal(h.requests[1].options.signal.aborted, true);
   h.requests[1].resolve(preview({revision: 2, files: [{...row, ready: true}]}));
   await flush();
@@ -301,6 +399,7 @@ test("an explicitly declared empty file is still sent for backend hash verificat
   const h = harness();
   const row = {id: "empty", mode: "manual", required: true, size: 0, path: "config/empty.txt"};
   await h.loaded(preview({files: [row]}));
+  h.bottomDetails();
   h.click({importFile: "empty"});
   const file = {name: "empty.txt", size: 0};
   h.manual(file);
@@ -319,6 +418,8 @@ test("a failed automatic install stops and only an explicit retry restarts it", 
   assert.equal(h.timers.size, 0);
   assert.equal(h.requests.filter(item => item.url.endsWith("/install")).length, 1);
   assert.equal(h.host.querySelector("[data-import-install]").hidden, false);
+  assert.equal(h.progress.phase, "failed");
+  h.bottomDetails();
   h.click({importInstall: ""});
   assert.deepEqual(JSON.parse(h.requests[2].options.body), {token: "token-one", revision: 2, optional: []});
 });
@@ -328,12 +429,13 @@ test("cancel acknowledgement keeps the token and allows a retry after terminal c
   await h.loaded();
   h.requests[1].resolve(preview({state: "installing"}));
   await flush();
-  h.click({importCancel: ""});
+  h.bottomCancel();
   h.requests[2].resolve({token: "token-one", state: "cancelled", message: "Cancelled"});
   await flush();
   assert.equal(h.requests.some(item => item.url.endsWith("/discard")), false);
   assert.equal(h.timers.size, 0);
   assert.equal(h.host.querySelector("[data-import-install]").disabled, false);
+  h.bottomDetails();
   h.click({importInstall: ""});
   assert.deepEqual(JSON.parse(h.requests[3].options.body), {token: "token-one", revision: 1, optional: []});
 });
@@ -342,9 +444,10 @@ test("a cancellation revision wins over a late accepted response and retry uses 
   const h = harness();
   await h.loaded();
   assert.equal(JSON.parse(h.requests[1].options.body).revision, 1);
-  h.click({importCancel: ""});
+  h.bottomCancel();
   h.requests[2].resolve({token: "token-one", revision: 3, state: "cancelled"});
   await flush();
+  h.bottomDetails();
   h.click({importInstall: ""});
   assert.equal(h.requests.filter(item => item.url.endsWith("/install")).length, 1, "Retry raced an unresolved install request");
   h.requests[1].resolve({token: "token-one", revision: 2, state: "installing"});

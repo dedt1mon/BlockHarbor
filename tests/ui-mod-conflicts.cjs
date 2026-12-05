@@ -8,273 +8,372 @@ const source = fs.readFileSync(path.join(__dirname, "..", "ui", "mod-conflicts.j
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const revision = letter => letter.repeat(64);
 
+function identity(file, id, changes = {}) {
+  return {file, id, name: id || file, version: "1.0", ids: id ? [id] : [], ...changes};
+}
+function finding(changes = {}) {
+  return {code: "declared-conflict", severity: "conflict", confidence: "confirmed",
+    source: identity("problem.jar", "problem", {name: "Same title"}),
+    target: identity("base.jar", "base", {name: "Same title"}),
+    related: [], relatedTotal: 0, constraint: ">=1", reason: "problem.jar declares a conflict with base.jar",
+    recommendation: "Compare both releases or use the ordinary mod switch with dependency checks.",
+    search: {query: "base", label: "Найти версии в каталоге"}, ...changes};
+}
 function report(changes = {}) {
   return {profile: {id: "a", name: "Build A", version: "1.20.1", loader: "fabric"}, revision: revision("a"),
-    conflicts: [], warnings: [], required: [], notice: "Metadata advice", status: "clear",
-    summary: {active: 1, disabled: 0, checked: 1, described: 1, unknown: 0, missing: 0, conflicts: 0, warnings: 0, partial: false}, ...changes};
+    conflicts: [], warnings: [], required: [], findings: [], notice: "Metadata advice", status: "clear",
+    summary: {active: 2, disabled: 0, checked: 2, described: 2, unknown: 0, missing: 0, conflicts: 0, warnings: 0, partial: false}, ...changes};
 }
-function warning(letter = "a", message = "A may conflict with B") {
+function problem(letter = "a", message = "problem.jar declares a conflict with base.jar") {
   const base = report();
-  return {...base, revision: revision(letter), warnings: [message], summary: {...base.summary, warnings: 1}};
+  return {...base, revision: revision(letter), conflicts: [message], findings: [finding({reason: message})],
+    summary: {...base.summary, conflicts: 1}};
 }
-function slot(pid = "a", compact = true) {
-  const children = new Map();
-  let markup = "";
-  const node = {dataset: {modConflicts: pid, modConflictsCompact: compact ? "1" : "0"}, hidden: false, focused: 0, scrolled: 0,
-    get innerHTML() {return markup;},
-    set innerHTML(value) {markup = value; children.clear();},
-    querySelector(selector) {
-      if (selector === "details") {
-        if (!markup.includes("<details")) return null;
-        if (!children.has(selector)) children.set(selector, {open: markup.includes("<details open")});
-      } else if (/data-mod-conflicts-action/.test(selector)) {
-        const action = selector.match(/="([^"]+)"/)[1];
-        if (!markup.includes('data-mod-conflicts-action="' + action + '"')) return null;
-        if (!children.has(selector)) children.set(selector, {disabled: false, dataset: {modConflictsAction: action},
-          closest(target) {return target === "[data-mod-conflicts]" ? node : this;},
-          focus() {node.focused++;},
-        });
-      }
-      return children.get(selector) || null;
-    },
-    scrollIntoView() {node.scrolled++;},
-  };
-  return node;
-}
+
 function harness() {
-  let view = "home", visible = [slot()], timerId = 0, plays = 0;
-  const requests = [], timers = new Map(), notices = [], dispatches = [], listeners = {};
-  const state = {active: "a", profiles: [{id: "a", name: "Build A", version: "1.20.1", loader: "fabric"}, {id: "b", name: "Build B", version: "1.21.1", loader: "neoforge"}], contents: {mods: [{name: "base.jar", size: 100}]}};
-  const context = {window: {}, state, get view() {return view;}, kind: "mods", URLSearchParams, AbortController,
-    document: {querySelectorAll() {return visible;}, addEventListener(type, callback) {listeners[type] = callback;}},
-    esc: value => String(value).replace(/[&<>"']/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]),
+  const requests = [], notices = [], modals = [], navigations = [], catalogs = [], listeners = {};
+  let scope = null, closeCallbacks = [];
+  const dialog = {open: false};
+  const search = {value: "", events: [], focused: 0,
+    dispatchEvent(event) {this.events.push(event.type);}, focus() {this.focused++;}};
+  const catalogInput = {value: ""};
+  const catalogForm = {submits: 0, querySelector() {return catalogInput;}, requestSubmit() {this.submits++;}};
+  const state = {active: "a", profiles: [report().profile, {id: "b", name: "Build B", version: "1.21.1", loader: "neoforge"}],
+    contents: {mods: [{name: "problem.jar", size: 100}, {name: "base.jar", size: 200}]}};
+  const context = {window: {}, state, view: "addons", kind: "errors", URLSearchParams, AbortController, Event,
+    document: {querySelector(selector) {
+      if (selector === "#dialog") return dialog;
+      if (selector === "[data-mod-conflicts-dialog]") return scope;
+      if (selector === "[data-care-search]") return context.view === "addons" && context.kind === "mods" ? search : null;
+      if (selector === "#dialog .catalog-search") return catalogs.length && scope === null ? catalogForm : null;
+      return null;
+    }, addEventListener(type, callback) {listeners[type] = callback;}},
+    ic: name => '<i data-icon="' + name + '"></i>',
+    modal(title, html, options) {
+      if (scope) scope.isConnected = false;
+      scope = {isConnected: true, innerHTML: "", dataset: {}};
+      dialog.open = true;
+      modals.push({title, html, options, scope});
+    },
+    whenDialogClosed(_dialog, _scope, callback) {closeCallbacks.push(callback);},
+    closeDialog() {
+      dialog.open = false;
+      if (scope) scope.isConnected = false;
+      const callbacks = closeCallbacks;
+      closeCallbacks = [];
+      callbacks.forEach(callback => callback());
+    },
     api(url, options) {
       let resolve, reject;
       const promise = new Promise((yes, no) => {resolve = yes; reject = no;});
       requests.push({url, options, resolve, reject});
       return promise;
     },
-    setTimeout(callback, delay) {timers.set(++timerId, {callback, delay}); return timerId;},
-    clearTimeout(id) {timers.delete(id);},
-    navigateFresh: async destination => {view = destination; visible = [slot(state.active, false)]; context.window.ModConflictsUI.mount();},
-    notice: (...args) => notices.push(args),
-    dispatch: async action => {
-      dispatches.push(action);
-      const pid = state.active;
-      if (await context.window.ModConflictsUI.beforePlay(pid, () => view === "home" && state.active === pid)) plays++;
+    navigateFresh: async destination => {navigations.push(destination); context.view = destination; return true;},
+    openModrinth(profile, category) {
+      catalogs.push({profile, category});
+      if (scope) scope.isConnected = false;
+      scope = null;
+      dialog.open = true;
     },
+    notice: (...args) => notices.push(args),
   };
   vm.createContext(context);
   vm.runInContext(source, context);
-  const ui = context.window.ModConflictsUI;
-  return {ui, requests, timers, state, notices, dispatches,
-    get node() {return visible[0];}, get plays() {return plays;},
-    show(pid, compact = true) {state.active = pid; view = compact ? "home" : "addons"; visible = [slot(pid, compact)]; return visible[0];},
-    before() {const pid = state.active; return ui.beforePlay(pid, () => view === "home" && state.active === pid);},
-    click(action) {const button = visible[0].querySelector('[data-mod-conflicts-action="' + action + '"]'); assert.ok(button, "Missing action: " + action); listeners.click({target: button});},
-    async tick() {const [id, timer] = timers.entries().next().value || []; assert.ok(timer); timers.delete(id); timer.callback(); await flush();},
+  return {ui: context.window.ModConflictsUI, context, state, requests, notices, modals, dialog, search, catalogs, catalogInput, catalogForm, navigations,
+    get node() {return scope;},
+    close: () => context.closeDialog(),
+    replaceModal() {if (scope) scope.isConnected = false; scope = null; dialog.open = true;},
+    async click(action, index = "0", position = "0", extra = {}) {
+      const owner = scope;
+      const element = {dataset: {modConflictsAction: action, finding: String(index), file: String(position)}, disabled: false,
+        closest(selector) {return selector === "[data-mod-conflicts-dialog]" ? owner : this;}, ...extra};
+      listeners.click({target: element, preventDefault() {}});
+      await flush();
+    },
+    async clickOpen(pid = "a") {
+      const element = {dataset: {modConflictsOpen: pid}, closest() {return this;}};
+      listeners.click({target: element, preventDefault() {}});
+      await flush();
+    },
   };
 }
 
-test("report validation rejects malformed counters, identities and mismatched summaries", () => {
-  const base = report();
-  assert.equal(Boolean(helpers.validReport(base, "a")), true);
+test("report validation rejects inconsistent, missing, oversized and malformed findings", () => {
+  const base = report(), issue = problem();
+  assert.equal(helpers.validReport(base, "a"), true);
+  assert.equal(helpers.validReport(issue, "a"), true);
   for (const bad of [null, {...base, profile: {id: "b"}}, {...base, revision: "untrusted"}, {...base, summary: true}, {...base, summary: []},
-    {...base, summary: {...base.summary, checked: "1"}}, {...base, summary: {...base.summary, active: -1}},
-    {...base, summary: {...base.summary, partial: "false"}}, {...base, summary: {...base.summary, checked: 2}},
+    {...base, summary: {...base.summary, checked: "2"}}, {...base, summary: {...base.summary, active: -1}},
+    {...base, summary: {...base.summary, partial: "false"}}, {...base, summary: {...base.summary, checked: 3}},
     {...base, summary: {...base.summary, described: 0}}, {...base, summary: {...base.summary, missing: 1}},
     {...base, conflicts: ["Mismatch"]}, {...base, warnings: [{}], summary: {...base.summary, warnings: 1}},
-    {...base, required: [{id: "x", installed: "false"}]},
-  ]) assert.equal(Boolean(helpers.validReport(bad, "a")), false, JSON.stringify(bad));
+    {...base, required: [{id: "x", installed: "false"}]}, {...base, findings: undefined}, {...base, notice: {}},
+    {...issue, findings: []}, {...base, findings: Array.from({length: 258}, () => finding())},
+    {...issue, findings: [finding({severity: "safe"})]}, {...issue, findings: [finding({confidence: "guessed"})]},
+    {...issue, findings: [finding({source: {file: "incomplete.jar"}})]}, {...issue, findings: [finding({related: [null]})]},
+    {...issue, findings: [finding({related: [identity("x.jar", "x")], relatedTotal: 0})]},
+    {...issue, findings: [finding({search: {query: "", label: "Search"}})]},
+    {...issue, findings: [finding({reason: "x".repeat(4097)})]},
+  ]) assert.equal(helpers.validReport(bad, "a"), false, JSON.stringify(bad));
 });
 
-test("disabled mods alone are not issues, while missing, unknown and partial analysis are", () => {
+test("disabled mods alone are clear; missing, unknown, partial and structured findings remain issues", () => {
   const base = report();
   assert.equal(helpers.hasIssues({...base, summary: {...base.summary, disabled: 5}}), false);
   assert.equal(helpers.hasIssues({...base, required: [{id: "library", installed: true}]}), false);
-  for (const data of [warning(), {...base, conflicts: ["A breaks B"]}, {...base, required: [{id: "library", installed: false}]},
-    {...base, summary: {...base.summary, unknown: 1}}, {...base, summary: {...base.summary, partial: true}}, {...base, unavailable: true}]) assert.equal(helpers.hasIssues(data), true);
+  for (const data of [problem(), {...base, required: [{id: "library", installed: false}]},
+    {...base, summary: {...base.summary, unknown: 1}}, {...base, summary: {...base.summary, partial: true}}, {...base, unavailable: true},
+    {...base, findings: [finding({code: "incomplete-analysis"})]}]) assert.equal(helpers.hasIssues(data), true);
 });
 
-test("module load has no reads; mount caches a clear report and play forces a new check", async () => {
+test("cards preserve exact filenames for identical names and escape every metadata field", () => {
+  const payload = '<img src=x onerror="globalThis.attacked=true">';
+  const row = finding({source: identity("problem.jar", "problem", {name: payload, version: payload}),
+    target: identity("base.jar", "base", {name: payload}), constraint: payload, reason: payload, recommendation: payload,
+    related: [identity(payload + ".jar", "extra")], relatedTotal: 2, search: {query: "base", label: payload}});
+  const html = helpers.findingMarkup(row, 0);
+  assert.doesNotMatch(html, /<img|<script|data-file="<|data-finding="</);
+  assert.match(html, /&lt;img/);
+  assert.match(html, /problem\.jar/);
+  assert.match(html, /base\.jar/);
+  assert.match(html, /Ещё файлов с этим ID: 1/);
+  assert.deepEqual(helpers.filesFor(finding({related: [identity("problem.jar", "problem"), identity("third.jar", "base")]})),
+    ["problem.jar", "base.jar", "third.jar"]);
+});
+
+test("module has no background reads, inline hosts or launch gate", async () => {
   const h = harness();
-  assert.equal(h.requests.length, 0);
   h.ui.mount();
-  assert.match(h.requests[0].url, /id=a&refresh=0/);
-  h.requests[0].resolve(report());
+  h.ui.invalidate("a");
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.ui.render, undefined);
+  assert.equal(h.ui.beforePlay, undefined);
+  assert.match(h.ui.button(h.state.profiles[0]), /data-mod-conflicts-open="a"/);
+  assert.match(h.ui.button({id: '"><img src=x>'}), /&quot;&gt;&lt;img/);
+  assert.equal(h.ui.button(null), "");
+  assert.equal(await h.ui.open("b"), null);
+  assert.equal(await h.ui.open("missing"), null);
+  assert.equal(h.requests.length, 0);
+});
+
+test("only explicit open creates a large modal and a fresh authenticated-API request", async () => {
+  const h = harness();
+  await h.clickOpen();
+  assert.equal(h.modals.length, 1);
+  assert.equal(h.modals[0].title, "Конфликты модов");
+  assert.equal(h.modals[0].options.size, "large");
+  assert.equal(h.node.dataset.status, "loading");
+  assert.match(h.requests[0].url, /^\/api\/mod-conflicts\?id=a&refresh=1$/);
+  h.requests[0].resolve(problem());
   await flush();
-  assert.equal(h.node.hidden, true);
+  assert.equal(h.node.dataset.status, "issues");
+  assert.match(h.node.innerHTML, /problem\.jar[\s\S]*base\.jar/);
+  assert.match(h.node.innerHTML, /Что можно сделать/);
+  assert.doesNotMatch(h.node.innerHTML, /data-mod-conflicts-action="(?:continue|disable|delete)"/);
   h.ui.mount();
   assert.equal(h.requests.length, 1);
-  const allowed = h.before();
-  assert.match(h.requests[1].url, /id=a&refresh=1/);
-  h.requests[1].resolve(report());
-  assert.equal(await allowed, true);
 });
 
-test("warnings require an explicit inline acknowledgement tied to the refreshed revision", async () => {
-  const h = harness();
-  const first = h.before();
-  h.requests[0].resolve(warning());
-  assert.equal(await first, false);
-  assert.equal(h.node.hidden, false);
-  assert.ok(h.node.querySelector('[data-mod-conflicts-action="continue"]'));
-  assert.match(h.node.innerHTML, /Проверь предупреждения перед запуском/);
-  assert.equal(h.plays, 0);
-  h.click("continue");
-  assert.deepEqual(h.dispatches, ["play"]);
-  h.requests[1].resolve(warning());
-  await flush();
-  assert.equal(h.plays, 1);
-});
-
-test("changed metadata revision requires a fresh warning acknowledgement", async () => {
-  const h = harness();
-  const first = h.before();
-  h.requests[0].resolve(warning("a"));
-  assert.equal(await first, false);
-  h.click("continue");
-  h.requests[1].resolve(warning("b", "A new conflict"));
-  await flush();
-  assert.equal(h.plays, 0);
-  assert.match(h.node.innerHTML, /A new conflict/);
-  h.click("continue");
-  h.requests[2].resolve(warning("b", "A new conflict"));
-  await flush();
-  assert.equal(h.plays, 1);
-});
-
-test("invalidation clears acknowledgement and ignores a late pre-mutation result", async () => {
-  const h = harness();
-  const first = h.before();
-  h.state.contents.mods = [{name: "new.jar", size: 200}];
-  h.ui.invalidate("a");
+test("closing the dialog aborts its check and discards a late result", async () => {
+  const h = harness(), pending = h.ui.open("a"), node = h.node;
+  h.close();
   assert.equal(h.requests[0].options.signal.aborted, true);
-  h.requests[0].resolve(report());
-  assert.equal(await first, false);
-  assert.doesNotMatch(h.node.innerHTML, /Заявленных конфликтов не найдено/);
-  await h.tick();
-  h.requests[1].resolve(warning("b"));
-  await flush();
-  assert.match(h.node.innerHTML, /Возможны конфликты/);
-  const next = h.before();
-  h.requests[2].resolve(warning("b"));
-  assert.equal(await next, false);
+  h.requests[0].resolve(problem("a", "Late closed result"));
+  assert.equal(await pending, null);
+  assert.doesNotMatch(node.innerHTML, /Late closed result|Заявленных конфликтов не найдено/);
+  h.ui.mount();
+  h.ui.invalidate("a");
+  assert.equal(h.requests.length, 1);
 });
 
-test("a changed version or inventory without an explicit invalidate cannot reuse a pending clear result", async () => {
-  for (const mutate of [h => {h.state.profiles[0].version = "1.21.1";}, h => {h.state.contents.mods.push({name: "new.jar", size: 400});}]) {
-    const h = harness();
-    const pending = h.before();
+test("replacing a modal or switching the active profile never paints or closes another modal", async () => {
+  for (const mode of ["modal", "profile"]) {
+    const h = harness(), pending = h.ui.open("a"), node = h.node;
+    if (mode === "modal") h.replaceModal();
+    else h.state.active = "b";
+    h.ui.mount();
+    assert.equal(h.requests[0].options.signal.aborted, true);
+    assert.equal(h.dialog.open, mode === "modal");
+    h.requests[0].resolve(problem("a", "Only profile A"));
+    assert.equal(await pending, null);
+    assert.doesNotMatch(node.innerHTML, /Only profile A/);
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("reopening and refreshing ignores superseded responses", async () => {
+  const h = harness();
+  const first = h.ui.open("a"), previous = h.node;
+  const second = h.ui.open("a");
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  h.requests[1].resolve(problem("b", "Current result"));
+  await second;
+  h.requests[0].resolve(report());
+  await first;
+  assert.notEqual(h.node, previous);
+  assert.match(h.node.innerHTML, /Current result/);
+  assert.doesNotMatch(h.node.innerHTML, /Заявленных конфликтов не найдено/);
+  await h.click("refresh");
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.node.dataset.status, "loading");
+  h.requests[2].resolve(report());
+  await flush();
+  assert.equal(h.node.dataset.status, "clear");
+});
+
+test("inventory invalidation refreshes only the open build and aborts old work", async () => {
+  const h = harness(), pending = h.ui.open("a");
+  h.ui.invalidate("b");
+  assert.equal(h.requests.length, 1);
+  h.state.contents.mods.push({name: "new.jar", size: 300});
+  h.ui.invalidate("a");
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[0].options.signal.aborted, true);
+  h.requests[1].resolve(problem("b", "After mutation"));
+  await flush();
+  h.requests[0].resolve(report());
+  await pending;
+  assert.match(h.node.innerHTML, /After mutation/);
+  h.close();
+  h.ui.invalidate("a");
+  assert.equal(h.requests.length, 2);
+});
+
+test("changes without invalidate cannot reuse a pending clear result", async () => {
+  for (const mutate of [h => {h.state.profiles[0].version = "1.21.1";}, h => {h.state.contents.mods.push({name: "new.jar", size: 300});}]) {
+    const h = harness(), pending = h.ui.open("a");
     mutate(h);
     h.requests[0].resolve(report());
-    assert.equal(await pending, false);
+    assert.equal(await pending, null);
     assert.doesNotMatch(h.node.innerHTML, /Заявленных конфликтов не найдено/);
     h.ui.mount();
     assert.equal(h.requests.length, 2);
-    h.requests[1].resolve(warning("b"));
+    h.requests[1].resolve({...problem("b"), profile: {...h.state.profiles[0]}});
     await flush();
-    assert.match(h.node.innerHTML, /Возможны конфликты/);
+    assert.equal(h.node.dataset.status, "issues");
   }
 });
 
-test("mount aborts a request for the prior inventory and starts one for the new inventory", async () => {
-  const h = harness();
-  h.ui.mount();
-  h.state.contents.mods = [{name: "different.jar", size: 300}];
-  h.ui.mount();
-  assert.equal(h.requests.length, 2);
-  assert.equal(h.requests[0].options.signal.aborted, true);
-  h.requests[1].resolve(warning("b"));
-  await flush();
-  h.requests[0].resolve(report());
-  await flush();
-  assert.match(h.node.innerHTML, /Возможны конфликты/);
+test("wrong profile, old version, malformed reports and request failures remain unknown", async () => {
+  for (const reply of [
+    request => request.resolve({...problem(), profile: {id: "b", version: "1.20.1", loader: "fabric"}}),
+    request => request.resolve({...report(), profile: {...report().profile, version: "1.19.4"}}),
+    request => request.resolve({...problem(), findings: []}),
+    request => request.reject(Error("Network unavailable")),
+  ]) {
+    const h = harness(), pending = h.ui.open("a");
+    reply(h.requests[0]);
+    assert.equal(await pending, null);
+    assert.equal(h.node.dataset.status, "unknown");
+    assert.match(h.node.innerHTML, /Проверка модов недоступна/);
+    assert.doesNotMatch(h.node.innerHTML, /Заявленных конфликтов не найдено/);
+    assert.match(h.node.innerHTML, /data-mod-conflicts-action="refresh"/);
+  }
+});
+
+test("unknown metadata stays visible and capped lists explicitly report omissions", async () => {
+  const h = harness(), pending = h.ui.open("a");
+  const base = report();
+  h.requests[0].resolve({...base, findings: Array.from({length: 100}, () => finding({severity: "unknown", confidence: "unknown"})),
+    summary: {...base.summary, described: 1, unknown: 1, partial: true}});
+  await pending;
+  assert.equal(h.node.dataset.status, "unknown");
+  assert.match(h.node.innerHTML, /Проверка неполная/);
+  assert.equal((h.node.innerHTML.match(/<article /g) || []).length, 80);
+  assert.match(h.node.innerHTML, /Ещё замечаний: 20/);
   assert.doesNotMatch(h.node.innerHTML, /Заявленных конфликтов не найдено/);
 });
 
-test("navigation to another profile prevents launch and never paints the previous profile's report", async () => {
-  const h = harness();
-  const pending = h.before();
-  const other = h.show("b");
-  h.requests[0].resolve(warning("a", "Only build A"));
-  assert.equal(await pending, false);
-  assert.doesNotMatch(other.innerHTML, /Only build A/);
-  h.ui.mount();
-  assert.match(h.requests[1].url, /id=b/);
-  h.requests[1].resolve(report({profile: h.state.profiles[1]}));
-  await flush();
-  assert.equal(other.hidden, true);
+test("show-file opens the ordinary mod manager with an exact filename and performs no mutation", async () => {
+  const h = harness(), pending = h.ui.open("a");
+  h.requests[0].resolve(problem());
+  await pending;
+  await h.click("file", 0, 1);
+  assert.equal(h.dialog.open, false);
+  assert.deepEqual(h.navigations, ["addons"]);
+  assert.equal(h.context.kind, "mods");
+  assert.equal(h.search.value, "base.jar");
+  assert.deepEqual(h.search.events, ["input"]);
+  assert.equal(h.search.focused, 1);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.catalogs.length, 0);
 });
 
-test("wrong-profile and failed API responses remain unknown instead of appearing clear", async () => {
-  for (const reply of [request => request.resolve(report({profile: {id: "b"}, warnings: ["Other profile secret"], summary: {...report().summary, warnings: 1}})), request => request.reject(Error("Network unavailable"))]) {
-    const h = harness();
-    const pending = h.before();
-    reply(h.requests[0]);
-    assert.equal(await pending, false);
-    assert.equal(h.node.dataset.status, "unknown");
-    assert.match(h.node.innerHTML, /Проверка модов недоступна/);
-    assert.doesNotMatch(h.node.innerHTML, /Other profile secret|Заявленных конфликтов не найдено/);
-    assert.equal(h.plays, 0);
-  }
+test("catalog actions preserve build/category and search mod IDs without choosing or installing a release", async () => {
+  const h = harness(), pending = h.ui.open("a");
+  h.requests[0].resolve(problem());
+  await pending;
+  await h.click("catalog");
+  assert.equal(h.catalogs.length, 1);
+  assert.equal(h.catalogs[0].profile.id, "a");
+  assert.equal(h.catalogs[0].category, "mods");
+  assert.equal(h.catalogInput.value, "base");
+  assert.equal(h.catalogForm.submits, 1);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.navigations.length, 0);
+  assert.equal(h.dialog.open, true);
 });
 
-test("a mutation invalidates a previously accepted warning even if its later metadata revision matches", async () => {
-  const h = harness();
-  const first = h.before();
-  h.requests[0].resolve(warning());
-  assert.equal(await first, false);
-  h.click("continue");
-  h.requests[1].resolve(warning());
+test("cancelled file navigation preserves a newer mod search and its focus", async () => {
+  const h = harness(), pending = h.ui.open("a");
+  h.requests[0].resolve(problem());
+  await pending;
+  let finishNavigation;
+  h.context.navigateFresh = () => new Promise(resolve => {finishNavigation = resolve;});
+  await h.click("file", 0, 1);
+  h.context.view = "addons";
+  h.context.kind = "mods";
+  h.search.value = "new user search";
+  finishNavigation(false);
   await flush();
-  assert.equal(h.plays, 1);
-  h.ui.invalidate("a");
-  const second = h.before();
-  h.requests[2].resolve(warning());
-  assert.equal(await second, false);
-  assert.ok(h.node.querySelector('[data-mod-conflicts-action="continue"]'));
+  assert.equal(h.search.value, "new user search");
+  assert.equal(h.search.focused, 0);
+  assert.deepEqual(h.search.events, []);
 });
 
-test("API failure offers a deliberate launch with unknown compatibility and still retries before that launch", async () => {
-  const h = harness();
-  const pending = h.before();
-  h.requests[0].reject(Error("Offline"));
-  assert.equal(await pending, false);
-  h.click("continue");
-  assert.match(h.requests[1].url, /refresh=1/);
-  h.requests[1].reject(Error("Still offline"));
+test("stale reports refresh before any guided action", async () => {
+  const h = harness(), pending = h.ui.open("a");
+  h.requests[0].resolve(problem());
+  await pending;
+  h.state.contents.mods[0].size++;
+  await h.click("file");
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.navigations.length, 0);
+  assert.equal(h.catalogs.length, 0);
+  h.requests[1].resolve(report());
   await flush();
-  assert.equal(h.plays, 1);
-  assert.equal(h.node.dataset.status, "unknown");
+  await h.click("file");
+  assert.equal(h.navigations.length, 0);
 });
 
-test("untrusted mod names, warnings, dependency names and notice text are escaped", async () => {
-  const h = harness();
-  h.show("a", false);
-  h.ui.mount();
-  const payload = '<img src=x onerror="globalThis.attacked=true">';
-  h.requests[0].resolve(report({warnings: [payload], conflicts: [payload], required: [{id: "x", name: payload, installed: false}], notice: payload,
-    summary: {...report().summary, warnings: 1, conflicts: 1, missing: 1}}));
-  await flush();
+test("disabled, stale-scope, invalid-index and different-profile actions do nothing", async () => {
+  const h = harness(), pending = h.ui.open("a");
+  h.requests[0].resolve(problem());
+  await pending;
+  await h.click("file", 0, 0, {disabled: true});
+  await h.click("file", 0, 0, {closest(selector) {return selector === "[data-mod-conflicts-dialog]" ? {} : this;}});
+  await h.click("file", -1);
+  await h.click("file", 80);
+  await h.click("file", 0, -1);
+  await h.click("file", 0, 2);
+  await h.click("catalog", "invalid");
+  h.state.active = "b";
+  await h.click("file");
+  await h.click("catalog");
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.navigations.length, 0);
+  assert.equal(h.catalogs.length, 0);
+});
+
+test("untrusted metadata and notices remain inert throughout modal rendering", async () => {
+  const h = harness(), pending = h.ui.open("a"), payload = '<img src=x onerror="globalThis.attacked=true">';
+  const data = problem();
+  data.findings[0] = finding({source: identity("problem.jar", "problem", {name: payload}), reason: payload, recommendation: payload});
+  data.notice = payload;
+  h.requests[0].resolve(data);
+  await pending;
   assert.doesNotMatch(h.node.innerHTML, /<img|<script/);
   assert.match(h.node.innerHTML, /&lt;img/);
-  assert.equal(h.node.querySelector('[data-mod-conflicts-action="continue"]'), null);
-});
-
-test("vanilla and BTA have no mod-advice reads, and stale continue actions cannot launch another profile", async () => {
-  const h = harness();
-  for (const loader of ["vanilla", "bta"]) {
-    h.state.profiles[0].loader = loader;
-    assert.equal(h.ui.render(h.state.profiles[0]), "");
-    assert.equal(await h.before(), true);
-  }
-  assert.equal(h.requests.length, 0);
-  h.state.profiles[0].loader = "fabric";
-  const pending = h.before();
-  h.requests[0].resolve(warning());
-  assert.equal(await pending, false);
-  h.state.active = "b";
-  h.click("continue");
-  assert.equal(h.dispatches.length, 0);
+  assert.equal(h.context.attacked, undefined);
 });

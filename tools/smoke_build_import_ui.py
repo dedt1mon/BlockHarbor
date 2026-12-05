@@ -1,7 +1,7 @@
 """Focused production import UI checks with local API fixtures, no game launch.
 
-Exercises lazy loading, automatic inline installation, manual verification,
-navigation during imports and responsive geometry. Not Windows/Minecraft acceptance.
+Exercises lazy loading, bottom-panel automatic installation, explicit manual
+verification, navigation and completed-preview cleanup. Not Windows acceptance.
 """
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ class Imports(FixtureAPI):
     def __init__(self, manual=True):
         super().__init__()
         self.import_calls = []
+        self.import_releases = []
+        self.import_session = None
         self.snapshots = 0
         self.manual = manual
         self.allow_complete = False
@@ -45,6 +47,7 @@ class Imports(FixtureAPI):
         self.import_calls.append(path)
         assert route.request.headers.get("authorization") == "Bearer " + TOKEN
         if path.endswith("/preview"):
+            self.import_session = self.pack["token"]
             result = self.pack
         elif path.endswith("/manual"):
             assert route.request.post_data_buffer == b"test"
@@ -52,6 +55,7 @@ class Imports(FixtureAPI):
             self.pack["revision"] += 1
             result = self.pack
         elif path.endswith("/install"):
+            assert route.request.post_data_json["token"] == self.import_session
             assert not self.manual or self.pack["files"][0]["ready"]
             assert route.request.post_data_json["revision"] == self.pack["revision"]
             assert route.request.post_data_json["optional"] == (["optional"] if self.manual else [])
@@ -59,16 +63,46 @@ class Imports(FixtureAPI):
             self.pack["state"] = "installing"
             chosen = set(route.request.post_data_json["optional"])
             total = sum(row.get("required", True) or row["id"] in chosen for row in self.pack["files"])
+            self.job.update(id="import-job", kind="build-import", busy=True, message="Устанавливаем файлы сборки…")
             result = {"token": self.pack["token"], "revision": self.pack["revision"], "state": "installing", "progress": {"done": 0, "total": total}}
         elif path.endswith("/state"):
             self.snapshots += 1
             self.pack["state"] = "complete" if self.allow_complete else "installing"
+            if self.allow_complete:
+                self.job.update(busy=False, ok=True, message="Сборка импортирована.")
             result = {"token": self.pack["token"], "revision": self.pack["revision"], "state": self.pack["state"], "result": {"id": "new-profile", "name": self.pack["name"]}, "scan": {"status": "not-performed", "message": "В этой тестовой среде антивирус не подключён."}}
         elif path.endswith("/discard"):
+            assert self.pack["state"] == "complete", "Active import was discarded"
+            token = route.request.post_data_json["token"]
+            assert token == self.import_session
+            self.import_releases.append(token)
+            self.import_session = None
             result = {"ok": True}
         else:
             raise AssertionError("Unexpected import request: " + path)
         route.fulfill(json=copy.deepcopy(result))
+
+
+def background_import(page):
+    """Only the shared bottom panel is visible during the ordinary import."""
+    page.locator("#downloadProgress").wait_for(state="visible")
+    assert page.locator("[data-download-title]").inner_text() == "Импорт сборки"
+    assert page.locator("#dialog").evaluate("el => !el.open"), "Import opened an unsolicited dialog"
+    assert page.locator("#buildImportHost, .build-import").count() == 0, "Import left a page or result card"
+    assert page.locator("#notice").is_hidden(), "Import restored a popup notification"
+    bounds = page.locator("#downloadProgress").evaluate("""el => {
+      const r = el.getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect();
+      return {left: r.left, top: r.top, right: r.right, bottom: innerHeight - r.bottom,
+        width: r.width, height: r.height, center: (r.left + r.right) / 2,
+        mainCenter: (main.left + main.right) / 2, mainLeft: main.left, mainRight: main.right,
+        position: getComputedStyle(el).position, overflow: el.scrollWidth > el.clientWidth + 1};
+    }""")
+    assert bounds["position"] == "fixed" and bounds["width"] > 0 and bounds["height"] > 0, bounds
+    assert bounds["top"] >= -1 and -1 <= bounds["bottom"] <= 40, bounds
+    assert abs(bounds["center"] - bounds["mainCenter"]) <= 2, bounds
+    assert bounds["left"] >= bounds["mainLeft"] + 17 and bounds["right"] <= bounds["mainRight"] - 17, bounds
+    assert not bounds["overflow"], bounds
+    geometry(page)
 
 
 def run(output, browser_path=None):
@@ -94,37 +128,48 @@ def run(output, browser_path=None):
                     page.locator('aside [data-view="builds"]').click()
                     before = page.locator("aside").bounding_box()
                     page.locator("#buildZipPick").set_input_files({"name": "renamed.zip", "mimeType": "application/zip", "buffer": b"fixture"})
-                    page.locator("[data-import-content]").wait_for(state="visible")
-                    assert page.locator("#dialog").evaluate("el => !el.open")
-                    assert page.locator("#buildImportHost .build-import").count() == 1
-                    assert page.locator(".build-import-file").count() == 50
                     if needs_manual:
+                        wait_for_ui(page, "document.querySelector('[data-download-details]').textContent === 'Добавить файлы'")
+                        background_import(page)
                         assert "/api/build-import/install" not in api.import_calls
-                        assert page.locator("[data-import-details]").evaluate("el => el.open")
-                        geometry(page)
+                        assert page.locator("[data-download-percent]").inner_text() == "Ожидание"
+                        assert page.locator("#downloadProgress progress").is_hidden()
                         page.screenshot(path=str(output / f"{width}x{height}-{scenario}-waiting.png"))
+                        page.locator("[data-download-details]").click()
+                        page.locator("#dialog .build-import").wait_for(state="visible")
+                        assert page.locator(".build-import-file").count() == 50
+                        assert page.locator("[data-import-details]").evaluate("el => el.open")
+                        geometry(page, dialog=True)
+                        page.screenshot(path=str(output / f"{width}x{height}-{scenario}-files.png"))
                         page.locator("[data-import-optional=optional]").check()
+                        page.locator("[data-import-close]").click()
+                        background_import(page)
+                        assert "/api/build-import/install" not in api.import_calls
+                        page.locator("[data-download-details]").click()
+                        assert page.locator("[data-import-optional=optional]").is_checked(), "Closing details lost the file selection"
                         page.locator("[data-import-file=manual]").click()
                         page.locator("[data-import-manual]").set_input_files({"name": "arbitrary-name.jar", "mimeType": "application/java-archive", "buffer": b"test"})
-                    wait_for_ui(page, "!document.querySelector('[data-import-cancel]').hidden")
+                    wait_for_ui(page, "!document.querySelector('[data-download-summary]').hidden && document.querySelector('[data-download-summary]').textContent.startsWith('Файлов: 0 из ')")
                     assert api.import_calls.count("/api/build-import/install") == 1
-                    assert page.locator("[data-import-install]").is_hidden()
-                    assert page.locator("#dialog").evaluate("el => !el.open")
-                    with page.expect_response(lambda response: "/api/build-import/state?" in response.url):
+                    background_import(page)
+                    page.screenshot(path=str(output / f"{width}x{height}-{scenario}-installing.png"))
+                    with page.expect_response(lambda response: response.url.endswith("/api/build-import/discard")):
                         page.locator('aside [data-view="home"]').click()
                         api.allow_complete = True
-                    page.locator('aside [data-view="builds"]').click()
-                    wait_for_ui(page, "view === 'builds' && document.querySelector('[data-import-close]')?.textContent === 'Готово'")
-                    assert page.locator("[data-import-scan] strong").inner_text() == "Сканирование не выполнено"
-                    assert page.locator("[data-import-files]").text_content().find("manual.jar") >= 0
+                    page.locator("#downloadProgress").wait_for(state="hidden")
+                    wait_for_ui(page, "document.querySelector('#dialog').open === false && !window.DownloadProgressUI.isActive()")
+                    assert api.import_session is None, "Completed preview was not released"
+                    assert api.import_releases == ["test-import-token"], api.import_releases
+                    assert page.evaluate("view") == "home", "Completion switched the selected page"
+                    assert page.locator("#buildImportHost, .build-import").count() == 0
                     assert api.snapshots >= 1
                     assert "/api/build-import/cancel" not in api.import_calls
-                    assert "/api/build-import/discard" not in api.import_calls
+                    assert api.import_calls.count("/api/build-import/discard") == 1
                     assert page.locator("#dialog").evaluate("el => !el.open")
+                    page.locator('aside [data-view="builds"]').click()
+                    assert page.locator("#buildImportHost, .build-import").count() == 0
                     geometry(page)
                     page.screenshot(path=str(output / f"{width}x{height}-{scenario}-complete.png"))
-                    page.locator("[data-import-close]").click()
-                    assert page.locator("#buildImportHost .build-import").count() == 0
                     assert page.locator("aside").bounding_box() == before
                     assert not api.errors, api.errors
                     assert not errors, errors

@@ -1,190 +1,210 @@
-/* Local metadata advice. It never disables or removes a player's mods. */
+/* On-demand mod advice. File changes remain in the ordinary content manager. */
 "use strict";
 (() => {
   const rows = value => Array.isArray(value) ? value : [];
-  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  const number = value => Number.isSafeInteger(value) && value >= 0;
+  const string = (value, max = 4096) => typeof value === "string" && value.length <= max;
+  const escapeText = value => String(value ?? "").replace(/[&<>"']/g,
+    char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]);
+  const titles = {
+    "declared-conflict": "Заявленная несовместимость модов", "duplicate-id": "Повтор одного мода",
+    "missing-dependency": "Не хватает обязательного мода", "dependency-version": "Неподходящая версия зависимости",
+    "dependency-unverified": "Версия зависимости не подтверждена", "game-version": "Другая версия Minecraft",
+    "platform-version": "Неподходящая версия Java или загрузчика", "platform-unverified": "Компонент игры не проверен",
+    "platform-conflict": "Несовместимость с компонентом игры", "wrong-loader": "Мод для другого загрузчика",
+    "server-only": "Серверный мод в клиентской сборке", "metadata-unreadable": "Описание мода недоступно",
+    "incomplete-analysis": "Проверка неполная",
+  };
+  function validIdentity(item) {
+    return item === null || Boolean(item && typeof item === "object" &&
+      ["file", "id", "name", "version"].every(key => string(item[key], 1024)) &&
+      Array.isArray(item.ids) && item.ids.length <= 16 && item.ids.every(id => string(id, 128)));
+  }
+  function validFinding(item) {
+    return Boolean(item && typeof item === "object" && string(item.code, 80) &&
+      ["conflict", "warning", "unknown"].includes(item.severity) &&
+      ["confirmed", "declared", "unknown"].includes(item.confidence) &&
+      validIdentity(item.source) && validIdentity(item.target) &&
+      Array.isArray(item.related) && item.related.length <= 8 && item.related.every(value => value && validIdentity(value)) &&
+      number(item.relatedTotal) && item.relatedTotal >= item.related.length &&
+      string(item.constraint) && string(item.reason) && string(item.recommendation) &&
+      (item.search === null || item.search && string(item.search.query, 240) && item.search.query.length > 0 && string(item.search.label, 100)));
+  }
   function hasIssues(report) {
-    return Boolean(report && (report.unavailable || rows(report.conflicts).length ||
+    return Boolean(report && (report.unavailable || rows(report.findings).length || rows(report.conflicts).length ||
       rows(report.warnings).length || rows(report.required).some(row => !row.installed) ||
-      count(report.summary?.unknown) || report.summary?.partial));
+      report.summary?.unknown || report.summary?.partial));
   }
   function validReport(report, pid) {
     const summary = report?.summary;
-    return Boolean(report && report.profile?.id === pid && typeof report.revision === "string" &&
+    return Boolean(report && report.profile?.id === pid && string(report.revision, 64) &&
       /^[a-f0-9]{64}$/.test(report.revision) && summary && typeof summary === "object" &&
       !Array.isArray(summary) && typeof summary.partial === "boolean" &&
-      ["active", "disabled", "checked", "described", "unknown", "missing", "conflicts", "warnings"]
-        .every(key => Number.isSafeInteger(summary[key]) && summary[key] >= 0) &&
-      summary.checked <= summary.active && summary.described <= summary.checked &&
-      summary.unknown === summary.active - summary.described &&
-      Array.isArray(report.conflicts) && report.conflicts.every(value => typeof value === "string") &&
-      Array.isArray(report.warnings) && report.warnings.every(value => typeof value === "string") &&
-      Array.isArray(report.required) && report.required.every(row => row && typeof row === "object" &&
-        typeof row.installed === "boolean") &&
+      ["active", "disabled", "checked", "described", "unknown", "missing", "conflicts", "warnings"].every(key => number(summary[key])) &&
+      summary.checked <= summary.active && summary.described <= summary.checked && summary.unknown === summary.active - summary.described &&
+      Array.isArray(report.conflicts) && report.conflicts.length <= 512 && report.conflicts.every(value => string(value, 8192)) &&
+      Array.isArray(report.warnings) && report.warnings.length <= 512 && report.warnings.every(value => string(value, 8192)) &&
+      Array.isArray(report.required) && report.required.length <= 4096 && report.required.every(row => row && typeof row === "object" && typeof row.installed === "boolean") &&
       summary.conflicts === report.conflicts.length && summary.warnings === report.warnings.length &&
-      summary.missing === report.required.filter(row => !row.installed).length);
+      summary.missing === report.required.filter(row => !row.installed).length &&
+      string(report.notice) && Array.isArray(report.findings) && report.findings.length <= 257 && report.findings.every(validFinding) &&
+      (!hasIssues(report) || report.findings.length > 0));
   }
-  if (typeof module !== "undefined" && module.exports) module.exports = {hasIssues, validReport};
+  function filesFor(finding) {
+    return [...new Set([finding.source, finding.target, ...rows(finding.related)].map(item => item?.file).filter(Boolean))].slice(0, 8);
+  }
+  function identityMarkup(item) {
+    if (!item) return "";
+    return '<div class="mod-conflict-identity"><strong>' + escapeText(item.name || item.id || item.file || "Компонент") + "</strong>" +
+      (item.version ? "<span>Версия: " + escapeText(item.version) + "</span>" : "") +
+      (item.id ? "<small>ID: " + escapeText(item.id) + "</small>" : item.ids.length ? "<small>ID в файле: " + item.ids.map(escapeText).join(", ") + "</small>" : "") +
+      (item.file ? '<code title="Имя файла">' + escapeText(item.file) + "</code>" : "") + "</div>";
+  }
+  function findingMarkup(finding, index) {
+    const files = filesFor(finding);
+    const confidence = {confirmed: "По метаданным", declared: "Возможная причина", unknown: "Нужно уточнить"}[finding.confidence];
+    const others = rows(finding.related).filter(item => ![finding.source?.file, finding.target?.file].includes(item.file));
+    return '<article class="mod-conflict-finding" data-severity="' + escapeText(finding.severity) + '">' +
+      '<div class="mod-conflict-title"><h3>' + escapeText(titles[finding.code] || "Проверка совместимости") + '</h3><span class="pill">' + confidence + "</span></div>" +
+      '<div class="mod-conflict-pair">' + identityMarkup(finding.source) + identityMarkup(finding.target) + "</div>" +
+      (others.length ? '<p class="mod-conflict-others">Также: ' + others.map(item => escapeText(item.file)).join(", ") + "</p>" : "") +
+      (finding.relatedTotal > rows(finding.related).length ? '<p class="mod-conflict-others">Ещё файлов с этим ID: ' + (finding.relatedTotal - finding.related.length) + ".</p>" : "") +
+      '<p class="mod-conflict-reason"><strong>Причина.</strong> ' + escapeText(finding.reason) + "</p>" +
+      (finding.constraint ? '<p class="mod-conflict-range">Условие автора: <code>' + escapeText(finding.constraint) + "</code></p>" : "") +
+      '<div class="mod-conflict-advice"><strong>Что можно сделать</strong><p>' + escapeText(finding.recommendation) + "</p></div>" +
+      '<div class="actions mod-conflict-actions">' + files.map((file, position) => '<button type="button" class="btn" data-mod-conflicts-action="file" data-finding="' + index + '" data-file="' + position + '">Показать ' + escapeText(file) + "</button>").join("") +
+      (finding.search ? '<button type="button" class="btn" data-mod-conflicts-action="catalog" data-finding="' + index + '">' + escapeText(finding.search.label) + "</button>" : "") + "</div></article>";
+  }
+  if (typeof module !== "undefined" && module.exports) module.exports = {hasIssues, validReport, validFinding, filesFor, findingMarkup};
   if (typeof window === "undefined") return;
 
-  const cache = new Map(), requests = new Map(), generations = new Map(), accepted = new Map();
-  const review = new Set();
-  let refreshTimer;
-  const text = value => esc(value ?? "");
-  function signature(pid) {
-    const profile = state?.profiles?.find(row => row.id === pid);
-    return JSON.stringify([profile?.version, profile?.loader,
-      state?.active === pid ? rows(state.contents?.mods).map(row => [row.name, row.size]) : null]);
+  let session = null;
+  const signature = pid => {
+    const profile = state?.profiles?.find(item => item.id === pid);
+    return JSON.stringify([profile?.name, profile?.version, profile?.loader, state?.active === pid ? rows(state.contents?.mods).map(row => [row.name, row.size]) : null]);
+  };
+  const current = value => Boolean(value && session === value && value.scope.isConnected &&
+    document.querySelector("[data-mod-conflicts-dialog]") === value.scope && document.querySelector("#dialog")?.open && state?.active === value.pid);
+  function dispose(value = session) {
+    value?.controller?.abort();
+    if (session === value) session = null;
   }
-  function slots(pid) {
-    return [...document.querySelectorAll("[data-mod-conflicts]")]
-      .filter(node => node.dataset.modConflicts === pid);
-  }
-  function remember(pid, value) {
-    cache.delete(pid);
-    cache.set(pid, value);
-    while (cache.size > 24) {
-      const oldest = cache.keys().next().value;
-      cache.delete(oldest);
-      accepted.delete(oldest);
-      review.delete(oldest);
+  function paint(value) {
+    if (!current(value)) return;
+    const report = value.report, loading = Boolean(value.controller);
+    const head = '<div class="mod-conflicts-toolbar"><p>' + escapeText(value.profile.name) + ' · ' + escapeText(value.profile.version) +
+      '</p><button type="button" class="btn" data-mod-conflicts-action="refresh"' + (loading ? " disabled" : "") + '>Повторить проверку</button></div>';
+    if (!report) {
+      value.scope.innerHTML = head + '<p class="mod-conflicts-status" role="status">Проверяем включённые моды и их зависимости…</p>';
+      value.scope.dataset.status = "loading";
+      return;
     }
-  }
-  function failure(pid) {
-    return {profile: {id: pid}, revision: "unavailable:" + signature(pid), unavailable: true,
-      conflicts: [], required: [], warnings: ["Не удалось проверить состав модов. Можно повторить проверку или запустить сборку, учитывая возможные конфликты."],
-      summary: {}, notice: "Результат проверки пока неизвестен."};
-  }
-  function group(title, values) {
-    const items = rows(values);
-    if (!items.length) return "";
-    return '<div class="mod-conflicts-group"><strong>' + text(title) + "</strong><ul>" +
-      items.slice(0, 40).map(value => "<li>" + text(value) + "</li>").join("") + "</ul>" +
-      (items.length > 40 ? "<p>Ещё записей: " + (items.length - 40) + ".</p>" : "") + "</div>";
-  }
-  function paint(pid) {
-    const cached = cache.get(pid);
-    const entry = cached?.signature === signature(pid) ? cached : null;
-    for (const node of slots(pid)) {
-      const compact = node.dataset.modConflictsCompact === "1";
-      if (!entry) {
-        node.hidden = compact;
-        node.innerHTML = '<p class="mod-conflicts-loading" role="status">Проверяем состав модов…</p>';
-        continue;
-      }
-      const data = entry.report, issues = hasIssues(data), summary = data.summary || {};
-      node.hidden = compact && !issues;
-      node.dataset.status = data.unavailable ? "unknown" : rows(data.conflicts).length || count(summary.missing) ? "conflicts" : issues ? "warnings" : "clear";
-      const reviewing = review.has(pid) && issues;
-      const title = data.unavailable ? "Проверка модов недоступна"
-        : issues ? "Возможны конфликты модов" : "Заявленных конфликтов не найдено";
-      const totals = data.unavailable ? "" : "Проверено активных JAR: " + count(summary.checked) +
-        (count(summary.disabled) ? " · Отключено: " + count(summary.disabled) : "") +
-        (count(summary.unknown) ? " · Без подтверждённых метаданных: " + count(summary.unknown) : "");
-      const pending = rows(data.required).filter(row => !row.installed)
-        .map(row => [row.name || row.id || row.filename, row.version].filter(Boolean).join(" · "));
-      const wasOpen = node.querySelector("details")?.open;
-      const details = group("Заявленные несовместимости", data.conflicts) +
-        group("Не хватает зависимостей", pending) + group("Предупреждения", data.warnings);
-      node.innerHTML = '<div class="mod-conflicts-heading"><strong>' + text(title) + "</strong>" +
-        '<button type="button" class="btn" data-mod-conflicts-action="refresh">Проверить</button></div>' +
-        (totals ? "<p>" + text(totals) + "</p>" : "") +
-        (details ? "<details" + (reviewing || wasOpen ? " open" : "") +
-          '><summary>Показать подробности</summary>' + details + "</details>" : "") +
-        (reviewing ? '<p class="mod-conflicts-review">Проверь предупреждения перед запуском. Игра может не запуститься или работать нестабильно.</p>' : "") +
-        '<p class="mod-conflicts-notice">' + text(data.notice || "Проверка учитывает метаданные модов. Конфликты поведения могут проявиться только в игре.") + "</p>" +
-        (compact && issues ? '<div class="actions"><button type="button" class="btn" data-mod-conflicts-action="mods">Открыть моды</button>' +
-          (reviewing ? '<button type="button" class="btn" data-mod-conflicts-action="continue">Запустить с предупреждениями</button>' : "") + "</div>" : "");
-      const check = node.querySelector('[data-mod-conflicts-action="refresh"]');
-      if (check) check.disabled = requests.has(pid);
+    if (report.unavailable) {
+      value.scope.dataset.status = "unknown";
+      value.scope.innerHTML = head + '<div class="mod-conflicts-empty" role="status"><h3>Проверка модов недоступна</h3><p>Не удалось получить полный результат. Повтори проверку. Совместимость модов пока неизвестна.</p></div>';
+      return;
     }
+    const summary = report.summary, findings = report.findings;
+    value.scope.dataset.status = summary.partial ? "unknown" : hasIssues(report) ? "issues" : "clear";
+    value.scope.innerHTML = head + '<p class="mod-conflicts-totals" role="status">Проверено активных JAR: ' + summary.checked + " из " + summary.active +
+      (summary.disabled ? " · Отключено: " + summary.disabled : "") + "</p>" +
+      (summary.partial ? '<p class="mod-conflicts-partial">Проверка неполная. Без подтверждённых метаданных: ' + summary.unknown + ".</p>" : "") +
+      '<div class="mod-conflicts-findings">' + (findings.length ? findings.slice(0, 80).map(findingMarkup).join("") :
+        '<div class="mod-conflicts-empty"><h3>' + (hasIssues(report) ? "Результат требует проверки" : "Заявленных конфликтов не найдено") + "</h3></div>") + "</div>" +
+      (findings.length > 80 ? '<p class="mod-conflicts-partial">Ещё замечаний: ' + (findings.length - 80) + ". Исправь показанные проблемы и повтори проверку.</p>" : "") +
+      '<p class="mod-conflicts-notice">' + escapeText(report.notice || "Проверка основана на метаданных модов. Конфликты поведения могут проявиться только в игре.") + "</p>";
   }
-  async function load(pid, refresh = false) {
-    const sig = signature(pid), cached = cache.get(pid);
-    if (!refresh && cached?.signature === sig) return cached.report;
-    if (!refresh && requests.get(pid)?.signature === sig) return requests.get(pid).promise;
-    requests.get(pid)?.controller.abort();
-    const generation = (generations.get(pid) || 0) + 1;
-    generations.set(pid, generation);
-    const controller = new AbortController();
-    const request = {controller, promise: null, signature: sig};
-    request.promise = (async () => {
-      let report;
-      try {
-        report = await api("/api/mod-conflicts?" + new URLSearchParams({id: pid, refresh: refresh ? "1" : "0"}), {signal: controller.signal});
-        if (!validReport(report, pid)) throw Error("Unexpected mod report");
-      } catch (error) {
-        if (error.name === "AbortError") return null;
-        report = failure(pid);
-      }
-      if (generations.get(pid) !== generation || signature(pid) !== sig) return null;
-      remember(pid, {signature: sig, report});
+  async function load(value) {
+    if (!current(value)) return null;
+    value.controller?.abort();
+    const controller = new AbortController(), sequence = ++value.sequence, sig = signature(value.pid);
+    value.profile = {...state.profiles.find(item => item.id === value.pid)};
+    value.controller = controller;
+    value.signature = sig;
+    value.report = null;
+    paint(value);
+    try {
+      const report = await api("/api/mod-conflicts?" + new URLSearchParams({id: value.pid, refresh: "1"}), {signal: controller.signal});
+      if (!validReport(report, value.pid) || report.profile.version !== value.profile.version ||
+          report.profile.loader !== value.profile.loader) throw Error("Unexpected mod report");
+      if (!current(value) || sequence !== value.sequence || signature(value.pid) !== sig) return null;
+      value.report = report;
       return report;
-    })().finally(() => {
-      if (requests.get(pid) === request) requests.delete(pid);
-      paint(pid);
-    });
-    requests.set(pid, request);
-    paint(pid);
-    return request.promise;
+    } catch (error) {
+      if (error.name !== "AbortError" && current(value) && sequence === value.sequence && signature(value.pid) === sig) value.report = {unavailable: true};
+      return null;
+    } finally {
+      if (value.controller === controller) value.controller = null;
+      if (current(value) && sequence === value.sequence && signature(value.pid) === sig) paint(value);
+    }
   }
-  function render(profile, compact = false) {
-    if (!profile || ["vanilla", "bta"].includes(profile.loader)) return "";
-    return '<section class="mod-conflicts" data-mod-conflicts="' + text(profile.id) +
-      '" data-mod-conflicts-compact="' + (compact ? "1" : "0") + '"' +
-      (compact ? " hidden" : "") + ' aria-label="Совместимость модов" aria-live="polite"></section>';
+  function open(pid) {
+    const profile = state?.profiles?.find(item => item.id === pid);
+    if (!profile || state.active !== pid) return Promise.resolve(null);
+    dispose();
+    modal("Конфликты модов", '<section class="mod-conflicts-dialog" data-mod-conflicts-dialog aria-label="Результат проверки модов"></section>', {size: "large"});
+    const value = {pid, profile: {...profile}, scope: document.querySelector("[data-mod-conflicts-dialog]"), sequence: 0, report: null, controller: null};
+    session = value;
+    whenDialogClosed(document.querySelector("#dialog"), value.scope, () => dispose(value));
+    return load(value);
+  }
+  function button(profile) {
+    return profile ? '<button type="button" class="btn" data-mod-conflicts-open="' + escapeText(profile.id) + '">' + ic("layers") + "Конфликты модов</button>" : "";
   }
   function mount() {
-    const ids = new Set([...document.querySelectorAll("[data-mod-conflicts]")].map(node => node.dataset.modConflicts));
-    for (const pid of ids) {
-      paint(pid);
-      load(pid).catch(() => {});
+    if (!session) return;
+    if (!current(session)) {
+      if (session.scope.isConnected && document.querySelector("[data-mod-conflicts-dialog]") === session.scope &&
+          document.querySelector("#dialog")?.open && state?.active !== session.pid) closeDialog();
+      return dispose();
     }
+    if (session.signature !== signature(session.pid)) load(session).catch(() => {});
   }
   function invalidate(pid) {
-    cache.delete(pid);
-    accepted.delete(pid);
-    review.delete(pid);
-    generations.set(pid, (generations.get(pid) || 0) + 1);
-    requests.get(pid)?.controller.abort();
-    requests.delete(pid);
-    clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(mount, 150);
+    if (session?.pid !== pid) return;
+    if (!current(session)) return dispose();
+    load(session).catch(() => {});
   }
-  async function beforePlay(pid, isCurrent) {
-    const profile = state?.profiles?.find(row => row.id === pid);
-    if (!profile || ["vanilla", "bta"].includes(profile.loader)) return isCurrent();
-    const report = await load(pid, true);
-    if (!report || !isCurrent()) return false;
-    if (!hasIssues(report) || accepted.get(pid) === report.revision) {
-      review.delete(pid);
-      paint(pid);
-      return true;
+  async function showFile(pid, file) {
+    closeDialog();
+    kind = "mods";
+    if (await navigateFresh("addons") !== true) return;
+    if (state?.active !== pid || view !== "addons" || kind !== "mods") return;
+    const input = document.querySelector("[data-care-search]");
+    if (!input) return;
+    input.value = file;
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    input.focus();
+  }
+  async function action(element) {
+    const value = session;
+    if (!current(value) || element.closest("[data-mod-conflicts-dialog]") !== value.scope) return;
+    if (element.dataset.modConflictsAction === "refresh") return load(value);
+    if (value.controller || !value.report || value.report.unavailable) return;
+    if (value.signature !== signature(value.pid)) return load(value);
+    const index = Number(element.dataset.finding);
+    if (!Number.isSafeInteger(index) || index < 0 || index >= 80) return;
+    const finding = value.report.findings[index];
+    if (!finding) return;
+    if (element.dataset.modConflictsAction === "file") {
+      const position = Number(element.dataset.file), files = filesFor(finding);
+      if (!Number.isSafeInteger(position) || position < 0 || position >= files.length) return;
+      return showFile(value.pid, files[position]);
     }
-    review.add(pid);
-    paint(pid);
-    const node = slots(pid).find(node => node.dataset.modConflictsCompact === "1");
-    node?.scrollIntoView?.({block: "nearest", behavior: "smooth"});
-    node?.querySelector('[data-mod-conflicts-action="continue"]')?.focus({preventScroll: true});
-    return false;
+    if (element.dataset.modConflictsAction === "catalog" && finding.search) {
+      const profile = state.profiles.find(item => item.id === value.pid);
+      dispose(value);
+      openModrinth(profile, "mods");
+      const form = document.querySelector("#dialog .catalog-search"), input = form?.querySelector("input[type=search]");
+      if (input) { input.value = finding.search.query.slice(0, 120); form.requestSubmit(); }
+    }
   }
   document.addEventListener("click", event => {
-    const button = event.target.closest?.("[data-mod-conflicts-action]");
-    if (!button || button.disabled) return;
-    const pid = button.closest("[data-mod-conflicts]")?.dataset.modConflicts;
-    if (!pid || state?.active !== pid) return;
-    const action = button.dataset.modConflictsAction;
-    if (action === "refresh") {
-      load(pid, true).catch(() => {});
-    } else if (action === "mods") {
-      kind = "mods";
-      navigateFresh("addons").catch(error => notice(error.message, true));
-    } else if (action === "continue" && view === "home" && review.has(pid)) {
-      const report = cache.get(pid)?.report;
-      if (!report || !hasIssues(report)) return;
-      accepted.set(pid, report.revision);
-      dispatch("play").catch(error => notice(error.message, true));
-    }
+    const element = event.target.closest?.("[data-mod-conflicts-open], [data-mod-conflicts-action]");
+    if (!element || element.disabled) return;
+    event.preventDefault();
+    const result = element.dataset.modConflictsOpen ? open(element.dataset.modConflictsOpen) : action(element);
+    Promise.resolve(result).catch(error => notice(error.message, true));
   });
-  window.ModConflictsUI = {render, mount, invalidate, beforePlay};
+  window.ModConflictsUI = {button, open, mount, invalidate};
 })();

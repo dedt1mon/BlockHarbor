@@ -36,7 +36,7 @@ jobs:
           bh_browser="$(command -v google-chrome)"
           test -x "$bh_browser"
           python tools/smoke_build_import_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/import
-      - name: Inline mod conflict warnings
+      - name: Mod conflict dialog and guided fixes
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         shell: bash
         run: |

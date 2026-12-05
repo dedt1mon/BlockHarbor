@@ -75,6 +75,7 @@ class Metadata:
     rules: list = field(default_factory=list)
     nested: list = field(default_factory=list)
     server_only: bool = False
+    other_loaders: set = field(default_factory=set)
 
 
 def installation_profile(store, pid):
@@ -267,6 +268,13 @@ def _metadata(path, stamp, loader):
         with metadata_zip(path) as jar:
             result = _read(jar, loader)
             result.direct.update(result.provided)
+            if not result.provided and not result.server_only:
+                for other in _LABELS:
+                    if other == loader:
+                        continue
+                    candidate = _read(jar, other)
+                    if candidate.provided or candidate.server_only:
+                        result.other_loaders.add(other)
             left = 16 * 1024 * 1024
             for name in result.nested[:128]:
                 if not isinstance(name, str) or name not in jar.NameToInfo:
@@ -375,14 +383,42 @@ def _finish_report(result):
     return result
 
 
-def _evaluate_report(profile, existing, additions, mods, *, budget=None):
+def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain=False):
     """Evaluate an already read snapshot; an advisory may bound its work."""
     result = report()
+    if explain:
+        result["findings"] = []
+
+    def identity(filename, key=""):
+        meta = mods.get(filename)
+        direct = sorted(meta.direct) if meta else []
+        selected = key if meta and key in meta.provided else direct[0] if len(direct) == 1 else ""
+        label, version = meta.provided[selected] if selected else (filename or key, "")
+        return {"file": filename, "id": selected or key, "name": label,
+                "version": version, "ids": direct[:16]}
+
+    def finding(code, severity, reason, recommendation, *, source="", target="",
+                key="", bounds="", confidence="confirmed", related=(), search="",
+                search_label="Найти версии в каталоге", target_version=None):
+        if not explain:
+            return
+        peer = identity(target, key) if target or key else None
+        if peer is not None and target_version is not None:
+            peer["version"] = str(target_version)[:128]
+        result["findings"].append({
+            "code": code, "severity": severity, "confidence": confidence,
+            "source": identity(source) if source else None, "target": peer,
+            "related": [identity(name, key) for name in list(related)[:8]],
+            "relatedTotal": len(related), "constraint": bounds[:1200],
+            "reason": reason[:1800], "recommendation": recommendation[:1200],
+            "search": {"query": search[:120], "label": search_label} if search else None,
+        })
 
     def bounded():
         return budget is not None and (
             budget < 0 or len(result["warnings"]) + len(result["conflicts"]) >= 256
             or len(result["required"]) + len(result["optional"]) >= 4096
+            or explain and len(result["findings"]) >= 256
         )
 
     def incomplete():
@@ -412,13 +448,25 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None):
             result["conflicts"].append(
                 f"{name} предназначен только для выделенного сервера и не загружается клиентом Minecraft."
             )
-        if incoming and not meta.provided and not meta.server_only:
+            finding("server-only", "conflict", result["conflicts"][-1],
+                    "Выбери клиентский выпуск этого мода для версии Minecraft и загрузчика сборки. Серверный файл можно отключить в списке модов; его зависимости проверяются перед изменением.", source=name)
+        if incoming and not meta.provided and not meta.server_only and meta.other_loaders:
+            alternatives = ", ".join(sorted(meta.other_loaders))
+            result["warnings"].append(
+                f"{name}: найдено описание для {alternatives}, но нет читаемого описания для {loader}."
+            )
+            finding("wrong-loader", "warning", result["warnings"][-1],
+                    "Найди выпуск этого мода для загрузчика выбранной сборки. Если автор поддерживает только другой загрузчик, используй отдельную сборку с ним или отключи файл через список модов.",
+                    source=name, key=loader, confidence="declared")
+        elif incoming and not meta.provided and not meta.server_only:
             result["warnings"].append(
                 f"{name}: в архиве нет читаемого описания зависимостей для этого загрузчика."
             )
+            finding("metadata-unreadable", "unknown", result["warnings"][-1],
+                    "Проверь, что это JAR для выбранного загрузчика. Найди оригинальный выпуск у автора и сравни требования. После замены или отключения файла повтори проверку.", source=name, confidence="unknown")
         if incoming:
             # Multiple mods may bundle the same nested library.
-            for key in meta.direct:
+            for key in sorted(meta.direct):
                 if bounded():
                     return incomplete()
                 if key in duplicate_ids:
@@ -432,6 +480,10 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None):
                     result["conflicts"].append(
                         f"{names}{extra} объявляют один мод ({key}). Оставь один из файлов."
                     )
+                    finding("duplicate-id", "conflict", result["conflicts"][-1],
+                            "Оставь включённым один подходящий выпуск с этим ID. Открой файлы ниже, сравни версии и отключи повтор через переключатель: существующая проверка предупредит, если от него зависят другие моды.",
+                            source=roots[0], target=roots[1], key=key, related=roots,
+                            search=key)
         for relation, key, bounds in meta.rules:
             if budget is not None:
                 budget -= 1 + 5 * len(providers.get(key, ()))
@@ -449,16 +501,28 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None):
                         result["conflicts"].append(
                             f"{name} требует {key} {expr}. В сборке используется {version or matches[0][2]}."
                         )
+                        finding("platform-version", "conflict", result["conflicts"][-1],
+                                "Выбери выпуск мода, поддерживающий текущие Minecraft и загрузчик. Если нужна другая версия Java или загрузчика, сначала подготовь отдельную совместимую сборку и проверь её состав.",
+                                source=name, key=key, bounds=expr, target_version=version or matches[0][2],
+                                search=next(iter(sorted(meta.direct)), ""))
                     elif relation == "required" and True not in states:
                         result["warnings"].append(
                             f"{name} требует {key} {expr}. Версия этой части сборки пока не подтверждена. Подготовь игру и повтори проверку."
                         )
+                        finding("platform-unverified", "unknown", result["warnings"][-1],
+                                "Подготовь компоненты игры и повтори проверку. Пока версия Java или загрузчика не подтверждена, соответствие этому требованию остаётся неизвестным.",
+                                source=name, key=key, bounds=expr, confidence="unknown", target_version=version)
                     elif relation in ("hard", "soft") and any(value is not False for value in states):
                         group = "conflicts" if relation == "hard" and all(value is True for value in states) else "warnings"
                         result[group].append(
                             f"{name}: несовместимость с {key} {expr}."
                             if group == "conflicts" else f"{name}: возможна несовместимость с {key} {expr}."
                         )
+                        finding("platform-conflict", "conflict" if group == "conflicts" else "warning", result[group][-1],
+                                "Найди выпуск мода без этой несовместимости для текущей сборки. Если подходящего выпуска нет, отключи этот мод через список модов с проверкой зависимостей.",
+                                source=name, key=key, bounds=expr,
+                                confidence="confirmed" if all(value is True for value in states) else "unknown",
+                                target_version=version, search=next(iter(sorted(meta.direct)), ""))
                 continue
             matches = providers.get(key, [])
             if not incoming and not any(f in additions for f, _, _ in matches):
@@ -482,16 +546,26 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None):
                         result["conflicts"].append(
                             f"{name} несовместим с {description} ({key} {expr}). Выбери другую версию или убери конфликтующий мод."
                         )
+                        group, severity = "conflicts", "conflict"
                     else:
                         result["warnings"].append(
                             f"{name}: возможна несовместимость с {description} ({key} {expr})."
                         )
+                        group, severity = "warnings", "warning"
+                    finding("declared-conflict", severity, result[group][-1],
+                            ("Автор указал несовместимое сочетание. Сравни выпуски обоих модов и выбери сочетание без этого ограничения. Если его нет, выбери, какой из двух модов оставить, и отключи второй через список модов с проверкой зависимостей."
+                             if yes is not None else "Указана возможная несовместимость, но версия или диапазон не распознаны. Проверь требования обоих выпусков у авторов; пока не выбирай замену только по этому предположению."),
+                            source=name, target=file, key=key, bounds=expr,
+                            confidence="confirmed" if yes is True and definite else "unknown" if yes is None else "declared", search=key)
                 continue
             found = [f for f, _, v in matches if _any_match(v, bounds) is not False]
             if relation == "required" and found and not any(_any_match(v, bounds) is True for _, _, v in matches):
                 result["warnings"].append(
                     f"{name} требует {key} {expr}. Не удалось подтвердить соответствие версии по описанию файла."
                 )
+                finding("dependency-unverified", "unknown", result["warnings"][-1],
+                        "Проверь точную версию зависимого файла и требование автора. Каталог проверит версию Minecraft, загрузчик и зависимости выбранного выпуска; одно совпадение названия не подтверждает совместимость.",
+                        source=name, target=found[0], key=key, bounds=expr, confidence="unknown", search=key)
             if incoming and key != "minecraft":
                 group = "required" if relation == "required" else "optional"
                 result[group].append(
@@ -505,6 +579,10 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None):
                         "recommended": relation == "recommended",
                     }
                 )
+                if relation == "required" and not matches:
+                    finding("missing-dependency", "conflict", f"{name} требует {key} {expr}; включённый мод с таким ID не найден.",
+                            "Найди эту зависимость в каталоге и выбери выпуск, который подходит версии Minecraft, загрузчику и указанному диапазону. Перед установкой каталог проверит файл и его обязательные зависимости. Затем повтори проверку конфликтов.",
+                            source=name, key=key, bounds=expr, search=key, search_label="Найти зависимость")
             if (
                 relation == "required"
                 and matches
@@ -517,6 +595,12 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None):
                     if key == "minecraft"
                     else f"{name} требует {key} {expr}. У {other} другая версия."
                 )
+                finding("game-version" if key == "minecraft" else "dependency-version",
+                        "conflict" if key == "minecraft" else "warning", result[group][-1],
+                        ("Найди выпуск этого мода для версии Minecraft выбранной сборки. Для другой версии игры создай отдельную сборку, сохранив текущие миры."
+                         if key == "minecraft" else "Выбери выпуск зависимости в указанном диапазоне, совместимый с Minecraft и загрузчиком. Проверь требования остальных модов к этой же зависимости перед заменой."),
+                        source=name, target=matches[0][0], key=key, bounds=expr,
+                        target_version=matches[0][2], search=next(iter(sorted(meta.direct)), "") if key == "minecraft" else key)
     return _finish_report(result)
 
 
@@ -534,9 +618,9 @@ def _reparse_stat(value):
 def instance_report(store, pid, *, refresh=False):
     """Return a bounded offline advisory for enabled JARs in one build.
 
-    UI polling reuses a directory/profile snapshot for at most one second. An
-    unchanged stat inventory then reuses the report. Explicit refresh (including
-    a pre-play check) reads descriptors again even if an external editor restored
+    Cached API reads may reuse a directory/profile snapshot for one second. An
+    unchanged stat inventory then reuses the report. Explicit dialog checks
+    read descriptors again even if an external editor restored
     timestamps. No game code, network access, or full-content hashes are used.
     This advisory never replaces the strict installation/mutation checks.
     """
@@ -624,7 +708,7 @@ def instance_report(store, pid, *, refresh=False):
             metadata[name] = (stamp, meta)
             records[name] = meta
         additions = {name: folder / name for name in records}
-        result = _evaluate_report(verified_profile, {}, additions, records, budget=100000)
+        result = _evaluate_report(verified_profile, {}, additions, records, budget=100000, explain=True)
         described = sum(
             bool(value.provided) or value.server_only for value in records.values()
         )
@@ -636,7 +720,16 @@ def instance_report(store, pid, *, refresh=False):
         evaluation_partial = result.pop("partial", False)
         partial = bool(unreadable or limited or resume or evaluation_partial or unknown)
         result = _finish_report(result)
-        semantic = [(name, sorted(meta.provided.items()), sorted(meta.direct), meta.rules, meta.server_only)
+        if partial:
+            result["findings"].append({
+                "code": "incomplete-analysis", "severity": "unknown", "confidence": "unknown",
+                "source": None, "target": None, "related": [], "relatedTotal": 0,
+                "constraint": "", "reason": "Часть файлов или условий совместимости не удалось проверить полностью.",
+                "recommendation": "Проверь карточки непрочитанных модов и повтори проверку после исправления файлов. Пока результат неполный, отсутствие других конфликтов не подтверждено.",
+                "search": None,
+            })
+        semantic = [(name, sorted(meta.provided.items()), sorted(meta.direct), meta.rules,
+                     meta.server_only, sorted(meta.other_loaders))
                     for name, meta in records.items()]
         revision = hashlib.sha256(json.dumps(
             {"snapshot": fingerprint, "metadata": semantic, "partial": partial},

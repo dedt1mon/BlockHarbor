@@ -8,7 +8,7 @@
   const preparationActions = new Set(["play", "create", "prepareSteam", "enableSteam"]);
   const terminalItems = new Set(["installed", "already_installed", "incompatible", "error", "cancelled", "needs_review"]);
   const remembered = new Map(), preparing = new Map();
-  let current = null, model = null, cancelling = "";
+  let current = null, model = null, cancelling = "", importTask = null;
   const requestedCancellations = new Set();
   const panel = document.querySelector("#downloadProgress");
   if (!panel) return;
@@ -25,7 +25,7 @@
   function actionFor(job) { return job?.action || remembered.get(job?.id) || ""; }
   function isContentJob(job) {
     if (!job?.busy) return false;
-    if (job.kind === "catalog-install" || installActions.has(actionFor(job))) return true;
+    if (["catalog-install", "build-import"].includes(job.kind) || installActions.has(actionFor(job))) return true;
     // The game downloader reports its real stage and byte/file counts in this
     // message. Do not turn the complete play/login/game session into progress.
     return preparationActions.has(actionFor(job)) && /^(Скачиваем |Загружаем |Повторяем загрузку |Повтор загрузки |Резервный источник |Устанавливаем Java |Восстанавливаем недостающий файл |Проверяем локальные файлы игры|Подготовка файлов (?:Minecraft и Java|NeoForge)|Подготовка зависимостей NeoForge|Подготовка mappings Minecraft|Готовим гардероб в игре:|Библиотеки(?:[ ·…]|$)|Ресурсы игры(?:[ ·…]|$)|Установка Java(?:[ ·…]|$)|Настраиваем (?:загрузчик|Fabric|Quilt|NeoForge))/.test(job.message || "");
@@ -40,7 +40,40 @@
       return true;
     });
   }
+  function describeImport(job) {
+    if (!importTask) return null;
+    const pending = importTask;
+    const total = Number(pending.progress?.total), done = Number(pending.progress?.done);
+    const counted = Number.isFinite(done) && done >= 0 && Number.isFinite(total) && total > 0;
+    const paused = ["waiting", "failed", "cancelled"].includes(pending.phase);
+    const result = {
+      title: "Импорт сборки", message: pending.message || "Проверяем архив сборки…",
+      metric: "", summary: counted ? `Файлов: ${Math.min(done, total)} из ${total}` : "",
+      value: counted ? Math.min(done, total) : null, maximum: counted ? total : 1,
+      details: "import", detailsLabel: pending.detailsLabel || "Подробнее", paused,
+      percentage: paused ? "Ожидание" : "",
+      cancel: typeof pending.cancel === "function" ? {type: "import", id: pending.id,
+        label: pending.cancelLabel || "Отменить", requested: Boolean(pending.cancelling)} : null,
+    };
+    // Only this import's accepted job may lend its transfer counters. An
+    // unrelated download must not become the target of the import's Cancel.
+    const task = pending.phase === "installing" && job?.busy && job.kind === "build-import"
+      ? tasksFor(job).find(row => row.category !== "launcher-update" && row.state === "downloading")
+        || tasksFor(job).find(row => row.category !== "launcher-update") : null;
+    if (task) {
+      const size = finite(task.total), received = finite(task.bytes);
+      result.message = (task.state === "queued" ? "В очереди: " : task.state === "verifying" ? "Проверяем: " : "Скачиваем: ") + (task.title || "Файл");
+      result.metric = size ? bytes(received) + " / " + bytes(size) : received ? bytes(received) : "";
+      result.value = size ? Math.min(received, size) : null;
+      result.maximum = size || 1;
+      if (size) result.metric = Math.min(100, Math.floor(received / size * 100)) + "% · " + result.metric;
+      if (task.state === "downloading" && finite(task.rate)) result.metric += (result.metric ? " · " : "") + bytes(task.rate) + "/с";
+    }
+    return result;
+  }
   function describe(job) {
+    const importing = describeImport(job);
+    if (importing) return importing;
     const tasks = tasksFor(job), contentJob = isContentJob(job);
     const task = tasks.find(row => row.category !== "launcher-update" && row.state === "downloading")
       || tasks.find(row => row.category !== "launcher-update")
@@ -126,14 +159,15 @@
     find("[data-download-title]").textContent = model.title;
     find("[data-download-message]").textContent = model.message;
     const percentage = find("[data-download-percent]");
-    if (percentage) percentage.textContent = model.value === null ? "Подготовка…"
-      : Math.max(0, Math.min(100, Math.floor(model.value / model.maximum * 100))) + "%";
+    if (percentage) percentage.textContent = model.percentage || (model.value === null ? "Подготовка…"
+      : Math.max(0, Math.min(100, Math.floor(model.value / model.maximum * 100))) + "%");
     const metric = find("[data-download-metric]"), summary = find("[data-download-summary]");
     metric.textContent = model.metric;
     metric.hidden = !model.metric;
     summary.textContent = model.summary;
     summary.hidden = !model.summary;
     const progress = find("progress");
+    progress.hidden = Boolean(model.paused);
     progress.max = model.maximum;
     if (model.value === null) progress.removeAttribute("value");
     else progress.value = model.value;
@@ -141,7 +175,7 @@
     const details = find("[data-download-details]"), cancel = find("[data-download-cancel]");
     const batchVisible = Boolean(document.querySelector("#dialog[open] .batch-panel"));
     details.hidden = !model.details || model.details === "batch" && batchVisible;
-    details.textContent = "Подробнее";
+    details.textContent = model.detailsLabel || "Подробнее";
     cancel.hidden = !model.cancel;
     const key = cancelKey(model.cancel);
     cancel.disabled = Boolean(key && (cancelling === key || requestedCancellations.has(key) || model.cancel.requested));
@@ -162,6 +196,7 @@
     if (!target || target.disabled || !model) return;
     if (target.hasAttribute("data-download-details")) {
       if (model.details === "batch") window.BatchUI?.open();
+      else if (model.details === "import") importTask?.details?.();
       return;
     }
     if (!target.hasAttribute("data-download-cancel") || !model.cancel) return;
@@ -170,6 +205,10 @@
     cancelling = key;
     paint();
     try {
+      if (operation.type === "import") {
+        if (importTask?.id === operation.id) await importTask.cancel?.();
+        return;
+      }
       await act(operation.type === "catalog" ? "cancelCatalogInstall" : "transferCancel",
         operation.type === "catalog" ? {job: operation.id} : {id: operation.id});
       requestedCancellations.add(key);
@@ -190,6 +229,19 @@
     },
     begin(id, title, message) { preparing.set(id, {title, message}); paint(); schedulePoll(); },
     end(id) { preparing.delete(id); paint(); schedulePoll(); },
+    setImport(id, descriptor) {
+      if (!id || !descriptor) return;
+      const changed = importTask?.id !== id;
+      importTask = {...descriptor, id};
+      paint();
+      if (changed) schedulePoll();
+    },
+    clearImport(id) {
+      if (importTask?.id !== id) return;
+      importTask = null;
+      paint();
+      schedulePoll();
+    },
     isActive: () => Boolean(model),
   };
 })();

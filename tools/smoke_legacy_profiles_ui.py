@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from smoke_build_import_ui import Imports
+from smoke_build_import_ui import Imports, background_import
 from smoke_ui_browser import ORIGIN, TOKEN, geometry, wait_for_ui
 
 
@@ -119,6 +119,11 @@ def run(output, browser_path=None):
                 page.locator("#dialogClose").click()
 
                 page.locator("#buildZipPick").set_input_files({"name": "arbitrary-name.zip", "mimeType": "application/zip", "buffer": b"fixture"})
+                wait_for_ui(page, "document.querySelector('[data-download-summary]').textContent === 'Файлов: 0 из 272'")
+                assert api.import_calls.count("/api/build-import/install") == 1
+                background_import(page)
+                page.screenshot(path=str(output / f"{width}x{height}-bta-automatic.png"))
+                page.locator("[data-download-details]").click()
                 page.locator("[data-import-content]").wait_for(state="visible")
                 assert "Официальный профиль BTA" in page.locator("[data-import-meta]").inner_text()
                 assert "Temurin Java 17.0.19+10" in page.locator("[data-import-warnings]").inner_text()
@@ -126,15 +131,18 @@ def run(output, browser_path=None):
                 assert "Выбрано файлов: 272" in page.locator("[data-import-totals]").text_content()
                 assert "Автоматически: 271" in page.locator("[data-import-totals]").text_content()
                 assert page.locator(".build-import-file").count() == 50
-                wait_for_ui(page, "!document.querySelector('[data-import-cancel]').hidden")
-                assert api.import_calls.count("/api/build-import/install") == 1
                 assert page.locator("[data-import-install]").is_hidden()
-                assert page.locator("#dialog").evaluate("el => !el.open")
-                geometry(page)
-                page.screenshot(path=str(output / f"{width}x{height}-bta-automatic.png"))
-                api.allow_complete = True
-                wait_for_ui(page, "document.querySelector('[data-import-close]').textContent === 'Готово'")
+                geometry(page, dialog=True)
+                page.screenshot(path=str(output / f"{width}x{height}-bta-details-requested.png"))
                 page.locator("[data-import-close]").click()
+                background_import(page)
+                with page.expect_response(lambda response: response.url.endswith("/api/build-import/discard")):
+                    api.allow_complete = True
+                page.locator("#downloadProgress").wait_for(state="hidden")
+                assert api.import_session is None
+                assert api.import_releases == ["test-import-token"]
+                assert page.locator("#buildImportHost, .build-import").count() == 0
+                assert page.locator("#dialog").evaluate("el => !el.open")
 
                 page.evaluate("refresh()")
                 page.locator('[data-build-settings="profile-a"]').click()

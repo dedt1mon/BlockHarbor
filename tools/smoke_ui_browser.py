@@ -588,12 +588,14 @@ def open_select_picker(page, selector, output, stem):
 def settings_flows(page, api, output, label, results):
     """Focused visual coverage; preferences arrive through the real state API."""
     original_preferences, original_job = copy.deepcopy(api.preferences), copy.deepcopy(api.job)
+    original_general = copy.deepcopy(api.general_settings)
     session = page.context.new_cdp_session(page)
     failures, passed = [], 0
     try:
         api.job = copy.deepcopy(FixtureAPI().job)
         for app_scale in (100, 85, 120):
             api.preferences["scale"] = app_scale
+            api.general_settings = copy.deepcopy(FixtureAPI().general_settings)
             stem = label + "-settings-app" + str(app_scale)
             record = {"case": label, "appTextScale": app_scale, "failures": [], "screenshotsPrefix": stem}
             results.append(record)
@@ -622,10 +624,13 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#settingsGeneralTab").get_attribute("aria-selected") == "true"
             assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsGeneralTab"
             check("ram-auto", lambda: settings_field(page, session, "#ram", output, stem + "-ram-auto"))
+            assert len(api.actions) == action_start, "Opening settings unexpectedly saved values"
             page.locator("#mode").select_option("direct")
             assert page.locator("#advancedAuth").is_visible()
             page.locator("#ram").fill("8192")
             page.locator("#clientId").fill("12345678-1234-1234-1234-123456789abc")
+            wait_for_ui(page, """state.mode === 'direct' && state.memory === 8192 &&
+              state.clientId === '12345678-1234-1234-1234-123456789abc'""")
             assert page.locator("#modeHelp, #advancedAuth p").count() == 0
             check("general-layout", lambda: settings_panel_geometry(page, []))
             for selector in ("#mode", "#ram", "#clientId", "#uiScale"):
@@ -651,11 +656,19 @@ def settings_flows(page, api, output, label, results):
             settle(page)
             page.screenshot(path=str(output / (stem + "-downloads.png")))
             passed += len(record["failures"]) == general_failures
-            assert len(api.actions) == action_start, "Settings visual checks unexpectedly saved preferences or settings"
+            expected = {"mode": "direct", "memory": "8192",
+                        "clientId": "12345678-1234-1234-1234-123456789abc"}
+            assert api.general_settings == expected, "Edited settings were not autosaved"
+            writes = api.actions[action_start:]
+            assert writes, "Editing settings did not send an autosave"
+            for write in writes:
+                assert write["action"] == "settings", "Visual checks changed unrelated preferences"
+                assert set(write) <= {"action", "settingsSession", "settingsRevision", *expected}, write
+                assert all(write[key] == value for key, value in expected.items() if key in write), write
             record["result"] = "FAIL" if record["failures"] else "PASS"
             failures.extend("app " + str(app_scale) + "% " + message for message in record["failures"])
     finally:
-        api.preferences, api.job = original_preferences, original_job
+        api.preferences, api.job, api.general_settings = original_preferences, original_job, original_general
         session.detach()
     return passed, failures
 

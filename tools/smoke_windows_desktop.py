@@ -649,14 +649,21 @@ class Native:
 
     def click(self, handle):
         root = self.user.GetAncestor(handle, 2) if handle else None  # GA_ROOT
-        pid = wt.DWORD()
+        pid, control_pid = wt.DWORD(), wt.DWORD()
         if root:
             self.user.GetWindowThreadProcessId(root, ctypes.byref(pid))
+            self.user.GetWindowThreadProcessId(handle, ctypes.byref(control_pid))
+        kind = self.text(handle, kind=True) if handle else ""
+        # A language selector is a real read-only ComboBox. Its first click
+        # must open the native popup under the same ownership/hit-test checks
+        # as buttons; editable combos and arbitrary controls remain excluded.
+        allowed = kind == "Button" or (kind == "ComboBox"
+            and self.user.GetWindowLongPtrW(handle, -16) & 3 == 3)  # CBS_DROPDOWNLIST
         if (not root or pid.value not in self.owned_pids or self.text(root, kind=True) != "#32770"
-                or self.text(handle, kind=True) != "Button"
+                or control_pid.value != pid.value or not allowed
                 or not self.user.IsWindowVisible(handle) or not self.user.IsWindowEnabled(handle)):
-            raise AssertionError("Expected an owned visible enabled installer button")
-        row = {"controlId": self.user.GetDlgCtrlID(handle), "before": self.input_state(root)}
+            raise AssertionError("Expected an owned visible enabled installer button or language list")
+        row = {"controlId": self.user.GetDlgCtrlID(handle), "controlClass": kind, "before": self.input_state(root)}
         if self.report is not None:
             self.report.setdefault("nativeClicks", []).append(row)
         try:
@@ -685,20 +692,23 @@ class Native:
                              "Owned installer dialog could not become foreground", 3)
             rect = wt.RECT()
             assert self.user.GetWindowRect(handle, ctypes.byref(rect))
-            assert rect.right > rect.left and rect.bottom > rect.top, "Native button has no visible area"
+            assert rect.right > rect.left and rect.bottom > rect.top, "Native control has no visible area"
             point = wt.POINT((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
             bounds = tuple(self.user.GetSystemMetrics(index) for index in (76, 77, 78, 79))
             events = mouse_click_inputs(point.x, point.y, bounds)
             row["activated"] = self.input_state(root)
-            current_pid = wt.DWORD()
+            current_pid, control_pid = wt.DWORD(), wt.DWORD()
             self.user.GetWindowThreadProcessId(root, ctypes.byref(current_pid))
+            self.user.GetWindowThreadProcessId(handle, ctypes.byref(control_pid))
             # Check the actual physical target immediately before injection; an
             # overlapping or foreign window must never receive this click.
             if (current_pid.value != pid.value or self.user.GetForegroundWindow() != root
+                    or control_pid.value != pid.value or self.text(handle, kind=True) != kind
+                    or (kind == "ComboBox" and self.user.GetWindowLongPtrW(handle, -16) & 3 != 3)
                     or self.user.GetAncestor(handle, 2) != root
                     or not self.user.IsWindowVisible(handle) or not self.user.IsWindowEnabled(handle)
                     or self.user.WindowFromPoint(point) != handle):
-                raise AssertionError("Owned installer button is not the unobscured foreground hit target")
+                raise AssertionError("Owned installer control is not the unobscured foreground hit target")
             sent = self.user.SendInput(len(events), events, ctypes.sizeof(Input))
             row["eventsInserted"] = sent
             if sent != len(events):

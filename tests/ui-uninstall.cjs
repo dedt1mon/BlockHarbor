@@ -90,13 +90,15 @@ test("an unavailable uninstaller never submits a handoff even through a stale en
   assert.equal(h.status.hidden, true);
 });
 
-test("uninstall waits for both autosaves and keeps the app open if persistence fails", async () => {
+test("uninstall waits for language and both autosaves and keeps the app open if persistence fails", async () => {
   const h = harness();
-  let completeSettings, completeAppearance;
+  let completeLanguage, completeSettings, completeAppearance;
+  h.context.window.LanguageUI = {flushPending: () => new Promise(resolve => { completeLanguage=resolve; })};
   h.context.window.SettingsUI = {flushSettings: () => new Promise(resolve => { completeSettings=resolve; })};
   h.context.window.ExperienceUI = {flushPreferences: () => new Promise(resolve => { completeAppearance=resolve; })};
   const click=h.click();
   await settle();assert.equal(h.actions.length,0);
+  completeLanguage();await settle();assert.equal(h.actions.length,0);
   completeSettings();await settle();assert.equal(h.actions.length,0);
   completeAppearance();await settle();assert.equal(h.actions.length,1);
   h.actions[0].reply({ok:true,closing:true});await click;

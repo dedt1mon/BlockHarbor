@@ -1465,6 +1465,7 @@ async function dispatch(action) {
       playSubmission = true;
       updatePlayButtons();
       try {
+        await window.LanguageUI?.flushPending();
         await window.SettingsUI?.flushSettings();
         const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
         if (!confirmation) return;
@@ -1624,6 +1625,7 @@ async function dispatch(action) {
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       try {
+        await window.LanguageUI?.flushPending();
         await window.SettingsUI?.flushSettings();
         await window.ExperienceUI?.flushPreferences?.();
         const result = await act("uninstallLauncher");
@@ -1636,6 +1638,7 @@ async function dispatch(action) {
       return;
     }
     case "signin":
+      await window.LanguageUI?.flushPending();
       await window.SettingsUI?.flushSettings();
       return runJob("signin");
     case "logout":
@@ -1697,7 +1700,19 @@ document.addEventListener("change", (e) => {
     if (state.skin || characterDraft().file) preview();
   }
 });
-let savingLanguage = false;
+let savingLanguage = false, pendingLanguageSave = null;
+window.LanguageUI = {
+  async flushPending() {
+    const pending = pendingLanguageSave;
+    if (!pending) return;
+    let timeout;
+    try {
+      await Promise.race([pending, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error(bhAppText("Не удалось сохранить язык. Попробуй ещё раз."))), 5000);
+      })]);
+    } finally { clearTimeout(timeout); }
+  },
+};
 function captureGeneralDraft() {
   if (view !== "settings" || settingsSection !== "general") return [];
   return [...document.querySelectorAll("#settingsPanel input, #settingsPanel select, #settingsPanel textarea")]
@@ -1731,7 +1746,9 @@ document.addEventListener("change", async (event) => {
   if (status) { status.textContent = ""; status.hidden = true; }
   try {
     // Locale updates never submit unrelated, potentially unsaved settings.
-    await act("settings", {language: chosen});
+    pendingLanguageSave = api("/api/action", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "settings", language: chosen}), keepalive: true});
+    await pendingLanguageSave;
     appliedAppSequence = ++appRequestSequence;
     state = {...state, language: chosen};
     globalThis.BlockHarborI18n?.setLanguage(chosen);
@@ -1753,6 +1770,7 @@ document.addEventListener("change", async (event) => {
     if (failure) { failure.textContent = (bhAppText("Не удалось сохранить язык. Попробуй ещё раз.")); failure.hidden = false; }
     notice(error.message, true);
   } finally {
+    pendingLanguageSave = null;
     savingLanguage = false;
     const current = $("#interfaceLanguage");
     if (current) current.disabled = false;

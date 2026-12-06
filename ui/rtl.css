@@ -8,6 +8,7 @@
 
 /* Platform caption buttons and coordinate-based color controls retain LTR order. */
 html[dir="rtl"] #windowBar,
+html[dir="rtl"] .memory-field,
 html[dir="rtl"] .appearance-color-square,
 html[dir="rtl"] .appearance-hue,
 html[dir="rtl"] [data-color-coordinates] {

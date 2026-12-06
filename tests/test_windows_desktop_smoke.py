@@ -731,11 +731,11 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             smoke.mouse_click_inputs(-1921, 0, bounds)
 
     @staticmethod
-    def click_native():
+    def click_native(kind="Button", combo_style=3):
         native = smoke.Native.__new__(smoke.Native)
         native.owned_pids = {1234}
         native.report = {}
-        native.text = lambda handle, kind=False: "Button" if handle == 55 else "#32770"
+        native.text = lambda handle, **_kwargs: kind if handle == 55 else "#32770"
         native.input_state = Mock(return_value={"rootIsForeground": True})
 
         def process_id(_, address):
@@ -758,7 +758,8 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             GetDlgCtrlID=Mock(return_value=1), IsWindowVisible=Mock(return_value=True),
             IsWindowEnabled=Mock(return_value=True), SetForegroundWindow=Mock(return_value=True),
             GetForegroundWindow=Mock(return_value=10), GetWindowRect=Mock(side_effect=rectangle),
-            GetWindowLongPtrW=Mock(side_effect=lambda _window, _index: 0x8 if native.topmost else 0),
+            GetWindowLongPtrW=Mock(side_effect=lambda window, index:
+                combo_style if window == 55 and index == -16 else 0x8 if native.topmost else 0),
             SetWindowPos=Mock(side_effect=z_order),
             GetSystemMetrics=lambda index: {76: -1920, 77: 0, 78: 3840, 79: 1080}[index],
             WindowFromPoint=Mock(return_value=55), SendInput=Mock(return_value=3))
@@ -774,6 +775,44 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual([event.mi.dwFlags for event in events], [0xC001, 2, 4])
         self.assertEqual(native.report["nativeClicks"][0]["eventsInserted"], 3)
         self.assertTrue(native.report["nativeClicks"][0]["topmostPinned"])
+
+    def test_click_opens_only_a_real_owned_read_only_language_combo(self):
+        native = self.click_native("ComboBox")
+        native.click(55)
+        native.user.SendInput.assert_called_once()
+        self.assertEqual(native.report["nativeClicks"][0]["controlClass"], "ComboBox")
+        self.assertEqual([event.mi.dwFlags for event in native.user.SendInput.call_args.args[1]], [0xC001, 2, 4])
+        for kind, style in (("ComboBox", 1), ("ComboBox", 2), ("Edit", 3), ("ComboLBox", 3), ("ListBox", 3)):
+            with self.subTest(kind=kind, style=style):
+                native = self.click_native(kind, style)
+                with self.assertRaisesRegex(AssertionError, "owned visible enabled"):
+                    native.click(55)
+                native.user.SendInput.assert_not_called()
+                native.user.SetWindowPos.assert_not_called()
+
+    def test_language_combo_rechecks_class_style_and_process_before_physical_input(self):
+        for change in ("class", "style", "process", "obscured"):
+            with self.subTest(change=change):
+                native = self.click_native("ComboBox")
+
+                def activated(_root):
+                    if change == "class":
+                        native.text = lambda handle, **_kwargs: "Edit" if handle == 55 else "#32770"
+                    elif change == "style":
+                        native.user.GetWindowLongPtrW.side_effect = lambda window, index: 2 if window == 55 and index == -16 else 8
+                    elif change == "process":
+                        def replaced(window, pointer):
+                            ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD)).contents.value = 4321 if window == 55 else 1234
+                            return 100
+                        native.user.GetWindowThreadProcessId.side_effect = replaced
+                    else:
+                        native.user.WindowFromPoint.return_value = 99
+                    return True
+
+                native.user.SetForegroundWindow.side_effect = activated
+                with self.assertRaisesRegex(AssertionError, "unobscured foreground hit target"):
+                    native.click(55)
+                native.user.SendInput.assert_not_called()
 
     def test_click_rejects_unowned_hidden_and_obscured_targets_without_input(self):
         for condition in ("unowned", "hidden", "disabled-owner", "changed-pid", "obscured"):

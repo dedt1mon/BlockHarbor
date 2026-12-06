@@ -244,7 +244,7 @@ function languageHarness() {
       if (url === "/api/state") states.push(pending);
       else {
         assert.equal(url, "/api/action");
-        requests.push({...pending, data: JSON.parse(options.body)});
+        requests.push({...pending, options, data: JSON.parse(options.body)});
       }
       return pending.promise;
     },
@@ -274,6 +274,7 @@ test("actual language change handler sends one partial update and retains drafts
   const pending = h.change("en");
   assert.equal(h.fields.interfaceLanguage.disabled, true);
   assert.deepEqual(h.requests[0].data, {action: "settings", language: "en"});
+  assert.equal(h.requests[0].options.keepalive, true);
   assert.equal(h.run("state.language"), "ru", "Unacknowledged choice must not replace persisted state");
   h.fields.ram.value = "12288"; // A later edit while the request is pending wins.
   h.requests[0].resolve(response({ok: true, language: "en"}));
@@ -307,6 +308,44 @@ test("failed locale save preserves the acknowledged language and allows an expli
   h.requests[1].resolve(response({ok: true, language: "de"}));
   await retry;
   assert.equal(h.run("state.language"), "de");
+});
+
+test("closing the native window waits for the current language save and stops on its failure", async () => {
+  for (const success of [true, false]) {
+    const h = languageHarness(), document = h.context.document;
+    const originalQuery = document.querySelector;
+    document.body = {classList: {add() {}}};
+    const bar = {hidden: true, parentElement: document.body, addEventListener() {},
+      querySelector() {return null;}, matches() {return false;}};
+    document.querySelector = selector => selector === "#windowBar" ? bar : originalQuery(selector);
+    h.context.MutationObserver = class {observe() {}};
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/desktop.js"), "utf8"), h.context);
+    h.context.window.DesktopUI.attach({attached: true, customChrome: true, marker: "a".repeat(24)});
+
+    const changing = h.change("ja");
+    const closing = h.context.window.DesktopUI.control("close");
+    await new Promise(setImmediate);
+    assert.equal(h.requests.length, 1, "The host must stay open until the locale write acknowledges");
+    assert.deepEqual(h.requests[0].data, {action: "settings", language: "ja"});
+    h.requests[0].resolve(response(success ? {ok: true, language: "ja"} : {error: "Language disk failure"}, success));
+    await changing;
+    await new Promise(setImmediate);
+    if (success) {
+      assert.equal(h.requests.length, 2);
+      assert.equal(h.requests[1].data.action, "windowControl");
+      assert.equal(h.requests[1].data.command, "close");
+      h.requests[1].resolve(response({ok: true}));
+      await closing;
+      assert.equal(h.run("state.language"), "ja");
+      assert.equal(h.context.window.BlockHarborClosing, true);
+    } else {
+      await closing;
+      assert.equal(h.requests.length, 1, "A failed locale write must not close the host");
+      assert.equal(h.run("state.language"), "ru");
+      assert.notEqual(h.context.window.BlockHarborClosing, true);
+      assert.ok(h.notices.includes("Language disk failure"));
+    }
+  }
 });
 
 test("a full state response requested before the saved language cannot roll it back", async () => {

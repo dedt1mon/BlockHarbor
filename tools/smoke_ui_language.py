@@ -119,15 +119,24 @@ def direction_receipt(page, language):
       const client = document.querySelector('#clientId');
       const progress = document.querySelector('#downloadProgress');
       const p = progress && !progress.hidden ? progress.getBoundingClientRect() : null;
+      const ram = document.querySelector('#ram'), memory = ram.getBoundingClientRect();
+      const stepper = document.querySelector('.memory-stepper').getBoundingClientRect();
+      const memoryStyle = getComputedStyle(ram);
       return {sidebarLeft: aside.left, sidebarRight: aside.right,
         mainLeft: main.left, mainRight: main.right,
         direction: getComputedStyle(document.body).direction,
         clientDirection: getComputedStyle(client).direction,
         clientBidi: getComputedStyle(client).unicodeBidi,
+        memory: {direction: memoryStyle.direction, stepperLeft: stepper.left,
+          stepperRight: stepper.right, fieldRight: memory.right,
+          textRight: memory.right - parseFloat(memoryStyle.borderRightWidth) - parseFloat(memoryStyle.paddingRight)},
         progress: p ? {left: p.left, right: p.right,
           center: (p.left + p.right) / 2, mainCenter: (main.left + main.right) / 2} : null};
     }""")
     assert layout["direction"] == expected
+    memory = layout["memory"]
+    assert memory["direction"] == "ltr", layout
+    assert memory["textRight"] <= memory["stepperLeft"] and memory["stepperRight"] < memory["fieldRight"], layout
     if expected == "rtl":
         assert layout["sidebarLeft"] >= layout["mainRight"] - 1, layout
         assert layout["clientDirection"] == "ltr" and layout["clientBidi"] == "isolate", layout

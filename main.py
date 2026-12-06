@@ -2519,8 +2519,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc) or "Операция не удалась."})
 
 
-def run():
-    if sys.argv[1:] == ["--desktop-host"]:
+def run(argv=None, *, service_factory=None):
+    """Run one window; trusted Python callers may own one extra lifecycle service.
+
+    This hook is not a command-line or HTTP capability. Normal startup never
+    imports developer services. A service receives this window's actual App
+    and must provide an idempotent, bounded close() method.
+    """
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--desktop-host"]:
         from launcher.desktop_host import main as desktop_host_main
         raise SystemExit(desktop_host_main())
     parser = argparse.ArgumentParser()
@@ -2529,7 +2536,7 @@ def run():
     parser.add_argument("--profile", help="Open a build from its desktop shortcut")
     parser.add_argument("--prepare-legacy-acceptance", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--legacy-forge-source", help=argparse.SUPPRESS)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.prepare_legacy_acceptance:
         if args.data.resolve() == default_root().resolve():
             raise ValueError("Для проверки специальных профилей укажи отдельную тестовую папку через --data.")
@@ -2540,6 +2547,7 @@ def run():
         raise ValueError("Источник тестовой копии используется только с --prepare-legacy-acceptance.")
     app = App(args.data)
     monitor = None
+    service = None
     try:
         app.initialize_first_run()
         if args.profile:
@@ -2549,6 +2557,8 @@ def run():
             server.app = app
             app.shutdown = server.shutdown
             url = "http://127.0.0.1:" + str(server.server_port) + "/#" + app.token
+            if service_factory is not None:
+                service = service_factory(app)
 
             def watch():
                 while not app.closing.wait(0.2):
@@ -2577,9 +2587,13 @@ def run():
             if not app.closing.is_set():
                 server.serve_forever(poll_interval=0.2)
     finally:
-        app.close()
-        if monitor:
-            monitor.join(timeout=2)
+        try:
+            if service is not None:
+                service.close()
+        finally:
+            app.close()
+            if monitor:
+                monitor.join(timeout=2)
 
 
 if __name__ == "__main__":

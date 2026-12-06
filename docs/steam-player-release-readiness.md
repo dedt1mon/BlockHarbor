@@ -63,7 +63,7 @@ Authenticode подтверждает издателя Windows-файла; он 
 | ProductionSession | DRAFT_OFFLINE_PASS | Скрытый Windows-процесс, bounded lifecycle, отмена инициализации, проверка наследуемого контекста, opaque invitations/TTL/dismiss и отзыв проверены с процессом-заменителем |
 | Production builder | DRAFT_OFFLINE_PASS | Отключённые Linux/Windows compile-only candidates из официального SDK 1.65; без steam_appid.txt и без изменения live-статусов |
 | Интеграция с настоящим App/game lifecycle | DRAFT_OFFLINE_PASS | 23 целевых backend/game теста, включая настоящие HTTP routes и локальные Popen fixtures; Steam заменён тестовым session, живая интеграция NOT_RUN |
-| Пользовательский интерфейс | DRAFT_OFFLINE_PASS | 58 проверок Node для UI; браузерные fixture-smoke запускаются в CI, их результат ещё не подтверждён; реальный Steam NOT_RUN |
+| Пользовательский интерфейс | DRAFT_OFFLINE_PASS | 58 целевых проверок Node для UI; RU/JA/AR browser fixtures входят в обязательные Linux/Windows CI; результат каждого CI относится к его коммиту, реальный Steam NOT_RUN |
 | Проверка фактического production launch context | NOT_RUN | Корректный запуск обычного установленного приложения под подтверждённым App ID |
 | Два Steam-клиента и Minecraft | NOT_RUN | Выполнен пользовательский сценарий ниже на двух реальных ПК |
 
@@ -183,3 +183,18 @@ launch context и успешных обязательных проверок м�
 - [Состояние relay-сети](https://partner.steamgames.com/doc/api/ISteamNetworkingUtils)
 - [Входящее приглашение LobbyInvite_t](https://partner.steamgames.com/doc/api/ISteamMatchmaking#LobbyInvite_t)
 - [Действие пользователя GameLobbyJoinRequested_t](https://partner.steamgames.com/doc/api/ISteamFriends#GameLobbyJoinRequested_t)
+
+## Первые независимые CI-доказательства черновика
+
+Для коммита `a24048eb8f18a8d36aceb6960369b414abfe7b4e` в
+[проверке 47683264569](https://github.com/dedt1mon/BlockHarbor/actions/runs/47683264569)
+завершились Linux Python (2067 случаев, 2053 PASS, 14 пропусков), обязательное
+выполнение Windows SDK-free production adapter и оба набора Steam room
+browser fixtures: по 6/6 PASS на Linux и Windows. Снимки разметки проверены
+для RU desktop и JA/AR compact; liveSteamTested=false и NOT_RUN сохранены.
+Это не утверждение о завершении всего Windows job или CI последующего коммита.
+
+Последующая небольшая правка добавляет недостающий перевод ожидания server login
+для всех десяти локалей. Теперь каждый из 21 backend error codes имеет явную
+локализованную подсказку; текущие 27 целевых Node-проверок проходят. Итог
+актуального коммита следует проверять в [PR 21](https://github.com/dedt1mon/BlockHarbor/pull/21).

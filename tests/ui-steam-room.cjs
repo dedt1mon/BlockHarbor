@@ -290,6 +290,12 @@ test("relay availability, native transport and game launch never claim a Minecra
   assert.match(h.snapshot(room({state: "joined"})), /Minecraft подтвердил вход на сервер/);
   assert.match(h.snapshot(room({state: "error", error: "steam-invite-expired"})), /Попроси друга отправить новое/);
   assert.match(h.snapshot(room({state: "error", error: "steam-game-ambiguous"})), /Оставь одно окно/);
+  for (const {code} of i18n.languages) {
+    h.language(code);
+    const html = h.snapshot(room({state: "error", error: "steam-game-login-timeout"}));
+    const expected = code === "ru" ? ui.messages.loginTimeout : ui.translations[code].loginTimeout;
+    assert.ok(html.includes(expected), code + ": login timeout must explain the new-invitation recovery");
+  }
 });
 
 test("every player label and error is available in all ten locales without Russian fallback", () => {

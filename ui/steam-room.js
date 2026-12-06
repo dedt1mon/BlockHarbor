@@ -46,6 +46,7 @@
     closeGuest: "Закрой гостевое окно Minecraft перед новым входом. После принятия приглашения лаунчер запустит игру сам.",
     repairGame: "Автоматический вход недоступен. Восстанови Vanilla 1.21.1 и попроси новое приглашение.",
     launchFailed: "Minecraft не удалось запустить. Проверь сообщение запуска и попроси новое приглашение.",
+    loginTimeout: "Minecraft не подтвердил вход на сервер. Проверь окно игры, закрой его и попроси новое приглашение.",
   };
   const TRANSLATIONS = {
     en: {
@@ -77,6 +78,7 @@
       closeGuest: "Close the guest Minecraft window before joining again. The launcher will start the game when you accept an invitation.",
       repairGame: "Automatic joining is unavailable. Repair Vanilla 1.21.1 and ask for a new invitation.",
       launchFailed: "Minecraft could not start. Check the launch message and ask for a new invitation.",
+      loginTimeout: "Minecraft did not confirm the server login. Check the game window, close it and ask for a new invitation.",
     },
     de: {
       title: "Steam-Raum", disabled: "Gemeinsames Spielen über Steam ist noch nicht verfügbar.",
@@ -107,6 +109,7 @@
       closeGuest: "Schließe vor dem erneuten Beitritt das Minecraft-Fenster des Gastes. Nach Annahme einer Einladung startet der Launcher das Spiel.",
       repairGame: "Automatisches Beitreten ist nicht verfügbar. Repariere Vanilla 1.21.1 und bitte um eine neue Einladung.",
       launchFailed: "Minecraft konnte nicht gestartet werden. Prüfe die Startmeldung und bitte um eine neue Einladung.",
+      loginTimeout: "Minecraft hat die Serveranmeldung nicht bestätigt. Prüfe das Spielfenster, schließe es und bitte um eine neue Einladung.",
     },
     es: {
       title: "Sala de Steam", disabled: "El juego compartido a través de Steam todavía no está disponible.",
@@ -137,6 +140,7 @@
       closeGuest: "Cierra la ventana de Minecraft del invitado antes de volver a entrar. El lanzador iniciará el juego cuando aceptes una invitación.",
       repairGame: "El acceso automático no está disponible. Repara Vanilla 1.21.1 y pide una nueva invitación.",
       launchFailed: "No se pudo iniciar Minecraft. Revisa el mensaje de inicio y pide una nueva invitación.",
+      loginTimeout: "Minecraft no ha confirmado el acceso al servidor. Revisa la ventana del juego, ciérrala y pide una nueva invitación.",
     },
     fr: {
       title: "Salon Steam", disabled: "Le jeu à plusieurs via Steam n’est pas encore disponible.",
@@ -167,6 +171,7 @@
       closeGuest: "Ferme la fenêtre Minecraft de l’invité avant de revenir. Le lanceur démarrera le jeu quand tu accepteras une invitation.",
       repairGame: "La connexion automatique est indisponible. Répare Vanilla 1.21.1 et demande une nouvelle invitation.",
       launchFailed: "Minecraft n’a pas pu démarrer. Consulte le message de lancement et demande une nouvelle invitation.",
+      loginTimeout: "Minecraft n’a pas confirmé la connexion au serveur. Vérifie la fenêtre du jeu, ferme-la et demande une nouvelle invitation.",
     },
     "pt-BR": {
       title: "Sala Steam", disabled: "Jogar com amigos pelo Steam ainda não está disponível.",
@@ -197,6 +202,7 @@
       closeGuest: "Feche a janela do Minecraft do convidado antes de entrar novamente. O launcher iniciará o jogo quando você aceitar um convite.",
       repairGame: "A entrada automática está indisponível. Repare o Vanilla 1.21.1 e peça um novo convite.",
       launchFailed: "Não foi possível iniciar o Minecraft. Verifique a mensagem de inicialização e peça um novo convite.",
+      loginTimeout: "O Minecraft não confirmou a entrada no servidor. Verifique a janela do jogo, feche-a e peça um novo convite.",
     },
     pl: {
       title: "Pokój Steam", disabled: "Wspólna gra przez Steam nie jest jeszcze dostępna.",
@@ -227,6 +233,7 @@
       closeGuest: "Przed ponownym wejściem zamknij okno Minecrafta gościa. Launcher uruchomi grę po przyjęciu zaproszenia.",
       repairGame: "Automatyczne dołączanie jest niedostępne. Napraw Vanilla 1.21.1 i poproś o nowe zaproszenie.",
       launchFailed: "Nie udało się uruchomić Minecrafta. Sprawdź komunikat uruchamiania i poproś o nowe zaproszenie.",
+      loginTimeout: "Minecraft nie potwierdził logowania na serwer. Sprawdź okno gry, zamknij je i poproś o nowe zaproszenie.",
     },
     "zh-CN": {
       title: "Steam 房间", disabled: "通过 Steam 联机的功能暂未开放。",
@@ -257,6 +264,7 @@
       closeGuest: "再次加入前，请关闭访客的 Minecraft 窗口。接受邀请后，启动器会自动启动游戏。",
       repairGame: "无法自动加入。请修复 Vanilla 1.21.1，并索取新的邀请。",
       launchFailed: "无法启动 Minecraft。请查看启动提示，并索取新的邀请。",
+      loginTimeout: "Minecraft 未确认登录服务器。请查看游戏窗口，将其关闭，并索取新的邀请。",
     },
     ja: {
       title: "Steam ルーム", disabled: "Steam で一緒に遊ぶ機能はまだ利用できません。",
@@ -287,6 +295,7 @@
       closeGuest: "再参加する前にゲスト側の Minecraft ウィンドウを閉じてください。招待を受けると、ランチャーがゲームを起動します。",
       repairGame: "自動参加を利用できません。Vanilla 1.21.1 を修復し、新しい招待を送ってもらってください。",
       launchFailed: "Minecraft を起動できませんでした。起動メッセージを確認し、新しい招待を送ってもらってください。",
+      loginTimeout: "Minecraft でサーバーへのログインを確認できませんでした。ゲーム画面を確認して閉じ、新しい招待を送ってもらってください。",
     },
     ar: {
       title: "غرفة Steam", disabled: "اللعب مع الأصدقاء عبر Steam غير متاح بعد.",
@@ -317,6 +326,7 @@
       closeGuest: "أغلق نافذة Minecraft الخاصة بالضيف قبل الانضمام مجددًا. سيشغّل المشغّل اللعبة عند قبول الدعوة.",
       repairGame: "الانضمام التلقائي غير متاح. أصلح Vanilla 1.21.1 واطلب دعوة جديدة.",
       launchFailed: "تعذّر تشغيل Minecraft. راجع رسالة التشغيل واطلب دعوة جديدة.",
+      loginTimeout: "لم يؤكّد Minecraft تسجيل الدخول إلى الخادم. تحقّق من نافذة اللعبة، ثم أغلقها واطلب دعوة جديدة.",
     },
   };
   const STATES = new Set(["disabled", "steam-missing", "context-blocked", "idle", "network-starting",
@@ -331,6 +341,7 @@
     "steam-game-not-owned": "restartHere", "steam-game-log-unavailable": "restartHere", "steam-game-path-redirected": "gameUnavailable",
     "steam-game-ended": "gameEnded", "steam-guest-already-running": "closeGuest", "steam-guest-connection-lost": "peerClosed",
     "steam-quick-play-unavailable": "repairGame", "steam-game-launch-failed": "launchFailed",
+    "steam-game-login-timeout": "loginTimeout",
   });
   const id = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null;
   const token = value => typeof value === "string" && /^[A-Za-z0-9_-]{20,128}$/.test(value) ? value : null;

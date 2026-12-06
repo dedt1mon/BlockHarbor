@@ -1,9 +1,9 @@
 """Expose saved skins to real in-game selectors, without rewriting a live config.
 
-Skinss+ reads its PNG directory when its /skinss menu opens. Quick Skin 5.0.2
-also watches its upload directory while the menu is open and applies selections
-through its renderer. Copying a PNG makes a choice available; it does not claim
-that the running player has already changed skin.
+Skinss+ exposes commands; only its verified Fabric 1.20.1/1.20.2 builds also
+contain a /skinss menu. Quick Skin 5.0.2 watches its upload directory while its
+menu is open and applies selections through its renderer. Copying a PNG makes
+a choice available; it does not claim the player has already changed skin.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from . import aliases, compatibility, lifecycle, modfiles, skin_sync, skins
+from . import aliases, compatibility, lifecycle, modfiles, skin_components, skin_sync, skins
 
 _LOCK = threading.RLock()
 _MARKER = ".blockharbor-wardrobe.json"
@@ -41,12 +41,44 @@ _ARCHITECTURY = aliases.ModRelease(
 )
 
 
-def provider(version, loader):
+def quickskin_release(version, loader):
+    """The exact reference-only JAR which archives may restore at next launch."""
     if (version, loader) == ("1.21.1", "neoforge"):
+        return _QUICKSKIN
+    row = skin_components.CATALOG["quickskin"].get(f"{loader}/{version}")
+    return skin_components.release(row["file"]) if row else None
+
+
+def provider(version, loader):
+    if quickskin_release(version, loader) is not None:
         return "quickskin"
     if skin_sync.support(version, loader):
         return "skinss"
     return None
+
+
+def requirements(version, loader, backend=None):
+    backend = backend or provider(version, loader)
+    catalog = skin_components.CATALOG["quickskin"] if backend == "quickskin" else skin_sync._CATALOG
+    return tuple(catalog.get(f"{loader}/{version}", {}).get("requiredLoader", ()))
+
+
+def interaction(version, loader, backend=None):
+    backend = backend or provider(version, loader)
+    if backend == "quickskin":
+        return "menu"
+    if backend == "skinss":
+        return skin_sync._CATALOG[f"{loader}/{version}"]["interaction"]
+    return "unavailable"
+
+
+def _require_loader(version, loader, backend, loader_version):
+    bounds = requirements(version, loader, backend)
+    if not isinstance(loader_version, str) or not loader_version:
+        raise skins.SkinError("Не удалось определить версию загрузчика для гардероба. Повтори запуск сборки после её подготовки.")
+    if not all(skin_components.stable_match(loader_version, (bound,)) is True for bound in bounds):
+        raise skins.SkinError(f"Для гардероба нужен {loader} {', '.join(bounds)}; в сборке {loader_version}. "
+                              "Загрузчик не изменён.")
 
 
 def _inside(instance, relative):
@@ -56,100 +88,63 @@ def _inside(instance, relative):
     return path
 
 
+def _write(instance, target, data):
+    # A cached receiver does not pass through a downloader's cancellation
+    # checks. Serialize each small local publish with launcher shutdown too.
+    with lifecycle.guard():
+        skins._write_inside(instance, target, data)
+
+
 def _matches(path, release):
-    return (path.is_file() and not path.is_symlink()
-            and path.stat().st_size == release.size
-            and modfiles.file_hash(path, modfiles.file_stamp(path), "sha512") == release.sha512)
+    return skin_components.matches(path, release)
 
 
 def _architectury_compatible(path):
-    metadata = compatibility._metadata(path, modfiles.file_stamp(path), "neoforge")
-    version = metadata.provided.get("architectury", ("", ""))[1]
-    if not re.fullmatch(r"13\.0\.[0-9]+", version) or int(version.rsplit(".", 1)[1]) < 6:
-        return False
-    bounds = [limits for relation, name, limits in metadata.rules
-              if relation == "required" and name == "minecraft"]
-    return bool(bounds) and all(compatibility._any_match("1.21.1", limits) is True for limits in bounds)
+    return skin_components.compatible_dependency(path, _ARCHITECTURY, "1.21.1", "neoforge", (">=13.0.6 <14",))
 
 
-def _quickskin_files(instance, *, install=False, status=lambda _: None):
-    """Download official files only at launch; never replace an owner's mod.
-
-    Quick Skin's license permits resolving modpack dependencies from its official
-    distribution channels, and forbids bundling the binary in this launcher.
-    """
-    mods = _inside(instance, "mods")
-    if not mods.exists() and not install:
-        return None
-    mods.mkdir(parents=True, exist_ok=True)
-    archives = [(path, modfiles.mod_info(path, modfiles.file_stamp(path))[0])
-                for path in mods.iterdir()
-                if path.is_file() and path.name.lower().endswith((".jar", ".jar.disabled"))]
-    active = [(path, ids) for path, ids in archives if path.suffix.lower() == ".jar"]
-    targets, pending = [], []
-    for release in (_ARCHITECTURY, _QUICKSKIN):
-        found = [path for path, ids in active if ids & release.mod_ids]
-        if len(found) > 1:
-            raise skins.SkinError(f"В сборке несколько версий {release.title}. Оставь одну совместимую версию.")
-        if found:
-            path = found[0]
-            if (path.is_symlink() or not (_matches(path, release)
-                    or release == _ARCHITECTURY and _architectury_compatible(path))):
-                raise skins.SkinError(f"Для гардероба нужна совместимая версия {release.title}; существующий файл {path.name} сохранён.")
-            targets.append(path)
-        else:
-            disabled = [path for path, ids in archives
-                        if path.name.lower().endswith(".jar.disabled") and ids & release.mod_ids]
-            if disabled:
-                raise skins.SkinError(f"{release.title} отключён в сборке ({disabled[0].name}). Включи его в списке модов, чтобы пользоваться гардеробом в игре.")
-            if not install:
-                return None
-            path = mods / release.filename
-            if path.exists() or path.is_symlink():
-                raise skins.SkinError(f"Имя {path.name} уже занято в сборке. Файл сохранён.")
-            targets.append(path)
-            pending.append((path, release))
-    if not pending:
-        return targets
-    # Validate and stage the complete dependency set before publishing any JAR.
-    with tempfile.TemporaryDirectory(dir=mods, prefix=".wardrobe-") as temporary:
-        staged = []
-        for index, (target, release) in enumerate(pending):
-            lifecycle.check()
-            status(f"Готовим гардероб в игре: {release.title}…")
-            stage = Path(temporary) / str(index)
-            stage.write_bytes(aliases._download(release))
-            if not _matches(stage, release):
-                raise skins.SkinError(f"Файл {release.title} не прошёл проверку.")
-            staged.append((stage, target, release))
-        with lifecycle.guard():
-            written = []
-            try:
-                for stage, target, release in staged:
-                    modfiles.publish_new(stage, target)
-                    written.append((target, release))
-            except OSError:
-                for target, release in reversed(written):
-                    if _matches(target, release):
-                        target.unlink()
-                raise
-    return targets
+def _quickskin_assets(version, loader):
+    spec = skin_components.CATALOG["quickskin"].get(f"{loader}/{version}")
+    if spec is None:
+        return (), {}
+    if (version, loader) == ("1.21.1", "neoforge"):
+        return (_ARCHITECTURY, _QUICKSKIN), {"architectury": (">=13.0.6 <14",)}
+    assets = tuple(skin_components.release(key) for key in spec["dependencies"]) + (quickskin_release(version, loader),)
+    return assets, {key: tuple(value) for key, value in spec["dependencyBounds"].items()}
 
 
-def _receiver(instance, version, loader, backend, *, install=False, status=lambda _: None):
+def _quickskin_files(instance, version="1.21.1", loader="neoforge", *, install=False,
+                     status=lambda _: None, loader_version=None, retire=None):
+    assets, bounds = _quickskin_assets(version, loader)
+    return skin_components.ensure(instance, version, loader, assets, install=install, status=status,
+                                  dependency_bounds=bounds, conflicts=frozenset({"skinss"}),
+                                  loader_version=loader_version, retire=retire)
+
+
+def _owned_skinss(instance, version, loader, marker):
+    """Hash alone is not ownership: require our matching wardrobe receipt too."""
+    row = skin_sync._CATALOG.get(f"{loader}/{version}")
+    if (not row or marker.get("provider") != "skinss" or marker.get("version") != version
+            or marker.get("loader") != loader or marker.get("directory") != "config/skinss/skin"):
+        return {}
+    names = marker.get("receivers")
+    if not isinstance(names, list) or not 1 <= len(names) <= 3:
+        return {}
+    active = [(path, ids) for path, ids, _ in skin_components.inventory(instance)
+              if path.suffix.lower() == ".jar" and "skinss" in ids]
+    if len(active) != 1 or active[0][0].name not in names or not skin_sync._matches(active[0][0], row):
+        return {}
+    asset = aliases.ModRelease("Skinss+", frozenset({"skinss"}), row["url"], row["size"], row["sha512"])
+    return {active[0][0]: asset}
+
+
+def _receiver(instance, version, loader, backend, *, install=False, status=lambda _: None,
+              loader_version=None, retire=None):
     if backend == "quickskin":
-        return _quickskin_files(instance, install=install, status=status)
-    release = skin_sync._CATALOG.get(f"{loader}/{version}")
-    if release is None:
-        return None
-    if install:
-        return [skin_sync.prepare(instance, version, loader)]
-    mods = _inside(instance, "mods")
-    if not mods.is_dir():
-        return None
-    matches = [path for path in mods.iterdir()
-               if path.suffix.lower() == ".jar" and skin_sync._matches(path, release)]
-    return matches if len(matches) == 1 else None
+        return _quickskin_files(instance, version, loader, install=install, status=status,
+                                loader_version=loader_version, retire=retire)
+    return skin_sync.receiver_files(instance, version, loader, install=install, status=status,
+                                    loader_version=loader_version)
 
 
 def _read_marker(instance):
@@ -191,6 +186,7 @@ def _entries(root, wardrobe, current=None, *, backend=None):
         entries.insert(0, {"id": "current", "name": "Текущий скин", **current})
     result = {}
     for row in entries:
+        lifecycle.check()
         sid, digest, model = row.get("id", ""), row.get("digest", ""), row.get("model", "classic")
         if not (isinstance(sid, str) and (sid == "current" or re.fullmatch(r"[a-f0-9]{32}", sid))
                 and isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)):
@@ -249,13 +245,13 @@ def _quickskin_models(instance, entries, *, selection=None, account_key=None):
         choices[account_key] = selection
         config_changed = True
     if changed:
-        skins._write_inside(instance, path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
+        _write(instance, path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
         # Quick Skin's own merge adds missing models to its shared library while
         # preserving choices the player has made there. No external path access.
         config["sharedLibraryPreferencesMerged"] = False
         config_changed = True
     if config_changed:
-        skins._write_inside(instance, config_path, (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode())
+        _write(instance, config_path, (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode())
 
 
 def _selected_files(instance, backend, old):
@@ -285,8 +281,37 @@ def _selected_files(instance, backend, old):
         return set(old)
 
 
+def _skinss_selection(instance):
+    """Preserve a selected local PNG when our owned legacy receiver is retired."""
+    path = _inside(instance, "config/skinss/settings.json")
+    if not path.exists():
+        return None
+    try:
+        if path.stat().st_size > 1024 * 1024:
+            raise ValueError("oversized")
+        data = json.loads(path.read_text("utf-8-sig"))
+        name = data.get("selectedSkin")
+        if not name:
+            return None
+        if not isinstance(name, str) or Path(name).name != name or "\\" in name:
+            raise ValueError("invalid selection")
+        source = _inside(instance, "config/skinss/skin/" + name)
+        if not source.exists():
+            return None
+        with source.open("rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("oversized")
+        model = data.get("skinModel", "slim" if data.get("slim") is True else "classic")
+        pixels = _texture(raw, model, "quickskin")
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as error:
+        raise skins.SkinError("Не удалось сохранить выбранный скин Skinss+. Прежний компонент и файлы оставлены без изменений.") from error
+    checksum = hashlib.sha256(pixels).hexdigest()
+    return f"BH - Skinss - {model} - current-{checksum[:10]}.png", (pixels, checksum, model)
+
+
 def sync(root, instance, version, loader, wardrobe, *, current=None, install=False,
-         running=False, status=lambda _: None, player_name=None, player_id=None):
+         running=False, status=lambda _: None, player_name=None, player_id=None, loader_version=None):
     backend = provider(version, loader)
     if backend is None:
         return {"supported": False, "ready": False}
@@ -294,13 +319,25 @@ def sync(root, instance, version, loader, wardrobe, *, current=None, install=Fal
         raise skins.SkinError("Подключить гардероб можно при следующем запуске сборки.")
     instance, root = Path(instance).resolve(), Path(root).resolve()
     with _LOCK:
+        lifecycle.check()
+        prior = _read_marker(instance)
+        owned = _owned_skinss(instance, version, loader, prior) if backend == "quickskin" else {}
+        # A running legacy selector keeps receiving PNGs. Its proven managed
+        # JAR is migrated only in the next launch transaction, never live.
+        if owned and not install:
+            backend = "skinss"
+        if install:
+            _require_loader(version, loader, backend, loader_version)
         files = _entries(root, wardrobe, current, backend=backend)
-        receiver = _receiver(instance, version, loader, backend, install=install, status=status)
+        native_selection = _skinss_selection(instance) if owned and install else None
+        if native_selection:
+            files[native_selection[0]] = native_selection[1]
+        receiver = _receiver(instance, version, loader, backend, install=install, status=status,
+                             loader_version=loader_version, retire=owned if install else None)
         if not receiver:
             return {"supported": True, "ready": False, "provider": backend}
         relative = "quickskin/uploads/skins" if backend == "quickskin" else "config/skinss/skin"
         directory = _inside(instance, relative)
-        prior = _read_marker(instance)
         old = prior.get("files", {}) if prior.get("directory") == relative else {}
         for name, (pixels, _, _) in files.items():
             target = _inside(instance, relative + "/" + name)
@@ -309,17 +346,21 @@ def sync(root, instance, version, loader, wardrobe, *, current=None, install=Fal
         for name, (pixels, _, _) in files.items():
             target = directory / name
             if not skins._same_texture(instance, target, pixels):
-                skins._write_inside(instance, target, pixels)
+                _write(instance, target, pixels)
         applied = prior.get("launcherSelections", {})
         if not isinstance(applied, dict):
             applied = {}
         if install and backend == "quickskin":
             selection, account_key = None, None
-            if current and player_name and player_id:
+            if (current or native_selection) and player_name and player_id:
                 name = skins.validate_nickname(player_name)
                 account_key = str(uuid.UUID(str(player_id))) + ":" + name
-                requested = current["digest"] + ":" + current.get("model", "classic")
-                if applied.get(account_key) != requested:
+                requested = current["digest"] + ":" + current.get("model", "classic") if current else None
+                if native_selection and (not current or applied.get("skinss") == requested):
+                    selection = "sha256-" + native_selection[1][1]
+                    if requested:
+                        applied = {**applied, account_key: requested}
+                elif current and applied.get(account_key) != requested:
                     source = root / "skins" / (current["digest"] + ".png")
                     selection = "sha256-" + hashlib.sha256(_texture(source, current.get("model", "classic"), backend)).hexdigest()
                     applied = {**applied, account_key: requested}
@@ -352,44 +393,51 @@ def sync(root, instance, version, loader, wardrobe, *, current=None, install=Fal
             if name in selected:
                 retained[name] = checksum
             else:
-                target.unlink()
+                with lifecycle.guard():
+                    target.unlink()
         record = {"schema": 1, "provider": backend, "version": version, "loader": loader,
                   "directory": relative, "receivers": [path.name for path in receiver],
                   "files": {**retained, **{name: value[1] for name, value in files.items()}},
                   "launcherSelections": applied,
-                  "count": len(files)}
+                  "count": len(files),
+                  "loaderVersion": loader_version if install else prior.get("loaderVersion"),
+                  "retiredReceivers": (prior.get("retiredReceivers", []) if isinstance(prior.get("retiredReceivers", []), list) else [])
+                      + [{"file": path.name + ".disabled", "sha512": asset.sha512} for path, asset in owned.items() if install]}
         encoded = (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode()
         marker = _inside(instance, _MARKER)
         if not marker.exists() or marker.read_bytes() != encoded:
-            skins._write_inside(instance, marker, encoded)
-        return {"supported": True, "ready": True, "provider": backend, "count": len(files)}
+            _write(instance, marker, encoded)
+        return {"supported": True, "ready": True, "provider": backend, "count": len(files),
+                "interaction": interaction(version, loader, backend),
+                "requiredLoader": list(requirements(version, loader, backend)),
+                "loaderVerified": bool(record.get("loaderVersion"))}
 
 
 def describe(instance, version, loader):
     backend = provider(version, loader)
     if backend is None:
-        return {"supported": False, "ready": False,
+        return {"supported": False, "ready": False, "interaction": "unavailable",
                 "hint": "Для этой версии сборки смена скинов в игре пока недоступна."}
-    result = {"supported": True, "ready": False, "provider": backend,
-              "hint": "В игре нажми Esc → «Сменить скин» (Change Skin)." if backend == "quickskin"
-              else "В чате Minecraft введи /skinss и выбери скин из гардероба."}
+    root = Path(instance).resolve()
+    result = {"supported": True, "ready": False, "provider": backend}
     try:
-        root = Path(instance).resolve()
         marker = _read_marker(root)
-        if marker.get("provider") != backend or marker.get("version") != version or marker.get("loader") != loader:
-            return result
-        receivers = marker.get("receivers", [])
-        if not isinstance(receivers, list) or not 1 <= len(receivers) <= 2:
-            return result
-        if any(not isinstance(name, str) or Path(name).name != name or "\\" in name for name in receivers):
-            return result
-        paths = [_inside(root, "mods/" + name) for name in receivers]
-        if backend == "quickskin":
-            ready = len(paths) == 2 and _matches(paths[1], _QUICKSKIN) and (
-                _matches(paths[0], _ARCHITECTURY) or _architectury_compatible(paths[0]))
-        else:
-            ready = len(paths) == 1 and skin_sync._matches(paths[0], skin_sync._CATALOG[f"{loader}/{version}"])
-        result.update(ready=ready, count=marker.get("count", 0) if ready else 0)
-    except (OSError, ValueError):
-        pass
+        if backend == "quickskin" and _owned_skinss(root, version, loader, marker):
+            backend = "skinss"
+        result["provider"] = backend
+        if marker.get("provider") == backend and marker.get("version") == version and marker.get("loader") == loader:
+            receivers = marker.get("receivers", [])
+            if (isinstance(receivers, list) and 1 <= len(receivers) <= 3
+                    and all(isinstance(name, str) and Path(name).name == name and "\\" not in name for name in receivers)):
+                actual = _receiver(root, version, loader, backend)
+                ready = bool(actual and [p.name for p in actual] == receivers)
+                result.update(ready=ready, count=marker.get("count", 0) if ready else 0,
+                              loaderVerified=bool(ready and marker.get("loaderVersion")))
+    except (OSError, ValueError) as error:
+        result["warning"] = str(error)
+    mode = interaction(version, loader, backend)
+    result.update(interaction=mode, requiredLoader=list(requirements(version, loader, backend)))
+    result["hint"] = ("В игре нажми Esc → «Сменить скин» (Change Skin)." if backend == "quickskin" else
+                      "В чате Minecraft введи /skinss и выбери скин из гардероба." if mode == "menu" else
+                      "У этой версии Skinss+ нет меню. В игре используй /skinss skin classic <файл.png> или /skinss skin slim <файл.png>.")
     return result

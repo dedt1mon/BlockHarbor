@@ -304,6 +304,39 @@ test("a queued close from the previous modal does not cancel the newly opened sc
   assert.equal(cancelled, 2, "Detached old scope was not cleaned up");
 });
 
+test("a ready command-only wardrobe keeps its literal hint while menu guidance stays hidden", async () => {
+  const hint = {hidden: true, textContent: "", innerHTML: ""};
+  const wardrobe = {isConnected: true, innerHTML: ""};
+  const queries = [];
+  let game;
+  const context = {
+    window: {AppearanceColors: {apply() {}}}, state: {experience: {}}, view: "profile", URLSearchParams,
+    document: {addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
+      documentElement: {style: {}}, body: {classList: {toggle() {}}}},
+    $: selector => selector === "#wardrobe" ? wardrobe : selector === "#gameWardrobeHint" ? hint : null,
+    active: () => ({id: "one"}), ic: () => "", esc: String,
+    api: async url => {queries.push(url); return {wardrobe: [], gameWardrobe: game};},
+    act: () => {throw Error("Viewing a hint must not change the instance");},
+  };
+  vm.createContext(context);
+  vm.runInContext(source("experience.js"), context, {filename: "ui/experience.js"});
+  for (const [status, expected] of [
+    [{supported: true, ready: true, interaction: "menu", hint: "Open the menu"}, ""],
+    [{supported: true, ready: true, interaction: "commands", hint: "Use /skinss skin classic <file.png>"}, "Use /skinss skin classic <file.png>"],
+    [{supported: true, ready: false, interaction: "commands", running: true, hint: "Not installed"}, "Для подключения гардероба один раз перезапусти сборку."],
+    [{supported: false, ready: false, interaction: "unavailable", hint: "Could not determine the loader"}, "Could not determine the loader"],
+  ]) {
+    game = status;
+    context.window.ExperienceUI.mount();
+    await flush();
+    assert.equal(hint.textContent, expected);
+    assert.equal(hint.hidden, !expected);
+    assert.equal(hint.innerHTML, "", "The command placeholder was treated as HTML");
+  }
+  assert.equal(queries.length, 4);
+  assert.ok(queries.every(url => url === "/api/feature?action=experienceState&id=one"));
+});
+
 function notificationHarness({delayHistory = false} = {}) {
   const history = deferred(), ack = deferred(), latest = deferred();
   const dot = {hidden: true}, refresh = {hidden: true}, clear = {disabled: true}, error = {};

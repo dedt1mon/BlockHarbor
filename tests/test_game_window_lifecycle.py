@@ -228,7 +228,8 @@ class GameProcessLifecycleTests(unittest.TestCase):
         child.poll.return_value = None
         with patch.object(game, "launch", return_value=child) as authenticated_launch:
             self.assertTrue(self.play()["gameRunning"])
-        self.assertIs(authenticated_launch.call_args.args[2], self.app.account)
+        self.assertEqual(authenticated_launch.call_args.args[2], self.app.account)
+        self.assertIsNot(authenticated_launch.call_args.args[2], self.app.account)
         self.frame.hide.assert_called_once_with()
         child.poll.return_value = 0
         self.assertEqual(

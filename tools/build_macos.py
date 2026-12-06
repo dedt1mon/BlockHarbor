@@ -23,9 +23,9 @@ import tempfile
 from pathlib import Path
 
 if __package__ or str(Path(__file__).resolve().parent) not in sys.path:
-    from tools.public_steam_policy import LEGACY_RUNTIME_FILES, verify_public_runtime
+    from tools.public_steam_policy import verify_public_runtime
 else:
-    from public_steam_policy import LEGACY_RUNTIME_FILES, verify_public_runtime
+    from public_steam_policy import verify_public_runtime
 
 PROJECT = Path(__file__).resolve().parents[1]
 PACKAGING = PROJECT / "packaging" / "macos"
@@ -177,16 +177,12 @@ def build(args):
         # reviewed runtime catalogs are data; never ship test-created bytecode.
         (staged / "launcher").mkdir()
         for catalog in (PROJECT / "launcher").glob("*.json"):
-            if "launcher/" + catalog.name in LEGACY_RUNTIME_FILES:
-                continue
             shutil.copy2(catalog, staged / "launcher" / catalog.name)
         shutil.copytree(PROJECT / "bundled", staged / "bundled",
-                        ignore=shutil.ignore_patterns("neoforge-21.1.267", "__pycache__", "e4steam"))
+                        ignore=shutil.ignore_patterns("neoforge-21.1.267", "__pycache__"))
         # Reuse the same size/hash-checked recovery artifacts as Windows.
         from prepare_neoforge_bundle import prepare
         prepare(cache, staged)
-        for name in LEGACY_RUNTIME_FILES:
-            (staged / name).unlink(missing_ok=True)
         verify_public_runtime(path.relative_to(staged).as_posix()
                               for path in staged.rglob("*") if path.is_file())
         icon = work / "BlockHarbor.icns"
@@ -198,7 +194,6 @@ def build(args):
                    "--osx-bundle-identifier", APP_ID, "--icon", icon,
                    "--distpath", work / "dist", "--workpath", work / "build", "--specpath", work,
                    "--paths", PROJECT, "--collect-submodules", "launcher",
-                   "--exclude-module", "launcher.e4steam", "--exclude-module", "launcher.room_bridge",
                    "--collect-all", "minecraft_launcher_lib",
                    "--hidden-import", "WebKit", "--hidden-import", "AppKit",
                    "--hidden-import", "PyObjCTools.AppHelper",

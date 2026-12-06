@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 
-from launcher import build_archive, e4steam, game, pack_hub, room_bridge, skin_sync, steam_release
+from launcher import build_archive, e4steam, game, pack_hub, room_bridge, skin_sync
 from main import App, Handler, Server
 from tests.test_build_archive import sample_zip
 from tests.test_pack_hub import file_row, pack_file
@@ -23,9 +23,9 @@ class OptionalSteamPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "not-created"
             with patch.object(e4steam, "ensure", side_effect=AssertionError("must not prepare Steam")):
-                self.assertEqual(e4steam.ensure_if_supported(folder, "1.16.5", "fabric"), [])
+                self.assertEqual(e4steam.ensure_if_supported(folder, "1.16.4", "fabric"), [])
             self.assertFalse(folder.exists())
-        info = e4steam.compatibility("1.16.5", "fabric")
+        info = e4steam.compatibility("1.16.4", "fabric")
         self.assertFalse(info["supported"])
         self.assertTrue(info["canContinue"])
         self.assertEqual(info["reason"], "unsupported")
@@ -53,12 +53,12 @@ class OptionalSteamPlanTests(unittest.TestCase):
     def test_catalog_preflight_is_conservative_for_mixed_or_missing_metadata(self):
         with patch.object(pack_hub, "download_verified", side_effect=AssertionError("no archive download")):
             supported = pack_hub.steam_variants(["1.20.1"], ["forge", "fabric"])
-            self.assertFalse(supported["supported"])
+            self.assertTrue(supported["supported"])
             self.assertFalse(supported["unknown"])
-            mixed = pack_hub.steam_variants(["1.16.5", "1.20.1"], ["fabric"])
+            mixed = pack_hub.steam_variants(["1.16.4", "1.20.1"], ["fabric"])
             self.assertFalse(mixed["supported"])
             self.assertFalse(mixed["unknown"])
-            self.assertEqual([row["supported"] for row in mixed["variants"]], [False, False])
+            self.assertEqual([row["supported"] for row in mixed["variants"]], [False, True])
             for versions, loaders in ((None, ["fabric"]), (["1.20.1"], []), (["1.20.1"], ["unknown"]), ([None], ["forge"])):
                 with self.subTest(versions=versions, loaders=loaders):
                     info = pack_hub.steam_variants(versions, loaders)
@@ -68,6 +68,7 @@ class OptionalSteamPlanTests(unittest.TestCase):
 
 class OptionalSteamAppTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(e4steam, "urlopen", side_effect=AssertionError("app fixtures must not download Steam components")))
         self.enterContext(patch("launcher.aliases.ensure_skin_support"))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -88,7 +89,7 @@ class OptionalSteamAppTests(unittest.TestCase):
         self.fail("Preparation job did not finish")
 
     def test_unsupported_create_and_play_keep_selected_version_and_user_files(self):
-        pairs = [("1.20.1", "fabric"), ("1.20.1", "forge"), ("1.16.5", "fabric"), ("1.7.10", "forge"), ("26.4", "neoforge"), ("26w02a", "vanilla")]
+        pairs = [("1.16.4", "fabric"), ("1.7.2", "forge"), ("26.4", "neoforge"), ("26w02a", "vanilla")]
         with (
             patch.object(e4steam, "ensure", side_effect=AssertionError("unsupported Steam must not be installed")),
             patch.object(room_bridge, "prepare", side_effect=AssertionError("unsupported bridge must not be installed")),
@@ -110,50 +111,52 @@ class OptionalSteamAppTests(unittest.TestCase):
                     self.assertTrue(result["ok"], result)
                     self.assertEqual(install.call_args.args[:4], (version, loader, self.root / "game-cache", folder))
                     self.assertEqual(own_mod.read_bytes(), b"keep user file")
-                    skin_files = skin_sync.managed_files(folder, version, loader, self.app.store.content(pid)["mods"])
-                    self.assertEqual({p.name for p in (folder / "mods").iterdir()}, {own_mod.name, *skin_files})
+                    self.assertEqual([p.name for p in (folder / "mods").iterdir()], [own_mod.name])
                     self.assertEqual(self.app.store.profile(pid)["version"], version)
                     self.assertEqual(self.app.store.profile(pid)["loader"], loader)
                     self.assertEqual(self.app.store.get("steamNotice:" + pid), "")
                     child.poll.return_value = 0
                     self.app.job_snapshot()
 
-    def test_public_gate_needs_no_opt_out_and_survives_restart_for_all_profiles(self):
-        self.app.action("create", {"name":"Fabric","version":"1.20.1","loader":"fabric"})
+    def test_notice_receipt_is_per_build_and_exact_version_loader_and_survives_restart(self):
+        self.app.action("create", {"name":"Old Fabric","version":"1.16.4","loader":"fabric","allowWithoutSteam":True})
         pid = self.app.store.get("active")
-        self.app.action("create", {"name":"Other","version":"1.16.5","loader":"fabric"})
+        self.app.action("create", {"name":"Other","version":"1.16.4","loader":"fabric"})
         other = self.app.store.get("active")
-        self.assertFalse(any(key.startswith("steamNotice:") for key in self.app.store.settings()))
+        state = {p["id"]:p for p in self.app.state()["profiles"]}
+        self.assertTrue(state[pid]["steamNoticeAcknowledged"])
+        self.assertFalse(state[other]["steamNoticeAcknowledged"])
         reopened = App(self.root)
         self.addCleanup(reopened.close)
-        state = reopened.state()
-        self.assertEqual({p["id"] for p in state["profiles"]}, {pid, other})
-        self.assertTrue(all(p["steamNoticeAcknowledged"] for p in state["profiles"]))
-        self.assertEqual(state["steam"]["reason"], steam_release.REASON)
-        self.assertTrue(state["steam"]["canContinue"])
-        self.assertTrue(state["steam"]["acknowledged"])
+        self.assertTrue(next(p for p in reopened.state()["profiles"] if p["id"] == pid)["steamNoticeAcknowledged"])
+        with self.app.store.connection() as db:
+            db.execute("UPDATE profiles SET version='1.15.1' WHERE id=?", (pid,))
+        self.assertFalse(next(p for p in self.app.state()["profiles"] if p["id"] == pid)["steamNoticeAcknowledged"])
 
-    def test_play_without_opt_out_reaches_game_download_and_keeps_its_real_error(self):
-        pid = self.app.store.create("Old Forge", "1.7.10", "forge")
-        with patch.object(game, "install", side_effect=ValueError("Minecraft download failed")), patch.object(game, "launch_local") as launch:
-            result = self.finish(self.app.action("play", {"id":pid}))
+    def test_play_records_consent_before_download_even_if_download_later_fails(self):
+        pid = self.app.store.create("Old Forge", "1.7.2", "forge")
+        def install(*args, **kwargs):
+            self.assertEqual(self.app.store.get("steamNotice:" + pid), "1.7.2|forge")
+            raise ValueError("Minecraft download failed")
+        with patch.object(game, "install", side_effect=install), patch.object(game, "launch_local") as launch:
+            result = self.finish(self.app.action("play", {"id":pid,"allowWithoutSteam":True}))
         self.assertFalse(result["ok"])
         self.assertIn("Minecraft download failed", result["message"])
-        self.assertEqual(self.app.store.get("steamNotice:" + pid), "")
         launch.assert_not_called()
 
-    def test_legacy_steam_actions_fail_closed_before_jobs_or_profile_mutations(self):
-        pid = self.app.store.create("Existing", "1.20.1", "vanilla")
+    def test_invalid_acknowledgement_does_not_create_or_start_any_job(self):
+        pid = self.app.store.create("Existing", "1.7.2", "forge")
         before = self.app.store.all()
-        with patch.object(self.app, "start_job", side_effect=AssertionError("blocked Steam must not start work")):
-            for action in steam_release.BLOCKED_ACTIONS:
-                for payload in ({}, {"id":pid, "allowWithoutSteam":True}, {"id":pid, "appId":480, "development":True}):
-                    with self.subTest(action=action, payload=payload), self.assertRaisesRegex(ValueError, "Steam"):
-                        self.app.action(action, payload)
+        with patch.object(self.app, "start_job", side_effect=AssertionError("invalid acknowledgement must not start work")):
+            for flag in (None, 0, 1, "true", [], {}):
+                with self.subTest(flag=flag):
+                    with self.assertRaises(ValueError):
+                        self.app.action("create", {"name":"Old","version":"1.7.2","loader":"forge","allowWithoutSteam":flag})
+                    with self.assertRaises(ValueError):
+                        self.app.action("play", {"id":pid,"allowWithoutSteam":flag})
                     self.assertEqual(self.app.store.all(), before)
-        self.assertEqual(list((self.app.store.folder(pid) / "mods").iterdir()), [])
 
-    def test_formerly_supported_create_and_play_never_prepare_legacy_steam(self):
+    def test_supported_create_and_play_still_prepare_steam_and_do_not_record_opt_out(self):
         child = Mock()
         child.poll.return_value = None
         with (
@@ -168,35 +171,36 @@ class OptionalSteamAppTests(unittest.TestCase):
             pid = self.app.store.get("active")
             played = self.finish(self.app.action("play", {"id":pid,"allowWithoutSteam":True}))
             self.assertTrue(played["ok"], played)
-            ensure.assert_not_called()
-            bridge.assert_not_called()
+            self.assertEqual(ensure.call_count, 2)
+            self.assertEqual(ensure.call_args.args[1:3], ("1.20.1", "fabric"))
+            bridge.assert_called_once_with(self.app.store.folder(pid), "1.20.1", "fabric")
             self.assertEqual(self.app.store.get("steamNotice:" + pid), "")
 
     def test_unsupported_zip_and_mrpack_import_keep_version_and_complete_downloads(self):
         with patch.object(e4steam, "ensure", side_effect=AssertionError("imports do not force Steam")):
-            zipped = sample_zip([("mods/manual.jar", b"manual")], minecraft="1.7.10", loader="forge")
+            zipped = sample_zip([("mods/manual.jar", b"manual")], minecraft="1.7.2", loader="forge")
             imported = build_archive.import_build(self.app.store, zipped)
-            self.assertEqual(self.app.store.profile(imported["id"])["version"], "1.7.10")
+            self.assertEqual(self.app.store.profile(imported["id"])["version"], "1.7.2")
             self.assertEqual((self.app.store.folder(imported["id"]) / "mods/manual.jar").read_bytes(), b"manual")
             self.assertEqual(self.app.store.get("steamNotice:" + imported["id"]), "")
-            prepared = self.app.packs.stage_import(pack_file([file_row()], dependencies={"minecraft":"1.16.5","fabric-loader":"0.16.0"}))
+            prepared = self.app.packs.stage_import(pack_file([file_row()], dependencies={"minecraft":"1.16.4","fabric-loader":"0.16.0"}))
             self.assertFalse(prepared["steam"]["supported"])
             def download(url, target, hashes, size, **kwargs):
                 target.write_bytes(b"download")
                 return target
             with patch.object(pack_hub, "download_verified", side_effect=download) as transfer:
-                result = self.app.packs.install_token(prepared["token"])
+                result = self.app.packs.install_token(prepared["token"], allow_without_steam=True)
             transfer.assert_called_once()
             profile = self.app.store.profile(result["id"])
-            self.assertEqual((profile["version"],profile["loader"]), ("1.16.5","fabric"))
-            self.assertEqual(self.app.store.get("steamNotice:" + profile["id"]), "")
+            self.assertEqual((profile["version"],profile["loader"]), ("1.16.4","fabric"))
+            self.assertEqual(self.app.store.get("steamNotice:" + profile["id"]), "1.16.4|fabric")
             self.assertEqual((self.app.store.folder(profile["id"]) / "mods/example.jar").read_bytes(), b"download")
 
     def test_failed_pack_download_does_not_create_build_or_receipt(self):
-        prepared = self.app.packs.stage_import(pack_file([file_row()], dependencies={"minecraft":"1.7.10","forge":"10.13.4.1614"}))
+        prepared = self.app.packs.stage_import(pack_file([file_row()], dependencies={"minecraft":"1.16.4","fabric-loader":"0.16.0"}))
         with patch.object(pack_hub, "download_verified", side_effect=ValueError("checksum mismatch")):
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
-                self.app.packs.install_token(prepared["token"])
+                self.app.packs.install_token(prepared["token"], allow_without_steam=True)
         self.assertEqual(self.app.store.all(), [])
         self.assertFalse(any(key.startswith("steamNotice:") for key in self.app.store.settings()))
 
@@ -212,12 +216,12 @@ class OptionalSteamAppTests(unittest.TestCase):
         release = result["versions"][0]
         self.assertEqual(release["minecraft"], [])
         self.assertEqual(release["loaders"], [])
-        self.assertEqual(release["steam"], {**steam_release.capability(), "unknown":True, "variants":[]})
+        self.assertEqual(release["steam"], {"supported":False,"unknown":True,"variants":[]})
         self.assertEqual(self.app.store.all(), [])
 
     def test_compatibility_http_preflight_is_read_only_and_uses_actual_build_pair(self):
-        pid = self.app.store.create("Old", "1.16.5", "fabric")
-        e4steam.acknowledge_notice(self.app.store, pid, "1.16.5", "fabric")
+        pid = self.app.store.create("Old", "1.16.4", "fabric")
+        e4steam.acknowledge_notice(self.app.store, pid, "1.16.4", "fabric")
         server = Server(("127.0.0.1", 0), Handler)
         server.app = self.app
         worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -239,31 +243,21 @@ class OptionalSteamAppTests(unittest.TestCase):
             patch.object(e4steam, "ensure", side_effect=AssertionError("preflight must not prepare")),
             patch.object(self.app, "start_job", side_effect=AssertionError("preflight must not start a job")),
         ):
-            info = get({"version":"1.7.10","loader":"forge"})
+            info = get({"version":"1.7.2","loader":"forge"})
             self.assertTrue(info["canContinue"])
             self.assertFalse(info["supported"])
-            self.assertTrue(info["acknowledged"])
+            self.assertFalse(info["acknowledged"])
             exact = get({"id":pid,"version":"1.20.1","loader":"forge"})
-            self.assertEqual((exact["version"],exact["loader"],exact["id"]), ("1.16.5","fabric",pid))
+            self.assertEqual((exact["version"],exact["loader"],exact["id"]), ("1.16.4","fabric",pid))
             self.assertTrue(exact["acknowledged"])
-            self.assertFalse(get({"version":"1.20.1","loader":"fabric"})["supported"])
-            for params in ({"version":"1.7.10"}, {"version":"1.7.10","loader":"missing"}, {"id":"not-a-profile"}):
+            self.assertTrue(get({"version":"1.20.1","loader":"fabric"})["supported"])
+            for params in ({"version":"1.7.2"}, {"version":"1.7.2","loader":"missing"}, {"id":"not-a-profile"}):
                 with self.subTest(params=params), self.assertRaises(HTTPError) as error:
                     get(params)
                 self.assertEqual(error.exception.code, 400)
             with self.assertRaises(HTTPError) as error:
                 get({"id":pid}, authenticated=False)
             self.assertEqual(error.exception.code, 403)
-            for action in steam_release.BLOCKED_ACTIONS:
-                request = Request(
-                    f"http://127.0.0.1:{server.server_port}/api/action",
-                    data=json.dumps({"action":action, "id":pid, "appId":480, "allowWithoutSteam":True}).encode(),
-                    headers={"Authorization":"Bearer " + self.app.token, "Content-Type":"application/json"},
-                )
-                with self.subTest(action=action), self.assertRaises(HTTPError) as error:
-                    opener.open(request, timeout=3)
-                self.assertEqual(error.exception.code, 400)
-                self.assertEqual(json.load(error.exception)["error"], steam_release.MESSAGE)
         self.assertEqual(self.app.store.settings(), before)
 
 

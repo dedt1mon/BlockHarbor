@@ -149,9 +149,17 @@ class PrismTests(unittest.TestCase):
             child = Mock()
             child.wait.side_effect = subprocess.TimeoutExpired("prism", 1.5)
             popen.return_value = child
+            prepared = []
+
+            def prepare_cosmetics(loader_version):
+                popen.assert_not_called()
+                prepared.append(loader_version)
+
             cmd = prism.launch(
-                self.root, self.folder, "Остров", "1.20.1", "fabric", 4096
+                self.root, self.folder, "Остров", "1.20.1", "fabric", 4096,
+                on_prepared=prepare_cosmetics,
             )
+            self.assertEqual(prepared, ["0.20.1"])
             self.assertIs(cmd, child)
             argv = popen.call_args.args[0]
             self.assertEqual((argv[0], argv[1], argv[3]), (str(exe), "--dir", "--launch"))

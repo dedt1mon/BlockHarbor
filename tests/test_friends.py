@@ -42,10 +42,10 @@ class FriendsTests(unittest.TestCase):
 
     def test_steam_compatibility_and_existing_selection_survive_reopening(self):
         first = self.app.state()
-        self.assertFalse(first["steam"]["supported"])
+        self.assertTrue(first["steam"]["supported"])
         self.assertFalse(first["steam"]["installed"])
         forge = self.store.create("Forge", "1.20.1", "forge")
-        self.assertFalse(self.app.state()["steam"]["supported"])
+        self.assertTrue(self.app.state()["steam"]["supported"])
         self.assertEqual(self.app.state()["active"], forge)
         old = self.store.create("Мой мир", "1.18.2", "vanilla")
         with self.store.connection() as db:
@@ -58,22 +58,26 @@ class FriendsTests(unittest.TestCase):
         self.assertEqual(updated["active"], old)
         self.assertEqual([p["id"] for p in updated["profiles"]], [self.pid, forge, old])
 
-    def test_blocked_steam_action_keeps_vanilla_world_loader_and_profile_id(self):
+    def test_steam_on_vanilla_keeps_world_and_profile_id(self):
         pid = self.store.create("Мой мир", "1.20.1", "vanilla")
         folder = self.store.folder(pid)
         save = folder / "saves" / "My World" / "level.dat"
         save.parent.mkdir(parents=True)
         save.write_bytes(b"unchanged world bytes")
-        self.assertFalse(self.app.state()["steam"]["canEnable"])
+        self.assertTrue(self.app.state()["steam"]["canEnable"])
+        with patch.object(
+            e4steam, "ensure", side_effect=ValueError("download interrupted")
+        ):
+            self.assertFalse(self.job("enableSteam", id=pid)["ok"])
+            self.assertEqual(self.store.profile(pid)["loader"], "vanilla")
         with patch.object(e4steam, "ensure") as prepare:
-            with self.assertRaisesRegex(ValueError, "Steam"):
-                self.app.action("enableSteam", {"id":pid})
-            prepare.assert_not_called()
-        self.assertEqual(self.store.profile(pid)["loader"], "vanilla")
+            self.assertTrue(self.job("enableSteam", id=pid)["ok"])
+            self.assertEqual(prepare.call_args.args[:3], (folder, "1.20.1", "fabric"))
+        self.assertEqual(self.store.profile(pid)["loader"], "fabric")
         self.assertEqual(self.store.get("active"), pid)
         self.assertEqual(save.read_bytes(), b"unchanged world bytes")
 
-    def test_java_and_prism_launch_without_preparing_legacy_networking(self):
+    def test_prepares_networking_before_java_or_prism(self):
         for mode in ["local", "direct", "prism"]:
             self.store.set("mode", mode)
             self.app.account = {"name": "Player"}
@@ -99,7 +103,7 @@ class FriendsTests(unittest.TestCase):
                 state = self.job("play", id=self.pid)
                 self.assertTrue(state["ok"], state)
                 self.assertEqual(
-                    steps, ["prism" if mode == "prism" else "game"]
+                    steps, ["steam", "prism" if mode == "prism" else "game"]
                 )
 
     def test_vanilla_play_preserves_unmodified_vanilla(self):
@@ -113,13 +117,17 @@ class FriendsTests(unittest.TestCase):
             prepare.assert_not_called()
         self.assertEqual(self.store.profile(pid)["loader"], "vanilla")
 
-    def test_retired_steam_components_can_be_removed_through_normal_content_action(self):
-        from tests.test_shared_builds import jar
-        name = "renamed-network.jar"
+    def test_core_file_cannot_be_deleted_if_complete_and_managed(self):
+        name = next(iter(e4steam.protected_names("1.20.1", "fabric")))
         f = self.store.folder(self.pid) / "mods" / name
-        f.write_bytes(jar("e4steam"))
-        state = self.app.state()
-        self.assertFalse(state["contents"]["mods"][0]["managed"])
-        self.assertEqual(state["steam"]["legacyStatus"]["files"], [name])
-        self.app.action("remove", {"id":self.pid, "kind":"mods", "name":name})
+        f.write_bytes(b"fixture")
+        with patch.object(e4steam, "installed", return_value=True):
+            row = self.app.state()["contents"]["mods"][0]
+            self.assertTrue(row["managed"])
+            with self.assertRaisesRegex(ValueError, "Steam"):
+                self.app.action(
+                    "remove", {"id": self.pid, "kind": "mods", "name": name}
+                )
+        with patch.object(e4steam, "installed", return_value=False):
+            self.app.action("remove", {"id": self.pid, "kind": "mods", "name": name})
         self.assertFalse(f.exists())

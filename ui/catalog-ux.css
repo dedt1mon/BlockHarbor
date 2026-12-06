@@ -48,8 +48,3 @@ dialog:has(.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"])
   .catalog[data-catalog-view="filters"] .catalog-output { flex: 1; display: grid; }
   .catalog[data-catalog-view="filters"] .catalog-filter-panel { min-height: 0; max-height: none; }
 }
-
-.catalog-loader-chip { display: grid; gap: 3px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.catalog-loader-chip > small { display: block; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.catalog-loader-chip[data-state="include"]::before { display: none; }
-.catalog-loader-chip[data-state="include"] > span::before { content: "+ "; font-weight: 750; }

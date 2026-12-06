@@ -29,7 +29,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 if str(PROJECT) not in sys.path:
     sys.path.insert(0, str(PROJECT))
 
-from launcher import game, skin_network
+from launcher import e4steam, game, skin_network
 from launcher.version import VERSION
 from main import App
 
@@ -117,6 +117,7 @@ class OfflineRuntime:
         self.stack.enter_context(patch.object(game, "launch_local", side_effect=self.spawn))
         self.stack.enter_context(patch.object(game, "launch", side_effect=self.spawn))
         self.stack.enter_context(patch.object(skin_network, "prepare_player", return_value={}))
+        self.stack.enter_context(patch.object(e4steam, "ensure_if_supported", return_value=False))
         return self
 
     def __exit__(self, *_error):

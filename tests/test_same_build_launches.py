@@ -1,13 +1,14 @@
 """App integration: real isolated process stand-ins, never Minecraft or Java."""
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from launcher import prism
+from launcher import game, game_runs, prism, skin_network
 from main import App
-from tools.smoke_multilaunch import OfflineRuntime, attach_frame, counts, launch, run_scenario
+from tools.smoke_multilaunch import OfflineRuntime, attach_frame, counts, launch, run_scenario, wait_job
 
 
 class SameBuildIntegrationTests(unittest.TestCase):
@@ -55,6 +56,55 @@ class SameBuildIntegrationTests(unittest.TestCase):
             finally:
                 app.close(timeout=3)
 
+    def test_direct_preparation_keeps_accepted_identity_after_mode_and_account_change(self):
+        with tempfile.TemporaryDirectory() as tmp, OfflineRuntime(Path(tmp) / "children") as runtime:
+            app = App(Path(tmp) / "data")
+            entered, resume = threading.Event(), threading.Event()
+            try:
+                attach_frame(app)
+                pid = app.store.create("Captured direct identity", "1.21.1", "vanilla")
+                app.store.set_many({"mode": "direct", "memory": "1024", "nickname": "LaterLocal",
+                                    "clientId": "11111111-2222-3333-8444-555555555555"})
+                account = {"name": "AcceptedPlayer", "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+                           "access_token": "offline-fixture-token"}
+                accepted_account = dict(account)
+                app.account = account
+                prepare = game_runs.prepare
+
+                def paused_prepare(*args, **kwargs):
+                    entered.set()
+                    if not resume.wait(5):
+                        raise AssertionError("Test did not resume the accepted preparation")
+                    return prepare(*args, **kwargs)
+
+                with patch.object(game_runs, "prepare", side_effect=paused_prepare), \
+                        patch.object(app.experience, "prepare_game_wardrobe", return_value={}) as wardrobe:
+                    accepted = app.action("play", {"id": pid, "allowWithoutSteam": True})
+                    self.assertTrue(entered.wait(5), "The accepted play did not reach preparation")
+                    # These UI actions are intentionally available while a
+                    # launch prepares. Neither may change its captured account.
+                    app.action("settings", {"mode": "local"})
+                    app.action("logout", {})
+                    account.update(name="LaterAccount", id="bbbbbbbb-cccc-4ddd-8eee-ffffffffffff",
+                                   access_token="later-fixture-token")
+                    resume.set()
+                    result = wait_job(app, accepted, runtime.deadline)
+
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(skin_network.prepare_player.call_args.args[4], accepted_account["name"])
+                self.assertEqual(skin_network.prepare_player.call_args.kwargs["mode"], "direct")
+                self.assertEqual(wardrobe.call_args.kwargs["player_name"], accepted_account["name"])
+                self.assertEqual(wardrobe.call_args.kwargs["player_id"], accepted_account["id"])
+                self.assertEqual(game.launch.call_count, 1)
+                self.assertEqual(game.launch.call_args.args[2], accepted_account)
+                self.assertIsNot(game.launch.call_args.args[2], account)
+                game.launch_local.assert_not_called()
+                self.assertEqual(len(runtime.children), 1)
+                self.assertEqual(runtime.denied_network, [])
+            finally:
+                resume.set()
+                app.close(timeout=3)
+
     def test_prism_done_before_return_and_repeated_done_do_not_release_another_run(self):
         with tempfile.TemporaryDirectory() as tmp, OfflineRuntime(Path(tmp) / "children") as runtime:
             app = App(Path(tmp) / "data")
@@ -64,7 +114,9 @@ class SameBuildIntegrationTests(unittest.TestCase):
                 app.store.set_many({"mode": "prism", "realName": "PrismPlayer", "memory": "1024"})
                 callbacks = []
 
-                def prism_launch(root, folder, name, version, loader, memory, status, *, on_game, on_waiting, on_done, before_start=None):
+                def prism_launch(root, folder, name, version, loader, memory, status, *, on_game, on_waiting, on_done, before_start=None, on_prepared=None):
+                    if on_prepared is not None:
+                        on_prepared(None)  # This fixture uses Vanilla, which has no loader version.
                     process = runtime.spawn(root, folder, name, memory_mb=memory, status=status,
                                             before_start=before_start)
                     callbacks.append({"game": on_game, "waiting": on_waiting, "done": on_done})

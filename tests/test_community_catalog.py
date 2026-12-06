@@ -488,13 +488,15 @@ class CommunityCatalogTests(unittest.TestCase):
             self.install()
         self.assertFalse(self.friend.all())
 
-    def test_install_creates_new_named_profile_without_steam_opt_out(self):
+    def test_install_creates_new_named_profile_and_accepts_steam_notice(self):
         self.pid = self.author.create("Ваниль", "1.20.1", "vanilla")
         self.publish()
         self.friend.create("Сборка друзей", "1.20.1", "vanilla")
-        imported = self.reader.install(self.server.public_id, False, self.status)
+        with self.assertRaisesRegex(ValueError, "Steam"):
+            self.reader.install(self.server.public_id, False, self.status)
+        imported = self.install()
         self.assertEqual(imported["name"], "Сборка друзей (2)")
-        self.assertEqual(self.friend.get("steamNotice:" + imported["id"]), "")
+        self.assertEqual(self.friend.get("steamNotice:" + imported["id"]), "1.20.1|vanilla")
 
 
     def test_unreachable_primary_uses_verified_public_mirror_for_search_and_install(self):

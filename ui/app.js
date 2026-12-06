@@ -94,6 +94,9 @@ const kinds = {
   get shaderpacks() { return [(bhAppText("Шейдеры")), "sun", "purple"]; },
   get resourcepacks() { return [(bhAppText("Ресурс-паки")), "texture", "blue"]; },
 };
+const pages = {
+  steamInstall: "https://store.steampowered.com/about/",
+};
 let state,
   view = "home",
   settingsSection = "general",
@@ -399,9 +402,12 @@ function playControls() {
 function updatePlayButtons() {
   const running = profileRunCount(state.active) > 0;
   const preparing = Array.isArray(state.preparingProfiles) && state.preparingProfiles.includes(state.active);
+  const claimed = running || preparing || state.runningProfiles?.includes(state.active);
   const unavailable = Boolean(
     selectingBuild || playSubmission || pendingPlayJob || preparing || state.job?.busy,
   );
+  const enableSteam = document.querySelector('[data-act="enableSteam"]');
+  if (enableSteam) enableSteam.disabled = unavailable || claimed;
   document.querySelectorAll('[data-act="play"]').forEach((button) => {
     if (button.disabled !== unavailable) button.disabled = unavailable;
     button.title = unavailable
@@ -688,8 +694,8 @@ async function showSteamCheck() {
   const profile = active();
   if (!profile) return;
   modal(
-    (bhAppText("Сравнение модов")),
-    (bhAppText('<p id="steamCheckWaiting" role="status">Проверяем файлы сборки…</p>')),
+    (bhAppText("Проверка игры по сети")),
+    (bhAppText('<p id="steamCheckWaiting" role="status">Проверяем файлы и последний запуск…</p>')),
   );
   const pending = $("#steamCheckWaiting");
   const data = await api(
@@ -699,14 +705,35 @@ async function showSteamCheck() {
     return;
   const row = (title, value) =>
     "<p><strong>" + esc(title) + "</strong><br>" + esc(value) + "</p>";
+  const when = data.logTime
+    ? new Date(data.logTime * 1000).toLocaleString(globalThis.BlockHarborI18n?.locale || "ru-RU")
+    : "";
+  const repairs = [];
+  const issues = Array.isArray(data.issues) ? data.issues : [];
+  if (issues.includes("host"))
+    repairs.push((bhAppText("В настройках e4steam отключено открытие мира через Steam.")));
+  if (issues.includes("appid"))
+    repairs.push(
+      (bhAppText("В файле steam_appid.txt указан другой App ID. Для этой сборки e4steam нужен 480.")),
+    );
   const body = [
-    (bhAppText("<p><strong>Совместная игра через Steam готовится к выпуску</strong></p><p>В этой версии BlockHarbor подключение к друзьям через Steam пока недоступно. Одиночная игра, обычные серверы и локальная сеть доступны.</p>")),
     row(
       data.profile,
       ["Minecraft " + data.version, data.loader, data.loaderVersion]
         .filter(Boolean)
         .join(" · "),
     ),
+    row(
+      (bhAppText("Компоненты Steam")),
+      !data.supported
+        ? (bhAppText("У этой версии и загрузчика нет встроенного комплекта."))
+        : (data.ready ? (bhAppText("Установлены")) : (bhAppText("Требуется подготовка"))) +
+            (data.coreVersion ? " · e4steam " + data.coreVersion : "") +
+            (data.addonVersion ? " · Public Servers " + data.addonVersion : ""),
+    ),
+    repairs.map((text) => row((bhAppText("Настройка сборки")), text)).join(""),
+    data.configNote ? row((bhAppText("Настройки")), data.configNote) : "",
+    row(when ? (bhAppText("Последний журнал · ")) + when : (bhAppText("Журнал Minecraft")), data.log),
     data.modCode
       ? (bhAppText('<label for="steamModCode">Код набора модов · ')) +
         Number(data.modCount) +
@@ -717,30 +744,63 @@ async function showSteamCheck() {
         btn("copySteamCode", (bhAppText("Копировать")), "copy") +
         (bhAppText('</div><p class="note">Сравните код на обоих компьютерах. Он учитывает версию Minecraft, загрузчик и содержимое всех JAR. При расхождении сверьте моды или передайте другу ZIP сборки.</p>'))
       : row((bhAppText("Сравнение модов")), data.modNote || (bhAppText("Код набора модов пока недоступен."))),
-    '<div class="dialog-actions">' + btn("openSteam", (bhAppText("Открыть Steam")), "users") + '</div>',
+    data.downloadProxy
+      ? (bhAppText('<p class="note">Для загрузок обнаружен прокси. Игровой трафик e4steam проходит через настольный Steam.</p>'))
+      : "",
+    repairs.length
+      ? (bhAppText('<p class="note">Исправление восстановит отмеченные параметры. Копия исходных файлов сохранится в папке сборки.</p>'))
+      : "",
+    '<div class="dialog-actions">' +
+      (data.supported && !data.ready
+        ? btn("prepareSteam", (bhAppText("Подготовить файлы Steam")), "download", "main")
+        : "") +
+      (data.supported && repairs.length
+        ? btn("repairSteamSettings", (bhAppText("Исправить настройки Steam")), "gear")
+        : "") +
+      btn("openSteam", (bhAppText("Открыть Steam")), "users") +
+      "</div>",
   ].join("");
-  modal((bhAppText("Сравнение модов")), body);
+  modal((bhAppText("Проверка игры по сети")), body);
 }
 
 function friendsView() {
   const profile = active();
-  const legacy = state.steam?.legacyStatus;
-  return head((bhAppText("Игра через Steam")), homeBuildPicker()) +
-    (bhAppText('<div class="friends-panels"><section class="panel steam-release-blocked"><h3>Совместная игра через Steam готовится к выпуску</h3><p>В этой версии BlockHarbor подключение к друзьям через Steam пока недоступно. Одиночная игра, обычные серверы и локальная сеть доступны.</p><div class="actions steam-actions">')) +
+  const steam = state.steam || {};
+  const readiness = !profile
+    ? (bhAppText("Для совместной игры создай сборку с поддержкой Steam или загрузи ZIP друга."))
+    : steam.supported
+      ? steam.installed
+        ? (bhAppText("Компоненты Steam готовы в этой сборке."))
+        : (bhAppText("Для этой сборки BlockHarbor подготовит сетевые компоненты при следующем запуске с главной страницы."))
+      : steam.canEnable
+        ? (bhAppText("Для этой версии доступна поддержка Steam со сборкой Fabric. Выбери совместимую сборку в разделе «Сборки»."))
+        : (steam.message ? bhAppText(steam.message) : bhAppText("Для этой версии и загрузчика нет встроенной поддержки Steam.")) +
+          (bhAppText(" Доступны одиночная игра, обычные серверы и другие способы подключения."));
+  return (
+    head((bhAppText("Игра через Steam")), homeBuildPicker()) +
+    '<div class="friends-panels"><section class="panel"><div class="line">' +
+    ic("cube") +
+    "<h3>" +
+    esc(profile?.name || (bhAppText("Сборка для игры с друзьями"))) +
+    "</h3>" +
+    (profile ? selectInfo(profile) : "") +
+    "</div>" +
+    "<p>" +
+    esc(readiness) +
+    "</p>" +
+    '<div class="actions steam-actions">' +
     btn("openSteam", (bhAppText("Открыть Steam")), "users") +
-    (profile ? btn("checkSteam", (bhAppText("Сравнить моды")), "search") : "") +
-    '</div>' +
-    (profile && legacy?.blocked
-      ? '<div class="steam-legacy-note">' +
-        (legacy.reason === "legacy-check-unavailable"
-          ? (bhAppText('<h3>Не удалось проверить моды</h3>')) + '<p>' + esc(legacy.message) + '</p>'
-          : (bhAppText('<h3>В сборке остались старые компоненты Steam</h3><p>Открой раздел «Моды» и отключи перечисленные файлы, чтобы запустить Minecraft. Они останутся в папке сборки.</p>')) +
-            '<ul>' + (legacy.files || []).map(name => '<li>' + esc(name) + '</li>').join('') + '</ul>') +
-        '<div class="actions">' +
-        btn("openMods", (bhAppText("Открыть моды")), "layers") + '</div></div>'
-      : "") + '</section></div>';
+    '<a class="btn" href="' + pages.steamInstall + '" target="_blank" rel="noopener noreferrer">' + ic("download") + (bhAppText('Скачать Steam</a></div></section>')) +
+    (bhAppText('<section class="panel"><h3>Пригласить друга</h3>')) +
+    (bhAppText('<ol class="steam-steps"><li>В одиночном мире нажми <strong>Esc → Открыть для сети</strong>.</li>')) +
+    (bhAppText("<li>Выбери <strong>Для друзей Steam</strong> и открой мир.</li>")) +
+    (bhAppText("<li>Нажми <strong>Пригласить друзей</strong> и выбери друга в оверлее Steam.</li></ol></section>")) +
+    (bhAppText('<section class="panel friends-join"><h3>Принять приглашение</h3>')) +
+    (bhAppText('<ol class="steam-steps"><li>Запусти сборку и дождись главного меню Minecraft.</li>')) +
+    (bhAppText("<li>Прими приглашение друга в Steam. Оверлей обычно открывается сочетанием <strong>Shift + Tab</strong>.</li>")) +
+    (bhAppText('<li>Подтверди вход в Minecraft. Хозяин должен оставаться в мире.</li></ol><p class="note">Если приглашение не приходит, хозяин может открыть мир в режиме «Для друзей Steam». Вставь его полный зелёный адрес <code>s-…-….steam</code> из чата в «Сетевая игра → Прямое подключение». После повторного открытия мира понадобится новый адрес.</p><p class="note">С включённым VPN Steam выбирает доступное прямое соединение или ретранслятор Valve. Если подключение зависло, проверьте на обоих компьютерах, разрешает ли VPN игровой трафик Steam и UDP. Когда VPN поддерживает раздельную маршрутизацию, Steam и Java можно направить через рабочий маршрут.</p></section></div>'))
+  );
 }
-
 let profileDraft = null;
 let profileJob = "";
 let profileSubmission = null;
@@ -826,10 +886,10 @@ function profile() {
 }
 function languageSettings() {
   return (
-    (bhAppText('<section class="panel language-setting"><h3>Язык интерфейса</h3><label for="interfaceLanguage">Язык</label><select id="interfaceLanguage" class="field" aria-describedby="languageSaveStatus">')) +
+    (bhAppText('<div class="language-setting"><label for="interfaceLanguage">Язык</label><select id="interfaceLanguage" class="field" aria-describedby="languageSaveStatus">')) +
     (globalThis.BlockHarborI18n?.languages || [{code: "ru", name: "Русский"}]).map(({code, name}) =>
       '<option value="' + code + '"' + ((state.language || "ru") === code ? ' selected' : '') + '>' + esc(name) + '</option>').join('') +
-    '</select><small id="languageSaveStatus" class="note" role="status" aria-live="polite" hidden></small></section>'
+    '</select><small id="languageSaveStatus" class="note" role="status" aria-live="polite" hidden></small></div>'
   );
 }
 function generalSettings() {
@@ -857,7 +917,8 @@ function generalSettings() {
           "</option>",
       )
       .join("") +
-    (bhAppText('</select></label><div class="memory-setting"><label for="ram">Оперативная память для игры, МБ</label><div class="memory-field"><input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="')) +
+    '</select></label>' + languageSettings() +
+    (bhAppText('<div class="memory-setting"><label for="ram">Оперативная память для игры, МБ</label><div class="memory-field"><input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="')) +
     esc(general.memory === "auto" ? "" : general.memory) +
     (bhAppText('" placeholder="Автоматически · ')) +
     state.recommendedMemory +
@@ -899,7 +960,7 @@ function settings() {
     (bhAppText('<div class="settings-toolbar"><div class="tabs settings-tabs" role="tablist" aria-label="Разделы настроек">')) +
     sections.map(([key, id, icon, title]) => `<button type="button" role="tab" id="${id}" aria-controls="settingsPanel" aria-selected="${key === selected[0]}" class="${key === selected[0] ? "on" : ""}" data-settings-section="${key}">${ic(icon)}${title}</button>`).join("") + '</div>' + uninstallSettings() + '</div><p id="uninstallStatus" class="note" role="status" hidden></p>' +
     '<section id="settingsPanel" role="tabpanel" aria-labelledby="' + selected[1] + '">' +
-    (selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>' + languageSettings()) + '</section>';
+    (selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>') + '</section>';
 }
 function updateModeHelp() {
   const mode = $("#mode").value;
@@ -1086,11 +1147,6 @@ async function loadBuildSteamNote(form) {
   const data = newBuildForms.get(form);
   if (!data || !currentBuildForm(form)) return;
   const status = form.querySelector("#buildSteamStatus");
-  if (state.steam?.reason === "steamworks-release-blocked") {
-    status.hidden = true;
-    status.textContent = "";
-    return;
-  }
   status.hidden = false;
   const key = form.querySelector("#version").value + "/" + form.querySelector("#loader").value;
   if (data.steamKey === key) return;
@@ -1198,7 +1254,7 @@ function createBox(preferredLoader = "forge") {
             "</option>",
         )
         .join("") +
-      (bhAppText('</select></label></div><label class="build-version-toggle"><input type="checkbox" id="allBuildVersions" disabled> Показывать снапшоты и старые версии</label><div class="build-loader-compatibility"><p id="loaderStatus" class="note" aria-live="polite"></p><button type="button" class="linkbtn" id="buildVanillaChoice" data-act="useVanilla" hidden>Выбрать Vanilla</button></div><p id="buildSteamStatus" class="note" role="status" hidden></p><p id="catalogStatus" class="note" hidden></p><div class="new-build-actions"><button class="btn main" type="submit" name="createBuildSubmit">')) + ic("plus") + (bhAppText('Создать сборку</button><button type="button" class="btn" data-act="versions">')) + ic("refresh") + (bhAppText('Обновить список версий</button></div></form>')),
+      (bhAppText('</select></label></div><label class="build-version-toggle"><input type="checkbox" id="allBuildVersions" disabled> Показывать снапшоты и старые версии</label><div class="build-loader-compatibility"><p id="loaderStatus" class="note" aria-live="polite"></p><button type="button" class="linkbtn" id="buildVanillaChoice" data-act="useVanilla" hidden>Выбрать Vanilla</button></div><p id="buildSteamStatus" class="note" role="status">Если подключение через Steam недоступно, сборка создастся без него.</p><p id="catalogStatus" class="note" hidden></p><div class="new-build-actions"><button class="btn main" type="submit" name="createBuildSubmit">')) + ic("plus") + (bhAppText('Создать сборку</button><button type="button" class="btn" data-act="versions">')) + ic("refresh") + (bhAppText('Обновить список версий</button></div></form>')),
     {contentSized: true},
   );
   const form = $("#newForm");
@@ -1477,8 +1533,14 @@ async function dispatch(action) {
       $("#filePick").accept = kind === "mods" ? ".jar" : ".zip";
       $("#filePick").click();
       return;
+    case "enableSteam":
+      return runJob("enableSteam", { id: state.active });
     case "checkSteam":
       return showSteamCheck();
+    case "prepareSteam":
+    case "repairSteamSettings":
+      closeDialog();
+      return runJob(action, { id: state.active });
     case "copySteamCode": {
       const input = $("#steamModCode");
       input.focus();
@@ -1496,6 +1558,10 @@ async function dispatch(action) {
         notice((bhAppText("Открыта официальная страница установки Steam.")));
       return;
     }
+    case "steamBuild":
+      createBox("forge");
+      $("#buildName").value = (bhAppText("Мир Steam"));
+      return;
     case "officialSkin": {
       const signedIn = Boolean(state.account && state.mode === "direct");
       const body = signedIn
@@ -1854,7 +1920,7 @@ document.addEventListener("click", async (e) => {
       } finally {
         if (!(el.dataset.act === "uninstallLauncher" && window.BlockHarborClosing))
           el.disabled = false;
-        if (el.dataset.act === "play")
+        if (el.dataset.act === "play" || el.dataset.act === "enableSteam")
           updatePlayButtons();
       }
     }
@@ -1896,7 +1962,8 @@ document.addEventListener("submit", async (e) => {
     const compatibility = await loadBuildLoaders(form);
     if (!isCurrent()) return;
     if (compatibility?.loaders.find(row => row.id === draft.loader)?.supported === false) return;
-    // Steam availability never adds a second confirmation to ordinary creation.
+    // The inline Steam note is visible before submitting this form; creating
+    // a build never opens a second confirmation dialog.
     form.querySelector("#catalogStatus").hidden = false;
     form.querySelector("#catalogStatus").textContent = (bhAppText("Создаём сборку…"));
     const result = await act("create", {...draft, allowWithoutSteam: true});

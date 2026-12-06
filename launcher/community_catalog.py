@@ -15,7 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from . import build_archive, features, lifecycle, version_ids
+from . import build_archive, e4steam, features, lifecycle, version_ids
 from .pack_hub import CATEGORIES
 from .store import LOADERS, input_profile
 from .staging import owned_directory, prune_abandoned
@@ -701,8 +701,12 @@ class CommunityCatalog:
             raise ValueError("Каталог вернул другую сборку.")
         if _expired(listing):
             raise CatalogError(404, "Срок публикации истёк. Попроси автора опубликовать сборку снова.")
+        if not allow_without_steam and not e4steam.support(listing["minecraft"], listing["loader"]):
+            raise ValueError("Подтверди установку этой сборки без встроенной игры через Steam.")
         result = (self._install_transferred(listing, from_mirror, status) if self.transfers is not None
                   else self._install_streamed(listing, from_mirror, status))
+        if allow_without_steam:
+            e4steam.acknowledge_notice(self.store, result["id"], listing["minecraft"], listing["loader"])
         return result
 
     def _install_transferred(self, listing, from_mirror, status):
@@ -796,7 +800,7 @@ class CommunityCatalog:
                                    include_configs=params.get("includeConfigs", False))
             return f"Сборка «{listing['name']}» опубликована. ID: {listing['id']}"
         if action == "communityInstall":
-            result = self.install(params.get("build"), True, status)
+            result = self.install(params.get("build"), e4steam.notice_permission(params), status)
             return f"Сборка «{result['name']}» установлена."
         if action == "communityUnpublish":
             return self.unpublish(params["id"], params.get("build"))

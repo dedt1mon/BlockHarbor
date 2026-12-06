@@ -133,6 +133,48 @@ test("catalog renderer translates schema labels live but preserves metadata and 
   assert.equal(JSON.stringify(schema), before, "Rendering must not mutate the cached provider schema");
 });
 
+test("restored catalog filters drop only removed groups and preserve dependencies and the selected build", async () => {
+  const dependency = [{id: "dependency-a", types: ["required"], exclude: false}];
+  const cases = [
+    ["mods", {loader: ["babric"], license: ["open_source"], exclude: ["telemetry"], dependencies: dependency},
+      {license: ["open_source"], exclude: ["telemetry"], dependencies: dependency}],
+    ["shaderpacks", {renderer: ["iris"], license: ["open_source"], exclude: ["colored_lighting"], performance: ["low"], dependencies: dependency},
+      {performance: ["low"], dependencies: dependency}],
+    ["resourcepacks", {resolution: ["32x"], license: ["open_source"], exclude: ["shaders"], dependencies: dependency},
+      {resolution: ["32x"], license: ["open_source"], exclude: ["shaders"], dependencies: dependency}],
+  ];
+  for (const [category, previous, expected] of cases) {
+    const nodes = new Map(), requests = [], profile = {id: "user-instance", version: "1.21.1", loader: "neoforge"};
+    const node = selector => {
+      if (!nodes.has(selector)) nodes.set(selector, {innerHTML: "", focus() {}});
+      return nodes.get(selector);
+    };
+    const panel = {hidden: true, innerHTML: "", addEventListener() {}, querySelector: node, querySelectorAll: () => []};
+    let openPanel;
+    const toggle = {setAttribute() {}, addEventListener(type, callback) {if (type === "click") openPanel = callback;}};
+    const catalog = {isConnected: true, dataset: {}, closest: () => ({}), querySelector(selector) {
+      return selector === ".catalog-browse" ? {hidden: false} : selector === ".catalog-filter-panel" ? panel : toggle;
+    }};
+    const schema = {groups: Object.keys(previous).filter(key => !["loader", "dependencies"].includes(key))
+      .map(id => ({id, name: id, mode: "both", options: []})),
+      loaderGroup: {id: "loader", name: "Legacy loader", mode: "include", options: [], messages: ["Old source status"]}};
+    const context = {catalog, profile, category, clearTimeout, setTimeout, esc: String, ic: () => "", whenDialogClosed() {},
+      api: async url => {requests.push(url); return schema;}};
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/catalog-filters.js"), "utf8"), context);
+    const filters = vm.runInContext('setupCatalogFilters(catalog, profile, category, () => {}, () => {})', context);
+    filters.restore({filters: JSON.stringify(previous)});
+    assert.deepEqual(JSON.parse(filters.read().filters), expected, category);
+    await openPanel();
+    assert.deepEqual(requests, ["/api/catalog/filters?kind=" + category]);
+    assert.doesNotMatch(node(".catalog-filter-groups").innerHTML, /Legacy loader|Old source status/);
+    if (category === "shaderpacks") assert.doesNotMatch(node(".catalog-filter-groups").innerHTML, /renderer|license|exclude/);
+    assert.match(panel.innerHTML, /Зависит от проекта/);
+    assert.match(node(".catalog-dependencies").innerHTML, /dependency-a/);
+    assert.deepEqual(profile, {id: "user-instance", version: "1.21.1", loader: "neoforge"});
+  }
+});
+
 test("translated HTML source and attribute fragments escape catalog markup", () => {
   const context = {BlockHarborMessagesCore: {"Ключ": {en: '\"><img src=x onerror=alert(1)>&'}}, Intl};
   vm.createContext(context);

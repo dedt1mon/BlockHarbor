@@ -8,11 +8,11 @@
 поставки и перечислены ниже. Minecraft и Steam устанавливаются отдельно;
 лицензия BlockHarbor не предоставляет прав на эти продукты.
 
-BlockHarbor 2.7.9 для Windows x64. Имена файлов, адреса загрузки и контрольные суммы SHA-256 зафиксированы в `tools/windows-lock.json`. Исходники оболочки `BlockHarbor.exe` находятся в `tools/bootstrap_windows.go` и `tools/bootstrap_payload.go`, компонента удаления данных — в `tools/data_cleanup`. В установленном приложении файлы разработки, тесты и документация собраны в `source/BlockHarbor-development.zip`; перед сборкой из этой копии распакуй архив в корень распакованной версии приложения с сохранением каталогов. Полное дерево исходников также доступно в [теге v2.7.9](https://github.com/dedt1mon/BlockHarbor/tree/v2.7.9). Сборка приложения и установщика из исходников выполняется командами ниже.
+BlockHarbor 2.7.13 для Windows x64. Имена файлов, адреса загрузки и контрольные суммы SHA-256 зафиксированы в `tools/windows-lock.json`. Исходники оболочки `BlockHarbor.exe` находятся в `tools/bootstrap_windows.go` и `tools/bootstrap_payload.go`, компонента удаления данных — в `tools/data_cleanup`. В установленном приложении файлы разработки, тесты и документация собраны в `source/BlockHarbor-development.zip`; перед сборкой из этой копии распакуй архив в корень распакованной версии приложения с сохранением каталогов. Полное дерево исходников также доступно в [теге v2.7.13](https://github.com/dedt1mon/BlockHarbor/tree/v2.7.13). Сборка приложения и установщика из исходников выполняется командами ниже.
 
 ```powershell
 python tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.9.exe --version 2.7.9
+python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.13.exe --version 2.7.13
 ```
 
 Для сборки приложения и компонента удаления нужны Python 3.10 или новее, компилятор Go 1.25 или новее и интернет для первой загрузки. Для установщика нужен NSIS 3.13 или новее. Поставляемая оболочка и компонент удаления собраны с Go 1.27.4. Каталог назначения должен быть новым или пустым. Команда сохраняет проверенные архивы во временном каталоге пользователя и использует их при повторной сборке. Результат сборки — один `BlockHarbor.exe` со встроенным ZIP, Python и приложением. При первом запуске пакет проверяется по SHA-256 и распаковывается в пользовательский каталог. Файлы лицензий, исходники Python/интерфейса и архив разработки доступны внутри распакованной версии в `%LOCALAPPDATA%\BlockHarbor\app`. Лицензии и исходные комплекты сторонних компонентов в `runtime` и `bundled` сохраняют прежние пути; они не перенесены в архив разработки.
@@ -34,26 +34,51 @@ python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbo
 
 При выборе «Microsoft через Prism» BlockHarbor получает официальный переносимый Prism Launcher 11.1.1 для Windows x64 MinGW и проверяет его SHA-256. Архив загружается отдельно. Условия лицензии и исходный код опубликованы в [репозитории Prism Launcher](https://github.com/PrismLauncher/PrismLauncher/releases/tag/11.1.1). Microsoft-вход в этом режиме обслуживает Prism. Для локальной игры используется собственный запуск BlockHarbor.
 
-## Steam: исторические компоненты и подготовка нового выпуска
+## Steam: авторский e4steam
 
-С **2.7.12** публичный runtime не содержит e4steam/Public Servers и не загружает их автоматически. Старый комплект использовал тестовый App ID 480 и больше не является встроенной функцией лаунчера. Его каталог и исходные материалы сохранены для исторических и локальных регрессионных проверок. Установленные ранее пользовательские файлы не удаляются автоматически.
+В **2.7.13** по решению владельца восстановлена автоматическая подготовка
+авторского e4steam с его App ID **480**. Политика 2.7.12 была заменена этим
+решением. Собственный нативный прототип `tools/steam_bridge` не включён
+в runtime публичного установщика.
 
-Источники и условия прежних компонентов:
+Каталог `launcher/e4steam_catalog.json` фиксирует оригинальные файлы,
+размеры и SHA-256/SHA-512. JAR загружаются из официальных публикаций авторов.
+Современные поддержанные сочетания используют e4steam 0.3.8, Retro — 0.3.2.
+Public Servers 0.1.0 и собственный индикатор комнаты добавляются только там,
+где проверен требуемый Addon API; в Retro они не устанавливаются.
 
-- [e4steam 0.3.6](https://github.com/Kamilhik/e4steam/releases/tag/v0.3.6)
-- [Лицензии включённых в e4steam компонентов](https://github.com/Kamilhik/e4steam/blob/v0.3.6/THIRD_PARTY_NOTICES.md)
-- [e4steam Public Servers 0.1.0](https://github.com/K2-Studio-Development/e4steam-Public-Servers/releases/tag/v0.1.0)
-- [Fabric API](https://github.com/FabricMC/fabric)
+- [e4steam 0.3.8](https://github.com/Kamilhik/e4steam/releases/tag/v0.3.8) и [Retro 0.3.2](https://github.com/Kamilhik/e4steam/releases/tag/v0.3.2): собственный код автора под [Apache-2.0](https://github.com/Kamilhik/e4steam/blob/v0.3.8/LICENSE).
+- [Оригинальные условия включённых в e4steam компонентов](https://github.com/Kamilhik/e4steam/blob/v0.3.8/THIRD_PARTY_NOTICES.md) сохраняются внутри авторских JAR. Встроенные библиотеки Valve не становятся Apache-2.0 или MIT из-за лицензии окружающего кода.
+- [e4steam Public Servers 0.1.0](https://github.com/K2-Studio-Development/e4steam-Public-Servers/releases/tag/v0.1.0): отдельные условия авторского проекта.
+- [Fabric API](https://github.com/FabricMC/fabric): Apache-2.0; нужный совместимый выпуск загружается отдельно.
+- [UniMixins aggregate 0.1.20](https://github.com/LegacyModdingMC/UniMixins/releases/tag/0.1.20) для Forge 1.7.10: основной проект под [Unlicense](https://github.com/LegacyModdingMC/UniMixins/blob/0.1.20/LICENSE), включённые модули сохраняют собственные лицензии и уведомления, в том числе LGPL.
 
-Отдельный прототип `tools/steam_bridge` — собственный код BlockHarbor. Официальный Steamworks SDK, его заголовки и нативные библиотеки не включены в публичные исходники или обычный установщик. Предоставленный владельцем SDK используется отдельно на условиях [Steamworks SDK Access Agreement](https://partner.steamgames.com/documentation/sdk_access_agreement/). MIT License BlockHarbor не заменяет эти условия и не предоставляет доступ к сервисам Steamworks.
-
-Сборка с development App ID не является публичной функцией. Публикация нового компонента требует собственного App ID, настроенных прав игроков и подтверждённого способа запуска продукта. [Границы готовности и план проверки](docs/steam-player-release-readiness.md).
+Официальный Steamworks SDK не включён целиком в публичные исходники или
+установщик. Его использование отдельным прототипом регулируется
+[Steamworks SDK Access Agreement](https://partner.steamgames.com/documentation/sdk_access_agreement/).
+Лицензия BlockHarbor не заменяет эти условия. Автоматические проверки
+не подтверждают живое соединение двух игроков: статус **NOT_RUN** ведётся
+в [плане проверки](docs/steam-player-release-readiness.md).
 
 ## Скины персонажа
 
 Лаунчер получает CustomSkinLoader по HTTPS из публикации проекта на Modrinth при первой установке в сборку. Поддерживаемые сочетания версий Minecraft и загрузчиков, точные имена файлов и SHA-512 записаны в `launcher/skin_releases.json`. Для сборок Fabric и Forge 1.20.1 используется соответствующая версия CustomSkinLoader 14.27. [CustomSkinLoader](https://modrinth.com/mod/customskinloader)
 
 Для обмена скинами в общем мире BlockHarbor включает оригинальные JAR мода **Skinss+** автора MineMark. Хозяин мира или выделенный сервер и клиенты участников используют совместимый выпуск. В комплекте есть отдельные JAR для Fabric и Forge на Minecraft 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.2 и 1.21.8. Имена файлов, размер, ссылки на релизы и SHA-512 записаны в `launcher/skin_sync_catalog.json`. Уведомление об авторских правах и текст лицензии MIT находятся в `bundled/skin-sync/LICENSE.txt`. [Skinss+ на Modrinth](https://modrinth.com/mod/skinss-plus)
+
+Quick Skin **5.0.2** подбирается для 39 сочетаний Minecraft/Fabric/Forge/NeoForge.
+Его оригинальные JAR и зависимости скачиваются с официального CDN Modrinth
+с проверкой размера и SHA-512; каталог `launcher/skin_components_catalog.json`
+содержит также SHA-256 и ограничения загрузчика. Файлы Quick Skin не включены
+в установщик и не экспортируются в ZIP сборки. После импорта совместимый
+компонент загружается заново. Это соответствует выбранному способу поставки
+при [условиях автора](https://github.com/The-Plum-Team/Quick-Skin-Mod/blob/573e5f685a80099d48620b407d87ffe0d1c94d74/LICENSE).
+[Quick Skin](https://modrinth.com/mod/quick-skin) использует
+[Architectury API](https://github.com/architectury/architectury-api), LGPL-3.0,
+и на Fabric — Fabric API. Оригинальные уведомления остаются в JAR.
+
+[Матрица игровых компонентов и ограничения](docs/testing/integrated-mods-2.7.13.md)
+отдельно перечисляет настоящее меню и смену скина командами.
 
 ## Каталоги Minecraft и загрузчиков
 

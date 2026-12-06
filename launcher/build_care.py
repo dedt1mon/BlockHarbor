@@ -22,7 +22,7 @@ import zipfile
 from collections import OrderedDict, deque
 from pathlib import Path, PurePosixPath
 
-from . import compatibility, lifecycle, modrinth, skin_sync, staging
+from . import compatibility, e4steam, lifecycle, modrinth, room_bridge, skin_sync, staging
 from .content_icons import _small_directory
 from .modfiles import file_hash, file_stamp, read_descriptor, publish_new
 from .sessions import process_alive, process_identity, read_record
@@ -1115,6 +1115,9 @@ class BuildCare:
         results = {kind: [] for kind in KINDS}
         enabled_mods = self.store.content(pid)["mods"]
         managed = skin_sync.managed_files(root, profile["version"], profile["loader"], enabled_mods)
+        if e4steam.installed(root, profile["version"], profile["loader"], sizes={r["size"] for r in enabled_mods}):
+            managed.update(e4steam.protected_names(profile["version"], profile["loader"]))
+        managed.update(room_bridge.managed_names(root, profile["version"], profile["loader"]))
         for kind, ext in KINDS.items():
             folder = self.store.content_folder(pid, kind)
             if _reparse(folder):

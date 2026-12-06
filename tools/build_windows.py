@@ -24,7 +24,7 @@ from build_native_window import build_native_window
 from prepare_neoforge_bundle import prepare as prepare_neoforge_bundle, verify_staged
 from windows_signing import Signer
 from windows_payload import read_payload
-from public_steam_policy import LEGACY_RUNTIME_FILES, verify_public_runtime
+from public_steam_policy import verify_public_runtime
 
 TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
@@ -161,14 +161,6 @@ def pack_program(stage, target):
             # Release bytes always come from the verified, freshly staged copy.
             if (base == PROJECT and len(rel.parts) > 1
                     and rel.parts[:2] == ("bundled", "neoforge-21.1.267")):
-                continue
-            # Legacy e4steam uses Spacewar's development App ID. It remains in
-            # source history, never in a newly published player runtime.
-            if base == PROJECT and rel.parts[:2] == ("bundled", "e4steam"):
-                continue
-            if base == PROJECT and rel.as_posix() in LEGACY_RUNTIME_FILES:
-                if rel.parts[0] == "launcher":
-                    development.append(("tools/legacy_runtime/" + rel.as_posix(), path))
                 continue
             if not path.is_file() or any(
                 part.startswith(".") or part == "__pycache__" for part in rel.parts

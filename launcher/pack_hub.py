@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import build_archive, lifecycle, modrinth, steam_release
+from . import build_archive, e4steam, lifecycle, modrinth
 from .modfiles import file_hash, file_stamp
 from .store import KINDS, MAX_ADDON, clean_filename, input_profile
 from .staging import create_directory, owned_directory, prune_abandoned
@@ -64,8 +64,8 @@ def steam_variants(versions, loaders):
         elif loader not in valid_loaders:
             valid_loaders.append(loader)
     unknown = unknown or not valid_versions or not valid_loaders
-    variants = [steam_release.capability(version, loader) for version in valid_versions for loader in valid_loaders]
-    return {**steam_release.capability(),
+    variants = [e4steam.compatibility(version, loader) for version in valid_versions for loader in valid_loaders]
+    return {"supported": bool(variants) and not unknown and all(row["supported"] for row in variants),
             "unknown": bool(unknown), "variants": variants}
 
 
@@ -412,7 +412,7 @@ class PackHub:
             meta = value["manifest"]
             active = [row for row in meta["files"] if row["env"]["client"] != "unsupported"]
             return {"token": token, **{key: meta[key] for key in ("name", "title", "minecraft", "loader", "loaderVersion", "versionId", "summary")},
-                    "steam": steam_release.capability(meta["minecraft"], meta["loader"]),
+                    "steam": e4steam.compatibility(meta["minecraft"], meta["loader"]),
                     "files": len(active), "downloadBytes": sum(row["fileSize"] for row in active if row["env"]["client"] == "required"),
                     "optional": [{"path": row["path"], "size": row["fileSize"]} for row in active if row["env"]["client"] == "optional"],
                     "unsupported": len(meta["files"]) - len(active), "overrideBytes": meta["overrideBytes"]}
@@ -429,6 +429,7 @@ class PackHub:
 
     def install_token(self, token, *, name="", optional=(), status=lambda message: None, allow_without_steam=False,
                       discard_on_finish=False):
+        allowed = e4steam.notice_permission({"allowWithoutSteam": allow_without_steam})
         with self.lock:
             self.preview(token)
             value = self.previews[token]
@@ -438,6 +439,9 @@ class PackHub:
         success = False
         try:
             result = self._install_value(value, name, optional, status)
+            if allowed:
+                profile = self.store.profile(result["id"])
+                e4steam.acknowledge_notice(self.store, profile["id"], profile["version"], profile["loader"])
             success = True
             return result
         finally:
@@ -594,6 +598,7 @@ class PackHub:
             return {"ok": True}
         if action == "packInstall":
             result = self.install_token(p["token"], name=p.get("name", ""), optional=p.get("optional", []), status=status,
+                                        allow_without_steam=e4steam.notice_permission(p),
                                         discard_on_finish=p.get("discardOnFinish") is True)
             return f"Модпак «{result['name']}» установлен в отдельную сборку."
         raise ValueError("Неизвестное действие модпака.")

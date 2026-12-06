@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import build_errors, game_runs, game_wardrobe, skins
+from . import build_errors, game_runs, game_wardrobe, lifecycle, skins
 from .diagnostics import redact
 from .file_exports import save_to_downloads
 from .modfiles import file_stamp
@@ -112,8 +112,9 @@ class Experience:
         current = {"digest": digest, "model": self.store.get("model", "classic")} if re.fullmatch(r"[a-f0-9]{64}", digest) else None
         return entries, current
 
-    def prepare_game_wardrobe(self, pid, *, status=lambda _: None, player_name=None, player_id=None, instance_dir=None):
+    def prepare_game_wardrobe(self, pid, *, status=lambda _: None, player_name=None, player_id=None, instance_dir=None, loader_version=None):
         """Launch hook only: prepare the selector and publish all saved choices."""
+        lifecycle.check()
         profile = self.store.profile(pid)
         try:
             folder = self.store.folder(pid).resolve()
@@ -127,7 +128,10 @@ class Experience:
             entries, current = self._wardrobe_entries()
             return game_wardrobe.sync(self.store.root, folder, profile["version"], profile["loader"],
                                       entries, current=current, install=True, status=status,
-                                      player_name=player_name, player_id=player_id)
+                                      player_name=player_name, player_id=player_id,
+                                      loader_version=loader_version)
+        except lifecycle.OperationCancelled:
+            raise
         except (OSError, ValueError) as error:
             message = "Гардероб в игре не подготовлен: " + str(error)
             self.notify(message, "error", event_key="wardrobe-prepare:" + pid + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
@@ -136,6 +140,7 @@ class Experience:
 
     def sync_game_wardrobes(self):
         """Event hook: publish PNG choices to existing selectors, never install mods."""
+        lifecycle.check()
         entries, current = self._wardrobe_entries()
         results = []
         for profile in self.store.all():
@@ -143,6 +148,8 @@ class Experience:
                 continue
             try:
                 targets = [{"slot": 0, "path": self.store.folder(profile["id"])}]
+            except lifecycle.OperationCancelled:
+                raise
             except (OSError, ValueError) as error:
                 message = "Гардероб сохранён, но не обновлён в сборке «" + profile["name"] + "»: " + str(error)
                 self.notify(message, "error", event_key="wardrobe-sync:" + profile["id"] + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
@@ -150,6 +157,8 @@ class Experience:
                 continue
             try:
                 targets.extend(game_runs.folders(self.store.root, profile["id"]))
+            except lifecycle.OperationCancelled:
+                raise
             except (OSError, ValueError) as error:
                 message = "Гардероб сохранён, но дополнительные окна сборки «" + profile["name"] + "» недоступны: " + str(error)
                 self.notify(message, "error", event_key="wardrobe-slots:" + profile["id"] + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
@@ -158,6 +167,8 @@ class Experience:
                     result = game_wardrobe.sync(self.store.root, target["path"], profile["version"], profile["loader"],
                                                 entries, current=current, running=self._running(profile["id"]))
                     results.append({"id": profile["id"], "slot": target["slot"], **result})
+                except lifecycle.OperationCancelled:
+                    raise
                 except (OSError, ValueError) as error:
                     message = "Гардероб сохранён, но не обновлён в сборке «" + profile["name"] + "»: " + str(error)
                     self.notify(message, "error", event_key="wardrobe-sync:" + profile["id"] + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
@@ -872,7 +883,8 @@ class Experience:
             if action == "experienceUseSkin":
                 message = "Скин выбран для следующего запуска."
                 if wardrobe.get("ready") and wardrobe.get("running"):
-                    message = "Скин добавлен в гардероб игры. Выбери его в игровом меню."
+                    message = (wardrobe.get("hint", message) if wardrobe.get("interaction") == "commands"
+                               else "Скин добавлен в гардероб игры. Выбери его в игровом меню.")
             return {"ok": True, "message": message, "gameWardrobe": wardrobe}
         if action == "experienceShortcut":
             return self.shortcut(p["id"])

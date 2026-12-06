@@ -14,7 +14,7 @@ from typing import Callable, TYPE_CHECKING
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from . import game, lifecycle
+from . import game, lifecycle, version_ids
 from .store import input_profile
 from .version import VERSION
 
@@ -215,6 +215,41 @@ def _instance(
     return instance_id
 
 
+def _prepared_loader_version(data, identifier, version, loader):
+    """Read the actual selected wrapper, including an existing pinned profile.
+
+    This is only a bounded dependency hint for the optional in-game wardrobe.
+    An unreadable/redirected/custom wrapper never authorizes a guessed loader.
+    """
+    if loader not in LOADER or not isinstance(identifier, str):
+        return None
+    if Path(identifier).name != identifier or any(c in identifier for c in ("/", "\\")):
+        return None
+    path = Path(data) / "instances" / identifier / "mmc-pack.json"
+    try:
+        if path.is_symlink() or path.resolve() != path.absolute() or not 0 < path.stat().st_size <= 65536:
+            return None
+        with path.open("rb") as stream:
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            return None
+        document = json.loads(raw)
+        if not isinstance(document, dict) or document.get("formatVersion") != 1:
+            return None
+        components = document.get("components")
+        if not isinstance(components, list) or not 1 <= len(components) <= 32:
+            return None
+        if any(not isinstance(item, dict) for item in components):
+            return None
+        minecraft = [item.get("version") for item in components if item.get("uid") == "net.minecraft"]
+        selected = [item.get("version") for item in components if item.get("uid") == LOADER[loader]]
+        if minecraft != [version] or len(selected) != 1 or not version_ids.valid(selected[0]):
+            return None
+        return selected[0]
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def launch(
     data_root: Path,
     folder: Path,
@@ -227,6 +262,7 @@ def launch(
     on_game=None,
     on_waiting=None,
     on_done=None,
+    on_prepared=None,
     before_start=None,
 ) -> subprocess.Popen | ObservedEngine:
     """Start the online instance and return its CLI or observed Prism GUI.
@@ -254,6 +290,10 @@ def launch(
             )
     status(f"Готовим профиль Prism · {version} · {loader}")
     identifier = _instance(data, folder, name, version, loader, memory_mb)
+    if on_prepared is not None:
+        lifecycle.check()
+        on_prepared(_prepared_loader_version(data, identifier, version, loader))
+        lifecycle.check()
     status("Запускаем сборку через Prism. При первом запуске войди в Microsoft.")
     try:
         with lifecycle.guard():

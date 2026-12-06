@@ -23,13 +23,19 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
   };
   catalogPreferences.set(scope, saved);
   const find = (selector) => panel.querySelector(selector);
-  const url = "/api/catalog/filters?kind=" + encodeURIComponent(category) + "&id=" + encodeURIComponent(profile.id);
+  // The visible groups need only the category schema. Supplying a build ID
+  // would also fetch the removed source-loader panel and its remote metadata.
+  const url = "/api/catalog/filters?kind=" + encodeURIComponent(category);
   const schemaKey = profile.version + "/" + profile.loader + "/" + category;
+  const removedGroups = new Set(category === "mods" ? ["loader"]
+    : category === "shaderpacks" ? ["renderer", "license", "exclude"] : []);
   let schema, schemaRequest, draft, suggestions, timer;
 
   function restore(preset) {
-    saved.preset = {filters: preset.filters};
-    const total = Object.values(JSON.parse(preset.filters)).reduce(
+    const values = JSON.parse(preset.filters);
+    for (const group of removedGroups) delete values[group];
+    saved.preset = {filters: JSON.stringify(values)};
+    const total = Object.values(values).reduce(
       (n, items) => n + items.length,
       0,
     );
@@ -44,7 +50,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
         if (!schemaRequest) schemaRequest = api(url);
         const response = await schemaRequest;
         schemaRequest = null;
-        schema = { ...response, groups: [...response.groups, ...(response.loaderGroup ? [response.loaderGroup] : [])] };
+        schema = { ...response, groups: response.groups.filter(group => !removedGroups.has(group.id)) };
         catalogFilterSchemas.set(schemaKey, { schema, created: Date.now() });
         while (catalogFilterSchemas.size > 32)
           catalogFilterSchemas.delete(catalogFilterSchemas.keys().next().value);
@@ -89,18 +95,13 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
           `<fieldset><legend>${esc(label("group", group.id, group.name))}</legend>${group.description ? `<p class="catalog-filter-hint">${esc(group.description)}</p>` : ""}<div class="catalog-filter-options">${group.options
             .map(
               (option) =>
-                `<button type="button" class="catalog-filter-chip ${group.id === "loader" ? "catalog-loader-chip" : ""}" data-group="${esc(group.id)}" data-value="${esc(option.id)}" ${option.supportMessage ? `title="${esc(option.supportMessage)}"` : ""}><span>${esc(label("option", option.id, option.name, group.id))}</span>${group.id === "loader" ? `<small>${esc(loaderStatus(option))}</small>` : ""}</button>`,
+                `<button type="button" class="catalog-filter-chip" data-group="${esc(group.id)}" data-value="${esc(option.id)}" ${option.supportMessage ? `title="${esc(option.supportMessage)}"` : ""}><span>${esc(label("option", option.id, option.name, group.id))}</span></button>`,
             )
             .join("")}</div>${(group.messages || []).map(message => `<p class="catalog-filter-hint">${esc(message)}</p>`).join("")}</fieldset>`,
       )
       .join("");
     for (const button of panel.querySelectorAll("[data-group]"))
       updateChip(button);
-  }
-  function loaderStatus(option) {
-    const source = (bhCatalogFiltersText("Есть в каталоге: ")) + (option.sourceNames || []).join(", ") + (option.sourceStale ? (bhCatalogFiltersText(" (сохранённые данные)")) : "");
-    const support = option.installSupported === true ? (bhCatalogFiltersText("Установка и запуск поддерживаются")) : option.installSupported === false ? (bhCatalogFiltersText("Установка и запуск не поддерживаются")) : (bhCatalogFiltersText("Поддержка установки не подтверждена"));
-    return source + " · " + support + (bhCatalogFiltersText(" для Minecraft ")) + profile.version + (option.supportStale ? (bhCatalogFiltersText(" (по сохранённым данным совместимости)")) : "");
   }
   function renderDependencies() {
     find(".catalog-dependencies").innerHTML = (draft.dependencies || [])
@@ -227,7 +228,9 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
     if (!button) return;
     const { group, value, addDep, depTitle } = button.dataset;
     if (group) {
-      const mode = schema.groups.find((g) => g.id === group).mode;
+      const definition = schema.groups.find((g) => g.id === group);
+      if (!definition) return;
+      const mode = definition.mode;
       const list = draft[group] || [];
       const included = list.includes(value),
         excluded = list.includes("!" + value);
@@ -275,7 +278,6 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
   });
   toggle.addEventListener("click", openPanel);
   restore(saved.preset);
-  // Source loader discovery is optional work: perform it only when the player
-  // opens Filters, never while the first catalog search is trying to finish.
+  // Fetch the filter schema only on demand; ordinary catalog search stays lazy.
   return { read: () => saved.preset, restore };
 }

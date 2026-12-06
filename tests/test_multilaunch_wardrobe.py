@@ -47,7 +47,7 @@ class MultiLaunchWardrobeTests(unittest.TestCase):
 
     def test_launch_hook_prepares_the_selected_window_only(self):
         additional = self.slot(1)
-        result = self.experience.prepare_game_wardrobe(self.pid, instance_dir=additional)
+        result = self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77", instance_dir=additional)
         self.assertTrue(result["ready"])
         self.assertEqual(result["count"], 1)
         self.assertEqual(len(list((additional / "quickskin/uploads/skins").glob("*.png"))), 1)
@@ -59,7 +59,7 @@ class MultiLaunchWardrobeTests(unittest.TestCase):
         targets = [self.source, self.slot(1), self.slot(2)]
         settings = {}
         for index, target in enumerate(targets):
-            self.assertTrue(self.experience.prepare_game_wardrobe(self.pid, instance_dir=target)["ready"])
+            self.assertTrue(self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77", instance_dir=target)["ready"])
             file = target / "config/quickskin-client.json"
             settings[file] = json.dumps({"activeSkinHash": f"native-choice-{index}"}).encode()
             file.write_bytes(settings[file])
@@ -78,7 +78,7 @@ class MultiLaunchWardrobeTests(unittest.TestCase):
         external = self.root / "external" / "slot-1"
         external.mkdir(parents=True)
         self.slot(1)
-        result = self.experience.prepare_game_wardrobe(self.pid, instance_dir=external)
+        result = self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77", instance_dir=external)
         self.assertFalse(result["ready"])
         self.assertIn("warning", result)
         self.assertEqual(list(external.iterdir()), [])
@@ -87,7 +87,7 @@ class MultiLaunchWardrobeTests(unittest.TestCase):
     def test_invalid_slot_does_not_prevent_updating_other_windows(self):
         first, second = self.slot(1), self.slot(2)
         for target in (self.source, first, second):
-            self.assertTrue(self.experience.prepare_game_wardrobe(self.pid, instance_dir=target)["ready"])
+            self.assertTrue(self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77", instance_dir=target)["ready"])
         (first / game_runs.MARKER).write_text("invalid", "utf-8")
         self.add_skin(2)
         results = self.experience.sync_game_wardrobes()

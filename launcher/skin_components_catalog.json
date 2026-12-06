@@ -1,0 +1,2025 @@
+{
+  "schema": 1,
+  "sources": {
+    "checked": "2026-12-06",
+    "quickSkinProject": "https://api.modrinth.com/v2/project/zAIE84Ch/version",
+    "skinssProject": "https://api.modrinth.com/v2/project/A7lHABAH/version",
+    "quickSkinSource": "https://github.com/The-Plum-Team/Quick-Skin-Mod/tree/573e5f685a80099d48620b407d87ffe0d1c94d74",
+    "license": "https://github.com/The-Plum-Team/Quick-Skin-Mod/blob/573e5f685a80099d48620b407d87ffe0d1c94d74/LICENSE",
+    "liveGameAcceptance": "NOT_RUN"
+  },
+  "quickskin": {
+    "fabric/1.20.1": {
+      "file": "quickskin/fabric/1.20.1",
+      "dependencies": [
+        "fabric-api/1.20.1",
+        "architectury/fabric/1.20.1"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=9.2.14"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.17.0"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.20.4": {
+      "file": "quickskin/fabric/1.20.4",
+      "dependencies": [
+        "fabric-api/1.20.4",
+        "architectury/fabric/1.20.4"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=11.1.17"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.0"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.20.6": {
+      "file": "quickskin/fabric/1.20.6",
+      "dependencies": [
+        "fabric-api/1.20.6",
+        "architectury/fabric/1.20.6"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=12.1.4"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.0"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21": {
+      "file": "quickskin/fabric/1.21",
+      "dependencies": [
+        "fabric-api/1.21",
+        "architectury/fabric/1.21"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=13.0.6"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.0"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.1": {
+      "file": "quickskin/fabric/1.21.1",
+      "dependencies": [
+        "fabric-api/1.21.1",
+        "architectury/fabric/1.21.1"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=13.0.6"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.0"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.10": {
+      "file": "quickskin/fabric/1.21.10",
+      "dependencies": [
+        "fabric-api/1.21.10",
+        "architectury/fabric/1.21.10"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=18.0.8"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.17.2"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.11": {
+      "file": "quickskin/fabric/1.21.11",
+      "dependencies": [
+        "fabric-api/1.21.11",
+        "architectury/fabric/1.21.11"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=19.0.1"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.17.3"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.2": {
+      "file": "quickskin/fabric/1.21.2",
+      "dependencies": [
+        "fabric-api/1.21.2",
+        "architectury/fabric/1.21.2"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=14.0.4"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.9"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.3": {
+      "file": "quickskin/fabric/1.21.3",
+      "dependencies": [
+        "fabric-api/1.21.3",
+        "architectury/fabric/1.21.3"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=14.0.4"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.9"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.4": {
+      "file": "quickskin/fabric/1.21.4",
+      "dependencies": [
+        "fabric-api/1.21.4",
+        "architectury/fabric/1.21.4"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=15.0.3"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.17.0"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.5": {
+      "file": "quickskin/fabric/1.21.5",
+      "dependencies": [
+        "fabric-api/1.21.5",
+        "architectury/fabric/1.21.5"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=16.1.4"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.10"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.6": {
+      "file": "quickskin/fabric/1.21.6",
+      "dependencies": [
+        "fabric-api/1.21.6",
+        "architectury/fabric/1.21.6"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=17.0.6"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.14"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.7": {
+      "file": "quickskin/fabric/1.21.7",
+      "dependencies": [
+        "fabric-api/1.21.7",
+        "architectury/fabric/1.21.7"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=17.0.8"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.14"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.8": {
+      "file": "quickskin/fabric/1.21.8",
+      "dependencies": [
+        "fabric-api/1.21.8",
+        "architectury/fabric/1.21.8"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=17.0.8"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.16.14"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/1.21.9": {
+      "file": "quickskin/fabric/1.21.9",
+      "dependencies": [
+        "fabric-api/1.21.9",
+        "architectury/fabric/1.21.9"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=18.0.5"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.17.2"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/26.1": {
+      "file": "quickskin/fabric/26.1",
+      "dependencies": [
+        "fabric-api/26.1",
+        "architectury/fabric/26.1"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=20.0.4"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.18.5"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/26.1.1": {
+      "file": "quickskin/fabric/26.1.1",
+      "dependencies": [
+        "fabric-api/26.1.1",
+        "architectury/fabric/26.1.1"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=20.0.4"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.18.5"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/26.1.2": {
+      "file": "quickskin/fabric/26.1.2",
+      "dependencies": [
+        "fabric-api/26.1.2",
+        "architectury/fabric/26.1.2"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=20.0.6"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.18.5"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/26.2": {
+      "file": "quickskin/fabric/26.2",
+      "dependencies": [
+        "fabric-api/26.2",
+        "architectury/fabric/26.2"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=21.0.2"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.19.3"
+      ],
+      "interaction": "menu"
+    },
+    "fabric/26.3": {
+      "file": "quickskin/fabric/26.3",
+      "dependencies": [
+        "fabric-api/26.3",
+        "architectury/fabric/26.3"
+      ],
+      "dependencyBounds": {
+        "fabric-api": [
+          "*"
+        ],
+        "architectury": [
+          ">=22.0.1"
+        ]
+      },
+      "requiredLoader": [
+        ">=0.19.5"
+      ],
+      "interaction": "menu"
+    },
+    "forge/1.20.1": {
+      "file": "quickskin/forge/1.20.1",
+      "dependencies": [
+        "architectury/forge/1.20.1"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[9.2.14,)"
+        ]
+      },
+      "requiredLoader": [
+        "[47,)",
+        "[46,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.20.6": {
+      "file": "quickskin/neoforge/1.20.6",
+      "dependencies": [
+        "architectury/neoforge/1.20.6"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[12.1.4,)"
+        ]
+      },
+      "requiredLoader": [
+        "[20.6,)",
+        "[20.6.98-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21": {
+      "file": "quickskin/neoforge/1.21",
+      "dependencies": [
+        "architectury/neoforge/1.21"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[13.0.6,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.0,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.1": {
+      "file": "quickskin/neoforge/1.21.1",
+      "dependencies": [
+        "architectury/neoforge/1.21.1"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[13.0.6,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.1,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.10": {
+      "file": "quickskin/neoforge/1.21.10",
+      "dependencies": [
+        "architectury/neoforge/1.21.10"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[18.0.8,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.10,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.11": {
+      "file": "quickskin/neoforge/1.21.11",
+      "dependencies": [
+        "architectury/neoforge/1.21.11"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[19.0.1,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.11,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.2": {
+      "file": "quickskin/neoforge/1.21.2",
+      "dependencies": [
+        "architectury/neoforge/1.21.2"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[14.0.4,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.2,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.3": {
+      "file": "quickskin/neoforge/1.21.3",
+      "dependencies": [
+        "architectury/neoforge/1.21.3"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[14.0.4,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.3,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.4": {
+      "file": "quickskin/neoforge/1.21.4",
+      "dependencies": [
+        "architectury/neoforge/1.21.4"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[15.0.3,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.4,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.5": {
+      "file": "quickskin/neoforge/1.21.5",
+      "dependencies": [
+        "architectury/neoforge/1.21.5"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[16.1.4,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.5,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.6": {
+      "file": "quickskin/neoforge/1.21.6",
+      "dependencies": [
+        "architectury/neoforge/1.21.6"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[17.0.6,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.6,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.7": {
+      "file": "quickskin/neoforge/1.21.7",
+      "dependencies": [
+        "architectury/neoforge/1.21.7"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[17.0.8,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.7,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.8": {
+      "file": "quickskin/neoforge/1.21.8",
+      "dependencies": [
+        "architectury/neoforge/1.21.8"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[17.0.8,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.8,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/1.21.9": {
+      "file": "quickskin/neoforge/1.21.9",
+      "dependencies": [
+        "architectury/neoforge/1.21.9"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[18.0.5,)"
+        ]
+      },
+      "requiredLoader": [
+        "[21.9,)",
+        "[21.0.110-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/26.1": {
+      "file": "quickskin/neoforge/26.1",
+      "dependencies": [
+        "architectury/neoforge/26.1"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[20.0.4]"
+        ]
+      },
+      "requiredLoader": [
+        "[26.1,)",
+        "[26.1.0.1-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/26.1.1": {
+      "file": "quickskin/neoforge/26.1.1",
+      "dependencies": [
+        "architectury/neoforge/26.1.1"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[20.0.4]"
+        ]
+      },
+      "requiredLoader": [
+        "[26.1.1,)",
+        "[26.1.0.1-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/26.1.2": {
+      "file": "quickskin/neoforge/26.1.2",
+      "dependencies": [
+        "architectury/neoforge/26.1.2"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[20.0.6,)"
+        ]
+      },
+      "requiredLoader": [
+        "[26.1.2,)",
+        "[26.1.2.21-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/26.2": {
+      "file": "quickskin/neoforge/26.2",
+      "dependencies": [
+        "architectury/neoforge/26.2"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[21.0.2,)"
+        ]
+      },
+      "requiredLoader": [
+        "[26.2,)",
+        "[26.2.0.0-beta,)"
+      ],
+      "interaction": "menu"
+    },
+    "neoforge/26.3": {
+      "file": "quickskin/neoforge/26.3",
+      "dependencies": [
+        "architectury/neoforge/26.3"
+      ],
+      "dependencyBounds": {
+        "architectury": [
+          "[22.0.1,)"
+        ]
+      },
+      "requiredLoader": [
+        "[26.3,)",
+        "[26.3.0.0-beta,)"
+      ],
+      "interaction": "menu"
+    }
+  },
+  "files": {
+    "architectury/fabric/1.20.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/WbL7MStR/architectury-9.2.14-fabric.jar",
+      "size": 585207,
+      "sha512": "4cb8f009fd522d68a795d2cf5a657bdbe248b32ba7c33cd968f5ab521e9d60e198f8a3f6c50e7d960a2b8f50375116be0db1fd44b5710ea758697d8ea70d15de",
+      "sha256": "bd7a7032bedb2ff96c6991a846a44c857336a51442a105f5859017e8ba9d1321",
+      "modVersion": "9.2.14",
+      "modrinthVersionId": "WbL7MStR",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.20.4": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/kVjQWX0l/architectury-11.1.17-fabric.jar",
+      "size": 587429,
+      "sha512": "294112b2db8b5cef2051fede57dfacfb00cc7fce737cbf7db3c2de8b81f0cd17bd29a3e2849c3e05bd9e801fbfa3d14e5a83b6531b3d37e5d7c650cff4714362",
+      "sha256": "0762da4c5697abe1f87997dbdd6f2823420b7cc6c05aa4768c08318252e04903",
+      "modVersion": "11.1.17",
+      "modrinthVersionId": "kVjQWX0l",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.20.6": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/vvN5UGnq/architectury-12.1.4-fabric.jar",
+      "size": 601612,
+      "sha512": "d622784913c4be3ad045c0c04f2d0af937def79d84070a2724fb486cd47591375115aa929424aca5308d331317afbae9f677c31fd6e9893e419c8b3ba7dca8b2",
+      "sha256": "df1cfcc8fbc924aa4f5748fa09eb5a785406607d6d30ba1916c760234acd06fb",
+      "modVersion": "12.1.4",
+      "modrinthVersionId": "vvN5UGnq",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/afBcyXjI/architectury-13.0.6-fabric.jar",
+      "size": 600833,
+      "sha512": "e1b2aeeb5ce17fe05314814274cc116c8f2aba325f5edc766caaf52445c69c79fd0f3235842d24df11346b3505a5befa5782a95b1992266097e558dd394d715b",
+      "sha256": "e2b7daa654b5016633cef40e1244421522898825855372fb2df8785b17441ce8",
+      "modVersion": "13.0.6",
+      "modrinthVersionId": "afBcyXjI",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/afBcyXjI/architectury-13.0.6-fabric.jar",
+      "size": 600833,
+      "sha512": "e1b2aeeb5ce17fe05314814274cc116c8f2aba325f5edc766caaf52445c69c79fd0f3235842d24df11346b3505a5befa5782a95b1992266097e558dd394d715b",
+      "sha256": "e2b7daa654b5016633cef40e1244421522898825855372fb2df8785b17441ce8",
+      "modVersion": "13.0.6",
+      "modrinthVersionId": "afBcyXjI",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.10": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/9eRDsZKH/architectury-18.0.8-fabric.jar",
+      "size": 575956,
+      "sha512": "38e8c335f04783242d9ded589b8999b85d37620e22afbdfcbbc231c248c7cef7f210c38d63ac7eb01a68a76243b1ae5bcb0a21918f587f83e6a1941f622f2cb7",
+      "sha256": "a5cfdf71eaa280cdc110d3b5e0079d3fa60651a4aa52d92c9a3b54624cca0813",
+      "modVersion": "18.0.8",
+      "modrinthVersionId": "9eRDsZKH",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.11": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/uNdfrcQ8/architectury-19.0.1-fabric.jar",
+      "size": 568474,
+      "sha512": "7ca532844a0ed3d35e8515e13d1e84f8eadfceaae93281b79ad6b4dac253f4634e3dfcc7592f9543871dec117e1a3092c196ba5eae33735162de223be19dc4ad",
+      "sha256": "661395d6f0bef0d3a794e2db74df5600c7387ba6fb946b172315977201a667c7",
+      "modVersion": "19.0.1",
+      "modrinthVersionId": "uNdfrcQ8",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.2": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/i3y5Sm14/architectury-14.0.4-fabric.jar",
+      "size": 592902,
+      "sha512": "81e4d80ee4cca362b795ad2b0e673a663d4370c9ff8a5a8eddb2e15775cff4b609ba7b48a165dd0b2f3193ee3ffc64e2b7db1353ec3dee7696d10c526f1f65f3",
+      "sha256": "2528e2d6b7d36803ebd78a2e9a84b0f3b54b59addaaa7369af4521602a44337a",
+      "modVersion": "14.0.4",
+      "modrinthVersionId": "i3y5Sm14",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.3": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/i3y5Sm14/architectury-14.0.4-fabric.jar",
+      "size": 592902,
+      "sha512": "81e4d80ee4cca362b795ad2b0e673a663d4370c9ff8a5a8eddb2e15775cff4b609ba7b48a165dd0b2f3193ee3ffc64e2b7db1353ec3dee7696d10c526f1f65f3",
+      "sha256": "2528e2d6b7d36803ebd78a2e9a84b0f3b54b59addaaa7369af4521602a44337a",
+      "modVersion": "14.0.4",
+      "modrinthVersionId": "i3y5Sm14",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.4": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/73nlw3WM/architectury-15.0.3-fabric.jar",
+      "size": 589645,
+      "sha512": "6acc7cfccfc6e93fd8c1895fb2c489cbabd27265f38f7cbad98ddaab2cb2e6d1601633bd12cf26fc0bb100a87949ee06b872f333cf7b8490cccc0082ac586dcb",
+      "sha256": "9e11f81ee786401a26de486a9798687559a5329fec3cd415e94fa3c3958352f3",
+      "modVersion": "15.0.3",
+      "modrinthVersionId": "73nlw3WM",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.5": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/ImZUcNzP/architectury-16.1.4-fabric.jar",
+      "size": 589366,
+      "sha512": "2edf94af0b6fc9e72e91b4a094e7168b4c2fedbdc0c0713b01d817e4294e297a75fdd8cd89e6e50a9a559d7bf0ad75fcb93d35e1b0beb62c9d1d814f94b53cdf",
+      "sha256": "a9d53c7c4f6aa3329c27f2b882b9cae9e38706fd6b61cc922e4b8529e8ab031b",
+      "modVersion": "16.1.4",
+      "modrinthVersionId": "ImZUcNzP",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.6": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/VxCkJjz7/architectury-17.0.6-fabric.jar",
+      "size": 589649,
+      "sha512": "5abc7591f6f4c538b8f52c4b9fceab057d84d24d3044efa6aa6455a061689c9be39439c260b62231f1b963156dd8f4447c147bb2eea45e16b4f8266a4bde988b",
+      "sha256": "85e8578a6629fbde45f2315f9fc3cc3ff21b3e22ab29fb07a0858c52a93a93a2",
+      "modVersion": "17.0.6",
+      "modrinthVersionId": "VxCkJjz7",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.7": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/XcJm5LH4/architectury-17.0.8-fabric.jar",
+      "size": 589654,
+      "sha512": "7965ed7140c9f50cfcf8cf9b415de90497ae44ea4fb6dfe21704c6eba4210d0a34a4a0b0b6baf8b3e9d3b1cb70d0df79ef1ba93d04b5557f09a754959ac9c8b0",
+      "sha256": "b5d051f8effe8f9476f9375e11e48dfafb821791435b8fe368869900397f05d5",
+      "modVersion": "17.0.8",
+      "modrinthVersionId": "XcJm5LH4",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.8": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/XcJm5LH4/architectury-17.0.8-fabric.jar",
+      "size": 589654,
+      "sha512": "7965ed7140c9f50cfcf8cf9b415de90497ae44ea4fb6dfe21704c6eba4210d0a34a4a0b0b6baf8b3e9d3b1cb70d0df79ef1ba93d04b5557f09a754959ac9c8b0",
+      "sha256": "b5d051f8effe8f9476f9375e11e48dfafb821791435b8fe368869900397f05d5",
+      "modVersion": "17.0.8",
+      "modrinthVersionId": "XcJm5LH4",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/1.21.9": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/qkIZZKUH/architectury-18.0.5-fabric.jar",
+      "size": 577577,
+      "sha512": "afbfa5feefd47dd2c4a9ae72ac5b812f134d3d7098662e5cceab6179ca54b450c1fe9a9c949bff81f5cb026ebd186e4c208d6304a8fb363d1ded53187d133b4e",
+      "sha256": "17323cbfe80eaf735c312b3ac96bc3602a0d682a728252d0b6478f88a44743cf",
+      "modVersion": "18.0.5",
+      "modrinthVersionId": "qkIZZKUH",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/26.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/TZJ7aDWD/architectury-fabric-20.0.4.jar",
+      "size": 572494,
+      "sha512": "b3e06deafe05292699777221399a57a8a8890facadc9148a4194947167e968414da7c80138d4133cc681f8d852417fc7130584b69be6325da9c16567c7f0307e",
+      "sha256": "1838923266bf1ef8ff8c945fa80a8504131960615c562f6596d8ac0aa83842ef",
+      "modVersion": "20.0.4",
+      "modrinthVersionId": "TZJ7aDWD",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/26.1.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/TZJ7aDWD/architectury-fabric-20.0.4.jar",
+      "size": 572494,
+      "sha512": "b3e06deafe05292699777221399a57a8a8890facadc9148a4194947167e968414da7c80138d4133cc681f8d852417fc7130584b69be6325da9c16567c7f0307e",
+      "sha256": "1838923266bf1ef8ff8c945fa80a8504131960615c562f6596d8ac0aa83842ef",
+      "modVersion": "20.0.4",
+      "modrinthVersionId": "TZJ7aDWD",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/26.1.2": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/JlYOY8jK/architectury-fabric-20.0.6.jar",
+      "size": 586701,
+      "sha512": "bdf46fb424d12ca08d2ddf03caa825eb827636038df4303fd065be4b8b76d31462f09041a7c595a023dd739e0af10c21066b8ab617edde70e8ead97bc8eaf0e4",
+      "sha256": "67059635b38c9c3c5863dc7a2b2c5a328d9d92b6bd9a276fbb966ec9acff578a",
+      "modVersion": "20.0.6",
+      "modrinthVersionId": "JlYOY8jK",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/26.2": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/OVFwpVeQ/architectury-fabric-21.0.2.jar",
+      "size": 587957,
+      "sha512": "9362cd76f8a86341d80281bcdaa64981e50f30ac9af6ef2abe0d587f6ffdd2eb594b0a3321a0b623546e625447155732f13119a2ed11d6a764b92bfde5045687",
+      "sha256": "989f5937c9c42c033711684304a6d0d6c251e957770f9270ca01f2d1c98e67c7",
+      "modVersion": "21.0.2",
+      "modrinthVersionId": "OVFwpVeQ",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/fabric/26.3": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/q66myQEq/architectury-fabric-22.0.1.jar",
+      "size": 622447,
+      "sha512": "9b76e76ce2a919c55d26abb06054f5b97eaba75e25b06e9349f93974f77d38e1b6f007706bb4323654523924c0e5a06635aed1203ed5cad5c1bd0c7ac58a5896",
+      "sha256": "1a91dae08e2974ec39995c6104f8ef2ee05ab9fd174679b1d4244e4300154f91",
+      "modVersion": "22.0.1",
+      "modrinthVersionId": "q66myQEq",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/forge/1.20.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/1MKTLiiG/architectury-9.2.14-forge.jar",
+      "size": 580602,
+      "sha512": "cf67f2050cafa00f0bee42e6d7bef77fdb808ac4f71742f7b4d6d5c1e6ffb49561a5a252f332d2b78a9767bdb5faa284611790dba303fbdc736ae36d794f61c7",
+      "sha256": "218b471d0b8a1f6cda14cfc1beb9eeb0df54304500acc6c5613d9b88ec65d9af",
+      "modVersion": "9.2.14",
+      "modrinthVersionId": "1MKTLiiG",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.20.6": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/whouAO7b/architectury-12.1.4-neoforge.jar",
+      "size": 585010,
+      "sha512": "b0f2288b0afadc2b5a2a59b2bdbb4275820605ae84501026ca2b8aab29fbbb3bafe4c4d2647b4fc2eeef55c7c350a943f951a01a29bdedc04198ffc750fefe33",
+      "sha256": "5572ef623056e098614e1b1d936c4026afd3d0d3d1a9a8892982c8be7e7b2ff0",
+      "modVersion": "12.1.4",
+      "modrinthVersionId": "whouAO7b",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/zQZVt59v/architectury-13.0.6-neoforge.jar",
+      "size": 583913,
+      "sha512": "6c95a0d97323fc0465fc3d2022e1f673ab55fea2523919a09ca4eff1f130afd30f077f30a99f9d79938b3206e1edc116dab436a6f0b1293888556aa7f44305a2",
+      "sha256": "8035a60887dc397a73b09bd787652a8a7250560ccb774f51e163872d4c248391",
+      "modVersion": "13.0.6",
+      "modrinthVersionId": "zQZVt59v",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/xGfBrBzj/architectury-13.0.12-neoforge.jar",
+      "size": 584731,
+      "sha512": "286127f99708d1e2723e1dcc9104ebcab258f04db92040fc2394e5b7faf36d731ef3b84e592d94ec0d0f7f899eca84f806b1e012223da4894d4d8af5030ffe0f",
+      "sha256": "aa558d884c9d35399bf5471e042d6be30c32e4a1cf0a5d06a4480ad49dba3ac0",
+      "modVersion": "13.0.12",
+      "modrinthVersionId": "xGfBrBzj",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.10": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/Z4ZAg0kG/architectury-18.0.8-neoforge.jar",
+      "size": 565219,
+      "sha512": "d86630cb62a0bc9248adcfb4fdd92bab5a864179672b139d9a0d40a68b881125a0d4d0a593a190fdbbef5490e101fca5c6b5c9ff90eef95de6316ccf7a6b4efe",
+      "sha256": "33b7daf0d67cc5a648fc3fc220aa9427fa770cc6a8d40cd35f0e53a1f3fd6134",
+      "modVersion": "18.0.8",
+      "modrinthVersionId": "Z4ZAg0kG",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.11": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/EvL9NK2R/architectury-19.0.1-neoforge.jar",
+      "size": 562565,
+      "sha512": "9862cd53bdcdb01abcf18789dd9ceb11f492e2189577c5a15538f726db0dc5b38591ff3a8f5e59c616422c4e85e46cba9d94bb25bd3d697c5689155d5cd958e2",
+      "sha256": "ce3e44b04edf63bde1d92b8b667eefb771c723bedcbf984426b3c3e1a68ae42d",
+      "modVersion": "19.0.1",
+      "modrinthVersionId": "EvL9NK2R",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.2": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/avlNAUxs/architectury-14.0.4-neoforge.jar",
+      "size": 581564,
+      "sha512": "cb19d97cf0be6124530cebc88d3cef5eefa38f787195175a018bf8cca702aa41dd9b2c426ed8a5e1684b82635e4641172e864018c18cbb629bfa39dc0c988109",
+      "sha256": "95342fdf991ef4db2aecd2d1ba63939d2cc1575bd305462e936fd240664cea55",
+      "modVersion": "14.0.4",
+      "modrinthVersionId": "avlNAUxs",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.3": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/avlNAUxs/architectury-14.0.4-neoforge.jar",
+      "size": 581564,
+      "sha512": "cb19d97cf0be6124530cebc88d3cef5eefa38f787195175a018bf8cca702aa41dd9b2c426ed8a5e1684b82635e4641172e864018c18cbb629bfa39dc0c988109",
+      "sha256": "95342fdf991ef4db2aecd2d1ba63939d2cc1575bd305462e936fd240664cea55",
+      "modVersion": "14.0.4",
+      "modrinthVersionId": "avlNAUxs",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.4": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/qOJoTaPQ/architectury-15.0.3-neoforge.jar",
+      "size": 578885,
+      "sha512": "f844f220b5547b6b4ff14ec605da08853b56e051fa6f7ff817282ffebadd999f77a24df3991df22ac0149448b7acbb5a1ec094d5aad4ff0c302f7d5f8161cb69",
+      "sha256": "2bfefce2f9c3af117aa8bb22ecc83fe38a244efdb161b4da3d7286662f03b076",
+      "modVersion": "15.0.3",
+      "modrinthVersionId": "qOJoTaPQ",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.5": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/sqGCUsVI/architectury-16.1.4-neoforge.jar",
+      "size": 577347,
+      "sha512": "9bb30b46b28c00edc8af819014bd0a6341a264ed2a2939aba474a3b6e91597baa16d1ff5e14888ed7e4b8ae352dfeb7c3796ce01f88dd0edcfc2eded520584e1",
+      "sha256": "410d26d4eb7d8480ba4132dadf564f36ad37cf2cb4bab9b4dd2d97334cb7ca6c",
+      "modVersion": "16.1.4",
+      "modrinthVersionId": "sqGCUsVI",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.6": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/KFBGyMei/architectury-17.0.6-neoforge.jar",
+      "size": 577681,
+      "sha512": "c64f75d901f0e61f1aef46547142cccef16ce524664a425540b8804d969325afe1d80d77adc4ccb7ee521ac64cf895a5f7eb7181463496eb0005c88b25115eea",
+      "sha256": "a967d522738de3e957fc2ff13683490d91f84c3d08dc81477f71ceb1f46b27e5",
+      "modVersion": "17.0.6",
+      "modrinthVersionId": "KFBGyMei",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.7": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/L9u1QLTx/architectury-17.0.8-neoforge.jar",
+      "size": 578391,
+      "sha512": "089f10acd12634791817362a50c7eae6383c26ac648f785b0e4faa1e387acd6a552d2ef39ef8be59fb26d31badcfaaa886c0f8bf6d37ce218d14530ba354c5bc",
+      "sha256": "98ad15b0710a22f4e1874bf7b5eb9dd633ee530bd0e0b16d33504dc669830ebc",
+      "modVersion": "17.0.8",
+      "modrinthVersionId": "L9u1QLTx",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.8": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/L9u1QLTx/architectury-17.0.8-neoforge.jar",
+      "size": 578391,
+      "sha512": "089f10acd12634791817362a50c7eae6383c26ac648f785b0e4faa1e387acd6a552d2ef39ef8be59fb26d31badcfaaa886c0f8bf6d37ce218d14530ba354c5bc",
+      "sha256": "98ad15b0710a22f4e1874bf7b5eb9dd633ee530bd0e0b16d33504dc669830ebc",
+      "modVersion": "17.0.8",
+      "modrinthVersionId": "L9u1QLTx",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/1.21.9": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/54QMD2an/architectury-18.0.5-neoforge.jar",
+      "size": 564983,
+      "sha512": "b63f8cacaf6f39d69411db6ed09f5e1f833a5839bbe54d7f3b51e62a65eb3e740fbd6083444697532c02f5aea2413d9f367e6cfd75b673f37a31a08c8ebb4d8b",
+      "sha256": "401d0796787875737933553683e6817485be5f5be5ba939b58a9957f803e6429",
+      "modVersion": "18.0.5",
+      "modrinthVersionId": "54QMD2an",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/26.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/HupR52cO/architectury-neoforge-20.0.4.jar",
+      "size": 558931,
+      "sha512": "abd536f0c72b3d24c881084809a043b8d36b91713df03e7c5d915e6b84ab0e3fbc6731a86959240623d9754f8659358eb0359e30ef56b69a5a643242500b73a9",
+      "sha256": "f2047ad3945d3735d85db90d39fb60e61ea65710c936bd6de407a935efc981aa",
+      "modVersion": "20.0.4",
+      "modrinthVersionId": "HupR52cO",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/26.1.1": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/HupR52cO/architectury-neoforge-20.0.4.jar",
+      "size": 558931,
+      "sha512": "abd536f0c72b3d24c881084809a043b8d36b91713df03e7c5d915e6b84ab0e3fbc6731a86959240623d9754f8659358eb0359e30ef56b69a5a643242500b73a9",
+      "sha256": "f2047ad3945d3735d85db90d39fb60e61ea65710c936bd6de407a935efc981aa",
+      "modVersion": "20.0.4",
+      "modrinthVersionId": "HupR52cO",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/26.1.2": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/EZgP0Nb7/architectury-neoforge-20.0.6.jar",
+      "size": 574000,
+      "sha512": "3cbeefbb9fc146be0ef9e768612f729a3f4aad000828b55cb22bad6c6ce2c1c48810d0f2f4482860c1dedbb30a6bdff415568ea655467dbf23e981300e533b86",
+      "sha256": "37ec59137eae781252334676c18152812aaebfcc37e420c6e31dbbea30afefd5",
+      "modVersion": "20.0.6",
+      "modrinthVersionId": "EZgP0Nb7",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/26.2": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/ck1Vjxu5/architectury-neoforge-21.0.2.jar",
+      "size": 581756,
+      "sha512": "3c6c9c35562305de5dc2ca76fdf84a5a4cfbbc443a6fd17d7f08a4e8370a5d4b40e2c700b6a23dfec627c8c360cbaf44952e1ef74f572bbe8d61a6f7666de88f",
+      "sha256": "e40ac416b9c5e0aebae0779b9ff573421ac74626d41af99f4b209db63a937e53",
+      "modVersion": "21.0.2",
+      "modrinthVersionId": "ck1Vjxu5",
+      "license": "LGPL-3.0-only"
+    },
+    "architectury/neoforge/26.3": {
+      "title": "Architectury API",
+      "modIds": [
+        "architectury"
+      ],
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/3Cv08YHj/architectury-neoforge-22.0.1.jar",
+      "size": 622488,
+      "sha512": "62244f031b1d41a47eca4882478a6d688816ca8ad94e01ea12b6c6443d26f9ad6cec6a456c1703d8813b7672e7357950dc8b003d87894508cf72b56f8204ca33",
+      "sha256": "2ff1a2b27003cf019ff72298ce28a0bb8194e57678a41c9949231886a925fa95",
+      "modVersion": "22.0.1",
+      "modrinthVersionId": "3Cv08YHj",
+      "license": "LGPL-3.0-only"
+    },
+    "fabric-api/1.18.2": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/qk28POfr/fabric-api-0.77.0%2B1.18.2.jar",
+      "size": 1472259,
+      "sha512": "adb62b0d73e83cf9302a59a55ffe7ca2cf6f4ebb34312ec09e0f56b99ebc173e02dd4f0b8ec059d7262a14857dc1911645b090e460f20fd8e2d48aa5f2fdbefa",
+      "sha256": "6f822fb5aa481b4a6c1cfb8612bbfecc62a58e69d2c792f61a0eafa580e75999",
+      "modVersion": "0.77.0+1.18.2",
+      "modrinthVersionId": "qk28POfr",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.19.2": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/6g95K303/fabric-api-0.77.0%2B1.19.2.jar",
+      "size": 1892953,
+      "sha512": "1b8f180fe24a971b1a28758f1fa2cb4afa7f52d8bac6c9e68e6dcf0c4fc6cf2024becb1dabfa17e5a24b7c47aecd945af3531d1b3c72319d986011f1d0067338",
+      "sha256": "0fc62744a38f629fe0840893713e6a111ed1263719f93e499c990688811824ec",
+      "modVersion": "0.77.0+1.19.2",
+      "modrinthVersionId": "6g95K303",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.19.4": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/nyAmoHlr/fabric-api-0.87.2%2B1.19.4.jar",
+      "size": 2055860,
+      "sha512": "d839c678699130db605ac580484b5193c302dfa1ed91014c138cb1354874cef0d16580c7c11bedece3cf8a027ddbb4755d4924f6045970a6af608ff0fed898eb",
+      "sha256": "a92650d48a9f672dc74e8b1eaefedb28dc83a13a80431215900181aa3a8675d8",
+      "modVersion": "0.87.2+1.19.4",
+      "modrinthVersionId": "nyAmoHlr",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.20.1": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/UapVHwiP/fabric-api-0.92.6%2B1.20.1.jar",
+      "size": 2107873,
+      "sha512": "2bd2ed0cee22305b7ff49597c103a57c8fbe5f64be54a906796d48b589862626c951ff4cbf5cb1ed764a4d6479d69c3077594e693b7a291240eeea2bb3132b0c",
+      "sha256": "0ece50476da3692111ab04b75945c5458e70d98cd069eefc044ab3e57977deeb",
+      "modVersion": "0.92.6+1.20.1",
+      "modrinthVersionId": "UapVHwiP",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.20.2": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/8GVp7wDk/fabric-api-0.91.6%2B1.20.2.jar",
+      "size": 2085618,
+      "sha512": "bfa5c6f949cb782ce84de24ad3ef324690fa4f84dea57e4d2f311e1b30b9ed1dac2c17aee25f7a26d0312d808f2ed6a8ab81c79d38dda9774c87c324305cec67",
+      "sha256": "f907f05b8ecdc0f33e48a79eddc33748cf97d00083185ea3cb452bb3b2e11d19",
+      "modVersion": "0.91.6+1.20.2",
+      "modrinthVersionId": "8GVp7wDk",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.20.4": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/BPX6fK06/fabric-api-0.97.3%2B1.20.4.jar",
+      "size": 2187523,
+      "sha512": "ea1e47672a1e0fef7fa3fd7f7b396b5a8fb2c46e6ce33dbc4cc2b8d320bc7b775a0de42a478302419c8063c47fbc18bb2ad7551772f54af8059132ac2cb4f108",
+      "sha256": "5c11c93b21e0fbcd83dd11c6059479143f3d422bceac4153c3e55806ba9371f1",
+      "modVersion": "0.97.3+1.20.4",
+      "modrinthVersionId": "BPX6fK06",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.20.6": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/ocg4hG3t/fabric-api-0.100.8%2B1.20.6.jar",
+      "size": 2249380,
+      "sha512": "414f19f903a093c39006e1919a81bea43c3b6728b88e358dc2611ab44b8087e25abc504c66926f245342fa2a245c07462ed62897f15d6c84006b7acf6214ca46",
+      "sha256": "ef0da4eca8aa731469dde63dbee451bc6b0d5814bc140c747a7029b9bb2a8cef",
+      "modVersion": "0.100.8+1.20.6",
+      "modrinthVersionId": "ocg4hG3t",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/oGwyXeEI/fabric-api-0.102.0%2B1.21.jar",
+      "size": 2285859,
+      "sha512": "11732c4e36c3909360a24aa42a44da89048706cf10aaafa0404d7153cbc7395ff68a130f7b497828d6932740e004416b692650c3fbcc1f32babd7cb6eb9791d8",
+      "sha256": "7ec0e5a11e77957fe1ed0328487921a8211bb7eace14298cd74635bec61a3f26",
+      "modVersion": "0.102.0+1.21",
+      "modrinthVersionId": "oGwyXeEI",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.1": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/Zp9iAZdZ/fabric-api-0.110.0%2B1.21.1.jar",
+      "size": 2384492,
+      "sha512": "db43c35873b0a0b073cf8c19d825a1db27d5c579c885091ddc462de783582c5c162d556b831915d1df46fbec781f0a9fe6c60a20ffa050915d80c5d99b9cb211",
+      "sha256": "0890088b1a2b1d74f71aa4334aa7c221c1d530a786ba12811d1c7b859fd5b590",
+      "modVersion": "0.110.0+1.21.1",
+      "modrinthVersionId": "Zp9iAZdZ",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.10": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/tV4Gc0Zo/fabric-api-0.138.4%2B1.21.10.jar",
+      "size": 2375888,
+      "sha512": "5e64c53391dfd1c059777d671c52be17a4e27a29d9bd7340ea9e3f55ce7a770b38db0a15e0966e981ee8c1b9372fb89543a278521624689268acebb85bd5c6e9",
+      "sha256": "4dd5d07067d5cf3e874d2780806c3da223819d39b28d6296c1005a36f2d0a5e4",
+      "modVersion": "0.138.4+1.21.10",
+      "modrinthVersionId": "tV4Gc0Zo",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.11": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/i5tSkVBH/fabric-api-0.141.3%2B1.21.11.jar",
+      "size": 2412693,
+      "sha512": "c20c017e23d6d2774690d0dd774cec84c16bfac5461da2d9345a1cd95eee495b1954333c421e3d1c66186284d24a433f6b0cced8021f62e0bfa617d2384d0471",
+      "sha256": "86c453a86139662e775697d03b0ca7867f547374868c0cb3e3dc06f98dbfeef5",
+      "modVersion": "0.141.3+1.21.11",
+      "modrinthVersionId": "i5tSkVBH",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.2": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/UEjZZNue/fabric-api-0.106.1%2B1.21.2.jar",
+      "size": 2301393,
+      "sha512": "3c9f04933a71aac76bee6a71d3b48325b65896cb2935ed2c6476d0290d4810648b00e0cea856de0b08ab0086f442eb252c7e816381a0198f7a4b54a5472270bf",
+      "sha256": "d306e1cf9348bc13292bbdcec19a417a50d6dc538121eec02d10704e6b9e2ee8",
+      "modVersion": "0.106.1+1.21.2",
+      "modrinthVersionId": "UEjZZNue",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.3": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/wLq4rGsB/fabric-api-0.114.1%2B1.21.3.jar",
+      "size": 2380714,
+      "sha512": "962e64e8418b074ce68809cd38835e99fea3da8dc1b2979a69f10fee047cd3404b2157a8106fa650795d17e0eebfa41a0d21af7ea5a4b9ee3992c57bc3c5d113",
+      "sha256": "357a4fe24c7a7248320d2099b8567b65fd2f4271a3faf9c7f369dd2c18ab4157",
+      "modVersion": "0.114.1+1.21.3",
+      "modrinthVersionId": "wLq4rGsB",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.4": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/KEv54FjE/fabric-api-0.111.0%2B1.21.4.jar",
+      "size": 2330831,
+      "sha512": "ca6e1f0a6178f48b319891ca666ddaa186c094b6402e64e9d45e9f206d0985b0dbb00dfc833b14f26013463845ee1496356d4d8c0028eee4db9524e2cf2df618",
+      "sha256": "93a82eadd079d670de60420df3fa019a6c00c0ffd5401ef4400dfb6308d4661f",
+      "modVersion": "0.111.0+1.21.4",
+      "modrinthVersionId": "KEv54FjE",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.5": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/B41MB8lb/fabric-api-0.126.0%2B1.21.5.jar",
+      "size": 2235523,
+      "sha512": "24f83225bcd96a77c84dda5b47e26189bc2f690071453cdbe2e70e9ede41c99063507da2438d77e87efa8dedaef72c557c1a1f6a8e18ede9fb3a7aa608bbd596",
+      "sha256": "f58fd28f0104153bc074e6e7defdfa59482a86d6020d1606c358f92a97cd5dd8",
+      "modVersion": "0.126.0+1.21.5",
+      "modrinthVersionId": "B41MB8lb",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.6": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/N3z6cNQv/fabric-api-0.127.1%2B1.21.6.jar",
+      "size": 2206806,
+      "sha512": "c7b4ea754a486193476b33ac4d1eaeb30b644e05b76a6abe8cf51ca4eb6832063d32293f1c9052c32c806712d26f85b531085a3ff52575021ee831a804167c4d",
+      "sha256": "839f73ac3a6c0727400f24de70bfadeae364c72a9faf2bdd92ea5e5d9f0c1416",
+      "modVersion": "0.127.1+1.21.6",
+      "modrinthVersionId": "N3z6cNQv",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.7": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/sLmbxWpX/fabric-api-0.128.1%2B1.21.7.jar",
+      "size": 2210290,
+      "sha512": "ed1d665a9f5228e7689b0d2efeba7445ce86df90f11e29672aa7f5c49d73ac291e300ecbd05d01535f64202618c224cee0211466b2055afd2ab7105ce7bfd327",
+      "sha256": "04729f23a915a190f3269dcdafd49e9cc75d3c35ff0bbd1769376dcff547751f",
+      "modVersion": "0.128.1+1.21.7",
+      "modrinthVersionId": "sLmbxWpX",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.8": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/X2hTodix/fabric-api-0.129.0%2B1.21.8.jar",
+      "size": 2212412,
+      "sha512": "471babff84b36bd0f5051051bc192a97136ba733df6a49f222cb67a231d857eb4b1c5ec8dea605e146f49f75f800709f8836540a472fe8032f9fbd3f6690ec3d",
+      "sha256": "fe31a897f9886011914e3e8c292a2774d8427fe0cb2e3611cb8ce18289c612a7",
+      "modVersion": "0.129.0+1.21.8",
+      "modrinthVersionId": "X2hTodix",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/1.21.9": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/vczmWJBj/fabric-api-0.134.1%2B1.21.9.jar",
+      "size": 2290371,
+      "sha512": "e9e23dfc1bbe27891be06bfb07f1ff0121a0e5e46bbf73910999b119d7eb15ee15be7f5feb926873c38e7a505a7a2cd6f343db672ec5d0e371b26ffe3591dd84",
+      "sha256": "43e7bf24789b5d841690d942efc274478a50fbfd943e8838f8fbc4de8162a970",
+      "modVersion": "0.134.1+1.21.9",
+      "modrinthVersionId": "vczmWJBj",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/26.1": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/1Tj1Vv5F/fabric-api-0.155.4%2B26.1.2.jar",
+      "size": 2521383,
+      "sha512": "db6bf7e28e8f1fb26bcd17408f82f747f61556b77a4b2635aa67fb22815523dba1bdfd1e05d8be126c154a4dc3e9988ab56adbdf06481a7d3168289981e3c60b",
+      "sha256": "f040cd5cc5c0f8f904eb0129157006f7fc260c5b64a44965bcd2c72ae7b624a6",
+      "modVersion": "0.155.4+26.1.2",
+      "modrinthVersionId": "1Tj1Vv5F",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/26.1.1": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/fm7UYECV/fabric-api-0.145.4%2B26.1.2.jar",
+      "size": 2408066,
+      "sha512": "ffd5ef62a745f76cd2e5481252cb7bc67006c809b4f436827d05ea22c01d19279e94a3b24df3d57e127af1cd08440b5de6a92a4ea8f39b2dcbbe1681275564c3",
+      "sha256": "f76f8a520ae752eddf2de4dd1704cdbd9e83711e0cb417f96e5b5e3a07fe7cbc",
+      "modVersion": "0.145.4+26.1.2",
+      "modrinthVersionId": "fm7UYECV",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/26.1.2": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/yALY9gHM/fabric-api-0.151.0%2B26.1.2.jar",
+      "size": 2498064,
+      "sha512": "d087349842b962414ba89248f9ef7bc75f537848f4d783435de633ddae8924cd50fd9bffc606aae0f1c2c3ed9b4339623244e1fd34c6b9c17f977528d1303cdd",
+      "sha256": "8dae604caafc4179617ee87f73bfb4a7885f7db21ed752b375c64e41924641d6",
+      "modVersion": "0.151.0+26.1.2",
+      "modrinthVersionId": "yALY9gHM",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/26.2": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/vodPC30d/fabric-api-0.152.2%2B26.2.jar",
+      "size": 2501396,
+      "sha512": "9a2619168ee55e5ba0473efcd9c765b668ffa0e3a0cd858e877fff42fe68f9644c9ec3222c73e5734c59fc2cbb0ea01f3ba976ca7a2f009872c9c0885da4a713",
+      "sha256": "e9b77ca81fc0bd8af3205847fc0442178245900ce3acc8dbf38bc8c98cf4d8f5",
+      "modVersion": "0.152.2+26.2",
+      "modrinthVersionId": "vodPC30d",
+      "license": "Apache-2.0"
+    },
+    "fabric-api/26.3": {
+      "title": "Fabric API",
+      "modIds": [
+        "fabric-api"
+      ],
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/BQfN2OGk/fabric-api-0.160.6%2B26.3.jar",
+      "size": 2593828,
+      "sha512": "8735b180ce44bb115fc696a2ffa61d03186cd068f680f245422a5bdf25f976f070e65272d6da5e6206d7678d5f6678a8bf888b94304c0bcf3345eb3e01676d18",
+      "sha256": "f0d01af0786aca74a97e61bf86352f6bc20b8912ffa12c57f4a9a4b7eadfc80c",
+      "modVersion": "0.160.6+26.3",
+      "modrinthVersionId": "BQfN2OGk",
+      "license": "Apache-2.0"
+    },
+    "quickskin/fabric/1.20.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/JiZJf4kB/Quick%20Skin%20-%20Fabric%20-%201.20.1-5.0.2.jar",
+      "size": 6080767,
+      "sha512": "9dd2b2c9f68f57c90346ddfd263cd730fd8dd9e670903d5bac7d61af0f4aa6c17d04ceb8a6e0b9bb17b0814734acb2115c862f51e53eb1cb8f51db9db560c420",
+      "sha256": "8b08aef8d9a8bdffab29e1ce0342f11bc3ed431e2b0ae4cd0735458d2ae50511",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "JiZJf4kB",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.20.4": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/ePJlvAmA/Quick%20Skin%20-%20Fabric%20-%201.20.4-5.0.2.jar",
+      "size": 6081006,
+      "sha512": "6114f1dbb9b8e7434598a22aca3294a207180346782b35397cec1366fd6e247fc08173dcdec075009b92d95b3042f2e1c3471f87e6da71cf8f9df0d47c99431f",
+      "sha256": "848a2e42c9b26c90bcd50c2d017a811f40bb04ea6e5b2c97398bc96689a7b1a1",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "ePJlvAmA",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.20.6": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/YmVUPzUb/Quick%20Skin%20-%20Fabric%20-%201.20.6-5.0.2.jar",
+      "size": 6136158,
+      "sha512": "5106f3c4f76c6d6400d764bfb1fa98701f5ddd8e0809a684963323ecb67d8ca7aeebeb0d9cf6a41134a840706e82cc500efe4fbfb13e35d8044cb342a67ad163",
+      "sha256": "445fd618c14127934fda85c3cd318e45cb14983585ff1276d481b35b934d81a9",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "YmVUPzUb",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/irUDnZrX/Quick%20Skin%20-%20Fabric%20-%201.21-5.0.2.jar",
+      "size": 6135936,
+      "sha512": "4db15d9ba015bb4489f8d1836b0f18d5b63a2862e033e8c91510c15c750096619329f02ed7330b132fd7ed566766c30b0762d423149f95b5d7225b1c4d7f781e",
+      "sha256": "81d1dacd226892da0a0e86ef44805d829d0b0192d49e5b549c6e665b55862fa6",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "irUDnZrX",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/jRoIIdpG/Quick%20Skin%20-%20Fabric%20-%201.21.1-5.0.2.jar",
+      "size": 6135944,
+      "sha512": "46dad028bb48737e0af4fdea99e2a0a83b8f33bf95413f8775b6b01f259882a5e18272aeacfce66ded2ac5b10d799f67962fb0fe4e48cabed76b5198e3278406",
+      "sha256": "db1e22cc69b14910b51cea79ff44fb5054f8bb3a4f5c2d9fb8552ef07e13d047",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "jRoIIdpG",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.10": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/MiMtsLYO/Quick%20Skin%20-%20Fabric%20-%201.21.10-5.0.2.jar",
+      "size": 6147050,
+      "sha512": "f23b740e77af001cd4928be540f8343cb550ba9cdc5cf0bd3b1ba2c7026b6b798399579d11499f961320e96987725df30df8b4d108a1abb93f2ab158eb4372cf",
+      "sha256": "3d1687157f9cafec6b95aef958a49de2b28244ce804c9d0d47ce2f6fc8faae93",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "MiMtsLYO",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.11": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/Uchvxj7e/Quick%20Skin%20-%20Fabric%20-%201.21.11-5.0.2.jar",
+      "size": 6147680,
+      "sha512": "d77dbc66bdc6f8d1f539788ab54fce7256180f70cdf3ae495e0989d539935acad775f3e9687f1814cf52634c986f56d44b7b3c52a35c464cf500eb9cb8157f20",
+      "sha256": "812c90c0ab3d30d546e8ff13f98238ac8b694affdbffb6e295c0fad34aa3a13f",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "Uchvxj7e",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.2": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/yXAUm79C/Quick%20Skin%20-%20Fabric%20-%201.21.2-5.0.2.jar",
+      "size": 6132678,
+      "sha512": "4fb1971a91454872a36fb466332edcba38b725485d481b1aa434ca988c73c9b28ecf7ba9995e8e73136d881b05fa6bd0f7f686bda26daff8de8d0969238dff02",
+      "sha256": "eff29af2c104e7ce6b9b8f03bba9b5f0ac99845b18ba39253f0a7cf38b21bbe3",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "yXAUm79C",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.3": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/IfesSkRW/Quick%20Skin%20-%20Fabric%20-%201.21.3-5.0.2.jar",
+      "size": 6132678,
+      "sha512": "935be66edf9fafc72cf7484ebef80acba579ed8b2413a8545a3df18703abc05a373b69535eef36bb2b5bdfa27e9c8c4d3bc74d7d8367b6a6570e7a2f197af207",
+      "sha256": "db85de6a3b935d565eeb27594687e684e19af3b007e831df1f5520a030e98844",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "IfesSkRW",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.4": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/oI4wwUwm/Quick%20Skin%20-%20Fabric%20-%201.21.4-5.0.2.jar",
+      "size": 6131811,
+      "sha512": "35b74f5653ec759e5d85391b8957c4d573618b4188e679fd852785313f27d8c8edbf923f2ee75f461e133aa21f6e648ac4274ac99483bac5e6b4dbba44782a35",
+      "sha256": "6a9e12356b0ecc496d38d3bf4cf7e7dee494c9c7f6ac7e53000ad5b8b2e4432c",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "oI4wwUwm",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.5": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/IhKJp91W/Quick%20Skin%20-%20Fabric%20-%201.21.5-5.0.2.jar",
+      "size": 6131826,
+      "sha512": "5ddcb07e255ddaaf9907aa3262aa23d760c411aeeff3cea663f3573f9ebf285d46e8309f429ae0e13abecb63ed6ed877c3783bda08becd85652bf3e67a49c26f",
+      "sha256": "082c6cdb5d8118657665e1bde3cabec4b687b820c4aeb61a93cb32e651db1a5a",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "IhKJp91W",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.6": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/J3V7LOVM/Quick%20Skin%20-%20Fabric%20-%201.21.6-5.0.2.jar",
+      "size": 6140077,
+      "sha512": "d71745f8b74af47d2d1e0d6eaa75557b2a2b19f97d34c0025cda826dc64d83a19173727e8e480443c54cdc8692194e91a01f7957b6c360fc9492858dcc2c1710",
+      "sha256": "ad04ecbb4aa14d6addf587db8ac7a5f1890841729d02466df148bb8229292311",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "J3V7LOVM",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.7": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/D7BWNbG8/Quick%20Skin%20-%20Fabric%20-%201.21.7-5.0.2.jar",
+      "size": 6140076,
+      "sha512": "834d729a49fe35c390f53185383c27e5d0a733df0c99651d684c98b4596be4f5f75b01a42f9a77e78daa400bca3842f7493ae9d605f0a0c78aa1622aa50018be",
+      "sha256": "153f7d63db5a5332aab6ea32e573b3205eedbda65b80be2a0f5bb8b05a6761b8",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "D7BWNbG8",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.8": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/AUel8Bvg/Quick%20Skin%20-%20Fabric%20-%201.21.8-5.0.2.jar",
+      "size": 6140077,
+      "sha512": "54c7b1c6b80e6bd3fbd2eb6399b322454870db94f9f0739e133de186d7d40d235a4e2480daf50a038031ab80d71b136e3a0b2ac789e6bcaa0d6e1108b4d3a1f4",
+      "sha256": "12ab970e69b795f89ed5d671b7c3e4c8bba70216277e1f34374f20c4d6bbdc63",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "AUel8Bvg",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/1.21.9": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/5J8sjk2P/Quick%20Skin%20-%20Fabric%20-%201.21.9-5.0.2.jar",
+      "size": 6147048,
+      "sha512": "0009a9bf0bbee84faa3f464cfe9c59fe2920889108a18b0dc098cb36e168afbb3e2ca773f3443cf18db6c861c47847553093927ace194290014b7b837aeed5c0",
+      "sha256": "a48384a5367555903dad4194d9f4e734cdd9967a460544006c78e07c23863847",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "5J8sjk2P",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/26.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/wkcmhsL7/Quick%20Skin%20-%20Fabric%20-%2026.1-5.0.2.jar",
+      "size": 6129873,
+      "sha512": "4fa25ca1310741783715e355e7f908094a96b67d5e41b5e6b7f5e414c9650f91f4f66af6a90fe817920ab073334594497ee50fc5512693b61692a6c453c8fc8b",
+      "sha256": "e937bcae4315ecb1204a7f8c59c76b9c772746c71d18ce7ce0160008db61f5bf",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "wkcmhsL7",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/26.1.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/qmSSksaq/Quick%20Skin%20-%20Fabric%20-%2026.1.1-5.0.2.jar",
+      "size": 6129879,
+      "sha512": "2c4e3253f090288d5d67122f56096b2dc500c0b97a628d985f2490be65ea0b27ae467f857288a86ee1c426c11d585b11f1837fb20534fe98964dce360b80a332",
+      "sha256": "3e9171fd47393ffc7aa6f29774b3c465708c8fea40487c9892d566074bd44204",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "qmSSksaq",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/26.1.2": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/DyjR4i6Z/Quick%20Skin%20-%20Fabric%20-%2026.1.2-5.0.2.jar",
+      "size": 6129880,
+      "sha512": "4ca39a81ce3f394b0fcfd37cffdea301734e7db72c28d95df4df4453d79f1b7e33697c58977d96f53c17aa0a4b7e2925030faac58cca3775fd4905ed189eac35",
+      "sha256": "0d17f30a80fac5319bca744039e20c4583caf870e28f035f4e9dba1809b7640c",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "DyjR4i6Z",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/26.2": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/iKgDQImi/Quick%20Skin%20-%20Fabric%20-%2026.2-5.0.2.jar",
+      "size": 6123460,
+      "sha512": "71d9de7a41719f95c29020d5af7e9c68e515869278eaa935221626e2e7f90fcf2e0cb251a35ad4fe370a56b1095579dd13560311a1e783bb7b9671e30ac1dd18",
+      "sha256": "59856188176f612fa40083c5174301fa24d263eba861439532df084c58dbfc97",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "iKgDQImi",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/fabric/26.3": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/1TK4TbIx/Quick%20Skin%20-%20Fabric%20-%2026.3-5.0.2.jar",
+      "size": 6128202,
+      "sha512": "b98c5d9148bcc5a21cf516837d211a00347654ac10a07d0cec94ede6e889542ee781575bbc4e54dcdf66474b3c860fb4570df2a9917ca0b91cdf8fd74bdf74d6",
+      "sha256": "142d617016c93632ffffa23888722d0f5def9d2a74f110e363219d710ed3a776",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "1TK4TbIx",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/forge/1.20.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/NqISqW3V/Quick%20Skin%20-%20Forge%20-%201.20.1-5.0.2.jar",
+      "size": 6131446,
+      "sha512": "c77860f6ff49f8da870fae2ea66c089d1128cffede851d309456622838e8c0962fdf1c70a3aff0aea80e02e0dccff5c071d1d549c9928016a50a272d50c6240c",
+      "sha256": "2daf353ee18a93daf5d9269069e3df72455c865c6ac78770f3072602257bfc07",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "NqISqW3V",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.20.6": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/MQ70DOSl/Quick%20Skin%20-%20NeoForge%20-%201.20.6-5.0.2.jar",
+      "size": 6170226,
+      "sha512": "202217c19858e48ce3c62dccc5d0f68aa86762fe4fadb0ccfa180f1035541d0a3839fd5630bec80754c3000b612b0ba66424b330a6bb599a6dee65a6d372ee6b",
+      "sha256": "3a5fa57267f39edb824f24c7ebda4a53823d9b67498377ab8b26515ab1aa9f68",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "MQ70DOSl",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/u76mgJYb/Quick%20Skin%20-%20NeoForge%20-%201.21-5.0.2.jar",
+      "size": 6170712,
+      "sha512": "76186eeda150ca5a373a1a5c3249f86be21ef690ef50ba77e84570de3c4af6785fc4b70c17feefb8b94fab709ea395a6cb36d511e9048eec94cf0cc304017fa9",
+      "sha256": "95bb9758e4abcbf01f219bf31e8485a44dc63e8dde0900699ef95c0c9f2ebd9f",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "u76mgJYb",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/Y863HK0w/Quick%20Skin%20-%20NeoForge%20-%201.21.1-5.0.2.jar",
+      "size": 6170718,
+      "sha512": "c61cde1fdfbfc25e270240d9aa9ad33d2b550393eca137ff1f4fd0ceb5797af53ddee2cd658df55caf7eaf954b65d61f5cbff740639afa42a2e6123276e94856",
+      "sha256": "382174dff844279538894db61b178595a0883a7630feaad0ecc8d3bd9580048b",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "Y863HK0w",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.10": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/UxYvnoeI/Quick%20Skin%20-%20NeoForge%20-%201.21.10-5.0.2.jar",
+      "size": 6184440,
+      "sha512": "f83d7d1b58c0513820f358a8bb08381e18ee8d3cdd23692565fc8a27f1f4905cb77a13a8859384259d5ba6cf1d739c170b02f2cbf7806944d212962286a921f6",
+      "sha256": "e924e308c58e53b3a2bcb420876eebc8072a3efdc76a18ccc1f6e901d5e0cf4a",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "UxYvnoeI",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.11": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/CwTJuOKk/Quick%20Skin%20-%20NeoForge%20-%201.21.11-5.0.2.jar",
+      "size": 6185380,
+      "sha512": "c40e0a812fe63f26267216d5834d42b3e52e5193cfd07c97d4de0ffe7148a2d2eb7f09418ae7917b19ece636422d4508c3a1503bcfadbfd3afa64109f7a9611b",
+      "sha256": "7a16a0464a670b42e54b4e7c6a2122bb736bc1f28f896a7986505fae5d518a17",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "CwTJuOKk",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.2": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/WhVo8aTR/Quick%20Skin%20-%20NeoForge%20-%201.21.2-5.0.2.jar",
+      "size": 6166768,
+      "sha512": "22b219cf1125d99b3dbabc1cff3dc7f4638859737e193f7ee50703ace4516350bbf7dfdab6a17c57db09481e1644db09353a4d1a0c5edd2616ec132448e20db4",
+      "sha256": "837accb291bfd11e56dbfccc201d344bc40eb97f8778cae49aa06f12c85e3280",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "WhVo8aTR",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.3": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/pgXPqkmf/Quick%20Skin%20-%20NeoForge%20-%201.21.3-5.0.2.jar",
+      "size": 6166770,
+      "sha512": "a670d4d89dff35c98ee6135aeeb6655c3369621d989489b238c03524e2d81ca5476c74a1cf0338770c196c9725ea8bca011700942e8e956f98534d3bba839419",
+      "sha256": "0befaf1d11cf220057d4b0279d210ce7e3f6fe68940e522c2aed0f9063592fdd",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "pgXPqkmf",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.4": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/vnG1DqG6/Quick%20Skin%20-%20NeoForge%20-%201.21.4-5.0.2.jar",
+      "size": 6164665,
+      "sha512": "8173c48d1b70f8aeca116846efb7d8ebdb0d88cfc425c12f73f0975f00fedb906b20179018c9f4bafdb0fe85255c11215477e1ff0adc59a07e6f113afe1728aa",
+      "sha256": "fca52c06965d22271322f89b0c3a4c10d21e5446c3b58de25f0982348655efe1",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "vnG1DqG6",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.5": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/sVM99WOu/Quick%20Skin%20-%20NeoForge%20-%201.21.5-5.0.2.jar",
+      "size": 6164561,
+      "sha512": "b77872085256dfd7eaaa6693c329dba74191eaf93be0f6cfd16507ca4633738684a62803f3ff392890cbc47635348ba40e9537342c9b14eb75b7c473cb481457",
+      "sha256": "588374060a1c753c3afbcb90edd3276d464cca35ff0dd73268d8d141b1f6d598",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "sVM99WOu",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.6": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/j7pDdFq6/Quick%20Skin%20-%20NeoForge%20-%201.21.6-5.0.2.jar",
+      "size": 6176427,
+      "sha512": "d7c1952242bb006255aaa09339eed38522bdb072f386c579b93f513f31890a5f46ecd9833f1231ab1a6420521b285d3bfb67423a04d6fd5e7a74b2fd7d773530",
+      "sha256": "786e0dc5727185b86c2faacf6db43476c730d32608b76c09e742346b5248be35",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "j7pDdFq6",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.7": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/dhlBzBwc/Quick%20Skin%20-%20NeoForge%20-%201.21.7-5.0.2.jar",
+      "size": 6176428,
+      "sha512": "3fb1a51ad5adc1b051581f7bd5e1ea5ffa8fc2fac964c5809b7949b1b7e40b026ed78a2ab7f3dbcc34b1d273bf56cffc829a3e1a26173a23a966632975726fe6",
+      "sha256": "6c6639bda604c6b615192dd55a69f1b43a26a5a7817b74912c855caa11ac4676",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "dhlBzBwc",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.8": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/K4eiK538/Quick%20Skin%20-%20NeoForge%20-%201.21.8-5.0.2.jar",
+      "size": 6176428,
+      "sha512": "39ff6a63ac0735c7537fc11b5c80ebf6fe46749c359316b47f8f085c85b0a329336f394e65103a1fd1459a359a3bb35a34b45d79bba7c96894a665ddf0faed7b",
+      "sha256": "fe76fcbcb19bc14cde7450d936142df44c544d6b31b7d1d5e8dd259db45a1b18",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "K4eiK538",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/1.21.9": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/XDpOXAtn/Quick%20Skin%20-%20NeoForge%20-%201.21.9-5.0.2.jar",
+      "size": 6184438,
+      "sha512": "5550c919119a1db8031d56a80e7b7603ff93865f7600d6878e7bf0d0f8f73b7bfdc3bec8ea033e53147d841b75a4a5ab7cd1729418c203b788b844e2598b7368",
+      "sha256": "e94a2917a70119ac88d76ae694e10fcab2e43adc3b5e37201f664f7636535f60",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "XDpOXAtn",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/26.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/dPfxaeB5/Quick%20Skin%20-%20NeoForge%20-%2026.1-5.0.2.jar",
+      "size": 6164772,
+      "sha512": "6080f34559d630f6fce995a1e2370b0bc207aca0b9eebcb7459285b89798ef42a8dfb060d71732bacd2f166c230c5dde35fdd0f4891a231b99d6cbcc84e8309c",
+      "sha256": "3f596b2c59496e2b17cbdea678b7a595021979da27efb4d51321a8bcccbbe2fe",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "dPfxaeB5",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/26.1.1": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/5ahUPoEA/Quick%20Skin%20-%20NeoForge%20-%2026.1.1-5.0.2.jar",
+      "size": 6164774,
+      "sha512": "1ee8e53c98d431a220a58f17dab3a1d9e0f0a1608a9740221a14cfcb07fcb73e94920f7fd2486668e5d041e722d25b51c9658ac87bd11aedf0306e6e0b3f14ca",
+      "sha256": "15f06ce7b237f03cae583741e6cdbdaa496a83c984dc9708fc643bd5f66219e2",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "5ahUPoEA",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/26.1.2": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/kHQlHI5W/Quick%20Skin%20-%20NeoForge%20-%2026.1.2-5.0.2.jar",
+      "size": 6157157,
+      "sha512": "d717ee48862f0985f8a70ccf671e31273c228c9c2b33e345ef1019f157175ece8a8f7d908f8cb169e4e12b165caeaf77941d925d39777ac760f3b8e7c6c39bd9",
+      "sha256": "3e2904bf25a42033d4177a5a1aaeb73a008ebde5ead899ab7f3ab76c18a07617",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "kHQlHI5W",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/26.2": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/3qpvayGT/Quick%20Skin%20-%20NeoForge%20-%2026.2-5.0.2.jar",
+      "size": 6150231,
+      "sha512": "73603ce6cb55a7768153300410a8b82a5d2280faa2c3e9848c325286a03d531491e6488bb2f1e20eee2669c395614f33b9f58113e5cb0314192f347b58465cd3",
+      "sha256": "ae61db772e5f3b6308dfd5f5f48aa3ad6b65beccef6cce2dbd7d497121ea9d04",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "3qpvayGT",
+      "license": "LicenseRef-All-Rights-Reserved"
+    },
+    "quickskin/neoforge/26.3": {
+      "title": "Quick Skin",
+      "modIds": [
+        "quickskin"
+      ],
+      "url": "https://cdn.modrinth.com/data/zAIE84Ch/versions/PVT67olt/Quick%20Skin%20-%20NeoForge%20-%2026.3-5.0.2.jar",
+      "size": 6154930,
+      "sha512": "cb23d51facb5c075a732d75763c255e381a2d6f595c4304a6df30646e50c31be75918619c7a5d86a2bc303358559bf981a086433463538631756ea011fcb2af7",
+      "sha256": "85b59c4ae7dd473dbd0961e2b4b967ba8253cbfc69410cc033fd6d708138a372",
+      "modVersion": "5.0.2",
+      "modrinthVersionId": "PVT67olt",
+      "license": "LicenseRef-All-Rights-Reserved"
+    }
+  }
+}

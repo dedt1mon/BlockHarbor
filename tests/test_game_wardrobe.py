@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from launcher import aliases, game_wardrobe, skin_sync, skins
+from launcher import aliases, game_wardrobe, lifecycle, skin_components, skin_sync, skins
 from launcher.experience import Experience
 from launcher.store import Store
 
@@ -61,8 +61,23 @@ class GameWardrobeTests(unittest.TestCase):
         return {"id": f"{number:032x}", "name": name, "digest": digest, "model": model}
 
     def sync(self, entries=None, **options):
+        if options.get("install"):
+            options.setdefault("loader_version", "21.1.77")
         return game_wardrobe.sync(self.root, self.folder, "1.21.1", "neoforge",
                                   self.entries if entries is None else entries, **options)
+
+    def fabric_api_fixture(self, minecraft):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as jar:
+            jar.writestr("fabric.mod.json", json.dumps({"schemaVersion": 1, "id": "fabric-api",
+                "version": "0.91.6+" + minecraft, "depends": {"minecraft": minecraft}}))
+        raw = out.getvalue()
+        asset = aliases.ModRelease("Fabric API", frozenset({"fabric-api"}),
+            "https://cdn.modrinth.com/data/test/fabric-api.jar", len(raw), hashlib.sha512(raw).hexdigest())
+        self.releases[asset] = raw
+        original = skin_components.release
+        self.enterContext(patch.object(skin_components, "release", side_effect=lambda key:
+            asset if key == "fabric-api/" + minecraft else original(key)))
 
     def read(self, relative):
         return json.loads((self.folder / relative).read_text("utf-8"))
@@ -139,7 +154,7 @@ class GameWardrobeTests(unittest.TestCase):
                 path = self.folder / "mods" / (release.filename + ".disabled")
                 original = self.releases[release]
                 path.write_bytes(original)
-                result = self.experience.prepare_game_wardrobe(self.pid)
+                result = self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77")
                 self.assertFalse(result["ready"])
                 self.assertIn("отключён", result["warning"])
                 self.assertIn("Включи", result["warning"])
@@ -182,6 +197,56 @@ class GameWardrobeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "следующем запуске"):
             self.sync(running=True, install=True)
 
+    def test_cancelled_cached_prepare_publishes_no_png_config_or_marker(self):
+        self.sync(install=True)
+        self.sync(install=True)  # Warm mod-info/hash caches for installed paths.
+        third = self.entry(3, "Новый", "slim")
+        before = {str(p.relative_to(self.folder)): p.read_bytes()
+                  for p in self.folder.rglob("*") if p.is_file()}
+        scope = lifecycle.CancellationScope()
+        with lifecycle.bind(scope):
+            scope.cancel()
+            with self.assertRaises(lifecycle.OperationCancelled):
+                self.sync(self.entries + [third], install=True)
+        self.assertEqual({str(p.relative_to(self.folder)): p.read_bytes()
+                          for p in self.folder.rglob("*") if p.is_file()}, before)
+
+    def test_cancel_after_cached_receiver_stops_the_next_local_publish(self):
+        self.sync(install=True)
+        third = self.entry(3, "Новый", "slim")
+        before = {str(p.relative_to(self.folder)): p.read_bytes()
+                  for p in self.folder.rglob("*") if p.is_file()}
+        scope = lifecycle.CancellationScope()
+        receiver = game_wardrobe._receiver
+        def cancel(*args, **kwargs):
+            result = receiver(*args, **kwargs)
+            scope.cancel()
+            return result
+        with lifecycle.bind(scope), patch.object(game_wardrobe, "_receiver", side_effect=cancel):
+            with self.assertRaises(lifecycle.OperationCancelled):
+                self.sync(self.entries + [third], install=True)
+        self.assertEqual({str(p.relative_to(self.folder)): p.read_bytes()
+                          for p in self.folder.rglob("*") if p.is_file()}, before)
+
+    def test_experience_propagates_mid_prepare_cancellation_without_optional_warning(self):
+        self.store.set_many({"skinDigest": self.first["digest"], "model": "classic"})
+        self.assertTrue(self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77")["ready"])
+        self.store.set_many({"skinDigest": self.second["digest"], "model": "slim"})
+        before = {str(p.relative_to(self.folder)): p.read_bytes()
+                  for p in self.folder.rglob("*") if p.is_file()}
+        scope = lifecycle.CancellationScope()
+        receiver = game_wardrobe._receiver
+        def cancel(*args, **kwargs):
+            result = receiver(*args, **kwargs)
+            scope.cancel()
+            return result
+        with lifecycle.bind(scope), patch.object(game_wardrobe, "_receiver", side_effect=cancel), patch.object(self.experience, "notify") as notify:
+            with self.assertRaises(lifecycle.OperationCancelled):
+                self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77")
+        notify.assert_not_called()
+        self.assertEqual({str(p.relative_to(self.folder)): p.read_bytes()
+                          for p in self.folder.rglob("*") if p.is_file()}, before)
+
     def test_cleanup_only_removes_unchanged_owned_inactive_copies(self):
         self.sync(install=True)
         directory = self.folder / "quickskin/uploads/skins"
@@ -223,29 +288,33 @@ class GameWardrobeTests(unittest.TestCase):
     def test_skinss_menu_receives_all_skins_and_preserves_native_selection(self):
         target = self.root / "skinss-instance"
         chosen = self.root / "skins" / (self.first["digest"] + ".png")
-        skin_sync.prepare(target, "1.20.1", "fabric", chosen, "classic")
+        self.fabric_api_fixture("1.20.2")
+        skin_sync.prepare(target, "1.20.2", "fabric", chosen, "classic")
+        skin_sync.receiver_files(target, "1.20.2", "fabric", install=True, loader_version="0.18.0")
+        self.download.reset_mock()
         config = target / "config/skinss/settings.json"
         before = config.read_bytes()
-        result = game_wardrobe.sync(self.root, target, "1.20.1", "fabric", self.entries, running=True)
+        result = game_wardrobe.sync(self.root, target, "1.20.2", "fabric", self.entries, running=True)
         self.assertTrue(result["ready"])
         self.assertEqual(len(list((target / "config/skinss/skin").glob("BH*.png"))), 2)
         self.assertEqual(config.read_bytes(), before)
-        self.assertIn("/skinss", game_wardrobe.describe(target, "1.20.1", "fabric")["hint"])
+        self.assertIn("/skinss", game_wardrobe.describe(target, "1.20.2", "fabric")["hint"])
         self.download.assert_not_called()
 
     def test_skinss_launch_preserves_native_choice_until_launcher_choice_changes(self):
-        pid = self.store.create("Fabric", "1.20.1", "fabric")
+        self.fabric_api_fixture("1.20.2")
+        pid = self.store.create("Fabric", "1.20.2", "fabric")
         target = self.store.folder(pid)
         self.store.set_many({"skinDigest": self.first["digest"], "model": "classic"})
-        self.assertTrue(self.experience.prepare_game_wardrobe(pid)["ready"])
+        self.assertTrue(self.experience.prepare_game_wardrobe(pid, loader_version="0.18.0")["ready"])
         config = target / "config/skinss/settings.json"
         choice = json.loads(config.read_text())
         choice.update(selectedSkin="my-own-skin.png", skinModel="slim")
         config.write_text(json.dumps(choice))
-        self.assertTrue(self.experience.prepare_game_wardrobe(pid)["ready"])
+        self.assertTrue(self.experience.prepare_game_wardrobe(pid, loader_version="0.18.0")["ready"])
         self.assertEqual(json.loads(config.read_text()), choice)
         self.store.set_many({"skinDigest": self.second["digest"], "model": "slim"})
-        self.assertTrue(self.experience.prepare_game_wardrobe(pid)["ready"])
+        self.assertTrue(self.experience.prepare_game_wardrobe(pid, loader_version="0.18.0")["ready"])
         selected = json.loads(config.read_text())
         self.assertTrue(selected["selectedSkin"].startswith("blockharbor-"))
         self.assertEqual(selected["skinModel"], "slim")
@@ -269,11 +338,11 @@ class GameWardrobeTests(unittest.TestCase):
         valid_marker = marker.read_bytes()
         marker.write_text(corrupted)
         self.assertFalse(game_wardrobe.describe(self.folder, "1.21.1", "neoforge")["ready"])
-        self.assertIn("warning", self.experience.prepare_game_wardrobe(self.pid))
+        self.assertIn("warning", self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77"))
         marker.write_bytes(valid_marker)
         config = self.folder / "config/quickskin-client.json"
         config.write_text(corrupted)
-        self.assertIn("warning", self.experience.prepare_game_wardrobe(self.pid))
+        self.assertIn("warning", self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77"))
         self.assertEqual(config.read_text(), corrupted)
         self.sync([])
         self.assertEqual(len(list((self.folder / "quickskin/uploads/skins").glob("*.png"))), 2)
@@ -285,7 +354,7 @@ class GameWardrobeTests(unittest.TestCase):
 
     def test_experience_events_copy_wardrobe_but_state_polling_does_not(self):
         self.store.set_many({"skinDigest": self.first["digest"], "model": "classic", "nickname": "DedTimon"})
-        self.experience.prepare_game_wardrobe(self.pid)
+        self.experience.prepare_game_wardrobe(self.pid, loader_version="21.1.77")
         experience = Experience(self.store, running=lambda _pid: True)
         experience.handle("experienceSaveSkin", {"name": "Рыцарь"})
         state = experience.handle("experienceState", {"id": self.pid})
@@ -293,6 +362,12 @@ class GameWardrobeTests(unittest.TestCase):
         self.assertTrue(state["gameWardrobe"]["ready"])
         choice = experience.handle("experienceUseSkin", {"skin": state["wardrobe"][0]["id"]})
         self.assertIn("игровом меню", choice["message"])
+        commands = {"ready": True, "running": True, "interaction": "commands",
+                    "hint": "В игре используй /skinss skin slim <файл.png>."}
+        with patch.object(experience, "game_wardrobe_state", return_value=commands):
+            selected = experience.handle("experienceUseSkin", {"skin": state["wardrobe"][0]["id"]})
+            self.assertEqual(selected["message"], commands["hint"])
+            self.assertNotIn("меню", selected["message"])
         self.assertEqual(self.store.get("nickname"), "DedTimon")
         with patch.object(game_wardrobe, "sync", side_effect=AssertionError("state must not sync")), patch.object(game_wardrobe, "describe", side_effect=AssertionError("polling must not scan")):
             experience.state(self.pid)

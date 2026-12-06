@@ -138,24 +138,59 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(error["message"], "Не удалось загрузить скин")
 
     def test_reinstalled_nickname_conflict_keeps_saved_profile_and_launches_local_game(self):
+        import hashlib
+        import io
+        import json
+        import zipfile
+
         from PIL import Image
-        from launcher import skin_network
+        from launcher import aliases, game_wardrobe, skin_network
 
         image = self.root / "saved-skin.png"
         Image.new("RGBA", (64, 64), (48, 64, 80, 255)).save(image)
         child = Mock()
         child.poll.return_value = None
         conflict = skin_network.SkinNetworkError(skin_network._CONFLICT, code="conflict")
+        # A successful install now supplies the exact verified loader identity
+        # to the optional wardrobe hook. Keep this unrelated skin-network
+        # regression offline while allowing the real hook to succeed.
+        components = []
+        component_bytes = {}
+        for mid, version in (("fabric-api", "0.92.6+1.20.1"), ("architectury", "9.2.14"), ("quickskin", "5.0.2")):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as jar:
+                jar.writestr("fabric.mod.json", json.dumps({"schemaVersion": 1, "id": mid,
+                    "version": version, "depends": {"minecraft": "1.20.1", "fabricloader": ">=0.17.0"}}))
+            raw = out.getvalue()
+            asset = aliases.ModRelease(mid, frozenset({mid}),
+                f"https://cdn.modrinth.com/data/test/{mid}.jar", len(raw), hashlib.sha512(raw).hexdigest())
+            components.append(asset)
+            component_bytes[asset] = raw
+
+        def installed(version, loader, cache, folder, _status):
+            identifier = "fabric-loader-0.18.0-" + version
+            (folder / game.STAMP).write_text(json.dumps({"format": 1, "version": version,
+                "loader": loader, "id": identifier, "loader_version": "0.18.0", "cache": str(cache.resolve())}))
+            for asset, raw in component_bytes.items():
+                (folder / "mods" / asset.filename).write_bytes(raw)
+            return identifier
+
         with (
             patch.object(self.app, "skin_path", return_value=image),
             patch.object(skin_network.SkinAPI, "request", side_effect=conflict),
-            patch.object(game, "install"),
+            patch.object(game, "install", side_effect=installed),
+            patch.object(game_wardrobe, "_quickskin_assets", return_value=(tuple(components), {})),
+            patch.object(aliases, "_download", side_effect=AssertionError("unexpected wardrobe download")) as download,
             patch.object(game, "launch_local", return_value=child) as launch,
         ):
             self.app.action("play", {"id": self.pid, "nickname": "MyOldNickname"})
             result = self.wait_for_job()
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["gameRunning"])
+        download.assert_not_called()
+        receipt = json.loads((self.app.store.folder(self.pid) / game_wardrobe._MARKER).read_text())
+        self.assertEqual(receipt["provider"], "quickskin")
+        self.assertEqual(receipt["loaderVersion"], "0.18.0")
         self.assertEqual(launch.call_args.args[2], "MyOldNickname")
         self.assertEqual(self.app.store.get("nickname"), "MyOldNickname")
         status = self.app.state()["skinSharing"]

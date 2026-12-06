@@ -190,6 +190,20 @@ def require_installer_rtl(evidence):
         assert choice["style"] & 0x20 or choice["exStyle"] & mirrored, \
             "Arabic choice does not place its indicator on the right"
         right, left = choice["pixels"]["right"], choice["pixels"]["left"]
+        if choice["style"] & 0xf in (4, 9):  # BS_RADIOBUTTON / BS_AUTORADIOBUTTON
+            # A supersampled radio has a small solid centre, unlike a filled
+            # checkbox. Compare the dot or empty circle with the opposite edge.
+            if choice["checked"]:
+                assert right["centerAccentFraction"] > left["centerAccentFraction"] + 0.5, \
+                    "Arabic choice indicator was painted on the wrong side"
+                assert right["accentFraction"] >= 0.04 and right["centerAccentFraction"] >= 0.75, \
+                    "Arabic checked radio indicator is not visible at the right edge"
+            else:
+                assert right["panelFraction"] > left["panelFraction"] + 0.2, \
+                    "Arabic choice indicator was painted on the wrong side"
+                assert right["panelFraction"] >= 0.25 and right["centerAccentFraction"] <= 0.05, \
+                    "Arabic unchecked radio indicator is not visible at the right edge"
+            continue
         assert right["panelFraction"] + right["accentFraction"] > left["panelFraction"] + left["accentFraction"] + 0.2, \
             "Arabic choice indicator was painted on the wrong side"
         if choice["checked"]:

@@ -437,6 +437,35 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                         with self.assertRaisesRegex(AssertionError, "indicator on the right"):
                             smoke.require_installer_rtl(evidence)
 
+    def test_arabic_radio_gate_uses_the_real_gdi_dot_and_empty_circle(self):
+        # Actual 96-DPI Windows capture after the theme's supersampled draw:
+        # the selected radio has only 16 solid accent pixels in its 16x16 area.
+        observed = {
+            True: {"panelFraction": 9 / 256, "accentFraction": 16 / 256, "centerAccentFraction": 1.0},
+            False: {"panelFraction": 88 / 256, "accentFraction": 0.0, "centerAccentFraction": 0.0},
+        }
+        absent = {"panelFraction": 0.0, "accentFraction": 0.0, "centerAccentFraction": 0.0}
+        for kind in (4, 9):
+            for checked in (False, True):
+                for problem in (None, "wrong-side", "missing", "both-sides", "wrong-state", "wrong-style", "checkbox"):
+                    with self.subTest(kind=kind, checked=checked, problem=problem):
+                        choice = {"class": "Button", "exStyle": 0x6000, "style": 0x20 | kind,
+                                  "checked": checked, "pixels": {"right": observed[checked], "left": absent}}
+                        if problem == "wrong-side":
+                            choice["pixels"] = {"right": absent, "left": observed[checked]}
+                        elif problem == "missing": choice["pixels"]["right"] = absent
+                        elif problem == "both-sides": choice["pixels"]["left"] = observed[checked]
+                        elif problem == "wrong-state": choice["checked"] = not checked
+                        elif problem == "wrong-style": choice["style"] = kind
+                        elif problem == "checkbox": choice["style"] = 0x23
+                        evidence = self.rtl_evidence()
+                        evidence["choices"] = [choice]
+                        if problem is None:
+                            smoke.require_installer_rtl(evidence)
+                        else:
+                            with self.assertRaises(AssertionError):
+                                smoke.require_installer_rtl(evidence)
+
     def test_installer_control_probe_distinguishes_visible_text_from_groupbox_overpaint(self):
         width, height = 100, 40
         bounds = [10, 5, 90, 35]

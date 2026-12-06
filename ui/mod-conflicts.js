@@ -1,3 +1,6 @@
+"use strict";
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhModConflictsText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
 /* On-demand mod advice. File changes remain in the ordinary content manager. */
 "use strict";
 (() => {
@@ -7,13 +10,13 @@
   const escapeText = value => String(value ?? "").replace(/[&<>"']/g,
     char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]);
   const titles = {
-    "declared-conflict": "Заявленная несовместимость модов", "duplicate-id": "Повтор одного мода",
-    "missing-dependency": "Не хватает обязательного мода", "dependency-version": "Неподходящая версия зависимости",
-    "dependency-unverified": "Версия зависимости не подтверждена", "game-version": "Другая версия Minecraft",
-    "platform-version": "Неподходящая версия Java или загрузчика", "platform-unverified": "Компонент игры не проверен",
-    "platform-conflict": "Несовместимость с компонентом игры", "wrong-loader": "Мод для другого загрузчика",
-    "server-only": "Серверный мод в клиентской сборке", "metadata-unreadable": "Описание мода недоступно",
-    "incomplete-analysis": "Проверка неполная",
+    get "declared-conflict"() { return bhModConflictsText("Заявленная несовместимость модов"); }, get "duplicate-id"() { return bhModConflictsText("Повтор одного мода"); },
+    get "missing-dependency"() { return bhModConflictsText("Не хватает обязательного мода"); }, get "dependency-version"() { return bhModConflictsText("Неподходящая версия зависимости"); },
+    get "dependency-unverified"() { return bhModConflictsText("Версия зависимости не подтверждена"); }, get "game-version"() { return bhModConflictsText("Другая версия Minecraft"); },
+    get "platform-version"() { return bhModConflictsText("Неподходящая версия Java или загрузчика"); }, get "platform-unverified"() { return bhModConflictsText("Компонент игры не проверен"); },
+    get "platform-conflict"() { return bhModConflictsText("Несовместимость с компонентом игры"); }, get "wrong-loader"() { return bhModConflictsText("Мод для другого загрузчика"); },
+    get "server-only"() { return bhModConflictsText("Серверный мод в клиентской сборке"); }, get "metadata-unreadable"() { return bhModConflictsText("Описание мода недоступно"); },
+    get "incomplete-analysis"() { return bhModConflictsText("Проверка неполная"); },
   };
   function validIdentity(item) {
     return item === null || Boolean(item && typeof item === "object" &&
@@ -55,24 +58,24 @@
   }
   function identityMarkup(item) {
     if (!item) return "";
-    return '<div class="mod-conflict-identity"><strong>' + escapeText(item.name || item.id || item.file || "Компонент") + "</strong>" +
-      (item.version ? "<span>Версия: " + escapeText(item.version) + "</span>" : "") +
-      (item.id ? "<small>ID: " + escapeText(item.id) + "</small>" : item.ids.length ? "<small>ID в файле: " + item.ids.map(escapeText).join(", ") + "</small>" : "") +
-      (item.file ? '<code title="Имя файла">' + escapeText(item.file) + "</code>" : "") + "</div>";
+    return '<div class="mod-conflict-identity"><strong>' + escapeText(item.name || item.id || item.file || (bhModConflictsText("Компонент"))) + "</strong>" +
+      (item.version ? (bhModConflictsText("<span>Версия: ")) + escapeText(item.version) + "</span>" : "") +
+      (item.id ? "<small>ID: " + escapeText(item.id) + "</small>" : item.ids.length ? (bhModConflictsText("<small>ID в файле: ")) + item.ids.map(escapeText).join(", ") + "</small>" : "") +
+      (item.file ? (bhModConflictsText('<code title="Имя файла">')) + escapeText(item.file) + "</code>" : "") + "</div>";
   }
   function findingMarkup(finding, index) {
     const files = filesFor(finding);
-    const confidence = {confirmed: "По метаданным", declared: "Возможная причина", unknown: "Нужно уточнить"}[finding.confidence];
+    const confidence = {confirmed: (bhModConflictsText("По метаданным")), declared: (bhModConflictsText("Возможная причина")), unknown: (bhModConflictsText("Нужно уточнить"))}[finding.confidence];
     const others = rows(finding.related).filter(item => ![finding.source?.file, finding.target?.file].includes(item.file));
     return '<article class="mod-conflict-finding" data-severity="' + escapeText(finding.severity) + '">' +
-      '<div class="mod-conflict-title"><h3>' + escapeText(titles[finding.code] || "Проверка совместимости") + '</h3><span class="pill">' + confidence + "</span></div>" +
+      '<div class="mod-conflict-title"><h3>' + escapeText(titles[finding.code] || (bhModConflictsText("Проверка совместимости"))) + '</h3><span class="pill">' + confidence + "</span></div>" +
       '<div class="mod-conflict-pair">' + identityMarkup(finding.source) + identityMarkup(finding.target) + "</div>" +
-      (others.length ? '<p class="mod-conflict-others">Также: ' + others.map(item => escapeText(item.file)).join(", ") + "</p>" : "") +
-      (finding.relatedTotal > rows(finding.related).length ? '<p class="mod-conflict-others">Ещё файлов с этим ID: ' + (finding.relatedTotal - finding.related.length) + ".</p>" : "") +
-      '<p class="mod-conflict-reason"><strong>Причина.</strong> ' + escapeText(finding.reason) + "</p>" +
-      (finding.constraint ? '<p class="mod-conflict-range">Условие автора: <code>' + escapeText(finding.constraint) + "</code></p>" : "") +
-      '<div class="mod-conflict-advice"><strong>Что можно сделать</strong><p>' + escapeText(finding.recommendation) + "</p></div>" +
-      '<div class="actions mod-conflict-actions">' + files.map((file, position) => '<button type="button" class="btn" data-mod-conflicts-action="file" data-finding="' + index + '" data-file="' + position + '">Показать ' + escapeText(file) + "</button>").join("") +
+      (others.length ? (bhModConflictsText('<p class="mod-conflict-others">Также: ')) + others.map(item => escapeText(item.file)).join(", ") + "</p>" : "") +
+      (finding.relatedTotal > rows(finding.related).length ? (bhModConflictsText('<p class="mod-conflict-others">Ещё файлов с этим ID: ')) + (finding.relatedTotal - finding.related.length) + ".</p>" : "") +
+      (bhModConflictsText('<p class="mod-conflict-reason"><strong>Причина.</strong> ')) + escapeText(finding.reason) + "</p>" +
+      (finding.constraint ? (bhModConflictsText('<p class="mod-conflict-range">Условие автора: <code>')) + escapeText(finding.constraint) + "</code></p>" : "") +
+      (bhModConflictsText('<div class="mod-conflict-advice"><strong>Что можно сделать</strong><p>')) + escapeText(finding.recommendation) + "</p></div>" +
+      '<div class="actions mod-conflict-actions">' + files.map((file, position) => '<button type="button" class="btn" data-mod-conflicts-action="file" data-finding="' + index + '" data-file="' + position + (bhModConflictsText('">Показать ')) + escapeText(file) + "</button>").join("") +
       (finding.search ? '<button type="button" class="btn" data-mod-conflicts-action="catalog" data-finding="' + index + '">' + escapeText(finding.search.label) + "</button>" : "") + "</div></article>";
   }
   if (typeof module !== "undefined" && module.exports) module.exports = {hasIssues, validReport, validFinding, filesFor, findingMarkup};
@@ -93,26 +96,26 @@
     if (!current(value)) return;
     const report = value.report, loading = Boolean(value.controller);
     const head = '<div class="mod-conflicts-toolbar"><p>' + escapeText(value.profile.name) + ' · ' + escapeText(value.profile.version) +
-      '</p><button type="button" class="btn" data-mod-conflicts-action="refresh"' + (loading ? " disabled" : "") + '>Повторить проверку</button></div>';
+      '</p><button type="button" class="btn" data-mod-conflicts-action="refresh"' + (loading ? " disabled" : "") + (bhModConflictsText('>Повторить проверку</button></div>'));
     if (!report) {
-      value.scope.innerHTML = head + '<p class="mod-conflicts-status" role="status">Проверяем включённые моды и их зависимости…</p>';
+      value.scope.innerHTML = head + (bhModConflictsText('<p class="mod-conflicts-status" role="status">Проверяем включённые моды и их зависимости…</p>'));
       value.scope.dataset.status = "loading";
       return;
     }
     if (report.unavailable) {
       value.scope.dataset.status = "unknown";
-      value.scope.innerHTML = head + '<div class="mod-conflicts-empty" role="status"><h3>Проверка модов недоступна</h3><p>Не удалось получить полный результат. Повтори проверку. Совместимость модов пока неизвестна.</p></div>';
+      value.scope.innerHTML = head + (bhModConflictsText('<div class="mod-conflicts-empty" role="status"><h3>Проверка модов недоступна</h3><p>Не удалось получить полный результат. Повтори проверку. Совместимость модов пока неизвестна.</p></div>'));
       return;
     }
     const summary = report.summary, findings = report.findings;
     value.scope.dataset.status = summary.partial ? "unknown" : hasIssues(report) ? "issues" : "clear";
-    value.scope.innerHTML = head + '<p class="mod-conflicts-totals" role="status">Проверено активных JAR: ' + summary.checked + " из " + summary.active +
-      (summary.disabled ? " · Отключено: " + summary.disabled : "") + "</p>" +
-      (summary.partial ? '<p class="mod-conflicts-partial">Проверка неполная. Без подтверждённых метаданных: ' + summary.unknown + ".</p>" : "") +
+    value.scope.innerHTML = head + (bhModConflictsText('<p class="mod-conflicts-totals" role="status">Проверено активных JAR: ')) + summary.checked + (bhModConflictsText(" из ")) + summary.active +
+      (summary.disabled ? (bhModConflictsText(" · Отключено: ")) + summary.disabled : "") + "</p>" +
+      (summary.partial ? (bhModConflictsText('<p class="mod-conflicts-partial">Проверка неполная. Без подтверждённых метаданных: ')) + summary.unknown + ".</p>" : "") +
       '<div class="mod-conflicts-findings">' + (findings.length ? findings.slice(0, 80).map(findingMarkup).join("") :
-        '<div class="mod-conflicts-empty"><h3>' + (hasIssues(report) ? "Результат требует проверки" : "Заявленных конфликтов не найдено") + "</h3></div>") + "</div>" +
-      (findings.length > 80 ? '<p class="mod-conflicts-partial">Ещё замечаний: ' + (findings.length - 80) + ". Исправь показанные проблемы и повтори проверку.</p>" : "") +
-      '<p class="mod-conflicts-notice">' + escapeText(report.notice || "Проверка основана на метаданных модов. Конфликты поведения могут проявиться только в игре.") + "</p>";
+        '<div class="mod-conflicts-empty"><h3>' + (hasIssues(report) ? (bhModConflictsText("Результат требует проверки")) : (bhModConflictsText("Заявленных конфликтов не найдено"))) + "</h3></div>") + "</div>" +
+      (findings.length > 80 ? (bhModConflictsText('<p class="mod-conflicts-partial">Ещё замечаний: ')) + (findings.length - 80) + (bhModConflictsText(". Исправь показанные проблемы и повтори проверку.</p>")) : "") +
+      '<p class="mod-conflicts-notice">' + escapeText(report.notice || (bhModConflictsText("Проверка основана на метаданных модов. Конфликты поведения могут проявиться только в игре."))) + "</p>";
   }
   async function load(value) {
     if (!current(value)) return null;
@@ -142,14 +145,14 @@
     const profile = state?.profiles?.find(item => item.id === pid);
     if (!profile || state.active !== pid) return Promise.resolve(null);
     dispose();
-    modal("Конфликты модов", '<section class="mod-conflicts-dialog" data-mod-conflicts-dialog aria-label="Результат проверки модов"></section>', {size: "large"});
+    modal((bhModConflictsText("Конфликты модов")), (bhModConflictsText('<section class="mod-conflicts-dialog" data-mod-conflicts-dialog aria-label="Результат проверки модов"></section>')), {size: "large"});
     const value = {pid, profile: {...profile}, scope: document.querySelector("[data-mod-conflicts-dialog]"), sequence: 0, report: null, controller: null};
     session = value;
     whenDialogClosed(document.querySelector("#dialog"), value.scope, () => dispose(value));
     return load(value);
   }
   function button(profile) {
-    return profile ? '<button type="button" class="btn" data-mod-conflicts-open="' + escapeText(profile.id) + '">' + ic("layers") + "Конфликты модов</button>" : "";
+    return profile ? '<button type="button" class="btn" data-mod-conflicts-open="' + escapeText(profile.id) + '">' + ic("layers") + (bhModConflictsText("Конфликты модов</button>")) : "";
   }
   function mount() {
     if (!session) return;

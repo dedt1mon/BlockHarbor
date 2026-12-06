@@ -1,4 +1,10 @@
 "use strict";
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhCompatibilityText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhCompatibilityHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
+
 
 const steamCompatibilityKey = (version, loader) => JSON.stringify([version, loader]);
 let steamCompatibilityPrompt = null;
@@ -13,11 +19,11 @@ function showSteamCompatibilityWarning(report, variants) {
   dialog.setAttribute("aria-describedby", "steamCompatibilityDescription");
   const uncertain = Boolean(report.unknown);
   const details = variants.slice(0, 6).map(item => `<span class="pill">Minecraft ${esc(item.version)} · ${esc(loaders[item.loader] || item.loader)}</span>`).join("");
-  dialog.innerHTML = `<div class="dialog-top"><h2 id="steamCompatibilityTitle">Игра без подключения через Steam</h2><button type="button" class="icon-button" data-steam-cancel aria-label="Закрыть предупреждение">${ic("close")}</button></div>
-    ${details ? `<div class="tags steam-compatibility-versions">${details}${variants.length > 6 ? `<span class="pill">Ещё ${variants.length - 6}</span>` : ""}</div>` : ""}
+  dialog.innerHTML = (bhCompatibilityHtml)`<div class="dialog-top"><h2 id="steamCompatibilityTitle">Игра без подключения через Steam</h2><button type="button" class="icon-button" data-steam-cancel aria-label="Закрыть предупреждение">${ic("close")}</button></div>
+    ${details ? `<div class="tags steam-compatibility-versions">${details}${variants.length > 6 ? (bhCompatibilityHtml)`<span class="pill">Ещё ${variants.length - 6}</span>` : ""}</div>` : ""}
     <div id="steamCompatibilityDescription"><p>${uncertain
-      ? "Для выбранного выпуска пока нельзя подтвердить встроенную поддержку Steam. Точную версию Minecraft и загрузчик проверим после чтения файла сборки."
-      : "К сожалению, для этой версии Minecraft и выбранного загрузчика нет совместимого встроенного подключения через Steam."}</p>
+      ? (bhCompatibilityText("Для выбранного выпуска пока нельзя подтвердить встроенную поддержку Steam. Точную версию Minecraft и загрузчик проверим после чтения файла сборки."))
+      : (bhCompatibilityText("К сожалению, для этой версии Minecraft и выбранного загрузчика нет совместимого встроенного подключения через Steam."))}</p>
     <p>Приносим извинения за неудобство. Вы можете продолжить без него: играть в одиночном режиме, на обычных серверах или по локальной сети, а также использовать другие способы подключения.</p>
     <p class="note">Отсутствие поддержки Steam не мешает установке и запуску самой игры.</p></div>
     <div class="dialog-actions"><button type="button" class="btn" data-steam-cancel>Отмена</button><button type="button" class="btn main" data-steam-continue>Продолжить без Steam</button></div>`;
@@ -84,33 +90,33 @@ function compatibilitySummary(report, manual = false) {
   const pending = required.filter((r) => !r.installed).map(describe);
   const optional = report.optional || [];
   function extra(row) {
-    return describe(row) + (row.installed ? " · уже в сборке" : "");
+    return describe(row) + (row.installed ? (bhCompatibilityText(" · уже в сборке")) : "");
   }
   return (
     messages(
-      "Конфликты в этой сборке",
+      (bhCompatibilityText("Конфликты в этой сборке")),
       report.conflicts || [],
       "hard-conflict",
     ) +
-    messages("Предупреждения", report.warnings || [], "soft-conflict") +
+    messages((bhCompatibilityText("Предупреждения")), report.warnings || [], "soft-conflict") +
     messages(
-      manual ? "Нужно добавить в сборку" : "Будут установлены вместе",
+      manual ? (bhCompatibilityText("Нужно добавить в сборку")) : (bhCompatibilityText("Будут установлены вместе")),
       pending,
       manual ? "soft-conflict" : "",
     ) +
     messages(
-      "Обязательные зависимости уже в сборке",
+      (bhCompatibilityText("Обязательные зависимости уже в сборке")),
       required.filter((r) => r.installed).map(describe),
     ) +
     messages(
-      "Рекомендуемые дополнения",
+      (bhCompatibilityText("Рекомендуемые дополнения")),
       optional.filter((r) => r.recommended).map(extra),
     ) +
     messages(
-      "Необязательные дополнения",
+      (bhCompatibilityText("Необязательные дополнения")),
       optional.filter((r) => !r.recommended).map(extra),
     ) +
-    messages("Встроены в выпуск", (report.embedded || []).map(describe))
+    messages((bhCompatibilityText("Встроены в выпуск")), (report.embedded || []).map(describe))
   );
 }
 
@@ -130,16 +136,16 @@ function releaseCompatibility(dialog, detail, profile, category) {
     delete button.dataset.acknowledgement;
     area.removeAttribute("aria-busy");
     if (project.installed || version.installed) {
-      button.innerHTML = ic("check") + "Установлено";
-      area.innerHTML = '<p class="compat-clear">Дополнение уже установлено в этой сборке. Обновления доступны в разделе обслуживания сборки.</p>';
+      button.innerHTML = ic("check") + (bhCompatibilityText("Установлено"));
+      area.innerHTML = (bhCompatibilityText('<p class="compat-clear">Дополнение уже установлено в этой сборке. Обновления доступны в разделе обслуживания сборки.</p>'));
       return;
     }
 
     const current = new AbortController();
     request = current;
-    button.textContent = "Установить с зависимостями";
+    button.textContent = (bhCompatibilityText("Установить с зависимостями"));
     area.setAttribute("aria-busy", "true");
-    area.textContent = "Проверяем зависимости и совместимость…";
+    area.textContent = (bhCompatibilityText("Проверяем зависимости и совместимость…"));
     const params = new URLSearchParams({
       id: profile.id,
       kind: category,
@@ -155,20 +161,20 @@ function releaseCompatibility(dialog, detail, profile, category) {
       if (!active()) return;
       area.innerHTML =
         compatibilitySummary(info) ||
-        '<p class="compat-clear">Заявленных конфликтов и дополнительных зависимостей не найдено.</p>';
+        (bhCompatibilityText('<p class="compat-clear">Заявленных конфликтов и дополнительных зависимостей не найдено.</p>'));
       button.disabled = info.blocked;
       if (info.reviewToken) button.dataset.acknowledgement = info.reviewToken;
       button.textContent = info.blocked
-        ? "Установка недоступна"
+        ? (bhCompatibilityText("Установка недоступна"))
         : info.reviewToken
-          ? "Установить с предупреждением"
-          : "Установить с зависимостями";
+          ? (bhCompatibilityText("Установить с предупреждением"))
+          : (bhCompatibilityText("Установить с зависимостями"));
     } catch (error) {
       if (!active()) return;
       area.innerHTML =
         '<p class="compat-error">' +
         esc(error.message) +
-        '</p><button type="button" class="linkbtn">Повторить проверку</button>';
+        (bhCompatibilityText('</p><button type="button" class="linkbtn">Повторить проверку</button>'));
       area
         .querySelector("button")
         .addEventListener("click", () => check(project, version), {
@@ -193,11 +199,11 @@ async function confirmManualMod(file, target) {
   const dialog = $("#dialog");
   const missing = info.required.some(row => !row.installed);
   modal(
-    "Проверка мода",
+    (bhCompatibilityText("Проверка мода")),
     `<p class="manual-mod-name">${esc(file.name)}</p>
      <div class="compatibility-report">${compatibilitySummary(info, true)}</div>
-     <div class="dialog-actions"><button type="button" class="btn" data-skip-mod>${info.blocked ? "Закрыть" : "Пропустить"}</button>
-     ${info.blocked ? "" : `<button type="button" class="btn main" data-accept-mod>${missing ? "Подобрать зависимости" : "Добавить файл"}</button>`}</div>`,
+     <div class="dialog-actions"><button type="button" class="btn" data-skip-mod>${info.blocked ? (bhCompatibilityText("Закрыть")) : (bhCompatibilityText("Пропустить"))}</button>
+     ${info.blocked ? "" : `<button type="button" class="btn main" data-accept-mod>${missing ? (bhCompatibilityText("Подобрать зависимости")) : (bhCompatibilityText("Добавить файл"))}</button>`}</div>`,
   );
   return new Promise((resolve) => {
     let accepted = false, planned = false, token = "";
@@ -214,7 +220,7 @@ async function confirmManualMod(file, target) {
       }
       button.disabled = true;
       const stage = planned ? "install" : "plan";
-      area.textContent = planned ? "Загружаем зависимости и проверяем мод…" : "Подбираем совместимые зависимости…";
+      area.textContent = planned ? (bhCompatibilityText("Загружаем зависимости и проверяем мод…")) : (bhCompatibilityText("Подбираем совместимые зависимости…"));
       try {
         const result = await putFile(file, "mods", target, false, stage, token);
         if (!dialog.open || !button.isConnected) return;
@@ -222,11 +228,11 @@ async function confirmManualMod(file, target) {
           planned = !result.blocked;
           token = result.reviewToken || "";
           area.innerHTML = compatibilitySummary(result);
-          button.textContent = planned ? "Установить мод с зависимостями" : "Повторить подбор";
+          button.textContent = planned ? (bhCompatibilityText("Установить мод с зависимостями")) : (bhCompatibilityText("Повторить подбор"));
         } else if (result.review) {
           token = result.review.token;
           area.innerHTML = compatibilitySummary({warnings:result.review.warnings});
-          button.textContent = "Подтвердить установку";
+          button.textContent = (bhCompatibilityText("Подтвердить установку"));
         } else {
           accepted = "installed";
           closeDialog();
@@ -236,7 +242,7 @@ async function confirmManualMod(file, target) {
           planned = false;
           token = "";
           area.textContent = error.message;
-          button.textContent = "Повторить подбор";
+          button.textContent = (bhCompatibilityText("Повторить подбор"));
         }
       } finally {
         button.disabled = false;
@@ -265,15 +271,15 @@ function showStagedReview(job) {
   notice("");
   const build = state.profiles.find((p) => p.id === review.request.id);
   modal(
-    "Подтвердить установку",
-    "<p>В скачанных файлах для сборки «" +
+    (bhCompatibilityText("Подтвердить установку")),
+    (bhCompatibilityText("<p>В скачанных файлах для сборки «")) +
       esc(build?.name || "Minecraft") +
-      "» обнаружены дополнительные условия.</p>" +
+      (bhCompatibilityText("» обнаружены дополнительные условия.</p>")) +
       '<div class="compatibility-report">' +
       compatibilitySummary({ warnings: review.warnings }) +
       "</div>" +
-      '<div class="dialog-actions"><button type="button" class="btn" data-review-cancel>Отмена</button>' +
-      '<button type="button" class="btn main" data-review-continue>Подтвердить установку</button></div>',
+      (bhCompatibilityText('<div class="dialog-actions"><button type="button" class="btn" data-review-cancel>Отмена</button>')) +
+      (bhCompatibilityText('<button type="button" class="btn main" data-review-continue>Подтвердить установку</button></div>')),
   );
   dialog.querySelector("[data-review-cancel]").onclick = closeDialog;
   const proceed = dialog.querySelector("[data-review-continue]");

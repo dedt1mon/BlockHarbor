@@ -3,6 +3,11 @@
 ## Current status
 
 The maintainer submitted the SignPath Foundation application on December 4, 2026.
+On December 5, the maintainer provided the decision: signing was declined for now
+because the project lacks sufficient independent adoption, public references and
+evidence of sustained community engagement. The Foundation welcomes a later
+application after broader recognition; no numerical threshold or approval
+deadline was stated. The maintainer plans to register as an individual developer.
 SignPath Foundation integration is prepared, but no Foundation approval,
 certificate, organization or production signing token has been obtained for
 BlockHarbor. The default release mode is `none`; these builds are unsigned.
@@ -61,6 +66,9 @@ See the [privacy policy](PRIVACY.md), [component notices](THIRD_PARTY.md) and
 network features, so it does not claim that it never contacts external services.
 The Microsoft WebView2 loader and the application's network disclosures must be
 included in Foundation review; acceptance is not presumed.
+Any future inclusion of Steamworks runtime components also needs review against
+the Foundation's component requirements. A development SDK build is not a grant
+of public signing or Steamworks service access.
 
 Official requirements: [Foundation terms](https://signpath.org/terms),
 [trusted GitHub builds](https://docs.signpath.io/trusted-build-systems/github),

@@ -399,7 +399,8 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
 
     def finding(code, severity, reason, recommendation, *, source="", target="",
                 key="", bounds="", confidence="confirmed", related=(), search="",
-                search_label="Найти версии в каталоге", target_version=None):
+                search_label="Найти версии в каталоге", target_version=None,
+                reason_key="", reason_params=None):
         if not explain:
             return
         peer = identity(target, key) if target or key else None
@@ -411,6 +412,10 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
             "related": [identity(name, key) for name in list(related)[:8]],
             "relatedTotal": len(related), "constraint": bounds[:1200],
             "reason": reason[:1800], "recommendation": recommendation[:1200],
+            # The presentation layer translates this source-owned template,
+            # never guesses boundaries inside filenames or raw diagnostics.
+            # Keep the original fields for cache/legacy/internal consumers.
+            "reasonMessage": {"key": reason_key, "params": reason_params or {}},
             "search": {"query": search[:120], "label": search_label} if search else None,
         })
 
@@ -449,7 +454,8 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                 f"{name} предназначен только для выделенного сервера и не загружается клиентом Minecraft."
             )
             finding("server-only", "conflict", result["conflicts"][-1],
-                    "Выбери клиентский выпуск этого мода для версии Minecraft и загрузчика сборки. Серверный файл можно отключить в списке модов; его зависимости проверяются перед изменением.", source=name)
+                    "Выбери клиентский выпуск этого мода для версии Minecraft и загрузчика сборки. Серверный файл можно отключить в списке модов; его зависимости проверяются перед изменением.", source=name,
+                    reason_key="server-only", reason_params={"file": name})
         if incoming and not meta.provided and not meta.server_only and meta.other_loaders:
             alternatives = ", ".join(sorted(meta.other_loaders))
             result["warnings"].append(
@@ -457,13 +463,15 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
             )
             finding("wrong-loader", "warning", result["warnings"][-1],
                     "Найди выпуск этого мода для загрузчика выбранной сборки. Если автор поддерживает только другой загрузчик, используй отдельную сборку с ним или отключи файл через список модов.",
-                    source=name, key=loader, confidence="declared")
+                    source=name, key=loader, confidence="declared", reason_key="wrong-loader",
+                    reason_params={"file": name, "alternatives": alternatives, "loader": loader})
         elif incoming and not meta.provided and not meta.server_only:
             result["warnings"].append(
                 f"{name}: в архиве нет читаемого описания зависимостей для этого загрузчика."
             )
             finding("metadata-unreadable", "unknown", result["warnings"][-1],
-                    "Проверь, что это JAR для выбранного загрузчика. Найди оригинальный выпуск у автора и сравни требования. После замены или отключения файла повтори проверку.", source=name, confidence="unknown")
+                    "Проверь, что это JAR для выбранного загрузчика. Найди оригинальный выпуск у автора и сравни требования. После замены или отключения файла повтори проверку.", source=name, confidence="unknown",
+                    reason_key="metadata-unreadable", reason_params={"file": name})
         if incoming:
             # Multiple mods may bundle the same nested library.
             for key in sorted(meta.direct):
@@ -483,7 +491,9 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                     finding("duplicate-id", "conflict", result["conflicts"][-1],
                             "Оставь включённым один подходящий выпуск с этим ID. Открой файлы ниже, сравни версии и отключи повтор через переключатель: существующая проверка предупредит, если от него зависят другие моды.",
                             source=roots[0], target=roots[1], key=key, related=roots,
-                            search=key)
+                            search=key, reason_key="duplicate-many" if len(roots) > 3 else "duplicate-id",
+                            reason_params={"files": ", ".join(roots[:3]), "id": key,
+                                           **({"count": str(len(roots) - 3)} if len(roots) > 3 else {})})
         for relation, key, bounds in meta.rules:
             if budget is not None:
                 budget -= 1 + 5 * len(providers.get(key, ()))
@@ -504,14 +514,16 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                         finding("platform-version", "conflict", result["conflicts"][-1],
                                 "Выбери выпуск мода, поддерживающий текущие Minecraft и загрузчик. Если нужна другая версия Java или загрузчика, сначала подготовь отдельную совместимую сборку и проверь её состав.",
                                 source=name, key=key, bounds=expr, target_version=version or matches[0][2],
-                                search=next(iter(sorted(meta.direct)), ""))
+                                search=next(iter(sorted(meta.direct)), ""), reason_key="platform-version",
+                                reason_params={"file": name, "id": key, "range": expr, "version": version or matches[0][2]})
                     elif relation == "required" and True not in states:
                         result["warnings"].append(
                             f"{name} требует {key} {expr}. Версия этой части сборки пока не подтверждена. Подготовь игру и повтори проверку."
                         )
                         finding("platform-unverified", "unknown", result["warnings"][-1],
                                 "Подготовь компоненты игры и повтори проверку. Пока версия Java или загрузчика не подтверждена, соответствие этому требованию остаётся неизвестным.",
-                                source=name, key=key, bounds=expr, confidence="unknown", target_version=version)
+                                source=name, key=key, bounds=expr, confidence="unknown", target_version=version,
+                                reason_key="platform-unverified", reason_params={"file": name, "id": key, "range": expr})
                     elif relation in ("hard", "soft") and any(value is not False for value in states):
                         group = "conflicts" if relation == "hard" and all(value is True for value in states) else "warnings"
                         result[group].append(
@@ -522,7 +534,9 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                                 "Найди выпуск мода без этой несовместимости для текущей сборки. Если подходящего выпуска нет, отключи этот мод через список модов с проверкой зависимостей.",
                                 source=name, key=key, bounds=expr,
                                 confidence="confirmed" if all(value is True for value in states) else "unknown",
-                                target_version=version, search=next(iter(sorted(meta.direct)), ""))
+                                target_version=version, search=next(iter(sorted(meta.direct)), ""),
+                                reason_key="platform-conflict" if group == "conflicts" else "platform-possible-conflict",
+                                reason_params={"file": name, "id": key, "range": expr})
                 continue
             matches = providers.get(key, [])
             if not incoming and not any(f in additions for f, _, _ in matches):
@@ -556,7 +570,9 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                             ("Автор указал несовместимое сочетание. Сравни выпуски обоих модов и выбери сочетание без этого ограничения. Если его нет, выбери, какой из двух модов оставить, и отключи второй через список модов с проверкой зависимостей."
                              if yes is not None else "Указана возможная несовместимость, но версия или диапазон не распознаны. Проверь требования обоих выпусков у авторов; пока не выбирай замену только по этому предположению."),
                             source=name, target=file, key=key, bounds=expr,
-                            confidence="confirmed" if yes is True and definite else "unknown" if yes is None else "declared", search=key)
+                            confidence="confirmed" if yes is True and definite else "unknown" if yes is None else "declared", search=key,
+                            reason_key="declared-conflict" if group == "conflicts" else "declared-possible-conflict",
+                            reason_params={"file": name, "other": description, "id": key, "range": expr})
                 continue
             found = [f for f, _, v in matches if _any_match(v, bounds) is not False]
             if relation == "required" and found and not any(_any_match(v, bounds) is True for _, _, v in matches):
@@ -565,7 +581,8 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                 )
                 finding("dependency-unverified", "unknown", result["warnings"][-1],
                         "Проверь точную версию зависимого файла и требование автора. Каталог проверит версию Minecraft, загрузчик и зависимости выбранного выпуска; одно совпадение названия не подтверждает совместимость.",
-                        source=name, target=found[0], key=key, bounds=expr, confidence="unknown", search=key)
+                        source=name, target=found[0], key=key, bounds=expr, confidence="unknown", search=key,
+                        reason_key="dependency-unverified", reason_params={"file": name, "id": key, "range": expr})
             if incoming and key != "minecraft":
                 group = "required" if relation == "required" else "optional"
                 result[group].append(
@@ -582,7 +599,8 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                 if relation == "required" and not matches:
                     finding("missing-dependency", "conflict", f"{name} требует {key} {expr}; включённый мод с таким ID не найден.",
                             "Найди эту зависимость в каталоге и выбери выпуск, который подходит версии Minecraft, загрузчику и указанному диапазону. Перед установкой каталог проверит файл и его обязательные зависимости. Затем повтори проверку конфликтов.",
-                            source=name, key=key, bounds=expr, search=key, search_label="Найти зависимость")
+                            source=name, key=key, bounds=expr, search=key, search_label="Найти зависимость",
+                            reason_key="missing-dependency", reason_params={"file": name, "id": key, "range": expr})
             if (
                 relation == "required"
                 and matches
@@ -600,7 +618,10 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                         ("Найди выпуск этого мода для версии Minecraft выбранной сборки. Для другой версии игры создай отдельную сборку, сохранив текущие миры."
                          if key == "minecraft" else "Выбери выпуск зависимости в указанном диапазоне, совместимый с Minecraft и загрузчиком. Проверь требования остальных модов к этой же зависимости перед заменой."),
                         source=name, target=matches[0][0], key=key, bounds=expr,
-                        target_version=matches[0][2], search=next(iter(sorted(meta.direct)), "") if key == "minecraft" else key)
+                        target_version=matches[0][2], search=next(iter(sorted(meta.direct)), "") if key == "minecraft" else key,
+                        reason_key="game-version" if key == "minecraft" else "dependency-version",
+                        reason_params={"file": name, "id": key, "range": expr,
+                                       **({"version": profile["version"]} if key == "minecraft" else {"other": other})})
     return _finish_report(result)
 
 

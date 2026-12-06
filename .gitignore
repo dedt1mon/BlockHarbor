@@ -23,3 +23,7 @@ logs/
 .session/
 artifacts/
 /bundled/neoforge-21.1.267/
+# Official SDK files remain private build inputs, never repository contents.
+/private-build/
+/steamworks-sdk/
+/steamworks_sdk*/

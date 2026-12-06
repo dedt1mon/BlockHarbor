@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import io
+import re
 import struct
 import sys
 import tempfile
@@ -10,6 +11,8 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+from tools.installer_diagnostics import DIAGNOSTIC_EXIT_CODES, NSIS_FAILURE_DEFINES
 
 MODULE = Path(__file__).resolve().parents[1] / "tools/build_installer.py"
 SPEC = importlib.util.spec_from_file_location("blockharbor_installer_build", MODULE)
@@ -236,8 +239,15 @@ class InstallerPackageTests(unittest.TestCase):
                     self.assertTrue(any(arg.endswith("INPUTCHARSET") for arg in command))
                     source = Path(command[-1])
                     self.assertTrue(source.read_bytes().startswith(b"\xef\xbb\xbf"))
-                    self.assertIn("Установка BlockHarbor", source.read_text(encoding="utf-8-sig"))
+                    self.assertIn('!include "${LOCALE_INCLUDE}"', source.read_text(encoding="utf-8-sig"))
+                    locale_arg = next(arg for arg in command if arg.startswith(("-DLOCALE_INCLUDE=", "/DLOCALE_INCLUDE=")))
+                    locale_source = Path(locale_arg.split("=", 1)[1])
+                    self.assertTrue(locale_source.read_bytes().startswith(b"\xef\xbb\xbf"))
+                    translated = locale_source.read_text(encoding="utf-8-sig")
+                    self.assertIn('LangString BH_WelcomeTitle 1049 "Установка BlockHarbor"', translated)
+                    self.assertIn('LangString BH_WelcomeTitle 1033 "Install BlockHarbor"', translated)
                     definitions = dict(arg[2:].split("=", 1) for arg in command if arg.startswith(("-D", "/D")))
+                    self.assertNotIn("BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES", definitions)
                     helper = Path(definitions["CLEANUP_EXE"])
                     self.assertEqual(helper.read_bytes(), self.native_binary())
                     self.assertEqual(Path(definitions["THEME_DLL"]).read_bytes(), self.native_binary(dll=True))
@@ -259,6 +269,65 @@ class InstallerPackageTests(unittest.TestCase):
             self.assertEqual(len(calls), 3)
             self.assertEqual(output.read_bytes(), self.native_binary())
             self.assertEqual(launcher.read_bytes(), self.package())
+
+    def test_diagnostic_guard_codes_require_the_explicit_builder_option(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            launcher, output = root / "BlockHarbor.exe", root / "Setup.exe"
+            launcher.write_bytes(self.package())
+            for diagnostic in (False, True):
+                with self.subTest(diagnostic=diagnostic):
+                    compiled = []
+
+                    def compile_step(command, **kwargs):
+                        if command[1] == "build" or "-shared" in command:
+                            target = Path(command[command.index("-o") + 1])
+                        else:
+                            definitions = dict(arg[2:].split("=", 1) for arg in command if arg.startswith(("-D", "/D")))
+                            compiled.append(definitions)
+                            target = Path(definitions["OUT_FILE"])
+                        target.write_bytes(self.native_binary(dll="-shared" in command))
+
+                    argv = ["build_installer.py", "--launcher", str(launcher), "--output", str(output)]
+                    if diagnostic:
+                        argv.append("--diagnostic-failure-codes")
+                    with mock.patch.object(sys, "argv", argv), \
+                            mock.patch.dict(builder.os.environ, {"BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES": "1"}), \
+                            mock.patch.object(builder.Signer, "from_environment", return_value=mock.Mock(enabled=False, inline=False)), \
+                            mock.patch.object(builder, "generate_artwork", return_value={}), \
+                            mock.patch.object(builder.subprocess, "run", side_effect=compile_step), mock.patch("builtins.print"):
+                        builder.main()
+                    self.assertEqual(len(compiled), 1)
+                    definitions = compiled[0]
+                    self.assertEqual(definitions.get("BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES"), "1" if diagnostic else None)
+                    self.assertEqual({key: definitions[key] for key in NSIS_FAILURE_DEFINES},
+                                     {key: str(code) for key, code in NSIS_FAILURE_DEFINES.items()})
+                    self.assertEqual(output.read_bytes(), self.native_binary())
+                    self.assertEqual(launcher.read_bytes(), self.package())
+
+    def test_nsis_guard_contract_retains_legacy_errors_and_uses_the_shared_map(self):
+        source = (builder.TOOLS / "installer_windows.nsi").read_text(encoding="utf-8")
+        macro = re.search(r"(?ms)^!macro BHFailureExit CODE\n(.*?)^!macroend", source)
+        self.assertIsNotNone(macro)
+        # This macro may select an exit value only: it cannot bypass a guard,
+        # retry the operation, or replace the existing Abort/cleanup path.
+        self.assertRegex(macro[1], r"(?s)!ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES\s+SetErrorLevel \$\{CODE\}\s+!else\s+SetErrorLevel 2\s+!endif")
+        runtime = [line.strip() for line in macro[1].splitlines() if line.strip() and not line.strip().startswith(("!", ";"))]
+        self.assertEqual(runtime, ["SetErrorLevel ${CODE}", "SetErrorLevel 2"])
+        sites = list(re.finditer(r"!insertmacro BHFailureExit \$\{(BH_FAILURE_[A-Z_]+)\}", source))
+        self.assertEqual({match[1] for match in sites}, set(NSIS_FAILURE_DEFINES))
+        self.assertEqual(len(sites), len(NSIS_FAILURE_DEFINES))
+        self.assertEqual(set(NSIS_FAILURE_DEFINES.values()), set(DIAGNOSTIC_EXIT_CODES))
+        self.assertEqual(len(set(DIAGNOSTIC_EXIT_CODES.values())), len(DIAGNOSTIC_EXIT_CODES))
+        self.assertTrue(all(type(code) is int and 40 <= code <= 69 for code in DIAGNOSTIC_EXIT_CODES))
+        for match in sites:
+            following = [line.strip() for line in source[match.end():].splitlines() if line.strip()]
+            if following[0].startswith("Call "):
+                self.assertTrue(following[0].endswith("CloseTheme"))
+                following.pop(0)
+            self.assertEqual(following[0], "Abort", match[1])
+        rest = source[:macro.start()] + source[macro.end():]
+        self.assertEqual(re.findall(r"(?m)^\s*SetErrorLevel (\S+)", rest), ["1", "0", "0"])
 
     def test_brand_artwork_is_complete_deterministic_and_uses_the_existing_palette(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,21 +1,27 @@
 "use strict";
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhBatchInstallText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhBatchInstallHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
+
 
 // Catalog installs run in the background. This bounded view is opened on demand
 // for details/results, or once when new compatibility consent is required.
 // The server owns all state; closing the view never cancels installation.
 (() => {
   const labels = Object.freeze({
-    queued: "Ожидает установки",
-    checking: "Проверка совместимости",
-    dependencies: "Проверка зависимостей",
-    downloading: "Скачивание",
-    installing: "Установка",
-    installed: "Установлено",
-    already_installed: "Уже установлено",
-    incompatible: "Несовместимо",
-    error: "Ошибка установки",
-    cancelled: "Отменено",
-    needs_review: "Нужно подтверждение",
+    get queued() { return (bhBatchInstallText("Ожидает установки")); },
+    get checking() { return (bhBatchInstallText("Проверка совместимости")); },
+    get dependencies() { return (bhBatchInstallText("Проверка зависимостей")); },
+    get downloading() { return (bhBatchInstallText("Скачивание")); },
+    get installing() { return (bhBatchInstallText("Установка")); },
+    get installed() { return (bhBatchInstallText("Установлено")); },
+    get already_installed() { return (bhBatchInstallText("Уже установлено")); },
+    get incompatible() { return (bhBatchInstallText("Несовместимо")); },
+    get error() { return (bhBatchInstallText("Ошибка установки")); },
+    get cancelled() { return (bhBatchInstallText("Отменено")); },
+    get needs_review() { return (bhBatchInstallText("Нужно подтверждение")); },
   });
   const terminal = new Set(["installed", "already_installed", "incompatible", "error", "cancelled", "needs_review"]);
   const retryable = new Set(["incompatible", "error", "cancelled"]);
@@ -80,8 +86,8 @@
   function open() {
     if (!snapshot) return;
     const key = reviewKey();
-    const title = key ? "Подтверждение совместимости" : snapshot.busy ? "Установка дополнений" : "Результат установки дополнений";
-    modal(title, '<section class="batch-panel" aria-label="Состояние установки дополнений"></section>');
+    const title = key ? (bhBatchInstallText("Подтверждение совместимости")) : snapshot.busy ? (bhBatchInstallText("Установка дополнений")) : (bhBatchInstallText("Результат установки дополнений"));
+    modal(title, (bhBatchInstallText('<section class="batch-panel" aria-label="Состояние установки дополнений"></section>')));
     if (key) shownReviewKey = key;
     update();
   }
@@ -93,7 +99,7 @@
       toggle.hidden = false;
       const needsReview = Boolean(reviewKey());
       toggle.classList.toggle("is-active", Boolean(snapshot.busy) || needsReview);
-      toggle.title = needsReview ? "Требуется подтверждение совместимости" : snapshot.busy ? "Установка дополнений выполняется" : "Результат установки дополнений";
+      toggle.title = needsReview ? (bhBatchInstallText("Требуется подтверждение совместимости")) : snapshot.busy ? (bhBatchInstallText("Установка дополнений выполняется")) : (bhBatchInstallText("Результат установки дополнений"));
       toggle.setAttribute("aria-label", toggle.title);
     }
     const host = document.querySelector(".batch-panel");
@@ -101,33 +107,33 @@
     const rowsKey = JSON.stringify([snapshot.id, snapshot.items.map(item => item.project)]);
     if (host.dataset.rows !== rowsKey) {
       host.dataset.rows = rowsKey;
-      host.innerHTML = `<p class="batch-context"></p><div class="batch-overview"><p class="batch-summary" role="status" aria-live="polite"></p><progress class="operation-progress" max="1" value="0" aria-label="Общий прогресс установки"></progress></div>
-        <ol class="batch-items" aria-label="Дополнения">${snapshot.items.map(item => `<li class="batch-item" data-batch-project="${esc(item.project)}"><div class="batch-item-main"><strong class="batch-item-title"></strong><span class="batch-item-status"></span><p class="batch-item-error" hidden></p></div><button class="btn batch-retry" type="button" data-batch-retry="${esc(item.project)}" hidden>${ic("refresh")}Повторить</button></li>`).join("")}</ol>
+      host.innerHTML = (bhBatchInstallHtml)`<p class="batch-context"></p><div class="batch-overview"><p class="batch-summary" role="status" aria-live="polite"></p><progress class="operation-progress" max="1" value="0" aria-label="Общий прогресс установки"></progress></div>
+        <ol class="batch-items" aria-label="Дополнения">${snapshot.items.map(item => (bhBatchInstallHtml)`<li class="batch-item" data-batch-project="${esc(item.project)}"><div class="batch-item-main"><strong class="batch-item-title"></strong><span class="batch-item-status"></span><p class="batch-item-error" hidden></p></div><button class="btn batch-retry" type="button" data-batch-retry="${esc(item.project)}" hidden>${ic("refresh")}Повторить</button></li>`).join("")}</ol>
         <div class="batch-reviews"></div><p class="batch-request-error" role="alert" hidden></p><div class="dialog-actions batch-actions"><button class="btn" type="button" data-batch-retry-failed hidden>${ic("refresh")}Повторить неустановленные</button></div>`;
     }
     const profile = state?.profiles?.find(item => item.id === snapshot.profileId);
     const context = host.querySelector(".batch-context");
-    context.textContent = profile ? `${profile.name} · ${loaders[profile.loader]} · ${profile.version}` : "Выбранная сборка";
+    context.textContent = profile ? `${profile.name} · ${loaders[profile.loader]} · ${profile.version}` : (bhBatchInstallText("Выбранная сборка"));
     context.title = context.textContent;
     const counts = summary(snapshot);
     host.querySelector(".batch-summary").textContent = [
-      "Выбрано: " + counts.selected,
-      "установлено: " + counts.installed,
-      "уже в сборке: " + counts.alreadyInstalled,
-      "осталось: " + counts.remaining,
-      "не установлено: " + (counts.failed + counts.cancelled + counts.needsReview),
+      (bhBatchInstallText("Выбрано: ")) + counts.selected,
+      (bhBatchInstallText("установлено: ")) + counts.installed,
+      (bhBatchInstallText("уже в сборке: ")) + counts.alreadyInstalled,
+      (bhBatchInstallText("осталось: ")) + counts.remaining,
+      (bhBatchInstallText("не установлено: ")) + (counts.failed + counts.cancelled + counts.needsReview),
     ].join(" · ");
     const progress = host.querySelector("progress");
     progress.max = Math.max(1, counts.selected);
     progress.value = counts.selected - counts.remaining;
-    progress.setAttribute("aria-valuetext", `${counts.selected - counts.remaining} из ${counts.selected} обработано`);
+    progress.setAttribute("aria-valuetext", (bhBatchInstallHtml)`${counts.selected - counts.remaining} из ${counts.selected} обработано`);
     for (const row of host.querySelectorAll("[data-batch-project]")) {
       const item = snapshot.items.find(value => value.project === row.dataset.batchProject);
       row.dataset.status = item.status;
       const title = row.querySelector(".batch-item-title");
       title.textContent = name(item);
       title.title = title.textContent;
-      row.querySelector(".batch-item-status").textContent = labels[item.status] || "Подготовка…";
+      row.querySelector(".batch-item-status").textContent = labels[item.status] || (bhBatchInstallText("Подготовка…"));
       const error = row.querySelector(".batch-item-error");
       error.textContent = item.error || item.warning || "";
       error.hidden = !error.textContent;
@@ -135,13 +141,13 @@
       const retry = row.querySelector("[data-batch-retry]");
       retry.hidden = Boolean(snapshot.busy) || !retryable.has(item.status);
       retry.disabled = submitting;
-      retry.setAttribute("aria-label", "Повторить установку «" + name(item) + "»");
+      retry.setAttribute("aria-label", (bhBatchInstallText("Повторить установку «")) + name(item) + "»");
     }
     const reviews = host.querySelector(".batch-reviews");
     const reviewsKey = JSON.stringify(snapshot.reviews);
     if (reviews.dataset.items !== reviewsKey) {
       reviews.dataset.items = reviewsKey;
-      reviews.innerHTML = snapshot.reviews.map((review, index) => `<section class="batch-review"><h3>Подтверждение совместимости</h3><p>${(review.request?.items || (review.request?.project ? [review.request] : [])).map(item => esc(name(item))).join(", ")}</p><ul>${(review.warnings || []).map(warning => `<li>${esc(typeof warning === "string" ? warning : warning.message || warning.title || warning.code || "Совместимость требует проверки")}</li>`).join("")}</ul><button class="btn" type="button" data-batch-review="${index}">Установить с предупреждением</button></section>`).join("");
+      reviews.innerHTML = snapshot.reviews.map((review, index) => (bhBatchInstallHtml)`<section class="batch-review"><h3>Подтверждение совместимости</h3><p>${(review.request?.items || (review.request?.project ? [review.request] : [])).map(item => esc(name(item))).join(", ")}</p><ul>${(review.warnings || []).map(warning => `<li>${esc(typeof warning === "string" ? warning : warning.message || warning.title || warning.code || (bhBatchInstallText("Совместимость требует проверки")))}</li>`).join("")}</ul><button class="btn" type="button" data-batch-review="${index}">Установить с предупреждением</button></section>`).join("");
     }
     for (const button of reviews.querySelectorAll("button")) button.disabled = Boolean(snapshot.busy) || submitting;
     const retry = host.querySelector("[data-batch-retry-failed]");

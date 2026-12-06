@@ -719,11 +719,19 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             rect.left, rect.top, rect.right, rect.bottom = -1600, 50, -1400, 110
             return True
 
+        def z_order(root, insert_after, *_):
+            assert root == 10  # Never change an unrelated window.
+            native.topmost = insert_after.value == ctypes.c_void_p(-1).value
+            return True
+
+        native.topmost = False
         native.user = SimpleNamespace(
             GetAncestor=Mock(return_value=10), GetWindowThreadProcessId=Mock(side_effect=process_id),
             GetDlgCtrlID=Mock(return_value=1), IsWindowVisible=Mock(return_value=True),
             IsWindowEnabled=Mock(return_value=True), SetForegroundWindow=Mock(return_value=True),
             GetForegroundWindow=Mock(return_value=10), GetWindowRect=Mock(side_effect=rectangle),
+            GetWindowLongPtrW=Mock(side_effect=lambda _window, _index: 0x8 if native.topmost else 0),
+            SetWindowPos=Mock(side_effect=z_order),
             GetSystemMetrics=lambda index: {76: -1920, 77: 0, 78: 3840, 79: 1080}[index],
             WindowFromPoint=Mock(return_value=55), SendInput=Mock(return_value=3))
         return native
@@ -737,20 +745,82 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(size, ctypes.sizeof(smoke.Input))
         self.assertEqual([event.mi.dwFlags for event in events], [0xC001, 2, 4])
         self.assertEqual(native.report["nativeClicks"][0]["eventsInserted"], 3)
+        self.assertTrue(native.report["nativeClicks"][0]["topmostPinned"])
 
     def test_click_rejects_unowned_hidden_and_obscured_targets_without_input(self):
-        for condition in ("unowned", "hidden", "obscured"):
+        for condition in ("unowned", "hidden", "disabled-owner", "changed-pid", "obscured"):
             with self.subTest(condition=condition):
                 native = self.click_native()
                 if condition == "unowned":
                     native.owned_pids.clear()
                 elif condition == "hidden":
                     native.user.IsWindowVisible.return_value = False
+                elif condition == "disabled-owner":
+                    native.user.IsWindowEnabled.side_effect = lambda window: window != 10
+                elif condition == "changed-pid":
+                    identities = iter([1234, 4321])
+                    def changed(_window, pointer):
+                        ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD)).contents.value = next(identities)
+                        return 100
+                    native.user.GetWindowThreadProcessId.side_effect = changed
                 else:
                     native.user.WindowFromPoint.return_value = 99
                 with self.assertRaises(AssertionError):
                     native.click(55)
                 native.user.SendInput.assert_not_called()
+                if condition != "obscured":
+                    native.user.SetWindowPos.assert_not_called()
+                else:
+                    self.assertTrue(all(call.args[0] == 10 for call in native.user.SetWindowPos.call_args_list))
+
+    def test_click_retains_owned_pin_after_async_foreground_change_without_replay(self):
+        native = self.click_native()
+        def input_queued(*_):
+            native.user.GetForegroundWindow.return_value = 99  # Runner console activates asynchronously.
+            return 3
+        native.user.SendInput.side_effect = input_queued
+        native.input_state.side_effect = lambda _: {"rootIsForeground": native.user.GetForegroundWindow() == 10}
+        native.click(55)
+        self.assertTrue(native.topmost)
+        self.assertFalse(native.report["nativeClicks"][0]["after"]["rootIsForeground"])
+        native.user.SendInput.assert_called_once()
+        self.assertEqual([call.args[1].value for call in native.user.SetWindowPos.call_args_list],
+                         [ctypes.c_void_p(-1).value])
+
+    def test_denied_or_ineffective_pin_cannot_inject_mouse_input(self):
+        for result in (False, True):
+            with self.subTest(api_result=result):
+                native = self.click_native()
+                native.user.SetWindowPos.side_effect = None
+                native.user.SetWindowPos.return_value = result
+                with self.assertRaisesRegex(RuntimeError, "input z-order"):
+                    native.click(55)
+                native.user.SendInput.assert_not_called()
+
+    def test_capture_preserves_pinned_dialog_and_restores_only_its_temporary_lift(self):
+        for pinned in (False, True):
+            for focus in (False, True):
+                for fails in (False, True):
+                    with self.subTest(pinned=pinned, focus=focus, fails=fails):
+                        native = self.click_native()
+                        native.topmost = pinned
+                        def pixels(*_args, **_kwargs):
+                            self.assertEqual(native.topmost, pinned or focus)
+                            if fails:
+                                raise AssertionError("Native window bounds are unavailable")
+                            return {"file": "owned-dialog.png"}
+                        native._capture_pixels = Mock(side_effect=pixels)
+                        with patch.object(smoke.time, "sleep"):
+                            if fails:
+                                with self.assertRaisesRegex(AssertionError, "bounds"):
+                                    native.capture(10, Path("owned-dialog.png"), focus=focus)
+                            else:
+                                native.capture(10, Path("owned-dialog.png"), focus=focus)
+                        self.assertEqual(native.topmost, pinned)
+                        expected = [ctypes.c_void_p(-1).value, ctypes.c_void_p(-2).value] if focus and not pinned else []
+                        self.assertEqual([call.args[1].value for call in native.user.SetWindowPos.call_args_list], expected)
+                        if not focus:
+                            native.user.SetForegroundWindow.assert_not_called()
 
     def test_unavailable_foreground_stops_without_injecting_input(self):
         native = self.click_native()

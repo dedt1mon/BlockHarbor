@@ -19,12 +19,12 @@ PUBLIC_MANIFEST = "public-release-assets.json"
 REPOSITORY = "dedt1mon/BlockHarbor"
 
 
-def public_names(version):
+def public_names(version, *, include_linux=True):
     if not re.fullmatch(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})", version):
         raise ValueError("A stable release version is required")
     return [
         f"BlockHarbor-Setup-{version}.exe",
-        f"BlockHarbor-Setup-Linux-x86_64-{version}-test.flatpak",
+        *([f"BlockHarbor-Setup-Linux-x86_64-{version}-test.flatpak"] if include_linux else []),
         "BlockHarbor.exe",
         "BlockHarbor-update.json",
         "BlockHarbor-signatures.json",
@@ -67,13 +67,15 @@ def verify_sums(directory, filename, names):
     return rows
 
 
-def prepare(directory, version, source_sha):
-    names = public_names(version)
+def prepare(directory, version, source_sha, *, include_linux=True):
+    names = public_names(version, include_linux=include_linux)
     if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
         raise ValueError("The exact source commit is required")
     directory = Path(directory)
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Release directory must be a real directory")
+    if not include_linux:
+        return prepare_windows(directory, version, names)
     linux_source = f"BlockHarbor-{version}-linux-x86_64-test.flatpak"
     platform = [linux_source, f"BlockHarbor-{version}-platform-testing-README.txt",
                 f"BlockHarbor-{version}-platform-evidence.zip",
@@ -119,13 +121,37 @@ def prepare(directory, version, source_sha):
     return names
 
 
+def prepare_windows(directory, version, names):
+    """Verify the existing Windows gates without inventing platform evidence.
+
+    Paused platform packages are never selected from an earlier release or
+    inferred from files left in the output directory. Existing updater filenames
+    and its checksum contract stay identical to the previous Windows releases.
+    """
+    manifest = directory / PUBLIC_MANIFEST
+    if manifest.exists() or manifest.is_symlink():
+        raise ValueError("Refusing to overwrite a staged public release: " + PUBLIC_MANIFEST)
+    verify_sums(directory, "SHA256SUMS.txt", names[:-1])
+    update = read_json(directory / "BlockHarbor-update.json")
+    if (update.get("version") != version or update.get("installer") != {
+            "name": names[0], "size": regular(directory / names[0]).stat().st_size,
+            "sha256": digest(directory / names[0])}):
+        raise ValueError("Update metadata does not match the verified installer")
+    with manifest.open("x", encoding="utf-8", newline="\n") as target:
+        json.dump(names, target, indent=2)
+        target.write("\n")
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True, type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--sha", required=True)
+    parser.add_argument("--windows-only", action="store_true",
+                        help="Publish Windows only while optional platform releases are paused")
     args = parser.parse_args()
-    names = prepare(args.directory, args.version, args.sha)
+    names = prepare(args.directory, args.version, args.sha, include_linux=not args.windows_only)
     print(json.dumps({"status": "PASS", "sourceCommit": args.sha, "publicAssets": names}))
 
 

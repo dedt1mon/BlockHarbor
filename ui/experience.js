@@ -1,3 +1,8 @@
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhExperienceText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhExperienceHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
 /* Local preferences, diagnostics, skins and screenshots. */
 (() => {
   let buildQuery = "", onlyFavorites = false;
@@ -17,7 +22,7 @@
   let appearanceDraft = null, appearanceSaver = null;
   let appearanceSaveStatus = {state: "saved"};
   const query = (action, p = {}) => api("/api/feature?" + new URLSearchParams({action, ...p}));
-  const date = (v) => v ? new Date(v * 1000).toLocaleString("ru-RU", {dateStyle:"short",timeStyle:"short"}) : "—";
+  const date = (v) => v ? new Date(v * 1000).toLocaleString(globalThis.BlockHarborI18n?.locale || "ru-RU", {dateStyle:"short",timeStyle:"short"}) : "—";
   const media = (digest) => /^[a-f0-9]{64}$/.test(digest || "") ? "/api/media/" + digest + ".png" : "";
   const expButton = (action, text, icon = "settings", extra = "") => `<button type="button" class="btn" data-experience="${action}" ${extra}>${ic(icon)}${text}</button>`;
   function currentPreferences() {
@@ -34,9 +39,9 @@
     if (!el) return;
     const status = appearanceSaveStatus.state;
     el.dataset.saveState = status;
-    el.textContent = status === "error" ? "Сохранение оформления не подтверждено. Повтори сохранение."
-      : status === "pending" || status === "saving" ? "Сохраняем изменения…"
-      : "Изменения сохраняются автоматически.";
+    el.textContent = status === "error" ? (bhExperienceText("Сохранение оформления не подтверждено. Повтори сохранение."))
+      : status === "pending" || status === "saving" ? (bhExperienceText("Сохраняем изменения…"))
+      : (bhExperienceText("Изменения сохраняются автоматически."));
     const retry = document.querySelector('[data-experience="retryPreferences"]');
     if (retry) retry.hidden = status !== "error";
   }
@@ -83,9 +88,9 @@
     let timeout;
     try {
       await Promise.race([appearanceSaver.flush(), new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(Error("Сохранение оформления не подтверждено. Проверь подключение и повтори закрытие.")), 5000);
+        timeout = setTimeout(() => reject(Error((bhExperienceText("Сохранение оформления не подтверждено. Проверь подключение и повтори закрытие.")))), 5000);
       })]);
-      if (appearanceSaveStatus.state !== "saved") throw Error("Сохранение оформления не подтверждено. Повтори сохранение перед закрытием.");
+      if (appearanceSaveStatus.state !== "saved") throw Error((bhExperienceText("Сохранение оформления не подтверждено. Повтори сохранение перед закрытием.")));
     } catch (error) {
       appearanceSaveStatus = {...appearanceSaveStatus, state: "error", error};
       showAppearanceSaveStatus();
@@ -137,7 +142,7 @@
     const bell = document.querySelector(".notification-bell");
     if (bell) {
       bell.querySelector(".notification-dot").hidden = unread === 0;
-      const label = "История уведомлений" + (unread ? " · непрочитанных: " + unread : "");
+      const label = (bhExperienceText("История уведомлений")) + (unread ? (bhExperienceText(" · непрочитанных: ")) + unread : "");
       bell.setAttribute("aria-label", label);
       bell.title = label;
     }
@@ -153,8 +158,8 @@
     clearArrival();
     const request = ++notificationRequest;
     const requestedAt = notificationObservation;
-    modal("История уведомлений", '<section class="notification-panel"><p role="status">Загружаем уведомления…</p></section>', {
-      headerActions: expButton("clearNotifications", "Очистить", "trash", "disabled"),
+    modal((bhExperienceText("История уведомлений")), (bhExperienceText('<section class="notification-panel"><p role="status">Загружаем уведомления…</p></section>')), {
+      headerActions: expButton("clearNotifications", (bhExperienceText("Очистить")), "trash", "disabled"),
     });
     const host = document.querySelector(".notification-panel");
     const current = () => request === notificationRequest && host.isConnected && $("#dialog").open;
@@ -162,14 +167,14 @@
     try { data = await query("experienceNotifications"); }
     catch (error) {
       if (current()) {
-        host.innerHTML = `<p class="notification-read-error" role="alert">${esc(error.message)}</p><button class="btn" type="button" data-notifications-retry>${ic("refresh")}Повторить</button>`;
+        host.innerHTML = (bhExperienceHtml)`<p class="notification-read-error" role="alert">${esc(error.message)}</p><button class="btn" type="button" data-notifications-retry>${ic("refresh")}Повторить</button>`;
         host.querySelector("[data-notifications-retry]").onclick = () => notifications().catch(e => notice(e.message, true));
       }
       return;
     }
     if (!current()) return;
     const items = data.items || [];
-    host.innerHTML = `<div class="notification-history" aria-label="Уведомления">${items.length ? items.map(n => `<article class="notification-item ${esc(n.level)}${n.read ? "" : " unread"}"><div class="notification-heading"><time datetime="${new Date(n.created * 1000).toISOString()}">${date(n.created)}</time>${n.read ? "" : '<span class="notification-new">Новое</span>'}</div><p>${esc(n.message)}</p></article>`).join("") : '<p class="note">История пока пуста.</p>'}</div><div class="dialog-actions"><button class="btn" type="button" data-notifications-refresh hidden>${ic("refresh")}Показать новые</button></div><p class="notification-read-error" role="status" hidden></p>`;
+    host.innerHTML = (bhExperienceHtml)`<div class="notification-history" aria-label="Уведомления">${items.length ? items.map(n => `<article class="notification-item ${esc(n.level)}${n.read ? "" : " unread"}"><div class="notification-heading"><time datetime="${new Date(n.created * 1000).toISOString()}">${date(n.created)}</time>${n.read ? "" : (bhExperienceText('<span class="notification-new">Новое</span>'))}</div><p>${esc(n.message)}</p></article>`).join("") : (bhExperienceText('<p class="note">История пока пуста.</p>'))}</div><div class="dialog-actions"><button class="btn" type="button" data-notifications-refresh hidden>${ic("refresh")}Показать новые</button></div><p class="notification-read-error" role="status" hidden></p>`;
     document.querySelector('#dialogHeaderActions [data-experience="clearNotifications"]').disabled = !items.length;
     host.querySelector("[data-notifications-refresh]").onclick = () => notifications().catch(e => notice(e.message, true));
     if (notificationObservation === requestedAt) observeNotifications(data.unread);
@@ -185,7 +190,7 @@
         if (current()) {
           const message = host.querySelector(".notification-read-error");
           message.hidden = false;
-          message.textContent = "Не удалось сохранить прочтение: " + error.message;
+          message.textContent = (bhExperienceText("Не удалось сохранить прочтение: ")) + error.message;
         }
         return;
       }
@@ -202,14 +207,14 @@
           if (current()) {
             const message = host.querySelector(".notification-read-error");
             message.hidden = false;
-            message.textContent = "Не удалось обновить счётчик уведомлений: " + error.message;
+            message.textContent = (bhExperienceText("Не удалось обновить счётчик уведомлений: ")) + error.message;
           }
         }
       }
     }
   }
   function filterBar() {
-    return `<div class="build-filter"><label class="search-field">${ic("search")}<input class="field" id="buildSearch" placeholder="Найти сборку…" value="${esc(buildQuery)}" aria-label="Поиск сборок"></label><label class="inline-check"><input id="onlyFavorites" type="checkbox" ${onlyFavorites?"checked":""}>Избранное</label></div><p id="buildFilterEmpty" class="note" hidden>По этим условиям сборки не найдены.</p>`;
+    return (bhExperienceHtml)`<div class="build-filter"><label class="search-field">${ic("search")}<input class="field" id="buildSearch" placeholder="Найти сборку…" value="${esc(buildQuery)}" aria-label="Поиск сборок"></label><label class="inline-check"><input id="onlyFavorites" type="checkbox" ${onlyFavorites?"checked":""}>Избранное</label></div><p id="buildFilterEmpty" class="note" hidden>По этим условиям сборки не найдены.</p>`;
   }
   function filterRows() {
     let count = 0;
@@ -224,7 +229,7 @@
   function settingsPanel() {
     const p = currentPreferences();
     const colors = window.AppearanceColors.resolve(p);
-    const colorField = (key, title) => `<fieldset class="appearance-color"><legend>${title}</legend>
+    const colorField = (key, title) => (bhExperienceHtml)`<fieldset class="appearance-color"><legend>${title}</legend>
       <div class="appearance-color-fields"><button type="button" class="field appearance-swatch" id="${key}Picker" data-color-picker="${key}" data-color-title="${title}" data-color-value="${colors[key]}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${key}Popover" aria-label="${title}: выбрать оттенок ${colors[key].toUpperCase()}"><span class="appearance-swatch-fill" aria-hidden="true"></span>${ic("down")}</button></div>
       <div class="appearance-popover" id="${key}Popover" data-color-popover="${key}" role="dialog" aria-labelledby="${key}PopoverTitle" hidden>
         <div class="appearance-popover-heading"><strong id="${key}PopoverTitle">${title}</strong><button type="button" class="appearance-color-close" data-color-close aria-label="Закрыть выбор цвета">${ic("close")}</button></div>
@@ -234,7 +239,7 @@
         <label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"></label>
         <div class="appearance-color-status"><span data-color-coordinates></span></div>
       </div></fieldset>`;
-    return `<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", "Основной фон")}${colorField("surfaceColor", "Панели и меню")}${colorField("accentColor", "Цвет акцента")}${colorField("textColor", "Цвет текста")}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("resetPreferences","По умолчанию","refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite">Изменения сохраняются автоматически.</p>${expButton("retryPreferences","Повторить сохранение","refresh","hidden")}</div></section>`;
+    return (bhExperienceHtml)`<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", (bhExperienceText("Основной фон")))}${colorField("surfaceColor", (bhExperienceText("Панели и меню")))}${colorField("accentColor", (bhExperienceText("Цвет акцента")))}${colorField("textColor", (bhExperienceText("Цвет текста")))}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("resetPreferences",(bhExperienceText("По умолчанию")),"refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite">Изменения сохраняются автоматически.</p>${expButton("retryPreferences",(bhExperienceText("Повторить сохранение")),"refresh","hidden")}</div></section>`;
   }
   function mountColorPickers() {
     colorModels.clear();
@@ -274,7 +279,7 @@
       const input = document.querySelector(`#${key}Hex`);
       if (!input) return null;
       const color = window.AppearanceColors.normalizeHex(input.value);
-      input.setCustomValidity(color ? "" : "Укажи HEX-код: #RRGGBB, например #24303A.");
+      input.setCustomValidity(color ? "" : (bhExperienceText("Укажи HEX-код: #RRGGBB, например #24303A.")));
       input.setAttribute("aria-invalid", String(!color));
       if (!color) {
         if (report) {
@@ -307,7 +312,7 @@
     colorModels.set(key, model);
     button.dataset.colorValue = color;
     button.querySelector(".appearance-swatch-fill").style.background = color;
-    button.setAttribute("aria-label", `${button.dataset.colorTitle}: выбрать оттенок ${color.toUpperCase()}`);
+    button.setAttribute("aria-label", (bhExperienceHtml)`${button.dataset.colorTitle}: выбрать оттенок ${color.toUpperCase()}`);
     panel.style.setProperty("--picker-hue", `hsl(${model.h} 100% 50%)`);
     const marker = panel.querySelector(".appearance-color-marker");
     marker.style.left = model.s + "%";
@@ -372,7 +377,7 @@
     applyColorModel(key, model);
   }
   function wardrobe() {
-    return `<section class="panel wardrobe-panel"><div class="wardrobe-heading"><h3>Гардероб</h3>${expButton("saveSkin","Сохранить текущий скин","plus")}</div><p id="gameWardrobeHint" class="note" hidden></p><div id="wardrobe" class="wardrobe-grid"><p class="note">Загружаем сохранённые скины…</p></div></section>`;
+    return (bhExperienceHtml)`<section class="panel wardrobe-panel"><div class="wardrobe-heading"><h3>Гардероб</h3>${expButton("saveSkin",(bhExperienceText("Сохранить текущий скин")),"plus")}</div><p id="gameWardrobeHint" class="note" hidden></p><div id="wardrobe" class="wardrobe-grid"><p class="note">Загружаем сохранённые скины…</p></div></section>`;
   }
   async function loadWardrobe() {
     const el = $("#wardrobe"); if (!el) return;
@@ -383,11 +388,11 @@
         // Keep actionable availability feedback without repeating game-menu
         // instructions beneath the wardrobe on every visit.
         hint.textContent = game.supported
-          ? game.ready ? "" : game.running ? "Для подключения гардероба один раз перезапусти сборку." : "Гардероб подключится при запуске сборки."
+          ? game.ready ? "" : game.running ? (bhExperienceText("Для подключения гардероба один раз перезапусти сборку.")) : (bhExperienceText("Гардероб подключится при запуске сборки."))
           : game.hint || "";
         hint.hidden = !hint.textContent;
       }
-      el.innerHTML = data.wardrobe.length ? data.wardrobe.map(s=>`<article class="wardrobe-card">${media(s.preview)?`<img src="${media(s.preview)}" alt="" loading="lazy">`:ic("user")}<strong>${esc(s.name)}</strong><small>${s.model==="slim"?"Slim":"Classic"}</small><div class="wardrobe-actions">${expButton("useSkin","Надеть","check",`data-skin="${esc(s.id)}"`)}${expButton("deleteSkin","Удалить","trash",`data-skin="${esc(s.id)}" ${wardrobeDeletes.has(s.id) ? "disabled" : ""}`)}</div></article>`).join("") : '<p class="note">В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.</p>';
+      el.innerHTML = data.wardrobe.length ? data.wardrobe.map(s=>`<article class="wardrobe-card">${media(s.preview)?`<img src="${media(s.preview)}" alt="" loading="lazy">`:ic("user")}<strong>${esc(s.name)}</strong><small>${s.model==="slim"?"Slim":"Classic"}</small><div class="wardrobe-actions">${expButton("useSkin",(bhExperienceText("Надеть")),"check",`data-skin="${esc(s.id)}"`)}${expButton("deleteSkin",(bhExperienceText("Удалить")),"trash",`data-skin="${esc(s.id)}" ${wardrobeDeletes.has(s.id) ? "disabled" : ""}`)}</div></article>`).join("") : (bhExperienceText('<p class="note">В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.</p>'));
     } catch(e) { if(el.isConnected) el.textContent = e.message; }
   }
   function galleryState(pid) {
@@ -395,12 +400,12 @@
     return galleries.get(pid);
   }
   function gallery() {
-    if (!active()) return head("Скриншоты") + '<div class="empty">У вас пока нет скриншотов</div>';
-    return head("Скриншоты", homeBuildPicker()) + `<div id="galleryControls" class="gallery-controls" aria-label="Управление скриншотами"></div><div id="screenshots" class="gallery-grid"><div class="empty">Читаем снимки…</div></div>`;
+    if (!active()) return head((bhExperienceText("Скриншоты"))) + (bhExperienceText('<div class="empty">У вас пока нет скриншотов</div>'));
+    return head((bhExperienceText("Скриншоты")), homeBuildPicker()) + (bhExperienceHtml)`<div id="galleryControls" class="gallery-controls" aria-label="Управление скриншотами"></div><div id="screenshots" class="gallery-grid"><div class="empty">Читаем снимки…</div></div>`;
   }
   function screenshotActions(pid, name, token) {
     const attributes = `data-gallery-name="${esc(name)}" data-gallery-token="${esc(token)}" data-gallery-profile="${esc(pid)}" ${galleryState(pid).busy ? "disabled" : ""}`;
-    return `<button type="button" class="btn gallery-icon gallery-download" data-experience="downloadScreenshot" ${attributes} title="Скачать в Загрузки" aria-label="Скачать ${esc(name)} в Загрузки">${ic("download")}</button><button type="button" class="btn gallery-icon gallery-delete" data-experience="deleteScreenshot" ${attributes} title="Удалить скриншот" aria-label="Удалить ${esc(name)}">${ic("trash")}</button>`;
+    return (bhExperienceHtml)`<button type="button" class="btn gallery-icon gallery-download" data-experience="downloadScreenshot" ${attributes} title="Скачать в Загрузки" aria-label="Скачать ${esc(name)} в Загрузки">${ic("download")}</button><button type="button" class="btn gallery-icon gallery-delete" data-experience="deleteScreenshot" ${attributes} title="Удалить скриншот" aria-label="Удалить ${esc(name)}">${ic("trash")}</button>`;
   }
   function updateGallerySelection(pid) {
     const data = galleryState(pid);
@@ -416,7 +421,7 @@
       checkbox.closest(".gallery-card")?.classList.toggle("selected", checkbox.checked);
     }
     const count = $("#gallerySelectionCount"), remove = document.querySelector('[data-experience="deleteSelectedScreenshots"]');
-    if (count) count.textContent = "Выбрано: " + data.selected.size;
+    if (count) count.textContent = (bhExperienceText("Выбрано: ")) + data.selected.size;
     if (remove) remove.disabled = data.busy || !data.selected.size;
     const trash = document.querySelector('[data-experience="screenshotTrash"]');
     if (trash) trash.disabled = data.busy || !data.trash.length;
@@ -439,9 +444,9 @@
       const data = galleryState(p.id);
       data.images = result.images; data.trash = result.trash || [];
       for (const [name, token] of data.selected) if (!data.images.some(x=>x.name===name && x.token===token)) data.selected.delete(name);
-      $("#galleryControls").innerHTML = `<label class="inline-check"><input type="checkbox" data-gallery-all ${!data.images.length?"disabled":""}>Выбрать все показанные</label><span id="gallerySelectionCount" aria-live="polite"></span><div class="actions">${expButton("deleteSelectedScreenshots","Удалить выбранные","trash",'disabled')}${expButton("screenshotTrash", "Удалённые" + (data.trash.length ? " · " + data.trash.reduce((n,x)=>n+x.count,0) : ""), "folder", !data.trash.length?"disabled":"")}</div>`;
-      el.innerHTML = data.images.length ? data.images.map(x=>`<figure class="gallery-card"><img class="gallery-photo" src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${esc(x.token)}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><div class="gallery-file-actions">${screenshotActions(p.id, x.name, x.token)}</div></div></figcaption></figure>`).join("") : '<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>';
-      if (result.total > result.limit) el.insertAdjacentHTML("beforeend", `<p class="note gallery-limit">Показаны последние ${esc(result.limit)} снимков. Выбор относится только к ним; после удаления появятся следующие.</p>`);
+      $("#galleryControls").innerHTML = (bhExperienceHtml)`<label class="inline-check"><input type="checkbox" data-gallery-all ${!data.images.length?"disabled":""}>Выбрать все показанные</label><span id="gallerySelectionCount" aria-live="polite"></span><div class="actions">${expButton("deleteSelectedScreenshots",(bhExperienceText("Удалить выбранные")),"trash",'disabled')}${expButton("screenshotTrash", (bhExperienceText("Удалённые")) + (data.trash.length ? " · " + data.trash.reduce((n,x)=>n+x.count,0) : ""), "folder", !data.trash.length?"disabled":"")}</div>`;
+      el.innerHTML = data.images.length ? data.images.map(x=>(bhExperienceHtml)`<figure class="gallery-card"><img class="gallery-photo" src="${media(x.image)}" alt="${esc(x.name)}" loading="lazy"><figcaption><span>${esc(x.name)}</span><small>${date(x.modified)} · ${fmt(x.size)}</small><div class="gallery-card-actions"><label class="inline-check"><input type="checkbox" data-gallery-select="${esc(x.name)}" data-gallery-token="${esc(x.token)}" aria-label="Выбрать ${esc(x.name)}">Выбрать</label><div class="gallery-file-actions">${screenshotActions(p.id, x.name, x.token)}</div></div></figcaption></figure>`).join("") : (bhExperienceText('<div class="empty">Снимков пока нет. В Minecraft нажми F2.</div>'));
+      if (result.total > result.limit) el.insertAdjacentHTML("beforeend", (bhExperienceHtml)`<p class="note gallery-limit">Показаны последние ${esc(result.limit)} снимков. Выбор относится только к ним; после удаления появятся следующие.</p>`);
       setGalleryBusy(p.id, data.busy);
     } catch(e) { if(el.isConnected && request === galleryRequest) el.textContent = e.message; }
   }
@@ -464,7 +469,7 @@
     notice(error ? error.message : result.message, Boolean(error || result?.skipped?.length));
   }
   function deleteScreenshots(pid, images, button) {
-    if (!images.length) return notice("Сначала выбери скриншоты.", true);
+    if (!images.length) return notice((bhExperienceText("Сначала выбери скриншоты.")), true);
     return changeScreenshots(pid, "experienceDeleteScreenshots", {images}, button, {images});
   }
   async function downloadScreenshot(button) {
@@ -474,7 +479,7 @@
     setGalleryBusy(pid, true);
     try {
       const result = await act("experienceDownloadScreenshot", {id: pid, name: button.dataset.galleryName, token: button.dataset.galleryToken});
-      if (result.ok !== true) throw Error("Лаунчер не подтвердил сохранение скриншота в «Загрузки».");
+      if (result.ok !== true) throw Error((bhExperienceText("Лаунчер не подтвердил сохранение скриншота в «Загрузки».")));
       window.DownloadArrivalUI?.complete(arrival);
     } finally {
       setGalleryBusy(pid, false);
@@ -482,11 +487,11 @@
   }
   function screenshotTrash(pid) {
     const data = galleryState(pid), profile = state.profiles.find(p=>p.id===pid);
-    modal("Удалённые скриншоты · " + (profile?.name || "Сборка"), `<p class="note">Восстановление вернёт снимки в галерею. Существующие файлы с такими же именами сохраняются. Удаление из этого списка нельзя отменить.</p><div class="gallery-trash" tabindex="0" aria-label="Удалённые скриншоты">${data.trash.length ? data.trash.map(batch=>`<section class="gallery-trash-batch"><div><strong>${date(batch.created)}</strong><small>${esc(batch.count)} файлов · ${fmt(batch.size)}</small><details><summary>Имена файлов</summary><ul class="gallery-file-list">${batch.names.map(name=>`<li>${esc(name)}</li>`).join("")}</ul></details></div><div class="gallery-trash-actions">${expButton("restoreScreenshots", "Восстановить", "refresh", `data-gallery-profile="${esc(pid)}" data-gallery-batch="${esc(batch.id)}" ${data.busy ? "disabled" : ""}`)}${expButton("purgeScreenshots", "Удалить", "trash", `data-gallery-profile="${esc(pid)}" data-gallery-batch="${esc(batch.id)}" data-gallery-token="${esc(batch.token || "")}" ${data.busy ? "disabled" : ""}`)}</div></section>`).join("") : '<p class="note">Удалённых снимков нет.</p>'}</div>`);
+    modal((bhExperienceText("Удалённые скриншоты · ")) + (profile?.name || (bhExperienceText("Сборка"))), (bhExperienceHtml)`<p class="note">Восстановление вернёт снимки в галерею. Существующие файлы с такими же именами сохраняются. Удаление из этого списка нельзя отменить.</p><div class="gallery-trash" tabindex="0" aria-label="Удалённые скриншоты">${data.trash.length ? data.trash.map(batch=>(bhExperienceHtml)`<section class="gallery-trash-batch"><div><strong>${date(batch.created)}</strong><small>${esc(batch.count)} файлов · ${fmt(batch.size)}</small><details><summary>Имена файлов</summary><ul class="gallery-file-list">${batch.names.map(name=>`<li>${esc(name)}</li>`).join("")}</ul></details></div><div class="gallery-trash-actions">${expButton("restoreScreenshots", (bhExperienceText("Восстановить")), "refresh", `data-gallery-profile="${esc(pid)}" data-gallery-batch="${esc(batch.id)}" ${data.busy ? "disabled" : ""}`)}${expButton("purgeScreenshots", (bhExperienceText("Удалить")), "trash", `data-gallery-profile="${esc(pid)}" data-gallery-batch="${esc(batch.id)}" data-gallery-token="${esc(batch.token || "")}" ${data.busy ? "disabled" : ""}`)}</div></section>`).join("") : (bhExperienceText('<p class="note">Удалённых снимков нет.</p>'))}</div>`);
   }
   function purgeScreenshots(pid, batchId, token, button) {
     const batch = galleryState(pid).trash.find(item => item.id === batchId);
-    if (!token || token !== batch?.token) return notice("Обнови галерею и выбери удалённые скриншоты заново.", true);
+    if (!token || token !== batch?.token) return notice((bhExperienceText("Обнови галерею и выбери удалённые скриншоты заново.")), true);
     return changeScreenshots(pid, "experiencePurgeScreenshots", {batch: batchId, token}, button);
   }
   async function loadBuildErrors() {
@@ -506,9 +511,9 @@
         const rows = group.events.map(event =>
           `<li><strong>${esc(event.stage)}</strong><small>${esc(date(event.created))}</small><pre>${esc(event.evidence)}</pre></li>`
         ).join("");
-        return `<article class="diagnostic-finding"><div class="line"><h3>${esc(group.title)}</h3><small>${esc(date(last.created))}</small></div><p>${esc(group.advice)}</p><details><summary>Подробности (${group.events.length})</summary><ul class="build-error-events">${rows}</ul></details></article>`;
+        return (bhExperienceHtml)`<article class="diagnostic-finding"><div class="line"><h3>${esc(group.title)}</h3><small>${esc(date(last.created))}</small></div><p>${esc(group.advice)}</p><details><summary>Подробности (${group.events.length})</summary><ul class="build-error-events">${rows}</ul></details></article>`;
       }).join("");
-      list.innerHTML = groups || '<p class="empty">Пока нет записанных ошибок.</p>';
+      list.innerHTML = groups || (bhExperienceText('<p class="empty">Пока нет записанных ошибок.</p>'));
       snapshot.throughId = data.lastId;
       snapshot.loaded = Number.isSafeInteger(data.lastId) && data.lastId >= 0;
     } catch (error) {
@@ -542,12 +547,12 @@
     }
   }
   function showDiagnosticResults(p, data) {
-    modal("Диагностика · " + p.name, `<p class="note">${esc(data.notice)}</p>${data.findings.length ? data.findings.map(f=>`<section class="diagnostic-finding"><div class="line"><h3>${esc(f.title)}</h3><span class="pill">${f.confidence==="high"?"Конкретный признак":"Возможная причина"}</span></div><p>${esc(f.advice)}</p><small>${esc(f.source)}</small><pre>${esc(f.evidence.join("\n"))}</pre></section>`).join("") : `<div class="empty">${data.empty?"Журнал ещё не создан. Сначала запусти сборку.":"Известных признаков ошибки не найдено. Это не гарантирует совместимость всех модов."}</div>`}<div class="actions diagnostic-actions" role="group" aria-label="Действия проверки сборки">${expButton("report","Посмотреть отчёт","folder")}<button class="btn" data-experience="manageDiagnosticBuild" data-experience-profile="${p.id}">${ic("layers")}Управлять содержимым</button></div>`);
+    modal((bhExperienceText("Диагностика · ")) + p.name, (bhExperienceHtml)`<p class="note">${esc(data.notice)}</p>${data.findings.length ? data.findings.map(f=>`<section class="diagnostic-finding"><div class="line"><h3>${esc(f.title)}</h3><span class="pill">${f.confidence==="high"?(bhExperienceText("Конкретный признак")):(bhExperienceText("Возможная причина"))}</span></div><p>${esc(f.advice)}</p><small>${esc(f.source)}</small><pre>${esc(f.evidence.join("\n"))}</pre></section>`).join("") : `<div class="empty">${data.empty?(bhExperienceText("Журнал ещё не создан. Сначала запусти сборку.")):(bhExperienceText("Известных признаков ошибки не найдено. Это не гарантирует совместимость всех модов."))}</div>`}<div class="actions diagnostic-actions" role="group" aria-label="Действия проверки сборки">${expButton("report",(bhExperienceText("Посмотреть отчёт")),"folder")}<button class="btn" data-experience="manageDiagnosticBuild" data-experience-profile="${p.id}">${ic("layers")}Управлять содержимым</button></div>`);
   }
   async function diagnosticsBox(pid) {
     const p = pid ? state.profiles.find(x => x.id === pid) : active();
-    if (!p) return notice("Сборка для диагностики не найдена.", true);
-    modal("Диагностика · " + p.name, '<p id="diagnosticLoading">Читаем журнал и метаданные установленных модов…</p>');
+    if (!p) return notice((bhExperienceText("Сборка для диагностики не найдена.")), true);
+    modal((bhExperienceText("Диагностика · ")) + p.name, (bhExperienceText('<p id="diagnosticLoading">Читаем журнал и метаданные установленных модов…</p>')));
     const el = $("#diagnosticLoading");
     const data = await query("diagnostics", {id: p.id});
     if (!el.isConnected) return;
@@ -559,7 +564,7 @@
     const p = active();
     if (action === "showBuildErrors") {
       const pid = el.dataset.experienceProfile;
-      if (!state.profiles.some(item => item.id === pid)) return notice("Сборка для этой записи не найдена.", true);
+      if (!state.profiles.some(item => item.id === pid)) return notice((bhExperienceText("Сборка для этой записи не найдена.")), true);
       await act("select", {id:pid});
       kind = "errors";
       return navigateFresh("addons");
@@ -601,13 +606,13 @@
       }
     }
     if (action === "saveSkin") {
-      if (profileDraft?.file || (profileDraft && profileDraft.model !== state.model)) return notice("Сначала сохрани параметры профиля, чтобы добавить выбранный скин в гардероб.", true);
-      if (!state.skin) return notice("Сначала выбери и сохрани скин игрока.", true);
-      modal("Сохранить скин в гардероб", '<form id="wardrobeSave" class="stack"><label>Название<input class="field" id="wardrobeName" maxlength="60" value="Мой скин" required></label><button class="btn main" type="submit">Сохранить</button></form>');
-      $("#wardrobeSave").onsubmit = async e=>{e.preventDefault();try{await act("experienceSaveSkin",{name:$("#wardrobeName").value});closeDialog();await loadWardrobe();notice("Скин добавлен в гардероб.");}catch(e){notice(e.message,true);}}; return;
+      if (profileDraft?.file || (profileDraft && profileDraft.model !== state.model)) return notice((bhExperienceText("Сначала сохрани параметры профиля, чтобы добавить выбранный скин в гардероб.")), true);
+      if (!state.skin) return notice((bhExperienceText("Сначала выбери и сохрани скин игрока.")), true);
+      modal((bhExperienceText("Сохранить скин в гардероб")), (bhExperienceText('<form id="wardrobeSave" class="stack"><label>Название<input class="field" id="wardrobeName" maxlength="60" value="Мой скин" required></label><button class="btn main" type="submit">Сохранить</button></form>')));
+      $("#wardrobeSave").onsubmit = async e=>{e.preventDefault();try{await act("experienceSaveSkin",{name:$("#wardrobeName").value});closeDialog();await loadWardrobe();notice((bhExperienceText("Скин добавлен в гардероб.")));}catch(e){notice(e.message,true);}}; return;
     }
     if (action === "useSkin") {
-      if (profileJob || profileSubmission) return notice("Дождись сохранения параметров профиля.", true);
+      if (profileJob || profileSubmission) return notice((bhExperienceText("Дождись сохранения параметров профиля.")), true);
       const draft = characterDraft(), file = draft.file, revision = draft.revisions.model;
       const result = await act("experienceUseSkin", {skin:el.dataset.skin});
       state = await api("/api/state");
@@ -618,7 +623,7 @@
         draft.dirty.model = false;
       }
       render();
-      return notice(result.message || "Скин выбран для следующего запуска.");
+      return notice(result.message || (bhExperienceText("Скин выбран для следующего запуска.")));
     }
     if (action === "deleteSkin") {
       const id = el.dataset.skin;
@@ -629,7 +634,7 @@
       try {
         await act("experienceDeleteSkin", {skin: id});
         await loadWardrobe();
-        notice("Скин убран из гардероба.");
+        notice((bhExperienceText("Скин убран из гардероба.")));
       } finally {
         wardrobeDeletes.delete(id);
         for (const button of document.querySelectorAll('[data-experience="deleteSkin"]')) {
@@ -640,11 +645,11 @@
       }
       return;
     }
-    if (action === "report") return modal("Отчёт для проверки", `<div class="diagnostic-report"><p>Проверь текст перед передачей другому человеку. Токены, типичные адреса и пути пользователя скрыты автоматически; мод может записывать сведения в произвольном формате.</p><textarea class="field report-text" id="diagnosticReport" spellcheck="false">${esc(report)}</textarea><div class="actions diagnostic-actions diagnostic-report-actions" role="group" aria-label="Действия с отчётом">${expButton("backToDiagnostics","Вернуться обратно","back")}${expButton("saveReport","Сохранить отчёт","download")}</div></div>`, {size: "large"});
+    if (action === "report") return modal((bhExperienceText("Отчёт для проверки")), (bhExperienceHtml)`<div class="diagnostic-report"><p>Проверь текст перед передачей другому человеку. Токены, типичные адреса и пути пользователя скрыты автоматически; мод может записывать сведения в произвольном формате.</p><textarea class="field report-text" id="diagnosticReport" spellcheck="false">${esc(report)}</textarea><div class="actions diagnostic-actions diagnostic-report-actions" role="group" aria-label="Действия с отчётом">${expButton("backToDiagnostics",(bhExperienceText("Вернуться обратно")),"back")}${expButton("saveReport",(bhExperienceText("Сохранить отчёт")),"download")}</div></div>`, {size: "large"});
     if (action === "backToDiagnostics") {
       const previous = diagnosticSession;
       const profile = state.profiles.find(item => item.id === previous?.profileId);
-      if (!profile) return notice("Результат предыдущей проверки недоступен.", true);
+      if (!profile) return notice((bhExperienceText("Результат предыдущей проверки недоступен.")), true);
       report = $("#diagnosticReport")?.value ?? report;
       return showDiagnosticResults(profile, previous.data);
     }
@@ -725,6 +730,6 @@
   // The existing picker performs format/compatibility checks for dropped files too.
   document.addEventListener("dragover",e=>{if(view==="addons"&&Object.hasOwn(kinds,kind)&&e.dataTransfer?.types.includes("Files")){e.preventDefault();if($("#filePick"))$("#view").classList.add("drop-ready");}});
   document.addEventListener("dragleave",e=>{if(!e.relatedTarget)$("#view").classList.remove("drop-ready");});
-  document.addEventListener("drop",e=>{if(view!=="addons"||!e.dataTransfer?.files.length)return;e.preventDefault();if(!Object.hasOwn(kinds,kind))return notice("Открой вкладку модов, шейдеров или ресурс-паков.",true);$("#view").classList.remove("drop-ready");const input=$("#filePick");if(!input)return notice("Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов.",true);input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change"));});
+  document.addEventListener("drop",e=>{if(view!=="addons"||!e.dataTransfer?.files.length)return;e.preventDefault();if(!Object.hasOwn(kinds,kind))return notice((bhExperienceText("Открой вкладку модов, шейдеров или ресурс-паков.")),true);$("#view").classList.remove("drop-ready");const input=$("#filePick");if(!input)return notice((bhExperienceText("Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов.")),true);input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change"));});
   window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,flushPreferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){closeColorPicker();preferences();mountColorPickers();showAppearanceSaveStatus();updateMemoryStepper();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
 })();

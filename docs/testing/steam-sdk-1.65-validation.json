@@ -1,0 +1,201 @@
+{
+  "scope": "SDK API compilation on Linux, Windows x64 cross compilation, and absent-client guards on Linux; native Windows and live Steam multiplayer acceptance not run",
+  "sdkArchive": {
+    "name": "steamworks_sdk_165.zip",
+    "bytes": 25023007,
+    "sha256": "8c42792e09100988e31e3dc069de2eb1bc60702a0445bb37298ba0c54067c202",
+    "entries": 270,
+    "unpackedBytes": 56915034
+  },
+  "nativeBuild": {
+    "schema": 1,
+    "mode": "development-480",
+    "appId": 480,
+    "target": "linux-x86_64",
+    "sdkVersion": "1.65",
+    "productionReady": false,
+    "steamTwoClientAcceptance": "NOT_RUN",
+    "sdkHeaderSha256": "2e936125192e54277657bc022688694c9e5ec40801d4e4fcdd939724b80d3670",
+    "sources": {
+      "steam_helper.cpp": "4b82c96050010d261dd9421b64bc74fc24052eddfd98877a1340a0ea89959897",
+      "wire.hpp": "20de37790055c4532320bbcacaa5f2c898d917e04d807f53875b942e9d199b90"
+    },
+    "files": {
+      "blockharbor-steam-dev": {
+        "size": 73488,
+        "sha256": "6c2df89504faa427c1e33f5689f7a90e4b15766c7b8c92f987ded4ee51a6648d"
+      },
+      "libsteam_api.so": {
+        "size": 385840,
+        "sha256": "eb2dd015b84177cf4f4326fe578aab375fd8931bbbd719c7492420d9777007fe"
+      },
+      "steam_appid.txt": {
+        "size": 4,
+        "sha256": "66c342932aa7c18f7bf1fa212aa011069fc2e50e0c7e9e4c73fcaa6851854c47"
+      }
+    },
+    "sdkTerms": "https://partner.steamgames.com/documentation/sdk_access_agreement/"
+  },
+  "checks": [
+    {
+      "arguments": [],
+      "exitCode": 64,
+      "stdoutBytes": 0,
+      "expected": true,
+      "steamClientPresent": false
+    },
+    {
+      "arguments": [
+        "--development-480"
+      ],
+      "exitCode": 69,
+      "stdoutBytes": 0,
+      "expected": true,
+      "steamClientPresent": false
+    }
+  ],
+  "windowsCompilation": "PASS: cross compilation on Linux with LLVM-MinGW",
+  "twoSteamClients": "NOT_RUN",
+  "minecraftJoin": "NOT_RUN",
+  "lifecycleRegression": {
+    "scope": "Actual native helper compiled with handwritten asynchronous API doubles; no Steam network",
+    "scenarios": 7,
+    "status": "PASS",
+    "test": "tests/test_steam_adapter_lifecycle.py"
+  },
+  "nativeWindowsRuntime": "NOT_RUN",
+  "steamInitializationOnWindows": "NOT_RUN",
+  "windowsCrossBuild": {
+    "schema": 1,
+    "mode": "development-480",
+    "appId": 480,
+    "target": "windows-x64",
+    "sdkVersion": "1.65",
+    "productionReady": false,
+    "steamTwoClientAcceptance": "NOT_RUN",
+    "sdkHeaderSha256": "2e936125192e54277657bc022688694c9e5ec40801d4e4fcdd939724b80d3670",
+    "sources": {
+      "steam_helper.cpp": "4b82c96050010d261dd9421b64bc74fc24052eddfd98877a1340a0ea89959897",
+      "wire.hpp": "20de37790055c4532320bbcacaa5f2c898d917e04d807f53875b942e9d199b90"
+    },
+    "files": {
+      "blockharbor-steam-dev.exe": {
+        "size": 1510912,
+        "sha256": "67867edda4edd055a375b9767361041c0f178f30d4b6ce0a5c6c2b1fc81f6247"
+      },
+      "steam_api64.dll": {
+        "size": 319128,
+        "sha256": "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d"
+      },
+      "steam_appid.txt": {
+        "size": 4,
+        "sha256": "66c342932aa7c18f7bf1fa212aa011069fc2e50e0c7e9e4c73fcaa6851854c47"
+      }
+    },
+    "sdkTerms": "https://partner.steamgames.com/documentation/sdk_access_agreement/",
+    "verificationScope": "Cross compilation on Linux; native Windows runtime NOT_RUN",
+    "sourceCommit": "d159306cc33c79432f697d0f4d455847c811254c",
+    "sourceTree": "cdaed7ed9cec0a6c191ce10c230250abcf05a99f",
+    "buildHost": {
+      "system": "Linux",
+      "machine": "x86_64"
+    },
+    "compiler": {
+      "version": [
+        "clang version 23.1.7 (https://github.com/llvm/llvm-project.git 6532c21545b74e8dbc62183785d397da73e2442e)",
+        "Target: x86_64-w64-windows-gnu",
+        "Thread model: posix"
+      ],
+      "upstreamCommit": "10242c0ae0aa9b25d29b26065d04165da17d1f90",
+      "download": {
+        "upstream": "https://github.com/mstorsjo/llvm-mingw",
+        "release": "20261202",
+        "releaseUrl": "https://github.com/mstorsjo/llvm-mingw/releases/tag/20261202",
+        "asset": "llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz",
+        "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz",
+        "size": 84052328,
+        "sha256": "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b",
+        "hashSource": "GitHub release asset digest",
+        "downloadVerified": true,
+        "archiveEntries": 7854,
+        "uncompressedBytes": 633200728
+      },
+      "staticCppRuntime": true
+    },
+    "checks": {
+      "crossCompilation": "PASS",
+      "peArchitecture": "PASS",
+      "dllImportInspection": "PASS",
+      "nativeWindowsRuntime": "NOT_RUN",
+      "steamInitialization": "NOT_RUN",
+      "twoSteamClients": "NOT_RUN",
+      "minecraftJoin": "NOT_RUN",
+      "receiptValidation": "PASS: inspect_build on Linux with Windows filename selection; executable NOT_RUN",
+      "independentPeInspection": "PASS: GNU objdump PE/import tables agree with LLVM readobj",
+      "remoteSourceTree": "PASS: GitHub commit tree equals the local build source tree"
+    },
+    "pe": {
+      "blockharbor-steam-dev.exe": {
+        "format": "PE32+",
+        "machine": "AMD64",
+        "machineValue": 34404,
+        "sections": 14,
+        "timestamp": 0,
+        "subsystem": 3,
+        "dllCharacteristics": 33120,
+        "dynamicBase": true,
+        "highEntropyVA": true,
+        "nxCompat": true,
+        "isDll": false
+      },
+      "steam_api64.dll": {
+        "format": "PE32+",
+        "machine": "AMD64",
+        "machineValue": 34404,
+        "sections": 7,
+        "timestamp": 1785535552,
+        "subsystem": 2,
+        "dllCharacteristics": 352,
+        "dynamicBase": true,
+        "highEntropyVA": true,
+        "nxCompat": true,
+        "isDll": true
+      }
+    },
+    "imports": {
+      "blockharbor-steam-dev.exe": [
+        "steam_api64.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-private-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "KERNEL32.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-multibyte-l1-1-0.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll"
+      ],
+      "steam_api64.dll": [
+        "KERNEL32.dll",
+        "ADVAPI32.dll",
+        "SHELL32.dll"
+      ]
+    },
+    "compileFlags": [
+      "-std=c++17",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-static",
+      "-Wl,--no-insert-timestamp,--nxcompat,--dynamicbase,--high-entropy-va"
+    ],
+    "remoteSourceCommit": "538fa66a36d7c537e96da42593b142edf3581142",
+    "remoteSourceTree": "cdaed7ed9cec0a6c191ce10c230250abcf05a99f",
+    "remoteSourceUrl": "https://github.com/dedt1mon/BlockHarbor/commit/538fa66a36d7c537e96da42593b142edf3581142"
+  }
+}

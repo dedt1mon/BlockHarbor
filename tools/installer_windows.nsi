@@ -15,6 +15,22 @@ ManifestDPIAware true
 !define APP_REG "Software\BlockHarbor"
 !define UNINSTALL_REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
 
+; Only build_installer.py --diagnostic-failure-codes opts an audit build in.
+; Ordinary builds emit exactly the historical exit 2 at every failure guard.
+; Success/cancel codes, guard conditions, Abort and cleanup remain unchanged.
+!ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+    !if ${BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES} != 1
+        !error "BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES must be 1 when explicitly enabled"
+    !endif
+!endif
+!macro BHFailureExit CODE
+    !ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+        SetErrorLevel ${CODE}
+    !else
+        SetErrorLevel 2
+    !endif
+!macroend
+
 Name "BlockHarbor"
 OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\BlockHarbor"
@@ -24,11 +40,6 @@ SetFont "Segoe UI" 9
 Icon "${ICON_FILE}"
 UninstallIcon "${ICON_FILE}"
 VIProductVersion "${APP_VERSION}.0"
-VIAddVersionKey /LANG=1049 "ProductName" "BlockHarbor"
-VIAddVersionKey /LANG=1049 "FileDescription" "Установщик BlockHarbor"
-VIAddVersionKey /LANG=1049 "FileVersion" "${APP_VERSION}"
-VIAddVersionKey /LANG=1049 "ProductVersion" "${APP_VERSION}"
-VIAddVersionKey /LANG=1049 "LegalCopyright" "BlockHarbor"
 
 ; Sign the generated uninstaller before NSIS embeds it in setup. The builder
 ; supplies only the fixed Python helper, never a publisher-defined shell command.
@@ -71,6 +82,11 @@ Var PrivacyUpdatesCheckbox
 Var PrivacySkinOverride
 Var PrivacyUpdatesOverride
 Var PrivacyTemp
+Var InterfaceLanguage
+Var LanguageValid
+Var LanguageFallback
+Var LanguageExplicit
+Var LanguageTemp
 
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
@@ -97,15 +113,15 @@ Var PrivacyTemp
 !define MUI_CUSTOMFUNCTION_GUIINIT ThemeInit
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.ThemeInit
 !define MUI_CUSTOMFUNCTION_ABORT ConfirmSetupAbort
-!define MUI_WELCOMEPAGE_TITLE "Установка BlockHarbor"
-!define MUI_WELCOMEPAGE_TEXT "Мастер установит BlockHarbor для текущего пользователя Windows и добавит его в меню «Пуск».$\r$\n$\r$\nПеред обновлением закрой Minecraft и прежний BlockHarbor. Сборки и миры хранятся в твоём профиле Windows."
-!define MUI_DIRECTORYPAGE_TEXT_TOP "Выбери папку для приложения BlockHarbor. Сборки, моды и миры находятся в данных пользователя."
+!define MUI_WELCOMEPAGE_TITLE "$(BH_WelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(BH_WelcomeBody)"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(BH_DirectoryBody)"
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Запустить BlockHarbor"
+!define MUI_FINISHPAGE_RUN_TEXT "$(BH_Launch)"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchBlockHarbor
-!define MUI_FINISHPAGE_TITLE "BlockHarbor установлен"
+!define MUI_FINISHPAGE_TITLE "$(BH_InstalledTitle)"
 !define MUI_FINISHPAGE_TEXT_LARGE
-!define MUI_FINISHPAGE_TEXT "Открой BlockHarbor через меню «Пуск» или ярлык на рабочем столе.$\r$\n$\r$\nПри первом запуске лаунчер подготовит свои компоненты. После выбора сборки и нажатия «Играть» он загрузит подходящую Java и файлы Minecraft."
+!define MUI_FINISHPAGE_TEXT "$(BH_InstalledBody)"
 
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
@@ -130,13 +146,15 @@ UninstPage custom un.RemoveDataPage un.RemoveDataLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.FreeThemeButtons
 !insertmacro MUI_UNPAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "BlockHarbor удалён"
+!define MUI_FINISHPAGE_TITLE "$(BH_RemovedTitle)"
 !define MUI_FINISHPAGE_TEXT "$UninstallFinishText"
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.FreeThemeButtons
 !insertmacro MUI_UNPAGE_FINISH
-!insertmacro MUI_LANGUAGE "Russian"
+; The builder validates all eight catalogs and writes this include as UTF-8
+; with BOM. Standard NSIS/MUI pages and our own pages share the same language.
+!include "${LOCALE_INCLUDE}"
 
 ; Paint the actual native controls, including check/radio states, focus, hover
 ; and modal warnings. Keep exactly one explicit DLL reference. Direct function
@@ -235,7 +253,7 @@ FunctionEnd
 Function ConfirmSetupAbort
     ; MUI owns .onUserAbort. Abort from its custom callback cancels closing
     ; and returns to the current page; only an explicit Yes allows exit.
-    !insertmacro BHMessageBox MB_YESNO|MB_ICONEXCLAMATION "Отменить установку BlockHarbor?$\r$\nНажми «Нет», чтобы вернуться к мастеру установки." "/SD IDNO IDYES confirmed"
+    !insertmacro BHMessageBox MB_YESNO|MB_ICONEXCLAMATION "$(BH_CancelSetup)" "/SD IDNO IDYES confirmed"
     Abort
     confirmed:
 FunctionEnd
@@ -247,8 +265,8 @@ Function ${PREFIX}AcquireSetupLock
     StrCpy $SetupMutex $0
     ${If} $0 == 0
     ${OrIf} $1 == 183
-        !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "Установка или удаление BlockHarbor уже выполняется. Дождись завершения этого окна." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "$(BH_SetupBusy)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_SETUP_LOCK}
         Call ${PREFIX}CloseTheme
         Abort
     ${EndIf}
@@ -291,19 +309,186 @@ Function ${PREFIX}RequireClosed
     !endif
     Return
     busy:
-    !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "BlockHarbor сейчас запущен или его файл используется. Закрой лаунчер и Minecraft, затем нажми «Повторить». Если окно уже закрыто, дождись завершения фонового процесса." "/SD IDCANCEL IDRETRY retry"
-    SetErrorLevel 2
+    !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BH_LauncherBusy)" "/SD IDCANCEL IDRETRY retry"
+    !insertmacro BHFailureExit ${BH_FAILURE_LAUNCHER_BUSY}
     Abort
 FunctionEnd
 !macroend
 !insertmacro RequireClosed ""
 !insertmacro RequireClosed "un."
 
+; The launcher writes a UTF-16LE BOM INI snapshot after saving its own setting.
+; ReadINIStr uses the Unicode Windows INI API; an uninstaller or upgrade must
+; follow this snapshot before falling back to the previous installer's choice.
+!macro InterfaceLanguageFunctions PREFIX
+Function ${PREFIX}LanguageCodeToID
+    StrCpy $LanguageValid 1
+    ${Switch} $InterfaceLanguage
+        ${Case} "ru"
+            StrCpy $LANGUAGE 1049
+            ${Break}
+        ${Case} "en"
+            StrCpy $LANGUAGE 1033
+            ${Break}
+        ${Case} "de"
+            StrCpy $LANGUAGE 1031
+            ${Break}
+        ${Case} "es"
+            StrCpy $LANGUAGE 1034
+            ${Break}
+        ${Case} "fr"
+            StrCpy $LANGUAGE 1036
+            ${Break}
+        ${Case} "pt-BR"
+            StrCpy $LANGUAGE 1046
+            ${Break}
+        ${Case} "pl"
+            StrCpy $LANGUAGE 1045
+            ${Break}
+        ${Case} "zh-CN"
+            StrCpy $LANGUAGE 2052
+            ${Break}
+        ${Default}
+            StrCpy $LanguageValid 0
+    ${EndSwitch}
+FunctionEnd
+
+Function ${PREFIX}LanguageIDToCode
+    StrCpy $LanguageValid 1
+    ${Switch} $LANGUAGE
+        ${Case} 1049
+            StrCpy $InterfaceLanguage "ru"
+            ${Break}
+        ${Case} 1033
+            StrCpy $InterfaceLanguage "en"
+            ${Break}
+        ${Case} 1031
+            StrCpy $InterfaceLanguage "de"
+            ${Break}
+        ${Case} 1034
+            StrCpy $InterfaceLanguage "es"
+            ${Break}
+        ${Case} 1036
+            StrCpy $InterfaceLanguage "fr"
+            ${Break}
+        ${Case} 1046
+            StrCpy $InterfaceLanguage "pt-BR"
+            ${Break}
+        ${Case} 1045
+            StrCpy $InterfaceLanguage "pl"
+            ${Break}
+        ${Case} 2052
+            StrCpy $InterfaceLanguage "zh-CN"
+            ${Break}
+        ${Default}
+            StrCpy $LANGUAGE 1033
+            StrCpy $InterfaceLanguage "en"
+            StrCpy $LanguageValid 0
+    ${EndSwitch}
+FunctionEnd
+
+Function ${PREFIX}LoadLanguage
+    StrCpy $LanguageFallback $LANGUAGE
+    ClearErrors
+    ReadRegDWORD $0 HKCU "${APP_REG}" "InstallerLanguage"
+    ${IfNot} ${Errors}
+        StrCpy $LANGUAGE $0
+        Call ${PREFIX}LanguageIDToCode
+        ${If} $LanguageValid != 1
+            StrCpy $LANGUAGE $LanguageFallback
+        ${EndIf}
+    ${EndIf}
+    ReadINIStr $InterfaceLanguage "$LOCALAPPDATA\BlockHarbor\language-preferences.ini" "interface" "language"
+    Call ${PREFIX}LanguageCodeToID
+    Call ${PREFIX}LanguageIDToCode
+    ClearErrors
+FunctionEnd
+!macroend
+!insertmacro InterfaceLanguageFunctions ""
+!insertmacro InterfaceLanguageFunctions "un."
+
+Function ChooseLanguage
+    Call LoadLanguage
+    ${If} $AutoUpdate == 1
+        Return
+    ${EndIf}
+    StrCpy $LanguageExplicit 0
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/LANG=" $InterfaceLanguage
+    ${IfNot} ${Errors}
+        Call LanguageCodeToID
+        ${If} $LanguageValid != 1
+            !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_InvalidLanguage)" "/SD IDOK"
+            !insertmacro BHFailureExit ${BH_FAILURE_INVALID_LANGUAGE}
+            Call CloseTheme
+            Abort
+        ${EndIf}
+        StrCpy $LanguageExplicit 1
+    ${EndIf}
+    Call LanguageIDToCode
+    ${If} $LanguageExplicit == 1
+        Return
+    ${EndIf}
+    IfSilent language_done
+    ; Native Unicode LangDLL keeps keyboard and accessibility semantics. The
+    ; already loaded private theme paints its real buttons, text and ComboBox
+    ; in the same dark/green palette as every following wizard page.
+    LangDLL::LangDialog "BlockHarbor · Language" "$(BH_LanguagePrompt)" AF ${MUI_LANGDLL_LANGUAGES} "" 9 "Segoe UI"
+    Pop $LANGUAGE
+    ${If} $LANGUAGE == "cancel"
+        SetErrorLevel 1
+        Call CloseTheme
+        Abort
+    ${EndIf}
+    Call LanguageIDToCode
+    language_done:
+FunctionEnd
+
+Function SaveLanguageChoice
+    Call LanguageIDToCode
+    ClearErrors
+    WriteRegDWORD HKCU "${APP_REG}" "InstallerLanguage" $LANGUAGE
+    ${If} ${Errors}
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_LanguageSaveError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_LANGUAGE_REGISTRY}
+        Abort
+    ${EndIf}
+    ; A launcher that already has a saved language keeps it. It consumes this
+    ; literal-only seed once for a fresh profile. Updates never create a seed.
+    ${If} $AutoUpdate == 1
+        Return
+    ${EndIf}
+    IfSilent language_saved
+    CreateDirectory "$LOCALAPPDATA\BlockHarbor"
+    GetTempFileName $LanguageTemp "$LOCALAPPDATA\BlockHarbor"
+    FileOpen $0 "$LanguageTemp" w
+    ${If} ${Errors}
+        Goto language_save_failed
+    ${EndIf}
+    FileWrite $0 '{$\"format$\":1,$\"language$\":$\"$InterfaceLanguage$\"}'
+    FileClose $0
+    ${If} ${Errors}
+        Goto language_save_failed
+    ${EndIf}
+    System::Call 'kernel32::MoveFileExW(w "$LanguageTemp", w "$LOCALAPPDATA\BlockHarbor\installer-language.json", i 9) i .r0'
+    ${If} $0 == 0
+        Goto language_save_failed
+    ${EndIf}
+    StrCpy $LanguageTemp ""
+    Return
+    language_save_failed:
+    Delete "$LanguageTemp"
+    !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_LanguageSaveError)" "/SD IDOK"
+    !insertmacro BHFailureExit ${BH_FAILURE_LANGUAGE_HANDOFF}
+    Abort
+    language_saved:
+FunctionEnd
+
 Function .onInit
     SetShellVarContext current
     SetRegView 64
     Call LoadTheme
-    Call AcquireSetupLock
     StrCpy $AutoUpdate 0
     ${GetParameters} $0
     ClearErrors
@@ -312,11 +497,13 @@ Function .onInit
         StrCpy $AutoUpdate 1
         SetSilent silent
         IfFileExists "$INSTDIR\BlockHarbor.exe" automatic_target_ready
-        SetErrorLevel 2
+        !insertmacro BHFailureExit ${BH_FAILURE_AUTOUPDATE_TARGET_MISSING}
         Call CloseTheme
         Abort
         automatic_target_ready:
     ${EndIf}
+    Call ChooseLanguage
+    Call AcquireSetupLock
     StrCpy $DesktopShortcut 1
     StrCpy $PrivacySkinDisabled 0
     StrCpy $PrivacyUpdatesDisabled 0
@@ -355,21 +542,21 @@ Function .onInit
 FunctionEnd
 
 Function PrivacyPage
-    !insertmacro MUI_HEADER_TEXT "Приватность" "Необязательные сетевые функции можно отключить."
+    !insertmacro MUI_HEADER_TEXT "$(BH_PrivacyTitle)" "$(BH_PrivacySubtitle)"
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
         Abort
     ${EndIf}
-    ${NSD_CreateLabel} 0 0 100% 68u "При обмене общими скинами сервис BlockHarbor получает и публикует ник, изображение и модель скина. GitHub получает запросы проверки обновлений, IP-адрес и версию лаунчера.$\r$\nВход Microsoft и загрузка компонентов обращаются к выбранным службам. Сборка публикуется только по команде игрока.$\r$\nСохранённые настройки останутся прежними, если не менять выбор."
+    ${NSD_CreateLabel} 0 0 100% 68u "$(BH_PrivacyBody)"
     Pop $0
-    ${NSD_CreateCheckbox} 0 75u 100% 20u "Отключить обмен общими никами и скинами"
+    ${NSD_CreateCheckbox} 0 75u 100% 20u "$(BH_DisableSkinSharing)"
     Pop $PrivacySkinCheckbox
     ${NSD_SetState} $PrivacySkinCheckbox $PrivacySkinDisabled
-    ${NSD_CreateCheckbox} 0 100u 100% 20u "Отключить автоматические проверки и обновления"
+    ${NSD_CreateCheckbox} 0 100u 100% 20u "$(BH_DisableAutomaticUpdates)"
     Pop $PrivacyUpdatesCheckbox
     ${NSD_SetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
-    ${NSD_CreateLink} 0 122u 100% 16u "Полная политика приватности"
+    ${NSD_CreateLink} 0 122u 100% 16u "$(BH_PrivacyPolicy)"
     Pop $0
     ${NSD_OnClick} $0 OpenPrivacyPolicy
     Call ApplyTheme
@@ -426,29 +613,29 @@ Function SavePrivacyChoices
     Return
     privacy_choices_failed:
     Delete "$PrivacyTemp"
-    !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось сохранить выбор приватности. Проверь доступ к папке данных и повтори установку. Автоматический запуск BlockHarbor отменён." "/SD IDOK"
-    SetErrorLevel 2
+    !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_PrivacySaveError)" "/SD IDOK"
+    !insertmacro BHFailureExit ${BH_FAILURE_PRIVACY_HANDOFF}
     Abort
     privacy_choices_done:
 FunctionEnd
 
 Function ShortcutPage
-    !insertmacro MUI_HEADER_TEXT "Ярлыки и закрепление" "BlockHarbor появится в списке приложений меню «Пуск»."
+    !insertmacro MUI_HEADER_TEXT "$(BH_ShortcutTitle)" "$(BH_ShortcutSubtitle)"
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
         Abort
     ${EndIf}
-    ${NSD_CreateCheckbox} 0 10u 100% 16u "Создать ярлык на рабочем столе"
+    ${NSD_CreateCheckbox} 0 10u 100% 16u "$(BH_DesktopShortcut)"
     Pop $DesktopCheckbox
     ${NSD_SetState} $DesktopCheckbox $DesktopShortcut
-    ${NSD_CreateCheckbox} 0 39u 100% 16u "Закрепление на панели задач"
+    ${NSD_CreateCheckbox} 0 39u 100% 16u "$(BH_TaskbarPin)"
     Pop $TaskbarPinCheckbox
     ${NSD_SetState} $TaskbarPinCheckbox $TaskbarPinHelp
-    ${NSD_CreateCheckbox} 0 65u 100% 16u "Закрепление в меню «Пуск» (начальный экран)"
+    ${NSD_CreateCheckbox} 0 65u 100% 16u "$(BH_StartPin)"
     Pop $StartPinCheckbox
     ${NSD_SetState} $StartPinCheckbox $StartPinHelp
-    ${NSD_CreateLabel} 0 96u 100% 35u "Для выбранных вариантов после установки появятся инструкция и кнопка открытия ярлыка. Закрепление выполняется через меню Windows."
+    ${NSD_CreateLabel} 0 96u 100% 35u "$(BH_ShortcutBody)"
     Pop $0
     Call ApplyTheme
     nsDialogs::Show
@@ -470,30 +657,30 @@ Function PinHelpPage
     ${AndIf} $StartPinHelp != 1
         Abort
     ${EndIf}
-    !insertmacro MUI_HEADER_TEXT "Закрепление в Windows" "BlockHarbor установлен. Выбери закрепление в меню Windows."
+    !insertmacro MUI_HEADER_TEXT "$(BH_PinTitle)" "$(BH_PinSubtitle)"
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
         Abort
     ${EndIf}
-    ${NSD_CreateLabel} 0 2u 100% 30u "Нажми клавишу Win, введи BlockHarbor и щёлкни по найденному приложению правой кнопкой мыши. Затем выбери:"
+    ${NSD_CreateLabel} 0 2u 100% 30u "$(BH_PinBody)"
     Pop $0
     StrCpy $PinActions ""
     ${If} $TaskbarPinHelp == 1
-        StrCpy $PinActions "• «Закрепить на панели задач»"
+        StrCpy $PinActions "$(BH_PinTaskbarAction)"
     ${EndIf}
     ${If} $StartPinHelp == 1
         ${If} $PinActions != ""
             StrCpy $PinActions "$PinActions$\r$\n$\r$\n"
         ${EndIf}
-        StrCpy $PinActions "$PinActions• «Закрепить на начальном экране» — меню «Пуск»"
+        StrCpy $PinActions "$PinActions$(BH_PinStartAction)"
     ${EndIf}
     ${NSD_CreateLabel} 0 40u 100% 42u "$PinActions"
     Pop $0
-    ${NSD_CreateButton} 0 88u 100% 18u "Показать ярлык BlockHarbor в Проводнике"
+    ${NSD_CreateButton} 0 88u 100% 18u "$(BH_ShowShortcut)"
     Pop $0
     ${NSD_OnClick} $0 OpenInstalledShortcut
-    ${NSD_CreateLabel} 0 114u 100% 26u "После закрепления вернись сюда и нажми «Далее». Этот шаг можно пропустить и завершить установку."
+    ${NSD_CreateLabel} 0 114u 100% 26u "$(BH_PinFinishBody)"
     Pop $0
     ; Installation is already complete. Leave only the forward route to Finish.
     GetDlgItem $0 $HWNDPARENT 2
@@ -511,7 +698,7 @@ Function OpenInstalledShortcut
         Return
     ${EndIf}
     shortcut_missing:
-    !insertmacro BHMessageBox MB_OK|MB_ICONINFORMATION "Не удалось показать ярлык. Нажми Win, введи BlockHarbor и выбери закрепление в контекстном меню найденного приложения." "/SD IDOK"
+    !insertmacro BHMessageBox MB_OK|MB_ICONINFORMATION "$(BH_ShortcutError)" "/SD IDOK"
 FunctionEnd
 
 Function LaunchBlockHarbor
@@ -523,7 +710,7 @@ Function LaunchBlockHarbor
         SetOutPath "$INSTDIR"
         Exec '"$INSTDIR\BlockHarbor.exe"'
     ${Else}
-        !insertmacro BHMessageBox MB_OK|MB_ICONINFORMATION "Установка завершена. Открой BlockHarbor обычным щелчком по ярлыку в меню «Пуск», чтобы игра работала с твоим Steam." "/SD IDOK"
+        !insertmacro BHMessageBox MB_OK|MB_ICONINFORMATION "$(BH_ElevatedFinish)" "/SD IDOK"
     ${EndIf}
 FunctionEnd
 
@@ -573,24 +760,24 @@ Section "BlockHarbor" SEC_APP
     StrCpy $PendingFile "$INSTDIR\BlockHarbor.pending.exe"
     CopyFiles /SILENT "$PLUGINSDIR\BlockHarbor.exe" "$PendingFile"
     ${If} ${Errors}
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось записать приложение в выбранную папку. Проверь свободное место и доступ к папке, затем повтори установку." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_WriteAppError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_APPLICATION_COPY}
         Abort
     ${EndIf}
     commit:
     ; Same-volume replacement keeps the old executable intact if Windows refuses.
     System::Call 'kernel32::MoveFileExW(w "$PendingFile", w "$INSTDIR\BlockHarbor.exe", i 9) i .r0'
     ${If} $0 == 0
-        !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Не удалось обновить файл BlockHarbor. Закрой запущенное приложение и проверь доступ к папке установки." "/SD IDCANCEL IDRETRY commit"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BH_ReplaceAppError)" "/SD IDCANCEL IDRETRY commit"
+        !insertmacro BHFailureExit ${BH_FAILURE_APPLICATION_REPLACE}
         Abort
     ${EndIf}
     StrCpy $PendingFile ""
     ClearErrors
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     ${If} ${Errors}
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось создать программу удаления. Повтори установку в доступную для записи папку." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_WriteUninstallerError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_UNINSTALLER_WRITE}
         Abort
     ${EndIf}
 
@@ -601,7 +788,8 @@ Section "BlockHarbor" SEC_APP
         ClearErrors
         CreateDirectory "$SMPROGRAMS\BlockHarbor"
         CreateShortcut "$SMPROGRAMS\BlockHarbor\BlockHarbor.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
-        CreateShortcut "$SMPROGRAMS\BlockHarbor\Удалить BlockHarbor.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
+        !insertmacro BHDeleteUninstallShortcuts
+        CreateShortcut "$SMPROGRAMS\BlockHarbor\$(BH_UninstallShortcut).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
         ${If} $DesktopShortcut == 1
             CreateShortcut "$DESKTOP\BlockHarbor.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
         ${Else}
@@ -629,10 +817,11 @@ Section "BlockHarbor" SEC_APP
         WriteRegStr HKCU "${UNINSTALL_REG}" "URLInfoAbout" "${PROJECT_URL}"
     !endif
     ${If} ${Errors}
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось завершить создание ярлыков или регистрацию приложения. Повтори установку под своей учётной записью Windows." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_RegistrationError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_INSTALL_REGISTRATION}
         Abort
     ${EndIf}
+    Call SaveLanguageChoice
     SetErrorLevel 0
 SectionEnd
 
@@ -640,6 +829,7 @@ Function un.onInit
     SetShellVarContext current
     SetRegView 64
     Call un.LoadTheme
+    Call un.LoadLanguage
     Call un.AcquireSetupLock
     Call un.WaitForLauncherExit
     ; There is deliberately no command-line switch for deleting personal data.
@@ -666,8 +856,8 @@ Function un.WaitForLauncherExit
         System::Call '::$ThemeWaitProc(w r1, w r2) i .r3'
     ${EndIf}
     ${If} $3 != 0
-        !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "BlockHarbor ещё не завершил работу или Windows не разрешила проверить его завершение. Удаление не начато. Закрой лаунчер и Minecraft, затем открой программу удаления снова." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONEXCLAMATION "$(BH_WaitError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_UNINSTALL_OWNER_WAIT}
         Call un.CloseTheme
         Abort
     ${EndIf}
@@ -702,11 +892,11 @@ FunctionEnd
 
 Function un.UpdateUninstallSummary
     ${If} $RemoveData == 1
-        StrCpy $UninstallSummary "Удаляются BlockHarbor и ВСЕ локальные данные из %LOCALAPPDATA%\BlockHarbor. Отменить удаление нельзя.$\r$\nКлючи общих скинов в Windows тоже будут удалены.$\r$\nБез связи с сервисом или прежнего ключа общая запись может остаться."
-        StrCpy $UninstallFinishText "Приложение, ярлыки, локальные данные и ключи общих скинов BlockHarbor удалены.$\r$\n$\r$\nТвои учётные записи Microsoft и Steam сохранены."
+        StrCpy $UninstallSummary "$(BH_RemoveAllSummary)"
+        StrCpy $UninstallFinishText "$(BH_RemovedAllBody)"
     ${Else}
-        StrCpy $UninstallSummary "Будут удалены приложение BlockHarbor и его ярлыки. Сборки, миры, настройки и остальные данные останутся в %LOCALAPPDATA%\BlockHarbor."
-        StrCpy $UninstallFinishText "Приложение BlockHarbor и его ярлыки удалены.$\r$\n$\r$\nСборки, миры, настройки и загруженные компоненты сохранены в %LOCALAPPDATA%\BlockHarbor. Они будут доступны после повторной установки."
+        StrCpy $UninstallSummary "$(BH_RemoveAppSummary)"
+        StrCpy $UninstallFinishText "$(BH_RemovedAppBody)"
     ${EndIf}
 FunctionEnd
 
@@ -715,7 +905,7 @@ Function un.RemoveDataPage
     StrCpy $RemoveData 0
     Abort
     show_options:
-    !insertmacro MUI_HEADER_TEXT "Удаление BlockHarbor" "Выбери, что удалить. По умолчанию данные сохраняются."
+    !insertmacro MUI_HEADER_TEXT "$(BH_RemoveTitle)" "$(BH_RemoveSubtitle)"
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
@@ -725,24 +915,24 @@ Function un.RemoveDataPage
     ${EndIf}
     ; Native dialog navigation follows creation order. Keep the two radios
     ; contiguous: an enabled Static between them consumes the arrow key.
-    ${NSD_CreateFirstRadioButton} 0 0 100% 18u "Удалить только приложение"
+    ${NSD_CreateFirstRadioButton} 0 0 100% 18u "$(BH_RemoveApp)"
     Pop $RemoveAppRadio
-    ${NSD_CreateAdditionalRadioButton} 0 48u 100% 18u "Удалить приложение и все локальные данные"
+    ${NSD_CreateAdditionalRadioButton} 0 48u 100% 18u "$(BH_RemoveAll)"
     Pop $RemoveDataRadio
-    ${NSD_CreateLabel} 12u 21u 94% 24u "Сборки, миры, настройки и загруженные компоненты останутся на компьютере."
+    ${NSD_CreateLabel} 12u 21u 94% 24u "$(BH_KeepDataBody)"
     Pop $0
     ; End the radio group here so Up/Down wrap between the two choices.
     ${NSD_AddStyle} $0 ${WS_GROUP}
-    ${NSD_CreateLabel} 12u 69u 94% 48u "Безвозвратно: сборки, миры, резервные копии, скриншоты, скины, настройки, компоненты и локальные данные входа.$\r$\nКлючи общих скинов в Windows тоже будут удалены.$\r$\nБез связи с сервисом или прежнего ключа общая запись может остаться."
+    ${NSD_CreateLabel} 12u 69u 94% 48u "$(BH_RemoveDataBody)"
     Pop $0
     Call un.CheckRegisteredInstall
     ${If} $RegisteredUninstall == 1
-        ${NSD_CreateLabel} 0 121u 100% 19u "Папка данных: %LOCALAPPDATA%\BlockHarbor.$\r$\nУчётные записи Microsoft и Steam сохранятся."
+        ${NSD_CreateLabel} 0 121u 100% 19u "$(BH_DataLocation)"
         Pop $0
     ${Else}
         StrCpy $RemoveData 0
         EnableWindow $RemoveDataRadio 0
-        ${NSD_CreateLabel} 0 121u 100% 19u "Полная очистка недоступна: эта папка не совпадает с зарегистрированной установкой BlockHarbor."
+        ${NSD_CreateLabel} 0 121u 100% 19u "$(BH_WrongInstallBody)"
         Pop $0
     ${EndIf}
     ${If} $RemoveData == 1
@@ -764,8 +954,8 @@ Function un.RemoveLocalData
     ; Validate again immediately before extraction/launch, not just on the page.
     Call un.CheckRegisteredInstall
     ${If} $RegisteredUninstall != 1
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Удаление остановлено: папка приложения не совпадает с текущей зарегистрированной установкой. Запусти удаление BlockHarbor через «Параметры → Приложения» Windows." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_WrongInstallError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_UNREGISTERED_DATA_REMOVAL}
         Abort
     ${EndIf}
     ClearErrors
@@ -773,8 +963,8 @@ Function un.RemoveLocalData
     SetOutPath "$PLUGINSDIR"
     ${If} ${Errors}
     ${OrIf} $PLUGINSDIR == ""
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось подготовить временную папку для очистки данных. Удаление остановлено. Проверь свободное место и доступ к временной папке Windows." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_CleanupTempError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_TEMP}
         Abort
     ${EndIf}
     ; This executable and the uninstaller run outside the data being removed.
@@ -782,27 +972,27 @@ Function un.RemoveLocalData
     ClearErrors
     File /oname=BlockHarborDataCleanup.exe "${CLEANUP_EXE}"
     ${If} ${Errors}
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось извлечь компонент очистки данных. Удаление остановлено. Проверь свободное место и повтори попытку." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_CleanupExtractError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_EXTRACT}
         Abort
     ${EndIf}
     ClearErrors
-    ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --remove-data --install-dir "$INSTDIR" --owner-window "$HWNDPARENT"' $0
+    ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --remove-data --install-dir "$INSTDIR" --owner-window "$HWNDPARENT" --language "$InterfaceLanguage"' $0
     ${If} ${Errors}
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось запустить компонент очистки данных. Удаление остановлено; ярлыки и регистрация приложения сохранены." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_CleanupRunError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_START}
         Abort
     ${EndIf}
     ${If} $0 == 3
         ; Local full cleanup succeeded, but the authenticated remote DELETE
         ; was not confirmed. Complete application removal and disclose that
         ; outcome on the finish page; do not claim the nickname was released.
-        StrCpy $UninstallFinishText "Приложение, локальные данные и ключи общих скинов в Windows удалены.$\r$\n$\r$\nУдаление общей записи на сервере не подтверждено: сервис недоступен или нет прежнего ключа. Ник может оставаться занят для общего скина.$\r$\n$\r$\nУчётные записи Microsoft и Steam сохранены."
+        StrCpy $UninstallFinishText "$(BH_RemoteRetainedBody)"
     ${ElseIf} $0 != 0
         ; The helper has already displayed the specific error. Do not report a
         ; successful uninstall or unregister an installation after partial work.
-        DetailPrint "Очистка данных не завершена. Удаление остановлено; ярлыки и регистрация приложения сохранены."
-        SetErrorLevel 2
+        DetailPrint "$(BH_CleanupFailed)"
+        !insertmacro BHFailureExit ${BH_FAILURE_CLEANUP_FAILED}
         Abort
     ${EndIf}
 FunctionEnd
@@ -819,8 +1009,8 @@ Section "Uninstall"
     ClearErrors
     Delete "$INSTDIR\BlockHarbor.exe"
     ${If} ${Errors}
-        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "Не удалось удалить файл BlockHarbor. Закрой приложение и повтори удаление." "/SD IDOK"
-        SetErrorLevel 2
+        !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_RemoveAppError)" "/SD IDOK"
+        !insertmacro BHFailureExit ${BH_FAILURE_APPLICATION_REMOVE}
         Abort
     ${EndIf}
     app_removed:
@@ -831,7 +1021,7 @@ Section "Uninstall"
             Delete "$DESKTOP\BlockHarbor.lnk"
         ${EndIf}
         Delete "$SMPROGRAMS\BlockHarbor\BlockHarbor.lnk"
-        Delete "$SMPROGRAMS\BlockHarbor\Удалить BlockHarbor.lnk"
+        !insertmacro BHDeleteUninstallShortcuts
         RMDir "$SMPROGRAMS\BlockHarbor"
         DeleteRegKey HKCU "${UNINSTALL_REG}"
         DeleteRegKey HKCU "${APP_REG}"

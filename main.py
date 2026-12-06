@@ -40,6 +40,7 @@ from launcher import (
     friends,
     game_runs,
     lifecycle,
+    localization,
     loader_catalog,
     modrinth,
     platforms,
@@ -51,6 +52,7 @@ from launcher import (
     skins,
     steam_network,
     staging,
+    system_messages,
     uninstall,
     version_ids,
 )
@@ -81,6 +83,9 @@ from launcher.shared_builds import SharedBuilds
 HERE = Path(__file__).resolve().parent
 STATIC = {
     "/": "index.html",
+    "/i18n-core.js": "i18n-core.js",
+    "/i18n-extra.js": "i18n-extra.js",
+    "/i18n.js": "i18n.js",
     "/app.js": "app.js",
     "/catalog.js": "catalog.js",
     "/batch-install.js": "batch-install.js",
@@ -173,6 +178,7 @@ class App:
         fresh_data = not (Path(root) / "settings.sqlite3").exists()
         self.store = WindowStore(root, recover=False)
         privacy.consume_installer_preferences(self.store)
+        localization.consume_installer_preferences(self.store)
         skin_network.initialize_identity(self.store)
         if fresh_data:
             self.store.set("starterPending", "1")
@@ -555,6 +561,7 @@ class App:
     def state(self):
         s = self.store
         settings = s.settings()
+        language = localization.current(s)
         pid = settings.get("active")
         # A full response already reads the visible profile list below. Reuse
         # one activity/notification snapshot throughout this response instead
@@ -597,13 +604,14 @@ class App:
         estimated = automatic_heap()
         return {
             "appVersion": VERSION,
+            "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
             "experience": {"preferences": self.experience.preferences()},
             **{key: job[key] for key in ("notificationUnread", "notificationLatest")},
             "steamAutoStart": settings.get("steamAutoStart", "0") == "1",
             "skinSharingEnabled": privacy.skin_sharing_enabled(s),
-            "uninstall": uninstall.availability(),
+            "uninstall": system_messages.translate_field(uninstall.availability(), "reason", language),
             "profiles": profiles,
             "deletedProfiles": s.deleted(),
             "active": pid,
@@ -615,19 +623,23 @@ class App:
                 "loader": loader,
                 "canContinue": True,
                 "acknowledged": bool(active and active["steamNoticeAcknowledged"]),
-                "message": e4steam.compatibility(version, loader)["message"] if active else "Сначала создай или выбери сборку.",
+                "message": system_messages.translate(
+                    e4steam.compatibility(version, loader)["message"] if active else "Сначала создай или выбери сборку.",
+                    language,
+                ),
                 "installed": ready,
                 "canEnable": loader == "vanilla" and e4steam.support(version, "fabric"),
-                "reason": ""
-                if supported
-                else (
-                    "Для Steam нужен загрузчик модов."
-                    if loader == "vanilla"
-                    else "Для этой версии и загрузчика нет совместимого комплекта e4steam и Public Servers."
+                "reason": system_messages.translate(
+                    "" if supported else (
+                        "Для Steam нужен загрузчик модов."
+                        if loader == "vanilla"
+                        else "Для этой версии и загрузчика нет совместимого комплекта e4steam и Public Servers."
+                    ), language,
                 ),
             },
             "skinNetwork": bool(aliases.skin_release(version, loader)) or skin_sync.support(version, loader),
-            "skinSharing": skin_network.sharing_status(s, settings.get("nickname", ""))
+            "skinSharing": system_messages.translate_field(
+                skin_network.sharing_status(s, settings.get("nickname", "")), "message", language)
             if settings.get("mode", "local") == "local" else {"state": "official", "message": "", "canPlay": True, "recoverySaved": False},
             "skinSupport": bool(aliases.skin_release(version, loader)),
             "canUseFabricSkin": loader == "vanilla"
@@ -917,6 +929,11 @@ class App:
         # UI state only after job_snapshot releases jobs_lock, and never from
         # the internal job_snapshot used by that installation guard.
         snapshot = self.job_snapshot()
+        language = localization.current(self.store)
+        # Presentation only: internal status, history and arbitrary nested data
+        # remain untouched, and a running operation follows language changes.
+        if "message" in snapshot:
+            snapshot["message"] = system_messages.translate(snapshot["message"], language)
         updates = self.updates.state()
         keys = (
             "current", "channel", "autoEnabled", "autoChecking", "checkedAt",
@@ -942,7 +959,8 @@ class App:
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
-                                      "message": "Компоненты BlockHarbor подготовлены. Лаунчер готов к работе."}
+                                      "message": system_messages.translate(
+                                          "Компоненты BlockHarbor подготовлены. Лаунчер готов к работе.", language)}
                                      if self.bootstrap_prepared else None)
         return snapshot
 
@@ -1281,6 +1299,11 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "settings" and set(p) == {"language"}:
+            # Interface preferences never acquire the Minecraft files lock or
+            # rewrite account, privacy, memory, and launch-mode settings.
+            self.require_mutations_allowed()
+            return {"ok": True, "language": localization.save(self.store, p["language"])}
         if action == "cancelCatalogInstall":
             with self.jobs_lock:
                 if p.get("job") != self.job["id"] or self.job.get("kind") != "catalog-install":
@@ -1473,13 +1496,16 @@ class App:
         elif action == "settings":
             import uuid
 
-            client_id = p.get("clientId", "").strip()
+            client_id = p.get("clientId", s.get("clientId", ""))
+            if not isinstance(client_id, str):
+                raise ValueError("Client ID должен быть в формате UUID.")
+            client_id = client_id.strip()
             if client_id:
                 try:
                     client_id = str(uuid.UUID(client_id))
                 except ValueError:
                     raise ValueError("Client ID должен быть в формате UUID.") from None
-            mode = p.get("mode", "local")
+            mode = p.get("mode", s.get("mode", "local"))
             if mode not in ("local", "direct", "prism"):
                 raise ValueError("Неизвестный режим запуска.")
             if mode == "direct" and not client_id:
@@ -1491,20 +1517,29 @@ class App:
                 memory = int(memory)
                 if not 1024 <= memory <= 32768:
                     raise ValueError("Можно выделить от 1024 до 32768 МБ памяти.")
-            changed_client = client_id != s.get("clientId")
+            changed_client = "clientId" in p and client_id != s.get("clientId")
             steam_auto = p.get("steamAutoStart", s.get("steamAutoStart", "0") == "1")
             if not isinstance(steam_auto, bool):
                 raise ValueError("Подтверди выбор автоматического запуска Steam.")
             skin_sharing = p.get("skinSharingEnabled", privacy.skin_sharing_enabled(s))
             if type(skin_sharing) is not bool:
                 raise ValueError("Выбери, публиковать ли ник и скин для друзей.")
-            s.set_many({"memory": str(memory), "clientId": client_id, "mode": mode,
-                        "steamAutoStart": "1" if steam_auto else "0",
-                        "skinSharingEnabled": "1" if skin_sharing else "0"})
+            normalized = {"memory": str(memory), "clientId": client_id, "mode": mode,
+                          "steamAutoStart": "1" if steam_auto else "0",
+                          "skinSharingEnabled": "1" if skin_sharing else "0"}
+            # An older window has its own account/mode. A partial preferences
+            # save must not publish its omitted local values over newer defaults
+            # selected in another window.
+            values = {key: value for key, value in normalized.items() if key in p}
+            if "language" in p:
+                values["language"] = localization.validate(p["language"])
+            s.set_many(values)
             if changed_client:
                 self.auth_generation += 1
                 self.account = None
             privacy.save_snapshot(s)
+            if "language" in p:
+                localization.save_snapshot(s)
         elif action == "uninstallLauncher":
             if not self.shutdown:
                 raise ValueError("Открой установленный BlockHarbor через его ярлык, чтобы запустить удаление.")
@@ -1853,6 +1888,11 @@ class Handler(BaseHTTPRequestHandler):
     def reply(
         self, code, body, content="application/json; charset=utf-8", cache="no-store"
     ):
+        # Only the dedicated error field of failed API responses is system
+        # text. Never walk successful payloads, logs, metadata, or user fields.
+        if code >= 400 and isinstance(body, dict) and isinstance(body.get("error"), str):
+            body = {**body, "error": system_messages.translate(
+                body["error"], localization.current(self.app.store))}
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
@@ -2030,7 +2070,7 @@ class Handler(BaseHTTPRequestHandler):
                 with lifecycle.bind(self.app.scope):
                     result = compatibility.instance_report(self.app.store, q.get("id", ""),
                                                            refresh=q.get("refresh") == "1")
-                self.reply(200, result)
+                self.reply(200, system_messages.mod_conflicts(result, localization.current(self.app.store)))
             elif u.path == "/api/steam/check":
                 q = parse_qs(u.query)
                 self.reply(200, steam_network.check(self.app.store, q["id"][0]))
@@ -2046,6 +2086,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     _, version, loader = input_profile("Сборка", q.get("version"), q.get("loader"))
                 result = e4steam.compatibility(version, loader, acknowledged=acknowledged)
+                result["message"] = system_messages.translate(
+                    result["message"], localization.current(self.app.store)
+                )
                 if pid is not None:
                     result["id"] = pid
                 self.reply(200, result)

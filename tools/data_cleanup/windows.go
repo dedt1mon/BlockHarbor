@@ -799,8 +799,8 @@ func removeData(installDir string, skinReport *skinCleanupReport) (notice string
 	return "", changed, nil
 }
 
-func message(owner uintptr, text string, errorMessage bool) {
-	title, _ := syscall.UTF16PtrFromString("Удаление BlockHarbor")
+func message(owner uintptr, text string, errorMessage bool, language string) {
+	title, _ := syscall.UTF16PtrFromString(cleanupLanguage(language).title)
 	body, _ := syscall.UTF16PtrFromString(text)
 	flags := uintptr(0x40)
 	if errorMessage {
@@ -831,7 +831,9 @@ func main() {
 	remove := flag.Bool("remove-data", false, "Remove standard current-user data")
 	install := flag.String("install-dir", "", "Registered application directory")
 	owner := flag.Uint64("owner-window", 0, "Native uninstaller window for owned notices")
+	language := flag.String("language", "ru", "Interface language")
 	flag.Parse()
+	messages := cleanupLanguage(*language)
 	var parentPID uint32
 	window := uintptr(*owner)
 	user.NewProc("GetWindowThreadProcessId").Call(window, uintptr(unsafe.Pointer(&parentPID)))
@@ -839,21 +841,21 @@ func main() {
 		window = 0
 	}
 	if !*remove || *install == "" || flag.NArg() != 0 {
-		message(window, "Компонент удаления запускается только из деинсталлятора BlockHarbor.", true)
+		message(window, messages.invalid, true, *language)
 		os.Exit(2)
 	}
 	skinReport := skinCleanupReport{RemoteComplete: true}
 	notice, changed, err := removeData(*install, &skinReport)
 	if err != nil {
-		prefix := "Удаление данных не начато. "
+		prefix := messages.notStarted
 		if changed {
-			prefix = "Удалены не все данные BlockHarbor. Часть данных уже могла быть удалена, оставшиеся сохранены. "
+			prefix = messages.partial
 		}
-		message(window, prefix+"\n\n"+err.Error()+"\n\nЯрлыки и регистрация приложения сохранены. Закрой окна лаунчера и Minecraft и проверь доступ к папке, затем повтори удаление.", true)
+		message(window, prefix+"\n\n"+messages.details+"\n"+err.Error()+"\n\n"+messages.guidance, true, *language)
 		os.Exit(2)
 	}
 	if notice != "" {
-		message(window, notice, false)
+		message(window, notice, false, *language)
 	}
 	if !skinReport.RemoteComplete {
 		// Local full removal succeeded. NSIS finishes application removal and

@@ -19,12 +19,16 @@ from urllib.parse import urlsplit
 
 try:
     from .installer_artwork import generate as generate_artwork
+    from .installer_diagnostics import NSIS_FAILURE_DEFINES
+    from .installer_localization import stage_include as stage_localization
     from .windows_payload import read_payload
     from .windows_signing import Signer
 except ImportError:
     # Direct script invocation and test loaders both use this tools directory.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from installer_artwork import generate as generate_artwork
+    from installer_diagnostics import NSIS_FAILURE_DEFINES
+    from installer_localization import stage_include as stage_localization
     from windows_payload import read_payload
     from windows_signing import Signer
 
@@ -132,6 +136,8 @@ def main():
         "--nsisdir", type=Path, help="NSIS data directory for a portable compiler"
     )
     parser.add_argument("--project-url", default="", help="Public HTTPS project URL")
+    parser.add_argument("--diagnostic-failure-codes", action="store_true",
+                        help="Audit builds only: distinguish existing failure guards by exit code; ordinary builds retain exit 2")
     args = parser.parse_args()
     if not re.fullmatch(
         r"(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}", args.version
@@ -177,7 +183,11 @@ def main():
             "OUT_FILE": staged,
             "PROJECT_URL": args.project_url,
             "APP_SIZE": (size + cleanup.stat().st_size + theme.stat().st_size + 1023) // 1024 + 256,
+            "LOCALE_INCLUDE": stage_localization(Path(temp) / "installer-locales.nsh"),
         }
+        defines.update(NSIS_FAILURE_DEFINES)
+        if args.diagnostic_failure_codes:
+            defines["BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES"] = 1
         defines.update(generate_artwork(Path(temp) / "artwork", args.version))
         if signer.inline:
             # NSIS !uninstfinalize invokes this fixed program; no arbitrary

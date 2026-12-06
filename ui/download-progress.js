@@ -1,3 +1,8 @@
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhDownloadProgressText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhDownloadProgressHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
 /* Only active file transfers and content installation belong in this panel.
    Completed results and ordinary actions continue to use notification history. */
 (() => {
@@ -16,10 +21,10 @@
   const finite = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   const bytes = value => {
     const count = finite(value);
-    if (count >= 1024 ** 3) return (count / 1024 ** 3).toFixed(1) + " ГБ";
-    if (count >= 1024 ** 2) return (count / 1024 ** 2).toFixed(1) + " МБ";
-    if (count >= 1024) return (count / 1024).toFixed(1) + " КБ";
-    return Math.floor(count) + " Б";
+    if (count >= 1024 ** 3) return (globalThis.BlockHarborI18n?.number(count / 1024 ** 3, {minimumFractionDigits: 1, maximumFractionDigits: 1}) ?? (count / 1024 ** 3).toFixed(1)) + (bhDownloadProgressText(" ГБ"));
+    if (count >= 1024 ** 2) return (globalThis.BlockHarborI18n?.number(count / 1024 ** 2, {minimumFractionDigits: 1, maximumFractionDigits: 1}) ?? (count / 1024 ** 2).toFixed(1)) + (bhDownloadProgressText(" МБ"));
+    if (count >= 1024) return (globalThis.BlockHarborI18n?.number(count / 1024, {minimumFractionDigits: 1, maximumFractionDigits: 1}) ?? (count / 1024).toFixed(1)) + (bhDownloadProgressText(" КБ"));
+    return Math.floor(count) + (bhDownloadProgressText(" Б"));
   };
 
   function actionFor(job) { return job?.action || remembered.get(job?.id) || ""; }
@@ -47,13 +52,13 @@
     const counted = Number.isFinite(done) && done >= 0 && Number.isFinite(total) && total > 0;
     const paused = ["waiting", "failed", "cancelled"].includes(pending.phase);
     const result = {
-      title: "Импорт сборки", message: pending.message || "Проверяем архив сборки…",
-      metric: "", summary: counted ? `Файлов: ${Math.min(done, total)} из ${total}` : "",
+      title: (bhDownloadProgressText("Импорт сборки")), message: pending.message || (bhDownloadProgressText("Проверяем архив сборки…")),
+      metric: "", summary: counted ? (bhDownloadProgressHtml)`Файлов: ${Math.min(done, total)} из ${total}` : "",
       value: counted ? Math.min(done, total) : null, maximum: counted ? total : 1,
-      details: "import", detailsLabel: pending.detailsLabel || "Подробнее", paused,
-      percentage: paused ? "Ожидание" : "",
+      details: "import", detailsLabel: pending.detailsLabel || (bhDownloadProgressText("Подробнее")), paused,
+      percentage: paused ? (bhDownloadProgressText("Ожидание")) : "",
       cancel: typeof pending.cancel === "function" ? {type: "import", id: pending.id,
-        label: pending.cancelLabel || "Отменить", requested: Boolean(pending.cancelling)} : null,
+        label: pending.cancelLabel || (bhDownloadProgressText("Отменить")), requested: Boolean(pending.cancelling)} : null,
     };
     // Only this import's accepted job may lend its transfer counters. An
     // unrelated download must not become the target of the import's Cancel.
@@ -62,12 +67,12 @@
         || tasksFor(job).find(row => row.category !== "launcher-update") : null;
     if (task) {
       const size = finite(task.total), received = finite(task.bytes);
-      result.message = (task.state === "queued" ? "В очереди: " : task.state === "verifying" ? "Проверяем: " : "Скачиваем: ") + (task.title || "Файл");
+      result.message = (task.state === "queued" ? (bhDownloadProgressText("В очереди: ")) : task.state === "verifying" ? (bhDownloadProgressText("Проверяем: ")) : (bhDownloadProgressText("Скачиваем: "))) + (task.title || (bhDownloadProgressText("Файл")));
       result.metric = size ? bytes(received) + " / " + bytes(size) : received ? bytes(received) : "";
       result.value = size ? Math.min(received, size) : null;
       result.maximum = size || 1;
       if (size) result.metric = Math.min(100, Math.floor(received / size * 100)) + "% · " + result.metric;
-      if (task.state === "downloading" && finite(task.rate)) result.metric += (result.metric ? " · " : "") + bytes(task.rate) + "/с";
+      if (task.state === "downloading" && finite(task.rate)) result.metric += (result.metric ? " · " : "") + bytes(task.rate) + (bhDownloadProgressText("/с"));
     }
     return result;
   }
@@ -84,15 +89,15 @@
     if (!task && !contentJob && !pending && !installingUpdate) return null;
     const catalog = contentJob && job.kind === "catalog-install";
     const result = {
-      title: catalog ? "Установка дополнений" : contentJob ? "Подготовка сборки" : pending?.title || "Загрузка файлов",
-      message: contentJob ? job.message || "Установка файлов…" : pending?.message || "",
+      title: catalog ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
+      message: contentJob ? job.message || (bhDownloadProgressText("Установка файлов…")) : pending?.message || "",
       metric: "", summary: "", value: null, maximum: 1,
       details: catalog ? "batch" : "",
       cancel: null,
     };
     if (task) {
-      if (!contentJob && !pending) result.title = task.category === "launcher-update" ? "Обновление BlockHarbor" : "Загрузка файлов";
-      result.message = (task.state === "queued" ? "В очереди: " : task.state === "verifying" ? "Проверяем: " : "Скачиваем: ") + (task.title || "Файл");
+      if (!contentJob && !pending) result.title = task.category === "launcher-update" ? (bhDownloadProgressText("Обновление BlockHarbor")) : (bhDownloadProgressText("Загрузка файлов"));
+      result.message = (task.state === "queued" ? (bhDownloadProgressText("В очереди: ")) : task.state === "verifying" ? (bhDownloadProgressText("Проверяем: ")) : (bhDownloadProgressText("Скачиваем: "))) + (task.title || (bhDownloadProgressText("Файл")));
       const total = finite(task.total), received = finite(task.bytes);
       result.metric = total ? bytes(received) + " / " + bytes(total) : received ? bytes(received) : "";
       if (total) {
@@ -100,22 +105,22 @@
         result.value = Math.min(received, total);
         result.metric = Math.min(100, Math.floor(received / total * 100)) + "% · " + result.metric;
       }
-      if (task.state === "downloading" && finite(task.rate)) result.metric += (result.metric ? " · " : "") + bytes(task.rate) + "/с";
-      if (tasks.length > 1) result.summary = "Активных загрузок: " + tasks.length;
-      result.cancel = {type: "transfer", id: task.id, label: "Отменить загрузку", requested: false};
+      if (task.state === "downloading" && finite(task.rate)) result.metric += (result.metric ? " · " : "") + bytes(task.rate) + (bhDownloadProgressText("/с"));
+      if (tasks.length > 1) result.summary = (bhDownloadProgressText("Активных загрузок: ")) + tasks.length;
+      result.cancel = {type: "transfer", id: task.id, label: (bhDownloadProgressText("Отменить загрузку")), requested: false};
     } else if (installingUpdate && !contentJob && !pending) {
-      result.title = "Обновление BlockHarbor";
-      result.message = update.stage === "preparing" ? "Готовим установку обновления…" : "Устанавливаем обновление…";
+      result.title = (bhDownloadProgressText("Обновление BlockHarbor"));
+      result.message = update.stage === "preparing" ? (bhDownloadProgressText("Готовим установку обновления…")) : (bhDownloadProgressText("Устанавливаем обновление…"));
     }
     if (catalog) {
       const items = Array.isArray(job.items) ? job.items : [];
       const completed = items.filter(item => terminalItems.has(item.status)).length;
       if (items.length) {
-        result.summary = "Обработано дополнений: " + completed + " из " + items.length;
+        result.summary = (bhDownloadProgressText("Обработано дополнений: ")) + completed + (bhDownloadProgressText(" из ")) + items.length;
         if (!task) { result.value = completed; result.maximum = items.length; }
       }
       if (job.cancellable || job.cancelRequested) result.cancel = {
-        type: "catalog", id: job.id, label: "Отменить установку", requested: Boolean(job.cancelRequested),
+        type: "catalog", id: job.id, label: (bhDownloadProgressText("Отменить установку")), requested: Boolean(job.cancelRequested),
       };
     }
     if (result.value === null && contentJob) {
@@ -159,7 +164,7 @@
     find("[data-download-title]").textContent = model.title;
     find("[data-download-message]").textContent = model.message;
     const percentage = find("[data-download-percent]");
-    if (percentage) percentage.textContent = model.percentage || (model.value === null ? "Подготовка…"
+    if (percentage) percentage.textContent = model.percentage || (model.value === null ? (bhDownloadProgressText("Подготовка…"))
       : Math.max(0, Math.min(100, Math.floor(model.value / model.maximum * 100))) + "%");
     const metric = find("[data-download-metric]"), summary = find("[data-download-summary]");
     metric.textContent = model.metric;
@@ -175,11 +180,11 @@
     const details = find("[data-download-details]"), cancel = find("[data-download-cancel]");
     const batchVisible = Boolean(document.querySelector("#dialog[open] .batch-panel"));
     details.hidden = !model.details || model.details === "batch" && batchVisible;
-    details.textContent = model.detailsLabel || "Подробнее";
+    details.textContent = model.detailsLabel || (bhDownloadProgressText("Подробнее"));
     cancel.hidden = !model.cancel;
     const key = cancelKey(model.cancel);
     cancel.disabled = Boolean(key && (cancelling === key || requestedCancellations.has(key) || model.cancel.requested));
-    cancel.textContent = cancel.disabled ? "Отменяем…" : model.cancel?.label || "Отменить";
+    cancel.textContent = cancel.disabled ? (bhDownloadProgressText("Отменяем…")) : model.cancel?.label || (bhDownloadProgressText("Отменить"));
     find(".download-progress-actions").hidden = details.hidden && cancel.hidden;
     relocate();
   }

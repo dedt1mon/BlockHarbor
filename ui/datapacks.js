@@ -1,11 +1,17 @@
 "use strict";
+// Translate only these source literals; interpolated/user values stay unchanged.
+function bhDatapacksText(literal) { return globalThis.BlockHarborI18n?.source(literal) ?? literal; }
+function bhDatapacksHtml(parts, ...values) {
+  return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
+}
+
 
 // Datapack management is local to the selected build/world. Loading this module
 // makes no requests; metadata is read only after opening its panel.
 (() => {
   const MAX_ZIP = 512 * 1024 ** 2;
-  const RISK_WARNING = "Мир может зависеть от этого датапака. После отключения или удаления мир может загрузиться с ошибкой или потерять связанные данные.";
-  const OPERATIONS = {enable: "Включить", disable: "Отключить", remove: "Удалить"};
+  const RISK_WARNING = () => (bhDatapacksText("Мир может зависеть от этого датапака. После отключения или удаления мир может загрузиться с ошибкой или потерять связанные данные."));
+  const OPERATIONS = {get enable() { return (bhDatapacksText("Включить")); }, get disable() { return (bhDatapacksText("Отключить")); }, get remove() { return (bhDatapacksText("Удалить")); }};
   const cleanList = value => Array.isArray(value) ? value : [];
   const needsChangeRisk = (operation, row) => operation !== "enable" || row?.worldgen === true;
   function sameTarget(data, target) {
@@ -23,7 +29,7 @@
   }
   function size(value) {
     if (!Number.isFinite(value) || value < 0) return "";
-    return value >= 1024 ** 2 ? (value / 1024 ** 2).toFixed(1) + " МБ" : Math.max(1, Math.round(value / 1024)) + " КБ";
+    return value >= 1024 ** 2 ? (globalThis.BlockHarborI18n?.number(value / 1024 ** 2, {minimumFractionDigits: 1, maximumFractionDigits: 1}) ?? (value / 1024 ** 2).toFixed(1)) + (bhDatapacksText(" МБ")) : Math.max(1, Math.round(value / 1024)) + (bhDatapacksText(" КБ"));
   }
   if (typeof module !== "undefined" && module.exports) module.exports = {sameTarget, mayInstall, jobMatches, needsChangeRisk, MAX_ZIP};
   if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -37,14 +43,14 @@
   const query = ctx => new URLSearchParams({id: ctx.id, scope: ctx.scope, world: ctx.world});
   const alive = ctx => !ctx.closed && ctx.host.isConnected && (!ctx.dialog || dialogContext === ctx && ctx.dialog.open);
   const button = (action, label, icon = "", attributes = "") => `<button type="button" class="btn${action === "remove" || action === "remove-shared" ? " danger" : ""}" data-datapack-action="${action}" ${attributes}>${icon ? ic(icon) : ""}${label}</button>`;
-  const targetName = ctx => ctx.data?.targetLabel || (ctx.scope === "world" ? "Мир «" + ctx.world + "»" : "Выбранная сборка");
-  const backupLabel = ctx => ctx.scope === "world" ? "Создать резервную копию этого мира перед изменением" : "Создать копии всех миров этой сборки и точку восстановления сборки";
+  const targetName = ctx => ctx.data?.targetLabel || (ctx.scope === "world" ? (bhDatapacksText("Мир «")) + ctx.world + "»" : (bhDatapacksText("Выбранная сборка")));
+  const backupLabel = ctx => ctx.scope === "world" ? (bhDatapacksText("Создать резервную копию этого мира перед изменением")) : (bhDatapacksText("Создать копии всех миров этой сборки и точку восстановления сборки"));
   const backupChoice = ctx => `<label class="datapack-choice"><input type="checkbox" data-datapack-backup checked><span>${backupLabel(ctx)}</span></label>`;
-  const riskChoice = () => '<label class="datapack-choice"><input type="checkbox" data-datapack-risk><span>Я понимаю риск для сохранённых миров и хочу продолжить</span></label>';
+  const riskChoice = () => (bhDatapacksText('<label class="datapack-choice"><input type="checkbox" data-datapack-risk><span>Я понимаю риск для сохранённых миров и хочу продолжить</span></label>'));
   const warnings = (values, cls = "") => cleanList(values).length ? `<div class="datapack-warnings ${cls}">${cleanList(values).map(value => `<p>${text(value)}</p>`).join("")}</div>` : "";
 
   function render(profile) {
-    return `<section class="datapack-panel" data-datapack-panel data-datapack-id="${text(profile.id)}" data-datapack-scope="build" data-datapack-world=""><div class="empty" role="status">Читаем датапаки сборки…</div></section>`;
+    return (bhDatapacksHtml)`<section class="datapack-panel" data-datapack-panel data-datapack-id="${text(profile.id)}" data-datapack-scope="build" data-datapack-world=""><div class="empty" role="status">Читаем датапаки сборки…</div></section>`;
   }
   function makeContext(host, target, dialog = null) {
     const ctx = {id: target.id, scope: target.scope, world: String(target.world || ""), host, dialog, data: null, preview: null,
@@ -71,7 +77,7 @@
   }
   function makeDialog(target) {
     if (dialogContext) retire(dialogContext);
-    modal("Датапаки сборки", '<section class="datapack-panel datapack-dialog" data-datapack-dialog><div class="empty" role="status">Читаем датапаки…</div></section>', {size: "large"});
+    modal((bhDatapacksText("Датапаки сборки")), (bhDatapacksText('<section class="datapack-panel datapack-dialog" data-datapack-dialog><div class="empty" role="status">Читаем датапаки…</div></section>')), {size: "large"});
     const host = document.querySelector("[data-datapack-dialog]");
     return dialogContext = makeContext(host, target, document.querySelector("#dialog"));
   }
@@ -89,7 +95,7 @@
     if (!row) return null;
     const overview = ctx.overview;
     return {...row, id: ctx.id, scope: "world", world: row.name, profile: overview.profile,
-      targetLabel: "Мир «" + row.name + "» · «" + (overview.profile?.name || "") + "»",
+      targetLabel: (bhDatapacksText("Мир «")) + row.name + "» · «" + (overview.profile?.name || "") + "»",
       packs: cleanList(row.packs).filter(pack => pack.source === "world"),
       running: overview.running === true || row.running === true,
       runningReason: row.runningReason || overview.runningReason};
@@ -110,30 +116,30 @@
     if (!alive(ctx)) return;
     const target = ctx.host.querySelector("[data-datapack-error]");
     if (target) {target.textContent = message; target.hidden = !message;}
-    else ctx.host.innerHTML = `<div class="datapack-error" role="alert">${text(message)}</div><div class="actions">${button("reload", "Повторить", "refresh")}</div>`;
+    else ctx.host.innerHTML = `<div class="datapack-error" role="alert">${text(message)}</div><div class="actions">${button("reload", (bhDatapacksText("Повторить")), "refresh")}</div>`;
   }
   function compatibility(data) {
     const value = data?.compatibility;
-    return `<span class="datapack-compatibility" data-status="${text(value?.status || "unconfirmed")}">${text(value?.message || "Совместимость не подтверждена")}</span>`;
+    return `<span class="datapack-compatibility" data-status="${text(value?.status || "unconfirmed")}">${text(value?.message || (bhDatapacksText("Совместимость не подтверждена")))}</span>`;
   }
   function packMarkup(ctx, row, index, worldIndex = null) {
     const shared = worldIndex === null;
     const world = shared ? null : indexed(ctx.overview?.worlds, worldIndex);
     const readonly = shared || row.source !== "world" || row.readOnly === true || row.canChange === false;
     const blocked = ctx.overview?.running || world?.running || world?.supported === false;
-    const stateLabel = row.enabled === false ? "Файл отключён" : shared
-      ? row.applicationStatus === "unconfirmed" ? "Применение не подтверждено" : "Общий пакет" : "Установлен";
+    const stateLabel = row.enabled === false ? (bhDatapacksText("Файл отключён")) : shared
+      ? row.applicationStatus === "unconfirmed" ? (bhDatapacksText("Применение не подтверждено")) : (bhDatapacksText("Общий пакет")) : (bhDatapacksText("Установлен"));
     const attributes = `data-datapack-index="${index}"${shared ? "" : ` data-datapack-world-index="${worldIndex}"`} ${blocked ? "disabled" : ""}`;
     const controls = shared
-      ? sharedManaged(row) ? (row.enabled === false ? button("enable-shared", "Включить для всех миров", "check", attributes) : "") + button("remove-shared", "Удалить из всех миров", "trash", attributes) : '<span class="pill">Конфигурация автора</span>'
-      : readonly ? '<span class="pill">Только чтение</span>'
-      : (row.enabled === false ? button("enable", "Включить", "check", attributes) : "") + button("remove", "Удалить", "trash", attributes);
-    return `<article class="datapack-row${row.enabled === false ? " is-disabled" : ""}"><div class="datapack-row-info"><strong>${text(row.name || row.filename)}</strong>${row.description ? `<span>${text(row.description)}</span>` : ""}<small>${stateLabel}${size(row.size) ? " · " + text(size(row.size)) : ""}${row.worldgen ? " · Генерация мира" : ""}</small>${compatibility(row)}${row.reason && !sharedManaged(row) ? `<small>${text(row.reason)}</small>` : ""}</div><div class="datapack-row-actions">${controls}</div></article>`;
+      ? sharedManaged(row) ? (row.enabled === false ? button("enable-shared", (bhDatapacksText("Включить для всех миров")), "check", attributes) : "") + button("remove-shared", (bhDatapacksText("Удалить из всех миров")), "trash", attributes) : (bhDatapacksText('<span class="pill">Конфигурация автора</span>'))
+      : readonly ? (bhDatapacksText('<span class="pill">Только чтение</span>'))
+      : (row.enabled === false ? button("enable", (bhDatapacksText("Включить")), "check", attributes) : "") + button("remove", (bhDatapacksText("Удалить")), "trash", attributes);
+    return `<article class="datapack-row${row.enabled === false ? " is-disabled" : ""}"><div class="datapack-row-info"><strong>${text(row.name || row.filename)}</strong>${row.description ? `<span>${text(row.description)}</span>` : ""}<small>${stateLabel}${size(row.size) ? " · " + text(size(row.size)) : ""}${row.worldgen ? (bhDatapacksText(" · Генерация мира")) : ""}</small>${compatibility(row)}${row.reason && !sharedManaged(row) ? `<small>${text(row.reason)}</small>` : ""}</div><div class="datapack-row-actions">${controls}</div></article>`;
   }
   function worldMarkup(ctx, world, index) {
     const selected = ctx.selectedWorld === world.name;
     const rows = cleanList(world.packs).filter(row => row.source === "world");
-    return `<article class="datapack-world${selected ? " selected" : ""}" data-datapack-world-index="${index}"><button type="button" class="datapack-world-select" data-datapack-action="select-world" data-datapack-world-index="${index}" aria-pressed="${selected}"><span class="datapack-world-symbol" aria-hidden="true">${ic("layers")}</span><strong>${text(world.name)}</strong><span class="datapack-world-check" aria-hidden="true">${selected ? ic("check") : ""}</span></button>${world.supported === false ? warnings([world.reason || "Не удалось прочитать этот мир."], "datapack-blocked") : ""}${warnings(world.warnings)}<div class="datapack-world-packs">${rows.map((row, packIndex) => packMarkup(ctx, row, packIndex, index)).join("") || '<p class="datapack-world-empty">Датапаков нет</p>'}</div></article>`;
+    return `<article class="datapack-world${selected ? " selected" : ""}" data-datapack-world-index="${index}"><button type="button" class="datapack-world-select" data-datapack-action="select-world" data-datapack-world-index="${index}" aria-pressed="${selected}"><span class="datapack-world-symbol" aria-hidden="true">${ic("layers")}</span><strong>${text(world.name)}</strong><span class="datapack-world-check" aria-hidden="true">${selected ? ic("check") : ""}</span></button>${world.supported === false ? warnings([world.reason || (bhDatapacksText("Не удалось прочитать этот мир."))], "datapack-blocked") : ""}${warnings(world.warnings)}<div class="datapack-world-packs">${rows.map((row, packIndex) => packMarkup(ctx, row, packIndex, index)).join("") || (bhDatapacksText('<p class="datapack-world-empty">Датапаков нет</p>'))}</div></article>`;
   }
   function paintList(ctx) {
     if (!alive(ctx) || !ctx.overview) return;
@@ -143,11 +149,11 @@
     ctx.row = null;
     ctx.operation = "";
     const unavailable = !ctx.data || ctx.data.supported === false || ctx.data.running;
-    const running = overview.running ? [overview.runningReason || "Выйди из Minecraft этой сборки перед изменением датапаков."] : [];
+    const running = overview.running ? [overview.runningReason || (bhDatapacksText("Выйди из Minecraft этой сборки перед изменением датапаков."))] : [];
     const shared = cleanList(overview.sharedPacks);
-    ctx.host.innerHTML = `<div class="datapack-heading"><div>${ctx.dialog ? "" : "<h2>Датапаки сборки</h2>"}<p class="datapack-target">${text(overview.targetLabel)}</p></div><div class="actions">${button("pick", "Добавить", "plus", `${unavailable ? "disabled" : ""}${!ctx.selectedWorld ? ' title="Выбери мир в списке"' : ""}`)}${button("reload", "Обновить", "refresh")}</div></div>
-      ${warnings(running)}${warnings(overview.warnings)}<div class="datapack-world-list" aria-label="Миры сборки">${cleanList(overview.worlds).map((world, index) => worldMarkup(ctx, world, index)).join("") || '<div class="empty">В этой сборке пока нет сохранённых миров.</div>'}</div>
-      ${shared.length ? `<section class="datapack-shared"><h3>Общие пакеты сборки</h3><div class="datapack-list">${shared.map((row, index) => packMarkup(ctx, row, index)).join("")}</div></section>` : ""}
+    ctx.host.innerHTML = (bhDatapacksHtml)`<div class="datapack-heading"><div>${ctx.dialog ? "" : (bhDatapacksText("<h2>Датапаки сборки</h2>"))}<p class="datapack-target">${text(overview.targetLabel)}</p></div><div class="actions">${button("pick", (bhDatapacksText("Добавить")), "plus", `${unavailable ? "disabled" : ""}${!ctx.selectedWorld ? (bhDatapacksText(' title="Выбери мир в списке"')) : ""}`)}${button("reload", (bhDatapacksText("Обновить")), "refresh")}</div></div>
+      ${warnings(running)}${warnings(overview.warnings)}<div class="datapack-world-list" aria-label="Миры сборки">${cleanList(overview.worlds).map((world, index) => worldMarkup(ctx, world, index)).join("") || (bhDatapacksText('<div class="empty">В этой сборке пока нет сохранённых миров.</div>'))}</div>
+      ${shared.length ? (bhDatapacksHtml)`<section class="datapack-shared"><h3>Общие пакеты сборки</h3><div class="datapack-list">${shared.map((row, index) => packMarkup(ctx, row, index)).join("")}</div></section>` : ""}
       <p class="datapack-error" data-datapack-error role="alert" hidden></p><input type="file" data-datapack-file accept=".zip,application/zip" hidden>`;
   }
   async function load(ctx) {
@@ -160,7 +166,7 @@
       const worlds = cleanList(data?.worlds);
       if (data?.id !== ctx.id || data?.profile?.id !== ctx.id || !Array.isArray(data.worlds) ||
           worlds.some(row => typeof row.name !== "string" || !row.name) || new Set(worlds.map(row => row.name)).size !== worlds.length) {
-        throw Error("Ответ относится к другой сборке или миру. Открой датапаки ещё раз.");
+        throw Error((bhDatapacksText("Ответ относится к другой сборке или миру. Открой датапаки ещё раз.")));
       }
       ctx.overview = data;
       paintList(ctx);
@@ -174,11 +180,11 @@
   }
   function previewMarkup(ctx) {
     const data = ctx.preview;
-    return `<div class="datapack-heading"><div><h2>Проверка перед установкой</h2><p class="datapack-target">${text(data.targetLabel)}</p></div></div><div class="datapack-review-file"><strong>${text(data.name)}</strong><span>${text(size(data.size))}${data.worldgen ? " · Генерация мира" : ""}</span><p>${text(data.description || "")}</p>${compatibility(data)}</div>
+    return (bhDatapacksHtml)`<div class="datapack-heading"><div><h2>Проверка перед установкой</h2><p class="datapack-target">${text(data.targetLabel)}</p></div></div><div class="datapack-review-file"><strong>${text(data.name)}</strong><span>${text(size(data.size))}${data.worldgen ? (bhDatapacksText(" · Генерация мира")) : ""}</span><p>${text(data.description || "")}</p>${compatibility(data)}</div>
       ${warnings(data.errors, "datapack-blocked")}${warnings(data.warnings)}
-      ${data.running ? warnings([data.runningReason || "Выйди из Minecraft этой сборки перед изменением датапаков."]) : ""}
-      ${data.blocked || data.compatibility?.status !== "compatible" ? '<p class="datapack-blocked-note">Установка недоступна. Исправь указанные причины и выбери пакет заново.</p>' : `${backupChoice(ctx)}${data.worldgen ? riskChoice() : ""}`}
-      <p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>Назначение: ${text(data.targetLabel)}</span><div class="actions">${button("back", "Отмена")}${button("install", "Установить датапак", "download", 'data-datapack-confirm disabled')}</div></div>`;
+      ${data.running ? warnings([data.runningReason || (bhDatapacksText("Выйди из Minecraft этой сборки перед изменением датапаков."))]) : ""}
+      ${data.blocked || data.compatibility?.status !== "compatible" ? (bhDatapacksText('<p class="datapack-blocked-note">Установка недоступна. Исправь указанные причины и выбери пакет заново.</p>')) : `${backupChoice(ctx)}${data.worldgen ? riskChoice() : ""}`}
+      <p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>Назначение: ${text(data.targetLabel)}</span><div class="actions">${button("back", (bhDatapacksText("Отмена")))}${button("install", (bhDatapacksText("Установить датапак")), "download", 'data-datapack-confirm disabled')}</div></div>`;
   }
   function refreshConfirm(ctx) {
     if (!alive(ctx)) return;
@@ -190,20 +196,20 @@
   }
   async function previewFile(origin, file) {
     if (!file || !alive(origin) || origin.busy || origin.page !== "list" || !origin.data || origin.scope !== "world" || !origin.world || origin.data.supported === false || origin.data.running) return;
-    if (!/\.zip$/i.test(file.name) || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_ZIP) return error(origin, "Выбери ZIP-архив датапака размером до 512 МБ.");
+    if (!/\.zip$/i.test(file.name) || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_ZIP) return error(origin, (bhDatapacksText("Выбери ZIP-архив датапака размером до 512 МБ.")));
     const ctx = origin.dialog ? origin : makeDialog(origin);
     if (!ctx.data) ctx.data = origin.data;
     if (!ctx.overview) ctx.overview = origin.overview;
     ctx.busy = true;
     ctx.page = "loading";
     const request = ++ctx.request;
-    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>Проверяем датапак…</h2><p class="datapack-target">${text(targetName(ctx))}</p><p>${text(file.name)}</p></div></div><p role="status">Читаем pack.mcmeta, проверяем совместимость и конфликты имён.</p><div class="actions">${button("back", "Отмена")}</div>`;
+    ctx.host.innerHTML = (bhDatapacksHtml)`<div class="datapack-heading"><div><h2>Проверяем датапак…</h2><p class="datapack-target">${text(targetName(ctx))}</p><p>${text(file.name)}</p></div></div><p role="status">Читаем pack.mcmeta, проверяем совместимость и конфликты имён.</p><div class="actions">${button("back", (bhDatapacksText("Отмена")))}</div>`;
     try {
       const data = await api("/api/datapacks/preview?" + query(ctx) + "&name=" + encodeURIComponent(file.name), {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: file});
       if (!alive(ctx) || request !== ctx.request) {if (data?.token) json("discard", {token: data.token}).catch(() => {}); return;}
       if (!sameTarget(data, ctx) || typeof data.token !== "string" || !data.token) {
         if (data?.token) json("discard", {token: data.token}).catch(() => {});
-        throw Error("Предпросмотр относится к другой сборке или миру. Выбери файл ещё раз.");
+        throw Error((bhDatapacksText("Предпросмотр относится к другой сборке или миру. Выбери файл ещё раз.")));
       }
       ctx.token = data.token;
       ctx.preview = data;
@@ -214,7 +220,7 @@
     } catch (failure) {
       if (alive(ctx) && request === ctx.request) {
         ctx.busy = false;
-        ctx.host.innerHTML = `<div class="datapack-error" role="alert">${text(failure.message)}</div><div class="actions">${button("back", "Вернуться к датапакам", "back")}</div>`;
+        ctx.host.innerHTML = `<div class="datapack-error" role="alert">${text(failure.message)}</div><div class="actions">${button("back", (bhDatapacksText("Вернуться к датапакам")), "back")}</div>`;
       }
     }
   }
@@ -229,7 +235,7 @@
     ctx.page = "loading";
     // Retire the cancelled confirmation before the network round trip. An old
     // enabled button must not remain actionable while its overview is loading.
-    ctx.host.innerHTML = '<div class="empty" role="status">Читаем миры сборки…</div>';
+    ctx.host.innerHTML = (bhDatapacksText('<div class="empty" role="status">Читаем миры сборки…</div>'));
     await load(ctx);
   }
   function reviewChange(origin, row, operation) {
@@ -241,7 +247,7 @@
     ctx.page = "change";
     ctx.operation = operation;
     ctx.row = row;
-    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${ctx.scope === "build" ? operation === "remove" ? "Удалить датапак из всех миров?" : "Включить датапак для всех миров?" : OPERATIONS[operation] + " датапак?"}</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-review-file"><strong>${text(row.name)}</strong>${compatibility(row)}</div>${operation === "enable" ? '<p>Пакет будет доступен при следующей загрузке мира.</p>' : `<div class="datapack-warnings"><p>${RISK_WARNING}</p></div>`}${backupChoice(ctx)}${needsChangeRisk(operation, row) ? riskChoice() : ""}<p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>${text(targetName(ctx))}</span><div class="actions">${button("back", "Отмена")}${button("confirm-change", OPERATIONS[operation], operation === "remove" ? "trash" : "check", "data-datapack-confirm disabled" + (operation === "remove" ? " data-datapack-removal" : ""))}</div></div>`;
+    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>${ctx.scope === "build" ? operation === "remove" ? (bhDatapacksText("Удалить датапак из всех миров?")) : (bhDatapacksText("Включить датапак для всех миров?")) : OPERATIONS[operation] + (bhDatapacksText(" датапак?"))}</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-review-file"><strong>${text(row.name)}</strong>${compatibility(row)}</div>${operation === "enable" ? (bhDatapacksText('<p>Пакет будет доступен при следующей загрузке мира.</p>')) : `<div class="datapack-warnings"><p>${RISK_WARNING()}</p></div>`}${backupChoice(ctx)}${needsChangeRisk(operation, row) ? riskChoice() : ""}<p class="datapack-error" data-datapack-error role="alert" hidden></p><div class="datapack-footer"><span>${text(targetName(ctx))}</span><div class="actions">${button("back", (bhDatapacksText("Отмена")))}${button("confirm-change", OPERATIONS[operation], operation === "remove" ? "trash" : "check", "data-datapack-confirm disabled" + (operation === "remove" ? " data-datapack-removal" : ""))}</div></div>`;
     refreshConfirm(ctx);
   }
   async function reviewSharedChange(origin, listed, operation) {
@@ -250,16 +256,16 @@
     const request = ++ctx.request;
     ctx.busy = true;
     ctx.page = "loading";
-    ctx.host.innerHTML = '<div class="empty" role="status">Проверяем общий пакет…</div><div class="actions">' + button("back", "Отмена") + '</div>';
+    ctx.host.innerHTML = (bhDatapacksText('<div class="empty" role="status">Проверяем общий пакет…</div><div class="actions">')) + button("back", (bhDatapacksText("Отмена"))) + '</div>';
     try {
       const data = await api("/api/datapacks/state?" + new URLSearchParams({id: ctx.id, scope: "build", world: ""}));
       if (!alive(ctx) || request !== ctx.request) return;
-      if (!sameTarget(data, {id: ctx.id, scope: "build", world: ""})) throw Error("Ответ относится к другой сборке. Открой датапаки ещё раз.");
+      if (!sameTarget(data, {id: ctx.id, scope: "build", world: ""})) throw Error((bhDatapacksText("Ответ относится к другой сборке. Открой датапаки ещё раз.")));
       const matches = cleanList(data.packs).filter(row => row.source === "build" && row.name === listed.name && row.sha256 === listed.sha256);
-      if (matches.length !== 1) throw Error("Датапак изменился после открытия списка. Проверь актуальный файл и выбери действие заново.");
+      if (matches.length !== 1) throw Error((bhDatapacksText("Датапак изменился после открытия списка. Проверь актуальный файл и выбери действие заново.")));
       const row = matches[0];
-      if (row.readOnly || row.canChange === false) throw Error(row.reason || "Этот датапак сохраняется как часть авторской конфигурации.");
-      if (data.running || operation === "enable" && data.supported === false) throw Error(data.runningReason || data.reason || "Изменение датапаков сейчас недоступно.");
+      if (row.readOnly || row.canChange === false) throw Error(row.reason || (bhDatapacksText("Этот датапак сохраняется как часть авторской конфигурации.")));
+      if (data.running || operation === "enable" && data.supported === false) throw Error(data.runningReason || data.reason || (bhDatapacksText("Изменение датапаков сейчас недоступно.")));
       ctx.busy = false;
       ctx.scope = "build";
       ctx.world = "";
@@ -273,10 +279,10 @@
       }
     }
   }
-  function paintBusy(ctx, message = "Подготавливаем изменение…") {
+  function paintBusy(ctx, message = (bhDatapacksText("Подготавливаем изменение…"))) {
     if (!alive(ctx)) return;
     ctx.page = "busy";
-    ctx.host.innerHTML = `<div class="datapack-heading"><div><h2>Сохраняем датапаки</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-progress" role="status"><progress></progress><p data-datapack-message>${text(message)}</p></div><p class="datapack-footnote">Можно закрыть это окно: подтверждённая операция продолжится в лаунчере.</p><p class="datapack-error" data-datapack-error role="alert" hidden></p>`;
+    ctx.host.innerHTML = (bhDatapacksHtml)`<div class="datapack-heading"><div><h2>Сохраняем датапаки</h2><p class="datapack-target">${text(targetName(ctx))}</p></div></div><div class="datapack-progress" role="status"><progress></progress><p data-datapack-message>${text(message)}</p></div><p class="datapack-footnote">Можно закрыть это окно: подтверждённая операция продолжится в лаунчере.</p><p class="datapack-error" data-datapack-error role="alert" hidden></p>`;
   }
   function rememberJob(job) {
     if (typeof acceptedJobGeneration !== "undefined") acceptedJobGeneration++;
@@ -284,7 +290,7 @@
     window.DownloadProgressUI?.remember(job.id, "datapacks");
   }
   async function acceptJob(ctx, job) {
-    if (!jobMatches(job, ctx.mutation)) throw Error("Лаунчер вернул другую операцию. Обнови список датапаков перед дальнейшими действиями.");
+    if (!jobMatches(job, ctx.mutation)) throw Error((bhDatapacksText("Лаунчер вернул другую операцию. Обнови список датапаков перед дальнейшими действиями.")));
     ctx.job = job.id;
     ctx.ownsJob = true;
     rememberJob(job);
@@ -297,12 +303,12 @@
       ctx.busy = false;
       ctx.ownsJob = false;
       ctx.token = "";
-      error(ctx, "Лаунчер уже выполняет другую операцию. Результат предыдущей можно проверить в уведомлениях; обнови список датапаков.");
-      ctx.host.insertAdjacentHTML("beforeend", `<div class="actions">${button("reload", "Обновить список", "refresh")}</div>`);
+      error(ctx, (bhDatapacksText("Лаунчер уже выполняет другую операцию. Результат предыдущей можно проверить в уведомлениях; обнови список датапаков.")));
+      ctx.host.insertAdjacentHTML("beforeend", `<div class="actions">${button("reload", (bhDatapacksText("Обновить список")), "refresh")}</div>`);
       return;
     }
     if (job.busy) {
-      ctx.host.querySelector("[data-datapack-message]").textContent = job.message || "Сохраняем изменения…";
+      ctx.host.querySelector("[data-datapack-message]").textContent = job.message || (bhDatapacksText("Сохраняем изменения…"));
       ctx.timer = setTimeout(() => poll(ctx), 600);
       return;
     }
@@ -313,12 +319,12 @@
     ctx.preview = null;
     window.BuildCareUI?.invalidate(ctx.id);
     if (job.ok) {
-      notice(job.message || "Датапаки сохранены.");
+      notice(job.message || (bhDatapacksText("Датапаки сохранены.")));
       try {await refresh();} catch (failure) {notice(failure.message, true);}
       if (alive(ctx)) await load(ctx);
     } else {
       await load(ctx);
-      error(ctx, job.message || "Изменение не завершено. Проверь список датапаков перед повторной попыткой.");
+      error(ctx, job.message || (bhDatapacksText("Изменение не завершено. Проверь список датапаков перед повторной попыткой.")));
     }
   }
   async function poll(ctx) {
@@ -326,7 +332,7 @@
     try {await processJob(ctx, await api("/api/job"));}
     catch (failure) {
       if (!alive(ctx)) return;
-      error(ctx, "Не удалось узнать состояние операции. " + failure.message);
+      error(ctx, (bhDatapacksText("Не удалось узнать состояние операции. ")) + failure.message);
       ctx.timer = setTimeout(() => poll(ctx), 2000);
     }
   }
@@ -356,7 +362,7 @@
           if (jobMatches(job, ctx.mutation)) {await acceptJob(ctx, job); return;}
         } catch {}
         if (alive(ctx)) {
-          error(ctx, "Ответ на подтверждение потерян. Не отправляем операцию повторно: проверь её результат в уведомлениях и заново открой список датапаков.");
+          error(ctx, (bhDatapacksText("Ответ на подтверждение потерян. Не отправляем операцию повторно: проверь её результат в уведомлениях и заново открой список датапаков.")));
         }
       } else {
         ctx.ownsJob = false;

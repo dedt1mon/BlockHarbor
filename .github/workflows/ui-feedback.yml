@@ -27,6 +27,10 @@ jobs:
       - name: Install pinned application and browser test dependencies
         id: dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
+      - name: Install CJK fonts for real Chinese UI rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
       # These same scenarios remain in the required Linux/Windows validation.
       # Run them early as well so a frontend failure need not wait for packaging.
       - name: Automatic build import
@@ -43,6 +47,13 @@ jobs:
           bh_browser="$(command -v google-chrome)"
           test -x "$bh_browser"
           python tools/smoke_mod_conflicts_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/mod-conflicts
+      - name: Live interface language and preserved user state
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome)"
+          test -x "$bh_browser"
+          python tools/smoke_ui_language.py --browser "$bh_browser" --output artifacts/ui-feedback/language
       - name: Save focused browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

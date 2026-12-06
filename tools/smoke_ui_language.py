@@ -26,9 +26,27 @@ CJK_FONT_FAMILIES = frozenset({"microsoft yahei", "microsoft yahei ui", "微软�
 SCRIPT_FONT_FAMILIES = {
     "zh-CN": CJK_FONT_FAMILIES,
     "ja": frozenset({"yu gothic", "yu gothic ui", "游ゴシック", "meiryo", "メイリオ",
+                     # Windows CDP can expose a face name, including its weight.
+                     # https://learn.microsoft.com/en-us/typography/font-list/yu-gothic
+                     "yu gothic light", "yu gothic regular", "yu gothic medium", "yu gothic bold",
+                     "yu gothic ui light", "yu gothic ui semilight", "yu gothic ui regular",
+                     "yu gothic ui semibold", "yu gothic ui bold",
                      "noto sans cjk jp", "noto sans jp"}),
-    "ar": frozenset({"segoe ui", "tahoma", "arial", "noto sans arabic", "noto naskh arabic"}),
+    "ar": frozenset({"segoe ui", "tahoma", "arial", "noto sans arabic", "noto naskh arabic",
+                     # Explicit upright faces; do not admit Segoe UI Symbol/Emoji.
+                     # https://learn.microsoft.com/en-us/typography/font-list/segoe-ui
+                     "segoe ui light", "segoe ui semilight", "segoe ui semibold",
+                     "segoe ui bold", "segoe ui black"}),
 }
+
+
+def verified_script_fonts(usage, language):
+    fonts = [font for font in usage if font.get("glyphCount", 0) > 0]
+    # Match the actual family/face, not a prefix or a claimed PostScript name.
+    return bool(fonts) and all(
+        not font.get("isCustomFont") and font.get("familyName", "").casefold() in SCRIPT_FONT_FAMILIES[language]
+        for font in fonts
+    ) and sum(font["glyphCount"] for font in fonts) >= (1 if language == "ar" else len(NAV[language]))
 
 
 class LanguageAPI(FixtureAPI):
@@ -90,11 +108,7 @@ def script_font_receipt(page, output, stem, language):
         usage = session.send("CSS.getPlatformFontsForNode", {"nodeId": node})["fonts"]
     finally:
         session.detach()
-    fonts = [font for font in usage if font.get("glyphCount", 0) > 0]
-    verified = bool(fonts) and all(
-        not font.get("isCustomFont") and font.get("familyName", "").casefold() in SCRIPT_FONT_FAMILIES[language]
-        for font in fonts
-    ) and sum(font["glyphCount"] for font in fonts) >= (1 if language == "ar" else len(NAV[language]))
+    verified = verified_script_fonts(usage, language)
     # Arabic shaping may combine letters; a glyph count is not a character count.
     receipt = {"schema": 1, "language": language, "platform": sys.platform, "selector": selector,
                "text": NAV[language], "fonts": usage, "verifiedScriptGlyphs": verified}

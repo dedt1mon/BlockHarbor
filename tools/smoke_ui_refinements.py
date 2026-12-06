@@ -43,7 +43,6 @@ class RefinementAPI(FixtureAPI):
         self.native_exports = {}
         self.native_export_receipts = []
         self.pending_job = None
-        self.steam_supported = True
         self.steam_state = {}
         self.snapshots = [
             {"id": "copy-a", "label": "Перед изменением модов", "scope": "build", "world": "", "created": 1770000000, "size": 2048},
@@ -138,7 +137,7 @@ class RefinementAPI(FixtureAPI):
             return super().action(data)
         self.actions.append(copy.deepcopy(data))
         if action == "play":
-            assert data["id"] == self.active and data["allowWithoutSteam"] is False
+            assert data["id"] == self.active and data["allowWithoutSteam"] is True
             return self.start_job(action, data)
         if action == "gameRunsFolder":
             assert any(row["id"] == data["id"] and row.get("extraGameFolders") for row in self.profiles)
@@ -160,7 +159,7 @@ class RefinementAPI(FixtureAPI):
             assert data["allowWithoutSteam"] is True and not data.get("optional")
             return self.start_job(action, data)
         if action == "create":
-            assert data["allowWithoutSteam"] is True, "Creation must use the visible inline Steam notice"
+            assert data["allowWithoutSteam"] is True, "Globally unavailable Steam must not block ordinary creation"
             self.active = "profile-created"
             self.profiles.append({**self.profile, "id": self.active, "name": data["name"],
                                   "version": data["version"], "loader": data["loader"]})
@@ -224,7 +223,7 @@ class RefinementAPI(FixtureAPI):
             route.fulfill(status=409, json={"error": "Копия используется другой операцией."})
             return
         custom = {"/api/feature", "/api/releases", "/api/loaders",
-                  "/api/steam/compatibility", "/api/build-export", "/api/build-import/preview",
+                  "/api/steam/compatibility", "/api/steam/check", "/api/build-export", "/api/build-import/preview",
                   "/api/build-import/install", "/api/build-import/state", "/api/build-import/discard"}
         if url.path not in custom:
             return super().route(route)
@@ -241,8 +240,13 @@ class RefinementAPI(FixtureAPI):
                           "loaders": [{"id": name, "supported": True, "message": "Готово"}
                                       for name in ("vanilla", "fabric", "forge", "neoforge", "quilt")]}
             elif url.path == "/api/steam/compatibility":
-                result = {"supported": self.steam_supported, "acknowledged": self.steam_supported, "variants": [],
+                result = {**self.state()["steam"], "variants": [],
                           "version": query.get("version", [""])[0], "loader": query.get("loader", [""])[0]}
+            elif url.path == "/api/steam/check":
+                profile = next(row for row in self.profiles if row["id"] == query["id"][0])
+                result = {**self.state()["steam"], "profile": profile["name"], "version": profile["version"],
+                          "loader": profile["loader"], "loaderVersion": "", "modCode": "fixture-mod-code",
+                          "modCount": len(self.rows), "modNote": ""}
             elif url.path == "/api/build-import/preview":
                 assert request.method == "POST" and request.headers.get("content-type") == "application/octet-stream"
                 assert self.import_session is None, "Fixture received an overlapping import preview"
@@ -770,10 +774,6 @@ def check_screens(page, api, output, width, height, case):
     check_layout(page)
     case["microsoftModeSelection"] = {"selectedMode": "prism", "persistedMode": "prism", "automaticallySaved": True, "profilePromotionAbsent": True}
     navigate(page, "friends", ".friends-panels")
-    assert "Только по приглашению" not in page.locator(".friends-panels").inner_text()
-    assert page.locator('.friends-panels [data-act="checkSteam"]').count() == 0
-    steam_download = page.locator('.steam-actions a[href="https://store.steampowered.com/about/"]')
-    assert steam_download.is_visible() and steam_download.inner_text().strip() == "Скачать Steam"
     for steam_state in (
         {"supported": True, "installed": True, "canEnable": False},
         {"supported": True, "installed": False, "canEnable": False},
@@ -783,20 +783,37 @@ def check_screens(page, api, output, width, height, case):
         api.steam_state = steam_state
         page.evaluate("refresh()")
         settle(page)
+        content = page.locator(".friends-panels").inner_text()
+        assert "Совместная игра через Steam готовится к выпуску" in content
+        assert "пока недоступно" in content
+        assert not any(text in content for text in ("e4steam", "480", "AppID", "SDK", "Для друзей Steam", "Пригласить друга", "Shift + Tab")), content
         controls = page.locator(".steam-actions > button, .steam-actions > a")
-        assert [control.inner_text().strip() for control in controls.all()] == ["Открыть Steam", "Скачать Steam"], steam_state
+        assert [control.inner_text().strip() for control in controls.all()] == ["Открыть Steam", "Сравнить моды"], steam_state
         assert controls.nth(0).get_attribute("data-act") == "openSteam"
-        assert controls.nth(1).get_attribute("href") == "https://store.steampowered.com/about/"
-        assert page.locator('.friends-panels [data-act="enableSteam"], .friends-panels [data-act="prepareSteam"], .friends-panels [data-act="steamBuild"], .friends-panels [data-act="create"], .friends-panels [data-act="importBuild"], .friends-panels [data-act="checkSteam"]').count() == 0
+        assert page.locator('.friends-panels [data-act="enableSteam"], .friends-panels [data-act="prepareSteam"], .friends-panels [data-act="repairSteamSettings"], .friends-panels [data-act="steamBuild"], .friends-panels [data-act="create"], .friends-panels [data-act="importBuild"]').count() == 0
     api.steam_state = {}
     page.evaluate("refresh()")
     settle(page)
-    case["steamActions"] = {"labels": ["Открыть Steam", "Скачать Steam"], "readinessStates": 4}
-    cards = page.locator(".friends-panels > .panel:not(.friends-join)")
-    first, second = (cards.nth(i).bounding_box() for i in range(2))
-    assert abs(first["y"] - second["y"]) <= 1 and abs(first["height"] - second["height"]) <= 1, (first, second)
-    headings = [cards.nth(i).locator("h3").first.bounding_box() for i in range(2)]
-    assert abs(headings[0]["y"] - headings[1]["y"]) <= 1, headings
+    page.locator('.steam-actions [data-act="checkSteam"]').click()
+    page.locator("#steamModCode").wait_for(state="visible")
+    assert page.locator("#steamModCode").input_value() == "fixture-mod-code"
+    assert "пока недоступно" in page.locator("#dialog").inner_text()
+    assert page.locator('#dialog [data-act="prepareSteam"], #dialog [data-act="repairSteamSettings"]').count() == 0
+    page.locator("#dialogClose").click()
+    api.steam_state = {"legacyStatus": {"detected": True, "blocked": True, "files": ["e4steam-legacy.jar"], "action": "openMods"}}
+    page.evaluate("refresh()")
+    settle(page)
+    assert "e4steam-legacy.jar" in page.locator(".steam-legacy-note").inner_text()
+    page.locator('.steam-legacy-note [data-act="openMods"]').click()
+    wait_for_ui(page, "view === 'addons' && kind === 'mods'")
+    api.steam_state = {}
+    navigate(page, "friends", ".friends-panels")
+    case["steamActions"] = {"labels": ["Открыть Steam", "Сравнить моды"], "releaseBlocked": True,
+                            "staleReadinessStates": 4, "legacyModsRoute": True, "modComparisonAvailable": True}
+    cards = page.locator(".friends-panels > .panel")
+    assert cards.count() == 1
+    card, wrapper = cards.first.bounding_box(), page.locator(".friends-panels").bounding_box()
+    assert abs(card["x"] - wrapper["x"]) <= 1 and abs(card["width"] - wrapper["width"]) <= 1, (card, wrapper)
     check_layout(page)
     page.screenshot(path=str(output / f"{width}-friends.png"))
 
@@ -1046,14 +1063,16 @@ def check_screens(page, api, output, width, height, case):
             assert not api.deleted and page.locator('[data-purge-build="profile-a"]').count() == 0
 
     case["stage"] = "create-and-headers"
-    api.steam_supported = False
+    compatibility_reads = len([row for row in api.requests if row["path"] == "/api/steam/compatibility"])
     page.locator('[data-act="create"]').click()
     wait_for_ui(page, "document.querySelector('[name=createBuildSubmit]') && !document.querySelector('[name=createBuildSubmit]').disabled")
     assert page.locator("#newForm #loader").input_value() == "forge", "A new build must initially select Forge"
     assert page.locator("#newForm #loader option").evaluate_all("options => options.map(option => option.value)") == ["forge", "fabric", "neoforge", "quilt", "vanilla"]
     assert page.locator("#loaderStatus").get_attribute("data-state") == "supported"
     assert page.locator("[name=createBuildSubmit]").evaluate("el => el.form.id") == "newForm"
-    wait_for_ui(page, "document.querySelector('#buildSteamStatus')?.textContent.includes('недоступно')")
+    assert page.locator("#buildSteamStatus").is_hidden()
+    assert page.locator("#buildSteamStatus").inner_text() == ""
+    assert len([row for row in api.requests if row["path"] == "/api/steam/compatibility"]) == compatibility_reads
     case["createActions"] = row_metrics(page.locator("#newForm .new-build-actions"), ":scope > button")
     case["initialLoader"] = "forge"
     case["loaderOrder"] = ["forge", "fabric", "neoforge", "quilt", "vanilla"]
@@ -1075,7 +1094,6 @@ def check_screens(page, api, output, width, height, case):
     assert any(row["id"] == "profile-created" for row in api.profiles)
     assert page.locator("#steamCompatibilityDialog").count() == 0
     notice_in_history(page, api, "Сборка создана.", "success")
-    api.steam_supported = True
     navigate(page, "builds", '[data-export-build="profile-b"]')
     sharing_disabled(page, api)
 
@@ -1132,10 +1150,8 @@ def check_screens(page, api, output, width, height, case):
     assert any(row["id"] == "pack-installed" for row in api.profiles)
     page.evaluate("""() => { window.__steamHeaderPrompt = showSteamCompatibilityWarning(
       {unknown:true}, [{version:'1.20.1', loader:'quilt'}]); }""")
-    page.locator("#steamCompatibilityDialog").wait_for(state="visible")
-    case["headers"]["steam-640"] = header_metrics(page, "#steamCompatibilityDialog")
-    page.locator("#steamCompatibilityDialog > .dialog-top [data-steam-cancel]").click()
-    assert page.evaluate("window.__steamHeaderPrompt") is False
+    assert page.evaluate("window.__steamHeaderPrompt") is True
+    assert page.locator("#steamCompatibilityDialog").count() == 0
     page.set_viewport_size({"width": width, "height": height})
     page.locator('[data-act="packCatalog"]').click()
     page.locator("[data-pack-project]").first.wait_for(state="visible")

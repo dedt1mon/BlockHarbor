@@ -34,26 +34,20 @@ python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbo
 
 При выборе «Microsoft через Prism» BlockHarbor получает официальный переносимый Prism Launcher 11.1.1 для Windows x64 MinGW и проверяет его SHA-256. Архив загружается отдельно. Условия лицензии и исходный код опубликованы в [репозитории Prism Launcher](https://github.com/PrismLauncher/PrismLauncher/releases/tag/11.1.1). Microsoft-вход в этом режиме обслуживает Prism. Для локальной игры используется собственный запуск BlockHarbor.
 
-## Игра через Steam
+## Steam: исторические компоненты и подготовка нового выпуска
 
-Раздел «Друзья» использует **e4steam 0.3.6** (Kamilchik) и **e4steam Public Servers 0.1.0** (K2 Studio Development). В архив входят оригинальные JAR Public Servers из релиза автора и Fabric API для версии 1.20.1. Файлы лицензий находятся в `bundled/e4steam/licenses`, оригинальные уведомления внутри архивов сохранены. Для прочих подходящих версий BlockHarbor выбирает совместимые файлы по каталогу `launcher/e4steam_catalog.json`.
+С **2.7.12** публичный runtime не содержит e4steam/Public Servers и не загружает их автоматически. Старый комплект использовал тестовый App ID 480 и больше не является встроенной функцией лаунчера. Его каталог и исходные материалы сохранены для исторических и локальных регрессионных проверок. Установленные ранее пользовательские файлы не удаляются автоматически.
 
-BlockHarbor при первом запуске сетевой сборки автоматически получает ядро e4steam из официального релиза. JAR содержит нативные библиотеки Steamworks от Valve и уведомления поставщика. После проверки контрольной суммы BlockHarbor кэширует файлы в каталоге пользователя. Лаунчер и эти моды используют клиент Steam, установленный пользователем. Пароли Steam вводятся только в Steam.
+Источники и условия прежних компонентов:
 
 - [e4steam 0.3.6](https://github.com/Kamilhik/e4steam/releases/tag/v0.3.6)
 - [Лицензии включённых в e4steam компонентов](https://github.com/Kamilhik/e4steam/blob/v0.3.6/THIRD_PARTY_NOTICES.md)
 - [e4steam Public Servers 0.1.0](https://github.com/K2-Studio-Development/e4steam-Public-Servers/releases/tag/v0.1.0)
 - [Fabric API](https://github.com/FabricMC/fabric)
 
-Отдельный отладочный компонент `tools/steam_bridge` — собственный код BlockHarbor.
-Официальный Steamworks SDK, его заголовки и нативные библиотеки не включены в
-исходники этого компонента и не загружаются его сборочным инструментом.
-Разработчик предоставляет SDK, полученный на условиях
-[Steamworks SDK Access Agreement](https://partner.steamgames.com/documentation/sdk_access_agreement/).
-MIT License BlockHarbor не заменяет эти условия. Отладочная сборка с App ID 480
-не включается в обычный установщик и не подтверждает готовность собственного
-публичного Steamworks-приложения. Порядок сборки и фактические ограничения
-описаны в [документации компонента](docs/steam-universal-bridge.md).
+Отдельный прототип `tools/steam_bridge` — собственный код BlockHarbor. Официальный Steamworks SDK, его заголовки и нативные библиотеки не включены в публичные исходники или обычный установщик. Предоставленный владельцем SDK используется отдельно на условиях [Steamworks SDK Access Agreement](https://partner.steamgames.com/documentation/sdk_access_agreement/). MIT License BlockHarbor не заменяет эти условия и не предоставляет доступ к сервисам Steamworks.
+
+Сборка с development App ID не является публичной функцией. Публикация нового компонента требует собственного App ID, настроенных прав игроков и подтверждённого способа запуска продукта. [Границы готовности и план проверки](docs/steam-player-release-readiness.md).
 
 ## Скины персонажа
 

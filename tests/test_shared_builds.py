@@ -236,47 +236,40 @@ share.apply(plan['token'],mode='existing')
             with self.subTest(), self.assertRaises(ValueError):
                 shared._decode(value)
 
-    def test_real_invite_adds_nbt_server_once_preserving_unknown_tags_and_backup(self):
+    def test_retired_invite_cannot_change_servers_or_create_a_backup(self):
         tree = (10, b"", [(9, b"servers", (10, [[(8, b"name", b"Existing"), (8, b"ip", b"example.net"), (1, b"acceptTextures", b"\x01")]])),
                           (8, b"future", b"preserve me")])
         original = shared._NBT.encode(tree)
         (self.folder / "servers.dat").write_bytes(original)
-        address = "s-abc123-abcdefghijklmnop.steam"
-        result = self.share.add_server(self.pid, address, "Друг 🎮")
-        self.assertTrue(result["ok"])
-        read = shared._NBT((self.folder / "servers.dat").read_bytes()).read()
-        self.assertEqual(read[2][1], tree[2][1])
-        self.assertEqual(read[2][0][2][1][0], tree[2][0][2][1][0])
-        self.assertEqual(len(read[2][0][2][1]), 2)
-        self.assertEqual(read[2][0][2][1][1][0][2], shared._modified_utf8("Друг 🎮"))
-        self.assertEqual((self.folder / ".blockharbor-servers.bak").read_bytes(), original)
-        self.share.add_server(self.pid, address)
-        self.assertEqual(len(self.backups), 1)
+        with self.assertRaisesRegex(ValueError, "Steam"):
+            self.share.add_server(self.pid, "s-abc123-abcdefghijklmnop.steam", "Друг 🎮")
+        self.assertEqual((self.folder / "servers.dat").read_bytes(), original)
+        self.assertFalse((self.folder / ".blockharbor-servers.bak").exists())
+        self.assertEqual(self.backups, [])
 
-    def test_gzip_nbt_and_malformed_server_data(self):
+    def test_retired_invite_preserves_even_unknown_or_compressed_server_data(self):
         tree = (10, b"", [(9, b"servers", (10, []))])
         path = self.folder / "servers.dat"
-        path.write_bytes(gzip.compress(shared._NBT.encode(tree)))
-        self.share.add_server(self.pid, "s-123-456.steam")
-        self.assertEqual(len(shared._NBT(path.read_bytes()).read()[2][0][2][1]), 1)
-        for data in (b"broken", b"\x0a\x00\x00\x09\x00\x07servers\x0a\xff\xff\xff\xff", shared._NBT.encode(tree) + b"extra"):
+        for data in (gzip.compress(shared._NBT.encode(tree)), b"broken", shared._NBT.encode(tree) + b"extra"):
             path.write_bytes(data)
-            with self.assertRaises(ValueError):
-                self.share.add_server(self.pid, "s-123-456.steam")
+            with self.assertRaisesRegex(ValueError, "Steam"):
+                self.share.handle("shareAddServer", {"id":self.pid, "address":"s-123-456.steam"})
             self.assertEqual(path.read_bytes(), data)
 
-    def test_minecraft_empty_untyped_list_is_supported(self):
-        path = self.folder / "servers.dat"
-        path.write_bytes(shared._NBT.encode((10, b"", [(9, b"servers", (0, []))])))
-        self.share.add_server(self.pid, "s-123-456.steam")
-        self.assertEqual(shared._NBT(path.read_bytes()).read()[2][0][2][0], 10)
+    def test_invite_creation_is_blocked_before_build_lookup_or_downloads(self):
+        with patch.object(self.share, "descriptor", side_effect=AssertionError("blocked invite must not read or download")):
+            with self.assertRaisesRegex(ValueError, "Steam"):
+                self.share.handle("shareInvite", {"id":self.pid, "address":"s-123-456.steam"})
+        self.assertFalse((self.folder / "servers.dat").exists())
 
     def test_room_state_never_fakes_live_players(self):
         (self.folder / "logs").mkdir()
         (self.folder / "logs/latest.log").write_text("Steam LAN share ready for Steam user 1234")
         state = self.share.room_state(self.pid)
         self.assertFalse(state["gameRunning"])
-        self.assertEqual(state["lastEvent"], "host")
+        self.assertEqual(state["lastEvent"], "unavailable")
+        self.assertEqual(state["reason"], "steamworks-release-blocked")
+        self.assertFalse(state["bridgeSupported"])
         self.assertIsNone(state["liveParticipants"])
         self.assertNotIn("1234", json.dumps(state))
 

@@ -1049,6 +1049,105 @@
     "ja": "両方の PC でこのコードを比較してください。Minecraft のバージョン、ローダー、すべての JAR ファイルの内容が反映されています。異なる場合は MOD を比較するか、インスタンスの ZIP をフレンドに送ってください。",
     "ar": "قارن هذا الرمز على الجهازين. فهو يشمل إصدار Minecraft والمحمّل ومحتوى جميع ملفات JAR. إذا اختلف، فقارن المودات أو أرسل ملف ZIP للنسخة إلى صديقك."
   },
+  "Совместная игра через Steam готовится к выпуску": {
+    "en": "Steam multiplayer is being prepared for release",
+    "de": "Das gemeinsame Spielen über Steam wird für die Veröffentlichung vorbereitet",
+    "es": "El multijugador a través de Steam se está preparando para su lanzamiento",
+    "fr": "Le jeu à plusieurs via Steam est en préparation",
+    "pt-BR": "O modo multijogador via Steam está sendo preparado para lançamento",
+    "pl": "Wspólna gra przez Steam jest przygotowywana do wydania",
+    "zh-CN": "通过 Steam 联机的功能正在准备发布",
+    "ja": "Steam でのマルチプレイはリリースに向けて準備中です",
+    "ar": "جارٍ إعداد اللعب الجماعي عبر Steam للإصدار"
+  },
+  "В этой версии BlockHarbor подключение к друзьям через Steam пока недоступно. Одиночная игра, обычные серверы и локальная сеть доступны.": {
+    "en": "In this version of BlockHarbor, connecting to friends through Steam is not available yet. Single-player, regular servers and local network play are available.",
+    "de": "In dieser Version von BlockHarbor sind Verbindungen zu Freunden über Steam noch nicht verfügbar. Einzelspieler, normale Server und das Spielen im lokalen Netzwerk sind verfügbar.",
+    "es": "En esta versión de BlockHarbor todavía no puedes conectarte con amigos a través de Steam. Puedes jugar en solitario, en servidores normales o en una red local.",
+    "fr": "Dans cette version de BlockHarbor, la connexion aux amis via Steam n’est pas encore disponible. Tu peux jouer en solo, sur des serveurs classiques ou en réseau local.",
+    "pt-BR": "Nesta versão do BlockHarbor, a conexão com amigos via Steam ainda não está disponível. Você pode jogar sozinho, em servidores comuns ou em uma rede local.",
+    "pl": "W tej wersji BlockHarbor łączenie się ze znajomymi przez Steam nie jest jeszcze dostępne. Możesz grać samodzielnie, na zwykłych serwerach lub w sieci lokalnej.",
+    "zh-CN": "此版本的 BlockHarbor 暂不支持通过 Steam 连接好友。你仍可进行单人游戏、连接普通服务器或通过局域网游玩。",
+    "ja": "このバージョンの BlockHarbor では、Steam を通じたフレンドへの接続はまだ利用できません。シングルプレイ、通常のサーバー、ローカルネットワークでのプレイは利用できます。",
+    "ar": "الاتصال بالأصدقاء عبر Steam غير متاح بعد في هذا الإصدار من BlockHarbor. يمكنك اللعب الفردي أو على الخوادم العادية أو عبر الشبكة المحلية."
+  },
+  "Проверяем файлы сборки…": {
+    "en": "Checking instance files…",
+    "de": "Instanzdateien werden geprüft…",
+    "es": "Comprobando los archivos de la instancia…",
+    "fr": "Vérification des fichiers de l’instance…",
+    "pt-BR": "Verificando os arquivos da instância…",
+    "pl": "Sprawdzanie plików instancji…",
+    "zh-CN": "正在检查实例文件…",
+    "ja": "インスタンスのファイルを確認中…",
+    "ar": "جارٍ فحص ملفات النسخة…"
+  },
+  "Код набора модов пока недоступен.": {
+    "en": "The mod set code is not available yet.",
+    "de": "Der Code für die Mod-Zusammenstellung ist noch nicht verfügbar.",
+    "es": "El código del conjunto de mods aún no está disponible.",
+    "fr": "Le code de l’ensemble de mods n’est pas encore disponible.",
+    "pt-BR": "O código do conjunto de mods ainda não está disponível.",
+    "pl": "Kod zestawu modów nie jest jeszcze dostępny.",
+    "zh-CN": "模组集合代码暂不可用。",
+    "ja": "MOD 構成コードはまだ利用できません。",
+    "ar": "رمز مجموعة المودات غير متاح بعد."
+  },
+  "Сравнить моды": {
+    "en": "Compare mods",
+    "de": "Mods vergleichen",
+    "es": "Comparar mods",
+    "fr": "Comparer les mods",
+    "pt-BR": "Comparar mods",
+    "pl": "Porównaj mody",
+    "zh-CN": "比较模组",
+    "ja": "MOD を比較",
+    "ar": "مقارنة المودات"
+  },
+  "Не удалось проверить моды": {
+    "en": "Could not check the mods",
+    "de": "Die Mods konnten nicht geprüft werden",
+    "es": "No se pudieron comprobar los mods",
+    "fr": "Impossible de vérifier les mods",
+    "pt-BR": "Não foi possível verificar os mods",
+    "pl": "Nie udało się sprawdzić modów",
+    "zh-CN": "无法检查模组",
+    "ja": "MOD を確認できませんでした",
+    "ar": "تعذر فحص المودات"
+  },
+  "В сборке остались старые компоненты Steam": {
+    "en": "This instance still contains old Steam components",
+    "de": "Diese Instanz enthält noch alte Steam-Komponenten",
+    "es": "Esta instancia aún contiene componentes antiguos de Steam",
+    "fr": "Cette instance contient encore d’anciens composants Steam",
+    "pt-BR": "Esta instância ainda contém componentes antigos do Steam",
+    "pl": "Ta instancja nadal zawiera stare komponenty Steam",
+    "zh-CN": "此实例仍包含旧版 Steam 组件",
+    "ja": "このインスタンスには古い Steam コンポーネントが残っています",
+    "ar": "لا تزال هذه النسخة تحتوي على مكونات Steam قديمة"
+  },
+  "Открой раздел «Моды» и отключи перечисленные файлы, чтобы запустить Minecraft. Они останутся в папке сборки.": {
+    "en": "Open Mods and disable the listed files to launch Minecraft. They will remain in the instance folder.",
+    "de": "Öffne den Bereich „Mods“ und deaktiviere die aufgeführten Dateien, um Minecraft zu starten. Sie bleiben im Instanzordner erhalten.",
+    "es": "Abre la sección Mods y desactiva los archivos indicados para iniciar Minecraft. Permanecerán en la carpeta de la instancia.",
+    "fr": "Ouvre la section Mods et désactive les fichiers indiqués pour lancer Minecraft. Ils resteront dans le dossier de l’instance.",
+    "pt-BR": "Abra a seção Mods e desative os arquivos listados para iniciar o Minecraft. Eles permanecerão na pasta da instância.",
+    "pl": "Otwórz sekcję Mody i wyłącz wymienione pliki, aby uruchomić Minecraft. Pliki pozostaną w folderze instancji.",
+    "zh-CN": "打开“模组”并禁用列出的文件，即可启动 Minecraft。这些文件会保留在实例文件夹中。",
+    "ja": "「MOD」を開き、一覧のファイルを無効にしてから Minecraft を起動してください。ファイルはインスタンスのフォルダーに残ります。",
+    "ar": "افتح قسم المودات وعطّل الملفات المدرجة لتشغيل Minecraft. ستبقى الملفات في مجلد النسخة."
+  },
+  "Открыть моды": {
+    "en": "Open mods",
+    "de": "Mods öffnen",
+    "es": "Abrir mods",
+    "fr": "Ouvrir les mods",
+    "pt-BR": "Abrir mods",
+    "pl": "Otwórz mody",
+    "zh-CN": "打开模组",
+    "ja": "MOD を開く",
+    "ar": "فتح المودات"
+  },
   "Сравнение модов": {
     "en": "Compare mods",
     "de": "Mods vergleichen",
@@ -2886,14 +2985,14 @@
     "ja": "インターフェースの言語",
     "ar": "لغة الواجهة"
   },
-  "Язык / Language": {
+  "Язык": {
     "en": "Language",
-    "de": "Sprache / Language",
-    "es": "Idioma / Language",
-    "fr": "Langue / Language",
-    "pt-BR": "Idioma / Language",
-    "pl": "Język / Language",
-    "zh-CN": "语言 / Language",
+    "de": "Sprache",
+    "es": "Idioma",
+    "fr": "Langue",
+    "pt-BR": "Idioma",
+    "pl": "Język",
+    "zh-CN": "语言",
     "ja": "言語",
     "ar": "اللغة"
   },

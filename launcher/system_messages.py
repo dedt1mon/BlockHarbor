@@ -13,6 +13,28 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Совместная игра через Steam пока недоступна в этом выпуске. Одиночная игра, обычные серверы и LAN доступны.": {
+        "en": "Steam co-op is not available in this release yet. Single-player, regular servers and LAN are available.",
+        "de": "Gemeinsames Spielen über Steam ist in dieser Version noch nicht verfügbar. Einzelspieler, normale Server und LAN sind verfügbar.",
+        "es": "El juego cooperativo por Steam aún no está disponible en esta versión. Puedes jugar en solitario, en servidores normales y por LAN.",
+        "fr": "Le jeu coopératif via Steam n’est pas encore disponible dans cette version. Le jeu solo, les serveurs classiques et le réseau local sont disponibles.",
+        "pt-BR": "O modo cooperativo pelo Steam ainda não está disponível nesta versão. O modo individual, os servidores comuns e a rede local estão disponíveis.",
+        "pl": "Wspólna gra przez Steam nie jest jeszcze dostępna w tym wydaniu. Dostępna jest gra jednoosobowa, zwykłe serwery i sieć LAN.",
+        "zh-CN": "此版本暂不支持通过 Steam 联机。单人游戏、普通服务器和局域网游戏仍然可用。",
+        "ja": "このリリースでは Steam を使った協力プレイはまだ利用できません。シングルプレイ、通常のサーバー、LAN プレイは利用できます。",
+        "ar": "اللعب التعاوني عبر Steam غير متاح بعد في هذا الإصدار. يمكنك اللعب الفردي أو عبر الخوادم العادية أو الشبكة المحلية."
+    },
+    "В сборке включены устаревшие компоненты Steam. Открой «Содержимое → Моды» и отключи указанные файлы перед запуском.": {
+        "en": "This build has legacy Steam components enabled. Open Content → Mods and disable the listed files before playing.",
+        "de": "In diesem Profil sind veraltete Steam-Komponenten aktiviert. Öffne Inhalt → Mods und deaktiviere die aufgelisteten Dateien vor dem Spielen.",
+        "es": "Esta instalación tiene componentes antiguos de Steam activados. Abre Contenido → Mods y desactiva los archivos indicados antes de jugar.",
+        "fr": "Cette configuration contient des composants Steam obsolètes activés. Ouvre Contenu → Mods et désactive les fichiers indiqués avant de jouer.",
+        "pt-BR": "Esta instalação tem componentes antigos do Steam ativados. Abra Conteúdo → Mods e desative os arquivos indicados antes de jogar.",
+        "pl": "W tej instancji są włączone przestarzałe komponenty Steam. Otwórz Zawartość → Mody i wyłącz wskazane pliki przed grą.",
+        "zh-CN": "此实例启用了旧版 Steam 组件。请打开“内容 → 模组”，在启动前禁用列出的文件。",
+        "ja": "このインスタンスでは古い Steam コンポーネントが有効になっています。「コンテンツ → Mod」を開き、起動前に表示されたファイルを無効にしてください。",
+        "ar": "تحتوي هذه النسخة على مكونات Steam قديمة مفعّلة. افتح «المحتوى → المودات» وعطّل الملفات المذكورة قبل التشغيل."
+    },
     "Выбери язык из списка.": {
         "en": "Choose a language from the list.",
         "de": "Wähle eine Sprache aus der Liste.",

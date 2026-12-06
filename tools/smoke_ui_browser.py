@@ -90,7 +90,11 @@ class FixtureAPI:
                 "notificationUnread": self.unread, "notificationLatest": self.latest, "steamAutoStart": self.steam_auto_start,
                 "skinSharingEnabled": self.skin_sharing_enabled,
                 "uninstall": {"available": False, "reason": "Мастер удаления доступен в установленной версии для Windows."},
-                "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True, "message": "Готово"},
+                "steam": {"available": False, "supported": False, "installed": False, "canEnable": False,
+                          "canContinue": True, "acknowledged": True, "reason": "steamworks-release-blocked",
+                          "productionReady": False, "twoClientAcceptance": "NOT_RUN",
+                          "message": "Совместная игра через Steam готовится к выпуску",
+                          "legacyStatus": {"detected": False, "blocked": False, "files": [], "reason": None, "action": None}},
                 "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
                 "account": "", "memory": 4096 if self.general_settings["memory"] == "auto" else int(self.general_settings["memory"]),
                 "autoMemory": self.general_settings["memory"] == "auto", "distanceSettings": True, "recommendedMemory": 4096,
@@ -528,18 +532,30 @@ def settings_field(page, session, selector, output, stem):
 
 def settings_panel_geometry(page, descriptions, *, downloads=False):
     errors = page.evaluate("""({selectors, downloads}) => {
-      // General settings use a responsive grid. Downloads have two full-width
-      // sections stacked under #updatesScreen at every viewport size.
+      // General settings keep the launch/appearance grid above a full-width
+      // language card. Downloads have two full-width stacked sections.
       const errors = [], panels = [...document.querySelectorAll(downloads
         ? '#settingsPanel #updatesScreen > .panel' : '#settingsPanel .settings-grid > .panel')];
       const bounds = el => el.getBoundingClientRect();
       if (panels.length !== 2) return ['Expected two settings cards'];
       const [a, b] = panels.map(bounds), wrapper = bounds(document.querySelector('#settingsPanel'));
       if (!downloads && innerWidth >= 1200) {
-        if (Math.abs(a.top - b.top) > 1 || a.right >= b.left) errors.push('Wide settings cards are not side by side');
+        const rtl = getComputedStyle(panels[0]).direction === 'rtl';
+        if (Math.abs(a.top - b.top) > 1 || (rtl ? b.right >= a.left : a.right >= b.left)) errors.push('Wide settings cards are not side by side');
         if (Math.abs(a.height - b.height) > 1) errors.push('Wide settings cards have unequal heights');
       } else if (b.top < a.bottom - 1) errors.push('Stacked settings cards overlap');
       for (const r of [a, b]) if (r.left < wrapper.left - 1 || r.right > wrapper.right + 1) errors.push('Settings card exceeds its container');
+      if (!downloads) {
+        const language = document.querySelector('#settingsPanel > .panel.language-setting');
+        if (!language || !language.contains(document.querySelector('#interfaceLanguage'))) {
+          errors.push('Missing independent language card');
+        } else {
+          const r = bounds(language);
+          if (r.top < Math.max(a.bottom, b.bottom) + 1) errors.push('Language card is not below both settings cards');
+          if (Math.abs(r.left - wrapper.left) > 1 || Math.abs(r.right - wrapper.right) > 1)
+            errors.push('Language card does not fill the settings width');
+        }
+      }
       if (downloads) for (const r of [a, b]) {
         if (Math.abs(r.left - wrapper.left) > 1 || Math.abs(r.right - wrapper.right) > 1)
           errors.push('Download settings cards do not fill their container');

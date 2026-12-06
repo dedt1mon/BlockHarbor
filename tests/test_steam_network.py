@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from launcher import e4steam, friends, steam_network
+from launcher import e4steam, friends, steam_network, steam_release
 from launcher.store import Store
 
 
@@ -34,61 +34,37 @@ class NetworkTests(unittest.TestCase):
         self.assertNotEqual(self.check()["modCode"], first["modCode"])
         self.assertEqual(first["modCount"], 1)
         self.assertFalse(first["ready"])
-        self.assertTrue(first["supported"])
+        self.assertFalse(first["supported"])
+        self.assertEqual(first["reason"], steam_release.REASON)
 
-    def test_steam_log_states_are_local_private_and_recent(self):
+    def test_old_logs_cannot_advertise_public_steam_or_disclose_connection_details(self):
         log = self.folder / "logs/latest.log"
         log.parent.mkdir()
-        with patch.object(
-            steam_network,
-            "getproxies",
-            return_value={"https": "http://account:secret@private.example:1234"},
-        ):
-            self.assertTrue(self.check()["downloadProxy"])
-            for marker, expected in [
-                ("SteamAPI_Init failed: account", "signin"),
-                (
-                    "Steam Networking Messages initialized as 71234123451234123 using App ID 480",
-                    "runtime",
-                ),
-                ("Steam LAN share ready for Steam user 71234123451234123", "host"),
-                (
-                    "Steam lobby creation failed with Timeout; continuing friends-only sharing by address",
-                    "address",
-                ),
-                (
-                    "Steam Networking Messages session with 71234123451234123 failed (reason 10)",
-                    "transport",
-                ),
-            ]:
-                with log.open("a") as f:
-                    f.write(marker + " s-private-live-token.steam\n")
-                current = self.check()
-                self.assertEqual(current["state"], expected)
-                for value in (
-                    "71234123451234123",
-                    "secret",
-                    "s-private",
-                    "private.example",
-                ):
-                    self.assertNotIn(value, json.dumps(current))
+        original = "Steam Networking Messages initialized as 71234123451234123 using App ID 480\nSteam LAN share ready for Steam user 71234123451234123 s-private-live-token.steam\n"
+        log.write_text(original)
+        current = self.check()
+        self.assertFalse(current["ready"])
+        self.assertFalse(current["supported"])
+        self.assertEqual(current["reason"], steam_release.REASON)
+        self.assertEqual(current["twoClientAcceptance"], "NOT_RUN")
+        self.assertNotIn("71234123451234123", json.dumps(current))
+        self.assertNotIn("s-private", json.dumps(current))
+        self.assertEqual(log.read_text(), original)
 
-    def test_repairs_upstream_host_flag_and_conflicting_app_id_and_keeps_other_preferences(
-        self,
-    ):
+    def test_retired_repair_never_writes_appid_or_changes_user_preferences(self):
         self.cfg.parent.mkdir(parents=True)
-        old = b"# custom\r\nhostEnabled = false   # keep me\r\nlanOnlineMode = true\r\n[custom]\r\nhostEnabled=false\r\n"
+        old = b"# custom\r\nhostEnabled = false\r\nlanOnlineMode = true\r\n"
         self.cfg.write_bytes(old)
         self.appid.write_text("1234")
-        self.assertEqual(self.check()["issues"], ["host", "appid"])
-        steam_network.repair_settings(self.folder)
-        self.assertEqual(self.cfg.read_bytes(), old.replace(b"false", b"true", 1))
-        self.assertEqual(self.appid.read_bytes(), b"480\n")
-        self.assertFalse(self.check()["issues"])
-        backup = next((self.folder / "blockharbor-backups/steam").iterdir())
-        self.assertEqual((backup / "e4steam.toml").read_bytes(), old)
-        self.assertEqual((backup / "steam_appid.txt").read_text(), "1234")
-        self.assertIn("уже", steam_network.repair_settings(self.folder))
+        with self.assertRaisesRegex(ValueError, "Steam"):
+            steam_network.repair_settings(self.folder)
+        self.assertEqual(self.cfg.read_bytes(), old)
+        self.assertEqual(self.appid.read_bytes(), b"1234")
+        self.assertFalse((self.folder / "blockharbor-backups/steam").exists())
+        self.appid.unlink()
+        with self.assertRaisesRegex(ValueError, "Steam"):
+            steam_network.repair_settings(self.folder)
+        self.assertFalse(self.appid.exists())
 
     def test_settings_symlink_is_not_followed(self):
         outside = self.root / "elsewhere"
@@ -99,7 +75,7 @@ class NetworkTests(unittest.TestCase):
             self.skipTest("symlink unavailable")
         with self.assertRaises(ValueError):
             steam_network.repair_settings(self.folder)
-        self.assertTrue(self.check()["configNote"])
+        self.assertEqual(self.check()["reason"], steam_release.REASON)
         self.assertEqual(outside.read_text(), "6000")
 
     def test_opening_steam_starts_found_client_or_valves_installer(self):

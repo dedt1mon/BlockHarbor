@@ -359,15 +359,16 @@ class BuildCareTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "game running"):
                 self.care.snapshot(self.pid)
 
-    def test_verified_room_bridge_is_managed(self):
+    def test_retired_room_bridge_can_be_disabled_without_deleting_user_data(self):
         from launcher import room_bridge
         import shutil
         pid = self.store.create("Rooms", "1.20.1", "fabric")
         shutil.copy2(room_bridge._BUNDLED, self.store.folder(pid) / "mods" / room_bridge.FILENAME)
         rows = self.care.inventory(pid)["mods"]
-        self.assertTrue(next(r for r in rows if r["name"] == room_bridge.FILENAME)["managed"])
-        with self.assertRaisesRegex(ValueError, "Встроенные"):
-            self.care.mutate(pid, "mods", [room_bridge.FILENAME], "disable", True)
+        self.assertFalse(next(r for r in rows if r["name"] == room_bridge.FILENAME)["managed"])
+        self.care.mutate(pid, "mods", [room_bridge.FILENAME], "disable", True)
+        disabled = self.store.folder(pid) / "mods" / (room_bridge.FILENAME + ".disabled")
+        self.assertEqual(disabled.read_bytes(), room_bridge._BUNDLED.read_bytes())
 
     def test_world_parent_symlink_rejected(self):
         external = Path(self.temp.name) / "external"

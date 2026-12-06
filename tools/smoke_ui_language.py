@@ -14,13 +14,16 @@ import shutil
 import sys
 import traceback
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
+from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, settings_panel_geometry, settle, wait_for_ui
 
 
 LANGUAGES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar")
 NAV = {"ru": "Главная", "en": "Home", "de": "Startseite", "es": "Inicio",
        "fr": "Accueil", "pt-BR": "Início", "pl": "Strona główna", "zh-CN": "主页",
        "ja": "ホーム", "ar": "الرئيسية"}
+LANGUAGE_LABEL = {"ru": "Язык", "en": "Language", "de": "Sprache", "es": "Idioma",
+                  "fr": "Langue", "pt-BR": "Idioma", "pl": "Język", "zh-CN": "语言",
+                  "ja": "言語", "ar": "اللغة"}
 CJK_FONT_FAMILIES = frozenset({"microsoft yahei", "microsoft yahei ui", "微软雅黑",
                                "noto sans cjk sc", "noto sans sc"})
 SCRIPT_FONT_FAMILIES = {
@@ -226,6 +229,7 @@ def live_changes(browser, output, width, height):
             assert page.locator("html").get_attribute("lang") == language
             directions.append(direction_receipt(page, language))
             assert page.locator('aside [data-view="home"]').inner_text().strip() == NAV[language]
+            assert page.locator('label[for="interfaceLanguage"]').inner_text() == LANGUAGE_LABEL[language]
             assert page.locator("#interfaceLanguage").input_value() == language
             assert page.locator("#mode").input_value() == "direct"
             assert page.locator("#ram").input_value() == "8192"
@@ -237,7 +241,7 @@ def live_changes(browser, output, width, height):
             assert page.evaluate("state.job.id") == "language-download"
             assert page.evaluate("acceptedJobGeneration") == generation
             assert page.locator("#downloadProgress").is_visible()
-            geometry(page)
+            settings_panel_geometry(page, [])
             if language in {"en", "de", "zh-CN", "ja", "ar"}:
                 evidence.append(capture_language_settings(page, output / f"{width}x{height}-{language}-settings.png"))
             if language == "zh-CN":
@@ -294,6 +298,7 @@ def live_changes(browser, output, width, height):
                 "checks": ["live changes", "ten language-only saves", "valid settings autosave", "invalid drafts retained", "active operation", "no reload",
                            "failed save and retry", "user text unchanged", "backend persistence", "geometry",
                            "actual installed Chinese, Japanese and Arabic glyph fonts", "RTL layout and LTR identifiers",
+                           "localized language label", "full-width language card below launch and appearance",
                            "visible language selector", "screenshot scroll restored"]}
     finally:
         context.close()

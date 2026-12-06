@@ -550,7 +550,9 @@ function bhPackHubHtml(parts, ...values) {
       ? pending.submitting ? (bhPackHubText("Запускаем установку…")) : (bhPackHubText("Загружаем и проверяем модпак…"))
       : "";
     const steam = release?.steam;
-    host.querySelector("[data-pack-steam-note]").textContent = steam?.supported
+    const steamNote = host.querySelector("[data-pack-steam-note]");
+    steamNote.hidden = steamReleaseBlocked(steam);
+    steamNote.textContent = steamNote.hidden ? "" : steam?.supported
       ? (bhPackHubText("Если встроенное подключение через Steam недоступно, сборка установится без него."))
       : !steam || steam.unknown
         ? (bhPackHubText("Поддержка Steam уточнится при установке. Если совместимого компонента нет, сборка установится без него."))
@@ -582,7 +584,7 @@ function bhPackHubHtml(parts, ...values) {
       request.submitting = true;
       updateReleaseSelection();
       // Required files, optional defaults and the safe name remain backend-owned.
-      // The inline Steam note is accepted together with this installation click.
+      // Steam availability never adds another confirmation to installation.
       await runJob("packInstall", {token: data.token, name: data.name, allowWithoutSteam: true, discardOnFinish: true});
       request.accepted = true;
       if (isCurrent()) closeDialog();

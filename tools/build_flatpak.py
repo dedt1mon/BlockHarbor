@@ -25,6 +25,11 @@ from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 import zipfile
 
+if __package__ or str(Path(__file__).resolve().parent) not in sys.path:
+    from tools.public_steam_policy import LEGACY_RUNTIME_FILES, verify_public_runtime
+else:
+    from public_steam_policy import LEGACY_RUNTIME_FILES, verify_public_runtime
+
 PROJECT = Path(__file__).resolve().parents[1]
 APP_ID = "io.github.dedt1mon.BlockHarbor"
 COLLECTION = APP_ID + ".Test"
@@ -147,7 +152,7 @@ def stage_source(destination, *, build_label, allow_dirty):
     destination.mkdir(parents=True)
     for name in ("launcher", "ui", "bundled"):
         shutil.copytree(PROJECT / name, destination / name, symlinks=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "neoforge-21.1.267"))
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "neoforge-21.1.267", "e4steam"))
     for name in ("main.py", "THIRD_PARTY.md", "LICENSE", "PRIVACY.md", "CODE_SIGNING.md", "requirements.txt"):
         if (PROJECT / name).is_symlink():
             raise ValueError("Packaging sources must not contain symlinks")
@@ -156,6 +161,10 @@ def stage_source(destination, *, build_label, allow_dirty):
     for path in destination.rglob("*"):
         if path.is_symlink():
             raise ValueError("Packaging sources must not contain symlinks")
+    for name in LEGACY_RUNTIME_FILES:
+        (destination / name).unlink(missing_ok=True)
+    verify_public_runtime(path.relative_to(destination).as_posix()
+                          for path in destination.rglob("*") if path.is_file())
     (destination / "source").mkdir()
     tracked = subprocess.check_output(["git", "-C", str(PROJECT), "ls-files", "-z"]).decode("utf-8").split("\0")
     with zipfile.ZipFile(destination / "source" / "BlockHarbor-development.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:

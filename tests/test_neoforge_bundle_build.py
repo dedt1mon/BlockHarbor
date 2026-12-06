@@ -240,7 +240,11 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
             "bridge/src/main/java/Bridge.java": b"bridge source",
             "community-registry/catalog.json": b"catalog source",
         }
+        legacy = {"launcher/e4steam.py": b"historical installer source",
+                  "launcher/e4steam_catalog.json": b"historical download catalog",
+                  "launcher/room_bridge.py": b"historical room adapter"}
         excluded = {
+            "bundled/e4steam/e4steam-pinned.jar": b"legacy development App ID mod",
             "artifacts/private-state.json": b"accidental build report",
             "tools/artifacts/private-state.json": b"nested build report",
             "docs/ARTIFACTS/private-state.json": b"Windows-cased build report",
@@ -254,7 +258,7 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
             "tools/build.PYC": b"Windows-cased bytecode",
             "launcher/service.pyc": b"cached runtime bytecode",
         }
-        for name, data in {**runtime, **development, **excluded}.items():
+        for name, data in {**runtime, **development, **excluded, **legacy}.items():
             path = project / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -271,13 +275,16 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
                     self.assertEqual(archive.read(name), data)
                 self.assertTrue(set(development).isdisjoint(archive.namelist()))
                 self.assertTrue(set(excluded).isdisjoint(archive.namelist()))
+                self.assertTrue(set(legacy).isdisjoint(archive.namelist()))
                 self.assertEqual(archive.read("bundled/neoforge-21.1.267/THIRD-PARTY-NOTICES.txt"),
                                  (directory / "THIRD-PARTY-NOTICES.txt").read_bytes())
                 source = self.manifest["files"][-1]
                 self.assertEqual(archive.read("bundled/neoforge-21.1.267/objects/" + source["object"]),
                                  self.payloads[source["url"]])
                 with zipfile.ZipFile(io.BytesIO(archive.read("source/BlockHarbor-development.zip"))) as sources:
-                    self.assertEqual(sources.namelist(), sorted(development))
+                    expected_sources = {**development, **{"tools/legacy_runtime/" + name: data
+                                                          for name, data in legacy.items()}}
+                    self.assertEqual(sources.namelist(), sorted(expected_sources))
                     for name, data in development.items():
                         self.assertEqual(sources.read(name), data)
                     self.assertTrue(all(info.date_time == (2026, 1, 1, 0, 0, 0)
@@ -301,6 +308,13 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
                 build_windows.pack_program(self.stage, self.root / "duplicate-runtime.exe")
             self.assertFalse((self.root / "duplicate-runtime.exe").exists())
             collision.unlink()
+            forbidden = self.stage / "runtime" / "Steam_AppId.txt"
+            forbidden.parent.mkdir(parents=True, exist_ok=True)
+            forbidden.write_text("480\n", encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "Unreleased Steam component"):
+                build_windows.pack_program(self.stage, self.root / "unsafe-steam.exe")
+            self.assertFalse((self.root / "unsafe-steam.exe").exists())
+            forbidden.unlink()
             (directory / "objects" / self.manifest["files"][-1]["object"]).unlink()
             broken_target = self.root / "incomplete.exe"
             with self.assertRaisesRegex(bundle.BundleBuildError, "Missing or damaged staged"):

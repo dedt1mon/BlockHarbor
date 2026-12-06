@@ -26,10 +26,12 @@ if __package__:
     from .installer_diagnostics import DIAGNOSTIC_EXIT_CODES
     from .windows_payload import read_payload
     from .windows_signing import Signer
+    from .public_steam_policy import verify_public_runtime
 else:
     from installer_diagnostics import DIAGNOSTIC_EXIT_CODES
     from windows_payload import read_payload
     from windows_signing import Signer
+    from public_steam_policy import verify_public_runtime
 
 APP_REG = r"Software\BlockHarbor"
 UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
@@ -39,10 +41,10 @@ REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
 })
-PREVIOUS_VERSION = "2.7.10"
-PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.10/BlockHarbor-Setup-2.7.10.exe"
-PREVIOUS_SETUP_BYTES = 81180554
-PREVIOUS_SETUP_SHA256 = "9f4792c4c89a1a6aa71194ca02fc0ba05bd165267ca9bba188751d5e62c6d4dd"
+PREVIOUS_VERSION = "2.7.11"
+PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.11/BlockHarbor-Setup-2.7.11.exe"
+PREVIOUS_SETUP_BYTES = 81281866
+PREVIOUS_SETUP_SHA256 = "e945b70c22789f60a444a79ce6f2364d359292b46ef8f691c7809210ff74fac1"
 MAX_PREVIOUS_SETUP_BYTES = 256 * 1024**2
 PREVIOUS_DOWNLOAD_SECONDS = 180
 UPGRADE_SETTINGS = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled",
@@ -612,6 +614,8 @@ def test_runtime(installed, root, version):
         state = call("api/state")
         assert state["appVersion"] == version, state.get("appVersion")
         assert state["capabilities"]["communitySharing"] is False
+        assert state["steam"]["supported"] is False
+        assert state["steam"]["canEnable"] is False
         try:
             call("api/state", auth=False)
         except HTTPError as exc:
@@ -654,6 +658,11 @@ def test_runtime(installed, root, version):
         assert packaged.is_relative_to(app_cache.resolve())
         receipt = json.loads((packaged / ".installed.json").read_text(encoding="utf-8"))
         assert receipt["Package"] == payload_hash.hex()
+        steam_policy = verify_public_runtime(row["Name"] for row in receipt["Entries"])
+        policy_reports = Path.cwd() / "artifacts" / "windows-release-smoke"
+        policy_reports.mkdir(parents=True, exist_ok=True)
+        (policy_reports / "public-steam-policy.json").write_text(json.dumps(steam_policy, indent=2), encoding="utf-8")
+        print("PASS: actual public runtime excludes legacy e4steam, development App ID and unreleased Steam helper")
         restored = extract_development_sources(packaged, receipt)
         print(f"PASS: restored {restored} verified development files for packaged CI acceptance only")
         # Exercise the actual Windows path resolver and its missing-parent race

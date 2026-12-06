@@ -400,11 +400,14 @@ class AppLifecycleTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         app = self.new_app(root)
         app.shutdown = Mock()
+        requested = threading.Event()
         with (patch.object(type(app.updates), "handoff_ready", new_callable=PropertyMock, return_value=True),
               patch.object(app.window, "closed", return_value=True),
-              patch.object(app, "request_close") as request):
+              patch.object(app, "request_close", side_effect=lambda **kwargs: requested.set()) as request):
             app._shutdown_for_update()
-            eventually(lambda: request.called)
+            # Mock.called is set before its count/arguments are recorded. The
+            # side effect signals only after the full call has been recorded.
+            self.assertTrue(requested.wait(4), "Timed out waiting for close request")
             request.assert_called_once_with(reason="user")
 
     def test_fallback_close_beacon_defers_update_until_close_or_reload_is_resolved(self):

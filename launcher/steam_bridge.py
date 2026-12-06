@@ -386,6 +386,12 @@ class GuestBridge(_Bridge):
         self.address = self._listener.getsockname()
         self._thread(self._accept)
 
+    def snapshot(self):
+        with self._lock:
+            # Only a continuity signal: a new local TCP attempt invalidates an
+            # old game receipt. This counter never proves a Minecraft login.
+            return {**super().snapshot(), "connectionEpoch": self._next_stream - 1}
+
     def _open(self, peer, number, sequence):
         raise ProtocolError("A guest cannot expose a listening game endpoint")
 

@@ -1,7 +1,7 @@
-"""Explicit developer coordinator: one SDK helper, private pipes, one room.
+"""One SDK helper, private pipes and one room per owning launcher service.
 
-Ordinary launcher capability remains disabled. A build receipt catches accidental
-file changes; it is not a publisher signature or proof of SDK entitlement.
+Development opt-in and fixed-bundle production sessions have separate startup
+contracts. Ordinary launcher capability remains disabled until release review.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import secrets
 import struct
 import subprocess
 import sys
@@ -19,19 +20,21 @@ import time
 
 from .steam_bridge import GuestBridge, HostBridge, MAX_FRAME, ProtocolError, decode, steam_id
 from .steam_bridge_endpoint import GameEndpoint
+from . import lifecycle, steam_component
 
 MAX_IPC = 65536
 MAX_PEER_IN_FLIGHT = 64 * 1024
 LENGTH = struct.Struct("!I")
 MESSAGE = struct.Struct("!BI")
 ID = struct.Struct("!Q")
+PRODUCTION_READY = struct.Struct("!HIIQ")
 
 
 def capability():
     """No environment variable, test App ID or untrusted manifest opens this gate."""
     return {"available": False, "mode": "development-only", "appId": None,
             "reason": "steamworks-component-not-released", "twoClientAcceptance": "NOT_RUN",
-            "message": "Общий Steam-компонент доступен только для разработки; для выпуска нужны согласованный Steamworks/App ID, SDK-сборка и проверка двух клиентов."}
+            "message": "Steam-компонент ещё не включён в публичный выпуск; нужны согласованный собственный App ID и подтверждённый способ запуска. Проверка двух ПК ещё не проведена."}
 
 
 def packet(kind, request, payload=b""):
@@ -112,6 +115,9 @@ class DevelopmentSession:
         if development is not True:
             raise ValueError("Steam test App ID requires an explicit development session")
         root, executable = inspect_build(directory)
+        self._start(root, executable, "--development-480")
+
+    def _start(self, root, executable, argument, *, process_options=None):
         self._lock = threading.RLock()
         self._credit = threading.Condition(self._lock)
         self._in_flight = {}
@@ -129,17 +135,25 @@ class DevelopmentSession:
         self._self_id = None
         self._lobby = None
         # Shell is never involved. SDK files are resolved from this explicit cwd.
-        self._process = subprocess.Popen([str(executable), "--development-480"], cwd=root,
-                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                         close_fds=True)
+        with lifecycle.guard():
+            self._process = subprocess.Popen([str(executable), argument], cwd=root,
+                                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                             close_fds=True, **(process_options or {}))
         self._writer = threading.Thread(target=self._write, daemon=True, name="steam-helper-write")
         self._reader = threading.Thread(target=self._read, daemon=True, name="steam-helper-read")
         self._timer = threading.Thread(target=self._watch, daemon=True, name="steam-helper-watch")
-        for thread in (self._writer, self._reader, self._timer):
-            thread.start()
-        if not self._ready.wait(10) or self._state != "idle":
+        try:
+            for thread in (self._writer, self._reader, self._timer):
+                thread.start()
+            deadline = time.monotonic() + 10
+            while not self._ready.wait(0.05) and time.monotonic() < deadline:
+                lifecycle.check()
+            lifecycle.check()
+            if not self._ready.is_set() or self._state != "idle":
+                raise RuntimeError("Steamworks helper did not initialize in a valid Steam context")
+        except BaseException:
             self.close()
-            raise RuntimeError("Steamworks development helper did not initialize")
+            raise
 
     def _event(self, kind, **fields):
         row = {"kind": kind, **fields}
@@ -437,7 +451,7 @@ class DevelopmentSession:
                 if self._state != "hosting" or not isinstance(self._bridge, HostBridge):
                     return
                 self._bridge.allow_peer(ID.unpack(payload)[0])
-            self._event("invitation-sent")
+            self._event("invitation-sent", peerId=str(ID.unpack(payload)[0]))
         elif kind == 132 and command == 4 and len(payload) == 48:
             owner, lobby = struct.unpack_from("!QQ", payload)
             with self._lock:
@@ -512,5 +526,245 @@ class DevelopmentSession:
                 pass
         deadline = time.monotonic() + 1
         for thread in (self._reader, self._writer, self._timer):
-            if thread is not threading.current_thread():
+            if thread is not threading.current_thread() and thread.ident is not None:
                 thread.join(max(0, deadline - time.monotonic()))
+
+
+def _individual(value):
+    """Mirror SDK 1.65's valid individual-account shape, not account ownership."""
+    steam_id(value)
+    if not ((value & 0xFFFFFFFF) > 0 and ((value >> 32) & 0xFFFFF) == 1
+            and ((value >> 52) & 0xF) == 1 and 1 <= (value >> 56) <= 4):
+        raise ProtocolError("Invalid individual Steam identity")
+    return value
+
+
+def _production_process_options(identity):
+    # Preserve a launcher's inherited Steam context unchanged. Never manufacture
+    # it by adding an App ID, and never mistake these variables for proof of
+    # entitlement: the native SDK must still verify runtime ID/license/user.
+    # A Steam-app CGameID has the app's numeric identity; non-Steam shortcut or
+    # mismatched contexts are not an approved fallback for this component.
+    expected = str(steam_component.app_id(identity))
+    identities = {"steamappid", "steamgameid", "steamoverlaygameid", "steam_appid",
+                  "steam_gameid", "steam_overlay_gameid"}
+    environment = dict(os.environ)
+    if any(value != expected for key, value in environment.items() if key.casefold() in identities):
+        raise steam_component.ComponentUnavailable("steam-component-inherited-identity-conflict")
+    options = {"env": environment, "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
+    if hasattr(subprocess, "STARTUPINFO"):
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 0
+        options["startupinfo"] = startup
+    return options
+
+
+class ProductionSession(DevelopmentSession):
+    """Disabled-by-default production draft; only a fixed verified bundle runs.
+
+    The caller owns actual App/Popen/run/slot validation and closes this session
+    when that binding is lost. Neither browser paths nor browser-supplied process
+    identities are accepted here. This class does not grant Steam entitlement or
+    enable the public release gate.
+    """
+    def __init__(self):
+        self._component = steam_component.require_component()
+        self._offers = {}
+        self._granted_peers = set()
+        self._relay_status = "unknown"
+        self._join_expected = None
+        self._start(self._component.directory, self._component.executable, "--production",
+                    process_options=_production_process_options(self._component.app_id))
+
+    def host(self, port, endpoint_valid):
+        raise ValueError("Production hosting requires a service-owned GameEndpoint")
+
+    def host_game(self, endpoint):
+        if not isinstance(endpoint, GameEndpoint) or not endpoint.valid():
+            raise ValueError("The selected live game endpoint is no longer owned")
+        return DevelopmentSession.host(self, endpoint.port, endpoint.valid)
+
+    def invite(self, peer):
+        return super().invite(_individual(peer))
+
+    def revoke(self, peer):
+        return super().revoke(_individual(peer))
+
+    def _prune_offers(self):
+        now = time.monotonic()
+        for token, offer in list(self._offers.items()):
+            if offer[2] <= now:
+                self._offers.pop(token)
+                self._invitations.pop(offer[1], None)
+
+    def join(self, token):
+        with self._lock:
+            self._prune_offers()
+            offer = self._offers.get(token) if type(token) is str else None
+            if offer is None or self._state != "idle":
+                raise ValueError("Select a current invitation from this Steam session")
+            sender, lobby, _, _ = offer
+            self._join_expected = (lobby, sender)
+            try:
+                request = DevelopmentSession.join(self, lobby)
+            except BaseException:
+                self._join_expected = None
+                raise
+            # A local invitation is single-use. A later rejoin requires a fresh
+            # current notification, never a retained raw lobby ID.
+            self._offers.pop(token, None)
+            self._invitations.pop(lobby, None)
+            return request
+
+    def dismiss(self, token):
+        with self._lock:
+            self._prune_offers()
+            offer = self._offers.pop(token, None) if type(token) is str else None
+            if offer is None:
+                raise ValueError("Select a current invitation from this Steam session")
+            self._invitations.pop(offer[1], None)
+            return self._command(9, ID.pack(offer[1]))
+
+    def close_room(self):
+        with self._lock:
+            self._offers.clear()
+            self._granted_peers.clear()
+            self._invitations.clear()
+            self._join_expected = None
+        return super().close_room()
+
+    def close(self):
+        with self._lock:
+            self._offers.clear()
+            self._granted_peers.clear()
+            self._invitations.clear()
+            self._join_expected = None
+        return super().close()
+
+    def snapshot(self):
+        with self._lock:
+            self._prune_offers()
+            result = super().snapshot()
+            result.pop("lobbyId")
+            result.update(mode="production", appId=self._component.app_id,
+                          productionReady=self._component.production_ready,
+                          twoClientAcceptance=self._component.two_client_acceptance,
+                          steamContextReady=self._state not in {"starting", "closed"},
+                          relayStatus=self._relay_status if not self._closed.is_set() else "unknown",
+                          grantedPeers=[str(peer) for peer in sorted(self._granted_peers)],
+                          invitations=[{"token": token, "senderId": str(offer[0]),
+                                        "expiresInSeconds": max(0, int(offer[2] - time.monotonic())),
+                                        "joinRequested": offer[3]} for token, offer in self._offers.items()])
+            return result
+
+    def events(self):
+        with self._lock:
+            self._prune_offers()
+            return [row for row in super().events()
+                    if row["kind"] != "invitation" or row.get("token") in self._offers]
+
+    def _event(self, kind, **fields):
+        # Only bounded status information is allowed into the service/UI layer.
+        # Raw lobby IDs, nonces, IPC bytes and SDK diagnostics stay private.
+        if kind == "invitation":
+            fields = {key: fields[key] for key in ("token", "senderId", "joinRequested")}
+        elif kind in {"peer-closed", "invitation-sent"}:
+            peer = _individual(int(fields["peerId"]))
+            with self._lock:
+                if kind == "invitation-sent":
+                    if peer not in self._granted_peers and len(self._granted_peers) >= 8:
+                        raise ProtocolError("Production grant bound exceeded")
+                    self._granted_peers.add(peer)
+                else:
+                    self._granted_peers.discard(peer)
+            fields = {"peerId": str(peer)}
+        elif kind == "error":
+            code = fields.get("code", "")
+            fields = {"code": code if code and len(code) <= 80 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in code)
+                      else "steam-helper-error"}
+        elif kind == "relay-status":
+            fields = {"status": fields["status"]}
+        elif kind in {"friends-updated", "room-created", "local-listener-ready",
+                      "room-closed", "transport-closed", "invitation-dismissed"}:
+            fields = {}
+        else:
+            raise ProtocolError("Unknown production session event")
+        super()._event(kind, **fields)
+
+    def _dispatch(self, kind, request, payload):
+        with self._lock:
+            if self._closed.is_set():
+                return
+            if kind == 138:
+                if self._state != "starting" or request != 0 or len(payload) != PRODUCTION_READY.size:
+                    raise ProtocolError("Invalid production helper initialization")
+                protocol, compiled, runtime, peer = PRODUCTION_READY.unpack(payload)
+                if protocol != steam_component.PROTOCOL_VERSION or compiled != self._component.app_id or runtime != compiled:
+                    raise ProtocolError("Production helper identity mismatch")
+                self._self_id = _individual(peer)
+                self._state = "idle"
+                self._ready.set()
+                return
+            if self._state == "starting" or kind == 128:
+                raise ProtocolError("Production handshake is required")
+            unsolicited = {131: (16, 16), 133: (8 + 48, 8 + MAX_FRAME), 137: (52, 52),
+                           139: (16, 16), 141: (1, 1)}
+            replies = {129: (2, MAX_IPC), 130: (8, 8), 132: (48, 48), 134: (8, 8),
+                       135: (0, 0), 140: (8, 8), 255: (1, 80)}
+            limits = unsolicited.get(kind) or replies.get(kind)
+            if kind == 136:
+                limits = (8, 8)
+            if (limits is None or not limits[0] <= len(payload) <= limits[1]
+                    or kind in unsolicited and request != 0 or kind in replies and request == 0):
+                raise ProtocolError("Invalid production message shape")
+            if kind == 141:
+                if request != 0 or len(payload) != 1 or payload[0] > 3:
+                    raise ProtocolError("Invalid relay availability response")
+                self._relay_status = ("unknown", "checking", "available", "unavailable")[payload[0]]
+                self._event("relay-status", status=self._relay_status)
+                return
+            if kind in (131, 139):
+                if request != 0 or len(payload) != 16:
+                    raise ProtocolError("Invalid production invitation")
+                if self._state == "closing":
+                    return  # A queued pre-close notification cannot revive an offer.
+                sender, lobby = struct.unpack("!QQ", payload)
+                _individual(sender); steam_id(lobby)
+                if sender == self._self_id:
+                    raise ProtocolError("Self invitation is invalid")
+                self._prune_offers()
+                for token, offer in list(self._offers.items()):
+                    if offer[1] == lobby:
+                        del self._offers[token]
+                if len(self._offers) >= 8:
+                    old = self._offers.pop(next(iter(self._offers)))
+                    self._invitations.pop(old[1], None)
+                token = secrets.token_urlsafe(24)
+                deadline = time.monotonic() + 600
+                self._offers[token] = (sender, lobby, deadline, kind == 131)
+                self._invitations[lobby] = deadline
+                self._event("invitation", token=token, senderId=str(sender), joinRequested=kind == 131)
+                return
+            if kind == 140:
+                pending = self._pending.pop(request, None)
+                if pending is None:
+                    return
+                if pending[0] != 9 or len(payload) != 8:
+                    raise ProtocolError("Invitation dismissal does not match its command")
+                self._event("invitation-dismissed")
+                return
+            if kind == 132:
+                pending = self._pending.get(request)
+                if pending is not None and pending[0] == 4:
+                    if len(payload) != 48:
+                        raise ProtocolError("Invalid joined-room response")
+                    sender, lobby = struct.unpack_from("!QQ", payload)
+                    if self._join_expected != (lobby, _individual(sender)):
+                        raise ProtocolError("Joined room does not match the selected invitation")
+                    self._join_expected = None
+        super()._dispatch(kind, request, payload)
+        if kind == 129:
+            with self._lock:
+                for friend in self._friends:
+                    _individual(int(friend["id"]))

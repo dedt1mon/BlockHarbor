@@ -1311,7 +1311,7 @@ def launch(
     nickname: str = "",
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None,
+    *, before_start=None, quick_play=None,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1323,7 +1323,7 @@ def launch(
             "Для прямого запуска сначала войди в Microsoft с Minecraft Java."
         )
     if nickname and nickname != session["name"]:
-        return launch_local(cache, instance, nickname, memory_mb, status, before_start=before_start)
+        return launch_local(cache, instance, nickname, memory_mb, status, before_start=before_start, quick_play=quick_play)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1345,6 +1345,7 @@ def launch(
         memory_mb,
         status,
         before_start=before_start,
+        quick_play=quick_play,
     )
 
 
@@ -1354,7 +1355,7 @@ def launch_local(
     nickname: str,
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None,
+    *, before_start=None, quick_play=None,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1374,6 +1375,7 @@ def launch_local(
         memory_mb,
         status,
         before_start=before_start,
+        quick_play=quick_play,
     )
 
 
@@ -1387,7 +1389,7 @@ def _start_java(
     xuid: str,
     memory_mb: int,
     status: Status,
-    *, before_start=None,
+    *, before_start=None, quick_play=None,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
@@ -1397,6 +1399,12 @@ def _start_java(
     record = _record(instance)
     if record.get("cache") != str(cache) or not record.get("id"):
         raise ValueError("Сначала установи файлы этой сборки для прямого запуска.")
+    quick_options = {}
+    if quick_play is not None:
+        from .steam_game import QuickPlay
+        if not isinstance(quick_play, QuickPlay):
+            raise ValueError("Неверный внутренний запрос Quick Play.")
+        quick_options = quick_play.options(instance, record)
     installed = _version_id(record["id"])
     native_root = instance / ".blockharbor-natives"
     if native_root.is_symlink() or native_root.resolve().parent != instance:
@@ -1427,8 +1435,11 @@ def _start_java(
     if record.get("loader") == "cleanroom":
         from . import cleanroom
         options["jvmArguments"].extend(cleanroom.launch_options(record))
+    options.update(quick_options)
     try:
         command = _minecraft_command(installed, cache, options)
+        if quick_play is not None:
+            quick_play.verify_command(command)
     except BaseException:
         shutil.rmtree(natives, ignore_errors=True)
         raise
@@ -1445,6 +1456,8 @@ def _start_java(
         with game_stderr(instance) as stderr, lifecycle.guard():
             if before_start is not None:
                 before_start()
+            if quick_play is not None:
+                quick_play.verify_command(command)
             process = subprocess.Popen(
                 command,
                 cwd=instance,

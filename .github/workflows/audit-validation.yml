@@ -56,6 +56,12 @@ jobs:
           node tests/window-lifecycle.cjs
           node --test tests/ui-*.cjs
           node --test community-registry/worker.test.mjs
+      - name: Steam room player flows with local fixtures under the production CSP
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_steam_room_ui.py --browser "$bh_browser" --output artifacts/steam-room-ui
       - name: Installer payload and cleanup regressions
         if: ${{ !cancelled() }}
         shell: bash
@@ -121,6 +127,7 @@ jobs:
             artifacts/refinements-ui
             artifacts/datapacks-ui
             artifacts/language-ui
+            artifacts/steam-room-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/go-*-linux.jsonl
@@ -177,6 +184,24 @@ jobs:
           msystem: CLANG64
           update: true
           install: mingw-w64-clang-x86_64-nsis mingw-w64-clang-x86_64-clang
+      - name: Execute the production adapter contract on native Windows without Steam
+        if: ${{ !cancelled() && steps.msys2.outcome == 'success' }}
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+          BH_REQUIRE_NATIVE_STEAM_TESTS: '1'
+        run: |
+          $env:BH_STEAM_TEST_CXX = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang++.exe'
+          python -m unittest tests.test_steam_adapter_production -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows production adapter contracts failed' }
+      - name: Steam room player flows with local fixtures on Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_steam_room_ui.py --browser $bhBrowser --output artifacts/steam-room-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Steam room fixture checks failed' }
       - name: Build and exercise actual Windows installer
         if: ${{ !cancelled() && steps.portable.outcome == 'success' && steps.msys2.outcome == 'success' }}
         id: installer
@@ -217,6 +242,7 @@ jobs:
           path: |
             artifacts/windows-release-smoke
             artifacts/windows-desktop
+            artifacts/steam-room-ui
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -287,6 +313,7 @@ jobs:
             artifacts/datapacks-ui
             artifacts/tests-windows.json
             artifacts/language-ui
+            artifacts/steam-room-ui
             artifacts/go-*-windows.jsonl
             artifacts/windows-release-smoke
             artifacts/windows-desktop

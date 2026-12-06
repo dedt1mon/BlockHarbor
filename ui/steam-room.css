@@ -1,0 +1,20 @@
+.steam-room { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.steam-room > .panel { min-width: 0; margin: 0; }
+.steam-room-status, .steam-room-host, .steam-room-invitations { grid-column: 1 / -1; }
+.steam-room .actions { flex-wrap: wrap; }
+.steam-room .actions > .btn { min-width: 0; white-space: normal; }
+.steam-room p { max-width: none; }
+.steam-room-error { color: var(--danger-text); }
+.steam-room-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.steam-room-list > li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 12px; border-top: 1px solid var(--line); }
+.steam-room-list > li > div { min-width: 0; }
+.steam-room-list strong, .steam-room-list .note { display: block; overflow-wrap: anywhere; }
+.steam-room-list .actions { margin-top: 0; justify-content: flex-end; }
+.steam-room bdi { unicode-bidi: isolate; overflow-wrap: anywhere; }
+.steam-room-friends .field { margin-top: 6px; }
+@media (max-width: 900px) {
+  .steam-room { grid-template-columns: minmax(0, 1fr); }
+  .steam-room-list > li { align-items: stretch; flex-direction: column; gap: 10px; }
+  .steam-room-list .actions { justify-content: flex-start; }
+  .steam-room-list .actions > .btn { flex: 1 1 160px; }
+}

@@ -14,6 +14,13 @@ using uint32 = std::uint32_t;
 using SteamAPICall_t = uint64;
 constexpr SteamAPICall_t k_uAPICallInvalid = 0;
 enum EResult { k_EResultOK = 1, k_EResultFail = 2, k_EResultLimitExceeded = 25 };
+enum ESteamNetworkingAvailability {
+    k_ESteamNetworkingAvailability_CannotTry = -102, k_ESteamNetworkingAvailability_Failed = -101,
+    k_ESteamNetworkingAvailability_Previously = -100, k_ESteamNetworkingAvailability_Retrying = -10,
+    k_ESteamNetworkingAvailability_Unknown = 0, k_ESteamNetworkingAvailability_NeverTried = 1,
+    k_ESteamNetworkingAvailability_Waiting = 2, k_ESteamNetworkingAvailability_Attempting = 3,
+    k_ESteamNetworkingAvailability_Current = 100
+};
 constexpr int k_ELobbyTypePrivate = 0, k_EFriendFlagImmediate = 4;
 constexpr int k_EFriendRelationshipFriend = 3, k_EChatRoomEnterResponseSuccess = 1;
 constexpr int k_nSteamNetworkingSend_Reliable = 8, k_nSteamNetworkingSend_ReliableNoNagle = 9;
@@ -26,9 +33,17 @@ public:
     uint64 ConvertToUint64() const { return value_; }
     bool IsValid() const { return value_ != 0; }
     bool BIndividualAccount() const { return value_ != 0; }
+    bool IsLobby() const { return value_ >= 900 && value_ < 10000; }
     void Clear() { value_ = 0; }
     bool operator==(CSteamID other) const { return value_ == other.value_; }
     bool operator!=(CSteamID other) const { return !(*this == other); }
+};
+class CGameID {
+    uint64 value_;
+public:
+    explicit CGameID(uint64 value) : value_(value) {}
+    bool IsSteamApp() const { return value_ >> 24 == 0; }
+    uint32 AppID() const { return static_cast<uint32>(value_ & 0xFFFFFF); }
 };
 struct SteamNetworkingIdentity {
     CSteamID peer;
@@ -39,6 +54,7 @@ struct SteamNetworkingIdentity {
 struct LobbyCreated_t { EResult m_eResult; uint64 m_ulSteamIDLobby; };
 struct LobbyEnter_t { uint64 m_ulSteamIDLobby; int m_EChatRoomEnterResponse; };
 struct GameLobbyJoinRequested_t { CSteamID m_steamIDFriend, m_steamIDLobby; };
+struct LobbyInvite_t { uint64 m_ulSteamIDUser, m_ulSteamIDLobby, m_ulGameID; };
 struct SteamNetworkingMessagesSessionRequest_t { SteamNetworkingIdentity m_identityRemote; };
 struct SteamNetConnectionInfo_t { SteamNetworkingIdentity m_identityRemote; };
 struct SteamNetworkingMessagesSessionFailed_t { SteamNetConnectionInfo_t m_info; };
@@ -60,12 +76,21 @@ inline std::map<std::pair<uint64, std::string>, std::string> metadata;
 inline SteamAPICall_t nextCall = 1;
 inline unsigned creates = 0, joins = 0;
 inline bool rejectNext = false;
+inline bool loggedOn = true, subscribed = true, friendship = true, excludeSelf = false, excludeFriend = false;
+inline uint32 appId = 480;
+inline uint64 userId = Self;
+inline unsigned initializationCalls = 0;
+inline unsigned relayInitializationCalls = 0, relayPolls = 0;
+inline ESteamNetworkingAvailability relay = k_ESteamNetworkingAvailability_Unknown;
 template<class P> inline std::function<void(P*)> notification;
 
 inline void reset() {
     results.clear(); callbacks.clear(); left.clear(); memberships.clear();
     owners.clear(); metadata.clear(); nextCall = 1; creates = joins = 0;
     rejectNext = false;
+    loggedOn = subscribed = friendship = true; excludeSelf = excludeFriend = false;
+    appId = 480; userId = Self; initializationCalls = 0;
+    relayInitializationCalls = relayPolls = 0; relay = k_ESteamNetworkingAvailability_Unknown;
 }
 inline SteamAPICall_t issue() {
     if (rejectNext) { rejectNext = false; return k_uAPICallInvalid; }
@@ -126,11 +151,11 @@ public:
 };
 
 struct FakeUser {
-    CSteamID GetSteamID() { return CSteamID(fake_steam::Self); }
-    bool BLoggedOn() { return true; }
+    CSteamID GetSteamID() { return CSteamID(fake_steam::userId); }
+    bool BLoggedOn() { return fake_steam::loggedOn; }
 };
 struct FakeFriends {
-    int GetFriendRelationship(CSteamID) { return k_EFriendRelationshipFriend; }
+    int GetFriendRelationship(CSteamID) { return fake_steam::friendship ? k_EFriendRelationshipFriend : 0; }
     int GetFriendCount(int) { return 1; }
     CSteamID GetFriendByIndex(int, int) { return CSteamID(fake_steam::Friend); }
     const char* GetFriendPersonaName(CSteamID) { return "Fixture friend"; }
@@ -138,7 +163,8 @@ struct FakeFriends {
 struct FakeMatchmaking {
     int GetNumLobbyMembers(CSteamID lobby) { return fake_steam::memberships.count(lobby.ConvertToUint64()) ? 2 : 0; }
     CSteamID GetLobbyMemberByIndex(CSteamID, int index) {
-        return CSteamID(index == 0 ? fake_steam::Self : fake_steam::Friend);
+        return CSteamID(index == 0 ? (fake_steam::excludeSelf ? 0 : fake_steam::Self)
+                                  : (fake_steam::excludeFriend ? 0 : fake_steam::Friend));
     }
     CSteamID GetLobbyOwner(CSteamID lobby) { return CSteamID(fake_steam::owners[lobby.ConvertToUint64()]); }
     SteamAPICall_t CreateLobby(int, int) { ++fake_steam::creates; return fake_steam::issue(); }
@@ -162,13 +188,20 @@ struct FakeMessages {
     EResult SendMessageToUser(SteamNetworkingIdentity, const void*, uint32, int, int) { return k_EResultOK; }
     int ReceiveMessagesOnChannel(int, SteamNetworkingMessage_t**, int) { return 0; }
 };
-struct FakeUtils { uint32 GetAppID() { return 480; } };
+struct FakeUtils { uint32 GetAppID() { return fake_steam::appId; } };
+struct FakeApps { bool BIsSubscribedApp(uint32 app) { return fake_steam::subscribed && app == fake_steam::appId; } };
+struct FakeNetworkingUtils {
+    void InitRelayNetworkAccess() { ++fake_steam::relayInitializationCalls; }
+    ESteamNetworkingAvailability GetRelayNetworkStatus(void*) { ++fake_steam::relayPolls; return fake_steam::relay; }
+};
 inline FakeUser* SteamUser() { static FakeUser value; return &value; }
 inline FakeFriends* SteamFriends() { static FakeFriends value; return &value; }
 inline FakeMatchmaking* SteamMatchmaking() { static FakeMatchmaking value; return &value; }
 inline FakeMessages* SteamNetworkingMessages() { static FakeMessages value; return &value; }
 inline FakeUtils* SteamUtils() { static FakeUtils value; return &value; }
-inline bool SteamAPI_Init() { return true; }
+inline FakeApps* SteamApps() { static FakeApps value; return &value; }
+inline FakeNetworkingUtils* SteamNetworkingUtils() { static FakeNetworkingUtils value; return &value; }
+inline bool SteamAPI_Init() { ++fake_steam::initializationCalls; return true; }
 inline void SteamAPI_Shutdown() { fake_steam::memberships.clear(); }
 inline void SteamAPI_RunCallbacks() {
     auto pending = std::move(fake_steam::callbacks);

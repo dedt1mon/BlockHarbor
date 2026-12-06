@@ -1,5 +1,5 @@
-// Development-only Steamworks adapter. Build against the developer's official
-// SDK; SDK headers and redistributables are not vendored or downloaded here.
+// Steamworks adapter with separate compile-time developer/production identities.
+// SDK headers and redistributables are not vendored or downloaded here.
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX
 #endif
@@ -67,6 +67,11 @@ class Adapter {
     CCallResult<Adapter, LobbyCreated_t> createdResult_;
     CCallResult<Adapter, LobbyEnter_t> joinedResult_;
     CCallback<Adapter, GameLobbyJoinRequested_t> inviteCallback_;
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+    CCallback<Adapter, LobbyInvite_t> offeredCallback_;
+    std::uint8_t relayStatus_ = 255;
+    Clock::time_point nextRelayPoll_;
+#endif
     CCallback<Adapter, SteamNetworkingMessagesSessionRequest_t> sessionCallback_;
     CCallback<Adapter, SteamNetworkingMessagesSessionFailed_t> failedCallback_;
 
@@ -80,6 +85,9 @@ class Adapter {
     }
     bool allowed(CSteamID peer) const {
         if (!peer.IsValid() || !peer.BIndividualAccount() || !member(peer)) return false;
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+        if (SteamFriends()->GetFriendRelationship(peer) != k_EFriendRelationshipFriend) return false;
+#endif
         if (!hosting_) return peer == owner_;
         auto grant = grants_.find(peer.ConvertToUint64());
         return grant != grants_.end() && (grant->second > Clock::now()
@@ -174,8 +182,8 @@ class Adapter {
         lobby_ = CSteamID(result->m_ulSteamIDLobby);
         auto found = invitations_.find(lobby_.ConvertToUint64());
         owner_ = SteamMatchmaking()->GetLobbyOwner(lobby_);
-        if (found == invitations_.end() || found->second.expires <= Clock::now()
-            || owner_ != found->second.sender || !member(owner_)
+        if (found == invitations_.end() || found->second.expires <= now_()
+            || owner_ != found->second.sender || !member(owner_) || !member(SteamUser()->GetSteamID())
             || SteamFriends()->GetFriendRelationship(owner_) != k_EFriendRelationshipFriend
             || std::strcmp(SteamMatchmaking()->GetLobbyData(lobby_, "protocol"), bh::Namespace) != 0) {
             close(); error(request, "invitation-no-longer-valid"); return;
@@ -186,13 +194,32 @@ class Adapter {
         bh::append(payload, lobby_.ConvertToUint64(), 8);
         payload.insert(payload.end(), nonce_.begin(), nonce_.end()); emit(132, request, payload);
     }
-    void onInvite(GameLobbyJoinRequested_t* invitation) {
-        if (SteamFriends()->GetFriendRelationship(invitation->m_steamIDFriend) != k_EFriendRelationshipFriend) return;
+    void rememberInvitation(CSteamID sender, CSteamID lobby, std::uint8_t kind) {
+        if (!sender.IsValid() || !sender.BIndividualAccount() || sender == SteamUser()->GetSteamID()
+            || !lobby.IsValid() || SteamFriends()->GetFriendRelationship(sender) != k_EFriendRelationshipFriend) return;
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+        if (!lobby.IsLobby()) return;
+#endif
         if (invitations_.size() >= 8) invitations_.erase(invitations_.begin());
-        invitations_[invitation->m_steamIDLobby.ConvertToUint64()] = {invitation->m_steamIDFriend, Clock::now() + std::chrono::minutes(10)};
-        Bytes payload; bh::append(payload, invitation->m_steamIDFriend.ConvertToUint64(), 8);
-        bh::append(payload, invitation->m_steamIDLobby.ConvertToUint64(), 8); emit(131, 0, payload);
+        invitations_[lobby.ConvertToUint64()] = {sender, now_() + std::chrono::minutes(10)};
+        Bytes payload; bh::append(payload, sender.ConvertToUint64(), 8);
+        bh::append(payload, lobby.ConvertToUint64(), 8); emit(kind, 0, payload);
     }
+    void onInvite(GameLobbyJoinRequested_t* invitation) {
+        // Steam already received the user's join action. The parent still
+        // validates and explicitly dispatches a join; callbacks never autojoin.
+        rememberInvitation(invitation->m_steamIDFriend, invitation->m_steamIDLobby, 131);
+    }
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+    void onOffered(LobbyInvite_t* invitation) {
+        CGameID game(invitation->m_ulGameID);
+        if (!game.IsSteamApp() || game.AppID() != bh::AppId) return;
+        // Metadata/owner may not yet be cached for an incoming notification.
+        // onJoined verifies the current owner, namespace and membership before
+        // the parent can expose a TCP endpoint or exchange game data.
+        rememberInvitation(CSteamID(invitation->m_ulSteamIDUser), CSteamID(invitation->m_ulSteamIDLobby), 139);
+    }
+#endif
     void onSession(SteamNetworkingMessagesSessionRequest_t* request) {
         auto peer = request->m_identityRemote.GetSteamID();
         if (allowed(peer)) SteamNetworkingMessages()->AcceptSessionWithUser(request->m_identityRemote);
@@ -203,8 +230,18 @@ class Adapter {
     }
 public:
     explicit Adapter(Now now = &Clock::now) : now_(now),
-                inviteCallback_(this, &Adapter::onInvite), sessionCallback_(this, &Adapter::onSession),
-                failedCallback_(this, &Adapter::onFailed) {}
+                inviteCallback_(this, &Adapter::onInvite),
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+                offeredCallback_(this, &Adapter::onOffered),
+#endif
+                sessionCallback_(this, &Adapter::onSession),
+                failedCallback_(this, &Adapter::onFailed) {
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+        // Starts asynchronous relay preparation; neither this call nor the
+        // initial Steam-context handshake proves a usable peer connection.
+        SteamNetworkingUtils()->InitRelayNetworkAccess();
+#endif
+    }
 
     void close() {
         // Keep the one outstanding SDK result registered. New room requests
@@ -216,6 +253,9 @@ public:
         if (lobby_.IsValid()) SteamMatchmaking()->LeaveLobby(lobby_);
         lobby_.Clear(); owner_.Clear(); hosting_ = false; grants_.clear(); nonce_.clear();
         outgoing_.clear(); peerQueuedBytes_.clear(); queuedBytes_ = 0; joinedPeers_.clear();
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+        invitations_.clear();
+#endif
     }
 
     bool acceptsInput() const { return queuedBytes_ < MaxQueuedBytes / 2; }
@@ -268,7 +308,10 @@ public:
             if (body.size() != 8 || lobby_.IsValid()) throw std::runtime_error("invalid join state");
             if (pendingLobby_.request) { error(request, "lobby-operation-pending"); break; }
             auto value = bh::number(body, 0, 8); auto invitation = invitations_.find(value);
-            if (invitation == invitations_.end() || invitation->second.expires <= Clock::now()) { error(request, "invitation-expired"); break; }
+            if (invitation == invitations_.end() || invitation->second.expires <= now_()
+                || SteamFriends()->GetFriendRelationship(invitation->second.sender) != k_EFriendRelationshipFriend) {
+                error(request, "invitation-expired"); break;
+            }
             pendingLobby_ = {LobbyAction::Join, request, false, now_() + std::chrono::seconds(15)};
             auto call = SteamMatchmaking()->JoinLobby(CSteamID(static_cast<uint64>(value)));
             if (call == k_uAPICallInvalid) {
@@ -299,19 +342,53 @@ public:
             auto peer = peerId(bh::number(body, 0, 8));
             closePeer(peer, request); break;
         }
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+        case 9: {
+            if (body.size() != 8) throw std::runtime_error("invalid dismiss command");
+            invitations_.erase(bh::number(body, 0, 8));
+            emit(140, request, body); break;
+        }
+#endif
         default: throw std::runtime_error("unknown IPC command");
         }
         return true;
     }
     void poll() {
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+        if (now_() >= nextRelayPoll_) {
+            nextRelayPoll_ = now_() + std::chrono::seconds(1);
+            std::uint8_t status = 0; // Unknown, checking, available, unavailable.
+            switch (SteamNetworkingUtils()->GetRelayNetworkStatus(nullptr)) {
+            case k_ESteamNetworkingAvailability_Current: status = 2; break;
+            case k_ESteamNetworkingAvailability_NeverTried:
+            case k_ESteamNetworkingAvailability_Waiting:
+            case k_ESteamNetworkingAvailability_Attempting:
+            case k_ESteamNetworkingAvailability_Retrying: status = 1; break;
+            case k_ESteamNetworkingAvailability_CannotTry:
+            case k_ESteamNetworkingAvailability_Failed:
+            case k_ESteamNetworkingAvailability_Previously: status = 3; break;
+            default: break;
+            }
+            if (status != relayStatus_) { relayStatus_ = status; emit(141, 0, Bytes{status}); }
+        }
+#endif
         if (lobbyTimedOut_ || (pendingLobby_.request && now_() >= pendingLobby_.deadline))
             throw std::runtime_error("lobby operation timed out");
-        if (lobby_.IsValid() && !hosting_ && (!member(owner_) || SteamMatchmaking()->GetLobbyOwner(lobby_) != owner_)) {
+        bool ownerChanged = lobby_.IsValid() && !hosting_ && (!member(owner_) || !member(SteamUser()->GetSteamID())
+            || SteamMatchmaking()->GetLobbyOwner(lobby_) != owner_);
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+        ownerChanged = ownerChanged || (lobby_.IsValid() && !hosting_
+            && SteamFriends()->GetFriendRelationship(owner_) != k_EFriendRelationshipFriend);
+#endif
+        if (ownerChanged) {
             auto peer = owner_; close(); Bytes data; bh::append(data, peer.ConvertToUint64(), 8); emit(136, 0, data);
         }
         for (auto it = grants_.begin(); it != grants_.end();) {
             auto value = it->first; auto peer = CSteamID(static_cast<uint64>(value));
-            const bool present = member(peer);
+            bool present = member(peer);
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+            present = present && SteamFriends()->GetFriendRelationship(peer) == k_EFriendRelationshipFriend;
+#endif
             const bool active = joinedPeers_.find(value) != joinedPeers_.end();
             if (present && (active || it->second > Clock::now())) joinedPeers_.insert(value);
             if ((!present && active) || (!active && it->second <= Clock::now())) {
@@ -357,8 +434,32 @@ static bool readInput(bh::InputFrames& buffer) {
     return true;
 }
 
+static bool steamContextReady() {
+    if (!SteamUser()->BLoggedOn() || SteamUtils()->GetAppID() != bh::AppId) return false;
+    const auto self = SteamUser()->GetSteamID();
+    if (!self.IsValid() || !self.BIndividualAccount()) return false;
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+    if (!SteamApps()->BIsSubscribedApp(bh::AppId)) return false;
+#endif
+    return true;
+}
+
+static void emitReady() {
+    Bytes ready;
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+    bh::append(ready, bh::ProductionProtocol, 2);
+    bh::append(ready, bh::AppId, 4);
+    bh::append(ready, SteamUtils()->GetAppID(), 4);
+    bh::append(ready, SteamUser()->GetSteamID().ConvertToUint64(), 8);
+    emit(138, 0, ready);
+#else
+    bh::append(ready, SteamUser()->GetSteamID().ConvertToUint64(), 8);
+    emit(128, 0, ready);
+#endif
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2 || std::strcmp(argv[1], "--development-480") != 0) return 64;
+    if (argc != 2 || std::strcmp(argv[1], bh::RequiredArgument) != 0) return 64;
 #ifdef _WIN32
     if (GetFileType(GetStdHandle(STD_INPUT_HANDLE)) != FILE_TYPE_PIPE || GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_PIPE) return 64;
     _setmode(_fileno(stdin), _O_BINARY); _setmode(_fileno(stdout), _O_BINARY);
@@ -368,13 +469,14 @@ int main(int argc, char** argv) {
     if (fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK) < 0) return 70;
 #endif
     if (!SteamAPI_Init()) { std::cerr << "Steamworks initialization failed.\n"; return 69; }
-    if (!SteamUser()->BLoggedOn() || SteamUtils()->GetAppID() != bh::DevelopmentAppId) {
+    if (!steamContextReady()) {
         SteamAPI_Shutdown(); return 69;
     }
     int result = 0;
     try {
         Adapter adapter;
-        Bytes ready; bh::append(ready, SteamUser()->GetSteamID().ConvertToUint64(), 8); emit(128, 0, ready);
+        const auto initialUser = SteamUser()->GetSteamID();
+        emitReady();
         bh::InputFrames input; bool running = true;
         while (running) {
             if (adapter.acceptsInput() && !readInput(input)) break;
@@ -384,7 +486,8 @@ int main(int argc, char** argv) {
                 running = adapter.command(packet);
                 if (!running) break;
             }
-            if (!SteamUser()->BLoggedOn()) throw std::runtime_error("Steam session ended");
+            if (!steamContextReady() || SteamUser()->GetSteamID() != initialUser)
+                throw std::runtime_error("Steam session ended");
             SteamAPI_RunCallbacks(); adapter.poll();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }

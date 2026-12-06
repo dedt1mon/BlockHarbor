@@ -724,6 +724,9 @@ async function showSteamCheck() {
 
 function friendsView() {
   const profile = active();
+  if (state.steam?.runtimeAvailable === true && window.SteamRoomUI)
+    return head((bhAppText("Игра через Steam")), homeBuildPicker()) +
+      window.SteamRoomUI.render(state.steam.room, {profile});
   const legacy = state.steam?.legacyStatus;
   return head((bhAppText("Игра через Steam")), homeBuildPicker()) +
     (bhAppText('<div class="friends-panels"><section class="panel steam-release-blocked"><h3>Совместная игра через Steam готовится к выпуску</h3><p>В этой версии BlockHarbor подключение к друзьям через Steam пока недоступно. Одиночная игра, обычные серверы и локальная сеть доступны.</p><div class="actions steam-actions">')) +
@@ -939,6 +942,7 @@ function render() {
   window.PackHubUI?.mount();
   window.ModConflictsUI?.mount();
   window.UpdatesUI?.mount();
+  window.SteamRoomUI?.mount();
   if (archiveOpen && $(".deleted-builds")) $(".deleted-builds").open = true;
   for (const id of new Set([...buildRequests, ...buildPurgeJobs.keys()])) setBuildBusy(id, true);
   updatePlayButtons();
@@ -1268,7 +1272,7 @@ function schedulePoll() {
     ? 60000
     : state.job?.busy || lastJob || window.UpdatesUI?.isActive() || window.DownloadProgressUI?.isActive()
       ? 900
-      : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled ? 3000 : 15000;
+      : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled || window.SteamRoomUI?.isActive() ? 3000 : 15000;
   pollTimer = setTimeout(tick, delay);
 }
 async function tick(wake = false) {
@@ -1298,6 +1302,10 @@ async function tick(wake = false) {
       if (activityChanged && view === "home") window.PlayActivityUI?.update(state.playActivity);
     }
     state.job = j;
+    if (state.steam?.runtimeAvailable === true && Object.hasOwn(j, "steamRoom")) {
+      state.steam.room = j.steamRoom;
+      window.SteamRoomUI?.observe(j.steamRoom, {profile: active()});
+    }
     // Only a post-acceptance snapshot can reach here. Keep a newly accepted
     // play disabled until that snapshot arrives, even if an older poll is busy.
     pendingPlayJob = "";

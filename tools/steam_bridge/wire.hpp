@@ -8,9 +8,25 @@ namespace bh {
 using Bytes = std::vector<std::uint8_t>;
 constexpr std::size_t MaxIpc = 65536;
 constexpr std::size_t MaxPacket = 16432;
-constexpr int Channel = 37381;
 constexpr std::uint32_t DevelopmentAppId = 480;
+#ifdef BLOCKHARBOR_PRODUCTION_APP_ID
+static_assert(BLOCKHARBOR_PRODUCTION_APP_ID > 0 && BLOCKHARBOR_PRODUCTION_APP_ID < 0x100000000ULL
+              && BLOCKHARBOR_PRODUCTION_APP_ID != DevelopmentAppId,
+              "A production build requires a distinct assigned App ID");
+constexpr bool Production = true;
+constexpr std::uint32_t AppId = BLOCKHARBOR_PRODUCTION_APP_ID;
+constexpr std::uint16_t ProductionProtocol = 1;
+constexpr int Channel = 37382;
+inline const std::string NamespaceValue = "blockharbor-bridge-production-v1:" + std::to_string(AppId);
+inline const char* Namespace = NamespaceValue.c_str();
+constexpr const char* RequiredArgument = "--production";
+#else
+constexpr bool Production = false;
+constexpr std::uint32_t AppId = DevelopmentAppId;
+constexpr int Channel = 37381;
 constexpr const char* Namespace = "blockharbor-bridge-dev-v1";
+constexpr const char* RequiredArgument = "--development-480";
+#endif
 
 inline std::uint64_t number(const Bytes& b, std::size_t at, std::size_t count) {
     if (count > 8 || at > b.size() || count > b.size() - at) throw std::runtime_error("invalid IPC field");

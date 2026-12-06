@@ -78,6 +78,7 @@ from launcher.updates import UpdateService, version_key
 from launcher.pack_hub import PackHub
 from launcher.community_catalog import CommunityCatalog, CatalogError as CommunityCatalogError
 from launcher.shared_builds import SharedBuilds
+from launcher.steam_service import SteamService, GuestLaunch
 
 HERE = Path(__file__).resolve().parent
 STATIC = {
@@ -86,6 +87,8 @@ STATIC = {
     "/i18n-extra.js": "i18n-extra.js",
     "/i18n.js": "i18n.js",
     "/app.js": "app.js",
+    "/steam-room.js": "steam-room.js",
+    "/steam-room.css": "steam-room.css",
     "/catalog.js": "catalog.js",
     "/batch-install.js": "batch-install.js",
     "/compatibility.js": "compatibility.js",
@@ -228,7 +231,8 @@ class App:
                                      namespace=self.coordinator.namespace, install_guard=self.coordinator.update_guard, handoff_metadata=self.coordinator.handoff,
                                      cancel_handoff=self.coordinator.cancel_update,
                                      managed_update=platforms.external_updates() if platforms.flatpak() or sys.platform == "darwin" else None)
-        self.features = (self.care, self.experience, self.performance, self.packs, self.sharing, self.community, self.updates)
+        self.steam = SteamService(self)
+        self.features = (self.care, self.experience, self.performance, self.packs, self.sharing, self.community, self.updates, self.steam)
         self.initial_recovery = False
         self.coordinator.recover = self._recover_shared_state
 
@@ -329,6 +333,9 @@ class App:
                 pass
 
         try:
+            steam = getattr(self, "steam", None)
+            if steam is not None:
+                cleanup(lambda: steam.close(timeout=remaining(2)))
             if self.shutdown:
                 # BaseServer.shutdown must run off its serve_forever thread and
                 # must never block cleanup when startup failed before serving.
@@ -511,6 +518,10 @@ class App:
     def feature_action(self, action, params, *, read=False):
         self.scope.check()
         service = next((item for item in self.features if action in item.ACTIONS), None)
+        if service is self.steam:
+            if read and action not in self.steam.READ_ACTIONS:
+                raise ValueError("Это действие Steam требует подтверждённого запроса.")
+            return self.steam.handle(action, params)
         if service is self.community:
             features.require_community_sharing()
         reads = getattr(service, "READ_ACTIONS", {"updateState"} if service is self.updates else set())
@@ -600,6 +611,8 @@ class App:
             legacy = {"detected": False, "blocked": True, "files": [], "reason": "legacy-check-unavailable",
                       "message": str(exc), "action": "openMods"}
         steam["legacyStatus"] = system_messages.translate_field(legacy, "message", language)
+        steam.update(self.steam.capability())
+        steam["room"] = self.steam.snapshot()
         configured = settings.get("memory", "auto")
         estimated = automatic_heap()
         return {
@@ -937,6 +950,7 @@ class App:
             if row.get("category") in {"content", "modpack", "community"} and row.get("state") in active
         ]}
         snapshot.update(self.experience.notification_state())
+        snapshot["steamRoom"] = self.steam.snapshot()
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1121,7 +1135,7 @@ class App:
                     except (OSError, ValueError, sqlite3.Error):
                         pass  # Preserve the operation error if its history cannot be written.
                 final = {
-                    "message": str(exc)[:1000] or "Операция не удалась.",
+                    "message": SteamService.error_message(exc)[:1000] or "Операция не удалась.",
                     "ok": False,
                     "busy": False,
                 }
@@ -1357,7 +1371,14 @@ class App:
         with self.coordinator.operation():
             return self._action(action, p)
 
-    def _action(self, action, p):
+    def play_steam_guest(self, guest):
+        if not isinstance(guest, GuestLaunch) or guest.owner is not self.steam:
+            raise ValueError("Неверный внутренний запрос запуска Steam.")
+        self.scope.check()
+        with self.coordinator.operation():
+            return self._action("play", {"id": guest.profile_id}, steam_guest=guest)
+
+    def _action(self, action, p, *, steam_guest=None):
         s = self.store
         if action in steam_release.BLOCKED_ACTIONS:
             steam_release.require_available()
@@ -1670,11 +1691,17 @@ class App:
                     "message": "Отчёт сохранён в «Загрузки»: " + path.name}
         elif action == "play":
             from launcher import game
+            from launcher import steam_game
 
             if self.updates.pending and (not self.updates.pending.get("automatic") or self.updates.pending.get("stage") in {"preparing", "launching"}):
                 raise ValueError("Запланировано обновление лаунчера. Отмени его в «Настройки → Загрузки и обновления» перед новым запуском игры.")
 
             pro = s.profile(p["id"])
+            if steam_guest is not None:
+                if steam_guest.profile_id != pro["id"]:
+                    raise steam_game.GameUnavailable("steam-game-not-owned")
+                steam_game.require_profile(self, pro["id"], guest=True)
+                steam_guest.before_start()
             if pro["id"] in self.care.recovery_errors:
                 raise ValueError(self.care.recovery_errors[pro["id"]])
             mode = s.get("mode", "local")
@@ -1690,6 +1717,9 @@ class App:
             def play(status):
                 # Re-read after waiting for another launcher's file operation.
                 pro.update(s.profile(pro["id"]))
+                if steam_guest is not None:
+                    steam_game.require_profile(self, pro["id"], guest=True)
+                    steam_guest.before_start()
                 if pro["id"] in self.care.recovery_errors:
                     raise ValueError(self.care.recovery_errors[pro["id"]])
                 source = s.folder(pro["id"]).resolve()
@@ -1766,20 +1796,38 @@ class App:
                 cache = s.root / "game-cache"
                 game.install(pro["version"], pro["loader"], cache, folder, status)
                 memory = memory_for_launch()
+                quick_play = steam_guest.prepare(folder) if steam_guest is not None else None
+
+                def before_java():
+                    skin_network.enforce_privacy(s, folder)
+                    if steam_guest is not None:
+                        steam_guest.before_start()
+                    if (pro["version"], pro["loader"]) == (steam_game.VERSION, "vanilla"):
+                        try:
+                            mark = steam_game.LanLogMark.capture(folder)
+                        except (OSError, ValueError):
+                            mark = None  # Ordinary Play remains available without the optional LAN observer.
+                        with self.process_lock:
+                            self.launch_runs[run_id]["steamLogMark"] = mark
+
+                quick_options = {"quick_play": quick_play} if quick_play is not None else {}
                 if mode == "local":
                     process = game.launch_local(
                         cache, folder, nick, memory_mb=memory, status=status,
-                        before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        before_start=before_java, **quick_options,
                     )
                 else:
                     process = game.launch(
                         cache, folder, session, memory_mb=memory, status=status,
-                        before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        before_start=before_java, **quick_options,
                     )
                 self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
+                if steam_guest is not None:
+                    steam_guest.started(run_id)
                 return f"Запущен Minecraft {pro['version']} · {pro['name']} · окно {slot + 1}."
 
-            return self.start_job(play, profile=pro["id"], job_data={"action": "play", "profileId": pro["id"]}, allow_running=True)
+            guest_job = {"cancellable": True, "cancel_scope": steam_guest.scope, "on_finish": steam_guest.finished} if steam_guest is not None else {}
+            return self.start_job(play, profile=pro["id"], job_data={"action": "play", "profileId": pro["id"]}, allow_running=True, **guest_job)
         elif action in {"folder", "gameRunsFolder"}:
             s.profile(p["id"])
             folder = s.folder(p["id"]) if action == "folder" else game_runs.profile_directory(s.root, p["id"])

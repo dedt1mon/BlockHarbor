@@ -70,6 +70,27 @@ class SteamBridgeTests(unittest.TestCase):
         wait_until(lambda: host.snapshot()["streams"] == guest.snapshot()["streams"] == 0)
         self.assertEqual(link.errors, [])
 
+    def test_guest_connection_epoch_distinguishes_reconnect_after_all_streams_close(self):
+        echo = EchoService(); link = LocalTransport()
+        host = bridge.HostBridge(echo.port, echo.valid, link.sender(101))
+        guest = bridge.GuestBridge(101, host.nonce, link.sender(202))
+        self.addCleanup(echo.close); self.addCleanup(link.close)
+        self.addCleanup(host.close); self.addCleanup(guest.close)
+        link.targets.update({101: host, 202: guest}); host.allow_peer(202)
+        self.assertEqual(guest.snapshot()["connectionEpoch"], 0)
+        old_receipts = []
+        for expected in (1, 2):
+            probe("127.0.0.1:" + str(guest.address[1]), 1024)
+            wait_until(lambda: guest.snapshot()["streams"] == 0)
+            snapshot = guest.snapshot()
+            self.assertEqual(snapshot["connectionEpoch"], expected)
+            self.assertNotIn(snapshot["connectionEpoch"], old_receipts)
+            old_receipts.append(snapshot["connectionEpoch"])
+        guest.close()
+        self.assertTrue(guest.snapshot()["closed"])
+        self.assertEqual(guest.snapshot()["connectionEpoch"], 2)
+        self.assertEqual(link.errors, [])
+
     def test_stream_order_serializes_a_delayed_first_send(self):
         first_entered, release, second_finished = threading.Event(), threading.Event(), threading.Event()
         sent = []

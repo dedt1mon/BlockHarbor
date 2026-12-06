@@ -72,11 +72,12 @@ class AggregateResultsTests(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         self.execute("security-audit.yml", "security-gate", {"ANALYSIS_RESULT": result})
 
-    def test_validation_gate_requires_both_platforms_even_after_failure_or_skip(self):
-        for linux, windows in itertools.product(RESULTS, repeat=2):
-            with self.subTest(linux=linux, windows=windows):
-                environment = {"LINUX_RESULT": linux, "WINDOWS_RESULT": windows}
-                if linux == windows == "success":
+    def test_validation_gate_requires_both_platforms_and_developer_job_even_after_failure_or_skip(self):
+        for linux, windows, developer in itertools.product(RESULTS, repeat=3):
+            with self.subTest(linux=linux, windows=windows, developer=developer):
+                environment = {"LINUX_RESULT": linux, "WINDOWS_RESULT": windows,
+                               "WINDOWS_STEAM_DEVELOPMENT_RESULT": developer}
+                if linux == windows == developer == "success":
                     self.assertIn("passed", self.execute("audit-validation.yml", "validation-gate", environment))
                 else:
                     with self.assertRaises(SystemExit):
@@ -87,7 +88,8 @@ class WorkflowTrustTests(unittest.TestCase):
     def test_required_checks_have_stable_names_and_unfiltered_pr_triggers(self):
         for filename, identifier, name, dependencies in (
             ("security-audit.yml", "security-gate", "Security gate", {"analysis"}),
-            ("audit-validation.yml", "validation-gate", "Validation gate", {"linux", "windows"}),
+            ("audit-validation.yml", "validation-gate", "Validation gate",
+             {"linux", "windows", "windows-steam-development"}),
         ):
             with self.subTest(workflow=filename):
                 source = workflow(filename)
@@ -102,8 +104,19 @@ class WorkflowTrustTests(unittest.TestCase):
                 self.assertNotIn("uses:", aggregate)
                 self.assertIn("shell: python", aggregate)
                 for dependency in dependencies:
-                    self.assertIn(dependency.upper() + "_RESULT: ${{ needs." + dependency + ".result }}",
+                    self.assertIn(dependency.upper().replace("-", "_") + "_RESULT: ${{ needs." + dependency + ".result }}",
                                   aggregate)
+
+    def test_windows_developer_check_runs_independently_without_weakening_full_jobs(self):
+        source = workflow("audit-validation.yml")
+        focused = job(source, "windows-steam-development")
+        self.assertEqual(field(focused, "runs-on"), "windows-latest")
+        self.assertNotRegex(focused, r"(?m)^    (?:needs|if):")
+        self.assertIn("persist-credentials: false\n          ref: ${{ github.sha }}", focused)
+        self.assertIn("python -m unittest tests.test_developer_lifecycle tests.test_steam_game_dev -v", focused)
+        for platform in ("linux", "windows"):
+            self.assertRegex(job(source, platform),
+                             r"python(?: -u)? tools/run_test_suite\.py --output artifacts/tests-" + platform + r"\.json")
 
     def test_standalone_security_keeps_push_pr_schedule_and_dispatch(self):
         trigger = workflow("security-audit.yml").split("\npermissions:\n", 1)[0]

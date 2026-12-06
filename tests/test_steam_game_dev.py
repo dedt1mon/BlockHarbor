@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import queue
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -109,6 +110,60 @@ class DevelopmentDataTests(unittest.TestCase):
                 dev.prepare_data(redirected / "new", "LanHost")
             self.assertFalse((existing / "new").exists())
 
+    def test_existing_parent_dotdot_is_canonicalized_without_reusing_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            parent = base / "existing parent"
+            parent.mkdir()
+            supplied = parent / ".." / "fresh"
+            root = dev.prepare_data(supplied, "LanHost")
+            self.assertEqual(root, (base / "fresh").resolve())
+            with self.assertRaises(FileExistsError):
+                dev.prepare_data(supplied, "LanGuest")
+            self.assertEqual(dev.Store(root).get("nickname"), "LanHost")
+
+    def test_missing_parent_cannot_be_erased_by_canonicalization(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            with self.assertRaises(FileNotFoundError):
+                dev.prepare_data(base / "missing" / ".." / "fresh", "LanHost")
+            self.assertEqual(list(base.iterdir()), [])
+
+    def test_reparse_attribute_is_rejected_before_resolving_or_creating_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            parent = Path(temporary)
+            original = Path.lstat
+
+            def reparse_info(path, *args, **kwargs):
+                info = original(path, *args, **kwargs)
+                if path == parent:
+                    return SimpleNamespace(st_mode=info.st_mode,
+                                           st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                return info
+
+            with patch.object(Path, "lstat", reparse_info), patch.object(dev, "Store") as store:
+                with self.assertRaisesRegex(ValueError, "redirected path components"):
+                    dev.prepare_data(parent / "fresh", "LanHost")
+                store.assert_not_called()
+            self.assertEqual(list(parent.iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "Native Windows junctions are checked separately")
+    def test_symlink_cannot_be_hidden_by_dotdot_or_a_dangling_leaf(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            target = base / "target"
+            target.mkdir()
+            redirected = base / "alias"
+            redirected.symlink_to(target, target_is_directory=True)
+            dangling = base / "dangling"
+            dangling.symlink_to(base / "absent", target_is_directory=True)
+            for path in (redirected / "fresh", redirected / ".." / "escaped", dangling):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    dev.prepare_data(path, "LanHost")
+            self.assertEqual(list(target.iterdir()), [])
+            self.assertFalse((base / "escaped").exists())
+            self.assertFalse((base / "absent").exists())
+
     def test_cli_opt_in_is_required_before_data_or_helper_and_capability_stays_closed(self):
         with patch.object(dev, "prepare_data") as data, patch.object(dev, "inspect_build") as build, \
                 redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
@@ -119,6 +174,81 @@ class DevelopmentDataTests(unittest.TestCase):
         with patch.dict(os.environ, {"BLOCKHARBOR_STEAM_ENABLED": "1", "SteamAppId": "480"}):
             self.assertFalse(capability()["available"])
             self.assertEqual(capability()["twoClientAcceptance"], "NOT_RUN")
+
+
+@unittest.skipUnless(os.name == "nt", "Requires real Windows path aliases and junctions")
+class WindowsDevelopmentDataTests(unittest.TestCase):
+    def short_path(self, path):
+        import ctypes
+        from ctypes import wintypes
+        function = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+        function.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        function.restype = wintypes.DWORD
+        size = function(str(path), None, 0)
+        self.assertGreater(size, 0, ctypes.get_last_error())
+        self.assertLessEqual(size, 32768)
+        buffer = ctypes.create_unicode_buffer(size)
+        written = function(str(path), buffer, size)
+        self.assertGreater(written, 0, ctypes.get_last_error())
+        self.assertLess(written, size)
+        short = Path(buffer.value)
+        # An unchanged long name does not exercise the reported CI failure.
+        # Hosted Windows must provide a real 8.3 alias; do not fake or skip it.
+        self.assertNotEqual(short, path.resolve(), "The Windows fixture needs a real 8.3 path alias")
+        self.assertEqual(short.resolve(), path.resolve())
+        return short
+
+    def test_native_short_path_initializes_once_and_preserves_normal_data_boundaries(self):
+        with tempfile.TemporaryDirectory(prefix="BlockHarbor Steam path ") as temporary:
+            parent = Path(temporary)
+            short_parent = self.short_path(parent)
+            supplied = short_parent / "fresh data"
+            self.assertNotEqual(supplied, supplied.resolve())
+            root = dev.prepare_data(supplied, "LanHost")
+            self.assertEqual(root, (parent / "fresh data").resolve())
+            rows = dev.Store(root).all()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]["version"], rows[0]["loader"]), ("1.21.1", "vanilla"))
+            for spelling in (supplied, root):
+                with self.subTest(spelling=spelling), self.assertRaises(FileExistsError):
+                    dev.prepare_data(spelling, "LanGuest")
+            self.assertEqual(dev.Store(root).get("nickname"), "LanHost")
+            normal = parent / "normal data"
+            normal.mkdir()
+            sentinel = normal / "world.txt"
+            sentinel.write_bytes(b"keep")
+            short_normal = self.short_path(normal)
+            for normal_spelling, paths in (
+                (normal.resolve(), (short_normal, short_normal / "nested", short_parent)),
+                (short_normal, (normal.resolve(), normal.resolve() / "nested", parent.resolve())),
+            ):
+                with patch.object(main, "default_root", return_value=normal_spelling):
+                    for path in paths:
+                        with self.subTest(normal=normal_spelling, path=path), self.assertRaises(ValueError):
+                            dev.prepare_data(path, "LanHost")
+            self.assertEqual(list(normal.iterdir()), [sentinel])
+            self.assertEqual(sentinel.read_bytes(), b"keep")
+
+    def test_native_junction_is_rejected_before_canonicalization_and_preserves_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            target = base / "target"
+            target.mkdir()
+            sentinel = target / "world.txt"
+            sentinel.write_bytes(b"keep")
+            redirected = base / "junction"
+            result = subprocess.run(
+                ["cmd.exe", "/d", "/c", "mklink", "/J", str(redirected), str(target)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(redirected.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            for path in (redirected, redirected / "fresh", redirected / ".." / "escaped"):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "redirected path components"):
+                    dev.prepare_data(path, "LanHost")
+            self.assertEqual(list(target.iterdir()), [sentinel])
+            self.assertEqual(sentinel.read_bytes(), b"keep")
+            self.assertFalse((base / "escaped").exists())
 
 
 @unittest.skipUnless(sys.platform in ("win32", "linux"), "Native listener ownership adapter")

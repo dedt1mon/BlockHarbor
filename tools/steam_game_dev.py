@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+import stat
 import struct
 import subprocess
 import sys
@@ -31,14 +32,40 @@ MAX_COMMAND = 1024
 CLOSE_SECONDS = 10
 
 
+def _data_root(directory):
+    """Allow Windows short names while rejecting actual redirected components."""
+    supplied = Path(directory).absolute()
+    # resolve() expands legitimate Windows 8.3/case aliases as well as links.
+    # Inspect the supplied spelling first, including components before '..',
+    # so canonicalization cannot conceal a symlink or directory junction.
+    missing_parent = None
+    for part in reversed((supplied, *supplied.parents)):
+        try:
+            info = part.lstat()
+        except FileNotFoundError as error:
+            if part != supplied and missing_parent is None:
+                missing_parent = error
+            continue
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Choose a development folder without redirected path components")
+    root = supplied.resolve()
+    normal = launcher_main.default_root().resolve()
+    if root.is_relative_to(normal) or normal.is_relative_to(root):
+        raise ValueError("Choose a new, unredirected development folder outside normal launcher data")
+    # A nonexistent parent must not be erased by resolve('missing/../new').
+    # The caller creates only the final directory, never a parent hierarchy.
+    if missing_parent is not None:
+        raise missing_parent
+    if not stat.S_ISDIR(supplied.parent.lstat().st_mode):
+        raise NotADirectoryError("The development data parent must be an existing directory")
+    return root
+
+
 def prepare_data(directory, nickname):
     """Create new isolated metadata; never reuse or alter an existing data root."""
     if type(nickname) is not str or not re.fullmatch(r"[A-Za-z0-9_]{3,16}", nickname):
         raise ValueError("Choose a local nickname with 3–16 ASCII letters, digits or underscores")
-    root = Path(directory).absolute()
-    normal = launcher_main.default_root().resolve()
-    if root.resolve() != root or root.is_relative_to(normal) or normal.is_relative_to(root):
-        raise ValueError("Choose a new, unredirected development folder outside normal launcher data")
+    root = _data_root(directory)
     # mkdir is exclusive, including an existing empty directory or dangling link.
     # Keep any partially initialized folder on failure; never delete user files.
     root.mkdir()

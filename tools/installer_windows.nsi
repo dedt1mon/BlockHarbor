@@ -570,6 +570,7 @@ Function PrivacyPage
     ${If} $0 == error
         Abort
     ${EndIf}
+    nsDialogs::SetRTL $(^RTL)
     ${NSD_CreateLabel} 0 0 100% 68u "$(BH_PrivacyBody)"
     Pop $0
     ${NSD_CreateCheckbox} 0 75u 100% 20u "$(BH_DisableSkinSharing)"
@@ -648,6 +649,7 @@ Function ShortcutPage
     ${If} $0 == error
         Abort
     ${EndIf}
+    nsDialogs::SetRTL $(^RTL)
     ${NSD_CreateCheckbox} 0 10u 100% 16u "$(BH_DesktopShortcut)"
     Pop $DesktopCheckbox
     ${NSD_SetState} $DesktopCheckbox $DesktopShortcut
@@ -685,6 +687,7 @@ Function PinHelpPage
     ${If} $0 == error
         Abort
     ${EndIf}
+    nsDialogs::SetRTL $(^RTL)
     ${NSD_CreateLabel} 0 2u 100% 30u "$(BH_PinBody)"
     Pop $0
     StrCpy $PinActions ""
@@ -935,6 +938,7 @@ Function un.RemoveDataPage
         Call un.UpdateUninstallSummary
         Abort
     ${EndIf}
+    nsDialogs::SetRTL $(^RTL)
     ; Native dialog navigation follows creation order. Keep the two radios
     ; contiguous: an enabled Static between them consumes the arrow key.
     ${NSD_CreateFirstRadioButton} 0 0 100% 18u "$(BH_RemoveApp)"

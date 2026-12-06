@@ -494,7 +494,7 @@ jobs:
           $portable = Join-Path $release "BlockHarbor.exe"
           python tools/verify_installer_languages.py --setup $setup --output artifacts/windows-release-smoke/installer-languages.json
           if ($LASTEXITCODE -ne 0) { throw "Installer multilingual version resource verification failed" }
-          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.9-Setup.exe") --download-previous-setup
+          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.10-Setup.exe") --download-previous-setup
           if ($LASTEXITCODE -ne 0) { throw "Windows install and packaged runtime smoke test failed" }
 
       - name: Save Windows release diagnostics

@@ -143,6 +143,63 @@ def installer_dropdown_pixels(width, height, bgr):
             "paleFraction": sum(min(pixel) >= 230 for pixel in pixels) / total}
 
 
+def installer_choice_pixels(width, height, bgr, bounds, dpi=96):
+    """Locate the painted checkbox/radio at the actual left or right edge."""
+    left, top, right, bottom = bounds
+    size, inset = max(1, round(16 * dpi / 96)), max(1, round(dpi / 96))
+    if (len(bgr) != width * height * 4 or not 0 <= left < right <= width
+            or not 0 <= top < bottom <= height or right - left < size * 3 or bottom - top < size):
+        raise ValueError("Native choice has invalid visible bounds")
+    y0 = top + (bottom - top - size) // 2
+    result = {}
+    for side, x0 in (("left", left + inset), ("right", right - inset - size)):
+        pixels = [bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+                  for y in range(y0, y0 + size) for x in range(x0, x0 + size)]
+        margin = max(1, size * 3 // 8)
+        center = [bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+                  for y in range(y0 + margin, y0 + size - margin)
+                  for x in range(x0 + margin, x0 + size - margin)]
+        result[side] = {
+            "panelFraction": sum(all(abs(pixel[i] - INSTALLER_PANEL[i]) <= 1 for i in range(3))
+                                 for pixel in pixels) / len(pixels),
+            "accentFraction": sum(pixel in INSTALLER_ACCENTS for pixel in pixels) / len(pixels),
+            "centerAccentFraction": sum(pixel in INSTALLER_ACCENTS for pixel in center) / len(center),
+        }
+    return result
+
+
+def require_installer_rtl(evidence):
+    """NSIS mirrors coordinates and sets reading/alignment styles, not LAYOUTRTL."""
+    rtl_reading, mirrored = 0x2000, 0x400000
+    assert evidence["windowExStyle"] & (rtl_reading | mirrored), "Arabic wizard lacks RTL reading direction"
+    label = evidence["label"]
+    assert label["class"] == "Static" and label["exStyle"] & (rtl_reading | mirrored), \
+        "Arabic disclosure lacks native RTL reading direction"
+    alignment = label["style"] & 0x1f
+    assert alignment == 2 or (label["exStyle"] & mirrored and alignment == 0), \
+        "Arabic disclosure is not right aligned"
+    footer = evidence["footer"]
+    assert footer["cancel"]["bounds"][2] <= footer["next"]["bounds"][0], \
+        "Arabic footer did not mirror Cancel and Next"
+    if footer.get("back"):
+        assert footer["next"]["bounds"][2] <= footer["back"]["bounds"][0], \
+            "Arabic footer did not mirror Back"
+    for choice in evidence["choices"]:
+        assert choice["class"] == "Button" and choice["exStyle"] & (rtl_reading | mirrored), \
+            "Arabic choice lacks native RTL reading direction"
+        assert choice["style"] & 0x20 or choice["exStyle"] & mirrored, \
+            "Arabic choice does not place its indicator on the right"
+        right, left = choice["pixels"]["right"], choice["pixels"]["left"]
+        assert right["panelFraction"] + right["accentFraction"] > left["panelFraction"] + left["accentFraction"] + 0.2, \
+            "Arabic choice indicator was painted on the wrong side"
+        if choice["checked"]:
+            assert right["accentFraction"] >= 0.1 and right["centerAccentFraction"] >= 0.25, \
+                "Arabic checked indicator is not visible at the right edge"
+        else:
+            assert right["panelFraction"] >= 0.35 and right["centerAccentFraction"] <= 0.05, \
+                "Arabic unchecked indicator is not visible at the right edge"
+
+
 def installer_control_pixels(width, height, bgr, bounds, dpi=96, *, highlight_colour=None):
     """Check visible text on the screen, not a separately repainted control."""
     left, top, right, bottom = bounds
@@ -594,6 +651,31 @@ class Native:
 
     def control(self, window, text):
         return next((row["hwnd"] for row in self.controls(window) if text in row["text"]), None)
+
+    def rtl_layout(self, window, label, capture, choices=()):
+        """Read native styles/geometry plus the already captured screen pixels."""
+        def control(handle):
+            rectangle = wt.RECT()
+            assert handle and self.user.GetWindowRect(handle, ctypes.byref(rectangle)), "RTL control bounds are unavailable"
+            return {"class": self.text(handle, kind=True), "style": self.user.GetWindowLongPtrW(handle, -16),
+                    "exStyle": self.user.GetWindowLongPtrW(handle, -20),
+                    "bounds": [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom]}
+
+        footer = {name: control(self.user.GetDlgItem(window, identifier)) for name, identifier in (("cancel", 2), ("next", 1))}
+        back = self.user.GetDlgItem(window, 3)
+        if back and self.user.IsWindowVisible(back):
+            footer["back"] = control(back)
+        result = {"windowExStyle": self.user.GetWindowLongPtrW(window, -20),
+                  "label": control(label), "footer": footer, "choices": []}
+        origin_x, origin_y = max(capture["outer"][0], 0), max(capture["outer"][1], 0)
+        for handle in choices:
+            row = control(handle)
+            x0, y0, x1, y1 = row["bounds"]
+            row["checked"] = bool(self.send(handle, 0xf0))  # BM_GETCHECK
+            row["pixels"] = installer_choice_pixels(*self.last_capture_pixels,
+                [x0 - origin_x, y0 - origin_y, x1 - origin_x, y1 - origin_y], capture["dpi"])
+            result["choices"].append(row)
+        return result
 
     def edit_selection(self, window, handle):
         start, end = wt.DWORD(), wt.DWORD()
@@ -1200,6 +1282,7 @@ def preview_installer_languages(native, setup, root, timer, output, report, envi
         process = subprocess.Popen(subprocess.list2cmdline([str(setup)] + ([] if chooser else ["/LANG=" + locale]))
                                    + " /D=" + str(target), env=environment)
         record = {"language": locale, "pages": []}
+        report.setdefault("installerLanguagePreviews", []).append(record)
         try:
             if chooser:
                 record["chooser"] = choose_installer_language(native, process, timer, output, report, locale)
@@ -1207,8 +1290,28 @@ def preview_installer_languages(native, setup, root, timer, output, report, envi
                 window = page(native, process, timer, text[key].splitlines()[0][:60])
                 record["pages"].append(key)
                 if locale == "ar":
-                    record["rightToLeft"] = bool(native.user.GetWindowLongPtrW(window, -20) & 0x400000)  # WS_EX_LAYOUTRTL
-                    assert record["rightToLeft"], "Arabic wizard must use native RTL layout"
+                    # Preserve the actual Arabic surface before any RTL gate.
+                    # NSIS uses mirrored coordinates plus RTLREADING/SS_RIGHT,
+                    # not WS_EX_LAYOUTRTL on its top-level wizard.
+                    shot = native.capture(window, output / ("setup-ar-" + key + ".png"))
+                    report["captures"].append(shot)
+                    choice_keys = ({"PrivacyBody": ("DisableSkinSharing", "DisableAutomaticUpdates"),
+                                    "ShortcutBody": ("DesktopShortcut", "TaskbarPin", "StartPin")}).get(key, ())
+                    choices = [native.control(window, text[name]) for name in choice_keys]
+                    rtl = native.rtl_layout(window, native.control(window, text[key].splitlines()[0][:60]), shot, choices)
+                    record.setdefault("rtlPages", {})[key] = rtl
+                    require_installer_rtl(rtl)
+                    record["rightToLeft"] = True
+                    if key == "PrivacyBody":
+                        initial = bool(native.send(choices[0], 0xf0))
+                        for checked in (True, False):
+                            native.check(choices[0], checked)
+                            shot = native.capture(window, output / ("setup-ar-checkbox-" + str(checked).lower() + ".png"))
+                            report["captures"].append(shot)
+                            state = native.rtl_layout(window, native.control(window, text[key].splitlines()[0][:60]), shot, choices)
+                            record.setdefault("rtlCheckboxStates", []).append(state)
+                            require_installer_rtl(state)
+                        native.check(choices[0], initial)
                 if key == "PrivacyBody":
                     label = native.control(window, text[key].splitlines()[0][:60])
                     measure = native.text_fit(label)
@@ -1230,7 +1333,6 @@ def preview_installer_languages(native, setup, root, timer, output, report, envi
             assert not target.exists(), "Preview copied application files before consent"
             assert not os.path.lexists(actual_data), "Cancelled preview wrote user preferences"
             record["cancelledBeforeInstall"] = True
-            report.setdefault("installerLanguagePreviews", []).append(record)
         finally:
             kill_owned(process)
 
@@ -1255,6 +1357,7 @@ def preview_uninstaller_languages(native, uninstaller, install_dir, timer, outpu
             process = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)])
                                        + " _?=" + str(install_dir), env=environment)
             record = {"language": locale, "snapshotRead": True}
+            report.setdefault("uninstallerLanguagePreviews", []).append(record)
             try:
                 window = page(native, process, timer, text["RemoveApp"])
                 for key in ("RemoveDataBody", "DataLocation"):
@@ -1266,9 +1369,19 @@ def preview_uninstaller_languages(native, uninstaller, install_dir, timer, outpu
                         assert measure["required"][1] <= measure["client"][1], "Translated removal warning is clipped: " + locale
                 shot = native.capture(window, output / ("uninstall-choices-" + locale + ".png"))
                 report["captures"].append(shot)
+                if locale == "ar":
+                    choices = [native.control(window, text[name]) for name in ("RemoveApp", "RemoveAll")]
+                    record["rtlChoices"] = native.rtl_layout(window, native.control(window, text["RemoveDataBody"].splitlines()[0][:60]), shot, choices)
+                    require_installer_rtl(record["rtlChoices"])
                 assert shot["palettePixels"]["background"] > 1000
                 assert shot["palettePixels"]["accent"] > 20
                 native.click(native.control(window, text["RemoveAll"]))
+                if locale == "ar":
+                    timer.wait(lambda: native.send(choices[1], 0xf0) == 1, "Arabic removal radio did not become checked", 3)
+                    shot = native.capture(window, output / "uninstall-choices-ar-all.png")
+                    report["captures"].append(shot)
+                    record["rtlAllSelected"] = native.rtl_layout(window, native.control(window, text["RemoveDataBody"].splitlines()[0][:60]), shot, choices)
+                    require_installer_rtl(record["rtlAllSelected"])
                 native.click(native.user.GetDlgItem(window, 1))
                 window = page(native, process, timer, text["RemoveAllSummary"].splitlines()[0][:60])
                 assert native.control(window, text["RemoveAllSummary"].splitlines()[-1]), "Translated server-retention disclosure is missing"
@@ -1278,7 +1391,6 @@ def preview_uninstaller_languages(native, uninstaller, install_dir, timer, outpu
                 assert (install_dir / "BlockHarbor.exe").is_file(), "Preview removed the application"
                 assert snapshot.is_file(), "Preview removed local data"
                 record["cancelledBeforeRemoval"] = True
-                report.setdefault("uninstallerLanguagePreviews", []).append(record)
             finally:
                 kill_owned(process)
         assert set(actual_data.iterdir()) == {snapshot}, "Unexpected files appeared during language previews"

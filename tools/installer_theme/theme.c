@@ -227,6 +227,11 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
     if (check || radio) {
         int size = px(window, 16);
         int left = px(window, 1), top = (height - size) / 2;
+        // NSIS mirrors RTL templates/control positions itself and expresses
+        // the indicator side with BS_LEFTTEXT, without a mirrored window DC.
+        BOOL rightIndicator = (GetWindowLongPtrW(window, GWL_STYLE) & BS_LEFTTEXT)
+            && !(GetLayout(target) & LAYOUT_RTL);
+        if (rightIndicator) left = width - size - px(window, 1);
         COLORREF border = !enabled ? BH_EDGE : hovered ? BH_ACCENT : RGB(113, 133, 119);
         LRESULT checked = SendMessageW(window, BM_GETCHECK, 0, 0);
         if (radio) {
@@ -244,7 +249,8 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
                 line(memory, left + px(window, 4), top + size / 2, left + size - px(window, 4), top + size / 2, BH_INK, px(window, 2));
             }
         }
-        text.left = left + size + px(window, 9);
+        if (rightIndicator) text.right = left - px(window, 9);
+        else text.left = left + size + px(window, 9);
     } else if (group) {
         rounded(memory, 0, px(window, 7), width, height - px(window, 7), radius, BH_EDGE);
         rounded(memory, inset, px(window, 7) + inset, width - inset * 2, height - px(window, 7) - inset * 2, radius, BH_BG);
@@ -374,11 +380,16 @@ static void layoutWizard(HWND window) {
     GetClientRect(window, &area);
     int width = px(window, 92), height = px(window, 28), gap = px(window, 10);
     int right = area.right - px(window, 16), top = area.bottom - px(window, 13) - height;
+    LONG_PTR direction = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    BOOL manualRtl = (direction & WS_EX_RTLREADING) && !(direction & WS_EX_LAYOUTRTL);
+    int left = px(window, 16);
     const int ids[] = {IDCANCEL, IDOK, 3};
     for (int i = 0; i < 3; ++i) {
         HWND button = GetDlgItem(window, ids[i]);
-        if (button) SetWindowPos(button, NULL, right - width, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (button) SetWindowPos(button, NULL, manualRtl ? left : right - width,
+            top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
         right -= width + gap;
+        left += width + gap;
     }
     const int hidden[] = {1028, 1256, 1035, 1045};
     for (int i = 0; i < 4; ++i) ShowWindow(GetDlgItem(window, hidden[i]), SW_HIDE);

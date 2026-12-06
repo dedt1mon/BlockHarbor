@@ -377,6 +377,66 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(smoke.ComboBoxInfo.hwndList.offset, 40 + pointer * 2)
         self.assertEqual(ctypes.sizeof(smoke.ComboBoxInfo), 40 + pointer * 3)
 
+    @staticmethod
+    def rtl_evidence():
+        return {"windowExStyle": 0x7000,
+                "label": {"class": "Static", "exStyle": 0x6000, "style": 2},
+                "footer": {"cancel": {"bounds": [20, 400, 110, 430]},
+                           "next": {"bounds": [120, 400, 210, 430]},
+                           "back": {"bounds": [220, 400, 310, 430]}},
+                "choices": []}
+
+    def test_arabic_geometry_gate_recognizes_nsis_rtl_and_rejects_unmirrored_controls(self):
+        evidence = self.rtl_evidence()
+        self.assertFalse(evidence["windowExStyle"] & 0x400000)
+        smoke.require_installer_rtl(evidence)
+        for problem in ("window-reading", "label-reading", "label-alignment", "cancel-next", "back"):
+            with self.subTest(problem=problem):
+                broken = self.rtl_evidence()
+                if problem == "window-reading": broken["windowExStyle"] = 0
+                elif problem == "label-reading": broken["label"]["exStyle"] = 0
+                elif problem == "label-alignment": broken["label"]["style"] = 0
+                elif problem == "cancel-next":
+                    broken["footer"]["cancel"], broken["footer"]["next"] = broken["footer"]["next"], broken["footer"]["cancel"]
+                else: broken["footer"]["back"]["bounds"] = [0, 400, 90, 430]
+                with self.assertRaises(AssertionError):
+                    smoke.require_installer_rtl(broken)
+
+    def test_arabic_choice_gate_requires_the_visible_right_indicator_and_its_real_state(self):
+        for dpi in (96, 144, 192):
+            scale = dpi / 96
+            width, height = round(240 * scale), round(50 * scale)
+            bounds = [round(n * scale) for n in (10, 10, 230, 40)]
+            size, inset = round(16 * scale), max(1, round(scale))
+            for checked in (False, True):
+                for side in ("left", "right"):
+                    with self.subTest(dpi=dpi, checked=checked, side=side):
+                        pixels = bytearray(bytes.fromhex("16151000") * width * height)
+                        x0 = bounds[0] + inset if side == "left" else bounds[2] - inset - size
+                        y0 = bounds[1] + (bounds[3] - bounds[1] - size) // 2
+                        for y in range(size):
+                            for x in range(size):
+                                accent = checked and size // 4 <= x < size * 3 // 4 and size // 4 <= y < size * 3 // 4
+                                offset = ((y0 + y) * width + x0 + x) * 4
+                                pixels[offset:offset + 4] = bytes.fromhex("78f4c500" if accent else "21201900")
+                        probe = smoke.installer_choice_pixels(width, height, pixels, bounds, dpi)
+                        choice = {"class": "Button", "exStyle": 0x6000, "style": 0x23,
+                                  "checked": checked, "pixels": probe}
+                        evidence = self.rtl_evidence()
+                        evidence["choices"] = [choice]
+                        if side == "left":
+                            with self.assertRaisesRegex(AssertionError, "wrong side"):
+                                smoke.require_installer_rtl(evidence)
+                            continue
+                        smoke.require_installer_rtl(evidence)
+                        choice["checked"] = not checked
+                        with self.assertRaisesRegex(AssertionError, "indicator is not visible"):
+                            smoke.require_installer_rtl(evidence)
+                        choice["checked"] = checked
+                        choice["style"] = 3
+                        with self.assertRaisesRegex(AssertionError, "indicator on the right"):
+                            smoke.require_installer_rtl(evidence)
+
     def test_installer_control_probe_distinguishes_visible_text_from_groupbox_overpaint(self):
         width, height = 100, 40
         bounds = [10, 5, 90, 35]

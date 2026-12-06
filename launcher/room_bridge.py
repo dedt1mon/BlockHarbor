@@ -25,7 +25,11 @@ _STATES = {"NONE", "CREATING", "ACTIVE", "RECONNECTING", "CLOSING", "CLOSED", "F
 def supported(version, loader):
     # Runtime/API discovery and automatic preparation are verified against this
     # pinned upstream family. Do not inject a Fabric mod into Forge/NeoForge.
-    return loader in {"fabric", "quilt"} and e4steam.CORE_VERSION == "0.3.6" and e4steam.support(version, loader)
+    # The bundled addon was exercised against the actual 0.3.8 API classes.
+    # Retro 0.3.2 contains no Addon API and must never receive this addon.
+    return (loader in {"fabric", "quilt"}
+            and e4steam.release_info(version, loader)["coreVersion"] == "0.3.8"
+            and e4steam.release_info(version, loader)["family"] == "modern")
 
 
 def _verified(path):

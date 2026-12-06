@@ -194,7 +194,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           python tools/verify_installer_languages.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --output artifacts/windows-release-smoke/installer-languages.json 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Compiled installer language resources failed verification' }
-          python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --previous-setup "$env:BH_AUDIT_OUTPUT\previous-2.7.11-Setup.exe" --download-previous-setup 2>&1 | Tee-Object -FilePath $installerTrace -Append
+          python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --previous-setup "$env:BH_AUDIT_OUTPUT\previous-2.7.12-Setup.exe" --download-previous-setup 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup and runtime smoke failed' }
       - name: Prepare WebView2 for native installer privacy checks
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}

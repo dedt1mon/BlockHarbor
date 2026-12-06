@@ -4,6 +4,17 @@
   if (typeof module === "object" && module.exports) module.exports = messages;
   else root.BlockHarborMessagesCore = messages;
 })(globalThis, () => ({
+  "Компоненты Steam готовы в этой сборке.": {
+    "en": "Steam components are ready in this instance.",
+    "de": "Die Steam-Komponenten sind in dieser Instanz bereit.",
+    "es": "Los componentes de Steam están listos en esta instancia.",
+    "fr": "Les composants Steam sont prêts dans cette instance.",
+    "pt-BR": "Os componentes do Steam estão prontos nesta instância.",
+    "pl": "Komponenty Steam są gotowe w tej instancji.",
+    "zh-CN": "此实例中的 Steam 组件已准备就绪。",
+    "ja": "このインスタンスでは Steam コンポーネントの準備ができています。",
+    "ar": "مكوّنات Steam جاهزة في هذه النسخة."
+  },
   "Главная": {
     "en": "Home",
     "de": "Startseite",

@@ -13,7 +13,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from launcher import compatibility, steam_release, localization, presentation_messages, system_messages
+from launcher import compatibility, e4steam, localization, presentation_messages, steam_network, system_messages
 from main import App, Handler, Server
 
 
@@ -44,8 +44,24 @@ class FixedMessageTests(unittest.TestCase):
                 self.assertEqual(set(translations), targets)
                 for text in translations.values():
                     self.assertTrue(isinstance(text, str) and text.strip())
-                    self.assertNotIn("<", text)
-                    self.assertNotIn(">", text)
+                    # This command example is literal text in the wardrobe's
+                    # textContent; no other message may introduce markup.
+                    plain = text.replace("<file.png>", "") if source == (
+                        "У этой версии Skinss+ нет меню. В игре используй /skinss skin classic <файл.png> или /skinss skin slim <файл.png>."
+                    ) else text
+                    self.assertNotIn("<", plain)
+                    self.assertNotIn(">", plain)
+
+    def test_steam_pair_messages_and_bounded_log_summaries_have_all_translations(self):
+        messages = list(steam_network._LOG_TEXT.values()) + [
+            e4steam.compatibility(version, loader)["message"]
+            for version, loader in (("1.21.1", "fabric"), ("1.12.2", "forge"),
+                                    ("1.21.1", "vanilla"), ("1.6.4", "fabric"))
+        ]
+        for source in messages:
+            for locale in localization.LANGUAGES[1:]:
+                with self.subTest(source=source, locale=locale):
+                    self.assertNotEqual(system_messages.translate(source, locale), source)
 
     def test_unknown_diagnostics_and_non_strings_are_returned_verbatim(self):
         values = [
@@ -259,10 +275,11 @@ class SystemMessageBoundaryTests(unittest.TestCase):
         self.assertEqual(state["active"], pid)
         self.assertEqual(state["account"], source)
         self.assertEqual(state["contents"], content)
-        self.assertEqual(state["steam"]["reason"], "steamworks-release-blocked")
+        self.assertEqual(state["steam"]["reason"], system_messages.translate("Для Steam нужен загрузчик модов.", "en"))
         self.assertEqual(state["steam"]["message"], system_messages.translate(
-            steam_release.capability("1.21.1", "vanilla")["message"], "en"))
+            e4steam.compatibility("1.21.1", "vanilla")["message"], "en"))
         self.assertFalse(state["steam"]["supported"])
+        self.assertEqual(state["steam"]["twoClientAcceptance"], "NOT_RUN")
         self.assertEqual(self.app.store.profile(pid)["name"], source)
 
     def test_state_localizes_uninstall_and_skin_status_without_rewriting_saved_or_unknown_text(self):
@@ -325,14 +342,43 @@ class SystemMessageBoundaryTests(unittest.TestCase):
     def test_steam_compatibility_localizes_message_but_preserves_protocol_fields(self):
         self.start_server()
         self.app.store.set("language", "fr")
-        original = steam_release.capability("1.21.1", "vanilla")
-        status, result = self.request("/api/steam/compatibility?version=1.21.1&loader=vanilla")
-        self.assertEqual(status, 200)
-        expected = {**original, "message": system_messages.translate(original["message"], "fr")}
-        self.assertEqual(result, expected)
-        self.assertEqual(result["reason"], "steamworks-release-blocked")
-        self.assertTrue(result["canContinue"])
-        self.assertEqual(steam_release.capability("1.21.1", "vanilla"), original)
+        for version, loader, reason in (("1.21.1", "vanilla", "vanilla"), ("1.21.1", "fabric", "supported"),
+                                        ("1.12.2", "forge", "supported"), ("1.6.4", "fabric", "unsupported")):
+            with self.subTest(version=version, loader=loader):
+                original = e4steam.compatibility(version, loader)
+                status, result = self.request(f"/api/steam/compatibility?version={version}&loader={loader}")
+                self.assertEqual(status, 200)
+                expected = {**original, "message": system_messages.translate(original["message"], "fr")}
+                self.assertEqual(result, expected)
+                self.assertEqual(result["reason"], reason)
+                self.assertEqual(result["twoClientAcceptance"], "NOT_RUN")
+                self.assertTrue(result["canContinue"])
+                self.assertEqual(e4steam.compatibility(version, loader), original)
+
+    def test_steam_check_translates_only_known_summary_fields_without_rewriting_identifiers(self):
+        self.start_server()
+        original = {"profile": "Готово. {id}.jar", "version": "1.21.1", "loader": "fabric", "loaderVersion": "0.16.0",
+                    "supported": True, "ready": True, "coreVersion": "0.3.8", "addonVersion": "0.1.0",
+                    "runtimeAppId": 480, "twoClientAcceptance": "NOT_RUN", "logHistorical": True,
+                    "state": "host", "issues": ["host"], "modCode": "FACE-BEEF-1234-5678", "modCount": 4,
+                    "log": steam_network._LOG_TEXT["host"], "logTime": 1770000000,
+                    "configNote": "Настройки Steam недоступны для чтения.",
+                    "modNote": "Код сравнения недоступен. Проверь, что все JAR в папке mods доступны."}
+        before = json.loads(json.dumps(original))
+        with patch("main.steam_network.check", return_value=original):
+            for locale in localization.LANGUAGES:
+                self.app.store.set("language", locale)
+                status, result = self.request("/api/steam/check?id=fixture")
+                self.assertEqual(status, 200)
+                expected = {**original, **{field: system_messages.translate(original[field], locale)
+                                          for field in ("log", "configNote", "modNote")}}
+                self.assertEqual(result, expected)
+            self.assertEqual(original, before)
+            original["log"] = "Provider error for Настройки.jar: Готово."
+            self.app.store.set("language", "en")
+            status, result = self.request("/api/steam/check?id=fixture")
+            self.assertEqual(status, 200)
+            self.assertEqual(result["log"], original["log"])
 
 
 if __name__ == "__main__":

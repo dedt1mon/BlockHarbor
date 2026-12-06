@@ -30,7 +30,6 @@ function harness() {
   }
   const context = {
     URLSearchParams, AbortController, Intl,
-    state: {steam: {available: false, reason: "steamworks-release-blocked"}},
     window: {},
     document: {
       body: {}, activeElement: null,
@@ -77,7 +76,6 @@ function harness() {
     notice: message => notices.push(message),
   };
   vm.createContext(context);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", "compatibility.js"), "utf8"), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", "pack-hub.js"), "utf8"), context);
   const click = target => listeners.click({target});
   return {
@@ -92,8 +90,7 @@ function harness() {
 test("one catalog click prepares and installs without another dialog or duplicate request", async () => {
   const h = harness();
   await h.open();
-  assert.equal(h.host.steam.textContent, "");
-  assert.equal(h.host.steam.hidden, true, "Globally unavailable Steam must not add a notice to each installation");
+  assert.match(h.host.steam.textContent, /без него/);
   const pending = h.install();
   await h.install();
   assert.equal(h.previews.length, 1);

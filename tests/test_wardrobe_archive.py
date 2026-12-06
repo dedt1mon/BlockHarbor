@@ -50,7 +50,7 @@ class WardrobeArchiveTests(unittest.TestCase):
     def test_zip_and_publication_roundtrip_excludes_quickskin_and_restores_official_dependency(self):
         pid = self.author.create("Для друзей", "1.21.1", "neoforge")
         source = self.author.folder(pid)
-        game_wardrobe.sync(self.author.root, source, "1.21.1", "neoforge", [], install=True)
+        game_wardrobe.sync(self.author.root, source, "1.21.1", "neoforge", [], install=True, loader_version="21.1.77")
         # Identify by metadata, even if the user renamed the original JAR.
         (source / "mods" / game_wardrobe._QUICKSKIN.filename).rename(source / "mods/renamed-client.jar")
         public_config = b'{"graphics":"high"}'
@@ -84,7 +84,7 @@ class WardrobeArchiveTests(unittest.TestCase):
                 self.download.assert_not_called()
                 self.assertFalse((folder / "mods" / game_wardrobe._QUICKSKIN.filename).exists())
                 self.assertEqual((folder / "config/renderer.json").read_bytes(), public_config)
-                prepared = Experience(self.friend).prepare_game_wardrobe(imported["id"])
+                prepared = Experience(self.friend).prepare_game_wardrobe(imported["id"], loader_version="21.1.77")
                 self.assertTrue(prepared["ready"])
                 self.download.assert_called_once_with(game_wardrobe._QUICKSKIN)
                 self.assertEqual((folder / "mods" / game_wardrobe._QUICKSKIN.filename).read_bytes(), source_jar)

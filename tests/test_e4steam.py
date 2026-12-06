@@ -88,7 +88,20 @@ class SteamTests(unittest.TestCase):
             ("26.1.2", {"fabric", "quilt", "neoforge"}),
             ("1.20.99", set()),
             ("26.4", set()),
-            ("1.16.5", set()),
+            ("1.7.10", {"forge"}),
+            ("1.8.9", {"forge"}),
+            ("1.9.4", {"forge"}),
+            ("1.10.2", {"forge"}),
+            ("1.11.2", {"forge"}),
+            ("1.12.2", {"forge"}),
+            ("1.13.2", {"forge"}),
+            ("1.14.4", {"forge", "fabric"}),
+            ("1.15.2", {"forge", "fabric"}),
+            ("1.16.5", {"forge", "fabric"}),
+            ("1.7.2", set()),
+            ("1.12.1", set()),
+            ("1.16.4", set()),
+            ("1.6.4", set()),
             ("26w02a", set()),
         ]:
             with self.subTest(version=version):
@@ -104,7 +117,8 @@ class SteamTests(unittest.TestCase):
             for ld in ("fabric", "quilt", "forge", "neoforge"):
                 files = steam._plan(version, ld)
                 if files:
-                    self.assertEqual(len(files), 3 if ld in ("fabric", "quilt") else 2)
+                    modern = steam.release_info(version, ld)["family"] == "modern"
+                    self.assertEqual(len(files), (2 if ld in ("fabric", "quilt") else 1) + modern)
                     for f in files:
                         self.assertGreater(f.size, 0)
                         self.assertEqual(
@@ -113,7 +127,7 @@ class SteamTests(unittest.TestCase):
                         self.assertTrue(all(u.startswith("https://") for u in f.urls))
         self.assertEqual(
             steam._plan("1.20.1", "forge")[0].digest,
-            "afab51e869a097af43964e73d5c47c2e95f035a3c402be3683a13fd9d49cdfc5",
+            "1a4981dbc2f3382f9a3d969e43ebded729edca59dfae3854d6258ae1e5913a45",
         )
         self.assertEqual(
             steam._plan("1.20.1", "fabric")[2].filename, "fabric-api-0.92.12+1.20.1.jar"
@@ -121,6 +135,115 @@ class SteamTests(unittest.TestCase):
         self.assertNotIn(
             "fabric-api-0.92.12+1.20.1.jar", steam.protected_names("1.20.1", "fabric")
         )
+
+    def test_retro_dependencies_and_optional_addons_are_per_profile(self):
+        old = steam.release_info("1.7.10", "forge")
+        self.assertEqual(old["coreVersion"], "0.3.2")
+        self.assertEqual(old["addonVersion"], "")
+        self.assertEqual(old["buildBaseline"], "1.7.10")
+        self.assertEqual(old["runtimeAppId"], 480)
+        self.assertEqual(old["twoClientAcceptance"], "NOT_RUN")
+        self.assertEqual([a.role for a in steam._plan("1.7.10", "forge")], ["core", "unimixins"])
+        self.assertEqual([a.role for a in steam._plan("1.12.2", "forge")], ["core"])
+        self.assertEqual([a.role for a in steam._plan("1.16.5", "fabric")], ["core", "fabric-api"])
+        self.assertEqual(steam.release_info("1.20.1", "fabric")["addonVersion"], "0.1.0")
+        self.assertEqual(steam.release_info("1.20.1", "fabric")["coreVersion"], "0.3.8")
+        self.assertIsNone(steam.release_info("1.6.4", "forge")["runtimeAppId"])
+
+    def test_only_exact_previously_shipped_core_pins_are_upgrade_candidates(self):
+        current = steam._plan("1.20.1", "forge")[0]
+        previous = steam._previous_asset(current)
+        self.assertEqual(previous.digest, "afab51e869a097af43964e73d5c47c2e95f035a3c402be3683a13fd9d49cdfc5")
+        self.assertIn("v0.3.6.jar", previous.filename)
+        self.assertIsNone(steam._previous_asset(steam._plan("1.12.2", "forge")[0]))
+
+    def old_managed_core(self):
+        raw = jar_bytes("e4steam", "0.3.6", True)
+        old = self.mods / "my-old-core.jar"
+        old.write_bytes(raw)
+        asset = self.component("core", "old-core.jar", raw, keep=False)
+        self.setup_mocks()
+        patch.object(steam, "_previous_asset", side_effect=lambda current: asset if current.role == "core" else None).start()
+        return old, raw
+
+    def test_known_old_core_is_backed_up_and_atomically_replaced(self):
+        old, raw = self.old_managed_core()
+        self.assertFalse(steam.installed(self.world, "1.20.1", "forge"))
+        self.install()
+        self.assertFalse(old.exists())
+        backup = next((self.world / "blockharbor-backups/steam").glob("core-upgrade-*")) / old.name
+        self.assertEqual(backup.read_bytes(), raw)
+        self.assertTrue(steam.installed(self.world, "1.20.1", "forge"))
+
+    def test_upgrade_failure_restores_previous_core_and_keeps_user_files(self):
+        old, raw = self.old_managed_core()
+        original_publish = steam._publish
+        def fail(source, target):
+            if target.name == self.assets[1].filename:
+                target.write_bytes(b"concurrent-user-mod")
+                raise FileExistsError(target)
+            original_publish(source, target)
+        with patch.object(steam, "_publish", side_effect=fail), self.assertRaises(FileExistsError):
+            self.install()
+        self.assertEqual(old.read_bytes(), raw)
+        self.assertFalse((self.mods / self.assets[0].filename).exists())
+        self.assertEqual((self.mods / self.assets[1].filename).read_bytes(), b"concurrent-user-mod")
+
+    def test_upgrade_rejects_redirected_backups_without_removing_old_core(self):
+        old, raw = self.old_managed_core()
+        outside = self.root / "outside"
+        outside.mkdir()
+        try:
+            (self.world / "blockharbor-backups").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        with self.assertRaisesRegex(ValueError, "резервных копий"):
+            self.install()
+        self.assertEqual(old.read_bytes(), raw)
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_unimixins_aggregate_is_reused_and_split_providers_are_not_duplicated(self):
+        def dependency(version, mod="unimixins"):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as jar:
+                jar.writestr("mcmod.info", json.dumps([
+                    {"modid": mod, "version": version, "mcversion": "1.7.10"}
+                ]))
+            return out.getvalue()
+        self.assets = [self.assets[0], self.component("unimixins", "+unimixins-all.jar", dependency("0.1.20"))]
+        current = self.mods / "existing-mixins.jar"
+        current.write_bytes(dependency("0.3.2"))
+        net = self.setup_mocks()
+        self.assertEqual(steam.ensure(self.world, "1.7.10", "forge", cache_dir=self.cache)[1], current)
+        self.assertFalse((self.mods / self.assets[1].filename).exists())
+        net.assert_not_called()
+        current.write_bytes(dependency("0.1.19"))
+        with self.assertRaisesRegex(ValueError, "UniMixins"):
+            steam.ensure(self.world, "1.7.10", "forge", cache_dir=self.cache)
+        current.write_bytes(dependency("1.0.0", "mixingasm"))
+        with self.assertRaisesRegex(ValueError, "UniMixins"):
+            steam.ensure(self.world, "1.7.10", "forge", cache_dir=self.cache)
+
+    def test_download_failure_before_upgrade_never_touches_previous_core(self):
+        old, raw = self.old_managed_core()
+        (self.bundled / self.assets[1].filename).unlink()
+        self.network[self.assets[1].urls[0]] = b"damaged"
+        with self.assertRaises(ValueError):
+            self.install()
+        self.assertEqual(old.read_bytes(), raw)
+        self.assertFalse((self.mods / self.assets[0].filename).exists())
+        self.assertFalse((self.world / "blockharbor-backups").exists())
+
+    def test_retro_refuses_leftover_modern_addons_without_deleting_them(self):
+        for mod in ("e4steam_public_servers", "blockharbor_room_status"):
+            with self.subTest(mod=mod):
+                path = self.mods / "old-addon.jar"
+                raw = jar_bytes(mod, "1.0.0")
+                path.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "Ретро-ядро"):
+                    steam.ensure(self.world, "1.12.2", "forge", cache_dir=self.cache)
+                self.assertEqual(path.read_bytes(), raw)
+                self.assertEqual(list(self.mods.iterdir()), [path])
 
     def test_bundle_rename_and_repeated_play_offline(self):
         net = self.setup_mocks()

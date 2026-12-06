@@ -386,10 +386,12 @@ function bhExperienceHtml(parts, ...values) {
       const data = await query("experienceState", {id:active()?.id}); if (!el.isConnected) return;
       const hint = $("#gameWardrobeHint"), game = data.gameWardrobe;
       if (hint && game) {
-        // Keep actionable availability feedback without repeating game-menu
-        // instructions beneath the wardrobe on every visit.
+        // Menu providers need no repeated instructions. Command-only Skinss
+        // must retain its actionable hint because it has no in-game menu.
         hint.textContent = game.supported
-          ? game.ready ? "" : game.running ? (bhExperienceText("Для подключения гардероба один раз перезапусти сборку.")) : (bhExperienceText("Гардероб подключится при запуске сборки."))
+          ? game.ready
+            ? game.interaction === "commands" ? game.hint || "" : ""
+            : game.running ? (bhExperienceText("Для подключения гардероба один раз перезапусти сборку.")) : (bhExperienceText("Гардероб подключится при запуске сборки."))
           : game.hint || "";
         hint.hidden = !hint.textContent;
       }

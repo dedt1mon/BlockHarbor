@@ -231,6 +231,10 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
             "THIRD_PARTY.md": b"runtime and development source locations",
             "README.md": b"launcher documentation",
             "requirements.txt": b"runtime dependencies",
+            "launcher/e4steam.py": b"author mod installer source",
+            "launcher/e4steam_catalog.json": b"verified author download catalog",
+            "launcher/room_bridge.py": b"compatible room adapter",
+            "bundled/e4steam/e4steam-pinned.jar": b"authorized author addon",
         }
         development = {
             "docs/addon-sources.md": b"corresponding source documentation",
@@ -240,11 +244,7 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
             "bridge/src/main/java/Bridge.java": b"bridge source",
             "community-registry/catalog.json": b"catalog source",
         }
-        legacy = {"launcher/e4steam.py": b"historical installer source",
-                  "launcher/e4steam_catalog.json": b"historical download catalog",
-                  "launcher/room_bridge.py": b"historical room adapter"}
         excluded = {
-            "bundled/e4steam/e4steam-pinned.jar": b"legacy development App ID mod",
             "artifacts/private-state.json": b"accidental build report",
             "tools/artifacts/private-state.json": b"nested build report",
             "docs/ARTIFACTS/private-state.json": b"Windows-cased build report",
@@ -258,7 +258,7 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
             "tools/build.PYC": b"Windows-cased bytecode",
             "launcher/service.pyc": b"cached runtime bytecode",
         }
-        for name, data in {**runtime, **development, **excluded, **legacy}.items():
+        for name, data in {**runtime, **development, **excluded}.items():
             path = project / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -275,16 +275,13 @@ class NeoForgeBundleBuildTests(unittest.TestCase):
                     self.assertEqual(archive.read(name), data)
                 self.assertTrue(set(development).isdisjoint(archive.namelist()))
                 self.assertTrue(set(excluded).isdisjoint(archive.namelist()))
-                self.assertTrue(set(legacy).isdisjoint(archive.namelist()))
                 self.assertEqual(archive.read("bundled/neoforge-21.1.267/THIRD-PARTY-NOTICES.txt"),
                                  (directory / "THIRD-PARTY-NOTICES.txt").read_bytes())
                 source = self.manifest["files"][-1]
                 self.assertEqual(archive.read("bundled/neoforge-21.1.267/objects/" + source["object"]),
                                  self.payloads[source["url"]])
                 with zipfile.ZipFile(io.BytesIO(archive.read("source/BlockHarbor-development.zip"))) as sources:
-                    expected_sources = {**development, **{"tools/legacy_runtime/" + name: data
-                                                          for name, data in legacy.items()}}
-                    self.assertEqual(sources.namelist(), sorted(expected_sources))
+                    self.assertEqual(sources.namelist(), sorted(development))
                     for name, data in development.items():
                         self.assertEqual(sources.read(name), data)
                     self.assertTrue(all(info.date_time == (2026, 1, 1, 0, 0, 0)

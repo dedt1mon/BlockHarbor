@@ -231,9 +231,10 @@ def _reference_only_mod(path, parts, profile):
     # JAR in ZIPs. The launcher restores this exact supported release at startup.
     # Other releases or disabled mods must never be silently replaced/enabled.
     from . import game_wardrobe
-    if (game_wardrobe.provider(profile["version"], profile["loader"]) == "quickskin"
+    release = game_wardrobe.quickskin_release(profile["version"], profile["loader"])
+    if (release is not None
             and path.suffix.lower() == ".jar"
-            and game_wardrobe._matches(path, game_wardrobe._QUICKSKIN)):
+            and game_wardrobe._matches(path, release)):
         return True
     raise ValueError(
         "Quick Skin нельзя включать в ZIP: мод разрешено получать только из официального источника. "

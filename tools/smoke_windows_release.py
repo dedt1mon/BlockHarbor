@@ -41,10 +41,10 @@ REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
 })
-PREVIOUS_VERSION = "2.7.11"
-PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.11/BlockHarbor-Setup-2.7.11.exe"
-PREVIOUS_SETUP_BYTES = 81281866
-PREVIOUS_SETUP_SHA256 = "e945b70c22789f60a444a79ce6f2364d359292b46ef8f691c7809210ff74fac1"
+PREVIOUS_VERSION = "2.7.12"
+PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.12/BlockHarbor-Setup-2.7.12.exe"
+PREVIOUS_SETUP_BYTES = 77418219
+PREVIOUS_SETUP_SHA256 = "c53c75f1199f4b6e2de1da353d70660ad4af07450318ab318d51448b9d662d07"
 MAX_PREVIOUS_SETUP_BYTES = 256 * 1024**2
 PREVIOUS_DOWNLOAD_SECONDS = 180
 UPGRADE_SETTINGS = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled",
@@ -659,10 +659,13 @@ def test_runtime(installed, root, version):
         receipt = json.loads((packaged / ".installed.json").read_text(encoding="utf-8"))
         assert receipt["Package"] == payload_hash.hex()
         steam_policy = verify_public_runtime(row["Name"] for row in receipt["Entries"])
+        assert steam_policy["steamComponent"] == "e4steam-mod"
+        assert steam_policy["appId"] == 480
+        assert steam_policy["twoClientAcceptance"] == "NOT_RUN"
         policy_reports = Path.cwd() / "artifacts" / "windows-release-smoke"
         policy_reports.mkdir(parents=True, exist_ok=True)
         (policy_reports / "public-steam-policy.json").write_text(json.dumps(steam_policy, indent=2), encoding="utf-8")
-        print("PASS: actual public runtime excludes legacy e4steam, development App ID and unreleased Steam helper")
+        print("PASS: actual public runtime includes the e4steam catalog; separate native helper remains excluded; live two-client acceptance NOT_RUN")
         restored = extract_development_sources(packaged, receipt)
         print(f"PASS: restored {restored} verified development files for packaged CI acceptance only")
         # Exercise the actual Windows path resolver and its missing-parent race

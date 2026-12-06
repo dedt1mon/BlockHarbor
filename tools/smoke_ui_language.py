@@ -298,7 +298,7 @@ def live_changes(browser, output, width, height):
                 "checks": ["live changes", "ten language-only saves", "valid settings autosave", "invalid drafts retained", "active operation", "no reload",
                            "failed save and retry", "user text unchanged", "backend persistence", "geometry",
                            "actual installed Chinese, Japanese and Arabic glyph fonts", "RTL layout and LTR identifiers",
-                           "localized language label", "full-width language card below launch and appearance",
+                           "localized language label", "language selector after launch profile inside launch card",
                            "visible language selector", "screenshot scroll restored"]}
     finally:
         context.close()

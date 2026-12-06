@@ -90,11 +90,8 @@ class FixtureAPI:
                 "notificationUnread": self.unread, "notificationLatest": self.latest, "steamAutoStart": self.steam_auto_start,
                 "skinSharingEnabled": self.skin_sharing_enabled,
                 "uninstall": {"available": False, "reason": "Мастер удаления доступен в установленной версии для Windows."},
-                "steam": {"available": False, "supported": False, "installed": False, "canEnable": False,
-                          "canContinue": True, "acknowledged": True, "reason": "steamworks-release-blocked",
-                          "productionReady": False, "twoClientAcceptance": "NOT_RUN",
-                          "message": "Совместная игра через Steam готовится к выпуску",
-                          "legacyStatus": {"detected": False, "blocked": False, "files": [], "reason": None, "action": None}},
+                "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True,
+                          "twoClientAcceptance": "NOT_RUN", "message": "Готово"},
                 "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
                 "account": "", "memory": 4096 if self.general_settings["memory"] == "auto" else int(self.general_settings["memory"]),
                 "autoMemory": self.general_settings["memory"] == "auto", "distanceSettings": True, "recommendedMemory": 4096,
@@ -532,8 +529,8 @@ def settings_field(page, session, selector, output, stem):
 
 def settings_panel_geometry(page, descriptions, *, downloads=False):
     errors = page.evaluate("""({selectors, downloads}) => {
-      // General settings keep the launch/appearance grid above a full-width
-      // language card. Downloads have two full-width stacked sections.
+      // Language belongs to the launch card directly after its profile selector.
+      // Downloads have two full-width stacked sections.
       const errors = [], panels = [...document.querySelectorAll(downloads
         ? '#settingsPanel #updatesScreen > .panel' : '#settingsPanel .settings-grid > .panel')];
       const bounds = el => el.getBoundingClientRect();
@@ -546,15 +543,20 @@ def settings_panel_geometry(page, descriptions, *, downloads=False):
       } else if (b.top < a.bottom - 1) errors.push('Stacked settings cards overlap');
       for (const r of [a, b]) if (r.left < wrapper.left - 1 || r.right > wrapper.right + 1) errors.push('Settings card exceeds its container');
       if (!downloads) {
-        const language = document.querySelector('#settingsPanel > .panel.language-setting');
-        if (!language || !language.contains(document.querySelector('#interfaceLanguage'))) {
-          errors.push('Missing independent language card');
+        const language = document.querySelector('#settingsPanel .language-setting');
+        const mode = document.querySelector('#mode')?.closest('label');
+        const memory = document.querySelector('#ram')?.closest('.memory-setting');
+        if (!language || !panels[0].contains(language) || !language.contains(document.querySelector('#interfaceLanguage')) ||
+            language.previousElementSibling !== mode || language.nextElementSibling !== memory) {
+          errors.push('Language selector must follow the launch profile inside the launch card');
         } else {
-          const r = bounds(language);
-          if (r.top < Math.max(a.bottom, b.bottom) + 1) errors.push('Language card is not below both settings cards');
-          if (Math.abs(r.left - wrapper.left) > 1 || Math.abs(r.right - wrapper.right) > 1)
-            errors.push('Language card does not fill the settings width');
+          const r = bounds(language), m = bounds(mode), ram = bounds(memory);
+          if (r.top < m.bottom - 1 || ram.top < r.bottom - 1) errors.push('Language control overlaps adjacent launch settings');
+          if (Math.abs(r.left - m.left) > 1 || Math.abs(r.right - m.right) > 1)
+            errors.push('Language control does not use the launch settings width');
         }
+        if (document.querySelector('#settingsPanel > .panel.language-setting') || document.querySelectorAll('#interfaceLanguage').length !== 1)
+          errors.push('Unexpected separate or duplicated language card');
       }
       if (downloads) for (const r of [a, b]) {
         if (Math.abs(r.left - wrapper.left) > 1 || Math.abs(r.right - wrapper.right) > 1)

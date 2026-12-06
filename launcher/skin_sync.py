@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import modfiles, skins
+from . import aliases, lifecycle, modfiles, skin_components, skins
 
 _ROOT = Path(__file__).resolve().parent
 _BUNDLED = _ROOT.parent / "bundled" / "skin-sync"
@@ -56,17 +56,19 @@ def _install(instance, release):
     mods = instance / "mods"
     if mods.resolve() != mods:
         raise ValueError("Папка модов сборки перенаправлена.")
-    mods.mkdir(parents=True, exist_ok=True)
+    with lifecycle.guard():
+        mods.mkdir(parents=True, exist_ok=True)
     target = mods / release["file"]
     existing = None
-    for path in mods.iterdir():
+    for path, ids, _ in skin_components.inventory(instance):
+        if path.name.lower().endswith(".jar.disabled") and "skinss" in ids:
+            raise skins.SkinError(f"Skinss+ отключён в сборке ({path.name}). Включи его в списке модов, чтобы пользоваться гардеробом в игре.")
         if path.suffix.lower() != ".jar":
             continue
+        if "quickskin" in ids:
+            raise skins.SkinError(f"В сборке уже включён Quick Skin ({path.name}). Второй селектор Skinss+ не установлен; файл сохранён.")
         same_name = path.name.casefold() == target.name.casefold()
-        if not same_name and (
-            not path.is_file()
-            or "skinss" not in modfiles.mod_info(path, modfiles.file_stamp(path))[0]
-        ):
+        if not same_name and "skinss" not in ids:
             continue
         if not _matches(path, release) or existing is not None:
             raise ValueError(
@@ -84,11 +86,35 @@ def _install(instance, release):
         if not _matches(stage, release):
             raise ValueError("Не удалось скопировать Skinss+ в сборку.")
         try:
-            modfiles.publish_new(stage, target)
+            with lifecycle.guard():
+                modfiles.publish_new(stage, target)
         except FileExistsError:
             if not _matches(target, release):
                 raise
     return target
+
+
+def receiver_files(instance_dir, version, loader, *, install=False, status=lambda _: None,
+                   loader_version=None):
+    """Full launch receiver, including the Fabric API declared by the real JAR."""
+    row = _CATALOG.get(f"{loader}/{version}")
+    if row is None:
+        return None
+    receiver = aliases.ModRelease("Skinss+", frozenset({"skinss"}), row["url"], row["size"], row["sha512"])
+    dependencies = tuple(skin_components.release(key) for key in row["dependencies"])
+
+    def fetch(asset):
+        if asset != receiver:
+            return aliases._download(asset)
+        source = _BUNDLED / row["file"]
+        if not _matches(source, row):
+            raise skins.SkinError("Встроенный Skinss+ повреждён. Распакуй BlockHarbor заново.")
+        return source.read_bytes()
+
+    return skin_components.ensure(Path(instance_dir).resolve(), version, loader,
+                                  dependencies + (receiver,), install=install, status=status,
+                                  dependency_bounds={"fabric-api": ("*",)}, fetch=fetch,
+                                  conflicts=frozenset({"quickskin"}), loader_version=loader_version)
 
 
 def _texture(source, model):
@@ -139,6 +165,7 @@ def prepare(instance_dir, version, loader, image=None, model="classic"):
         return None
     instance = Path(instance_dir).resolve()
     with _LOCK:
+        lifecycle.check()
         jar = _install(instance, release)
         if image is None:
             return jar
@@ -165,7 +192,8 @@ def prepare(instance_dir, version, loader, image=None, model="classic"):
         target = skin_dir / name
         prior = data.get("selectedSkin", "")
         if not skins._same_texture(instance, target, pixels):
-            skins._write_inside(instance, target, pixels)
+            with lifecycle.guard():
+                skins._write_inside(instance, target, pixels)
         selected = {"selectedSkin": name}
         if (loader, version) == ("fabric", "1.21.8"):
             selected["slim"] = model == "slim"
@@ -173,15 +201,20 @@ def prepare(instance_dir, version, loader, image=None, model="classic"):
             selected["skinModel"] = model
         if not all(data.get(k) == v for k, v in selected.items()):
             data.update(selected)
-            skins._write_inside(
-                instance,
-                settings,
-                (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode(),
-            )
+            with lifecycle.guard():
+                skins._write_inside(
+                    instance,
+                    settings,
+                    (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode(),
+                )
         if (
             isinstance(prior, str)
             and prior != name
             and re.fullmatch(r"blockharbor-[a-f0-9]{64}\.png", prior)
         ):
-            (skin_dir / prior).unlink(missing_ok=True)
+            old = skin_dir / prior
+            if (old.is_file() and skin_components.ordinary(old) and old.stat().st_size <= 1024 * 1024
+                    and hashlib.sha256(old.read_bytes()).hexdigest() == prior[12:-4]):
+                with lifecycle.guard():
+                    old.unlink(missing_ok=True)
         return jar

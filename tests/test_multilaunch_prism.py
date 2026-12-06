@@ -20,6 +20,7 @@ class PrismRunLifecycleTests(unittest.TestCase):
         self.app.store.set("mode", "prism")
         self.enterContext(patch.object(self.app, "start_job", side_effect=lambda fn, **_: fn(lambda _message: None)))
         self.enterContext(patch("main.skin_network.prepare_player"))
+        self.enterContext(patch("main.e4steam.ensure_if_supported", return_value=False))
         self.enterContext(patch.object(self.app.experience, "prepare_game_wardrobe"))
 
     def child(self):

@@ -1,5 +1,5 @@
 {
-  "core": "0.3.6",
+  "core": "0.3.8",
   "addon": "0.1.0",
   "branches": [
     {
@@ -10,7 +10,9 @@
       ],
       "minimum": "1.17",
       "maximum": "1.18.2",
-      "asset": "core/fabric-quilt/1.17-1.18.2"
+      "asset": "core/fabric-quilt/1.17-1.18.2",
+      "version": "0.3.8",
+      "family": "modern"
     },
     {
       "role": "core",
@@ -20,7 +22,9 @@
       ],
       "minimum": "1.19",
       "maximum": "1.21.11",
-      "asset": "core/fabric-quilt/1.19-1.21.11"
+      "asset": "core/fabric-quilt/1.19-1.21.11",
+      "version": "0.3.8",
+      "family": "modern"
     },
     {
       "role": "core",
@@ -30,7 +34,9 @@
       ],
       "minimum": "26.1",
       "maximum": "26.3",
-      "asset": "core/fabric-quilt/26.1-26.3"
+      "asset": "core/fabric-quilt/26.1-26.3",
+      "version": "0.3.8",
+      "family": "modern"
     },
     {
       "role": "core",
@@ -39,7 +45,9 @@
       ],
       "minimum": "1.17.1",
       "maximum": "1.18.1",
-      "asset": "core/forge/1.17.1-1.18.1"
+      "asset": "core/forge/1.17.1-1.18.1",
+      "version": "0.3.8",
+      "family": "modern"
     },
     {
       "role": "core",
@@ -48,7 +56,9 @@
       ],
       "minimum": "1.18.2",
       "maximum": "1.20.2",
-      "asset": "core/forge/1.18.2-1.20.2"
+      "asset": "core/forge/1.18.2-1.20.2",
+      "version": "0.3.8",
+      "family": "modern"
     },
     {
       "role": "core",
@@ -57,7 +67,9 @@
       ],
       "minimum": "1.20.2",
       "maximum": "26.3",
-      "asset": "core/neoforge/1.20.2-26.3"
+      "asset": "core/neoforge/1.20.2-26.3",
+      "version": "0.3.8",
+      "family": "modern"
     },
     {
       "role": "addon",
@@ -67,7 +79,8 @@
       ],
       "minimum": "1.17",
       "maximum": "1.18.2",
-      "asset": "addon/fabric-quilt/1.17-1.18.2"
+      "asset": "addon/fabric-quilt/1.17-1.18.2",
+      "version": "0.1.0"
     },
     {
       "role": "addon",
@@ -77,7 +90,8 @@
       ],
       "minimum": "1.19",
       "maximum": "1.21.11",
-      "asset": "addon/fabric-quilt/1.19-1.21.11"
+      "asset": "addon/fabric-quilt/1.19-1.21.11",
+      "version": "0.1.0"
     },
     {
       "role": "addon",
@@ -87,7 +101,8 @@
       ],
       "minimum": "26.1",
       "maximum": "26.3",
-      "asset": "addon/fabric-quilt/26.1-26.3"
+      "asset": "addon/fabric-quilt/26.1-26.3",
+      "version": "0.1.0"
     },
     {
       "role": "addon",
@@ -96,7 +111,8 @@
       ],
       "minimum": "1.17.1",
       "maximum": "1.18.1",
-      "asset": "addon/forge/1.17.1-1.18.1"
+      "asset": "addon/forge/1.17.1-1.18.1",
+      "version": "0.1.0"
     },
     {
       "role": "addon",
@@ -105,7 +121,8 @@
       ],
       "minimum": "1.18.2",
       "maximum": "1.20.2",
-      "asset": "addon/forge/1.18.2-1.20.2"
+      "asset": "addon/forge/1.18.2-1.20.2",
+      "version": "0.1.0"
     },
     {
       "role": "addon",
@@ -114,7 +131,8 @@
       ],
       "minimum": "1.20.2",
       "maximum": "1.21.11",
-      "asset": "addon/neoforge/1.20.2-1.21.11"
+      "asset": "addon/neoforge/1.20.2-1.21.11",
+      "version": "0.1.0"
     },
     {
       "role": "addon",
@@ -123,7 +141,206 @@
       ],
       "minimum": "26.1",
       "maximum": "26.3",
-      "asset": "addon/neoforge/26.1-26.3"
+      "asset": "addon/neoforge/26.1-26.3",
+      "version": "0.1.0"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.7.10"
+      ],
+      "minimum": "1.7.10",
+      "maximum": "1.7.10",
+      "asset": "core/forge/1.7.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.7.10",
+      "dependencies": {
+        "unimixins": "unimixins/1.7.10"
+      }
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.8.9"
+      ],
+      "minimum": "1.8.9",
+      "maximum": "1.8.9",
+      "asset": "core/forge/1.8.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.8.9"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.9.4"
+      ],
+      "minimum": "1.9.4",
+      "maximum": "1.9.4",
+      "asset": "core/forge/1.9.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.9.4"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.10.2"
+      ],
+      "minimum": "1.10.2",
+      "maximum": "1.10.2",
+      "asset": "core/forge/1.10.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.10.2"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.11.2"
+      ],
+      "minimum": "1.11.2",
+      "maximum": "1.11.2",
+      "asset": "core/forge/1.11.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.11.2"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.12.2"
+      ],
+      "minimum": "1.12.2",
+      "maximum": "1.12.2",
+      "asset": "core/forge/1.12.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.12.2"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.13.2"
+      ],
+      "minimum": "1.13.2",
+      "maximum": "1.13.2",
+      "asset": "core/forge/1.13.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.13.2"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.14.4"
+      ],
+      "minimum": "1.14.4",
+      "maximum": "1.14.4",
+      "asset": "core/forge/1.14.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.14.4"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.15.2"
+      ],
+      "minimum": "1.15.2",
+      "maximum": "1.15.2",
+      "asset": "core/forge/1.15.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.15.2"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "forge"
+      ],
+      "versions": [
+        "1.16.5"
+      ],
+      "minimum": "1.16.5",
+      "maximum": "1.16.5",
+      "asset": "core/forge/1.16.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.16.5"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "fabric"
+      ],
+      "versions": [
+        "1.14.4"
+      ],
+      "minimum": "1.14.4",
+      "maximum": "1.14.4",
+      "asset": "core/fabric/1.14.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.14.4"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "fabric"
+      ],
+      "versions": [
+        "1.15.2"
+      ],
+      "minimum": "1.15.2",
+      "maximum": "1.15.2",
+      "asset": "core/fabric/1.15.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.15.2"
+    },
+    {
+      "role": "core",
+      "loaders": [
+        "fabric"
+      ],
+      "versions": [
+        "1.16.5"
+      ],
+      "minimum": "1.16.5",
+      "maximum": "1.16.5",
+      "asset": "core/fabric/1.16.x",
+      "version": "0.3.2",
+      "family": "retro",
+      "build_baseline": "1.16.5"
     }
   ],
   "fabric_api": {
@@ -160,50 +377,59 @@
     "26.1.1": "fabric-api/3dM0X6ou",
     "26.1.2": "fabric-api/3dM0X6ou",
     "26.2": "fabric-api/ewUK83HI",
-    "26.3": "fabric-api/Zns5SSRA"
+    "26.3": "fabric-api/Zns5SSRA",
+    "1.14.4": "fabric-api/1.14.4",
+    "1.15.2": "fabric-api/1.15.2",
+    "1.16.5": "fabric-api/1.16.5"
   },
   "files": {
     "core/fabric-quilt/1.17-1.18.2": {
-      "filename": "e4steam-fabric-quilt-mc1.17-1.18.2-v0.3.6.jar",
-      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-fabric-quilt-mc1.17-1.18.2-v0.3.6.jar",
-      "github_asset_id": 717111409,
-      "size": 3875512,
-      "sha256": "124a3a56adb4c329d69d701e1aa61525167978cf7f3cd335e83f4c034941feb1"
+      "filename": "e4steam-fabric-quilt-mc1.17-1.18.2-v0.3.8.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.8/e4steam-fabric-quilt-mc1.17-1.18.2-v0.3.8.jar",
+      "github_asset_id": 797841885,
+      "size": 16348483,
+      "sha256": "4ad3cc61efb7802fa7a0cbd27cb4c4cf76b9c6c27910af7b8efea70c916fee87",
+      "version": "0.3.8"
     },
     "core/fabric-quilt/1.19-1.21.11": {
-      "filename": "e4steam-fabric-quilt-mc1.19-1.21.11-v0.3.6.jar",
-      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-fabric-quilt-mc1.19-1.21.11-v0.3.6.jar",
-      "github_asset_id": 717111413,
-      "size": 3872821,
-      "sha256": "f265828446c295edcf6daa56133038233483a8e1817d1d18e4fa6acfdd049884"
+      "filename": "e4steam-fabric-quilt-mc1.19-1.21.11-v0.3.8.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.8/e4steam-fabric-quilt-mc1.19-1.21.11-v0.3.8.jar",
+      "github_asset_id": 797841891,
+      "size": 16346072,
+      "sha256": "eb9439082c1afd851dc3650220d95b051f6e2438fad49d87b696265086667723",
+      "version": "0.3.8"
     },
     "core/fabric-quilt/26.1-26.3": {
-      "filename": "e4steam-fabric-quilt-mc26.1-26.3-v0.3.6.jar",
-      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-fabric-quilt-mc26.1-26.3-v0.3.6.jar",
-      "github_asset_id": 717111412,
-      "size": 3873619,
-      "sha256": "96e882d3fcac7c084125af5990b106ea12397cef460344cccdab7655a08c93a5"
+      "filename": "e4steam-fabric-quilt-mc26.1-26.3-v0.3.8.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.8/e4steam-fabric-quilt-mc26.1-26.3-v0.3.8.jar",
+      "github_asset_id": 797841890,
+      "size": 16347061,
+      "sha256": "56413a25bfe7e8ab92af7d502ea8cd37228ca8952932f6a1bb07b216cf3c7dba",
+      "version": "0.3.8"
     },
     "core/forge/1.17.1-1.18.1": {
-      "filename": "e4steam-forge-mc1.17.1-1.18.1-v0.3.6.jar",
-      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-forge-mc1.17.1-1.18.1-v0.3.6.jar",
-      "github_asset_id": 717111417,
-      "size": 3880217,
-      "sha256": "694b52d4459c4c02cd3f0ea321f7128225458929e4a81756c8bc90c948ea2dab"
+      "filename": "e4steam-forge-mc1.17.1-1.18.1-v0.3.8.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.8/e4steam-forge-mc1.17.1-1.18.1-v0.3.8.jar",
+      "github_asset_id": 797841868,
+      "size": 16353818,
+      "sha256": "e7c81a0fc075ba8e7f3a97f399d28193c0f6050b748a3ebd8882884320a4744b",
+      "version": "0.3.8"
     },
     "core/forge/1.18.2-1.20.2": {
-      "filename": "e4steam-forge-mc1.18.2-1.20.2-v0.3.6.jar",
-      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-forge-mc1.18.2-1.20.2-v0.3.6.jar",
-      "github_asset_id": 717111415,
-      "size": 3877356,
-      "sha256": "afab51e869a097af43964e73d5c47c2e95f035a3c402be3683a13fd9d49cdfc5"
+      "filename": "e4steam-forge-mc1.18.2-1.20.2-v0.3.8.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.8/e4steam-forge-mc1.18.2-1.20.2-v0.3.8.jar",
+      "github_asset_id": 797841880,
+      "size": 16351249,
+      "sha256": "1a4981dbc2f3382f9a3d969e43ebded729edca59dfae3854d6258ae1e5913a45",
+      "version": "0.3.8"
     },
     "core/neoforge/1.20.2-26.3": {
-      "filename": "e4steam-neoforge-mc1.20.2-26.3-v0.3.6.jar",
-      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-neoforge-mc1.20.2-26.3-v0.3.6.jar",
-      "github_asset_id": 717111626,
-      "size": 3876032,
-      "sha256": "5371022b1a1eb8a68b13b72c1b773b4f5140399b4e19cfa8dd82f7b7c738bd2f"
+      "filename": "e4steam-neoforge-mc1.20.2-26.3-v0.3.8.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.8/e4steam-neoforge-mc1.20.2-26.3-v0.3.8.jar",
+      "github_asset_id": 797842103,
+      "size": 16349868,
+      "sha256": "74d22467d6dfa34fc78835563c2517b2447bba591fb13fa993a384fe74299580",
+      "version": "0.3.8"
     },
     "addon/fabric-quilt/1.17-1.18.2": {
       "filename": "e4steam-public-servers-fabric-quilt-mc1.17-1.18.2-0.1.0.jar",
@@ -445,6 +671,252 @@
       "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/Zns5SSRA/fabric-api-0.166.2%2B26.3.jar",
       "size": 1797523,
       "sha512": "fb686a9fa923248328107a12498229d6951e316257f18b7d0e4cbd6885ba447ed50a44076a8a5ba47cfe2043b329db3587ab000aeab1face26b2587a5d4ba6b5"
+    },
+    "core/fabric/1.14.x": {
+      "filename": "e4steam-fabric-mc1.14.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-fabric-mc1.14.x-v0.3.2.jar",
+      "github_asset_id": 553507962,
+      "size": 3590675,
+      "sha256": "c9467b97bfa7691007b4226af0ba7d776393fd013a0ddc908f36e63d818e85f2",
+      "version": "0.3.2"
+    },
+    "core/fabric/1.15.x": {
+      "filename": "e4steam-fabric-mc1.15.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-fabric-mc1.15.x-v0.3.2.jar",
+      "github_asset_id": 553507964,
+      "size": 3589233,
+      "sha256": "61e7c1783a3338bee600660ac630ed3d6fcb220831f110661e01dbdfee7679b2",
+      "version": "0.3.2"
+    },
+    "core/fabric/1.16.x": {
+      "filename": "e4steam-fabric-mc1.16.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-fabric-mc1.16.x-v0.3.2.jar",
+      "github_asset_id": 553507966,
+      "size": 3589535,
+      "sha256": "b387a2b076527dd2f1ccbb3cf44ac97d3f4ce89722becb5e3bc57ad7933ba70f",
+      "version": "0.3.2"
+    },
+    "core/forge/1.10.x": {
+      "filename": "e4steam-forge-mc1.10.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.10.x-v0.3.2.jar",
+      "github_asset_id": 553508002,
+      "size": 3038892,
+      "sha256": "ede466e6c19878c513419d971ca860b533eaa1ea756bf2c34a0adfbe80ad82ba",
+      "version": "0.3.2"
+    },
+    "core/forge/1.11.x": {
+      "filename": "e4steam-forge-mc1.11.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.11.x-v0.3.2.jar",
+      "github_asset_id": 553508007,
+      "size": 3038892,
+      "sha256": "3371478eac829f01a879962d1c2e0f3b31684aa16ab8e8ac3ec06e46bcf5a26f",
+      "version": "0.3.2"
+    },
+    "core/forge/1.12.x": {
+      "filename": "e4steam-forge-mc1.12.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.12.x-v0.3.2.jar",
+      "github_asset_id": 553508004,
+      "size": 3038928,
+      "sha256": "f554e6d20f037dbf8a2596eb0c3aaa3cf3ba0625d1caca9a3925cad297506e24",
+      "version": "0.3.2"
+    },
+    "core/forge/1.13.x": {
+      "filename": "e4steam-forge-mc1.13.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.13.x-v0.3.2.jar",
+      "github_asset_id": 553508006,
+      "size": 2901410,
+      "sha256": "0cdb0ef6ce450faf2583ffd75b43e17426b20b402628e7c38466ce84d080f2ec",
+      "version": "0.3.2"
+    },
+    "core/forge/1.14.x": {
+      "filename": "e4steam-forge-mc1.14.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.14.x-v0.3.2.jar",
+      "github_asset_id": 553508016,
+      "size": 2903985,
+      "sha256": "b7d08bbfadbee160f37eeb1e665d55c4a50b4682806dd63f3db5879b8fa5e1c7",
+      "version": "0.3.2"
+    },
+    "core/forge/1.15.x": {
+      "filename": "e4steam-forge-mc1.15.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.15.x-v0.3.2.jar",
+      "github_asset_id": 553508021,
+      "size": 2899585,
+      "sha256": "5de9df05e6834a1279631eedfa5879bf8abfa955226dc127fffd2a4292768b91",
+      "version": "0.3.2"
+    },
+    "core/forge/1.16.x": {
+      "filename": "e4steam-forge-mc1.16.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.16.x-v0.3.2.jar",
+      "github_asset_id": 553508023,
+      "size": 2899902,
+      "sha256": "a0e6a1ab6b29c36733c929e86905521e58b2943307fab4fda7da05b51b3449ca",
+      "version": "0.3.2"
+    },
+    "core/forge/1.7.x": {
+      "filename": "e4steam-forge-mc1.7.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.7.x-v0.3.2.jar",
+      "github_asset_id": 553508038,
+      "size": 2107709,
+      "sha256": "c44434c31a5bbfcf5cc34a9327f2c6c08e8ae633e34727486146d8f0ffb03c9c",
+      "version": "0.3.2"
+    },
+    "core/forge/1.8.x": {
+      "filename": "e4steam-forge-mc1.8.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.8.x-v0.3.2.jar",
+      "github_asset_id": 553508040,
+      "size": 3039265,
+      "sha256": "35caf65a4d97904066e2f1f6454d1ba4661bc73130305ffdb3917f90b3449972",
+      "version": "0.3.2"
+    },
+    "core/forge/1.9.x": {
+      "filename": "e4steam-forge-mc1.9.x-v0.3.2.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.2/e4steam-forge-mc1.9.x-v0.3.2.jar",
+      "github_asset_id": 553508042,
+      "size": 3038887,
+      "sha256": "263b4b6f75f06aa0c5c8380d8ae34415e4ae735925bb952f9718c2bc24539e66",
+      "version": "0.3.2"
+    },
+    "fabric-api/1.14.4": {
+      "filename": "fabric-api-0.28.5+1.14.jar",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/0.28.5%2B1.14/fabric-api-0.28.5%2B1.14.jar",
+      "size": 640674,
+      "sha512": "a17d64fb14d14b4c53f31f6e265253063ebee4395232c988ae112b03fa6c7524c79b2b430fd986558978f43106dde67b0f2585f7052e32d1f031dbe92803fd32",
+      "minecraft_versions": [
+        "1.14.4"
+      ],
+      "modrinth_version_id": "FvApKY5i"
+    },
+    "fabric-api/1.15.2": {
+      "filename": "fabric-api-0.28.5+1.15.jar",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/0.28.5%2B1.15/fabric-api-0.28.5%2B1.15.jar",
+      "size": 686157,
+      "sha512": "2068b915d7085dc597a6769e97ebbba083522e15c2ef5ea45c092c737a6bd3c6620d7313dd7ecdf8d0f9fb73da215e9668bbaecd01f604850987c0e40f0027df",
+      "minecraft_versions": [
+        "1.15.2"
+      ],
+      "modrinth_version_id": "pKzU4NF4"
+    },
+    "fabric-api/1.16.5": {
+      "filename": "fabric-api-0.42.0+1.16.jar",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/0.42.0%2B1.16/fabric-api-0.42.0%2B1.16.jar",
+      "size": 1090414,
+      "sha512": "20defa796ea605fbad3285a7216c3bf8ac88bffbd0eee997c77e49dd6fbcf86631ef4ab75ab571d3d402181d1aa5c2bd945985a5119b411ef014b31c4ee1a5fb",
+      "minecraft_versions": [
+        "1.16.5"
+      ],
+      "modrinth_version_id": "IQ3UGSc2"
+    },
+    "unimixins/1.7.10": {
+      "filename": "+unimixins-all-1.7.10-0.1.20.jar",
+      "url": "https://cdn.modrinth.com/data/ghjoiQAl/versions/QJuu6UyE/%2Bunimixins-all-1.7.10-0.1.20.jar",
+      "size": 5239991,
+      "sha512": "e8f71e4722badda7fd78636d145d309abd9de350a38c08d3b4b2fd74f04037466b5626cd082d83b51efd8a033e3e347089315ad7c6e2034ef878d06a18c8ad12",
+      "minecraft_versions": [
+        "1.7.10"
+      ],
+      "modrinth_version_id": "QJuu6UyE"
+    }
+  },
+  "schema": 2,
+  "retro_core": "0.3.2",
+  "runtime_app_id": 480,
+  "modern_versions": [
+    "1.17",
+    "1.17.1",
+    "1.18",
+    "1.18.1",
+    "1.18.2",
+    "1.19",
+    "1.19.1",
+    "1.19.2",
+    "1.19.3",
+    "1.19.4",
+    "1.20",
+    "1.20.1",
+    "1.20.2",
+    "1.20.3",
+    "1.20.4",
+    "1.20.5",
+    "1.20.6",
+    "1.21",
+    "1.21.1",
+    "1.21.2",
+    "1.21.3",
+    "1.21.4",
+    "1.21.5",
+    "1.21.6",
+    "1.21.7",
+    "1.21.8",
+    "1.21.9",
+    "1.21.10",
+    "1.21.11",
+    "26.1",
+    "26.1.1",
+    "26.1.2",
+    "26.2",
+    "26.3"
+  ],
+  "sources": {
+    "modern": {
+      "repository": "https://github.com/Kamilhik/e4steam",
+      "tag": "v0.3.8",
+      "commit": "43bb138fe4deca291ac06e4cbf952ec010717768",
+      "license": "Apache-2.0",
+      "evidence": "published-sha256-and-downloaded-jar-audit",
+      "liveTwoClientAcceptance": "NOT_RUN"
+    },
+    "retro": {
+      "repository": "https://github.com/Kamilhik/e4steam",
+      "tag": "v0.3.2",
+      "commit": "72966e3720c7265285ca076b47c4a5dfbec31838",
+      "license": "Apache-2.0",
+      "evidence": "published-sha256-and-downloaded-jar-audit",
+      "coverage": "exact-upstream-build-baselines",
+      "liveTwoClientAcceptance": "NOT_RUN"
+    }
+  },
+  "superseded_core": {
+    "core/fabric-quilt/1.17-1.18.2": {
+      "filename": "e4steam-fabric-quilt-mc1.17-1.18.2-v0.3.6.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-fabric-quilt-mc1.17-1.18.2-v0.3.6.jar",
+      "github_asset_id": 717111409,
+      "size": 3875512,
+      "sha256": "124a3a56adb4c329d69d701e1aa61525167978cf7f3cd335e83f4c034941feb1"
+    },
+    "core/fabric-quilt/1.19-1.21.11": {
+      "filename": "e4steam-fabric-quilt-mc1.19-1.21.11-v0.3.6.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-fabric-quilt-mc1.19-1.21.11-v0.3.6.jar",
+      "github_asset_id": 717111413,
+      "size": 3872821,
+      "sha256": "f265828446c295edcf6daa56133038233483a8e1817d1d18e4fa6acfdd049884"
+    },
+    "core/fabric-quilt/26.1-26.3": {
+      "filename": "e4steam-fabric-quilt-mc26.1-26.3-v0.3.6.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-fabric-quilt-mc26.1-26.3-v0.3.6.jar",
+      "github_asset_id": 717111412,
+      "size": 3873619,
+      "sha256": "96e882d3fcac7c084125af5990b106ea12397cef460344cccdab7655a08c93a5"
+    },
+    "core/forge/1.17.1-1.18.1": {
+      "filename": "e4steam-forge-mc1.17.1-1.18.1-v0.3.6.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-forge-mc1.17.1-1.18.1-v0.3.6.jar",
+      "github_asset_id": 717111417,
+      "size": 3880217,
+      "sha256": "694b52d4459c4c02cd3f0ea321f7128225458929e4a81756c8bc90c948ea2dab"
+    },
+    "core/forge/1.18.2-1.20.2": {
+      "filename": "e4steam-forge-mc1.18.2-1.20.2-v0.3.6.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-forge-mc1.18.2-1.20.2-v0.3.6.jar",
+      "github_asset_id": 717111415,
+      "size": 3877356,
+      "sha256": "afab51e869a097af43964e73d5c47c2e95f035a3c402be3683a13fd9d49cdfc5"
+    },
+    "core/neoforge/1.20.2-26.3": {
+      "filename": "e4steam-neoforge-mc1.20.2-26.3-v0.3.6.jar",
+      "url": "https://github.com/Kamilhik/e4steam/releases/download/v0.3.6/e4steam-neoforge-mc1.20.2-26.3-v0.3.6.jar",
+      "github_asset_id": 717111626,
+      "size": 3876032,
+      "sha256": "5371022b1a1eb8a68b13b72c1b773b4f5140399b4e19cfa8dd82f7b7c738bd2f"
     }
   }
 }

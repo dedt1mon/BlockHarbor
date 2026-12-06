@@ -214,7 +214,9 @@ class SteamTests(unittest.TestCase):
         current = self.mods / "existing-mixins.jar"
         current.write_bytes(dependency("0.3.2"))
         net = self.setup_mocks()
-        self.assertEqual(steam.ensure(self.world, "1.7.10", "forge", cache_dir=self.cache)[1], current)
+        reused = steam.ensure(self.world, "1.7.10", "forge", cache_dir=self.cache)[1]
+        # Windows TEMP can use an 8.3 alias while ensure() returns the full path.
+        self.assertTrue(reused.samefile(current))
         self.assertFalse((self.mods / self.assets[1].filename).exists())
         net.assert_not_called()
         current.write_bytes(dependency("0.1.19"))

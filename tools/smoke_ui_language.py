@@ -172,7 +172,11 @@ def capture_language_settings(page, path):
       x: window.scrollX, y: window.scrollY})""")
     try:
         field = page.locator("#interfaceLanguage")
-        field.scroll_into_view_if_needed()
+        # Always center the control for the evidence shot. The browser's
+        # scroll-if-needed heuristic can leave a fractional edge outside the
+        # scrollport after a localized settings remount on a small viewport.
+        # Keep the strict bounds check below instead of accepting clipped pixels.
+        field.evaluate("el => el.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'})")
         settle(page)
         bounds = field.evaluate("""el => {
           const r = el.getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect();
@@ -181,7 +185,7 @@ def capture_language_settings(page, path):
               && r.right <= Math.min(innerWidth, main.right)
               && r.top >= Math.max(0, main.top) && r.bottom <= Math.min(innerHeight, main.bottom)};
         }""")
-        assert bounds["visible"], "Language selector is outside the settings screenshot"
+        assert bounds["visible"], "Language selector is outside the settings screenshot: " + json.dumps(bounds)
         page.screenshot(path=str(path))
     finally:
         page.evaluate("""saved => {document.querySelector('main').scrollTop = saved.main;

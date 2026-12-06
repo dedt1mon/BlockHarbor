@@ -614,8 +614,14 @@ def test_runtime(installed, root, version):
         state = call("api/state")
         assert state["appVersion"] == version, state.get("appVersion")
         assert state["capabilities"]["communitySharing"] is False
-        assert state["steam"]["supported"] is False
+        # The fresh Forge profile advertises the restored author e4steam
+        # integration; catalog availability is not an installed or live session.
+        assert state["steam"]["supported"] is True
+        assert state["steam"]["runtimeAppId"] == 480
+        assert state["steam"]["artifactVerified"] is True
+        assert state["steam"]["installed"] is False
         assert state["steam"]["canEnable"] is False
+        assert state["steam"]["twoClientAcceptance"] == "NOT_RUN"
         try:
             call("api/state", auth=False)
         except HTTPError as exc:
@@ -628,6 +634,13 @@ def test_runtime(installed, root, version):
                             "allowWithoutSteam": True})
         state = call("api/state")
         profile = next(x for x in state["profiles"] if x["name"] == "Тестовая сборка")
+        assert state["active"] == profile["id"]
+        assert state["steam"]["supported"] is False
+        assert state["steam"]["runtimeAppId"] is None
+        assert state["steam"]["installed"] is False
+        assert state["steam"]["canEnable"] is True
+        assert state["steam"]["twoClientAcceptance"] == "NOT_RUN"
+        print("PASS: packaged runtime exposes author e4steam for Forge and optional activation for Vanilla; live two-client acceptance NOT_RUN")
         for action in ("careState", "careWorlds", "experienceState", "performanceState",
                        "shareRoomState", "diagnostics", "updateState"):
             result = call("api/feature?action=" + action + "&id=" + profile["id"])

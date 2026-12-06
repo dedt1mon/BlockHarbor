@@ -7,8 +7,8 @@ const i18n = require("../ui/i18n.js");
 const core = require("../ui/i18n-core.js");
 const extra = require("../ui/i18n-extra.js");
 
-test("all bundled messages have all seven translations and locale identifiers stay bounded", () => {
-  const locales = ["ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN"];
+test("all bundled messages have all nine translations and locale identifiers stay bounded", () => {
+  const locales = ["ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar"];
   assert.deepEqual(i18n.languages.map(row => row.code), locales);
   assert.ok(Object.keys(i18n.messages).length >= 970);
   for (const [source, translations] of Object.entries({...extra, ...core})) {
@@ -19,8 +19,39 @@ test("all bundled messages have all seven translations and locale identifiers st
       assert.doesNotMatch(translations[locale], /[<>]/, "Translations contain text, never HTML");
     }
   }
-  for (const value of ["../../en", "en\u0000", "en<script>", {}, null, "constructor", "EN", "", "ar"])
+  for (const value of ["../../en", "en\u0000", "en<script>", {}, null, "constructor", "EN", "", "ko", "ar-SA", "ja-JP"])
     assert.equal(i18n.normalize(value), "ru");
+});
+
+test("Japanese and Arabic catalogs preserve protocol names, file names and placeholders", () => {
+  const protocol = /\{\w+\}|\b(?:BlockHarbor|Minecraft|Microsoft|Steam|Fabric|Forge|NeoForge|Quilt|OptiFine|Cleanroom|Modrinth|CurseForge|OAuth|UUID|SHA-256|[A-Za-z][A-Za-z_-]*\.[a-z]{2,4})\b/g;
+  for (const [source, translations] of Object.entries({...extra, ...core})) {
+    for (const locale of ["ja", "ar"]) {
+      for (const token of new Set(source.match(protocol) || []))
+        assert.ok(translations[locale].includes(token), `${locale} changed ${token} in ${source}`);
+      assert.doesNotMatch(translations[locale], /[А-Яа-яЁё]/, `${locale} has untranslated Russian in ${source}`);
+    }
+  }
+  const name = "Настройки", file = "C:\\日本語\\العربية\\Моды.jar", log = "Steam: اتصال — エラー";
+  for (const [locale, home] of [["ja", "ホーム"], ["ar", "الرئيسية"]]) {
+    i18n.setLanguage(locale);
+    assert.equal(i18n.text("Главная"), home);
+    assert.equal(i18n.html`<span>Главная</span><b>${name}</b><code>${file}</code><pre>${log}</pre>`,
+      `<span>${home}</span><b>${name}</b><code>${file}</code><pre>${log}</pre>`);
+  }
+  i18n.setLanguage("ru");
+});
+
+test("settings autosave validation and retry errors are translated in every language", () => {
+  const script = fs.readFileSync(path.join(__dirname, "../ui/settings-autosave.js"), "utf8");
+  const phrases = [...new Set([...script.matchAll(/\bbhAppText\(\s*("(?:\\.|[^"\\])*")\s*\)/g)]
+    .map(match => JSON.parse(match[1])))];
+  assert.ok(phrases.length >= 5, "Expected autosave validation, error and Microsoft labels");
+  for (const source of phrases) {
+    assert.ok(i18n.messages[source], `Unregistered autosave label: ${source}`);
+    for (const {code} of i18n.languages.filter(row => row.code !== "ru"))
+      assert.ok(i18n.messages[source][code]?.trim(), `${code} is missing autosave label: ${source}`);
+  }
 });
 
 test("changing language translates source fragments but leaves interpolated names, paths and logs intact", () => {
@@ -87,7 +118,7 @@ test("catalog renderer translates schema labels live but preserves metadata and 
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/catalog-filters.js"), "utf8"), context);
   vm.runInContext('setupCatalogFilters(catalog, {id:"user-instance",version:"1.21.1",loader:"neoforge"}, "mods", () => {}, () => {})', context);
-  for (const locale of ["en", "de", "zh-CN", "ru"]) {
+  for (const locale of ["en", "de", "zh-CN", "ja", "ar", "ru"]) {
     i18n.setLanguage(locale);
     await openPanel();
     const markup = node(".catalog-filter-groups").innerHTML;
@@ -128,12 +159,27 @@ test("static translation only changes explicitly opted-in labels and safe attrib
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../ui/i18n.js"), "utf8"), context);
   context.BlockHarborI18n.setLanguage("en");
   assert.equal(document.documentElement.lang, "en");
+  assert.equal(document.documentElement.dir, "ltr");
   assert.equal(opted.textContent, "Home");
   assert.equal(title.attributes.title, "Play");
   assert.equal(userName.textContent, "Главная");
   context.BlockHarborI18n.setLanguage("pl");
   assert.equal(opted.textContent, "Strona główna");
   assert.equal(title.attributes.title, "Graj");
+  context.BlockHarborI18n.setLanguage("ar");
+  assert.equal(document.documentElement.lang, "ar");
+  assert.equal(document.documentElement.dir, "rtl");
+  assert.equal(opted.textContent, "الرئيسية");
+  assert.equal(title.attributes.title, "العب");
+  assert.equal(userName.textContent, "Главная");
+  context.BlockHarborI18n.setLanguage("ja");
+  assert.equal(document.documentElement.lang, "ja");
+  assert.equal(document.documentElement.dir, "ltr");
+  assert.equal(opted.textContent, "ホーム");
+  assert.equal(title.attributes.title, "プレイ");
+  context.BlockHarborI18n.setLanguage("ru");
+  assert.equal(document.documentElement.dir, "ltr");
+  assert.equal(opted.textContent, "Главная");
 });
 
 test("day plurals and number/date formatting follow the selected language after live changes", () => {
@@ -147,6 +193,17 @@ test("day plurals and number/date formatting follow the selected language after 
   assert.match(i18n.date(new Date("2026-12-05T12:00:00Z"), {month: "long", timeZone: "UTC"}), /Dezember/);
   i18n.setLanguage("pl");
   assert.equal(i18n.plural(21, forms), "dni");
+  i18n.setLanguage("ja");
+  assert.equal(i18n.plural(1, forms), "日");
+  assert.equal(i18n.plural(21, forms), "日");
+  assert.equal(i18n.number(1234.5), new Intl.NumberFormat("ja-JP").format(1234.5));
+  assert.match(i18n.date(new Date("2026-12-05T12:00:00Z"), {month: "long", timeZone: "UTC"}), /12月/);
+  i18n.setLanguage("ar");
+  for (const [count, word] of [[0, "أيام"], [1, "يوم"], [2, "يومان"], [3, "أيام"], [11, "يومًا"], [100, "يوم"]])
+    assert.equal(i18n.plural(count, forms), word, `Arabic day category for ${count}`);
+  assert.equal(i18n.number(1234.5), new Intl.NumberFormat("ar").format(1234.5));
+  assert.equal(i18n.date(new Date("2026-12-05T12:00:00Z"), {month: "long", timeZone: "UTC"}),
+    new Intl.DateTimeFormat("ar", {month: "long", timeZone: "UTC"}).format(new Date("2026-12-05T12:00:00Z")));
   i18n.setLanguage("ru");
   assert.equal(i18n.plural(21, forms), "день");
   assert.equal(i18n.plural(22, forms), "дня");
@@ -228,7 +285,8 @@ test("actual language change handler sends one partial update and retains drafts
   assert.equal(h.fields.clientId.value, "unsaved-client-id");
   assert.equal(h.fields.skinSharingEnabled.checked, false);
   assert.equal(h.fields.advancedAuth.hidden, false);
-  assert.equal(h.fields.languageSaveStatus.textContent, "Language saved.");
+  assert.equal(h.fields.languageSaveStatus.textContent, "");
+  assert.equal(h.fields.languageSaveStatus.hidden, true);
   assert.equal(h.run("state.job.id"), "active-download");
   assert.deepEqual(h.progress, ["active-download"]);
   assert.equal(h.main.scrollTop, 42);

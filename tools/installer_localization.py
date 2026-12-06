@@ -22,6 +22,8 @@ LANGUAGES = {
     "pt-BR": ("PortugueseBR", 1046),
     "pl": ("Polish", 1045),
     "zh-CN": ("SimpChinese", 2052),
+    "ja": ("Japanese", 1041),
+    "ar": ("Arabic", 1025),
 }
 CATALOG = Path(__file__).with_name("installer-locales.json")
 

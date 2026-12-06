@@ -1,0 +1,168 @@
+/* Language-specific type and direction. The document's dir is set by i18n.js. */
+:root:lang(ja) {
+  font-family: "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", sans-serif;
+}
+:root:lang(ar) {
+  font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", Arial, sans-serif;
+}
+
+/* Platform caption buttons and coordinate-based color controls retain LTR order. */
+html[dir="rtl"] #windowBar,
+html[dir="rtl"] .appearance-color-square,
+html[dir="rtl"] .appearance-hue,
+html[dir="rtl"] [data-color-coordinates] {
+  direction: ltr;
+}
+html[dir="rtl"] .brand > div,
+html[dir="rtl"] .appversion,
+html[dir="rtl"] :is(code, pre, .report-text, .build-import-file-path,
+  #clientId, #nick, #realName, #steamModCode, input[type="url"],
+  input[type="email"], input[type="number"], .appearance-hex) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+html[dir="rtl"] :is(code, pre, .report-text, .build-import-file-path,
+  #clientId, #nick, #realName, #steamModCode, input[type="url"],
+  input[type="email"], input[type="number"], .appearance-hex) {
+  text-align: left;
+}
+/* User-provided names choose their own paragraph direction without changing data. */
+html[dir="rtl"] :is(.build-name strong, .build-description, .file-row strong,
+  .catalog-result strong, .batch-item-title, #topUser, #buildName,
+  input[name="copyName"]) {
+  unicode-bidi: plaintext;
+}
+html[dir="rtl"] #interfaceLanguage option {
+  unicode-bidi: plaintext;
+}
+
+html[dir="rtl"] aside {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+}
+html[dir="rtl"] #downloadProgress {
+  left: calc(50% - var(--sidebar-width, 0px) / 2);
+}
+html[dir="rtl"] :is(.nav, .tile, .build-row, .build-pick, .catalog-result,
+  .catalog-filter-chip, .catalog-dep-hit, .care-title, .datapack-world-select,
+  .mod-conflict-actions .btn) {
+  text-align: start;
+}
+html[dir="rtl"] .tile small {
+  right: auto;
+  left: 16px;
+}
+html[dir="rtl"] .build-row {
+  padding: 0 0 0 10px;
+}
+html[dir="rtl"] .build-pick {
+  padding: 15px 18px 15px 12px;
+}
+html[dir="rtl"] :is(.build-row .meta, .file-row .meta) {
+  margin-left: 0;
+  margin-right: auto;
+  text-align: end;
+}
+html[dir="rtl"] :is(.build-settings-actions, .gallery-controls > .actions,
+  .settings-uninstall, .datapack-footer .actions, .transfer-actions) {
+  margin-left: 0;
+  margin-right: auto;
+}
+html[dir="rtl"] .nav.has-update::after {
+  margin-left: 0;
+  margin-right: auto;
+}
+html[dir="rtl"] :is(.search-field > i, .care-search i) {
+  left: auto;
+  right: 14px;
+}
+html[dir="rtl"] :is(.search-field input, .care-search .field) {
+  padding-left: 12px;
+  padding-right: 42px;
+}
+html[dir="rtl"] .care-bulk label {
+  margin-right: 0;
+  margin-left: 10px;
+}
+html[dir="rtl"] :is(.care-size, .download-progress-metric) {
+  text-align: end;
+}
+html[dir="rtl"] .steam-steps {
+  padding: 0 22px 0 0;
+}
+html[dir="rtl"] .steam-steps li {
+  padding-left: 0;
+  padding-right: 3px;
+}
+html[dir="rtl"] .gallery-file-list {
+  padding-left: 0;
+  padding-right: 24px;
+}
+html[dir="rtl"] .datapack-dependencies ul {
+  padding-left: 0;
+  padding-right: 22px;
+}
+html[dir="rtl"] :is(.catalog-results, .build-import-files) {
+  padding-left: 4px;
+  padding-right: 0;
+}
+html[dir="rtl"] .catalog-filter-chip::before {
+  margin-right: 0;
+  margin-left: 4px;
+}
+html[dir="rtl"] .dependency-group {
+  border-left-width: 0;
+  border-right-width: 2px;
+  border-right-style: solid;
+  border-right-color: #779e71;
+}
+html[dir="rtl"] .dependency-group.soft-conflict { border-right-color: #d9b267; }
+html[dir="rtl"] .dependency-group.hard-conflict { border-right-color: #f1998e; }
+html[dir="rtl"] .notification-item {
+  border-left-width: 0;
+  border-right-width: 2px;
+  border-right-style: solid;
+  border-right-color: transparent;
+}
+html[dir="rtl"] .notification-item.unread { border-right-color: var(--selection-border); }
+html[dir="rtl"] .notification-dot {
+  right: auto;
+  left: 5px;
+}
+html[dir="rtl"] .updater-auto-control input::before {
+  left: auto;
+  right: 3px;
+}
+html[dir="rtl"] .updater-auto-control input:checked::before {
+  transform: translateX(calc(-1 * var(--switch-travel)));
+}
+html[dir="rtl"] .notification-arrival {
+  right: auto;
+  left: calc(100% + 10px);
+  transform-origin: left center;
+}
+html[dir="rtl"] .batch-items {
+  padding-left: var(--space-2);
+  padding-right: 0;
+}
+@media (max-width: 1100px) {
+  html[dir="rtl"] :is(.datapack-row-actions, .datapack-heading > .actions) {
+    margin-left: 0;
+    margin-right: auto;
+  }
+}
+@media (max-width: 800px) {
+  html[dir="rtl"] .gallery-controls > .actions { margin-right: 0; }
+}
+@media (max-width: 720px) {
+  html[dir="rtl"] .tile small { left: 9px; }
+  html[dir="rtl"] .build-pick { padding: 12px 10px 12px 4px; }
+  html[dir="rtl"] .build-settings-actions { margin-right: 0; }
+}
+@media (max-width: 600px) {
+  html[dir="rtl"] .datapack-heading > .actions { margin-right: 0; }
+}
+@media (max-width: 540px) {
+  html[dir="rtl"] .batch-item > .btn { margin-left: 0; margin-right: auto; }
+}
+:root[dir="rtl"] i.directional-icon { transform: scaleX(-1); }

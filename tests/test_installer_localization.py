@@ -35,7 +35,7 @@ def nsis_version_resource(language, descriptions, *, string_language=None, adver
                           include_description=True):
     # NSIS ExportToStream(Index) stores only Index's strings but advertises all
     # languages (selected first), then AddVersionInfo emits a PE leaf per Index.
-    codepages = {1049: 1251, 1045: 1250, 2052: 936}
+    codepages = {1049: 1251, 1045: 1250, 2052: 936, 1041: 932, 1025: 1256}
     pairs = [(value, codepages.get(value, 1252)) for value in descriptions]
     pairs.sort(key=lambda pair: pair[0] != language)
     if advertised is not None:
@@ -55,7 +55,7 @@ def nsis_version_resource(language, descriptions, *, string_language=None, adver
 class InstallerLocalizationTests(unittest.TestCase):
     def test_all_supported_languages_cover_runtime_messages_and_file_resources(self):
         catalog = localization.read_catalog()
-        self.assertEqual(set(catalog), {"ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN"})
+        self.assertEqual(set(catalog), {"ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar"})
         source = Path(localization.__file__).with_name("installer_windows.nsi").read_text(encoding="utf-8")
         runtime_keys = set(re.findall(r"\$\(BH_([A-Za-z0-9]+)\)", source))
         self.assertEqual(runtime_keys | {"FileDescription"}, set(catalog["en"]))
@@ -69,6 +69,8 @@ class InstallerLocalizationTests(unittest.TestCase):
                 self.assertIn(f'VIAddVersionKey /LANG={language_id} "FileDescription"', staged)
             self.assertIn("Выбери язык", staged)
             self.assertIn("选择安装程序", staged)
+            self.assertIn("インストールと BlockHarbor", staged)
+            self.assertIn("اختر لغة التثبيت", staged)
 
     def test_dollars_quotes_and_newlines_are_data_inside_a_single_nsis_string(self):
         catalog = localization.read_catalog()
@@ -111,7 +113,7 @@ class InstallerLocalizationTests(unittest.TestCase):
         descriptions = {language_id: catalog[locale]["FileDescription"]
                         for locale, (_, language_id) in localization.LANGUAGES.items()}
         with mock.patch.object(resource_check, "read_descriptions", return_value=descriptions):
-            self.assertEqual(resource_check.verify(Path("setup.exe"))["verifiedLanguages"], 8)
+            self.assertEqual(resource_check.verify(Path("setup.exe"))["verifiedLanguages"], 10)
         for language_id in descriptions:
             damaged = dict(descriptions)
             damaged[language_id] += "\ufffd"
@@ -119,7 +121,7 @@ class InstallerLocalizationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "description differs"):
                     resource_check.verify(Path("setup.exe"))
         with mock.patch.object(resource_check, "read_descriptions", return_value={1033: descriptions[1033]}):
-            with self.assertRaisesRegex(ValueError, "eight"):
+            with self.assertRaisesRegex(ValueError, "ten"):
                 resource_check.verify(Path("setup.exe"))
 
 
@@ -135,9 +137,9 @@ class CompiledInstallerResourceTests(unittest.TestCase):
         with mock.patch.object(resource_check, "read_version_resources", return_value=resources):
             return resource_check.verify(Path("setup.exe"))
 
-    def test_separate_nsis_resources_verify_all_eight_languages(self):
+    def test_separate_nsis_resources_verify_all_ten_languages(self):
         report = self.verify_resources(self.resources)
-        self.assertEqual(report["verifiedLanguages"], 8)
+        self.assertEqual(report["verifiedLanguages"], 10)
         self.assertEqual(report["descriptions"], {locale: self.descriptions[language]
                                                 for locale, (_, language) in localization.LANGUAGES.items()})
 
@@ -225,7 +227,7 @@ class CompiledInstallerResourceTests(unittest.TestCase):
             self.assertEqual({(name, language) for name, language, _ in actual},
                              {(name, language) for name, language, _ in self.resources})
             self.assertEqual(resource_check.read_descriptions(path), self.descriptions)
-            self.assertEqual(resource_check.verify(path)["verifiedLanguages"], 8)
+            self.assertEqual(resource_check.verify(path)["verifiedLanguages"], 10)
 
 
 if __name__ == "__main__":

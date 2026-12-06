@@ -12,9 +12,10 @@
     {code: "de", name: "Deutsch"}, {code: "es", name: "Español"},
     {code: "fr", name: "Français"}, {code: "pt-BR", name: "Português (Brasil)"},
     {code: "pl", name: "Polski"}, {code: "zh-CN", name: "简体中文"},
+    {code: "ja", name: "日本語"}, {code: "ar", name: "العربية"},
   ].map(Object.freeze));
   const allowed = new Set(languages.map(row => row.code));
-  const localeCodes = {ru: "ru-RU", en: "en-US", de: "de-DE", es: "es-ES", fr: "fr-FR", "pt-BR": "pt-BR", pl: "pl-PL", "zh-CN": "zh-CN"};
+  const localeCodes = {ru: "ru-RU", en: "en-US", de: "de-DE", es: "es-ES", fr: "fr-FR", "pt-BR": "pt-BR", pl: "pl-PL", "zh-CN": "zh-CN", ja: "ja-JP", ar: "ar"};
   const messages = Object.freeze(Object.assign(Object.create(null), extra, core));
   const formatters = new Map();
   // IDs mirror launcher/catalog_filters.py; unrecognized metadata stays untouched.
@@ -276,7 +277,10 @@
     const next = normalize(value), changed = next !== language;
     language = next;
     if (changed) formatters.clear();
-    if (root.document?.documentElement) root.document.documentElement.lang = language;
+    if (root.document?.documentElement) {
+      root.document.documentElement.lang = language;
+      root.document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+    }
     try { root.localStorage?.setItem("blockharbor-language", language); } catch { /* The backend remains authoritative. */ }
     applyStatic();
     return changed;
@@ -284,6 +288,10 @@
 
   function plural(count, forms) {
     const category = new Intl.PluralRules(localeCodes[language]).select(Number(count));
+    // Some languages have categories absent from the Russian source forms
+    // (Arabic has zero and two). Keep these forms in the source-owned catalog.
+    const localized = messages[forms.one]?.plural?.[language]?.[category];
+    if (typeof localized === "string") return localized;
     return text(forms[category] || forms.other || forms.many || forms.one || "");
   }
 

@@ -1,4 +1,4 @@
-"""Verify the eight compiled Unicode installer version resources on Windows.
+"""Verify the ten compiled Unicode installer version resources on Windows.
 
 Run against the final setup EXE, including after signing. NSIS writes a separate
 RT_VERSION resource for each language, while every resource advertises all
@@ -204,7 +204,7 @@ def verify(path: Path) -> dict:
     expected = {language_id: catalog[locale]["FileDescription"]
                 for locale, (_, language_id) in LANGUAGES.items()}
     if set(actual) != set(expected):
-        raise ValueError("Compiled installer does not contain exactly the eight supported language resources")
+        raise ValueError("Compiled installer does not contain exactly the ten supported language resources")
     for language, value in expected.items():
         if actual[language] != value:
             raise ValueError(f"Compiled installer description differs for language {language}: {actual[language]!r}")

@@ -71,6 +71,7 @@ Var ThemeModule
 Var ThemeInitProc
 Var ThemeImageProc
 Var ThemeMessageProc
+Var ThemeLanguageProc
 Var ThemeWaitProc
 Var ThemeCloseProc
 Var PrivacySkinDisabled
@@ -152,7 +153,7 @@ UninstPage custom un.RemoveDataPage un.RemoveDataLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.FreeThemeButtons
 !insertmacro MUI_UNPAGE_FINISH
-; The builder validates all eight catalogs and writes this include as UTF-8
+; The builder validates all ten catalogs and writes this include as UTF-8
 ; with BOM. Standard NSIS/MUI pages and our own pages share the same language.
 !include "${LOCALE_INCLUDE}"
 
@@ -181,6 +182,8 @@ Function ${PREFIX}LoadTheme
         StrCpy $ThemeImageProc $0
         System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemePrepareMessage") p .r0'
         StrCpy $ThemeMessageProc $0
+        System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemePrepareLanguage") p .r0'
+        StrCpy $ThemeLanguageProc $0
         System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborWaitForExit") p .r0'
         StrCpy $ThemeWaitProc $0
         System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeShutdown") p .r0'
@@ -188,6 +191,7 @@ Function ${PREFIX}LoadTheme
         ${If} $ThemeInitProc == 0
         ${OrIf} $ThemeImageProc == 0
         ${OrIf} $ThemeMessageProc == 0
+        ${OrIf} $ThemeLanguageProc == 0
         ${OrIf} $ThemeWaitProc == 0
         ${OrIf} $ThemeCloseProc == 0
             System::Call 'kernel32::FreeLibrary(p $ThemeModule)'
@@ -348,6 +352,12 @@ Function ${PREFIX}LanguageCodeToID
         ${Case} "zh-CN"
             StrCpy $LANGUAGE 2052
             ${Break}
+        ${Case} "ja"
+            StrCpy $LANGUAGE 1041
+            ${Break}
+        ${Case} "ar"
+            StrCpy $LANGUAGE 1025
+            ${Break}
         ${Default}
             StrCpy $LanguageValid 0
     ${EndSwitch}
@@ -379,6 +389,12 @@ Function ${PREFIX}LanguageIDToCode
             ${Break}
         ${Case} 2052
             StrCpy $InterfaceLanguage "zh-CN"
+            ${Break}
+        ${Case} 1041
+            StrCpy $InterfaceLanguage "ja"
+            ${Break}
+        ${Case} 1025
+            StrCpy $InterfaceLanguage "ar"
             ${Break}
         ${Default}
             StrCpy $LANGUAGE 1033
@@ -431,11 +447,17 @@ Function ChooseLanguage
         Return
     ${EndIf}
     IfSilent language_done
-    ; Native Unicode LangDLL keeps keyboard and accessibility semantics. The
-    ; already loaded private theme paints its real buttons, text and ComboBox
-    ; in the same dark/green palette as every following wizard page.
+    ; LangDLL still owns IDs, selection, Enter/Escape and cancellation. Arm
+    ; only this visible dialog: the private theme retains a real Unicode
+    ; ComboBox with accessible strings and paints its expanded list as well.
+    ${If} $ThemeModule != 0
+        System::Call '::$ThemeLanguageProc(i 1)'
+    ${EndIf}
     LangDLL::LangDialog "BlockHarbor · Language" "$(BH_LanguagePrompt)" AF ${MUI_LANGDLL_LANGUAGES} "" 9 "Segoe UI"
     Pop $LANGUAGE
+    ${If} $ThemeModule != 0
+        System::Call '::$ThemeLanguageProc(i 0)'
+    ${EndIf}
     ${If} $LANGUAGE == "cancel"
         SetErrorLevel 1
         Call CloseTheme

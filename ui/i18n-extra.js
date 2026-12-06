@@ -11,7 +11,9 @@
     "fr": "En attente d’installation",
     "pt-BR": "Aguardando instalação",
     "pl": "Oczekiwanie na instalację",
-    "zh-CN": "等待安装"
+    "zh-CN": "等待安装",
+    "ja": "インストール待ち",
+    "ar": "بانتظار التثبيت"
   },
   "Проверка совместимости": {
     "en": "Checking compatibility",
@@ -20,7 +22,9 @@
     "fr": "Vérification de la compatibilité",
     "pt-BR": "Verificando compatibilidade",
     "pl": "Sprawdzanie zgodności",
-    "zh-CN": "正在检查兼容性"
+    "zh-CN": "正在检查兼容性",
+    "ja": "互換性を確認中",
+    "ar": "جارٍ فحص التوافق"
   },
   "Проверка зависимостей": {
     "en": "Checking dependencies",
@@ -29,7 +33,9 @@
     "fr": "Vérification des dépendances",
     "pt-BR": "Verificando dependências",
     "pl": "Sprawdzanie zależności",
-    "zh-CN": "正在检查依赖项"
+    "zh-CN": "正在检查依赖项",
+    "ja": "依存関係を確認中",
+    "ar": "جارٍ فحص الاعتماديات"
   },
   "Скачивание": {
     "en": "Downloading",
@@ -38,7 +44,9 @@
     "fr": "Téléchargement",
     "pt-BR": "Baixando",
     "pl": "Pobieranie",
-    "zh-CN": "正在下载"
+    "zh-CN": "正在下载",
+    "ja": "ダウンロード中",
+    "ar": "جارٍ التنزيل"
   },
   "Установка": {
     "en": "Installing",
@@ -47,7 +55,9 @@
     "fr": "Installation",
     "pt-BR": "Instalando",
     "pl": "Instalowanie",
-    "zh-CN": "正在安装"
+    "zh-CN": "正在安装",
+    "ja": "インストール中",
+    "ar": "جارٍ التثبيت"
   },
   "Установлено": {
     "en": "Installed",
@@ -56,7 +66,9 @@
     "fr": "Installé",
     "pt-BR": "Instalado",
     "pl": "Zainstalowano",
-    "zh-CN": "已安装"
+    "zh-CN": "已安装",
+    "ja": "インストール済み",
+    "ar": "تم التثبيت"
   },
   "Уже установлено": {
     "en": "Already installed",
@@ -65,7 +77,9 @@
     "fr": "Déjà installé",
     "pt-BR": "Já instalado",
     "pl": "Już zainstalowano",
-    "zh-CN": "已安装"
+    "zh-CN": "已安装",
+    "ja": "インストール済みです",
+    "ar": "مثبّتة بالفعل"
   },
   "Несовместимо": {
     "en": "Incompatible",
@@ -74,7 +88,9 @@
     "fr": "Incompatible",
     "pt-BR": "Incompatível",
     "pl": "Niezgodne",
-    "zh-CN": "不兼容"
+    "zh-CN": "不兼容",
+    "ja": "互換性なし",
+    "ar": "غير متوافقة"
   },
   "Ошибка установки": {
     "en": "Installation failed",
@@ -83,7 +99,9 @@
     "fr": "Échec de l’installation",
     "pt-BR": "Falha na instalação",
     "pl": "Błąd instalacji",
-    "zh-CN": "安装失败"
+    "zh-CN": "安装失败",
+    "ja": "インストール失敗",
+    "ar": "فشل التثبيت"
   },
   "Отменено": {
     "en": "Cancelled",
@@ -92,7 +110,9 @@
     "fr": "Annulé",
     "pt-BR": "Cancelado",
     "pl": "Anulowano",
-    "zh-CN": "已取消"
+    "zh-CN": "已取消",
+    "ja": "キャンセル済み",
+    "ar": "أُلغيت"
   },
   "Нужно подтверждение": {
     "en": "Confirmation required",
@@ -101,7 +121,9 @@
     "fr": "Confirmation requise",
     "pt-BR": "Confirmação necessária",
     "pl": "Wymagane potwierdzenie",
-    "zh-CN": "需要确认"
+    "zh-CN": "需要确认",
+    "ja": "確認が必要",
+    "ar": "يلزم التأكيد"
   },
   "Подтверждение совместимости": {
     "en": "Confirm compatibility",
@@ -110,7 +132,9 @@
     "fr": "Confirmer la compatibilité",
     "pt-BR": "Confirmar compatibilidade",
     "pl": "Potwierdź zgodność",
-    "zh-CN": "确认兼容性"
+    "zh-CN": "确认兼容性",
+    "ja": "互換性を確認",
+    "ar": "تأكيد التوافق"
   },
   "Установка дополнений": {
     "en": "Installing add-ons",
@@ -119,7 +143,9 @@
     "fr": "Installation des extensions",
     "pt-BR": "Instalação de complementos",
     "pl": "Instalowanie dodatków",
-    "zh-CN": "安装附加内容"
+    "zh-CN": "安装附加内容",
+    "ja": "アドオンのインストール",
+    "ar": "تثبيت الإضافات"
   },
   "Результат установки дополнений": {
     "en": "Add-on installation results",
@@ -128,7 +154,9 @@
     "fr": "Résultat de l’installation des extensions",
     "pt-BR": "Resultado da instalação de complementos",
     "pl": "Wynik instalacji dodatków",
-    "zh-CN": "附加内容安装结果"
+    "zh-CN": "附加内容安装结果",
+    "ja": "アドオンのインストール結果",
+    "ar": "نتائج تثبيت الإضافات"
   },
   "Состояние установки дополнений": {
     "en": "Add-on installation status",
@@ -137,7 +165,9 @@
     "fr": "État de l’installation des extensions",
     "pt-BR": "Status da instalação de complementos",
     "pl": "Stan instalacji dodatków",
-    "zh-CN": "附加内容安装状态"
+    "zh-CN": "附加内容安装状态",
+    "ja": "アドオンのインストール状況",
+    "ar": "حالة تثبيت الإضافات"
   },
   "Требуется подтверждение совместимости": {
     "en": "Compatibility confirmation required",
@@ -146,7 +176,9 @@
     "fr": "La compatibilité doit être confirmée",
     "pt-BR": "É necessário confirmar a compatibilidade",
     "pl": "Wymagane potwierdzenie zgodności",
-    "zh-CN": "需要确认兼容性"
+    "zh-CN": "需要确认兼容性",
+    "ja": "互換性の確認が必要",
+    "ar": "يلزم تأكيد التوافق"
   },
   "Установка дополнений выполняется": {
     "en": "Add-on installation in progress",
@@ -155,7 +187,9 @@
     "fr": "Installation des extensions en cours",
     "pt-BR": "Instalação de complementos em andamento",
     "pl": "Trwa instalacja dodatków",
-    "zh-CN": "正在安装附加内容"
+    "zh-CN": "正在安装附加内容",
+    "ja": "アドオンのインストールを実行中",
+    "ar": "جارٍ تثبيت الإضافات"
   },
   "Общий прогресс установки": {
     "en": "Overall installation progress",
@@ -164,7 +198,9 @@
     "fr": "Progression globale de l’installation",
     "pt-BR": "Progresso total da instalação",
     "pl": "Całkowity postęp instalacji",
-    "zh-CN": "总体安装进度"
+    "zh-CN": "总体安装进度",
+    "ja": "インストール全体の進捗",
+    "ar": "تقدم التثبيت الكلي"
   },
   "Дополнения": {
     "en": "Add-ons",
@@ -173,7 +209,9 @@
     "fr": "Extensions",
     "pt-BR": "Complementos",
     "pl": "Dodatki",
-    "zh-CN": "附加内容"
+    "zh-CN": "附加内容",
+    "ja": "アドオン",
+    "ar": "الإضافات"
   },
   "Повторить неустановленные": {
     "en": "Retry unsuccessful installations",
@@ -182,7 +220,9 @@
     "fr": "Réessayer les installations échouées",
     "pt-BR": "Tentar novamente os não instalados",
     "pl": "Ponów nieudane instalacje",
-    "zh-CN": "重试未安装的项目"
+    "zh-CN": "重试未安装的项目",
+    "ja": "失敗したインストールを再試行",
+    "ar": "إعادة محاولة التثبيتات غير الناجحة"
   },
   "Выбранная сборка": {
     "en": "Selected instance",
@@ -191,7 +231,9 @@
     "fr": "Instance sélectionnée",
     "pt-BR": "Instância selecionada",
     "pl": "Wybrana instancja",
-    "zh-CN": "所选实例"
+    "zh-CN": "所选实例",
+    "ja": "選択したインスタンス",
+    "ar": "النسخة المحددة"
   },
   "Выбрано:": {
     "en": "Selected:",
@@ -200,7 +242,9 @@
     "fr": "Sélectionnés :",
     "pt-BR": "Selecionados:",
     "pl": "Wybrano:",
-    "zh-CN": "已选择："
+    "zh-CN": "已选择：",
+    "ja": "選択済み：",
+    "ar": "المحددة:"
   },
   "установлено:": {
     "en": "installed:",
@@ -209,7 +253,9 @@
     "fr": "installés :",
     "pt-BR": "instalados:",
     "pl": "zainstalowano:",
-    "zh-CN": "已安装："
+    "zh-CN": "已安装：",
+    "ja": "インストール済み：",
+    "ar": "المثبّتة:"
   },
   "уже в сборке:": {
     "en": "already in instance:",
@@ -218,7 +264,9 @@
     "fr": "déjà dans l’instance :",
     "pt-BR": "já na instância:",
     "pl": "już w instancji:",
-    "zh-CN": "实例中已有："
+    "zh-CN": "实例中已有：",
+    "ja": "インスタンス内に存在：",
+    "ar": "الموجودة في النسخة:"
   },
   "осталось:": {
     "en": "remaining:",
@@ -227,7 +275,9 @@
     "fr": "restants :",
     "pt-BR": "restantes:",
     "pl": "pozostało:",
-    "zh-CN": "剩余："
+    "zh-CN": "剩余：",
+    "ja": "残り：",
+    "ar": "المتبقية:"
   },
   "не установлено:": {
     "en": "not installed:",
@@ -236,7 +286,9 @@
     "fr": "non installés :",
     "pt-BR": "não instalados:",
     "pl": "nie zainstalowano:",
-    "zh-CN": "未安装："
+    "zh-CN": "未安装：",
+    "ja": "未インストール：",
+    "ar": "غير المثبّتة:"
   },
   "из": {
     "en": "of",
@@ -245,7 +297,9 @@
     "fr": "sur",
     "pt-BR": "de",
     "pl": "z",
-    "zh-CN": "共"
+    "zh-CN": "共",
+    "ja": "/",
+    "ar": "من"
   },
   "обработано": {
     "en": "processed",
@@ -254,7 +308,9 @@
     "fr": "traités",
     "pt-BR": "processados",
     "pl": "przetworzono",
-    "zh-CN": "已处理"
+    "zh-CN": "已处理",
+    "ja": "処理済み",
+    "ar": "تمت معالجتها"
   },
   "Повторить установку «": {
     "en": "Retry installation of «",
@@ -263,7 +319,9 @@
     "fr": "Réessayer l’installation de «",
     "pt-BR": "Tentar instalar novamente «",
     "pl": "Ponów instalację «",
-    "zh-CN": "重试安装«"
+    "zh-CN": "重试安装«",
+    "ja": "インストールを再試行 «",
+    "ar": "إعادة محاولة تثبيت «"
   },
   "Совместимость требует проверки": {
     "en": "Compatibility needs checking",
@@ -272,7 +330,9 @@
     "fr": "La compatibilité doit être vérifiée",
     "pt-BR": "A compatibilidade precisa ser verificada",
     "pl": "Zgodność wymaga sprawdzenia",
-    "zh-CN": "需要检查兼容性"
+    "zh-CN": "需要检查兼容性",
+    "ja": "互換性の確認が必要",
+    "ar": "يلزم فحص التوافق"
   },
   "Установить с предупреждением": {
     "en": "Install with warning",
@@ -281,7 +341,9 @@
     "fr": "Installer malgré l’avertissement",
     "pt-BR": "Instalar com aviso",
     "pl": "Zainstaluj mimo ostrzeżenia",
-    "zh-CN": "仍然安装"
+    "zh-CN": "仍然安装",
+    "ja": "警告を承知でインストール",
+    "ar": "التثبيت مع التحذير"
   },
   "Локальный файл": {
     "en": "Local file",
@@ -290,7 +352,9 @@
     "fr": "Fichier local",
     "pt-BR": "Arquivo local",
     "pl": "Plik lokalny",
-    "zh-CN": "本地文件"
+    "zh-CN": "本地文件",
+    "ja": "ローカルファイル",
+    "ar": "ملف محلي"
   },
   "Пропускается при обновлении": {
     "en": "Skipped during updates",
@@ -299,7 +363,9 @@
     "fr": "Ignoré lors des mises à jour",
     "pt-BR": "Ignorado nas atualizações",
     "pl": "Pomijane przy aktualizacji",
-    "zh-CN": "更新时跳过"
+    "zh-CN": "更新时跳过",
+    "ja": "更新時にスキップ",
+    "ar": "يُتخطّى عند التحديث"
   },
   "Версия закреплена": {
     "en": "Version pinned",
@@ -308,7 +374,9 @@
     "fr": "Version épinglée",
     "pt-BR": "Versão fixada",
     "pl": "Wersja przypięta",
-    "zh-CN": "已锁定版本"
+    "zh-CN": "已锁定版本",
+    "ja": "バージョンを固定済み",
+    "ar": "الإصدار مثبّت"
   },
   "Встроено": {
     "en": "Bundled",
@@ -317,7 +385,9 @@
     "fr": "Inclus",
     "pt-BR": "Incluído",
     "pl": "Dołączone",
-    "zh-CN": "已内置"
+    "zh-CN": "已内置",
+    "ja": "同梱",
+    "ar": "مضمّنة"
   },
   "Отключить": {
     "en": "Disable",
@@ -326,7 +396,9 @@
     "fr": "Désactiver",
     "pt-BR": "Desativar",
     "pl": "Wyłącz",
-    "zh-CN": "禁用"
+    "zh-CN": "禁用",
+    "ja": "無効にする",
+    "ar": "تعطيل"
   },
   "Включить": {
     "en": "Enable",
@@ -335,7 +407,9 @@
     "fr": "Activer",
     "pt-BR": "Ativar",
     "pl": "Włącz",
-    "zh-CN": "启用"
+    "zh-CN": "启用",
+    "ja": "有効にする",
+    "ar": "تفعيل"
   },
   "Включён": {
     "en": "Enabled",
@@ -344,7 +418,9 @@
     "fr": "Activé",
     "pt-BR": "Ativado",
     "pl": "Włączone",
-    "zh-CN": "已启用"
+    "zh-CN": "已启用",
+    "ja": "有効",
+    "ar": "مفعّلة"
   },
   "Отключён": {
     "en": "Disabled",
@@ -353,7 +429,9 @@
     "fr": "Désactivé",
     "pt-BR": "Desativado",
     "pl": "Wyłączone",
-    "zh-CN": "已禁用"
+    "zh-CN": "已禁用",
+    "ja": "無効",
+    "ar": "معطّلة"
   },
   "Выбрать": {
     "en": "Select",
@@ -362,7 +440,9 @@
     "fr": "Sélectionner",
     "pt-BR": "Selecionar",
     "pl": "Wybierz",
-    "zh-CN": "选择"
+    "zh-CN": "选择",
+    "ja": "選択",
+    "ar": "تحديد"
   },
   "Пока нет установленных дополнений.": {
     "en": "No add-ons installed yet.",
@@ -371,7 +451,9 @@
     "fr": "Aucune extension installée pour le moment.",
     "pt-BR": "Nenhum complemento instalado ainda.",
     "pl": "Nie zainstalowano jeszcze dodatków.",
-    "zh-CN": "尚未安装附加内容。"
+    "zh-CN": "尚未安装附加内容。",
+    "ja": "アドオンはまだインストールされていません。",
+    "ar": "لم تُثبّت أي إضافات بعد."
   },
   "Найти среди установленных…": {
     "en": "Search installed add-ons…",
@@ -380,7 +462,9 @@
     "fr": "Rechercher parmi les extensions installées…",
     "pt-BR": "Buscar entre os instalados…",
     "pl": "Szukaj wśród zainstalowanych…",
-    "zh-CN": "搜索已安装的附加内容…"
+    "zh-CN": "搜索已安装的附加内容…",
+    "ja": "インストール済みアドオンを検索…",
+    "ar": "البحث في الإضافات المثبّتة…"
   },
   "Найти установленное дополнение": {
     "en": "Find an installed add-on",
@@ -389,7 +473,9 @@
     "fr": "Rechercher une extension installée",
     "pt-BR": "Buscar um complemento instalado",
     "pl": "Znajdź zainstalowany dodatek",
-    "zh-CN": "查找已安装的附加内容"
+    "zh-CN": "查找已安装的附加内容",
+    "ja": "インストール済みアドオンを検索",
+    "ar": "البحث عن إضافة مثبّتة"
   },
   "Выбрать видимые": {
     "en": "Select visible",
@@ -398,7 +484,9 @@
     "fr": "Sélectionner les éléments visibles",
     "pt-BR": "Selecionar visíveis",
     "pl": "Zaznacz widoczne",
-    "zh-CN": "选择可见项目"
+    "zh-CN": "选择可见项目",
+    "ja": "表示中の項目を選択",
+    "ar": "تحديد العناصر الظاهرة"
   },
   "выбрано": {
     "en": "selected",
@@ -407,7 +495,9 @@
     "fr": "sélectionnés",
     "pt-BR": "selecionados",
     "pl": "wybrano",
-    "zh-CN": "已选择"
+    "zh-CN": "已选择",
+    "ja": "選択済み",
+    "ar": "محددة"
   },
   "0 выбрано": {
     "en": "0 selected",
@@ -416,7 +506,9 @@
     "fr": "0 sélectionné",
     "pt-BR": "0 selecionados",
     "pl": "Wybrano 0",
-    "zh-CN": "已选择 0 项"
+    "zh-CN": "已选择 0 项",
+    "ja": "0 件選択",
+    "ar": "0 محددة"
   },
   "Файл больше не найден в списке дополнений.": {
     "en": "The file is no longer in the add-on list.",
@@ -425,7 +517,9 @@
     "fr": "Le fichier n’est plus dans la liste des extensions.",
     "pt-BR": "O arquivo não está mais na lista de complementos.",
     "pl": "Pliku nie ma już na liście dodatków.",
-    "zh-CN": "附加内容列表中已找不到此文件。"
+    "zh-CN": "附加内容列表中已找不到此文件。",
+    "ja": "このファイルはアドオン一覧にありません。",
+    "ar": "لم يعد الملف في قائمة الإضافات."
   },
   "Состояние не подтверждено. Открой вкладку дополнений заново.": {
     "en": "Status not confirmed. Reopen the add-ons tab.",
@@ -434,7 +528,9 @@
     "fr": "État non confirmé. Rouvre l’onglet des extensions.",
     "pt-BR": "Status não confirmado. Reabra a aba de complementos.",
     "pl": "Stan niepotwierdzony. Otwórz ponownie kartę dodatków.",
-    "zh-CN": "状态尚未确认。请重新打开附加内容选项卡。"
+    "zh-CN": "状态尚未确认。请重新打开附加内容选项卡。",
+    "ja": "状態を確認できません。アドオンのタブを開き直してください。",
+    "ar": "لم تُؤكَّد الحالة. أعد فتح تبويب الإضافات."
   },
   "Сначала выбери дополнения.": {
     "en": "Select add-ons first.",
@@ -443,7 +539,9 @@
     "fr": "Sélectionne d’abord des extensions.",
     "pt-BR": "Selecione complementos primeiro.",
     "pl": "Najpierw wybierz dodatki.",
-    "zh-CN": "请先选择附加内容。"
+    "zh-CN": "请先选择附加内容。",
+    "ja": "先にアドオンを選択してください。",
+    "ar": "حدد الإضافات أولًا."
   },
   "Зависит от выбранных файлов:": {
     "en": "Depends on selected files:",
@@ -452,7 +550,9 @@
     "fr": "Dépend des fichiers sélectionnés :",
     "pt-BR": "Depende dos arquivos selecionados:",
     "pl": "Zależy od wybranych plików:",
-    "zh-CN": "依赖所选文件："
+    "zh-CN": "依赖所选文件：",
+    "ja": "選択したファイルに依存：",
+    "ar": "تعتمد على الملفات المحددة:"
   },
   "Отмена": {
     "en": "Cancel",
@@ -461,7 +561,9 @@
     "fr": "Annuler",
     "pt-BR": "Cancelar",
     "pl": "Anuluj",
-    "zh-CN": "取消"
+    "zh-CN": "取消",
+    "ja": "キャンセル",
+    "ar": "إلغاء"
   },
   "Всё равно продолжить": {
     "en": "Continue anyway",
@@ -470,7 +572,9 @@
     "fr": "Continuer quand même",
     "pt-BR": "Continuar mesmo assim",
     "pl": "Kontynuuj mimo to",
-    "zh-CN": "仍然继续"
+    "zh-CN": "仍然继续",
+    "ja": "続行する",
+    "ar": "المتابعة على أي حال"
   },
   "Изменения сохранены.": {
     "en": "Changes saved.",
@@ -479,7 +583,9 @@
     "fr": "Modifications enregistrées.",
     "pt-BR": "Alterações salvas.",
     "pl": "Zapisano zmiany.",
-    "zh-CN": "更改已保存。"
+    "zh-CN": "更改已保存。",
+    "ja": "変更を保存しました。",
+    "ar": "تم حفظ التغييرات."
   },
   "Изменения сохранены. Состояние дополнений проверено.": {
     "en": "Changes saved. Add-on status verified.",
@@ -488,7 +594,9 @@
     "fr": "Modifications enregistrées. État des extensions vérifié.",
     "pt-BR": "Alterações salvas. Status dos complementos verificado.",
     "pl": "Zapisano zmiany. Sprawdzono stan dodatków.",
-    "zh-CN": "更改已保存。附加内容状态已验证。"
+    "zh-CN": "更改已保存。附加内容状态已验证。",
+    "ja": "変更を保存し、アドオンの状態を確認しました。",
+    "ar": "تم حفظ التغييرات والتحقق من حالة الإضافات."
   },
   "Состояние дополнений не подтверждено. Открой вкладку дополнений заново.": {
     "en": "Add-on status not confirmed. Reopen the add-ons tab.",
@@ -497,7 +605,9 @@
     "fr": "État des extensions non confirmé. Rouvre leur onglet.",
     "pt-BR": "Status dos complementos não confirmado. Reabra a aba de complementos.",
     "pl": "Nie potwierdzono stanu dodatków. Otwórz ponownie ich kartę.",
-    "zh-CN": "附加内容状态尚未确认。请重新打开附加内容选项卡。"
+    "zh-CN": "附加内容状态尚未确认。请重新打开附加内容选项卡。",
+    "ja": "アドオンの状態を確認できません。アドオンのタブを開き直してください。",
+    "ar": "لم تُؤكَّد حالة الإضافة. أعد فتح تبويب الإضافات."
   },
   "Автор не добавил описание в локальный файл.": {
     "en": "The author did not include a description in the local file.",
@@ -506,7 +616,9 @@
     "fr": "L’auteur n’a pas inclus de description dans le fichier local.",
     "pt-BR": "O autor não incluiu uma descrição no arquivo local.",
     "pl": "Autor nie dodał opisu do pliku lokalnego.",
-    "zh-CN": "作者未在本地文件中添加说明。"
+    "zh-CN": "作者未在本地文件中添加说明。",
+    "ja": "作者はローカルファイルに説明を含めていません。",
+    "ar": "لم يضمّن المؤلف وصفًا في الملف المحلي."
   },
   "Не указана": {
     "en": "Not specified",
@@ -515,7 +627,9 @@
     "fr": "Non précisée",
     "pt-BR": "Não informada",
     "pl": "Nie podano",
-    "zh-CN": "未指定"
+    "zh-CN": "未指定",
+    "ja": "指定なし",
+    "ar": "غير محدد"
   },
   "· закреплён": {
     "en": "· pinned",
@@ -524,7 +638,9 @@
     "fr": "· épinglée",
     "pt-BR": "· fixada",
     "pl": "· przypięta",
-    "zh-CN": "· 已锁定"
+    "zh-CN": "· 已锁定",
+    "ja": "· 固定済み",
+    "ar": "· مثبّت"
   },
   "Компонент игры / загрузчика": {
     "en": "Game / loader component",
@@ -533,7 +649,9 @@
     "fr": "Composant du jeu / chargeur",
     "pt-BR": "Componente do jogo / carregador",
     "pl": "Składnik gry / programu ładującego",
-    "zh-CN": "游戏／加载器组件"
+    "zh-CN": "游戏／加载器组件",
+    "ja": "ゲーム／ローダーのコンポーネント",
+    "ar": "مكوّن للعبة أو المحمّل"
   },
   "Найдено:": {
     "en": "Found:",
@@ -542,7 +660,9 @@
     "fr": "Trouvés :",
     "pt-BR": "Encontrados:",
     "pl": "Znaleziono:",
-    "zh-CN": "找到："
+    "zh-CN": "找到：",
+    "ja": "検出：",
+    "ar": "عُثر على:"
   },
   "Обязательный компонент не найден": {
     "en": "Required component missing",
@@ -551,7 +671,9 @@
     "fr": "Composant requis introuvable",
     "pt-BR": "Componente obrigatório não encontrado",
     "pl": "Brak wymaganego składnika",
-    "zh-CN": "缺少必需组件"
+    "zh-CN": "缺少必需组件",
+    "ja": "必須コンポーネントがありません",
+    "ar": "مكوّن مطلوب مفقود"
   },
   "Необязательный компонент": {
     "en": "Optional component",
@@ -560,7 +682,9 @@
     "fr": "Composant facultatif",
     "pt-BR": "Componente opcional",
     "pl": "Opcjonalny składnik",
-    "zh-CN": "可选组件"
+    "zh-CN": "可选组件",
+    "ja": "任意のコンポーネント",
+    "ar": "مكوّن اختياري"
   },
   "В метаданных файла зависимости не указаны.": {
     "en": "No dependencies declared in the file metadata.",
@@ -569,7 +693,9 @@
     "fr": "Aucune dépendance déclarée dans les métadonnées du fichier.",
     "pt-BR": "Os metadados do arquivo não informam dependências.",
     "pl": "Metadane pliku nie określają zależności.",
-    "zh-CN": "文件元数据未声明依赖项。"
+    "zh-CN": "文件元数据未声明依赖项。",
+    "ja": "ファイルのメタデータに依存関係の指定はありません。",
+    "ar": "لا توجد اعتماديات معلنة في بيانات الملف الوصفية."
   },
   "Обязательных зависимостей от этого файла не найдено.": {
     "en": "No required dependencies on this file found.",
@@ -578,7 +704,9 @@
     "fr": "Aucune dépendance obligatoire envers ce fichier trouvée.",
     "pt-BR": "Não foram encontradas dependências obrigatórias deste arquivo.",
     "pl": "Nie znaleziono wymaganych zależności od tego pliku.",
-    "zh-CN": "未找到必须依赖此文件的项目。"
+    "zh-CN": "未找到必须依赖此文件的项目。",
+    "ja": "このファイルを必須とする依存関係は見つかりませんでした。",
+    "ar": "لم تُعثر على اعتماديات إلزامية على هذا الملف."
   },
   "Файл": {
     "en": "File",
@@ -587,7 +715,9 @@
     "fr": "Fichier",
     "pt-BR": "Arquivo",
     "pl": "Plik",
-    "zh-CN": "文件"
+    "zh-CN": "文件",
+    "ja": "ファイル",
+    "ar": "الملف"
   },
   "Версия": {
     "en": "Version",
@@ -596,7 +726,9 @@
     "fr": "Version",
     "pt-BR": "Versão",
     "pl": "Wersja",
-    "zh-CN": "版本"
+    "zh-CN": "版本",
+    "ja": "バージョン",
+    "ar": "الإصدار"
   },
   "Состояние": {
     "en": "Status",
@@ -605,7 +737,9 @@
     "fr": "État",
     "pt-BR": "Status",
     "pl": "Stan",
-    "zh-CN": "状态"
+    "zh-CN": "状态",
+    "ja": "状態",
+    "ar": "الحالة"
   },
   "Размер": {
     "en": "Size",
@@ -614,7 +748,9 @@
     "fr": "Taille",
     "pt-BR": "Tamanho",
     "pl": "Rozmiar",
-    "zh-CN": "大小"
+    "zh-CN": "大小",
+    "ja": "サイズ",
+    "ar": "الحجم"
   },
   "Зависимости": {
     "en": "Dependencies",
@@ -623,7 +759,9 @@
     "fr": "Dépendances",
     "pt-BR": "Dependências",
     "pl": "Zależności",
-    "zh-CN": "依赖项"
+    "zh-CN": "依赖项",
+    "ja": "依存関係",
+    "ar": "الاعتماديات"
   },
   "Используется другими модами": {
     "en": "Used by other mods",
@@ -632,7 +770,9 @@
     "fr": "Utilisé par d’autres mods",
     "pt-BR": "Usado por outros mods",
     "pl": "Używane przez inne mody",
-    "zh-CN": "被其他模组使用"
+    "zh-CN": "被其他模组使用",
+    "ja": "他の MOD が使用",
+    "ar": "تستخدمه مودات أخرى"
   },
   "Проверка основана на метаданных автора. Отсутствие предупреждений не гарантирует совместимость каждого сочетания модов.": {
     "en": "Checks use the author’s metadata. The absence of warnings does not guarantee compatibility for every combination of mods.",
@@ -641,7 +781,9 @@
     "fr": "La vérification utilise les métadonnées de l’auteur. L’absence d’avertissements ne garantit pas la compatibilité de toutes les combinaisons de mods.",
     "pt-BR": "A verificação usa os metadados do autor. A ausência de avisos não garante a compatibilidade de todas as combinações de mods.",
     "pl": "Sprawdzanie opiera się na metadanych autora. Brak ostrzeżeń nie gwarantuje zgodności wszystkich kombinacji modów.",
-    "zh-CN": "检查依据作者提供的元数据。没有警告并不保证所有模组组合都兼容。"
+    "zh-CN": "检查依据作者提供的元数据。没有警告并不保证所有模组组合都兼容。",
+    "ja": "作者のメタデータに基づいて確認します。警告がなくても、すべての MOD の組み合わせで互換性が保証されるわけではありません。",
+    "ar": "تعتمد الفحوص على بيانات المؤلف الوصفية. غياب التحذيرات لا يضمن توافق جميع مجموعات المودات."
   },
   "Копии мира ·": {
     "en": "World backups ·",
@@ -650,7 +792,9 @@
     "fr": "Sauvegardes du monde ·",
     "pt-BR": "Backups do mundo ·",
     "pl": "Kopie świata ·",
-    "zh-CN": "世界备份 ·"
+    "zh-CN": "世界备份 ·",
+    "ja": "ワールドのバックアップ ·",
+    "ar": "نسخ العوالم الاحتياطية ·"
   },
   "Восстановление сборки": {
     "en": "Restore instance",
@@ -659,7 +803,9 @@
     "fr": "Restaurer l’instance",
     "pt-BR": "Restaurar instância",
     "pl": "Przywróć instancję",
-    "zh-CN": "恢复实例"
+    "zh-CN": "恢复实例",
+    "ja": "インスタンスを復元",
+    "ar": "استعادة النسخة"
   },
   "Мир ·": {
     "en": "World ·",
@@ -668,7 +814,9 @@
     "fr": "Monde ·",
     "pt-BR": "Mundo ·",
     "pl": "Świat ·",
-    "zh-CN": "世界 ·"
+    "zh-CN": "世界 ·",
+    "ja": "ワールド ·",
+    "ar": "العالم ·"
   },
   "Сборка": {
     "en": "Instance",
@@ -677,7 +825,9 @@
     "fr": "Instance",
     "pt-BR": "Instância",
     "pl": "Instancja",
-    "zh-CN": "实例"
+    "zh-CN": "实例",
+    "ja": "インスタンス",
+    "ar": "النسخة"
   },
   "Удалить копию": {
     "en": "Delete backup",
@@ -686,7 +836,9 @@
     "fr": "Supprimer la sauvegarde",
     "pt-BR": "Excluir backup",
     "pl": "Usuń kopię",
-    "zh-CN": "删除备份"
+    "zh-CN": "删除备份",
+    "ja": "バックアップを削除",
+    "ar": "حذف النسخة الاحتياطية"
   },
   "от": {
     "en": "from",
@@ -695,7 +847,9 @@
     "fr": "du",
     "pt-BR": "de",
     "pl": "z",
-    "zh-CN": "创建于"
+    "zh-CN": "创建于",
+    "ja": "作成日時",
+    "ar": "بتاريخ"
   },
   "Копий пока нет. Они появятся перед установкой, удалением или обновлением файлов.": {
     "en": "No backups yet. They will be created before installing, removing or updating files.",
@@ -704,7 +858,9 @@
     "fr": "Aucune sauvegarde pour le moment. Elles seront créées avant l’installation, la suppression ou la mise à jour des fichiers.",
     "pt-BR": "Ainda não há backups. Eles serão criados antes de instalar, remover ou atualizar arquivos.",
     "pl": "Nie ma jeszcze kopii. Powstaną przed instalacją, usuwaniem lub aktualizacją plików.",
-    "zh-CN": "尚无备份。安装、删除或更新文件前会创建备份。"
+    "zh-CN": "尚无备份。安装、删除或更新文件前会创建备份。",
+    "ja": "バックアップはまだありません。ファイルのインストール、削除、更新の前に作成されます。",
+    "ar": "لا توجد نسخ احتياطية بعد. ستُنشأ قبل تثبيت الملفات أو إزالتها أو تحديثها."
   },
   "История пока пуста.": {
     "en": "History is empty.",
@@ -713,7 +869,9 @@
     "fr": "L’historique est vide.",
     "pt-BR": "O histórico está vazio.",
     "pl": "Historia jest pusta.",
-    "zh-CN": "历史记录为空。"
+    "zh-CN": "历史记录为空。",
+    "ja": "履歴は空です。",
+    "ar": "السجل فارغ."
   },
   "Сохранить лимиты": {
     "en": "Save limits",
@@ -722,7 +880,9 @@
     "fr": "Enregistrer les limites",
     "pt-BR": "Salvar limites",
     "pl": "Zapisz limity",
-    "zh-CN": "保存限制"
+    "zh-CN": "保存限制",
+    "ja": "保存上限を設定",
+    "ar": "حفظ الحدود"
   },
   "Точка сборки сохраняет дополнения, конфигурацию и настройки. Резервные копии миров хранятся отдельно. Перед откатом текущее состояние тоже сохраняется.": {
     "en": "An instance restore point saves add-ons, configuration and settings. World backups are stored separately. The current state is also saved before a rollback.",
@@ -731,7 +891,9 @@
     "fr": "Un point de restauration conserve les extensions, la configuration et les paramètres. Les sauvegardes des mondes sont séparées. L’état actuel est aussi sauvegardé avant une restauration.",
     "pt-BR": "Um ponto de restauração salva complementos, configuração e ajustes. Os backups dos mundos ficam separados. O estado atual também é salvo antes de uma restauração.",
     "pl": "Punkt przywracania instancji zapisuje dodatki, konfigurację i ustawienia. Kopie światów są przechowywane oddzielnie. Przed przywróceniem zapisywany jest też bieżący stan.",
-    "zh-CN": "实例还原点保存附加内容、配置和设置。世界备份单独存储。回滚前也会保存当前状态。"
+    "zh-CN": "实例还原点保存附加内容、配置和设置。世界备份单独存储。回滚前也会保存当前状态。",
+    "ja": "インスタンスの復元ポイントにはアドオン、構成、設定が保存されます。ワールドのバックアップは別に保存されます。復元前には現在の状態も保存します。",
+    "ar": "تحفظ نقطة استعادة النسخة الإضافات والتكوين والإعدادات. تُحفظ نسخ العوالم الاحتياطية بصورة منفصلة، وتُحفظ الحالة الحالية أيضًا قبل الاسترجاع."
   },
   "Точки восстановления": {
     "en": "Restore points",
@@ -740,7 +902,9 @@
     "fr": "Points de restauration",
     "pt-BR": "Pontos de restauração",
     "pl": "Punkty przywracania",
-    "zh-CN": "还原点"
+    "zh-CN": "还原点",
+    "ja": "復元ポイント",
+    "ar": "نقاط الاستعادة"
   },
   "История изменений": {
     "en": "Change history",
@@ -749,7 +913,9 @@
     "fr": "Historique des modifications",
     "pt-BR": "Histórico de alterações",
     "pl": "Historia zmian",
-    "zh-CN": "更改历史"
+    "zh-CN": "更改历史",
+    "ja": "変更履歴",
+    "ar": "سجل التغييرات"
   },
   "Хранение копий · занято": {
     "en": "Backup storage · used",
@@ -758,7 +924,9 @@
     "fr": "Stockage des sauvegardes · utilisé",
     "pt-BR": "Armazenamento de backups · usado",
     "pl": "Miejsce na kopie · zajęte",
-    "zh-CN": "备份存储 · 已用"
+    "zh-CN": "备份存储 · 已用",
+    "ja": "バックアップ容量 · 使用中",
+    "ar": "تخزين النسخ الاحتياطية · المستخدم"
   },
   "Сохранять последние копии отдельно для сборки и каждого мира. Общий лимит применяется ко всем сборкам; старые точки удаляются автоматически.": {
     "en": "Keep recent backups separately for the instance and each world. The total limit applies to all instances; old restore points are deleted automatically.",
@@ -767,7 +935,9 @@
     "fr": "Conserver les sauvegardes récentes séparément pour l’instance et chaque monde. La limite totale s’applique à toutes les instances ; les anciens points sont supprimés automatiquement.",
     "pt-BR": "Manter backups recentes separados para a instância e cada mundo. O limite total vale para todas as instâncias; pontos antigos são excluídos automaticamente.",
     "pl": "Zachowuj ostatnie kopie oddzielnie dla instancji i każdego świata. Łączny limit dotyczy wszystkich instancji; stare punkty są usuwane automatycznie.",
-    "zh-CN": "分别保留实例和每个世界的近期备份。总限制适用于所有实例，旧还原点会自动删除。"
+    "zh-CN": "分别保留实例和每个世界的近期备份。总限制适用于所有实例，旧还原点会自动删除。",
+    "ja": "インスタンスと各ワールドの最近のバックアップを個別に保持します。合計容量の上限はすべてのインスタンスに適用され、古い復元ポイントは自動で削除されます。",
+    "ar": "يُحتفظ بالنسخ الاحتياطية الحديثة للنسخة ولكل عالم بصورة منفصلة. ينطبق الحد الإجمالي على جميع النسخ، وتُحذف نقاط الاستعادة القديمة تلقائيًا."
   },
   "Копий в истории": {
     "en": "Backups to keep",
@@ -776,7 +946,9 @@
     "fr": "Sauvegardes à conserver",
     "pt-BR": "Backups a manter",
     "pl": "Liczba zachowywanych kopii",
-    "zh-CN": "保留备份数"
+    "zh-CN": "保留备份数",
+    "ja": "保持するバックアップ数",
+    "ar": "عدد النسخ الاحتياطية المحتفظ بها"
   },
   "Общий лимит, МБ": {
     "en": "Total limit, MB",
@@ -785,7 +957,9 @@
     "fr": "Limite totale, Mo",
     "pt-BR": "Limite total, MB",
     "pl": "Łączny limit, MB",
-    "zh-CN": "总限制，MB"
+    "zh-CN": "总限制，MB",
+    "ja": "合計容量の上限（MB）",
+    "ar": "الحد الإجمالي، ميغابايت"
   },
   "Только что созданная копия сохраняется, даже если сама превышает лимит.": {
     "en": "The newest backup is kept even if it alone exceeds the limit.",
@@ -794,7 +968,9 @@
     "fr": "La sauvegarde la plus récente est conservée même si elle dépasse à elle seule la limite.",
     "pt-BR": "O backup mais recente é mantido mesmo que sozinho exceda o limite.",
     "pl": "Najnowsza kopia zostaje zachowana, nawet jeśli sama przekracza limit.",
-    "zh-CN": "即使最新备份本身超出限制，也会保留它。"
+    "zh-CN": "即使最新备份本身超出限制，也会保留它。",
+    "ja": "最新のバックアップは、それだけで上限を超える場合も保持します。",
+    "ar": "يُحتفظ بأحدث نسخة احتياطية حتى إذا تجاوز حجمها وحدها الحد."
   },
   "Создать точку": {
     "en": "Create restore point",
@@ -803,7 +979,9 @@
     "fr": "Créer un point",
     "pt-BR": "Criar ponto",
     "pl": "Utwórz punkt",
-    "zh-CN": "创建还原点"
+    "zh-CN": "创建还原点",
+    "ja": "復元ポイントを作成",
+    "ar": "إنشاء نقطة استعادة"
   },
   "Создай сборку, чтобы управлять её мирами.": {
     "en": "Create an instance to manage its worlds.",
@@ -812,7 +990,9 @@
     "fr": "Crée une instance pour gérer ses mondes.",
     "pt-BR": "Crie uma instância para gerenciar seus mundos.",
     "pl": "Utwórz instancję, aby zarządzać jej światami.",
-    "zh-CN": "创建实例后即可管理其中的世界。"
+    "zh-CN": "创建实例后即可管理其中的世界。",
+    "ja": "ワールドを管理するにはインスタンスを作成してください。",
+    "ar": "أنشئ نسخة لإدارة عوالمها."
   },
   "Скопировать все миры": {
     "en": "Back up all worlds",
@@ -821,7 +1001,9 @@
     "fr": "Sauvegarder tous les mondes",
     "pt-BR": "Fazer backup de todos os mundos",
     "pl": "Utwórz kopie wszystkich światów",
-    "zh-CN": "备份所有世界"
+    "zh-CN": "备份所有世界",
+    "ja": "すべてのワールドをバックアップ",
+    "ar": "نسخ جميع العوالم احتياطيًا"
   },
   "Все копии": {
     "en": "All backups",
@@ -830,7 +1012,9 @@
     "fr": "Toutes les sauvegardes",
     "pt-BR": "Todos os backups",
     "pl": "Wszystkie kopie",
-    "zh-CN": "所有备份"
+    "zh-CN": "所有备份",
+    "ja": "すべてのバックアップ",
+    "ar": "جميع النسخ الاحتياطية"
   },
   "Миры ·": {
     "en": "Worlds ·",
@@ -839,7 +1023,9 @@
     "fr": "Mondes ·",
     "pt-BR": "Mundos ·",
     "pl": "Światy ·",
-    "zh-CN": "世界 ·"
+    "zh-CN": "世界 ·",
+    "ja": "ワールド ·",
+    "ar": "العوالم ·"
   },
   "Датапаки": {
     "en": "Data packs",
@@ -848,7 +1034,9 @@
     "fr": "Packs de données",
     "pt-BR": "Pacotes de dados",
     "pl": "Pakiety danych",
-    "zh-CN": "数据包"
+    "zh-CN": "数据包",
+    "ja": "データパック",
+    "ar": "حزم البيانات"
   },
   "Читаем список миров…": {
     "en": "Reading world list…",
@@ -857,7 +1045,9 @@
     "fr": "Lecture de la liste des mondes…",
     "pt-BR": "Lendo a lista de mundos…",
     "pl": "Odczytywanie listy światów…",
-    "zh-CN": "正在读取世界列表…"
+    "zh-CN": "正在读取世界列表…",
+    "ja": "ワールド一覧を読み込んでいます…",
+    "ar": "جارٍ قراءة قائمة العوالم…"
   },
   "Копий:": {
     "en": "Backups:",
@@ -866,7 +1056,9 @@
     "fr": "Sauvegardes :",
     "pt-BR": "Backups:",
     "pl": "Kopie:",
-    "zh-CN": "备份："
+    "zh-CN": "备份：",
+    "ja": "バックアップ：",
+    "ar": "النسخ الاحتياطية:"
   },
   "· последняя": {
     "en": "· latest",
@@ -875,7 +1067,9 @@
     "fr": "· dernière",
     "pt-BR": "· último",
     "pl": "· ostatnia",
-    "zh-CN": "· 最近"
+    "zh-CN": "· 最近",
+    "ja": "· 最新",
+    "ar": "· الأحدث"
   },
   "Резервных копий пока нет": {
     "en": "No backups yet",
@@ -884,7 +1078,9 @@
     "fr": "Aucune sauvegarde pour le moment",
     "pt-BR": "Ainda não há backups",
     "pl": "Nie ma jeszcze kopii",
-    "zh-CN": "尚无备份"
+    "zh-CN": "尚无备份",
+    "ja": "バックアップはまだありません",
+    "ar": "لا توجد نسخ احتياطية بعد"
   },
   "Создать копию": {
     "en": "Create backup",
@@ -893,7 +1089,9 @@
     "fr": "Créer une sauvegarde",
     "pt-BR": "Criar backup",
     "pl": "Utwórz kopię",
-    "zh-CN": "创建备份"
+    "zh-CN": "创建备份",
+    "ja": "バックアップを作成",
+    "ar": "إنشاء نسخة احتياطية"
   },
   "Сохранённых миров пока нет. Здесь появятся миры, созданные в этой сборке.": {
     "en": "No saved worlds yet. Worlds created in this instance will appear here.",
@@ -902,7 +1100,9 @@
     "fr": "Aucun monde sauvegardé pour le moment. Les mondes créés dans cette instance apparaîtront ici.",
     "pt-BR": "Ainda não há mundos salvos. Os mundos criados nesta instância aparecerão aqui.",
     "pl": "Nie ma jeszcze zapisanych światów. Tutaj pojawią się światy utworzone w tej instancji.",
-    "zh-CN": "尚无已保存的世界。在此实例中创建的世界将显示在这里。"
+    "zh-CN": "尚无已保存的世界。在此实例中创建的世界将显示在这里。",
+    "ja": "保存済みのワールドはまだありません。このインスタンスで作成したワールドがここに表示されます。",
+    "ar": "لا توجد عوالم محفوظة بعد. ستظهر هنا العوالم التي تنشئها في هذه النسخة."
   },
   "Сначала выбери сборку.": {
     "en": "Select an instance first.",
@@ -911,7 +1111,9 @@
     "fr": "Sélectionne d’abord une instance.",
     "pt-BR": "Selecione uma instância primeiro.",
     "pl": "Najpierw wybierz instancję.",
-    "zh-CN": "请先选择实例。"
+    "zh-CN": "请先选择实例。",
+    "ja": "先にインスタンスを選択してください。",
+    "ar": "اختر نسخة أولًا."
   },
   "мир?": {
     "en": "world?",
@@ -920,7 +1122,9 @@
     "fr": "monde ?",
     "pt-BR": "mundo?",
     "pl": "świat?",
-    "zh-CN": "世界？"
+    "zh-CN": "世界？",
+    "ja": "ワールドを復元しますか？",
+    "ar": "العالم؟"
   },
   "сборку?": {
     "en": "instance?",
@@ -929,7 +1133,9 @@
     "fr": "instance ?",
     "pt-BR": "instância?",
     "pl": "instancję?",
-    "zh-CN": "实例？"
+    "zh-CN": "实例？",
+    "ja": "インスタンスを復元しますか？",
+    "ar": "النسخة؟"
   },
   "Содержимое мира «": {
     "en": "The contents of world «",
@@ -938,7 +1144,9 @@
     "fr": "Le contenu du monde «",
     "pt-BR": "O conteúdo do mundo «",
     "pl": "Zawartość świata «",
-    "zh-CN": "世界«"
+    "zh-CN": "世界«",
+    "ja": "ワールド «",
+    "ar": "سيُستبدل محتوى العالم «"
   },
   "» будет заменено выбранной копией.": {
     "en": "» will be replaced with the selected backup.",
@@ -947,7 +1155,9 @@
     "fr": "» sera remplacé par la sauvegarde sélectionnée.",
     "pt-BR": "» será substituído pelo backup selecionado.",
     "pl": "» zostanie zastąpiona wybraną kopią.",
-    "zh-CN": "»的内容将替换为所选备份。"
+    "zh-CN": "»的内容将替换为所选备份。",
+    "ja": "» の内容を、選択したバックアップで置き換えます。",
+    "ar": "» بالنسخة الاحتياطية المحددة."
   },
   "Будут восстановлены дополнения, конфигурация и настройки запуска. Миры не меняются.": {
     "en": "Add-ons, configuration and launch settings will be restored. Worlds are unchanged.",
@@ -956,7 +1166,9 @@
     "fr": "Les extensions, la configuration et les paramètres de lancement seront restaurés. Les mondes restent inchangés.",
     "pt-BR": "Complementos, configuração e ajustes de inicialização serão restaurados. Os mundos não serão alterados.",
     "pl": "Dodatki, konfiguracja i ustawienia uruchamiania zostaną przywrócone. Światy nie zostaną zmienione.",
-    "zh-CN": "将恢复附加内容、配置和启动设置。世界保持不变。"
+    "zh-CN": "将恢复附加内容、配置和启动设置。世界保持不变。",
+    "ja": "アドオン、構成、起動設定を復元します。ワールドは変更しません。",
+    "ar": "ستُستعاد الإضافات والتكوين وإعدادات التشغيل. لن تتغير العوالم."
   },
   "Текущее состояние будет сохранено перед заменой.": {
     "en": "The current state will be saved before replacement.",
@@ -965,7 +1177,9 @@
     "fr": "L’état actuel sera sauvegardé avant le remplacement.",
     "pt-BR": "O estado atual será salvo antes da substituição.",
     "pl": "Bieżący stan zostanie zapisany przed zastąpieniem.",
-    "zh-CN": "替换前将保存当前状态。"
+    "zh-CN": "替换前将保存当前状态。",
+    "ja": "置き換える前に現在の状態を保存します。",
+    "ar": "ستُحفظ الحالة الحالية قبل الاستبدال."
   },
   "Официальный профиль BTA": {
     "en": "Official BTA profile",
@@ -974,7 +1188,9 @@
     "fr": "Profil officiel BTA",
     "pt-BR": "Perfil oficial do BTA",
     "pl": "Oficjalny profil BTA",
-    "zh-CN": "BTA 官方配置"
+    "zh-CN": "BTA 官方配置",
+    "ja": "BTA 公式プロフィール",
+    "ar": "ملف BTA الرسمي"
   },
   "Угроз не обнаружено": {
     "en": "No threats found",
@@ -983,7 +1199,9 @@
     "fr": "Aucune menace détectée",
     "pt-BR": "Nenhuma ameaça encontrada",
     "pl": "Nie znaleziono zagrożeń",
-    "zh-CN": "未发现威胁"
+    "zh-CN": "未发现威胁",
+    "ja": "脅威は見つかりませんでした",
+    "ar": "لم تُكتشف تهديدات"
   },
   "Установка заблокирована: обнаружена угроза": {
     "en": "Installation blocked: threat detected",
@@ -992,7 +1210,9 @@
     "fr": "Installation bloquée : menace détectée",
     "pt-BR": "Instalação bloqueada: ameaça detectada",
     "pl": "Instalacja zablokowana: wykryto zagrożenie",
-    "zh-CN": "安装已阻止：检测到威胁"
+    "zh-CN": "安装已阻止：检测到威胁",
+    "ja": "インストールをブロック：脅威を検出",
+    "ar": "حُظر التثبيت: اكتُشف تهديد"
   },
   "Антивирусная проверка перед завершением импорта": {
     "en": "Antivirus check before completing import",
@@ -1001,7 +1221,9 @@
     "fr": "Analyse antivirus avant la fin de l’importation",
     "pt-BR": "Verificação antivírus antes de concluir a importação",
     "pl": "Skanowanie antywirusowe przed zakończeniem importu",
-    "zh-CN": "完成导入前进行病毒扫描"
+    "zh-CN": "完成导入前进行病毒扫描",
+    "ja": "インポート完了前のウイルス対策スキャン",
+    "ar": "فحص مكافحة الفيروسات قبل إكمال الاستيراد"
   },
   "Сканирование не выполнено": {
     "en": "Scan not performed",
@@ -1010,7 +1232,9 @@
     "fr": "Analyse non effectuée",
     "pt-BR": "Verificação não realizada",
     "pl": "Nie wykonano skanowania",
-    "zh-CN": "未进行扫描"
+    "zh-CN": "未进行扫描",
+    "ja": "スキャン未実施",
+    "ar": "لم يُجرَ الفحص"
   },
   "Размер не указан": {
     "en": "Size not specified",
@@ -1019,7 +1243,9 @@
     "fr": "Taille non précisée",
     "pt-BR": "Tamanho não informado",
     "pl": "Nie podano rozmiaru",
-    "zh-CN": "未指定大小"
+    "zh-CN": "未指定大小",
+    "ja": "サイズ不明",
+    "ar": "الحجم غير محدد"
   },
   "ГБ": {
     "en": "GB",
@@ -1028,7 +1254,9 @@
     "fr": "Go",
     "pt-BR": "GB",
     "pl": "GB",
-    "zh-CN": "GB"
+    "zh-CN": "GB",
+    "ja": "GB",
+    "ar": "غيغابايت"
   },
   "Б": {
     "en": "B",
@@ -1037,7 +1265,9 @@
     "fr": "o",
     "pt-BR": "B",
     "pl": "B",
-    "zh-CN": "B"
+    "zh-CN": "B",
+    "ja": "B",
+    "ar": "بايت"
   },
   "Импорт сборки": {
     "en": "Import instance",
@@ -1046,7 +1276,9 @@
     "fr": "Importer une instance",
     "pt-BR": "Importar instância",
     "pl": "Importuj instancję",
-    "zh-CN": "导入实例"
+    "zh-CN": "导入实例",
+    "ja": "インスタンスをインポート",
+    "ar": "استيراد النسخة"
   },
   "Читаем и проверяем архив…": {
     "en": "Reading and checking archive…",
@@ -1055,7 +1287,9 @@
     "fr": "Lecture et vérification de l’archive…",
     "pt-BR": "Lendo e verificando o arquivo…",
     "pl": "Odczytywanie i sprawdzanie archiwum…",
-    "zh-CN": "正在读取并检查压缩包…"
+    "zh-CN": "正在读取并检查压缩包…",
+    "ja": "アーカイブを読み込んで確認しています…",
+    "ar": "جارٍ قراءة الأرشيف وفحصه…"
   },
   "Проверяем выбранный файл…": {
     "en": "Checking selected file…",
@@ -1064,7 +1298,9 @@
     "fr": "Vérification du fichier sélectionné…",
     "pt-BR": "Verificando o arquivo selecionado…",
     "pl": "Sprawdzanie wybranego pliku…",
-    "zh-CN": "正在检查所选文件…"
+    "zh-CN": "正在检查所选文件…",
+    "ja": "選択したファイルを確認しています…",
+    "ar": "جارٍ فحص الملف المحدد…"
   },
   "Отменяем импорт…": {
     "en": "Cancelling import…",
@@ -1073,7 +1309,9 @@
     "fr": "Annulation de l’importation…",
     "pt-BR": "Cancelando a importação…",
     "pl": "Anulowanie importu…",
-    "zh-CN": "正在取消导入…"
+    "zh-CN": "正在取消导入…",
+    "ja": "インポートをキャンセルしています…",
+    "ar": "جارٍ إلغاء الاستيراد…"
   },
   "Начинаем установку сборки…": {
     "en": "Starting instance installation…",
@@ -1082,7 +1320,9 @@
     "fr": "Démarrage de l’installation de l’instance…",
     "pt-BR": "Iniciando a instalação da instância…",
     "pl": "Rozpoczynanie instalacji instancji…",
-    "zh-CN": "正在开始安装实例…"
+    "zh-CN": "正在开始安装实例…",
+    "ja": "インスタンスのインストールを開始しています…",
+    "ar": "جارٍ بدء تثبيت النسخة…"
   },
   "Установка остановлена проверкой.": {
     "en": "Installation stopped by verification.",
@@ -1091,7 +1331,9 @@
     "fr": "La vérification a arrêté l’installation.",
     "pt-BR": "A verificação interrompeu a instalação.",
     "pl": "Sprawdzanie zatrzymało instalację.",
-    "zh-CN": "检查已中止安装。"
+    "zh-CN": "检查已中止安装。",
+    "ja": "検証によりインストールを停止しました。",
+    "ar": "أوقف التحقق عملية التثبيت."
   },
   "Нужно добавить файлов:": {
     "en": "Files to add:",
@@ -1100,7 +1342,9 @@
     "fr": "Fichiers à ajouter :",
     "pt-BR": "Arquivos a adicionar:",
     "pl": "Pliki do dodania:",
-    "zh-CN": "需要添加的文件："
+    "zh-CN": "需要添加的文件：",
+    "ja": "追加するファイル：",
+    "ar": "الملفات المراد إضافتها:"
   },
   "Готовим файлы сборки…": {
     "en": "Preparing instance files…",
@@ -1109,7 +1353,9 @@
     "fr": "Préparation des fichiers de l’instance…",
     "pt-BR": "Preparando arquivos da instância…",
     "pl": "Przygotowywanie plików instancji…",
-    "zh-CN": "正在准备实例文件…"
+    "zh-CN": "正在准备实例文件…",
+    "ja": "インスタンスのファイルを準備しています…",
+    "ar": "جارٍ تجهيز ملفات النسخة…"
   },
   "Добавить файлы": {
     "en": "Add files",
@@ -1118,7 +1364,9 @@
     "fr": "Ajouter des fichiers",
     "pt-BR": "Adicionar arquivos",
     "pl": "Dodaj pliki",
-    "zh-CN": "添加文件"
+    "zh-CN": "添加文件",
+    "ja": "ファイルを追加",
+    "ar": "إضافة ملفات"
   },
   "Что делать": {
     "en": "What to do",
@@ -1127,7 +1375,9 @@
     "fr": "Que faire",
     "pt-BR": "O que fazer",
     "pl": "Co zrobić",
-    "zh-CN": "处理方法"
+    "zh-CN": "处理方法",
+    "ja": "対処方法",
+    "ar": "ما الذي يمكنك فعله"
   },
   "Подробнее": {
     "en": "Details",
@@ -1136,7 +1386,9 @@
     "fr": "Détails",
     "pt-BR": "Detalhes",
     "pl": "Szczegóły",
-    "zh-CN": "详细信息"
+    "zh-CN": "详细信息",
+    "ja": "詳細",
+    "ar": "التفاصيل"
   },
   "Закрыть": {
     "en": "Close",
@@ -1145,7 +1397,9 @@
     "fr": "Fermer",
     "pt-BR": "Fechar",
     "pl": "Zamknij",
-    "zh-CN": "关闭"
+    "zh-CN": "关闭",
+    "ja": "閉じる",
+    "ar": "إغلاق"
   },
   "Отменить": {
     "en": "Cancel",
@@ -1154,7 +1408,9 @@
     "fr": "Annuler",
     "pt-BR": "Cancelar",
     "pl": "Anuluj",
-    "zh-CN": "取消"
+    "zh-CN": "取消",
+    "ja": "キャンセル",
+    "ar": "إلغاء"
   },
   "Повторить установку": {
     "en": "Retry installation",
@@ -1163,7 +1419,9 @@
     "fr": "Réessayer l’installation",
     "pt-BR": "Tentar instalar novamente",
     "pl": "Ponów instalację",
-    "zh-CN": "重试安装"
+    "zh-CN": "重试安装",
+    "ja": "インストールを再試行",
+    "ar": "إعادة محاولة التثبيت"
   },
   "Продолжить установку": {
     "en": "Continue installation",
@@ -1172,7 +1430,9 @@
     "fr": "Continuer l’installation",
     "pt-BR": "Continuar instalação",
     "pl": "Kontynuuj instalację",
-    "zh-CN": "继续安装"
+    "zh-CN": "继续安装",
+    "ja": "インストールを続行",
+    "ar": "متابعة التثبيت"
   },
   "Отменяем…": {
     "en": "Cancelling…",
@@ -1181,7 +1441,9 @@
     "fr": "Annulation…",
     "pt-BR": "Cancelando…",
     "pl": "Anulowanie…",
-    "zh-CN": "正在取消…"
+    "zh-CN": "正在取消…",
+    "ja": "キャンセル中…",
+    "ar": "جارٍ الإلغاء…"
   },
   "Отменить установку": {
     "en": "Cancel installation",
@@ -1190,7 +1452,9 @@
     "fr": "Annuler l’installation",
     "pt-BR": "Cancelar instalação",
     "pl": "Anuluj instalację",
-    "zh-CN": "取消安装"
+    "zh-CN": "取消安装",
+    "ja": "インストールをキャンセル",
+    "ar": "إلغاء التثبيت"
   },
   "Сборка добавлена в список.": {
     "en": "Instance added to the list.",
@@ -1199,7 +1463,9 @@
     "fr": "Instance ajoutée à la liste.",
     "pt-BR": "Instância adicionada à lista.",
     "pl": "Dodano instancję do listy.",
-    "zh-CN": "实例已添加到列表。"
+    "zh-CN": "实例已添加到列表。",
+    "ja": "インスタンスを一覧に追加しました。",
+    "ar": "أُضيفت النسخة إلى القائمة."
   },
   "При отмене уже скачанные и проверенные файлы сохранятся для повторной попытки.": {
     "en": "Cancelling keeps files already downloaded and verified for another attempt.",
@@ -1208,7 +1474,9 @@
     "fr": "L’annulation conserve les fichiers déjà téléchargés et vérifiés pour une nouvelle tentative.",
     "pt-BR": "Cancelar mantém os arquivos já baixados e verificados para outra tentativa.",
     "pl": "Anulowanie zachowa pobrane i sprawdzone pliki do ponownej próby.",
-    "zh-CN": "取消后，已下载并验证的文件将保留，以便重试。"
+    "zh-CN": "取消后，已下载并验证的文件将保留，以便重试。",
+    "ja": "キャンセルしても、ダウンロードと検証が完了したファイルは再試行用に保持されます。",
+    "ar": "يحتفظ الإلغاء بالملفات المنزّلة والمتحقَّق منها لاستخدامها عند المحاولة مجددًا."
   },
   "Установка и запуск этого загрузчика не подтверждены для выбранной версии Minecraft.": {
     "en": "Installation and launch of this loader are not confirmed for the selected Minecraft version.",
@@ -1217,7 +1485,9 @@
     "fr": "L’installation et le lancement de ce chargeur ne sont pas confirmés pour la version de Minecraft choisie.",
     "pt-BR": "A instalação e a execução deste carregador não foram confirmadas para a versão do Minecraft selecionada.",
     "pl": "Instalacja i uruchamianie tego programu ładującego nie są potwierdzone dla wybranej wersji Minecraft.",
-    "zh-CN": "尚未确认此加载器能否在所选 Minecraft 版本上安装和启动。"
+    "zh-CN": "尚未确认此加载器能否在所选 Minecraft 版本上安装和启动。",
+    "ja": "選択した Minecraft バージョンでは、このローダーのインストールと起動は確認されていません。",
+    "ar": "لم يُؤكَّد تثبيت هذا المحمّل وتشغيله لإصدار Minecraft المحدد."
   },
   "Установка остановлена. Результат проверки показан ниже.": {
     "en": "Installation stopped. Verification results are shown below.",
@@ -1226,7 +1496,9 @@
     "fr": "Installation arrêtée. Le résultat de la vérification est affiché ci-dessous.",
     "pt-BR": "Instalação interrompida. O resultado da verificação aparece abaixo.",
     "pl": "Instalacja zatrzymana. Wynik sprawdzania znajduje się poniżej.",
-    "zh-CN": "安装已中止。检查结果如下。"
+    "zh-CN": "安装已中止。检查结果如下。",
+    "ja": "インストールを停止しました。検証結果は以下のとおりです。",
+    "ar": "توقف التثبيت. تظهر نتائج التحقق أدناه."
   },
   "После проверки файлов установка продолжится автоматически.": {
     "en": "Installation will continue automatically after file verification.",
@@ -1235,7 +1507,9 @@
     "fr": "L’installation reprendra automatiquement après la vérification des fichiers.",
     "pt-BR": "A instalação continuará automaticamente após verificar os arquivos.",
     "pl": "Instalacja będzie kontynuowana automatycznie po sprawdzeniu plików.",
-    "zh-CN": "文件验证完成后将自动继续安装。"
+    "zh-CN": "文件验证完成后将自动继续安装。",
+    "ja": "ファイルの検証が終わると、インストールは自動で続行します。",
+    "ar": "سيُستأنف التثبيت تلقائيًا بعد التحقق من الملفات."
   },
   "Затем можно повторить установку.": {
     "en": "You can then retry the installation.",
@@ -1244,7 +1518,9 @@
     "fr": "Tu pourras ensuite réessayer l’installation.",
     "pt-BR": "Depois você poderá tentar instalar novamente.",
     "pl": "Następnie możesz ponowić instalację.",
-    "zh-CN": "之后可以重试安装。"
+    "zh-CN": "之后可以重试安装。",
+    "ja": "その後、インストールを再試行できます。",
+    "ar": "يمكنك بعدها إعادة محاولة التثبيت."
   },
   "Нужно добавить обязательные или выбранные файлы:": {
     "en": "Add required or selected files:",
@@ -1253,7 +1529,9 @@
     "fr": "Ajoute les fichiers requis ou sélectionnés :",
     "pt-BR": "Adicione os arquivos obrigatórios ou selecionados:",
     "pl": "Dodaj wymagane lub wybrane pliki:",
-    "zh-CN": "请添加必需或已选择的文件："
+    "zh-CN": "请添加必需或已选择的文件：",
+    "ja": "必須ファイルまたは選択したファイルを追加：",
+    "ar": "أضف الملفات المطلوبة أو المحددة:"
   },
   "Проверяем сборку и начинаем установку…": {
     "en": "Checking instance and starting installation…",
@@ -1262,7 +1540,9 @@
     "fr": "Vérification de l’instance et démarrage de l’installation…",
     "pt-BR": "Verificando a instância e iniciando a instalação…",
     "pl": "Sprawdzanie instancji i rozpoczynanie instalacji…",
-    "zh-CN": "正在检查实例并开始安装…"
+    "zh-CN": "正在检查实例并开始安装…",
+    "ja": "インスタンスを確認し、インストールを開始しています…",
+    "ar": "جارٍ فحص النسخة وبدء التثبيت…"
   },
   "Существующие сборки и миры сохраняются.": {
     "en": "Existing instances and worlds are preserved.",
@@ -1271,7 +1551,9 @@
     "fr": "Les instances et les mondes existants sont conservés.",
     "pt-BR": "As instâncias e os mundos existentes são preservados.",
     "pl": "Istniejące instancje i światy zostają zachowane.",
-    "zh-CN": "现有实例和世界会保留。"
+    "zh-CN": "现有实例和世界会保留。",
+    "ja": "既存のインスタンスとワールドは保持されます。",
+    "ar": "تُحفظ النسخ والعوالم الموجودة."
   },
   "Выбрано файлов:": {
     "en": "Selected files:",
@@ -1280,7 +1562,9 @@
     "fr": "Fichiers sélectionnés :",
     "pt-BR": "Arquivos selecionados:",
     "pl": "Wybrane pliki:",
-    "zh-CN": "所选文件："
+    "zh-CN": "所选文件：",
+    "ja": "選択したファイル：",
+    "ar": "الملفات المحددة:"
   },
   "· Автоматически:": {
     "en": "· Automatic:",
@@ -1289,7 +1573,9 @@
     "fr": "· Automatiques :",
     "pt-BR": "· Automáticos:",
     "pl": "· Automatycznie:",
-    "zh-CN": "· 自动："
+    "zh-CN": "· 自动：",
+    "ja": "· 自動：",
+    "ar": "· تلقائي:"
   },
   "· Из архива:": {
     "en": "· From archive:",
@@ -1298,7 +1584,9 @@
     "fr": "· De l’archive :",
     "pt-BR": "· Do arquivo:",
     "pl": "· Z archiwum:",
-    "zh-CN": "· 来自压缩包："
+    "zh-CN": "· 来自压缩包：",
+    "ja": "· アーカイブ内：",
+    "ar": "· من الأرشيف:"
   },
   "· Вручную:": {
     "en": "· Manual:",
@@ -1307,7 +1595,9 @@
     "fr": "· Manuels :",
     "pt-BR": "· Manuais:",
     "pl": "· Ręcznie:",
-    "zh-CN": "· 手动："
+    "zh-CN": "· 手动：",
+    "ja": "· 手動：",
+    "ar": "· يدوي:"
   },
   "Файл проверен": {
     "en": "File verified",
@@ -1316,7 +1606,9 @@
     "fr": "Fichier vérifié",
     "pt-BR": "Arquivo verificado",
     "pl": "Plik sprawdzony",
-    "zh-CN": "文件已验证"
+    "zh-CN": "文件已验证",
+    "ja": "ファイルを検証済み",
+    "ar": "تم التحقق من الملف"
   },
   "Скачается автоматически": {
     "en": "Will download automatically",
@@ -1325,7 +1617,9 @@
     "fr": "Sera téléchargé automatiquement",
     "pt-BR": "Será baixado automaticamente",
     "pl": "Zostanie pobrane automatycznie",
-    "zh-CN": "将自动下载"
+    "zh-CN": "将自动下载",
+    "ja": "自動ダウンロード",
+    "ar": "سيُنزّل تلقائيًا"
   },
   "Есть в архиве": {
     "en": "Included in archive",
@@ -1334,7 +1628,9 @@
     "fr": "Présent dans l’archive",
     "pt-BR": "Incluído no arquivo",
     "pl": "Znajduje się w archiwum",
-    "zh-CN": "压缩包中已有"
+    "zh-CN": "压缩包中已有",
+    "ja": "アーカイブに同梱",
+    "ar": "مضمّن في الأرشيف"
   },
   "Добавь скачанный файл": {
     "en": "Add downloaded file",
@@ -1343,7 +1639,9 @@
     "fr": "Ajoute le fichier téléchargé",
     "pt-BR": "Adicione o arquivo baixado",
     "pl": "Dodaj pobrany plik",
-    "zh-CN": "添加已下载的文件"
+    "zh-CN": "添加已下载的文件",
+    "ja": "ダウンロード済みファイルを追加",
+    "ar": "إضافة الملف المنزّل"
   },
   "Автоматическая установка недоступна": {
     "en": "Automatic installation unavailable",
@@ -1352,7 +1650,9 @@
     "fr": "Installation automatique indisponible",
     "pt-BR": "Instalação automática indisponível",
     "pl": "Automatyczna instalacja niedostępna",
-    "zh-CN": "自动安装不可用"
+    "zh-CN": "自动安装不可用",
+    "ja": "自動インストール不可",
+    "ar": "التثبيت التلقائي غير متاح"
   },
   "Необязательный": {
     "en": "Optional",
@@ -1361,7 +1661,9 @@
     "fr": "Facultatif",
     "pt-BR": "Opcional",
     "pl": "Opcjonalne",
-    "zh-CN": "可选"
+    "zh-CN": "可选",
+    "ja": "任意",
+    "ar": "اختياري"
   },
   "Обязательный": {
     "en": "Required",
@@ -1370,7 +1672,9 @@
     "fr": "Requis",
     "pt-BR": "Obrigatório",
     "pl": "Wymagane",
-    "zh-CN": "必需"
+    "zh-CN": "必需",
+    "ja": "必須",
+    "ar": "مطلوب"
   },
   "Официальный источник": {
     "en": "Official source",
@@ -1379,7 +1683,9 @@
     "fr": "Source officielle",
     "pt-BR": "Fonte oficial",
     "pl": "Oficjalne źródło",
-    "zh-CN": "官方来源"
+    "zh-CN": "官方来源",
+    "ja": "公式配布元",
+    "ar": "المصدر الرسمي"
   },
   "Выбрать другой файл": {
     "en": "Choose another file",
@@ -1388,7 +1694,9 @@
     "fr": "Choisir un autre fichier",
     "pt-BR": "Escolher outro arquivo",
     "pl": "Wybierz inny plik",
-    "zh-CN": "选择其他文件"
+    "zh-CN": "选择其他文件",
+    "ja": "別のファイルを選択",
+    "ar": "اختيار ملف آخر"
   },
   "Выбрать файл": {
     "en": "Choose file",
@@ -1397,7 +1705,9 @@
     "fr": "Choisir un fichier",
     "pt-BR": "Escolher arquivo",
     "pl": "Wybierz plik",
-    "zh-CN": "选择文件"
+    "zh-CN": "选择文件",
+    "ja": "ファイルを選択",
+    "ar": "اختيار ملف"
   },
   "Файлов по этому запросу нет.": {
     "en": "No files match this search.",
@@ -1406,7 +1716,9 @@
     "fr": "Aucun fichier ne correspond à cette recherche.",
     "pt-BR": "Nenhum arquivo corresponde à busca.",
     "pl": "Brak plików pasujących do wyszukiwania.",
-    "zh-CN": "没有符合搜索条件的文件。"
+    "zh-CN": "没有符合搜索条件的文件。",
+    "ja": "検索に一致するファイルはありません。",
+    "ar": "لا توجد ملفات تطابق هذا البحث."
   },
   "Показать ещё": {
     "en": "Show more",
@@ -1415,7 +1727,9 @@
     "fr": "Afficher plus",
     "pt-BR": "Mostrar mais",
     "pl": "Pokaż więcej",
-    "zh-CN": "显示更多"
+    "zh-CN": "显示更多",
+    "ja": "さらに表示",
+    "ar": "عرض المزيد"
   },
   "· осталось": {
     "en": "· remaining",
@@ -1424,7 +1738,9 @@
     "fr": "· restants",
     "pt-BR": "· restantes",
     "pl": "· pozostało",
-    "zh-CN": "· 剩余"
+    "zh-CN": "· 剩余",
+    "ja": "· 残り",
+    "ar": "· المتبقي"
   },
   "Загрузчик не указан": {
     "en": "Loader not specified",
@@ -1433,7 +1749,9 @@
     "fr": "Chargeur non précisé",
     "pt-BR": "Carregador não informado",
     "pl": "Nie podano programu ładującego",
-    "zh-CN": "未指定加载器"
+    "zh-CN": "未指定加载器",
+    "ja": "ローダー未指定",
+    "ar": "المحمّل غير محدد"
   },
   "Компоненты профиля:": {
     "en": "Profile components:",
@@ -1442,7 +1760,9 @@
     "fr": "Composants du profil :",
     "pt-BR": "Componentes do perfil:",
     "pl": "Składniki profilu:",
-    "zh-CN": "配置组件："
+    "zh-CN": "配置组件：",
+    "ja": "プロフィールのコンポーネント：",
+    "ar": "مكونات الملف:"
   },
   "После установки запускай сборку обычной кнопкой «Играть». Prism устанавливать не нужно.": {
     "en": "After installation, launch the instance with the usual Play button. Prism does not need to be installed.",
@@ -1451,7 +1771,9 @@
     "fr": "Après l’installation, lance l’instance avec le bouton Jouer habituel. L’installation de Prism n’est pas nécessaire.",
     "pt-BR": "Após a instalação, inicie a instância com o botão Jogar. Não é necessário instalar o Prism.",
     "pl": "Po instalacji uruchom instancję zwykłym przyciskiem Graj. Instalacja Prism nie jest potrzebna.",
-    "zh-CN": "安装后使用常规的“开始游戏”按钮启动实例。无需安装 Prism。"
+    "zh-CN": "安装后使用常规的“开始游戏”按钮启动实例。无需安装 Prism。",
+    "ja": "インストール後は通常の「プレイ」ボタンで起動できます。Prism のインストールは不要です。",
+    "ar": "بعد التثبيت، شغّل النسخة بزر «العب» المعتاد. لا يلزم تثبيت Prism."
   },
   "Лаунчер не подтвердил описание архива. Выбери файл ещё раз.": {
     "en": "The launcher could not confirm the archive description. Select the file again.",
@@ -1460,7 +1782,9 @@
     "fr": "Le lanceur n’a pas confirmé la description de l’archive. Sélectionne à nouveau le fichier.",
     "pt-BR": "O launcher não confirmou a descrição do arquivo. Selecione o arquivo novamente.",
     "pl": "Launcher nie potwierdził opisu archiwum. Wybierz plik ponownie.",
-    "zh-CN": "启动器未能确认压缩包说明。请重新选择文件。"
+    "zh-CN": "启动器未能确认压缩包说明。请重新选择文件。",
+    "ja": "アーカイブの説明を確認できませんでした。ファイルを選び直してください。",
+    "ar": "تعذر على المشغّل تأكيد وصف الأرشيف. اختر الملف مجددًا."
   },
   "Ответ относится к другому импорту. Выбери архив ещё раз.": {
     "en": "The response belongs to another import. Select the archive again.",
@@ -1469,7 +1793,9 @@
     "fr": "La réponse concerne une autre importation. Sélectionne à nouveau l’archive.",
     "pt-BR": "A resposta pertence a outra importação. Selecione o arquivo novamente.",
     "pl": "Odpowiedź dotyczy innego importu. Wybierz archiwum ponownie.",
-    "zh-CN": "响应属于其他导入操作。请重新选择压缩包。"
+    "zh-CN": "响应属于其他导入操作。请重新选择压缩包。",
+    "ja": "応答は別のインポートに対応しています。アーカイブを選び直してください。",
+    "ar": "تخص الاستجابة عملية استيراد أخرى. اختر الأرشيف مجددًا."
   },
   "Установка не завершена. Исправь причину и повтори попытку.": {
     "en": "Installation incomplete. Fix the cause and try again.",
@@ -1478,7 +1804,9 @@
     "fr": "Installation inachevée. Corrige la cause et réessaie.",
     "pt-BR": "Instalação incompleta. Corrija a causa e tente novamente.",
     "pl": "Instalacja nie została zakończona. Usuń przyczynę i spróbuj ponownie.",
-    "zh-CN": "安装未完成。请解决问题后重试。"
+    "zh-CN": "安装未完成。请解决问题后重试。",
+    "ja": "インストールが完了していません。原因を解決して再試行してください。",
+    "ar": "لم يكتمل التثبيت. عالج السبب ثم حاول مجددًا."
   },
   "Импорт отменён. Проверенные скачанные файлы сохранены; можно повторить установку.": {
     "en": "Import cancelled. Verified downloads have been kept; you can retry installation.",
@@ -1487,7 +1815,9 @@
     "fr": "Importation annulée. Les téléchargements vérifiés ont été conservés ; tu peux réessayer l’installation.",
     "pt-BR": "Importação cancelada. Os downloads verificados foram mantidos; você pode tentar instalar novamente.",
     "pl": "Import anulowany. Sprawdzone pobrane pliki zachowano; możesz ponowić instalację.",
-    "zh-CN": "导入已取消。已验证的下载文件已保留，可以重试安装。"
+    "zh-CN": "导入已取消。已验证的下载文件已保留，可以重试安装。",
+    "ja": "インポートをキャンセルしました。検証済みのダウンロードは保持されています。インストールを再試行できます。",
+    "ar": "أُلغي الاستيراد. تم الاحتفاظ بالتنزيلات المتحقَّق منها، ويمكنك إعادة محاولة التثبيت."
   },
   "» импортирована.": {
     "en": "» imported.",
@@ -1496,7 +1826,9 @@
     "fr": "» importée.",
     "pt-BR": "» importada.",
     "pl": "» zaimportowana.",
-    "zh-CN": "»已导入。"
+    "zh-CN": "»已导入。",
+    "ja": "» をインポートしました。",
+    "ar": "» استُوردت."
   },
   "Сборка создана, но список пока не обновился.": {
     "en": "Instance created, but the list has not refreshed yet.",
@@ -1505,7 +1837,9 @@
     "fr": "Instance créée, mais la liste n’a pas encore été actualisée.",
     "pt-BR": "Instância criada, mas a lista ainda não foi atualizada.",
     "pl": "Utworzono instancję, ale lista nie została jeszcze odświeżona.",
-    "zh-CN": "实例已创建，但列表尚未刷新。"
+    "zh-CN": "实例已创建，但列表尚未刷新。",
+    "ja": "インスタンスは作成されましたが、一覧はまだ更新されていません。",
+    "ar": "أُنشئت النسخة، لكن القائمة لم تُحدَّث بعد."
   },
   "Проверяем состояние установки повторно…": {
     "en": "Rechecking installation status…",
@@ -1514,7 +1848,9 @@
     "fr": "Nouvelle vérification de l’état de l’installation…",
     "pt-BR": "Verificando novamente o status da instalação…",
     "pl": "Ponowne sprawdzanie stanu instalacji…",
-    "zh-CN": "正在重新检查安装状态…"
+    "zh-CN": "正在重新检查安装状态…",
+    "ja": "インストール状況を再確認しています…",
+    "ar": "جارٍ إعادة فحص حالة التثبيت…"
   },
   "Проверяем, принята ли установка…": {
     "en": "Checking whether installation was accepted…",
@@ -1523,7 +1859,9 @@
     "fr": "Vérification de l’acceptation de l’installation…",
     "pt-BR": "Verificando se a instalação foi aceita…",
     "pl": "Sprawdzanie, czy instalacja została przyjęta…",
-    "zh-CN": "正在检查安装请求是否已接受…"
+    "zh-CN": "正在检查安装请求是否已接受…",
+    "ja": "インストールが受け付けられたか確認しています…",
+    "ar": "جارٍ التحقق من قبول طلب التثبيت…"
   },
   "Выбери файл размером до 512 МБ.": {
     "en": "Choose a file no larger than 512 MB.",
@@ -1532,7 +1870,9 @@
     "fr": "Choisis un fichier de 512 Mo maximum.",
     "pt-BR": "Escolha um arquivo de até 512 MB.",
     "pl": "Wybierz plik o rozmiarze do 512 MB.",
-    "zh-CN": "请选择不超过 512 MB 的文件。"
+    "zh-CN": "请选择不超过 512 MB 的文件。",
+    "ja": "512 MB 以下のファイルを選んでください。",
+    "ar": "اختر ملفًا لا يتجاوز 512 ميغابايت."
   },
   "Размер выбранного файла не совпадает с указанным источником. Скачай именно нужный выпуск.": {
     "en": "The selected file size differs from the source. Download the exact required release.",
@@ -1541,7 +1881,9 @@
     "fr": "La taille du fichier ne correspond pas à la source. Télécharge exactement la version requise.",
     "pt-BR": "O tamanho do arquivo não corresponde à fonte. Baixe exatamente a versão necessária.",
     "pl": "Rozmiar wybranego pliku nie zgadza się ze źródłem. Pobierz dokładnie wymagane wydanie.",
-    "zh-CN": "所选文件大小与来源不一致。请下载所需的准确版本。"
+    "zh-CN": "所选文件大小与来源不一致。请下载所需的准确版本。",
+    "ja": "選択したファイルのサイズが配布元と異なります。指定されたリリースをダウンロードしてください。",
+    "ar": "يختلف حجم الملف المحدد عن المصدر. نزّل الإصدار المطلوب بالضبط."
   },
   "Сначала дождись завершения текущего импорта или отмени его в нижней панели.": {
     "en": "Wait for the current import to finish, or cancel it in the bottom panel.",
@@ -1550,7 +1892,9 @@
     "fr": "Attends la fin de l’importation en cours ou annule-la dans le panneau inférieur.",
     "pt-BR": "Aguarde a importação atual terminar ou cancele-a no painel inferior.",
     "pl": "Poczekaj na zakończenie importu lub anuluj go w dolnym panelu.",
-    "zh-CN": "请等待当前导入完成，或在底部面板中取消。"
+    "zh-CN": "请等待当前导入完成，或在底部面板中取消。",
+    "ja": "現在のインポートが完了するまで待つか、下部パネルからキャンセルしてください。",
+    "ar": "انتظر اكتمال الاستيراد الحالي أو ألغِه من اللوحة السفلية."
   },
   "Загрузка сборки": {
     "en": "Importing instance",
@@ -1559,7 +1903,9 @@
     "fr": "Importation de l’instance",
     "pt-BR": "Importando instância",
     "pl": "Importowanie instancji",
-    "zh-CN": "正在导入实例"
+    "zh-CN": "正在导入实例",
+    "ja": "インスタンスをインポート中",
+    "ar": "جارٍ استيراد النسخة"
   },
   "Читаем описание архива": {
     "en": "Reading archive description",
@@ -1568,7 +1914,9 @@
     "fr": "Lecture de la description de l’archive",
     "pt-BR": "Lendo descrição do arquivo",
     "pl": "Odczytywanie opisu archiwum",
-    "zh-CN": "读取压缩包说明"
+    "zh-CN": "读取压缩包说明",
+    "ja": "アーカイブの説明を読み込み中",
+    "ar": "جارٍ قراءة وصف الأرشيف"
   },
   "Подготовка сборки": {
     "en": "Preparing instance",
@@ -1577,7 +1925,9 @@
     "fr": "Préparation de l’instance",
     "pt-BR": "Preparando instância",
     "pl": "Przygotowywanie instancji",
-    "zh-CN": "准备实例"
+    "zh-CN": "准备实例",
+    "ja": "インスタンスを準備中",
+    "ar": "جارٍ تجهيز النسخة"
   },
   "Файлы и подробности проверки": {
     "en": "Files and verification details",
@@ -1586,7 +1936,9 @@
     "fr": "Fichiers et détails de vérification",
     "pt-BR": "Arquivos e detalhes da verificação",
     "pl": "Pliki i szczegóły sprawdzania",
-    "zh-CN": "文件和检查详情"
+    "zh-CN": "文件和检查详情",
+    "ja": "ファイルと検証の詳細",
+    "ar": "الملفات وتفاصيل التحقق"
   },
   "Файлы сборки": {
     "en": "Instance files",
@@ -1595,7 +1947,9 @@
     "fr": "Fichiers de l’instance",
     "pt-BR": "Arquivos da instância",
     "pl": "Pliki instancji",
-    "zh-CN": "实例文件"
+    "zh-CN": "实例文件",
+    "ja": "インスタンスのファイル",
+    "ar": "ملفات النسخة"
   },
   "Найти файл по названию или пути": {
     "en": "Find a file by name or path",
@@ -1604,7 +1958,9 @@
     "fr": "Rechercher un fichier par nom ou chemin",
     "pt-BR": "Buscar arquivo por nome ou caminho",
     "pl": "Znajdź plik według nazwy lub ścieżki",
-    "zh-CN": "按名称或路径查找文件"
+    "zh-CN": "按名称或路径查找文件",
+    "ja": "ファイル名またはパスで検索",
+    "ar": "البحث عن ملف بالاسم أو المسار"
   },
   "Контрольная сумма подтверждает ожидаемый файл. Проверка на угрозы выполняется локально; файлы модов никуда не отправляются.": {
     "en": "The checksum confirms the expected file. Threat scanning runs locally; mod files are not uploaded anywhere.",
@@ -1613,7 +1969,9 @@
     "fr": "La somme de contrôle confirme le fichier attendu. L’analyse des menaces est locale ; les fichiers des mods ne sont envoyés nulle part.",
     "pt-BR": "A soma de verificação confirma o arquivo esperado. A análise de ameaças é local; arquivos de mods não são enviados a nenhum lugar.",
     "pl": "Suma kontrolna potwierdza oczekiwany plik. Skanowanie zagrożeń odbywa się lokalnie; pliki modów nie są nigdzie wysyłane.",
-    "zh-CN": "校验和用于确认文件与预期一致。威胁扫描在本地进行，模组文件不会上传到任何地方。"
+    "zh-CN": "校验和用于确认文件与预期一致。威胁扫描在本地进行，模组文件不会上传到任何地方。",
+    "ja": "チェックサムで指定どおりのファイルであることを確認します。脅威のスキャンはローカルで実行し、MOD ファイルはどこにもアップロードしません。",
+    "ar": "يؤكد المجموع الاختباري أن الملف هو المطلوب. يُجرى فحص التهديدات محليًا، ولا تُرفع ملفات المودات إلى أي جهة."
   },
   "Архив не удалось подготовить.": {
     "en": "Could not prepare the archive.",
@@ -1622,7 +1980,9 @@
     "fr": "Impossible de préparer l’archive.",
     "pt-BR": "Não foi possível preparar o arquivo.",
     "pl": "Nie udało się przygotować archiwum.",
-    "zh-CN": "无法准备压缩包。"
+    "zh-CN": "无法准备压缩包。",
+    "ja": "アーカイブを準備できませんでした。",
+    "ar": "تعذر تجهيز الأرشيف."
   },
   "Фильтры ·": {
     "en": "Filters ·",
@@ -1631,7 +1991,9 @@
     "fr": "Filtres ·",
     "pt-BR": "Filtros ·",
     "pl": "Filtry ·",
-    "zh-CN": "筛选 ·"
+    "zh-CN": "筛选 ·",
+    "ja": "フィルター ·",
+    "ar": "المرشحات ·"
   },
   "Фильтры": {
     "en": "Filters",
@@ -1640,7 +2002,9 @@
     "fr": "Filtres",
     "pt-BR": "Filtros",
     "pl": "Filtry",
-    "zh-CN": "筛选"
+    "zh-CN": "筛选",
+    "ja": "フィルター",
+    "ar": "المرشحات"
   },
   "· исключено": {
     "en": "· excluded",
@@ -1649,7 +2013,9 @@
     "fr": "· exclus",
     "pt-BR": "· excluídos",
     "pl": "· wykluczono",
-    "zh-CN": "· 已排除"
+    "zh-CN": "· 已排除",
+    "ja": "· 除外",
+    "ar": "· مستبعد"
   },
   "· включено": {
     "en": "· included",
@@ -1658,7 +2024,9 @@
     "fr": "· inclus",
     "pt-BR": "· incluídos",
     "pl": "· uwzględniono",
-    "zh-CN": "· 已包含"
+    "zh-CN": "· 已包含",
+    "ja": "· 含む",
+    "ar": "· مشمول"
   },
   "Есть в каталоге:": {
     "en": "In catalog:",
@@ -1667,7 +2035,9 @@
     "fr": "Dans le catalogue :",
     "pt-BR": "No catálogo:",
     "pl": "W katalogu:",
-    "zh-CN": "目录中："
+    "zh-CN": "目录中：",
+    "ja": "カタログ掲載：",
+    "ar": "في الكتالوج:"
   },
   "(сохранённые данные)": {
     "en": "(cached data)",
@@ -1676,7 +2046,9 @@
     "fr": "(données enregistrées)",
     "pt-BR": "(dados salvos)",
     "pl": "(zapisane dane)",
-    "zh-CN": "（缓存数据）"
+    "zh-CN": "（缓存数据）",
+    "ja": "（キャッシュ済みデータ）",
+    "ar": "(بيانات مخزّنة مؤقتًا)"
   },
   "Установка и запуск поддерживаются": {
     "en": "Installation and launch supported",
@@ -1685,7 +2057,9 @@
     "fr": "Installation et lancement pris en charge",
     "pt-BR": "Instalação e execução compatíveis",
     "pl": "Instalacja i uruchamianie obsługiwane",
-    "zh-CN": "支持安装和启动"
+    "zh-CN": "支持安装和启动",
+    "ja": "インストールと起動に対応",
+    "ar": "التثبيت والتشغيل مدعومان"
   },
   "Установка и запуск не поддерживаются": {
     "en": "Installation and launch unsupported",
@@ -1694,7 +2068,9 @@
     "fr": "Installation et lancement non pris en charge",
     "pt-BR": "Instalação e execução não compatíveis",
     "pl": "Instalacja i uruchamianie nieobsługiwane",
-    "zh-CN": "不支持安装和启动"
+    "zh-CN": "不支持安装和启动",
+    "ja": "インストールと起動に非対応",
+    "ar": "التثبيت والتشغيل غير مدعومين"
   },
   "Поддержка установки не подтверждена": {
     "en": "Installation support not confirmed",
@@ -1703,7 +2079,9 @@
     "fr": "Prise en charge de l’installation non confirmée",
     "pt-BR": "Suporte à instalação não confirmado",
     "pl": "Obsługa instalacji niepotwierdzona",
-    "zh-CN": "尚未确认安装支持"
+    "zh-CN": "尚未确认安装支持",
+    "ja": "インストール対応は未確認",
+    "ar": "دعم التثبيت غير مؤكد"
   },
   "для Minecraft": {
     "en": "for Minecraft",
@@ -1712,7 +2090,9 @@
     "fr": "pour Minecraft",
     "pt-BR": "para Minecraft",
     "pl": "dla Minecraft",
-    "zh-CN": "适用于 Minecraft"
+    "zh-CN": "适用于 Minecraft",
+    "ja": "対象 Minecraft",
+    "ar": "لإصدار Minecraft"
   },
   "(по сохранённым данным совместимости)": {
     "en": "(from cached compatibility data)",
@@ -1721,7 +2101,9 @@
     "fr": "(selon les données de compatibilité enregistrées)",
     "pt-BR": "(conforme dados salvos de compatibilidade)",
     "pl": "(według zapisanych danych zgodności)",
-    "zh-CN": "（根据缓存的兼容性数据）"
+    "zh-CN": "（根据缓存的兼容性数据）",
+    "ja": "（キャッシュされた互換性情報）",
+    "ar": "(من بيانات التوافق المخزّنة مؤقتًا)"
   },
   "Обязательная": {
     "en": "Required",
@@ -1730,7 +2112,9 @@
     "fr": "Requise",
     "pt-BR": "Obrigatória",
     "pl": "Wymagana",
-    "zh-CN": "必需"
+    "zh-CN": "必需",
+    "ja": "必須",
+    "ar": "مطلوبة"
   },
   "Необязательная": {
     "en": "Optional",
@@ -1739,7 +2123,9 @@
     "fr": "Facultative",
     "pt-BR": "Opcional",
     "pl": "Opcjonalna",
-    "zh-CN": "可选"
+    "zh-CN": "可选",
+    "ja": "任意",
+    "ar": "اختيارية"
   },
   "Встроенная": {
     "en": "Bundled",
@@ -1748,7 +2134,9 @@
     "fr": "Incluse",
     "pt-BR": "Incluída",
     "pl": "Dołączona",
-    "zh-CN": "内置"
+    "zh-CN": "内置",
+    "ja": "同梱",
+    "ar": "مضمّن"
   },
   "Убрать зависимость": {
     "en": "Remove dependency",
@@ -1757,7 +2145,9 @@
     "fr": "Retirer la dépendance",
     "pt-BR": "Remover dependência",
     "pl": "Usuń zależność",
-    "zh-CN": "移除依赖项"
+    "zh-CN": "移除依赖项",
+    "ja": "依存関係を削除",
+    "ar": "إزالة الاعتمادية"
   },
   "Исключить зависящие проекты": {
     "en": "Exclude dependent projects",
@@ -1766,7 +2156,9 @@
     "fr": "Exclure les projets dépendants",
     "pt-BR": "Excluir projetos dependentes",
     "pl": "Wyklucz zależne projekty",
-    "zh-CN": "排除依赖此项目的项目"
+    "zh-CN": "排除依赖此项目的项目",
+    "ja": "依存するプロジェクトを除外",
+    "ar": "استبعاد المشاريع المعتمدة عليه"
   },
   "Знак «+» включает параметр, знак «−» исключает. Нажми на параметр ещё раз, чтобы сменить его состояние.": {
     "en": "“+” includes an option; “−” excludes it. Click an option again to change its state.",
@@ -1775,7 +2167,9 @@
     "fr": "« + » inclut une option ; « − » l’exclut. Clique à nouveau sur une option pour changer son état.",
     "pt-BR": "“+” inclui uma opção; “−” a exclui. Clique novamente na opção para alterar seu estado.",
     "pl": "„+” uwzględnia opcję, a „−” ją wyklucza. Kliknij opcję ponownie, aby zmienić jej stan.",
-    "zh-CN": "“+”表示包含，“−”表示排除。再次点击选项可更改其状态。"
+    "zh-CN": "“+”表示包含，“−”表示排除。再次点击选项可更改其状态。",
+    "ja": "「+」で含め、「−」で除外します。同じ項目をもう一度クリックすると状態が変わります。",
+    "ar": "تشمل «+» الخيار وتستبعده «−». انقر الخيار مجددًا لتغيير حالته."
   },
   "Зависит от проекта": {
     "en": "Depends on project",
@@ -1784,7 +2178,9 @@
     "fr": "Dépend du projet",
     "pt-BR": "Depende do projeto",
     "pl": "Zależy od projektu",
-    "zh-CN": "依赖项目"
+    "zh-CN": "依赖项目",
+    "ja": "依存先プロジェクト",
+    "ar": "يعتمد على المشروع"
   },
   "Название проекта-зависимости": {
     "en": "Dependency project name",
@@ -1793,7 +2189,9 @@
     "fr": "Nom du projet de dépendance",
     "pt-BR": "Nome do projeto de dependência",
     "pl": "Nazwa projektu zależności",
-    "zh-CN": "依赖项目名称"
+    "zh-CN": "依赖项目名称",
+    "ja": "依存先プロジェクト名",
+    "ar": "اسم مشروع الاعتمادية"
   },
   "Найти проект в каталоге": {
     "en": "Find project in catalog",
@@ -1802,7 +2200,9 @@
     "fr": "Rechercher un projet dans le catalogue",
     "pt-BR": "Buscar projeto no catálogo",
     "pl": "Znajdź projekt w katalogu",
-    "zh-CN": "在目录中查找项目"
+    "zh-CN": "在目录中查找项目",
+    "ja": "カタログでプロジェクトを検索",
+    "ar": "البحث عن المشروع في الكتالوج"
   },
   "Найденные проекты": {
     "en": "Projects found",
@@ -1811,7 +2211,9 @@
     "fr": "Projets trouvés",
     "pt-BR": "Projetos encontrados",
     "pl": "Znalezione projekty",
-    "zh-CN": "找到的项目"
+    "zh-CN": "找到的项目",
+    "ja": "見つかったプロジェクト",
+    "ar": "المشاريع التي عُثر عليها"
   },
   "К каталогу": {
     "en": "Back to catalog",
@@ -1820,7 +2222,9 @@
     "fr": "Retour au catalogue",
     "pt-BR": "Voltar ao catálogo",
     "pl": "Do katalogu",
-    "zh-CN": "返回目录"
+    "zh-CN": "返回目录",
+    "ja": "カタログに戻る",
+    "ar": "العودة إلى الكتالوج"
   },
   "Сбросить фильтр": {
     "en": "Reset filter",
@@ -1829,7 +2233,9 @@
     "fr": "Réinitialiser le filtre",
     "pt-BR": "Redefinir filtro",
     "pl": "Resetuj filtr",
-    "zh-CN": "重置筛选"
+    "zh-CN": "重置筛选",
+    "ja": "フィルターをリセット",
+    "ar": "إعادة ضبط المرشح"
   },
   "Применить": {
     "en": "Apply",
@@ -1838,7 +2244,9 @@
     "fr": "Appliquer",
     "pt-BR": "Aplicar",
     "pl": "Zastosuj",
-    "zh-CN": "应用"
+    "zh-CN": "应用",
+    "ja": "適用",
+    "ar": "تطبيق"
   },
   "Открой фильтры ещё раз.": {
     "en": "Reopen filters.",
@@ -1847,7 +2255,9 @@
     "fr": "Rouvre les filtres.",
     "pt-BR": "Reabra os filtros.",
     "pl": "Otwórz filtry ponownie.",
-    "zh-CN": "请重新打开筛选。"
+    "zh-CN": "请重新打开筛选。",
+    "ja": "フィルターを開き直してください。",
+    "ar": "أعد فتح المرشحات."
   },
   "Ищем проекты…": {
     "en": "Searching projects…",
@@ -1856,7 +2266,9 @@
     "fr": "Recherche de projets…",
     "pt-BR": "Buscando projetos…",
     "pl": "Wyszukiwanie projektów…",
-    "zh-CN": "正在搜索项目…"
+    "zh-CN": "正在搜索项目…",
+    "ja": "プロジェクトを検索しています…",
+    "ar": "جارٍ البحث عن المشاريع…"
   },
   "Подходящих проектов нет.": {
     "en": "No matching projects.",
@@ -1865,7 +2277,9 @@
     "fr": "Aucun projet correspondant.",
     "pt-BR": "Nenhum projeto correspondente.",
     "pl": "Brak pasujących projektów.",
-    "zh-CN": "没有符合条件的项目。"
+    "zh-CN": "没有符合条件的项目。",
+    "ja": "一致するプロジェクトはありません。",
+    "ar": "لا توجد مشاريع مطابقة."
   },
   "Можно выбрать до 16 проектов.": {
     "en": "You can select up to 16 projects.",
@@ -1874,7 +2288,9 @@
     "fr": "Tu peux sélectionner jusqu’à 16 projets.",
     "pt-BR": "Você pode selecionar até 16 projetos.",
     "pl": "Możesz wybrać maksymalnie 16 projektów.",
-    "zh-CN": "最多可以选择 16 个项目。"
+    "zh-CN": "最多可以选择 16 个项目。",
+    "ja": "選択できるプロジェクトは 16 件までです。",
+    "ar": "يمكنك اختيار ما يصل إلى 16 مشروعًا."
   },
   "Мод": {
     "en": "Mod",
@@ -1883,7 +2299,9 @@
     "fr": "Mod",
     "pt-BR": "Mod",
     "pl": "Mod",
-    "zh-CN": "模组"
+    "zh-CN": "模组",
+    "ja": "MOD",
+    "ar": "مود"
   },
   "Шейдер": {
     "en": "Shader",
@@ -1892,7 +2310,9 @@
     "fr": "Shader",
     "pt-BR": "Shader",
     "pl": "Shader",
-    "zh-CN": "光影"
+    "zh-CN": "光影",
+    "ja": "シェーダー",
+    "ar": "شيدر"
   },
   "Ресурс-пак": {
     "en": "Resource pack",
@@ -1901,7 +2321,9 @@
     "fr": "Pack de ressources",
     "pt-BR": "Pacote de recursos",
     "pl": "Paczka zasobów",
-    "zh-CN": "资源包"
+    "zh-CN": "资源包",
+    "ja": "リソースパック",
+    "ar": "حزمة موارد"
   },
   "Каталог дополнений": {
     "en": "Add-on catalog",
@@ -1910,7 +2332,9 @@
     "fr": "Catalogue des extensions",
     "pt-BR": "Catálogo de complementos",
     "pl": "Katalog dodatków",
-    "zh-CN": "附加内容目录"
+    "zh-CN": "附加内容目录",
+    "ja": "アドオンカタログ",
+    "ar": "كتالوج الإضافات"
   },
   "Поиск дополнений": {
     "en": "Search add-ons",
@@ -1919,7 +2343,9 @@
     "fr": "Rechercher des extensions",
     "pt-BR": "Buscar complementos",
     "pl": "Szukaj dodatków",
-    "zh-CN": "搜索附加内容"
+    "zh-CN": "搜索附加内容",
+    "ja": "アドオンを検索",
+    "ar": "البحث عن إضافات"
   },
   "Найти": {
     "en": "Search",
@@ -1928,7 +2354,9 @@
     "fr": "Rechercher",
     "pt-BR": "Buscar",
     "pl": "Szukaj",
-    "zh-CN": "搜索"
+    "zh-CN": "搜索",
+    "ja": "検索",
+    "ar": "بحث"
   },
   "Назад": {
     "en": "Back",
@@ -1937,7 +2365,9 @@
     "fr": "Retour",
     "pt-BR": "Voltar",
     "pl": "Wstecz",
-    "zh-CN": "返回"
+    "zh-CN": "返回",
+    "ja": "戻る",
+    "ar": "رجوع"
   },
   "Далее": {
     "en": "Next",
@@ -1946,7 +2376,9 @@
     "fr": "Suivant",
     "pt-BR": "Avançar",
     "pl": "Dalej",
-    "zh-CN": "下一步"
+    "zh-CN": "下一步",
+    "ja": "次へ",
+    "ar": "التالي"
   },
   "Версии проекта": {
     "en": "Project versions",
@@ -1955,7 +2387,9 @@
     "fr": "Versions du projet",
     "pt-BR": "Versões do projeto",
     "pl": "Wersje projektu",
-    "zh-CN": "项目版本"
+    "zh-CN": "项目版本",
+    "ja": "プロジェクトのバージョン",
+    "ar": "إصدارات المشروع"
   },
   "Выбранные дополнения": {
     "en": "Selected add-ons",
@@ -1964,7 +2398,9 @@
     "fr": "Extensions sélectionnées",
     "pt-BR": "Complementos selecionados",
     "pl": "Wybrane dodatki",
-    "zh-CN": "所选附加内容"
+    "zh-CN": "所选附加内容",
+    "ja": "選択したアドオン",
+    "ar": "الإضافات المحددة"
   },
   "Найти мод": {
     "en": "Find a mod",
@@ -1973,7 +2409,9 @@
     "fr": "Rechercher un mod",
     "pt-BR": "Buscar um mod",
     "pl": "Znajdź mod",
-    "zh-CN": "查找模组"
+    "zh-CN": "查找模组",
+    "ja": "MOD を検索",
+    "ar": "البحث عن مود"
   },
   "Найти шейдер": {
     "en": "Find a shader",
@@ -1982,7 +2420,9 @@
     "fr": "Rechercher un shader",
     "pt-BR": "Buscar um shader",
     "pl": "Znajdź shader",
-    "zh-CN": "查找光影"
+    "zh-CN": "查找光影",
+    "ja": "シェーダーを検索",
+    "ar": "البحث عن شيدر"
   },
   "Найти ресурс-пак": {
     "en": "Find a resource pack",
@@ -1991,7 +2431,9 @@
     "fr": "Rechercher un pack de ressources",
     "pt-BR": "Buscar um pacote de recursos",
     "pl": "Znajdź paczkę zasobów",
-    "zh-CN": "查找资源包"
+    "zh-CN": "查找资源包",
+    "ja": "リソースパックを検索",
+    "ar": "البحث عن حزمة موارد"
   },
   "Уже установлено:": {
     "en": "Already installed:",
@@ -2000,7 +2442,9 @@
     "fr": "Déjà installés :",
     "pt-BR": "Já instalados:",
     "pl": "Już zainstalowano:",
-    "zh-CN": "已安装："
+    "zh-CN": "已安装：",
+    "ja": "インストール済み：",
+    "ar": "المثبّت بالفعل:"
   },
   "Уже установлено в этой сборке": {
     "en": "Already installed in this instance",
@@ -2009,7 +2453,9 @@
     "fr": "Déjà installé dans cette instance",
     "pt-BR": "Já instalado nesta instância",
     "pl": "Już zainstalowano w tej instancji",
-    "zh-CN": "已安装在此实例中"
+    "zh-CN": "已安装在此实例中",
+    "ja": "このインスタンスにインストール済み",
+    "ar": "مثبّت بالفعل في هذه النسخة"
   },
   "Скачиваний": {
     "en": "Downloads",
@@ -2018,7 +2464,9 @@
     "fr": "Téléchargements",
     "pt-BR": "Downloads",
     "pl": "Pobrania",
-    "zh-CN": "下载次数"
+    "zh-CN": "下载次数",
+    "ja": "ダウンロード数",
+    "ar": "التنزيلات"
   },
   "На этой странице нет дополнений с подтверждённой совместимостью. Проверь следующую страницу или измени фильтры.": {
     "en": "No add-ons with confirmed compatibility on this page. Try the next page or change the filters.",
@@ -2027,7 +2475,9 @@
     "fr": "Aucune extension à compatibilité confirmée sur cette page. Essaie la page suivante ou modifie les filtres.",
     "pt-BR": "Esta página não contém complementos com compatibilidade confirmada. Tente a próxima página ou altere os filtros.",
     "pl": "Na tej stronie nie ma dodatków o potwierdzonej zgodności. Sprawdź następną stronę lub zmień filtry.",
-    "zh-CN": "此页没有已确认兼容的附加内容。请查看下一页或更改筛选条件。"
+    "zh-CN": "此页没有已确认兼容的附加内容。请查看下一页或更改筛选条件。",
+    "ja": "このページには互換性が確認されたアドオンがありません。次のページを試すか、フィルターを変更してください。",
+    "ar": "لا توجد إضافات مؤكدة التوافق في هذه الصفحة. جرّب الصفحة التالية أو غيّر المرشحات."
   },
   "Дополнений с подтверждённой совместимостью не найдено. Измени запрос или фильтры.": {
     "en": "No add-ons with confirmed compatibility found. Change your search or filters.",
@@ -2036,7 +2486,9 @@
     "fr": "Aucune extension à compatibilité confirmée trouvée. Modifie la recherche ou les filtres.",
     "pt-BR": "Nenhum complemento com compatibilidade confirmada encontrado. Altere a busca ou os filtros.",
     "pl": "Nie znaleziono dodatków o potwierdzonej zgodności. Zmień wyszukiwanie lub filtry.",
-    "zh-CN": "未找到已确认兼容的附加内容。请更改搜索或筛选条件。"
+    "zh-CN": "未找到已确认兼容的附加内容。请更改搜索或筛选条件。",
+    "ja": "互換性が確認されたアドオンが見つかりません。検索条件やフィルターを変更してください。",
+    "ar": "لم تُعثر على إضافات مؤكدة التوافق. غيّر البحث أو المرشحات."
   },
   "Страница": {
     "en": "Page",
@@ -2045,7 +2497,9 @@
     "fr": "Page",
     "pt-BR": "Página",
     "pl": "Strona",
-    "zh-CN": "页"
+    "zh-CN": "页",
+    "ja": "ページ",
+    "ar": "الصفحة"
   },
   "· Найдено:": {
     "en": "· Found:",
@@ -2054,7 +2508,9 @@
     "fr": "· Trouvés :",
     "pt-BR": "· Encontrados:",
     "pl": "· Znaleziono:",
-    "zh-CN": "· 找到："
+    "zh-CN": "· 找到：",
+    "ja": "· 検出：",
+    "ar": "· النتائج:"
   },
   "Предварительное количество результатов. На этой странице подтверждено:": {
     "en": "Estimated result count. Confirmed on this page:",
@@ -2063,7 +2519,9 @@
     "fr": "Nombre estimé de résultats. Confirmés sur cette page :",
     "pt-BR": "Número estimado de resultados. Confirmados nesta página:",
     "pl": "Szacunkowa liczba wyników. Potwierdzono na tej stronie:",
-    "zh-CN": "预计结果数量。此页已确认："
+    "zh-CN": "预计结果数量。此页已确认：",
+    "ja": "推定結果数。このページで確認済み：",
+    "ar": "عدد النتائج تقديري. المؤكد في هذه الصفحة:"
   },
   "Ищем совместимые дополнения…": {
     "en": "Searching compatible add-ons…",
@@ -2072,7 +2530,9 @@
     "fr": "Recherche d’extensions compatibles…",
     "pt-BR": "Buscando complementos compatíveis…",
     "pl": "Wyszukiwanie zgodnych dodatków…",
-    "zh-CN": "正在搜索兼容的附加内容…"
+    "zh-CN": "正在搜索兼容的附加内容…",
+    "ja": "対応するアドオンを検索しています…",
+    "ar": "جارٍ البحث عن إضافات متوافقة…"
   },
   "Релиз": {
     "en": "Release",
@@ -2081,7 +2541,9 @@
     "fr": "Stable",
     "pt-BR": "Estável",
     "pl": "Stabilne",
-    "zh-CN": "正式版"
+    "zh-CN": "正式版",
+    "ja": "リリース",
+    "ar": "مستقر"
   },
   "Бета": {
     "en": "Beta",
@@ -2090,7 +2552,9 @@
     "fr": "Bêta",
     "pt-BR": "Beta",
     "pl": "Beta",
-    "zh-CN": "测试版"
+    "zh-CN": "测试版",
+    "ja": "ベータ",
+    "ar": "بيتا"
   },
   "Альфа": {
     "en": "Alpha",
@@ -2099,7 +2563,9 @@
     "fr": "Alpha",
     "pt-BR": "Alfa",
     "pl": "Alfa",
-    "zh-CN": "预览版"
+    "zh-CN": "预览版",
+    "ja": "アルファ",
+    "ar": "ألفا"
   },
   "Убрать из выбранного": {
     "en": "Remove from selection",
@@ -2108,7 +2574,9 @@
     "fr": "Retirer de la sélection",
     "pt-BR": "Remover da seleção",
     "pl": "Usuń z wybranych",
-    "zh-CN": "从所选项目中移除"
+    "zh-CN": "从所选项目中移除",
+    "ja": "選択から外す",
+    "ar": "إزالة من التحديد"
   },
   "Добавить в выбранное": {
     "en": "Add to selection",
@@ -2117,7 +2585,9 @@
     "fr": "Ajouter à la sélection",
     "pt-BR": "Adicionar à seleção",
     "pl": "Dodaj do wybranych",
-    "zh-CN": "添加到所选项目"
+    "zh-CN": "添加到所选项目",
+    "ja": "選択に追加",
+    "ar": "إضافة إلى التحديد"
   },
   "Загружаем совместимые версии…": {
     "en": "Loading compatible versions…",
@@ -2126,7 +2596,9 @@
     "fr": "Chargement des versions compatibles…",
     "pt-BR": "Carregando versões compatíveis…",
     "pl": "Wczytywanie zgodnych wersji…",
-    "zh-CN": "正在加载兼容版本…"
+    "zh-CN": "正在加载兼容版本…",
+    "ja": "対応するバージョンを読み込んでいます…",
+    "ar": "جارٍ تحميل الإصدارات المتوافقة…"
   },
   "· установлено": {
     "en": "· installed",
@@ -2135,7 +2607,9 @@
     "fr": "· installé",
     "pt-BR": "· instalado",
     "pl": "· zainstalowano",
-    "zh-CN": "· 已安装"
+    "zh-CN": "· 已安装",
+    "ja": "· インストール済み",
+    "ar": "· مثبّت"
   },
   "Совместимая версия": {
     "en": "Compatible version",
@@ -2144,7 +2618,9 @@
     "fr": "Version compatible",
     "pt-BR": "Versão compatível",
     "pl": "Zgodna wersja",
-    "zh-CN": "兼容版本"
+    "zh-CN": "兼容版本",
+    "ja": "対応バージョン",
+    "ar": "إصدار متوافق"
   },
   "У проекта нет доступных файлов для этой версии игры и загрузчика.": {
     "en": "This project has no files available for this game and loader version.",
@@ -2153,7 +2629,9 @@
     "fr": "Ce projet n’a aucun fichier disponible pour cette version du jeu et du chargeur.",
     "pt-BR": "Este projeto não tem arquivos disponíveis para esta versão do jogo e carregador.",
     "pl": "Ten projekt nie ma plików dla tej wersji gry i programu ładującego.",
-    "zh-CN": "此项目没有适用于该游戏版本和加载器的文件。"
+    "zh-CN": "此项目没有适用于该游戏版本和加载器的文件。",
+    "ja": "このゲームとローダーのバージョンに対応するファイルはありません。",
+    "ar": "لا توجد ملفات لهذا المشروع متاحة لإصدار اللعبة والمحمّل المحددين."
   },
   "Установить с зависимостями": {
     "en": "Install with dependencies",
@@ -2162,7 +2640,9 @@
     "fr": "Installer avec les dépendances",
     "pt-BR": "Instalar com dependências",
     "pl": "Zainstaluj z zależnościami",
-    "zh-CN": "安装并包含依赖项"
+    "zh-CN": "安装并包含依赖项",
+    "ja": "依存関係もインストール",
+    "ar": "التثبيت مع الاعتماديات"
   },
   "К установке (": {
     "en": "To install (",
@@ -2171,7 +2651,9 @@
     "fr": "À installer (",
     "pt-BR": "Para instalar (",
     "pl": "Do instalacji (",
-    "zh-CN": "待安装 ("
+    "zh-CN": "待安装 (",
+    "ja": "インストール対象（",
+    "ar": "للتثبيت ("
   },
   "Убрать из выбранного:": {
     "en": "Remove from selection:",
@@ -2180,7 +2662,9 @@
     "fr": "Retirer de la sélection :",
     "pt-BR": "Remover da seleção:",
     "pl": "Usuń z wybranych:",
-    "zh-CN": "从所选项目中移除："
+    "zh-CN": "从所选项目中移除：",
+    "ja": "選択から外す：",
+    "ar": "إزالة من التحديد:"
   },
   "дополнение": {
     "en": "add-on",
@@ -2189,7 +2673,9 @@
     "fr": "extension",
     "pt-BR": "complemento",
     "pl": "dodatek",
-    "zh-CN": "附加内容"
+    "zh-CN": "附加内容",
+    "ja": "アドオン",
+    "ar": "إضافة"
   },
   "За один раз можно выбрать до 32 дополнений.": {
     "en": "You can select up to 32 add-ons at once.",
@@ -2198,7 +2684,9 @@
     "fr": "Tu peux sélectionner jusqu’à 32 extensions à la fois.",
     "pt-BR": "Você pode selecionar até 32 complementos de uma vez.",
     "pl": "Możesz wybrać do 32 dodatków naraz.",
-    "zh-CN": "一次最多可以选择 32 个附加内容。"
+    "zh-CN": "一次最多可以选择 32 个附加内容。",
+    "ja": "一度に選択できるアドオンは 32 個までです。",
+    "ar": "يمكنك تحديد ما يصل إلى 32 إضافة دفعة واحدة."
   },
   "Убрать": {
     "en": "Remove",
@@ -2207,7 +2695,9 @@
     "fr": "Retirer",
     "pt-BR": "Remover",
     "pl": "Usuń",
-    "zh-CN": "移除"
+    "zh-CN": "移除",
+    "ja": "削除",
+    "ar": "إزالة"
   },
   "К результатам": {
     "en": "Back to results",
@@ -2216,7 +2706,9 @@
     "fr": "Retour aux résultats",
     "pt-BR": "Voltar aos resultados",
     "pl": "Do wyników",
-    "zh-CN": "返回结果"
+    "zh-CN": "返回结果",
+    "ja": "検索結果に戻る",
+    "ar": "العودة إلى النتائج"
   },
   "Проверяем выбранные выпуски и общие зависимости…": {
     "en": "Checking selected releases and shared dependencies…",
@@ -2225,7 +2717,9 @@
     "fr": "Vérification des versions sélectionnées et des dépendances communes…",
     "pt-BR": "Verificando versões selecionadas e dependências compartilhadas…",
     "pl": "Sprawdzanie wybranych wydań i wspólnych zależności…",
-    "zh-CN": "正在检查所选版本和共用依赖项…"
+    "zh-CN": "正在检查所选版本和共用依赖项…",
+    "ja": "選択したリリースと共通の依存関係を確認しています…",
+    "ar": "جارٍ فحص الإصدارات المحددة والاعتماديات المشتركة…"
   },
   "Установить выбранное": {
     "en": "Install selected",
@@ -2234,7 +2728,9 @@
     "fr": "Installer la sélection",
     "pt-BR": "Instalar selecionados",
     "pl": "Zainstaluj wybrane",
-    "zh-CN": "安装所选项目"
+    "zh-CN": "安装所选项目",
+    "ja": "選択したものをインストール",
+    "ar": "تثبيت المحدد"
   },
   "уже в сборке": {
     "en": "already in instance",
@@ -2243,7 +2739,9 @@
     "fr": "déjà dans l’instance",
     "pt-BR": "já na instância",
     "pl": "już w instancji",
-    "zh-CN": "实例中已有"
+    "zh-CN": "实例中已有",
+    "ja": "インスタンス内に存在",
+    "ar": "موجود في النسخة"
   },
   "Установка недоступна": {
     "en": "Installation unavailable",
@@ -2252,7 +2750,9 @@
     "fr": "Installation indisponible",
     "pt-BR": "Instalação indisponível",
     "pl": "Instalacja niedostępna",
-    "zh-CN": "安装不可用"
+    "zh-CN": "安装不可用",
+    "ja": "インストール不可",
+    "ar": "التثبيت غير متاح"
   },
   "Установить доступные (": {
     "en": "Install available (",
@@ -2261,7 +2761,9 @@
     "fr": "Installer les éléments disponibles (",
     "pt-BR": "Instalar disponíveis (",
     "pl": "Zainstaluj dostępne (",
-    "zh-CN": "安装可用项目 ("
+    "zh-CN": "安装可用项目 (",
+    "ja": "利用可能なものをインストール（",
+    "ar": "تثبيت المتاح ("
   },
   "Повторить проверку": {
     "en": "Check again",
@@ -2270,7 +2772,9 @@
     "fr": "Vérifier à nouveau",
     "pt-BR": "Verificar novamente",
     "pl": "Sprawdź ponownie",
-    "zh-CN": "重新检查"
+    "zh-CN": "重新检查",
+    "ja": "再確認",
+    "ar": "الفحص مجددًا"
   },
   "Для установки модов выбери сборку с загрузчиком, например Fabric или Forge. Ресурс-паки можно установить и в Vanilla.": {
     "en": "To install mods, choose an instance with a loader such as Fabric or Forge. Resource packs can also be installed in Vanilla.",
@@ -2279,7 +2783,9 @@
     "fr": "Pour installer des mods, choisis une instance avec un chargeur comme Fabric ou Forge. Les packs de ressources fonctionnent aussi avec Vanilla.",
     "pt-BR": "Para instalar mods, escolha uma instância com um carregador como Fabric ou Forge. Pacotes de recursos também podem ser instalados no Vanilla.",
     "pl": "Aby instalować mody, wybierz instancję z programem ładującym, np. Fabric lub Forge. Paczki zasobów można też instalować w Vanilla.",
-    "zh-CN": "安装模组需要选择带有 Fabric、Forge 等加载器的实例。资源包也可安装在原版中。"
+    "zh-CN": "安装模组需要选择带有 Fabric、Forge 等加载器的实例。资源包也可安装在原版中。",
+    "ja": "MOD を導入するには、Fabric や Forge などのローダーを使用するインスタンスを選んでください。リソースパックは Vanilla にも導入できます。",
+    "ar": "لتثبيت المودات، اختر نسخة تستخدم محمّلًا مثل Fabric أو Forge. ويمكن تثبيت حزم الموارد في Vanilla أيضًا."
   },
   "Ещё": {
     "en": "More",
@@ -2288,7 +2794,9 @@
     "fr": "Plus",
     "pt-BR": "Mais",
     "pl": "Więcej",
-    "zh-CN": "更多"
+    "zh-CN": "更多",
+    "ja": "もっと見る",
+    "ar": "المزيد"
   },
   "Для выбранного выпуска пока нельзя подтвердить встроенную поддержку Steam. Точную версию Minecraft и загрузчик проверим после чтения файла сборки.": {
     "en": "Built-in Steam support is not yet confirmed for this release. The exact Minecraft version and loader will be checked after reading the instance file.",
@@ -2297,7 +2805,9 @@
     "fr": "La prise en charge Steam intégrée n’est pas encore confirmée pour cette version. La version exacte de Minecraft et le chargeur seront vérifiés après lecture du fichier de l’instance.",
     "pt-BR": "O suporte integrado ao Steam ainda não foi confirmado para esta versão. A versão exata do Minecraft e o carregador serão verificados após ler o arquivo da instância.",
     "pl": "Wbudowana obsługa Steam nie jest jeszcze potwierdzona dla tego wydania. Dokładna wersja Minecraft i program ładujący zostaną sprawdzone po odczytaniu pliku instancji.",
-    "zh-CN": "尚未确认此版本是否支持内置 Steam 连接。读取实例文件后将检查准确的 Minecraft 版本和加载器。"
+    "zh-CN": "尚未确认此版本是否支持内置 Steam 连接。读取实例文件后将检查准确的 Minecraft 版本和加载器。",
+    "ja": "このリリースの内蔵 Steam 対応はまだ確認されていません。インスタンスのファイルを読み込んだ後、Minecraft のバージョンとローダーを確認します。",
+    "ar": "لم يُؤكَّد دعم Steam المضمّن لهذا الإصدار بعد. سيُفحص إصدار Minecraft والمحمّل بدقة بعد قراءة ملف النسخة."
   },
   "К сожалению, для этой версии Minecraft и выбранного загрузчика нет совместимого встроенного подключения через Steam.": {
     "en": "Unfortunately, this Minecraft version and loader have no compatible built-in Steam connection.",
@@ -2306,7 +2816,9 @@
     "fr": "Cette version de Minecraft et ce chargeur n’ont malheureusement pas de connexion Steam intégrée compatible.",
     "pt-BR": "Infelizmente, esta versão do Minecraft e o carregador escolhido não têm conexão integrada compatível com o Steam.",
     "pl": "Niestety ta wersja Minecraft i wybrany program ładujący nie mają zgodnego wbudowanego połączenia przez Steam.",
-    "zh-CN": "很抱歉，此 Minecraft 版本和所选加载器没有兼容的内置 Steam 连接。"
+    "zh-CN": "很抱歉，此 Minecraft 版本和所选加载器没有兼容的内置 Steam 连接。",
+    "ja": "この Minecraft バージョンとローダーに対応する内蔵 Steam 接続はありません。",
+    "ar": "للأسف، لا يوجد اتصال Steam مضمّن متوافق مع إصدار Minecraft والمحمّل هذين."
   },
   "Игра без подключения через Steam": {
     "en": "Play without Steam connection",
@@ -2315,7 +2827,9 @@
     "fr": "Jouer sans connexion Steam",
     "pt-BR": "Jogar sem conexão pelo Steam",
     "pl": "Graj bez połączenia przez Steam",
-    "zh-CN": "不通过 Steam 连接游玩"
+    "zh-CN": "不通过 Steam 连接游玩",
+    "ja": "Steam 接続なしでプレイ",
+    "ar": "اللعب دون اتصال Steam"
   },
   "Закрыть предупреждение": {
     "en": "Close warning",
@@ -2324,7 +2838,9 @@
     "fr": "Fermer l’avertissement",
     "pt-BR": "Fechar aviso",
     "pl": "Zamknij ostrzeżenie",
-    "zh-CN": "关闭警告"
+    "zh-CN": "关闭警告",
+    "ja": "警告を閉じる",
+    "ar": "إغلاق التحذير"
   },
   "Приносим извинения за неудобство. Вы можете продолжить без него: играть в одиночном режиме, на обычных серверах или по локальной сети, а также использовать другие способы подключения.": {
     "en": "Sorry for the inconvenience. You can continue without it: play solo, on regular servers or over a local network, or use other connection methods.",
@@ -2333,7 +2849,9 @@
     "fr": "Désolé pour ce désagrément. Tu peux continuer sans cette fonction : jouer en solo, sur des serveurs classiques ou en réseau local, ou utiliser une autre méthode de connexion.",
     "pt-BR": "Desculpe pelo inconveniente. Você pode continuar sem esse recurso: jogar sozinho, em servidores comuns ou na rede local, ou usar outras formas de conexão.",
     "pl": "Przepraszamy za niedogodność. Możesz grać bez tej funkcji: samodzielnie, na zwykłych serwerach lub w sieci lokalnej, albo użyć innych sposobów połączenia.",
-    "zh-CN": "抱歉给你带来不便。你仍可游玩单人模式、普通服务器或局域网，也可以使用其他连接方式。"
+    "zh-CN": "抱歉给你带来不便。你仍可游玩单人模式、普通服务器或局域网，也可以使用其他连接方式。",
+    "ja": "ご不便をおかけします。Steam 接続なしでも、シングルプレイ、通常のサーバー、LAN、その他の接続方法でプレイできます。",
+    "ar": "نعتذر عن الإزعاج. يمكنك المتابعة بدونه: اللعب الفردي أو الخوادم العادية أو الشبكة المحلية أو طرق الاتصال الأخرى."
   },
   "Отсутствие поддержки Steam не мешает установке и запуску самой игры.": {
     "en": "Lack of Steam support does not prevent installing or launching the game.",
@@ -2342,7 +2860,9 @@
     "fr": "L’absence de prise en charge Steam n’empêche pas l’installation ni le lancement du jeu.",
     "pt-BR": "A falta de suporte ao Steam não impede a instalação nem a execução do jogo.",
     "pl": "Brak obsługi Steam nie uniemożliwia instalacji ani uruchomienia gry.",
-    "zh-CN": "不支持 Steam 不会影响游戏的安装和启动。"
+    "zh-CN": "不支持 Steam 不会影响游戏的安装和启动。",
+    "ja": "Steam に対応していなくても、ゲームのインストールと起動は可能です。",
+    "ar": "عدم دعم Steam لا يمنع تثبيت اللعبة أو تشغيلها."
   },
   "Продолжить без Steam": {
     "en": "Continue without Steam",
@@ -2351,7 +2871,9 @@
     "fr": "Continuer sans Steam",
     "pt-BR": "Continuar sem Steam",
     "pl": "Kontynuuj bez Steam",
-    "zh-CN": "不使用 Steam 并继续"
+    "zh-CN": "不使用 Steam 并继续",
+    "ja": "Steam なしで続行",
+    "ar": "المتابعة دون Steam"
   },
   "· уже в сборке": {
     "en": "· already in instance",
@@ -2360,7 +2882,9 @@
     "fr": "· déjà dans l’instance",
     "pt-BR": "· já na instância",
     "pl": "· już w instancji",
-    "zh-CN": "· 实例中已有"
+    "zh-CN": "· 实例中已有",
+    "ja": "· インスタンス内に存在",
+    "ar": "· موجود في النسخة"
   },
   "Конфликты в этой сборке": {
     "en": "Conflicts in this instance",
@@ -2369,7 +2893,9 @@
     "fr": "Conflits dans cette instance",
     "pt-BR": "Conflitos nesta instância",
     "pl": "Konflikty w tej instancji",
-    "zh-CN": "此实例中的冲突"
+    "zh-CN": "此实例中的冲突",
+    "ja": "このインスタンスの競合",
+    "ar": "التعارضات في هذه النسخة"
   },
   "Предупреждения": {
     "en": "Warnings",
@@ -2378,7 +2904,9 @@
     "fr": "Avertissements",
     "pt-BR": "Avisos",
     "pl": "Ostrzeżenia",
-    "zh-CN": "警告"
+    "zh-CN": "警告",
+    "ja": "警告",
+    "ar": "التحذيرات"
   },
   "Нужно добавить в сборку": {
     "en": "Needs to be added to instance",
@@ -2387,7 +2915,9 @@
     "fr": "À ajouter à l’instance",
     "pt-BR": "Precisa ser adicionado à instância",
     "pl": "Do dodania do instancji",
-    "zh-CN": "需要添加到实例"
+    "zh-CN": "需要添加到实例",
+    "ja": "インスタンスへの追加が必要",
+    "ar": "يلزم إضافتها إلى النسخة"
   },
   "Будут установлены вместе": {
     "en": "Will be installed together",
@@ -2396,7 +2926,9 @@
     "fr": "Seront installés ensemble",
     "pt-BR": "Serão instalados juntos",
     "pl": "Zostaną zainstalowane razem",
-    "zh-CN": "将一同安装"
+    "zh-CN": "将一同安装",
+    "ja": "一緒にインストール",
+    "ar": "ستُثبَّت معًا"
   },
   "Обязательные зависимости уже в сборке": {
     "en": "Required dependencies already in instance",
@@ -2405,7 +2937,9 @@
     "fr": "Dépendances requises déjà dans l’instance",
     "pt-BR": "Dependências obrigatórias já na instância",
     "pl": "Wymagane zależności są już w instancji",
-    "zh-CN": "必需依赖项已在实例中"
+    "zh-CN": "必需依赖项已在实例中",
+    "ja": "インスタンスにある必須の依存関係",
+    "ar": "الاعتماديات المطلوبة الموجودة في النسخة"
   },
   "Рекомендуемые дополнения": {
     "en": "Recommended add-ons",
@@ -2414,7 +2948,9 @@
     "fr": "Extensions recommandées",
     "pt-BR": "Complementos recomendados",
     "pl": "Zalecane dodatki",
-    "zh-CN": "推荐附加内容"
+    "zh-CN": "推荐附加内容",
+    "ja": "推奨アドオン",
+    "ar": "الإضافات الموصى بها"
   },
   "Необязательные дополнения": {
     "en": "Optional add-ons",
@@ -2423,7 +2959,9 @@
     "fr": "Extensions facultatives",
     "pt-BR": "Complementos opcionais",
     "pl": "Opcjonalne dodatki",
-    "zh-CN": "可选附加内容"
+    "zh-CN": "可选附加内容",
+    "ja": "任意のアドオン",
+    "ar": "الإضافات الاختيارية"
   },
   "Встроены в выпуск": {
     "en": "Bundled with release",
@@ -2432,7 +2970,9 @@
     "fr": "Inclus dans la version",
     "pt-BR": "Incluídos na versão",
     "pl": "Dołączone do wydania",
-    "zh-CN": "版本中已内置"
+    "zh-CN": "版本中已内置",
+    "ja": "リリースに同梱",
+    "ar": "مضمّنة مع الإصدار"
   },
   "Дополнение уже установлено в этой сборке. Обновления доступны в разделе обслуживания сборки.": {
     "en": "This add-on is already installed in the instance. Updates are available in instance maintenance.",
@@ -2441,7 +2981,9 @@
     "fr": "Cette extension est déjà installée dans l’instance. Les mises à jour sont disponibles dans sa maintenance.",
     "pt-BR": "Este complemento já está instalado na instância. As atualizações estão na manutenção da instância.",
     "pl": "Ten dodatek jest już zainstalowany w instancji. Aktualizacje są dostępne w sekcji konserwacji instancji.",
-    "zh-CN": "此附加内容已安装在实例中。可在实例维护中查看更新。"
+    "zh-CN": "此附加内容已安装在实例中。可在实例维护中查看更新。",
+    "ja": "このアドオンはインストール済みです。更新はインスタンスのメンテナンスから行えます。",
+    "ar": "هذه الإضافة مثبّتة بالفعل في النسخة. تتوفر التحديثات ضمن صيانة النسخة."
   },
   "Проверяем зависимости и совместимость…": {
     "en": "Checking dependencies and compatibility…",
@@ -2450,7 +2992,9 @@
     "fr": "Vérification des dépendances et de la compatibilité…",
     "pt-BR": "Verificando dependências e compatibilidade…",
     "pl": "Sprawdzanie zależności i zgodności…",
-    "zh-CN": "正在检查依赖项和兼容性…"
+    "zh-CN": "正在检查依赖项和兼容性…",
+    "ja": "依存関係と互換性を確認しています…",
+    "ar": "جارٍ فحص الاعتماديات والتوافق…"
   },
   "Заявленных конфликтов и дополнительных зависимостей не найдено.": {
     "en": "No declared conflicts or additional dependencies found.",
@@ -2459,7 +3003,9 @@
     "fr": "Aucun conflit déclaré ni dépendance supplémentaire trouvé.",
     "pt-BR": "Nenhum conflito declarado ou dependência adicional encontrado.",
     "pl": "Nie znaleziono zadeklarowanych konfliktów ani dodatkowych zależności.",
-    "zh-CN": "未找到声明的冲突或额外依赖项。"
+    "zh-CN": "未找到声明的冲突或额外依赖项。",
+    "ja": "明示された競合や追加の依存関係は見つかりませんでした。",
+    "ar": "لم تُعثر على تعارضات معلنة أو اعتماديات إضافية."
   },
   "Проверка мода": {
     "en": "Check mod",
@@ -2468,7 +3014,9 @@
     "fr": "Vérifier le mod",
     "pt-BR": "Verificar mod",
     "pl": "Sprawdź mod",
-    "zh-CN": "检查模组"
+    "zh-CN": "检查模组",
+    "ja": "MOD を確認",
+    "ar": "فحص المود"
   },
   "Пропустить": {
     "en": "Skip",
@@ -2477,7 +3025,9 @@
     "fr": "Ignorer",
     "pt-BR": "Pular",
     "pl": "Pomiń",
-    "zh-CN": "跳过"
+    "zh-CN": "跳过",
+    "ja": "スキップ",
+    "ar": "تخطي"
   },
   "Подобрать зависимости": {
     "en": "Resolve dependencies",
@@ -2486,7 +3036,9 @@
     "fr": "Résoudre les dépendances",
     "pt-BR": "Resolver dependências",
     "pl": "Dobierz zależności",
-    "zh-CN": "匹配依赖项"
+    "zh-CN": "匹配依赖项",
+    "ja": "依存関係を解決",
+    "ar": "حل الاعتماديات"
   },
   "Загружаем зависимости и проверяем мод…": {
     "en": "Loading dependencies and checking mod…",
@@ -2495,7 +3047,9 @@
     "fr": "Chargement des dépendances et vérification du mod…",
     "pt-BR": "Carregando dependências e verificando o mod…",
     "pl": "Wczytywanie zależności i sprawdzanie moda…",
-    "zh-CN": "正在加载依赖项并检查模组…"
+    "zh-CN": "正在加载依赖项并检查模组…",
+    "ja": "依存関係を読み込み、MOD を確認しています…",
+    "ar": "جارٍ تحميل الاعتماديات وفحص المود…"
   },
   "Подбираем совместимые зависимости…": {
     "en": "Finding compatible dependencies…",
@@ -2504,7 +3058,9 @@
     "fr": "Recherche de dépendances compatibles…",
     "pt-BR": "Buscando dependências compatíveis…",
     "pl": "Dobieranie zgodnych zależności…",
-    "zh-CN": "正在匹配兼容的依赖项…"
+    "zh-CN": "正在匹配兼容的依赖项…",
+    "ja": "対応する依存関係を探しています…",
+    "ar": "جارٍ البحث عن اعتماديات متوافقة…"
   },
   "Установить мод с зависимостями": {
     "en": "Install mod with dependencies",
@@ -2513,7 +3069,9 @@
     "fr": "Installer le mod avec ses dépendances",
     "pt-BR": "Instalar mod com dependências",
     "pl": "Zainstaluj mod z zależnościami",
-    "zh-CN": "安装模组及其依赖项"
+    "zh-CN": "安装模组及其依赖项",
+    "ja": "依存関係も含めて MOD をインストール",
+    "ar": "تثبيت المود مع اعتمادياته"
   },
   "Повторить подбор": {
     "en": "Retry dependency selection",
@@ -2522,7 +3080,9 @@
     "fr": "Réessayer la résolution",
     "pt-BR": "Tentar resolver novamente",
     "pl": "Ponów dobieranie",
-    "zh-CN": "重新匹配"
+    "zh-CN": "重新匹配",
+    "ja": "依存関係の選択を再試行",
+    "ar": "إعادة محاولة اختيار الاعتماديات"
   },
   "Подтвердить установку": {
     "en": "Confirm installation",
@@ -2531,7 +3091,9 @@
     "fr": "Confirmer l’installation",
     "pt-BR": "Confirmar instalação",
     "pl": "Potwierdź instalację",
-    "zh-CN": "确认安装"
+    "zh-CN": "确认安装",
+    "ja": "インストールを確認",
+    "ar": "تأكيد التثبيت"
   },
   "В скачанных файлах для сборки «": {
     "en": "Downloaded files for instance «",
@@ -2540,7 +3102,9 @@
     "fr": "Dans les fichiers téléchargés de l’instance «",
     "pt-BR": "Nos arquivos baixados para a instância «",
     "pl": "W pobranych plikach instancji «",
-    "zh-CN": "实例 «"
+    "zh-CN": "实例 «",
+    "ja": "インスタンス «",
+    "ar": "الملفات المنزّلة للنسخة «"
   },
   "» обнаружены дополнительные условия.": {
     "en": "» have additional requirements.",
@@ -2549,7 +3113,9 @@
     "fr": "», des conditions supplémentaires ont été détectées.",
     "pt-BR": "» foram encontrados requisitos adicionais.",
     "pl": "» wykryto dodatkowe wymagania.",
-    "zh-CN": "» 的已下载文件存在额外要求。"
+    "zh-CN": "» 的已下载文件存在额外要求。",
+    "ja": "» のダウンロード済みファイルには追加の要件があります。",
+    "ar": "» لها متطلبات إضافية."
   },
   "Мир может зависеть от этого датапака. После отключения или удаления мир может загрузиться с ошибкой или потерять связанные данные.": {
     "en": "The world may depend on this data pack. Disabling or removing it could cause loading errors or loss of related data.",
@@ -2558,7 +3124,9 @@
     "fr": "Le monde peut dépendre de ce pack de données. Sa désactivation ou suppression peut provoquer des erreurs de chargement ou la perte de données associées.",
     "pt-BR": "O mundo pode depender deste pacote de dados. Desativá-lo ou removê-lo pode causar erros ao carregar ou perda de dados relacionados.",
     "pl": "Świat może zależeć od tego pakietu danych. Wyłączenie lub usunięcie może spowodować błędy wczytywania lub utratę powiązanych danych.",
-    "zh-CN": "世界可能依赖此数据包。禁用或删除它可能导致世界加载错误或相关数据丢失。"
+    "zh-CN": "世界可能依赖此数据包。禁用或删除它可能导致世界加载错误或相关数据丢失。",
+    "ja": "ワールドがこのデータパックに依存している可能性があります。無効化や削除により、読み込みエラーや関連データの損失が起こる場合があります。",
+    "ar": "قد يعتمد العالم على حزمة البيانات هذه. قد يؤدي تعطيلها أو إزالتها إلى أخطاء عند التحميل أو فقدان بيانات مرتبطة بها."
   },
   "Мир «": {
     "en": "World «",
@@ -2567,7 +3135,9 @@
     "fr": "Monde «",
     "pt-BR": "Mundo «",
     "pl": "Świat «",
-    "zh-CN": "世界 «"
+    "zh-CN": "世界 «",
+    "ja": "ワールド «",
+    "ar": "العالم «"
   },
   "Создать резервную копию этого мира перед изменением": {
     "en": "Back up this world before changing it",
@@ -2576,7 +3146,9 @@
     "fr": "Sauvegarder ce monde avant la modification",
     "pt-BR": "Fazer backup deste mundo antes da alteração",
     "pl": "Utwórz kopię tego świata przed zmianą",
-    "zh-CN": "更改前备份此世界"
+    "zh-CN": "更改前备份此世界",
+    "ja": "変更前にこのワールドをバックアップ",
+    "ar": "نسخ هذا العالم احتياطيًا قبل تعديله"
   },
   "Создать копии всех миров этой сборки и точку восстановления сборки": {
     "en": "Back up every world in this instance and create an instance restore point",
@@ -2585,7 +3157,9 @@
     "fr": "Sauvegarder tous les mondes de cette instance et créer un point de restauration",
     "pt-BR": "Fazer backup de todos os mundos desta instância e criar um ponto de restauração",
     "pl": "Utwórz kopie wszystkich światów tej instancji i punkt przywracania instancji",
-    "zh-CN": "备份此实例中的所有世界并创建实例还原点"
+    "zh-CN": "备份此实例中的所有世界并创建实例还原点",
+    "ja": "このインスタンスの全ワールドをバックアップし、インスタンスの復元ポイントを作成",
+    "ar": "نسخ كل عوالم هذه النسخة احتياطيًا وإنشاء نقطة استعادة للنسخة"
   },
   "Я понимаю риск для сохранённых миров и хочу продолжить": {
     "en": "I understand the risk to saved worlds and want to continue",
@@ -2594,7 +3168,9 @@
     "fr": "Je comprends le risque pour les mondes sauvegardés et souhaite continuer",
     "pt-BR": "Entendo o risco para os mundos salvos e quero continuar",
     "pl": "Rozumiem ryzyko dla zapisanych światów i chcę kontynuować",
-    "zh-CN": "我了解已保存世界面临的风险，并希望继续"
+    "zh-CN": "我了解已保存世界面临的风险，并希望继续",
+    "ja": "保存済みワールドへのリスクを理解したうえで続行する",
+    "ar": "أفهم المخاطر على العوالم المحفوظة وأريد المتابعة"
   },
   "Читаем датапаки сборки…": {
     "en": "Reading instance data packs…",
@@ -2603,7 +3179,9 @@
     "fr": "Lecture des packs de données de l’instance…",
     "pt-BR": "Lendo pacotes de dados da instância…",
     "pl": "Odczytywanie pakietów danych instancji…",
-    "zh-CN": "正在读取实例数据包…"
+    "zh-CN": "正在读取实例数据包…",
+    "ja": "インスタンスのデータパックを読み込んでいます…",
+    "ar": "جارٍ قراءة حزم بيانات النسخة…"
   },
   "Датапаки сборки": {
     "en": "Instance data packs",
@@ -2612,7 +3190,9 @@
     "fr": "Packs de données de l’instance",
     "pt-BR": "Pacotes de dados da instância",
     "pl": "Pakiety danych instancji",
-    "zh-CN": "实例数据包"
+    "zh-CN": "实例数据包",
+    "ja": "インスタンスのデータパック",
+    "ar": "حزم بيانات النسخة"
   },
   "Читаем датапаки…": {
     "en": "Reading data packs…",
@@ -2621,7 +3201,9 @@
     "fr": "Lecture des packs de données…",
     "pt-BR": "Lendo pacotes de dados…",
     "pl": "Odczytywanie pakietów danych…",
-    "zh-CN": "正在读取数据包…"
+    "zh-CN": "正在读取数据包…",
+    "ja": "データパックを読み込んでいます…",
+    "ar": "جارٍ قراءة حزم البيانات…"
   },
   "Совместимость не подтверждена": {
     "en": "Compatibility not confirmed",
@@ -2630,7 +3212,9 @@
     "fr": "Compatibilité non confirmée",
     "pt-BR": "Compatibilidade não confirmada",
     "pl": "Zgodność niepotwierdzona",
-    "zh-CN": "兼容性尚未确认"
+    "zh-CN": "兼容性尚未确认",
+    "ja": "互換性未確認",
+    "ar": "التوافق غير مؤكد"
   },
   "Файл отключён": {
     "en": "File disabled",
@@ -2639,7 +3223,9 @@
     "fr": "Fichier désactivé",
     "pt-BR": "Arquivo desativado",
     "pl": "Plik wyłączony",
-    "zh-CN": "文件已禁用"
+    "zh-CN": "文件已禁用",
+    "ja": "ファイル無効",
+    "ar": "الملف معطّل"
   },
   "Применение не подтверждено": {
     "en": "Application not confirmed",
@@ -2648,7 +3234,9 @@
     "fr": "Application non confirmée",
     "pt-BR": "Aplicação não confirmada",
     "pl": "Zastosowanie niepotwierdzone",
-    "zh-CN": "尚未确认是否应用"
+    "zh-CN": "尚未确认是否应用",
+    "ja": "適用未確認",
+    "ar": "التطبيق غير مؤكد"
   },
   "Общий пакет": {
     "en": "Shared pack",
@@ -2657,7 +3245,9 @@
     "fr": "Pack commun",
     "pt-BR": "Pacote compartilhado",
     "pl": "Wspólny pakiet",
-    "zh-CN": "共用数据包"
+    "zh-CN": "共用数据包",
+    "ja": "共有パック",
+    "ar": "حزمة مشتركة"
   },
   "Установлен": {
     "en": "Installed",
@@ -2666,7 +3256,9 @@
     "fr": "Installé",
     "pt-BR": "Instalado",
     "pl": "Zainstalowano",
-    "zh-CN": "已安装"
+    "zh-CN": "已安装",
+    "ja": "導入済み",
+    "ar": "مثبّت"
   },
   "Включить для всех миров": {
     "en": "Enable for all worlds",
@@ -2675,7 +3267,9 @@
     "fr": "Activer pour tous les mondes",
     "pt-BR": "Ativar para todos os mundos",
     "pl": "Włącz we wszystkich światach",
-    "zh-CN": "为所有世界启用"
+    "zh-CN": "为所有世界启用",
+    "ja": "全ワールドで有効化",
+    "ar": "تفعيل لجميع العوالم"
   },
   "Удалить из всех миров": {
     "en": "Remove from all worlds",
@@ -2684,7 +3278,9 @@
     "fr": "Supprimer de tous les mondes",
     "pt-BR": "Remover de todos os mundos",
     "pl": "Usuń ze wszystkich światów",
-    "zh-CN": "从所有世界中删除"
+    "zh-CN": "从所有世界中删除",
+    "ja": "全ワールドから削除",
+    "ar": "إزالة من جميع العوالم"
   },
   "Конфигурация автора": {
     "en": "Author’s configuration",
@@ -2693,7 +3289,9 @@
     "fr": "Configuration de l’auteur",
     "pt-BR": "Configuração do autor",
     "pl": "Konfiguracja autora",
-    "zh-CN": "作者配置"
+    "zh-CN": "作者配置",
+    "ja": "作者の構成",
+    "ar": "تكوين المؤلف"
   },
   "Только чтение": {
     "en": "Read-only",
@@ -2702,7 +3300,9 @@
     "fr": "Lecture seule",
     "pt-BR": "Somente leitura",
     "pl": "Tylko do odczytu",
-    "zh-CN": "只读"
+    "zh-CN": "只读",
+    "ja": "読み取り専用",
+    "ar": "للقراءة فقط"
   },
   "· Генерация мира": {
     "en": "· World generation",
@@ -2711,7 +3311,9 @@
     "fr": "· Génération du monde",
     "pt-BR": "· Geração do mundo",
     "pl": "· Generowanie świata",
-    "zh-CN": "· 世界生成"
+    "zh-CN": "· 世界生成",
+    "ja": "· ワールド生成",
+    "ar": "· توليد العوالم"
   },
   "Не удалось прочитать этот мир.": {
     "en": "Could not read this world.",
@@ -2720,7 +3322,9 @@
     "fr": "Impossible de lire ce monde.",
     "pt-BR": "Não foi possível ler este mundo.",
     "pl": "Nie udało się odczytać tego świata.",
-    "zh-CN": "无法读取此世界。"
+    "zh-CN": "无法读取此世界。",
+    "ja": "このワールドを読み込めませんでした。",
+    "ar": "تعذرت قراءة هذا العالم."
   },
   "Датапаков нет": {
     "en": "No data packs",
@@ -2729,7 +3333,9 @@
     "fr": "Aucun pack de données",
     "pt-BR": "Nenhum pacote de dados",
     "pl": "Brak pakietów danych",
-    "zh-CN": "没有数据包"
+    "zh-CN": "没有数据包",
+    "ja": "データパックなし",
+    "ar": "لا توجد حزم بيانات"
   },
   "Выйди из Minecraft этой сборки перед изменением датапаков.": {
     "en": "Exit Minecraft for this instance before changing data packs.",
@@ -2738,7 +3344,9 @@
     "fr": "Quitte Minecraft pour cette instance avant de modifier les packs de données.",
     "pt-BR": "Feche o Minecraft desta instância antes de alterar os pacotes de dados.",
     "pl": "Zamknij Minecraft tej instancji przed zmianą pakietów danych.",
-    "zh-CN": "修改数据包前，请退出此实例的 Minecraft。"
+    "zh-CN": "修改数据包前，请退出此实例的 Minecraft。",
+    "ja": "データパックを変更する前に、このインスタンスの Minecraft を終了してください。",
+    "ar": "أغلق Minecraft لهذه النسخة قبل تغيير حزم البيانات."
   },
   "Добавить": {
     "en": "Add",
@@ -2747,7 +3355,9 @@
     "fr": "Ajouter",
     "pt-BR": "Adicionar",
     "pl": "Dodaj",
-    "zh-CN": "添加"
+    "zh-CN": "添加",
+    "ja": "追加",
+    "ar": "إضافة"
   },
   "Выбери мир в списке": {
     "en": "Select a world in the list",
@@ -2756,7 +3366,9 @@
     "fr": "Sélectionne un monde dans la liste",
     "pt-BR": "Selecione um mundo na lista",
     "pl": "Wybierz świat z listy",
-    "zh-CN": "在列表中选择世界"
+    "zh-CN": "在列表中选择世界",
+    "ja": "一覧からワールドを選択",
+    "ar": "اختر عالمًا من القائمة"
   },
   "Обновить": {
     "en": "Refresh",
@@ -2765,7 +3377,9 @@
     "fr": "Actualiser",
     "pt-BR": "Atualizar",
     "pl": "Odśwież",
-    "zh-CN": "刷新"
+    "zh-CN": "刷新",
+    "ja": "更新",
+    "ar": "تحديث"
   },
   "В этой сборке пока нет сохранённых миров.": {
     "en": "No saved worlds in this instance yet.",
@@ -2774,7 +3388,9 @@
     "fr": "Cette instance n’a pas encore de mondes sauvegardés.",
     "pt-BR": "Esta instância ainda não tem mundos salvos.",
     "pl": "Ta instancja nie ma jeszcze zapisanych światów.",
-    "zh-CN": "此实例中尚无已保存的世界。"
+    "zh-CN": "此实例中尚无已保存的世界。",
+    "ja": "このインスタンスには保存済みワールドがまだありません。",
+    "ar": "لا توجد عوالم محفوظة في هذه النسخة بعد."
   },
   "Общие пакеты сборки": {
     "en": "Shared instance packs",
@@ -2783,7 +3399,9 @@
     "fr": "Packs communs de l’instance",
     "pt-BR": "Pacotes compartilhados da instância",
     "pl": "Wspólne pakiety instancji",
-    "zh-CN": "实例共用数据包"
+    "zh-CN": "实例共用数据包",
+    "ja": "インスタンス共通のパック",
+    "ar": "حزم النسخة المشتركة"
   },
   "Миры сборки": {
     "en": "Instance worlds",
@@ -2792,7 +3410,9 @@
     "fr": "Mondes de l’instance",
     "pt-BR": "Mundos da instância",
     "pl": "Światy instancji",
-    "zh-CN": "实例中的世界"
+    "zh-CN": "实例中的世界",
+    "ja": "インスタンスのワールド",
+    "ar": "عوالم النسخة"
   },
   "Ответ относится к другой сборке или миру. Открой датапаки ещё раз.": {
     "en": "The response belongs to another instance or world. Reopen data packs.",
@@ -2801,7 +3421,9 @@
     "fr": "La réponse concerne une autre instance ou un autre monde. Rouvre les packs de données.",
     "pt-BR": "A resposta pertence a outra instância ou mundo. Reabra os pacotes de dados.",
     "pl": "Odpowiedź dotyczy innej instancji lub świata. Otwórz ponownie pakiety danych.",
-    "zh-CN": "响应属于其他实例或世界。请重新打开数据包。"
+    "zh-CN": "响应属于其他实例或世界。请重新打开数据包。",
+    "ja": "応答は別のインスタンスかワールドに対応しています。データパックを開き直してください。",
+    "ar": "تخص الاستجابة نسخة أو عالمًا آخر. أعد فتح حزم البيانات."
   },
   "Установка недоступна. Исправь указанные причины и выбери пакет заново.": {
     "en": "Installation unavailable. Fix the listed issues and select the pack again.",
@@ -2810,7 +3432,9 @@
     "fr": "Installation indisponible. Corrige les problèmes indiqués et sélectionne à nouveau le pack.",
     "pt-BR": "Instalação indisponível. Corrija os problemas indicados e selecione o pacote novamente.",
     "pl": "Instalacja niedostępna. Usuń wskazane przyczyny i wybierz pakiet ponownie.",
-    "zh-CN": "安装不可用。请解决列出的问题后重新选择数据包。"
+    "zh-CN": "安装不可用。请解决列出的问题后重新选择数据包。",
+    "ja": "インストールできません。表示された問題を修正し、パックを選び直してください。",
+    "ar": "التثبيت غير متاح. أصلح المشكلات المذكورة ثم اختر الحزمة مجددًا."
   },
   "Установить датапак": {
     "en": "Install data pack",
@@ -2819,7 +3443,9 @@
     "fr": "Installer le pack de données",
     "pt-BR": "Instalar pacote de dados",
     "pl": "Zainstaluj pakiet danych",
-    "zh-CN": "安装数据包"
+    "zh-CN": "安装数据包",
+    "ja": "データパックをインストール",
+    "ar": "تثبيت حزمة بيانات"
   },
   "Проверка перед установкой": {
     "en": "Pre-installation check",
@@ -2828,7 +3454,9 @@
     "fr": "Vérification avant installation",
     "pt-BR": "Verificação antes da instalação",
     "pl": "Sprawdzanie przed instalacją",
-    "zh-CN": "安装前检查"
+    "zh-CN": "安装前检查",
+    "ja": "インストール前の確認",
+    "ar": "الفحص قبل التثبيت"
   },
   "Назначение:": {
     "en": "Destination:",
@@ -2837,7 +3465,9 @@
     "fr": "Destination :",
     "pt-BR": "Destino:",
     "pl": "Miejsce docelowe:",
-    "zh-CN": "目标："
+    "zh-CN": "目标：",
+    "ja": "インストール先：",
+    "ar": "الوجهة:"
   },
   "Выбери ZIP-архив датапака размером до 512 МБ.": {
     "en": "Choose a data pack ZIP archive no larger than 512 MB.",
@@ -2846,7 +3476,9 @@
     "fr": "Choisis une archive ZIP de pack de données de 512 Mo maximum.",
     "pt-BR": "Escolha um ZIP de pacote de dados de até 512 MB.",
     "pl": "Wybierz archiwum ZIP pakietu danych o rozmiarze do 512 MB.",
-    "zh-CN": "请选择不超过 512 MB 的数据包 ZIP 压缩包。"
+    "zh-CN": "请选择不超过 512 MB 的数据包 ZIP 压缩包。",
+    "ja": "512 MB 以下のデータパック ZIP を選んでください。",
+    "ar": "اختر أرشيف ZIP لحزمة بيانات لا يتجاوز 512 ميغابايت."
   },
   "Проверяем датапак…": {
     "en": "Checking data pack…",
@@ -2855,7 +3487,9 @@
     "fr": "Vérification du pack de données…",
     "pt-BR": "Verificando pacote de dados…",
     "pl": "Sprawdzanie pakietu danych…",
-    "zh-CN": "正在检查数据包…"
+    "zh-CN": "正在检查数据包…",
+    "ja": "データパックを確認しています…",
+    "ar": "جارٍ فحص حزمة البيانات…"
   },
   "Читаем pack.mcmeta, проверяем совместимость и конфликты имён.": {
     "en": "Reading pack.mcmeta, checking compatibility and name conflicts.",
@@ -2864,7 +3498,9 @@
     "fr": "Lecture de pack.mcmeta, vérification de la compatibilité et des conflits de noms.",
     "pt-BR": "Lendo pack.mcmeta e verificando compatibilidade e conflitos de nomes.",
     "pl": "Odczytywanie pack.mcmeta, sprawdzanie zgodności i konfliktów nazw.",
-    "zh-CN": "正在读取 pack.mcmeta，检查兼容性和名称冲突。"
+    "zh-CN": "正在读取 pack.mcmeta，检查兼容性和名称冲突。",
+    "ja": "pack.mcmeta を読み込み、互換性と名前の競合を確認しています。",
+    "ar": "جارٍ قراءة pack.mcmeta وفحص التوافق وتعارضات الأسماء."
   },
   "Предпросмотр относится к другой сборке или миру. Выбери файл ещё раз.": {
     "en": "The preview belongs to another instance or world. Select the file again.",
@@ -2873,7 +3509,9 @@
     "fr": "L’aperçu concerne une autre instance ou un autre monde. Sélectionne à nouveau le fichier.",
     "pt-BR": "A prévia pertence a outra instância ou mundo. Selecione o arquivo novamente.",
     "pl": "Podgląd dotyczy innej instancji lub świata. Wybierz plik ponownie.",
-    "zh-CN": "预览属于其他实例或世界。请重新选择文件。"
+    "zh-CN": "预览属于其他实例或世界。请重新选择文件。",
+    "ja": "プレビューは別のインスタンスかワールドに対応しています。ファイルを選び直してください。",
+    "ar": "تخص المعاينة نسخة أو عالمًا آخر. اختر الملف مجددًا."
   },
   "Вернуться к датапакам": {
     "en": "Back to data packs",
@@ -2882,7 +3520,9 @@
     "fr": "Retour aux packs de données",
     "pt-BR": "Voltar aos pacotes de dados",
     "pl": "Wróć do pakietów danych",
-    "zh-CN": "返回数据包"
+    "zh-CN": "返回数据包",
+    "ja": "データパックに戻る",
+    "ar": "العودة إلى حزم البيانات"
   },
   "Читаем миры сборки…": {
     "en": "Reading instance worlds…",
@@ -2891,7 +3531,9 @@
     "fr": "Lecture des mondes de l’instance…",
     "pt-BR": "Lendo mundos da instância…",
     "pl": "Odczytywanie światów instancji…",
-    "zh-CN": "正在读取实例中的世界…"
+    "zh-CN": "正在读取实例中的世界…",
+    "ja": "インスタンスのワールドを読み込んでいます…",
+    "ar": "جارٍ قراءة عوالم النسخة…"
   },
   "Удалить датапак из всех миров?": {
     "en": "Remove data pack from all worlds?",
@@ -2900,7 +3542,9 @@
     "fr": "Supprimer le pack de données de tous les mondes ?",
     "pt-BR": "Remover o pacote de dados de todos os mundos?",
     "pl": "Usunąć pakiet danych ze wszystkich światów?",
-    "zh-CN": "从所有世界中删除数据包？"
+    "zh-CN": "从所有世界中删除数据包？",
+    "ja": "全ワールドからデータパックを削除しますか？",
+    "ar": "إزالة حزمة البيانات من جميع العوالم؟"
   },
   "Включить датапак для всех миров?": {
     "en": "Enable data pack for all worlds?",
@@ -2909,7 +3553,9 @@
     "fr": "Activer le pack de données pour tous les mondes ?",
     "pt-BR": "Ativar o pacote de dados para todos os mundos?",
     "pl": "Włączyć pakiet danych we wszystkich światach?",
-    "zh-CN": "为所有世界启用数据包？"
+    "zh-CN": "为所有世界启用数据包？",
+    "ja": "全ワールドでデータパックを有効にしますか？",
+    "ar": "تفعيل حزمة البيانات لجميع العوالم؟"
   },
   "датапак?": {
     "en": "data pack?",
@@ -2918,7 +3564,9 @@
     "fr": "pack de données ?",
     "pt-BR": "pacote de dados?",
     "pl": "pakiet danych?",
-    "zh-CN": "数据包？"
+    "zh-CN": "数据包？",
+    "ja": "データパック？",
+    "ar": "حزمة البيانات؟"
   },
   "Пакет будет доступен при следующей загрузке мира.": {
     "en": "The pack will be available the next time the world loads.",
@@ -2927,7 +3575,9 @@
     "fr": "Le pack sera disponible au prochain chargement du monde.",
     "pt-BR": "O pacote estará disponível na próxima vez que o mundo carregar.",
     "pl": "Pakiet będzie dostępny przy następnym wczytaniu świata.",
-    "zh-CN": "下次加载世界时，此数据包将可用。"
+    "zh-CN": "下次加载世界时，此数据包将可用。",
+    "ja": "次回ワールドを読み込むときにパックが使用されます。",
+    "ar": "ستكون الحزمة متاحة عند تحميل العالم في المرة القادمة."
   },
   "Проверяем общий пакет…": {
     "en": "Checking shared pack…",
@@ -2936,7 +3586,9 @@
     "fr": "Vérification du pack commun…",
     "pt-BR": "Verificando pacote compartilhado…",
     "pl": "Sprawdzanie wspólnego pakietu…",
-    "zh-CN": "正在检查共用数据包…"
+    "zh-CN": "正在检查共用数据包…",
+    "ja": "共有パックを確認しています…",
+    "ar": "جارٍ فحص الحزمة المشتركة…"
   },
   "Ответ относится к другой сборке. Открой датапаки ещё раз.": {
     "en": "The response belongs to another instance. Reopen data packs.",
@@ -2945,7 +3597,9 @@
     "fr": "La réponse concerne une autre instance. Rouvre les packs de données.",
     "pt-BR": "A resposta pertence a outra instância. Reabra os pacotes de dados.",
     "pl": "Odpowiedź dotyczy innej instancji. Otwórz ponownie pakiety danych.",
-    "zh-CN": "响应属于其他实例。请重新打开数据包。"
+    "zh-CN": "响应属于其他实例。请重新打开数据包。",
+    "ja": "応答は別のインスタンスに対応しています。データパックを開き直してください。",
+    "ar": "تخص الاستجابة نسخة أخرى. أعد فتح حزم البيانات."
   },
   "Датапак изменился после открытия списка. Проверь актуальный файл и выбери действие заново.": {
     "en": "The data pack changed since the list was opened. Check the current file and choose the action again.",
@@ -2954,7 +3608,9 @@
     "fr": "Le pack a changé depuis l’ouverture de la liste. Vérifie le fichier actuel et choisis à nouveau l’action.",
     "pt-BR": "O pacote mudou desde que a lista foi aberta. Verifique o arquivo atual e escolha a ação novamente.",
     "pl": "Pakiet danych zmienił się od otwarcia listy. Sprawdź aktualny plik i wybierz działanie ponownie.",
-    "zh-CN": "打开列表后，此数据包已更改。请检查当前文件并重新选择操作。"
+    "zh-CN": "打开列表后，此数据包已更改。请检查当前文件并重新选择操作。",
+    "ja": "一覧を開いてからデータパックが変更されました。現在のファイルを確認し、操作を選び直してください。",
+    "ar": "تغيّرت حزمة البيانات منذ فتح القائمة. افحص الملف الحالي ثم اختر الإجراء مجددًا."
   },
   "Этот датапак сохраняется как часть авторской конфигурации.": {
     "en": "This data pack is kept as part of the author’s configuration.",
@@ -2963,7 +3619,9 @@
     "fr": "Ce pack de données est conservé dans la configuration de l’auteur.",
     "pt-BR": "Este pacote de dados é mantido como parte da configuração do autor.",
     "pl": "Ten pakiet danych jest zachowywany jako część konfiguracji autora.",
-    "zh-CN": "此数据包作为作者配置的一部分保留。"
+    "zh-CN": "此数据包作为作者配置的一部分保留。",
+    "ja": "このデータパックは作者の構成の一部として保持されています。",
+    "ar": "يُحتفظ بحزمة البيانات هذه ضمن تكوين المؤلف."
   },
   "Изменение датапаков сейчас недоступно.": {
     "en": "Changing data packs is currently unavailable.",
@@ -2972,7 +3630,9 @@
     "fr": "La modification des packs de données est actuellement indisponible.",
     "pt-BR": "A alteração de pacotes de dados está indisponível no momento.",
     "pl": "Zmiana pakietów danych jest teraz niedostępna.",
-    "zh-CN": "目前无法修改数据包。"
+    "zh-CN": "目前无法修改数据包。",
+    "ja": "現在、データパックは変更できません。",
+    "ar": "تغيير حزم البيانات غير متاح حاليًا."
   },
   "Подготавливаем изменение…": {
     "en": "Preparing change…",
@@ -2981,7 +3641,9 @@
     "fr": "Préparation de la modification…",
     "pt-BR": "Preparando alteração…",
     "pl": "Przygotowywanie zmiany…",
-    "zh-CN": "正在准备更改…"
+    "zh-CN": "正在准备更改…",
+    "ja": "変更を準備しています…",
+    "ar": "جارٍ تجهيز التغيير…"
   },
   "Сохраняем датапаки": {
     "en": "Saving data packs",
@@ -2990,7 +3652,9 @@
     "fr": "Enregistrement des packs de données",
     "pt-BR": "Salvando pacotes de dados",
     "pl": "Zapisywanie pakietów danych",
-    "zh-CN": "正在保存数据包"
+    "zh-CN": "正在保存数据包",
+    "ja": "データパックを保存中",
+    "ar": "جارٍ حفظ حزم البيانات"
   },
   "Можно закрыть это окно: подтверждённая операция продолжится в лаунчере.": {
     "en": "You can close this window: the confirmed operation will continue in the launcher.",
@@ -2999,7 +3663,9 @@
     "fr": "Tu peux fermer cette fenêtre : l’opération confirmée continuera dans le lanceur.",
     "pt-BR": "Você pode fechar esta janela: a operação confirmada continuará no launcher.",
     "pl": "Możesz zamknąć to okno: potwierdzona operacja będzie kontynuowana w launcherze.",
-    "zh-CN": "可以关闭此窗口：已确认的操作将在启动器中继续。"
+    "zh-CN": "可以关闭此窗口：已确认的操作将在启动器中继续。",
+    "ja": "このウィンドウは閉じてもかまいません。確認済みの操作はランチャーで続行します。",
+    "ar": "يمكنك إغلاق هذه النافذة: ستستمر العملية المؤكدة في المشغّل."
   },
   "Лаунчер вернул другую операцию. Обнови список датапаков перед дальнейшими действиями.": {
     "en": "The launcher returned a different operation. Refresh the data pack list before continuing.",
@@ -3008,7 +3674,9 @@
     "fr": "Le lanceur a renvoyé une autre opération. Actualise la liste des packs avant de continuer.",
     "pt-BR": "O launcher retornou outra operação. Atualize a lista de pacotes de dados antes de continuar.",
     "pl": "Launcher zwrócił inną operację. Odśwież listę pakietów danych przed dalszym działaniem.",
-    "zh-CN": "启动器返回了其他操作。请刷新数据包列表后再继续。"
+    "zh-CN": "启动器返回了其他操作。请刷新数据包列表后再继续。",
+    "ja": "ランチャーから別の操作が返されました。続行する前にデータパック一覧を更新してください。",
+    "ar": "أعاد المشغّل عملية مختلفة. حدّث قائمة حزم البيانات قبل المتابعة."
   },
   "Лаунчер уже выполняет другую операцию. Результат предыдущей можно проверить в уведомлениях; обнови список датапаков.": {
     "en": "The launcher is already performing another operation. Check notifications for the previous result, then refresh the data pack list.",
@@ -3017,7 +3685,9 @@
     "fr": "Le lanceur exécute déjà une autre opération. Consulte les notifications pour le résultat précédent, puis actualise la liste des packs.",
     "pt-BR": "O launcher já está executando outra operação. Consulte as notificações para ver o resultado anterior e atualize a lista de pacotes de dados.",
     "pl": "Launcher wykonuje już inną operację. Poprzedni wynik sprawdź w powiadomieniach, a następnie odśwież listę pakietów danych.",
-    "zh-CN": "启动器正在执行其他操作。可在通知中查看前一项操作的结果，然后刷新数据包列表。"
+    "zh-CN": "启动器正在执行其他操作。可在通知中查看前一项操作的结果，然后刷新数据包列表。",
+    "ja": "ランチャーは別の操作を実行中です。通知で前の結果を確認し、データパック一覧を更新してください。",
+    "ar": "ينفذ المشغّل عملية أخرى بالفعل. راجع الإشعارات للاطلاع على النتيجة السابقة، ثم حدّث قائمة حزم البيانات."
   },
   "Обновить список": {
     "en": "Refresh list",
@@ -3026,7 +3696,9 @@
     "fr": "Actualiser la liste",
     "pt-BR": "Atualizar lista",
     "pl": "Odśwież listę",
-    "zh-CN": "刷新列表"
+    "zh-CN": "刷新列表",
+    "ja": "一覧を更新",
+    "ar": "تحديث القائمة"
   },
   "Сохраняем изменения…": {
     "en": "Saving changes…",
@@ -3035,7 +3707,9 @@
     "fr": "Enregistrement des modifications…",
     "pt-BR": "Salvando alterações…",
     "pl": "Zapisywanie zmian…",
-    "zh-CN": "正在保存更改…"
+    "zh-CN": "正在保存更改…",
+    "ja": "変更を保存しています…",
+    "ar": "جارٍ حفظ التغييرات…"
   },
   "Датапаки сохранены.": {
     "en": "Data packs saved.",
@@ -3044,7 +3718,9 @@
     "fr": "Packs de données enregistrés.",
     "pt-BR": "Pacotes de dados salvos.",
     "pl": "Zapisano pakiety danych.",
-    "zh-CN": "数据包已保存。"
+    "zh-CN": "数据包已保存。",
+    "ja": "データパックを保存しました。",
+    "ar": "تم حفظ حزم البيانات."
   },
   "Изменение не завершено. Проверь список датапаков перед повторной попыткой.": {
     "en": "Change incomplete. Check the data pack list before trying again.",
@@ -3053,7 +3729,9 @@
     "fr": "Modification inachevée. Vérifie la liste des packs avant de réessayer.",
     "pt-BR": "Alteração incompleta. Verifique a lista de pacotes de dados antes de tentar novamente.",
     "pl": "Zmiana nie została zakończona. Sprawdź listę pakietów danych przed ponowną próbą.",
-    "zh-CN": "更改未完成。请在重试前检查数据包列表。"
+    "zh-CN": "更改未完成。请在重试前检查数据包列表。",
+    "ja": "変更が完了していません。再試行する前にデータパック一覧を確認してください。",
+    "ar": "لم يكتمل التغيير. افحص قائمة حزم البيانات قبل المحاولة مجددًا."
   },
   "Не удалось узнать состояние операции.": {
     "en": "Could not retrieve operation status.",
@@ -3062,7 +3740,9 @@
     "fr": "Impossible d’obtenir l’état de l’opération.",
     "pt-BR": "Não foi possível obter o status da operação.",
     "pl": "Nie udało się pobrać stanu operacji.",
-    "zh-CN": "无法获取操作状态。"
+    "zh-CN": "无法获取操作状态。",
+    "ja": "操作の状態を取得できませんでした。",
+    "ar": "تعذر جلب حالة العملية."
   },
   "Ответ на подтверждение потерян. Не отправляем операцию повторно: проверь её результат в уведомлениях и заново открой список датапаков.": {
     "en": "The confirmation response was lost. The operation will not be sent again: check its result in notifications and reopen the data pack list.",
@@ -3071,7 +3751,9 @@
     "fr": "La réponse de confirmation a été perdue. L’opération ne sera pas renvoyée : consulte son résultat dans les notifications et rouvre la liste des packs.",
     "pt-BR": "A resposta de confirmação foi perdida. A operação não será enviada novamente: confira o resultado nas notificações e reabra a lista de pacotes de dados.",
     "pl": "Utracono odpowiedź na potwierdzenie. Operacja nie zostanie wysłana ponownie: sprawdź wynik w powiadomieniach i otwórz ponownie listę pakietów danych.",
-    "zh-CN": "确认响应丢失。不会重复提交操作：请在通知中查看结果，并重新打开数据包列表。"
+    "zh-CN": "确认响应丢失。不会重复提交操作：请在通知中查看结果，并重新打开数据包列表。",
+    "ja": "確認の応答が失われました。操作は再送信しません。通知で結果を確認し、データパック一覧を開き直してください。",
+    "ar": "فُقد رد التأكيد. لن تُرسل العملية مجددًا؛ تحقق من نتيجتها في الإشعارات وأعد فتح قائمة حزم البيانات."
   },
   "Ответ от приложения не получен. Проверь результат операции после восстановления связи.": {
     "en": "No response from the application. Check the operation result once the connection is restored.",
@@ -3080,7 +3762,9 @@
     "fr": "L’application n’a pas répondu. Vérifie le résultat une fois la connexion rétablie.",
     "pt-BR": "O aplicativo não respondeu. Verifique o resultado quando a conexão for restabelecida.",
     "pl": "Brak odpowiedzi aplikacji. Sprawdź wynik po przywróceniu połączenia.",
-    "zh-CN": "应用程序未响应。请在连接恢复后检查操作结果。"
+    "zh-CN": "应用程序未响应。请在连接恢复后检查操作结果。",
+    "ja": "アプリから応答がありません。接続が戻ったら操作の結果を確認してください。",
+    "ar": "لا توجد استجابة من التطبيق. تحقق من نتيجة العملية بعد استعادة الاتصال."
   },
   "Не удалось изменить окно.": {
     "en": "Could not change the window.",
@@ -3089,7 +3773,9 @@
     "fr": "Impossible de modifier la fenêtre.",
     "pt-BR": "Não foi possível alterar a janela.",
     "pl": "Nie udało się zmienić okna.",
-    "zh-CN": "无法调整窗口。"
+    "zh-CN": "无法调整窗口。",
+    "ja": "ウィンドウを変更できませんでした。",
+    "ar": "تعذر تغيير النافذة."
   },
   "Восстановить окно": {
     "en": "Restore window",
@@ -3098,7 +3784,9 @@
     "fr": "Restaurer la fenêtre",
     "pt-BR": "Restaurar janela",
     "pl": "Przywróć okno",
-    "zh-CN": "还原窗口"
+    "zh-CN": "还原窗口",
+    "ja": "ウィンドウを元に戻す",
+    "ar": "استعادة حجم النافذة"
   },
   "Развернуть": {
     "en": "Maximize",
@@ -3107,7 +3795,9 @@
     "fr": "Agrandir",
     "pt-BR": "Maximizar",
     "pl": "Maksymalizuj",
-    "zh-CN": "最大化"
+    "zh-CN": "最大化",
+    "ja": "最大化",
+    "ar": "تكبير"
   },
   "Проверяем архив сборки…": {
     "en": "Checking instance archive…",
@@ -3116,7 +3806,9 @@
     "fr": "Vérification de l’archive de l’instance…",
     "pt-BR": "Verificando o arquivo da instância…",
     "pl": "Sprawdzanie archiwum instancji…",
-    "zh-CN": "正在检查实例压缩包…"
+    "zh-CN": "正在检查实例压缩包…",
+    "ja": "インスタンスのアーカイブを確認しています…",
+    "ar": "جارٍ فحص أرشيف النسخة…"
   },
   "Файлов:": {
     "en": "Files:",
@@ -3125,7 +3817,9 @@
     "fr": "Fichiers :",
     "pt-BR": "Arquivos:",
     "pl": "Pliki:",
-    "zh-CN": "文件："
+    "zh-CN": "文件：",
+    "ja": "ファイル：",
+    "ar": "الملفات:"
   },
   "Ожидание": {
     "en": "Waiting",
@@ -3134,7 +3828,9 @@
     "fr": "En attente",
     "pt-BR": "Aguardando",
     "pl": "Oczekiwanie",
-    "zh-CN": "等待中"
+    "zh-CN": "等待中",
+    "ja": "待機中",
+    "ar": "بانتظار"
   },
   "В очереди:": {
     "en": "Queued:",
@@ -3143,7 +3839,9 @@
     "fr": "En attente :",
     "pt-BR": "Na fila:",
     "pl": "W kolejce:",
-    "zh-CN": "排队中："
+    "zh-CN": "排队中：",
+    "ja": "キュー：",
+    "ar": "في قائمة الانتظار:"
   },
   "Проверяем:": {
     "en": "Checking:",
@@ -3152,7 +3850,9 @@
     "fr": "Vérification :",
     "pt-BR": "Verificando:",
     "pl": "Sprawdzanie:",
-    "zh-CN": "检查中："
+    "zh-CN": "检查中：",
+    "ja": "確認中：",
+    "ar": "جارٍ الفحص:"
   },
   "Скачиваем:": {
     "en": "Downloading:",
@@ -3161,7 +3861,9 @@
     "fr": "Téléchargement :",
     "pt-BR": "Baixando:",
     "pl": "Pobieranie:",
-    "zh-CN": "下载中："
+    "zh-CN": "下载中：",
+    "ja": "ダウンロード中：",
+    "ar": "جارٍ التنزيل:"
   },
   "/с": {
     "en": "/s",
@@ -3170,7 +3872,9 @@
     "fr": "/s",
     "pt-BR": "/s",
     "pl": "/s",
-    "zh-CN": "/秒"
+    "zh-CN": "/秒",
+    "ja": "/秒",
+    "ar": "/ث"
   },
   "Загрузка файлов": {
     "en": "Downloading files",
@@ -3179,7 +3883,9 @@
     "fr": "Téléchargement des fichiers",
     "pt-BR": "Baixando arquivos",
     "pl": "Pobieranie plików",
-    "zh-CN": "下载文件"
+    "zh-CN": "下载文件",
+    "ja": "ファイルをダウンロード中",
+    "ar": "جارٍ تنزيل الملفات"
   },
   "Установка файлов…": {
     "en": "Installing files…",
@@ -3188,7 +3894,9 @@
     "fr": "Installation des fichiers…",
     "pt-BR": "Instalando arquivos…",
     "pl": "Instalowanie plików…",
-    "zh-CN": "正在安装文件…"
+    "zh-CN": "正在安装文件…",
+    "ja": "ファイルをインストールしています…",
+    "ar": "جارٍ تثبيت الملفات…"
   },
   "Обновление BlockHarbor": {
     "en": "BlockHarbor update",
@@ -3197,7 +3905,9 @@
     "fr": "Mise à jour de BlockHarbor",
     "pt-BR": "Atualização do BlockHarbor",
     "pl": "Aktualizacja BlockHarbor",
-    "zh-CN": "BlockHarbor 更新"
+    "zh-CN": "BlockHarbor 更新",
+    "ja": "BlockHarbor の更新",
+    "ar": "تحديث BlockHarbor"
   },
   "Активных загрузок:": {
     "en": "Active downloads:",
@@ -3206,7 +3916,9 @@
     "fr": "Téléchargements actifs :",
     "pt-BR": "Downloads ativos:",
     "pl": "Aktywne pobrania:",
-    "zh-CN": "正在下载："
+    "zh-CN": "正在下载：",
+    "ja": "実行中のダウンロード：",
+    "ar": "التنزيلات النشطة:"
   },
   "Отменить загрузку": {
     "en": "Cancel download",
@@ -3215,7 +3927,9 @@
     "fr": "Annuler le téléchargement",
     "pt-BR": "Cancelar download",
     "pl": "Anuluj pobieranie",
-    "zh-CN": "取消下载"
+    "zh-CN": "取消下载",
+    "ja": "ダウンロードをキャンセル",
+    "ar": "إلغاء التنزيل"
   },
   "Готовим установку обновления…": {
     "en": "Preparing update installation…",
@@ -3224,7 +3938,9 @@
     "fr": "Préparation de l’installation de la mise à jour…",
     "pt-BR": "Preparando instalação da atualização…",
     "pl": "Przygotowywanie instalacji aktualizacji…",
-    "zh-CN": "正在准备安装更新…"
+    "zh-CN": "正在准备安装更新…",
+    "ja": "更新のインストールを準備しています…",
+    "ar": "جارٍ تجهيز تثبيت التحديث…"
   },
   "Устанавливаем обновление…": {
     "en": "Installing update…",
@@ -3233,7 +3949,9 @@
     "fr": "Installation de la mise à jour…",
     "pt-BR": "Instalando atualização…",
     "pl": "Instalowanie aktualizacji…",
-    "zh-CN": "正在安装更新…"
+    "zh-CN": "正在安装更新…",
+    "ja": "更新をインストールしています…",
+    "ar": "جارٍ تثبيت التحديث…"
   },
   "Обработано дополнений:": {
     "en": "Add-ons processed:",
@@ -3242,7 +3960,9 @@
     "fr": "Extensions traitées :",
     "pt-BR": "Complementos processados:",
     "pl": "Przetworzone dodatki:",
-    "zh-CN": "已处理的附加内容："
+    "zh-CN": "已处理的附加内容：",
+    "ja": "処理済みアドオン：",
+    "ar": "الإضافات المعالجة:"
   },
   "Сохранение оформления не подтверждено. Повтори сохранение.": {
     "en": "Appearance save not confirmed. Try saving again.",
@@ -3251,7 +3971,9 @@
     "fr": "Enregistrement de l’apparence non confirmé. Réessaie.",
     "pt-BR": "O salvamento da aparência não foi confirmado. Tente salvar novamente.",
     "pl": "Nie potwierdzono zapisu wyglądu. Spróbuj zapisać ponownie.",
-    "zh-CN": "外观保存尚未确认。请重新保存。"
+    "zh-CN": "外观保存尚未确认。请重新保存。",
+    "ja": "外観設定の保存を確認できませんでした。もう一度保存してください。",
+    "ar": "لم يُؤكَّد حفظ المظهر. حاول الحفظ مجددًا."
   },
   "Изменения сохраняются автоматически.": {
     "en": "Changes are saved automatically.",
@@ -3260,7 +3982,9 @@
     "fr": "Les modifications sont enregistrées automatiquement.",
     "pt-BR": "As alterações são salvas automaticamente.",
     "pl": "Zmiany są zapisywane automatycznie.",
-    "zh-CN": "更改会自动保存。"
+    "zh-CN": "更改会自动保存。",
+    "ja": "変更は自動で保存されます。",
+    "ar": "تُحفظ التغييرات تلقائيًا."
   },
   "Сохранение оформления не подтверждено. Проверь подключение и повтори закрытие.": {
     "en": "Appearance save not confirmed. Check the connection and try closing again.",
@@ -3269,7 +3993,9 @@
     "fr": "Enregistrement de l’apparence non confirmé. Vérifie la connexion et réessaie de fermer.",
     "pt-BR": "O salvamento da aparência não foi confirmado. Verifique a conexão e tente fechar novamente.",
     "pl": "Nie potwierdzono zapisu wyglądu. Sprawdź połączenie i spróbuj zamknąć ponownie.",
-    "zh-CN": "外观保存尚未确认。请检查连接后重新关闭。"
+    "zh-CN": "外观保存尚未确认。请检查连接后重新关闭。",
+    "ja": "外観設定の保存を確認できませんでした。接続を確認し、もう一度閉じてください。",
+    "ar": "لم يُؤكَّد حفظ المظهر. تحقق من الاتصال ثم حاول الإغلاق مجددًا."
   },
   "Сохранение оформления не подтверждено. Повтори сохранение перед закрытием.": {
     "en": "Appearance save not confirmed. Try saving again before closing.",
@@ -3278,7 +4004,9 @@
     "fr": "Enregistrement de l’apparence non confirmé. Réessaie avant de fermer.",
     "pt-BR": "O salvamento da aparência não foi confirmado. Tente salvar novamente antes de fechar.",
     "pl": "Nie potwierdzono zapisu wyglądu. Zapisz ponownie przed zamknięciem.",
-    "zh-CN": "外观保存尚未确认。请在关闭前重新保存。"
+    "zh-CN": "外观保存尚未确认。请在关闭前重新保存。",
+    "ja": "外観設定の保存を確認できませんでした。閉じる前にもう一度保存してください。",
+    "ar": "لم يُؤكَّد حفظ المظهر. حاول الحفظ مجددًا قبل الإغلاق."
   },
   "История уведомлений": {
     "en": "Notification history",
@@ -3287,7 +4015,9 @@
     "fr": "Historique des notifications",
     "pt-BR": "Histórico de notificações",
     "pl": "Historia powiadomień",
-    "zh-CN": "通知历史"
+    "zh-CN": "通知历史",
+    "ja": "通知履歴",
+    "ar": "سجل الإشعارات"
   },
   "· непрочитанных:": {
     "en": "· unread:",
@@ -3296,7 +4026,9 @@
     "fr": "· non lues :",
     "pt-BR": "· não lidas:",
     "pl": "· nieprzeczytane:",
-    "zh-CN": "· 未读："
+    "zh-CN": "· 未读：",
+    "ja": "· 未読：",
+    "ar": "· غير المقروءة:"
   },
   "Загружаем уведомления…": {
     "en": "Loading notifications…",
@@ -3305,7 +4037,9 @@
     "fr": "Chargement des notifications…",
     "pt-BR": "Carregando notificações…",
     "pl": "Wczytywanie powiadomień…",
-    "zh-CN": "正在加载通知…"
+    "zh-CN": "正在加载通知…",
+    "ja": "通知を読み込んでいます…",
+    "ar": "جارٍ تحميل الإشعارات…"
   },
   "Новое": {
     "en": "New",
@@ -3314,7 +4048,9 @@
     "fr": "Nouveau",
     "pt-BR": "Novo",
     "pl": "Nowe",
-    "zh-CN": "新内容"
+    "zh-CN": "新内容",
+    "ja": "新着",
+    "ar": "جديد"
   },
   "Уведомления": {
     "en": "Notifications",
@@ -3323,7 +4059,9 @@
     "fr": "Notifications",
     "pt-BR": "Notificações",
     "pl": "Powiadomienia",
-    "zh-CN": "通知"
+    "zh-CN": "通知",
+    "ja": "通知",
+    "ar": "الإشعارات"
   },
   "Показать новые": {
     "en": "Show new",
@@ -3332,7 +4070,9 @@
     "fr": "Afficher les nouvelles",
     "pt-BR": "Mostrar novas",
     "pl": "Pokaż nowe",
-    "zh-CN": "显示新通知"
+    "zh-CN": "显示新通知",
+    "ja": "新着を表示",
+    "ar": "عرض الجديدة"
   },
   "Не удалось сохранить прочтение:": {
     "en": "Could not save read status:",
@@ -3341,7 +4081,9 @@
     "fr": "Impossible d’enregistrer l’état de lecture :",
     "pt-BR": "Não foi possível salvar o status de leitura:",
     "pl": "Nie udało się zapisać stanu przeczytania:",
-    "zh-CN": "无法保存已读状态："
+    "zh-CN": "无法保存已读状态：",
+    "ja": "既読状態を保存できませんでした：",
+    "ar": "تعذر حفظ حالة القراءة:"
   },
   "Не удалось обновить счётчик уведомлений:": {
     "en": "Could not update notification count:",
@@ -3350,7 +4092,9 @@
     "fr": "Impossible d’actualiser le compteur de notifications :",
     "pt-BR": "Não foi possível atualizar o contador de notificações:",
     "pl": "Nie udało się zaktualizować licznika powiadomień:",
-    "zh-CN": "无法更新通知数量："
+    "zh-CN": "无法更新通知数量：",
+    "ja": "通知数を更新できませんでした：",
+    "ar": "تعذر تحديث عدد الإشعارات:"
   },
   "Найти сборку…": {
     "en": "Find an instance…",
@@ -3359,7 +4103,9 @@
     "fr": "Rechercher une instance…",
     "pt-BR": "Buscar uma instância…",
     "pl": "Znajdź instancję…",
-    "zh-CN": "查找实例…"
+    "zh-CN": "查找实例…",
+    "ja": "インスタンスを検索…",
+    "ar": "البحث عن نسخة…"
   },
   "Поиск сборок": {
     "en": "Search instances",
@@ -3368,7 +4114,9 @@
     "fr": "Rechercher des instances",
     "pt-BR": "Buscar instâncias",
     "pl": "Szukaj instancji",
-    "zh-CN": "搜索实例"
+    "zh-CN": "搜索实例",
+    "ja": "インスタンスを検索",
+    "ar": "البحث في النسخ"
   },
   "Избранное": {
     "en": "Favorites",
@@ -3377,7 +4125,9 @@
     "fr": "Favoris",
     "pt-BR": "Favoritos",
     "pl": "Ulubione",
-    "zh-CN": "收藏"
+    "zh-CN": "收藏",
+    "ja": "お気に入り",
+    "ar": "المفضلة"
   },
   "По этим условиям сборки не найдены.": {
     "en": "No instances match these criteria.",
@@ -3386,7 +4136,9 @@
     "fr": "Aucune instance ne correspond à ces critères.",
     "pt-BR": "Nenhuma instância corresponde a estes critérios.",
     "pl": "Żadna instancja nie spełnia tych kryteriów.",
-    "zh-CN": "没有符合这些条件的实例。"
+    "zh-CN": "没有符合这些条件的实例。",
+    "ja": "条件に一致するインスタンスはありません。",
+    "ar": "لا توجد نسخ تطابق هذه المعايير."
   },
   ": выбрать оттенок": {
     "en": ": choose hue",
@@ -3395,7 +4147,9 @@
     "fr": " : choisir la teinte",
     "pt-BR": ": escolher matiz",
     "pl": ": wybierz odcień",
-    "zh-CN": "：选择色相"
+    "zh-CN": "：选择色相",
+    "ja": "：色相を選択",
+    "ar": ": اختيار درجة اللون"
   },
   "Закрыть выбор цвета": {
     "en": "Close color picker",
@@ -3404,7 +4158,9 @@
     "fr": "Fermer le sélecteur de couleur",
     "pt-BR": "Fechar seletor de cor",
     "pl": "Zamknij wybór koloru",
-    "zh-CN": "关闭颜色选择器"
+    "zh-CN": "关闭颜色选择器",
+    "ja": "カラーピッカーを閉じる",
+    "ar": "إغلاق منتقي الألوان"
   },
   "Насыщенность и яркость": {
     "en": "Saturation and brightness",
@@ -3413,7 +4169,9 @@
     "fr": "Saturation et luminosité",
     "pt-BR": "Saturação e brilho",
     "pl": "Nasycenie i jasność",
-    "zh-CN": "饱和度和亮度"
+    "zh-CN": "饱和度和亮度",
+    "ja": "彩度と明度",
+    "ar": "التشبع والسطوع"
   },
   "Насыщенность": {
     "en": "Saturation",
@@ -3422,7 +4180,9 @@
     "fr": "Saturation",
     "pt-BR": "Saturação",
     "pl": "Nasycenie",
-    "zh-CN": "饱和度"
+    "zh-CN": "饱和度",
+    "ja": "彩度",
+    "ar": "التشبع"
   },
   "Яркость": {
     "en": "Brightness",
@@ -3431,7 +4191,9 @@
     "fr": "Luminosité",
     "pt-BR": "Brilho",
     "pl": "Jasność",
-    "zh-CN": "亮度"
+    "zh-CN": "亮度",
+    "ja": "明度",
+    "ar": "السطوع"
   },
   "Меняй значение стрелками. Tab переключает насыщенность, яркость и оттенок.": {
     "en": "Use arrow keys to adjust. Tab switches between saturation, brightness and hue.",
@@ -3440,7 +4202,9 @@
     "fr": "Utilise les flèches pour ajuster. Tab passe entre saturation, luminosité et teinte.",
     "pt-BR": "Use as setas para ajustar. Tab alterna entre saturação, brilho e matiz.",
     "pl": "Zmieniaj wartość strzałkami. Tab przełącza nasycenie, jasność i odcień.",
-    "zh-CN": "使用方向键调整数值。Tab 可切换饱和度、亮度和色相。"
+    "zh-CN": "使用方向键调整数值。Tab 可切换饱和度、亮度和色相。",
+    "ja": "矢印キーで調整できます。Tab で彩度、明度、色相を切り替えます。",
+    "ar": "استخدم مفاتيح الأسهم للضبط. ينقلك Tab بين التشبع والسطوع ودرجة اللون."
   },
   "Оттенок": {
     "en": "Hue",
@@ -3449,7 +4213,9 @@
     "fr": "Teinte",
     "pt-BR": "Matiz",
     "pl": "Odcień",
-    "zh-CN": "色相"
+    "zh-CN": "色相",
+    "ja": "色相",
+    "ar": "درجة اللون"
   },
   "HEX-код": {
     "en": "HEX code",
@@ -3458,7 +4224,9 @@
     "fr": "Code HEX",
     "pt-BR": "Código HEX",
     "pl": "Kod HEX",
-    "zh-CN": "HEX 颜色代码"
+    "zh-CN": "HEX 颜色代码",
+    "ja": "HEX コード",
+    "ar": "رمز HEX"
   },
   "Основной фон": {
     "en": "Main background",
@@ -3467,7 +4235,9 @@
     "fr": "Arrière-plan principal",
     "pt-BR": "Fundo principal",
     "pl": "Główne tło",
-    "zh-CN": "主背景"
+    "zh-CN": "主背景",
+    "ja": "メイン背景",
+    "ar": "الخلفية الرئيسية"
   },
   "Панели и меню": {
     "en": "Panels and menus",
@@ -3476,7 +4246,9 @@
     "fr": "Panneaux et menus",
     "pt-BR": "Painéis e menus",
     "pl": "Panele i menu",
-    "zh-CN": "面板和菜单"
+    "zh-CN": "面板和菜单",
+    "ja": "パネルとメニュー",
+    "ar": "اللوحات والقوائم"
   },
   "Цвет акцента": {
     "en": "Accent color",
@@ -3485,7 +4257,9 @@
     "fr": "Couleur d’accentuation",
     "pt-BR": "Cor de destaque",
     "pl": "Kolor akcentu",
-    "zh-CN": "强调色"
+    "zh-CN": "强调色",
+    "ja": "アクセントカラー",
+    "ar": "لون التمييز"
   },
   "Цвет текста": {
     "en": "Text color",
@@ -3494,7 +4268,9 @@
     "fr": "Couleur du texte",
     "pt-BR": "Cor do texto",
     "pl": "Kolor tekstu",
-    "zh-CN": "文字颜色"
+    "zh-CN": "文字颜色",
+    "ja": "文字色",
+    "ar": "لون النص"
   },
   "По умолчанию": {
     "en": "Default",
@@ -3503,7 +4279,9 @@
     "fr": "Par défaut",
     "pt-BR": "Padrão",
     "pl": "Domyślne",
-    "zh-CN": "默认"
+    "zh-CN": "默认",
+    "ja": "既定値",
+    "ar": "الافتراضي"
   },
   "Повторить сохранение": {
     "en": "Retry saving",
@@ -3512,7 +4290,9 @@
     "fr": "Réessayer l’enregistrement",
     "pt-BR": "Tentar salvar novamente",
     "pl": "Ponów zapis",
-    "zh-CN": "重新保存"
+    "zh-CN": "重新保存",
+    "ja": "保存を再試行",
+    "ar": "إعادة محاولة الحفظ"
   },
   "Оформление": {
     "en": "Appearance",
@@ -3521,7 +4301,9 @@
     "fr": "Apparence",
     "pt-BR": "Aparência",
     "pl": "Wygląd",
-    "zh-CN": "外观"
+    "zh-CN": "外观",
+    "ja": "外観",
+    "ar": "المظهر"
   },
   "Масштаб текста": {
     "en": "Text scale",
@@ -3530,7 +4312,9 @@
     "fr": "Taille du texte",
     "pt-BR": "Escala do texto",
     "pl": "Skala tekstu",
-    "zh-CN": "文字缩放"
+    "zh-CN": "文字缩放",
+    "ja": "文字の大きさ",
+    "ar": "حجم النص"
   },
   "Уменьшить анимацию": {
     "en": "Reduce motion",
@@ -3539,7 +4323,9 @@
     "fr": "Réduire les animations",
     "pt-BR": "Reduzir animações",
     "pl": "Ogranicz animacje",
-    "zh-CN": "减少动画"
+    "zh-CN": "减少动画",
+    "ja": "アニメーションを減らす",
+    "ar": "تقليل الحركة"
   },
   "Укажи HEX-код: #RRGGBB, например #24303A.": {
     "en": "Enter a HEX code: #RRGGBB, for example #24303A.",
@@ -3548,7 +4334,9 @@
     "fr": "Saisis un code HEX : #RRGGBB, par exemple #24303A.",
     "pt-BR": "Informe um código HEX: #RRGGBB, por exemplo #24303A.",
     "pl": "Podaj kod HEX: #RRGGBB, na przykład #24303A.",
-    "zh-CN": "请输入 HEX 颜色代码：#RRGGBB，例如 #24303A。"
+    "zh-CN": "请输入 HEX 颜色代码：#RRGGBB，例如 #24303A。",
+    "ja": "HEX コードを入力してください。形式：#RRGGBB、例：#24303A。",
+    "ar": "أدخل رمز HEX بالصيغة #RRGGBB، مثل #24303A."
   },
   "Сохранить текущий скин": {
     "en": "Save current skin",
@@ -3557,7 +4345,9 @@
     "fr": "Enregistrer le skin actuel",
     "pt-BR": "Salvar skin atual",
     "pl": "Zapisz obecną skórkę",
-    "zh-CN": "保存当前皮肤"
+    "zh-CN": "保存当前皮肤",
+    "ja": "現在のスキンを保存",
+    "ar": "حفظ المظهر الحالي"
   },
   "Гардероб": {
     "en": "Wardrobe",
@@ -3566,7 +4356,9 @@
     "fr": "Garde-robe",
     "pt-BR": "Guarda-roupa",
     "pl": "Garderoba",
-    "zh-CN": "衣柜"
+    "zh-CN": "衣柜",
+    "ja": "ワードローブ",
+    "ar": "خزانة المظاهر"
   },
   "Загружаем сохранённые скины…": {
     "en": "Loading saved skins…",
@@ -3575,7 +4367,9 @@
     "fr": "Chargement des skins enregistrés…",
     "pt-BR": "Carregando skins salvas…",
     "pl": "Wczytywanie zapisanych skórek…",
-    "zh-CN": "正在加载已保存的皮肤…"
+    "zh-CN": "正在加载已保存的皮肤…",
+    "ja": "保存済みスキンを読み込んでいます…",
+    "ar": "جارٍ تحميل المظاهر المحفوظة…"
   },
   "Для подключения гардероба один раз перезапусти сборку.": {
     "en": "Restart the instance once to enable the wardrobe.",
@@ -3584,7 +4378,9 @@
     "fr": "Redémarre l’instance une fois pour activer la garde-robe.",
     "pt-BR": "Reinicie a instância uma vez para ativar o guarda-roupa.",
     "pl": "Uruchom instancję ponownie, aby włączyć garderobę.",
-    "zh-CN": "重启实例一次即可启用衣柜。"
+    "zh-CN": "重启实例一次即可启用衣柜。",
+    "ja": "ワードローブを有効にするには、インスタンスを一度再起動してください。",
+    "ar": "أعد تشغيل النسخة مرة واحدة لتفعيل خزانة المظاهر."
   },
   "Гардероб подключится при запуске сборки.": {
     "en": "The wardrobe will be enabled when the instance starts.",
@@ -3593,7 +4389,9 @@
     "fr": "La garde-robe sera activée au lancement de l’instance.",
     "pt-BR": "O guarda-roupa será ativado ao iniciar a instância.",
     "pl": "Garderoba zostanie włączona przy uruchomieniu instancji.",
-    "zh-CN": "启动实例时将启用衣柜。"
+    "zh-CN": "启动实例时将启用衣柜。",
+    "ja": "インスタンスの起動時にワードローブが有効になります。",
+    "ar": "ستُفعّل خزانة المظاهر عند تشغيل النسخة."
   },
   "Надеть": {
     "en": "Wear",
@@ -3602,7 +4400,9 @@
     "fr": "Porter",
     "pt-BR": "Usar",
     "pl": "Załóż",
-    "zh-CN": "使用"
+    "zh-CN": "使用",
+    "ja": "着用",
+    "ar": "ارتداء"
   },
   "В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.": {
     "en": "The wardrobe is empty. First choose and save a skin in your profile.",
@@ -3611,7 +4411,9 @@
     "fr": "La garde-robe est vide. Choisis et enregistre d’abord un skin dans ton profil.",
     "pt-BR": "O guarda-roupa está vazio. Primeiro escolha e salve uma skin no perfil.",
     "pl": "Garderoba jest pusta. Najpierw wybierz i zapisz skórkę w profilu.",
-    "zh-CN": "衣柜为空。请先在个人资料中选择并保存皮肤。"
+    "zh-CN": "衣柜为空。请先在个人资料中选择并保存皮肤。",
+    "ja": "ワードローブは空です。先にプロフィールでスキンを選んで保存してください。",
+    "ar": "خزانة المظاهر فارغة. اختر مظهرًا واحفظه في ملفك الشخصي أولًا."
   },
   "У вас пока нет скриншотов": {
     "en": "You have no screenshots yet",
@@ -3620,7 +4422,9 @@
     "fr": "Tu n’as pas encore de captures d’écran",
     "pt-BR": "Você ainda não tem capturas de tela",
     "pl": "Nie masz jeszcze zrzutów ekranu",
-    "zh-CN": "你还没有截图"
+    "zh-CN": "你还没有截图",
+    "ja": "スクリーンショットはまだありません",
+    "ar": "ليس لديك لقطات شاشة بعد"
   },
   "Управление скриншотами": {
     "en": "Manage screenshots",
@@ -3629,7 +4433,9 @@
     "fr": "Gérer les captures d’écran",
     "pt-BR": "Gerenciar capturas de tela",
     "pl": "Zarządzaj zrzutami ekranu",
-    "zh-CN": "管理截图"
+    "zh-CN": "管理截图",
+    "ja": "スクリーンショットを管理",
+    "ar": "إدارة لقطات الشاشة"
   },
   "Читаем снимки…": {
     "en": "Reading screenshots…",
@@ -3638,7 +4444,9 @@
     "fr": "Lecture des captures…",
     "pt-BR": "Lendo capturas de tela…",
     "pl": "Odczytywanie zrzutów ekranu…",
-    "zh-CN": "正在读取截图…"
+    "zh-CN": "正在读取截图…",
+    "ja": "スクリーンショットを読み込んでいます…",
+    "ar": "جارٍ قراءة لقطات الشاشة…"
   },
   "Скачать в Загрузки": {
     "en": "Save to Downloads",
@@ -3647,7 +4455,9 @@
     "fr": "Enregistrer dans Téléchargements",
     "pt-BR": "Salvar em Downloads",
     "pl": "Zapisz w Pobranych",
-    "zh-CN": "保存到下载文件夹"
+    "zh-CN": "保存到下载文件夹",
+    "ja": "ダウンロードフォルダーに保存",
+    "ar": "حفظ في التنزيلات"
   },
   "в Загрузки": {
     "en": "to Downloads",
@@ -3656,7 +4466,9 @@
     "fr": "dans Téléchargements",
     "pt-BR": "em Downloads",
     "pl": "do Pobranych",
-    "zh-CN": "到下载文件夹"
+    "zh-CN": "到下载文件夹",
+    "ja": "ダウンロードフォルダーへ",
+    "ar": "إلى التنزيلات"
   },
   "Удалить скриншот": {
     "en": "Delete screenshot",
@@ -3665,7 +4477,9 @@
     "fr": "Supprimer la capture",
     "pt-BR": "Excluir captura de tela",
     "pl": "Usuń zrzut ekranu",
-    "zh-CN": "删除截图"
+    "zh-CN": "删除截图",
+    "ja": "スクリーンショットを削除",
+    "ar": "حذف لقطة الشاشة"
   },
   "Удалить выбранные": {
     "en": "Delete selected",
@@ -3674,7 +4488,9 @@
     "fr": "Supprimer la sélection",
     "pt-BR": "Excluir selecionados",
     "pl": "Usuń wybrane",
-    "zh-CN": "删除所选项目"
+    "zh-CN": "删除所选项目",
+    "ja": "選択したものを削除",
+    "ar": "حذف المحدد"
   },
   "Удалённые": {
     "en": "Deleted",
@@ -3683,7 +4499,9 @@
     "fr": "Supprimés",
     "pt-BR": "Excluídos",
     "pl": "Usunięte",
-    "zh-CN": "已删除"
+    "zh-CN": "已删除",
+    "ja": "削除済み",
+    "ar": "محذوفة"
   },
   "Выбрать все показанные": {
     "en": "Select all shown",
@@ -3692,7 +4510,9 @@
     "fr": "Sélectionner tous les éléments affichés",
     "pt-BR": "Selecionar todos os exibidos",
     "pl": "Zaznacz wszystkie widoczne",
-    "zh-CN": "选择全部显示项"
+    "zh-CN": "选择全部显示项",
+    "ja": "表示中のすべてを選択",
+    "ar": "تحديد كل المعروض"
   },
   "Снимков пока нет. В Minecraft нажми F2.": {
     "en": "No screenshots yet. Press F2 in Minecraft.",
@@ -3701,7 +4521,9 @@
     "fr": "Aucune capture pour le moment. Appuie sur F2 dans Minecraft.",
     "pt-BR": "Ainda não há capturas. Pressione F2 no Minecraft.",
     "pl": "Nie ma jeszcze zrzutów ekranu. W Minecraft naciśnij F2.",
-    "zh-CN": "尚无截图。在 Minecraft 中按 F2 即可截图。"
+    "zh-CN": "尚无截图。在 Minecraft 中按 F2 即可截图。",
+    "ja": "スクリーンショットはまだありません。Minecraft で F2 を押して撮影できます。",
+    "ar": "لا توجد لقطات شاشة بعد. اضغط F2 داخل Minecraft."
   },
   "Показаны последние": {
     "en": "Showing the latest",
@@ -3710,7 +4532,9 @@
     "fr": "Affichage des dernières",
     "pt-BR": "Exibindo as últimas",
     "pl": "Wyświetlono ostatnie",
-    "zh-CN": "显示最近的"
+    "zh-CN": "显示最近的",
+    "ja": "最新の",
+    "ar": "تُعرض أحدث"
   },
   "снимков. Выбор относится только к ним; после удаления появятся следующие.": {
     "en": "screenshots. Selection applies only to these; more will appear after deletion.",
@@ -3719,7 +4543,9 @@
     "fr": "captures. La sélection ne concerne que celles-ci ; les suivantes apparaîtront après suppression.",
     "pt-BR": "capturas. A seleção vale apenas para estas; outras aparecerão após a exclusão.",
     "pl": "zrzutów ekranu. Zaznaczenie dotyczy tylko ich; po usunięciu pojawią się kolejne.",
-    "zh-CN": "张截图。选择仅针对这些截图，删除后将显示后续截图。"
+    "zh-CN": "张截图。选择仅针对这些截图，删除后将显示后续截图。",
+    "ja": "枚を表示しています。選択対象はこの範囲のみです。削除すると、さらに古いものが表示されます。",
+    "ar": "لقطة شاشة. يسري التحديد عليها فقط؛ ستظهر المزيد بعد الحذف."
   },
   "Сначала выбери скриншоты.": {
     "en": "Select screenshots first.",
@@ -3728,7 +4554,9 @@
     "fr": "Sélectionne d’abord des captures.",
     "pt-BR": "Selecione capturas de tela primeiro.",
     "pl": "Najpierw wybierz zrzuty ekranu.",
-    "zh-CN": "请先选择截图。"
+    "zh-CN": "请先选择截图。",
+    "ja": "先にスクリーンショットを選択してください。",
+    "ar": "حدد لقطات الشاشة أولًا."
   },
   "Лаунчер не подтвердил сохранение скриншота в «Загрузки».": {
     "en": "The launcher did not confirm saving the screenshot to Downloads.",
@@ -3737,7 +4565,9 @@
     "fr": "Le lanceur n’a pas confirmé l’enregistrement de la capture dans Téléchargements.",
     "pt-BR": "O launcher não confirmou o salvamento da captura em Downloads.",
     "pl": "Launcher nie potwierdził zapisania zrzutu w Pobranych.",
-    "zh-CN": "启动器未确认截图已保存到下载文件夹。"
+    "zh-CN": "启动器未确认截图已保存到下载文件夹。",
+    "ja": "ダウンロードフォルダーへの保存をランチャーが確認できませんでした。",
+    "ar": "لم يؤكد المشغّل حفظ لقطة الشاشة في التنزيلات."
   },
   "Удалённые скриншоты ·": {
     "en": "Deleted screenshots ·",
@@ -3746,7 +4576,9 @@
     "fr": "Captures supprimées ·",
     "pt-BR": "Capturas excluídas ·",
     "pl": "Usunięte zrzuty ·",
-    "zh-CN": "已删除截图 ·"
+    "zh-CN": "已删除截图 ·",
+    "ja": "削除済みスクリーンショット ·",
+    "ar": "لقطات الشاشة المحذوفة ·"
   },
   "файлов ·": {
     "en": "files ·",
@@ -3755,7 +4587,9 @@
     "fr": "fichiers ·",
     "pt-BR": "arquivos ·",
     "pl": "plików ·",
-    "zh-CN": "个文件 ·"
+    "zh-CN": "个文件 ·",
+    "ja": "ファイル ·",
+    "ar": "ملفات ·"
   },
   "Имена файлов": {
     "en": "File names",
@@ -3764,7 +4598,9 @@
     "fr": "Noms des fichiers",
     "pt-BR": "Nomes dos arquivos",
     "pl": "Nazwy plików",
-    "zh-CN": "文件名"
+    "zh-CN": "文件名",
+    "ja": "ファイル名",
+    "ar": "أسماء الملفات"
   },
   "Удалённых снимков нет.": {
     "en": "No deleted screenshots.",
@@ -3773,7 +4609,9 @@
     "fr": "Aucune capture supprimée.",
     "pt-BR": "Nenhuma captura excluída.",
     "pl": "Brak usuniętych zrzutów ekranu.",
-    "zh-CN": "没有已删除的截图。"
+    "zh-CN": "没有已删除的截图。",
+    "ja": "削除済みスクリーンショットはありません。",
+    "ar": "لا توجد لقطات شاشة محذوفة."
   },
   "Восстановление вернёт снимки в галерею. Существующие файлы с такими же именами сохраняются. Удаление из этого списка нельзя отменить.": {
     "en": "Restoring returns screenshots to the gallery. Existing files with the same names are preserved. Deleting from this list cannot be undone.",
@@ -3782,7 +4620,9 @@
     "fr": "La restauration remet les captures dans la galerie. Les fichiers existants de même nom sont conservés. La suppression depuis cette liste est irréversible.",
     "pt-BR": "Restaurar devolve as capturas à galeria. Arquivos existentes com os mesmos nomes são preservados. A exclusão desta lista não pode ser desfeita.",
     "pl": "Przywrócenie zwróci zrzuty do galerii. Istniejące pliki o tych samych nazwach zostaną zachowane. Usuwania z tej listy nie można cofnąć.",
-    "zh-CN": "恢复会将截图放回图库。现有同名文件会保留。从此列表删除后无法撤销。"
+    "zh-CN": "恢复会将截图放回图库。现有同名文件会保留。从此列表删除后无法撤销。",
+    "ja": "復元するとスクリーンショットがギャラリーに戻ります。同名の既存ファイルは保持されます。この一覧からの削除は元に戻せません。",
+    "ar": "تعيد الاستعادة لقطات الشاشة إلى المعرض. تُحفظ الملفات الموجودة بالأسماء نفسها. لا يمكن التراجع عن الحذف من هذه القائمة."
   },
   "Удалённые скриншоты": {
     "en": "Deleted screenshots",
@@ -3791,7 +4631,9 @@
     "fr": "Captures supprimées",
     "pt-BR": "Capturas excluídas",
     "pl": "Usunięte zrzuty ekranu",
-    "zh-CN": "已删除截图"
+    "zh-CN": "已删除截图",
+    "ja": "削除済みスクリーンショット",
+    "ar": "لقطات الشاشة المحذوفة"
   },
   "Обнови галерею и выбери удалённые скриншоты заново.": {
     "en": "Refresh the gallery and select deleted screenshots again.",
@@ -3800,7 +4642,9 @@
     "fr": "Actualise la galerie et sélectionne à nouveau les captures supprimées.",
     "pt-BR": "Atualize a galeria e selecione novamente as capturas excluídas.",
     "pl": "Odśwież galerię i ponownie wybierz usunięte zrzuty.",
-    "zh-CN": "请刷新图库并重新选择已删除的截图。"
+    "zh-CN": "请刷新图库并重新选择已删除的截图。",
+    "ja": "ギャラリーを更新し、削除済みスクリーンショットを選び直してください。",
+    "ar": "حدّث المعرض ثم حدد لقطات الشاشة المحذوفة مجددًا."
   },
   "Подробности (": {
     "en": "Details (",
@@ -3809,7 +4653,9 @@
     "fr": "Détails (",
     "pt-BR": "Detalhes (",
     "pl": "Szczegóły (",
-    "zh-CN": "详情 ("
+    "zh-CN": "详情 (",
+    "ja": "詳細（",
+    "ar": "التفاصيل ("
   },
   "Пока нет записанных ошибок.": {
     "en": "No errors recorded yet.",
@@ -3818,7 +4664,9 @@
     "fr": "Aucune erreur enregistrée pour le moment.",
     "pt-BR": "Nenhum erro registrado ainda.",
     "pl": "Nie zapisano jeszcze błędów.",
-    "zh-CN": "尚无已记录的错误。"
+    "zh-CN": "尚无已记录的错误。",
+    "ja": "エラーの記録はまだありません。",
+    "ar": "لم تُسجّل أخطاء بعد."
   },
   "Диагностика ·": {
     "en": "Diagnostics ·",
@@ -3827,7 +4675,9 @@
     "fr": "Diagnostic ·",
     "pt-BR": "Diagnóstico ·",
     "pl": "Diagnostyka ·",
-    "zh-CN": "诊断 ·"
+    "zh-CN": "诊断 ·",
+    "ja": "診断 ·",
+    "ar": "التشخيص ·"
   },
   "Конкретный признак": {
     "en": "Specific indicator",
@@ -3836,7 +4686,9 @@
     "fr": "Indice précis",
     "pt-BR": "Indício específico",
     "pl": "Konkretny objaw",
-    "zh-CN": "具体迹象"
+    "zh-CN": "具体迹象",
+    "ja": "具体的な兆候",
+    "ar": "مؤشر محدد"
   },
   "Возможная причина": {
     "en": "Possible cause",
@@ -3845,7 +4697,9 @@
     "fr": "Cause possible",
     "pt-BR": "Possível causa",
     "pl": "Możliwa przyczyna",
-    "zh-CN": "可能的原因"
+    "zh-CN": "可能的原因",
+    "ja": "考えられる原因",
+    "ar": "سبب محتمل"
   },
   "Журнал ещё не создан. Сначала запусти сборку.": {
     "en": "No log has been created yet. Launch the instance first.",
@@ -3854,7 +4708,9 @@
     "fr": "Aucun journal n’a encore été créé. Lance d’abord l’instance.",
     "pt-BR": "Nenhum registro foi criado ainda. Inicie a instância primeiro.",
     "pl": "Nie utworzono jeszcze dziennika. Najpierw uruchom instancję.",
-    "zh-CN": "尚未生成日志。请先启动实例。"
+    "zh-CN": "尚未生成日志。请先启动实例。",
+    "ja": "ログはまだ作成されていません。先にインスタンスを起動してください。",
+    "ar": "لم يُنشأ سجل بعد. شغّل النسخة أولًا."
   },
   "Известных признаков ошибки не найдено. Это не гарантирует совместимость всех модов.": {
     "en": "No known error indicators found. This does not guarantee compatibility of all mods.",
@@ -3863,7 +4719,9 @@
     "fr": "Aucun signe d’erreur connu trouvé. Cela ne garantit pas la compatibilité de tous les mods.",
     "pt-BR": "Nenhum indício de erro conhecido encontrado. Isso não garante a compatibilidade de todos os mods.",
     "pl": "Nie znaleziono znanych objawów błędu. Nie gwarantuje to zgodności wszystkich modów.",
-    "zh-CN": "未发现已知错误迹象。这并不保证所有模组都兼容。"
+    "zh-CN": "未发现已知错误迹象。这并不保证所有模组都兼容。",
+    "ja": "既知のエラーの兆候は見つかりませんでした。すべての MOD の互換性を保証するものではありません。",
+    "ar": "لم تُعثر على مؤشرات أخطاء معروفة. لا يضمن ذلك توافق جميع المودات."
   },
   "Посмотреть отчёт": {
     "en": "View report",
@@ -3872,7 +4730,9 @@
     "fr": "Voir le rapport",
     "pt-BR": "Ver relatório",
     "pl": "Zobacz raport",
-    "zh-CN": "查看报告"
+    "zh-CN": "查看报告",
+    "ja": "レポートを表示",
+    "ar": "عرض التقرير"
   },
   "Действия проверки сборки": {
     "en": "Instance check actions",
@@ -3881,7 +4741,9 @@
     "fr": "Actions de vérification de l’instance",
     "pt-BR": "Ações de verificação da instância",
     "pl": "Działania sprawdzania instancji",
-    "zh-CN": "实例检查操作"
+    "zh-CN": "实例检查操作",
+    "ja": "インスタンスの確認操作",
+    "ar": "إجراءات فحص النسخة"
   },
   "Управлять содержимым": {
     "en": "Manage content",
@@ -3890,7 +4752,9 @@
     "fr": "Gérer le contenu",
     "pt-BR": "Gerenciar conteúdo",
     "pl": "Zarządzaj zawartością",
-    "zh-CN": "管理内容"
+    "zh-CN": "管理内容",
+    "ja": "コンテンツを管理",
+    "ar": "إدارة المحتوى"
   },
   "Сборка для диагностики не найдена.": {
     "en": "Instance for diagnostics not found.",
@@ -3899,7 +4763,9 @@
     "fr": "Instance à diagnostiquer introuvable.",
     "pt-BR": "Instância para diagnóstico não encontrada.",
     "pl": "Nie znaleziono instancji do diagnostyki.",
-    "zh-CN": "未找到用于诊断的实例。"
+    "zh-CN": "未找到用于诊断的实例。",
+    "ja": "診断対象のインスタンスが見つかりません。",
+    "ar": "لم تُعثر على النسخة المطلوب تشخيصها."
   },
   "Читаем журнал и метаданные установленных модов…": {
     "en": "Reading log and installed mod metadata…",
@@ -3908,7 +4774,9 @@
     "fr": "Lecture du journal et des métadonnées des mods installés…",
     "pt-BR": "Lendo o registro e os metadados dos mods instalados…",
     "pl": "Odczytywanie dziennika i metadanych zainstalowanych modów…",
-    "zh-CN": "正在读取日志和已安装模组的元数据…"
+    "zh-CN": "正在读取日志和已安装模组的元数据…",
+    "ja": "ログとインストール済み MOD のメタデータを読み込んでいます…",
+    "ar": "جارٍ قراءة السجل وبيانات المودات المثبّتة…"
   },
   "Сборка для этой записи не найдена.": {
     "en": "Instance for this entry not found.",
@@ -3917,7 +4785,9 @@
     "fr": "Instance correspondant à cette entrée introuvable.",
     "pt-BR": "Instância desta entrada não encontrada.",
     "pl": "Nie znaleziono instancji dla tego wpisu.",
-    "zh-CN": "未找到此记录对应的实例。"
+    "zh-CN": "未找到此记录对应的实例。",
+    "ja": "この記録のインスタンスが見つかりません。",
+    "ar": "لم تُعثر على نسخة هذا السجل."
   },
   "Сначала сохрани параметры профиля, чтобы добавить выбранный скин в гардероб.": {
     "en": "Save profile settings first to add the selected skin to the wardrobe.",
@@ -3926,7 +4796,9 @@
     "fr": "Enregistre d’abord les paramètres du profil pour ajouter le skin choisi à la garde-robe.",
     "pt-BR": "Salve primeiro as configurações do perfil para adicionar a skin selecionada ao guarda-roupa.",
     "pl": "Najpierw zapisz ustawienia profilu, aby dodać wybraną skórkę do garderoby.",
-    "zh-CN": "请先保存个人资料设置，再将所选皮肤添加到衣柜。"
+    "zh-CN": "请先保存个人资料设置，再将所选皮肤添加到衣柜。",
+    "ja": "選択したスキンをワードローブに追加するには、先にプロフィール設定を保存してください。",
+    "ar": "احفظ إعدادات الملف الشخصي أولًا لإضافة المظهر المحدد إلى الخزانة."
   },
   "Сначала выбери и сохрани скин игрока.": {
     "en": "Choose and save a player skin first.",
@@ -3935,7 +4807,9 @@
     "fr": "Choisis et enregistre d’abord un skin de joueur.",
     "pt-BR": "Escolha e salve uma skin de jogador primeiro.",
     "pl": "Najpierw wybierz i zapisz skórkę gracza.",
-    "zh-CN": "请先选择并保存玩家皮肤。"
+    "zh-CN": "请先选择并保存玩家皮肤。",
+    "ja": "先にプレイヤースキンを選んで保存してください。",
+    "ar": "اختر مظهر اللاعب واحفظه أولًا."
   },
   "Сохранить скин в гардероб": {
     "en": "Save skin to wardrobe",
@@ -3944,7 +4818,9 @@
     "fr": "Enregistrer le skin dans la garde-robe",
     "pt-BR": "Salvar skin no guarda-roupa",
     "pl": "Zapisz skórkę w garderobie",
-    "zh-CN": "将皮肤保存到衣柜"
+    "zh-CN": "将皮肤保存到衣柜",
+    "ja": "スキンをワードローブに保存",
+    "ar": "حفظ المظهر في الخزانة"
   },
   "Сохранить": {
     "en": "Save",
@@ -3953,7 +4829,9 @@
     "fr": "Enregistrer",
     "pt-BR": "Salvar",
     "pl": "Zapisz",
-    "zh-CN": "保存"
+    "zh-CN": "保存",
+    "ja": "保存",
+    "ar": "حفظ"
   },
   "Скин добавлен в гардероб.": {
     "en": "Skin added to wardrobe.",
@@ -3962,7 +4840,9 @@
     "fr": "Skin ajouté à la garde-robe.",
     "pt-BR": "Skin adicionada ao guarda-roupa.",
     "pl": "Dodano skórkę do garderoby.",
-    "zh-CN": "皮肤已添加到衣柜。"
+    "zh-CN": "皮肤已添加到衣柜。",
+    "ja": "スキンをワードローブに追加しました。",
+    "ar": "أُضيف المظهر إلى الخزانة."
   },
   "Дождись сохранения параметров профиля.": {
     "en": "Wait for profile settings to finish saving.",
@@ -3971,7 +4851,9 @@
     "fr": "Attends la fin de l’enregistrement des paramètres du profil.",
     "pt-BR": "Aguarde o salvamento das configurações do perfil.",
     "pl": "Poczekaj na zapisanie ustawień profilu.",
-    "zh-CN": "请等待个人资料设置保存完成。"
+    "zh-CN": "请等待个人资料设置保存完成。",
+    "ja": "プロフィール設定の保存が終わるまでお待ちください。",
+    "ar": "انتظر حتى يكتمل حفظ إعدادات الملف الشخصي."
   },
   "Скин выбран для следующего запуска.": {
     "en": "Skin selected for the next launch.",
@@ -3980,7 +4862,9 @@
     "fr": "Skin sélectionné pour le prochain lancement.",
     "pt-BR": "Skin selecionada para a próxima inicialização.",
     "pl": "Wybrano skórkę na następne uruchomienie.",
-    "zh-CN": "已选择下次启动时使用的皮肤。"
+    "zh-CN": "已选择下次启动时使用的皮肤。",
+    "ja": "次回起動用のスキンを選択しました。",
+    "ar": "حُدّد المظهر للتشغيل القادم."
   },
   "Скин убран из гардероба.": {
     "en": "Skin removed from wardrobe.",
@@ -3989,7 +4873,9 @@
     "fr": "Skin retiré de la garde-robe.",
     "pt-BR": "Skin removida do guarda-roupa.",
     "pl": "Usunięto skórkę z garderoby.",
-    "zh-CN": "皮肤已从衣柜移除。"
+    "zh-CN": "皮肤已从衣柜移除。",
+    "ja": "スキンをワードローブから削除しました。",
+    "ar": "أُزيل المظهر من الخزانة."
   },
   "Отчёт для проверки": {
     "en": "Report for review",
@@ -3998,7 +4884,9 @@
     "fr": "Rapport à vérifier",
     "pt-BR": "Relatório para revisão",
     "pl": "Raport do sprawdzenia",
-    "zh-CN": "待检查报告"
+    "zh-CN": "待检查报告",
+    "ja": "確認用レポート",
+    "ar": "تقرير للمراجعة"
   },
   "Вернуться обратно": {
     "en": "Go back",
@@ -4007,7 +4895,9 @@
     "fr": "Revenir",
     "pt-BR": "Voltar",
     "pl": "Wróć",
-    "zh-CN": "返回"
+    "zh-CN": "返回",
+    "ja": "戻る",
+    "ar": "عودة"
   },
   "Сохранить отчёт": {
     "en": "Save report",
@@ -4016,7 +4906,9 @@
     "fr": "Enregistrer le rapport",
     "pt-BR": "Salvar relatório",
     "pl": "Zapisz raport",
-    "zh-CN": "保存报告"
+    "zh-CN": "保存报告",
+    "ja": "レポートを保存",
+    "ar": "حفظ التقرير"
   },
   "Проверь текст перед передачей другому человеку. Токены, типичные адреса и пути пользователя скрыты автоматически; мод может записывать сведения в произвольном формате.": {
     "en": "Review the text before sharing it. Tokens, common addresses and user paths are hidden automatically; mods may record information in arbitrary formats.",
@@ -4025,7 +4917,9 @@
     "fr": "Vérifie le texte avant de le partager. Les jetons, adresses courantes et chemins utilisateur sont masqués automatiquement ; les mods peuvent enregistrer des informations dans des formats quelconques.",
     "pt-BR": "Revise o texto antes de compartilhar. Tokens, endereços comuns e caminhos do usuário são ocultados automaticamente; mods podem registrar informações em formatos arbitrários.",
     "pl": "Sprawdź tekst przed udostępnieniem. Tokeny, typowe adresy i ścieżki użytkownika są ukrywane automatycznie; mody mogą zapisywać dane w dowolnym formacie.",
-    "zh-CN": "分享给他人前请检查文本。令牌、常见地址和用户路径会自动隐藏，但模组可能以任意格式记录信息。"
+    "zh-CN": "分享给他人前请检查文本。令牌、常见地址和用户路径会自动隐藏，但模组可能以任意格式记录信息。",
+    "ja": "共有前に内容を確認してください。トークン、一般的なアドレス、ユーザーパスは自動で隠しますが、MOD が任意の形式で情報を記録する場合があります。",
+    "ar": "راجع النص قبل مشاركته. تُخفى الرموز السرية والعناوين الشائعة ومسارات المستخدم تلقائيًا، لكن المودات قد تسجّل معلومات بصيغ غير متوقعة."
   },
   "Действия с отчётом": {
     "en": "Report actions",
@@ -4034,7 +4928,9 @@
     "fr": "Actions du rapport",
     "pt-BR": "Ações do relatório",
     "pl": "Działania raportu",
-    "zh-CN": "报告操作"
+    "zh-CN": "报告操作",
+    "ja": "レポートの操作",
+    "ar": "إجراءات التقرير"
   },
   "Результат предыдущей проверки недоступен.": {
     "en": "Previous check result unavailable.",
@@ -4043,7 +4939,9 @@
     "fr": "Résultat de la vérification précédente indisponible.",
     "pt-BR": "Resultado da verificação anterior indisponível.",
     "pl": "Wynik poprzedniego sprawdzania niedostępny.",
-    "zh-CN": "上次检查结果不可用。"
+    "zh-CN": "上次检查结果不可用。",
+    "ja": "前回の確認結果は利用できません。",
+    "ar": "نتيجة الفحص السابق غير متاحة."
   },
   "Открой вкладку модов, шейдеров или ресурс-паков.": {
     "en": "Open the mods, shaders or resource packs tab.",
@@ -4052,7 +4950,9 @@
     "fr": "Ouvre l’onglet des mods, shaders ou packs de ressources.",
     "pt-BR": "Abra a aba de mods, shaders ou pacotes de recursos.",
     "pl": "Otwórz kartę modów, shaderów lub paczek zasobów.",
-    "zh-CN": "请打开模组、光影或资源包选项卡。"
+    "zh-CN": "请打开模组、光影或资源包选项卡。",
+    "ja": "MOD、シェーダー、リソースパックのタブを開いてください。",
+    "ar": "افتح تبويب المودات أو الشيدرز أو حزم الموارد."
   },
   "Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов.": {
     "en": "Open the mods, shaders or resource packs tab to add files.",
@@ -4061,7 +4961,9 @@
     "fr": "Ouvre l’onglet des mods, shaders ou packs de ressources pour ajouter des fichiers.",
     "pt-BR": "Abra a aba de mods, shaders ou pacotes de recursos para adicionar arquivos.",
     "pl": "Otwórz kartę modów, shaderów lub paczek zasobów, aby dodać pliki.",
-    "zh-CN": "请打开模组、光影或资源包选项卡以添加文件。"
+    "zh-CN": "请打开模组、光影或资源包选项卡以添加文件。",
+    "ja": "ファイルを追加するには、MOD、シェーダー、リソースパックのタブを開いてください。",
+    "ar": "افتح تبويب المودات أو الشيدرز أو حزم الموارد لإضافة الملفات."
   },
   "Заявленная несовместимость модов": {
     "en": "Declared mod incompatibility",
@@ -4070,7 +4972,9 @@
     "fr": "Incompatibilité de mods déclarée",
     "pt-BR": "Incompatibilidade de mods declarada",
     "pl": "Zadeklarowana niezgodność modów",
-    "zh-CN": "已声明的模组不兼容"
+    "zh-CN": "已声明的模组不兼容",
+    "ja": "MOD に明示された非互換性",
+    "ar": "عدم توافق معلن للمودات"
   },
   "Повтор одного мода": {
     "en": "Duplicate mod",
@@ -4079,7 +4983,9 @@
     "fr": "Mod en double",
     "pt-BR": "Mod duplicado",
     "pl": "Zduplikowany mod",
-    "zh-CN": "重复模组"
+    "zh-CN": "重复模组",
+    "ja": "重複した MOD",
+    "ar": "مود مكرر"
   },
   "Не хватает обязательного мода": {
     "en": "Required mod missing",
@@ -4088,7 +4994,9 @@
     "fr": "Mod requis manquant",
     "pt-BR": "Mod obrigatório ausente",
     "pl": "Brak wymaganego moda",
-    "zh-CN": "缺少必需模组"
+    "zh-CN": "缺少必需模组",
+    "ja": "必須 MOD がありません",
+    "ar": "مود مطلوب مفقود"
   },
   "Неподходящая версия зависимости": {
     "en": "Incompatible dependency version",
@@ -4097,7 +5005,9 @@
     "fr": "Version de dépendance incompatible",
     "pt-BR": "Versão incompatível de dependência",
     "pl": "Niezgodna wersja zależności",
-    "zh-CN": "依赖项版本不兼容"
+    "zh-CN": "依赖项版本不兼容",
+    "ja": "依存関係のバージョンが非互換",
+    "ar": "إصدار اعتمادية غير متوافق"
   },
   "Версия зависимости не подтверждена": {
     "en": "Dependency version not confirmed",
@@ -4106,7 +5016,9 @@
     "fr": "Version de dépendance non confirmée",
     "pt-BR": "Versão da dependência não confirmada",
     "pl": "Wersja zależności niepotwierdzona",
-    "zh-CN": "依赖项版本尚未确认"
+    "zh-CN": "依赖项版本尚未确认",
+    "ja": "依存関係のバージョン未確認",
+    "ar": "إصدار الاعتمادية غير مؤكد"
   },
   "Другая версия Minecraft": {
     "en": "Different Minecraft version",
@@ -4115,7 +5027,9 @@
     "fr": "Autre version de Minecraft",
     "pt-BR": "Outra versão do Minecraft",
     "pl": "Inna wersja Minecraft",
-    "zh-CN": "不同的 Minecraft 版本"
+    "zh-CN": "不同的 Minecraft 版本",
+    "ja": "Minecraft バージョンが異なります",
+    "ar": "إصدار Minecraft مختلف"
   },
   "Неподходящая версия Java или загрузчика": {
     "en": "Incompatible Java or loader version",
@@ -4124,7 +5038,9 @@
     "fr": "Version de Java ou de chargeur incompatible",
     "pt-BR": "Versão incompatível de Java ou carregador",
     "pl": "Niezgodna wersja Java lub programu ładującego",
-    "zh-CN": "Java 或加载器版本不兼容"
+    "zh-CN": "Java 或加载器版本不兼容",
+    "ja": "Java またはローダーのバージョンが非互換",
+    "ar": "إصدار Java أو المحمّل غير متوافق"
   },
   "Компонент игры не проверен": {
     "en": "Game component not checked",
@@ -4133,7 +5049,9 @@
     "fr": "Composant du jeu non vérifié",
     "pt-BR": "Componente do jogo não verificado",
     "pl": "Składnik gry niesprawdzony",
-    "zh-CN": "游戏组件未经检查"
+    "zh-CN": "游戏组件未经检查",
+    "ja": "ゲームコンポーネント未確認",
+    "ar": "مكوّن اللعبة لم يُفحص"
   },
   "Несовместимость с компонентом игры": {
     "en": "Incompatible with game component",
@@ -4142,7 +5060,9 @@
     "fr": "Incompatible avec un composant du jeu",
     "pt-BR": "Incompatível com componente do jogo",
     "pl": "Niezgodność ze składnikiem gry",
-    "zh-CN": "与游戏组件不兼容"
+    "zh-CN": "与游戏组件不兼容",
+    "ja": "ゲームコンポーネントと非互換",
+    "ar": "غير متوافق مع مكوّن اللعبة"
   },
   "Мод для другого загрузчика": {
     "en": "Mod for another loader",
@@ -4151,7 +5071,9 @@
     "fr": "Mod pour un autre chargeur",
     "pt-BR": "Mod para outro carregador",
     "pl": "Mod dla innego programu ładującego",
-    "zh-CN": "适用于其他加载器的模组"
+    "zh-CN": "适用于其他加载器的模组",
+    "ja": "別のローダー向け MOD",
+    "ar": "مود لمحمّل آخر"
   },
   "Серверный мод в клиентской сборке": {
     "en": "Server mod in a client instance",
@@ -4160,7 +5082,9 @@
     "fr": "Mod serveur dans une instance cliente",
     "pt-BR": "Mod de servidor em uma instância de cliente",
     "pl": "Mod serwerowy w instancji klienta",
-    "zh-CN": "客户端实例中存在服务端模组"
+    "zh-CN": "客户端实例中存在服务端模组",
+    "ja": "クライアントのインスタンスにサーバー用 MOD",
+    "ar": "مود خادم في نسخة عميل"
   },
   "Описание мода недоступно": {
     "en": "Mod description unavailable",
@@ -4169,7 +5093,9 @@
     "fr": "Description du mod indisponible",
     "pt-BR": "Descrição do mod indisponível",
     "pl": "Opis moda niedostępny",
-    "zh-CN": "模组说明不可用"
+    "zh-CN": "模组说明不可用",
+    "ja": "MOD の説明を取得できません",
+    "ar": "وصف المود غير متاح"
   },
   "Проверка неполная": {
     "en": "Check incomplete",
@@ -4178,7 +5104,9 @@
     "fr": "Vérification incomplète",
     "pt-BR": "Verificação incompleta",
     "pl": "Sprawdzanie niepełne",
-    "zh-CN": "检查不完整"
+    "zh-CN": "检查不完整",
+    "ja": "確認が未完了",
+    "ar": "الفحص غير مكتمل"
   },
   "Компонент": {
     "en": "Component",
@@ -4187,7 +5115,9 @@
     "fr": "Composant",
     "pt-BR": "Componente",
     "pl": "Składnik",
-    "zh-CN": "组件"
+    "zh-CN": "组件",
+    "ja": "コンポーネント",
+    "ar": "المكوّن"
   },
   "Версия:": {
     "en": "Version:",
@@ -4196,7 +5126,9 @@
     "fr": "Version :",
     "pt-BR": "Versão:",
     "pl": "Wersja:",
-    "zh-CN": "版本："
+    "zh-CN": "版本：",
+    "ja": "バージョン：",
+    "ar": "الإصدار:"
   },
   "ID в файле:": {
     "en": "ID in file:",
@@ -4205,7 +5137,9 @@
     "fr": "ID dans le fichier :",
     "pt-BR": "ID no arquivo:",
     "pl": "ID w pliku:",
-    "zh-CN": "文件中的 ID："
+    "zh-CN": "文件中的 ID：",
+    "ja": "ファイル内の ID：",
+    "ar": "المعرّف في الملف:"
   },
   "Имя файла": {
     "en": "File name",
@@ -4214,7 +5148,9 @@
     "fr": "Nom du fichier",
     "pt-BR": "Nome do arquivo",
     "pl": "Nazwa pliku",
-    "zh-CN": "文件名"
+    "zh-CN": "文件名",
+    "ja": "ファイル名",
+    "ar": "اسم الملف"
   },
   "По метаданным": {
     "en": "From metadata",
@@ -4223,7 +5159,9 @@
     "fr": "D’après les métadonnées",
     "pt-BR": "Conforme os metadados",
     "pl": "Według metadanych",
-    "zh-CN": "根据元数据"
+    "zh-CN": "根据元数据",
+    "ja": "メタデータによる情報",
+    "ar": "من البيانات الوصفية"
   },
   "Нужно уточнить": {
     "en": "Needs clarification",
@@ -4232,7 +5170,9 @@
     "fr": "À confirmer",
     "pt-BR": "Precisa de confirmação",
     "pl": "Wymaga wyjaśnienia",
-    "zh-CN": "需要进一步确认"
+    "zh-CN": "需要进一步确认",
+    "ja": "確認が必要",
+    "ar": "يحتاج إلى توضيح"
   },
   "Также:": {
     "en": "Also:",
@@ -4241,7 +5181,9 @@
     "fr": "Également :",
     "pt-BR": "Também:",
     "pl": "Ponadto:",
-    "zh-CN": "另外："
+    "zh-CN": "另外：",
+    "ja": "その他：",
+    "ar": "أيضًا:"
   },
   "Ещё файлов с этим ID:": {
     "en": "More files with this ID:",
@@ -4250,7 +5192,9 @@
     "fr": "Autres fichiers avec cet ID :",
     "pt-BR": "Mais arquivos com este ID:",
     "pl": "Inne pliki z tym ID:",
-    "zh-CN": "使用此 ID 的其他文件："
+    "zh-CN": "使用此 ID 的其他文件：",
+    "ja": "同じ ID を持つ他のファイル：",
+    "ar": "ملفات أخرى بهذا المعرّف:"
   },
   "Причина.": {
     "en": "Reason.",
@@ -4259,7 +5203,9 @@
     "fr": "Cause.",
     "pt-BR": "Motivo.",
     "pl": "Przyczyna.",
-    "zh-CN": "原因。"
+    "zh-CN": "原因。",
+    "ja": "理由。",
+    "ar": "السبب."
   },
   "Условие автора:": {
     "en": "Author’s requirement:",
@@ -4268,7 +5214,9 @@
     "fr": "Condition de l’auteur :",
     "pt-BR": "Requisito do autor:",
     "pl": "Warunek autora:",
-    "zh-CN": "作者要求："
+    "zh-CN": "作者要求：",
+    "ja": "作者の要件：",
+    "ar": "متطلبات المؤلف:"
   },
   "Что можно сделать": {
     "en": "What you can do",
@@ -4277,7 +5225,9 @@
     "fr": "Actions possibles",
     "pt-BR": "O que você pode fazer",
     "pl": "Co możesz zrobić",
-    "zh-CN": "可采取的措施"
+    "zh-CN": "可采取的措施",
+    "ja": "できること",
+    "ar": "ما يمكنك فعله"
   },
   "Показать": {
     "en": "Show",
@@ -4286,7 +5236,9 @@
     "fr": "Afficher",
     "pt-BR": "Mostrar",
     "pl": "Pokaż",
-    "zh-CN": "显示"
+    "zh-CN": "显示",
+    "ja": "表示",
+    "ar": "عرض"
   },
   "Проверяем включённые моды и их зависимости…": {
     "en": "Checking enabled mods and their dependencies…",
@@ -4295,7 +5247,9 @@
     "fr": "Vérification des mods activés et de leurs dépendances…",
     "pt-BR": "Verificando mods ativados e suas dependências…",
     "pl": "Sprawdzanie włączonych modów i ich zależności…",
-    "zh-CN": "正在检查已启用模组及其依赖项…"
+    "zh-CN": "正在检查已启用模组及其依赖项…",
+    "ja": "有効な MOD と依存関係を確認しています…",
+    "ar": "جارٍ فحص المودات المفعّلة واعتمادياتها…"
   },
   "Проверка модов недоступна": {
     "en": "Mod checking unavailable",
@@ -4304,7 +5258,9 @@
     "fr": "Vérification des mods indisponible",
     "pt-BR": "Verificação de mods indisponível",
     "pl": "Sprawdzanie modów niedostępne",
-    "zh-CN": "模组检查不可用"
+    "zh-CN": "模组检查不可用",
+    "ja": "MOD の確認は利用できません",
+    "ar": "فحص المودات غير متاح"
   },
   "Не удалось получить полный результат. Повтори проверку. Совместимость модов пока неизвестна.": {
     "en": "Could not retrieve the full result. Check again. Mod compatibility is still unknown.",
@@ -4313,7 +5269,9 @@
     "fr": "Impossible d’obtenir le résultat complet. Réessaie la vérification. La compatibilité des mods reste inconnue.",
     "pt-BR": "Não foi possível obter o resultado completo. Verifique novamente. A compatibilidade dos mods ainda é desconhecida.",
     "pl": "Nie udało się uzyskać pełnego wyniku. Powtórz sprawdzanie. Zgodność modów pozostaje nieznana.",
-    "zh-CN": "无法获取完整结果。请重新检查。目前仍无法确认模组兼容性。"
+    "zh-CN": "无法获取完整结果。请重新检查。目前仍无法确认模组兼容性。",
+    "ja": "結果を完全に取得できませんでした。もう一度確認してください。MOD の互換性はまだ不明です。",
+    "ar": "تعذر جلب النتيجة كاملة. أعد الفحص؛ ما زال توافق المودات غير معروف."
   },
   "Проверено активных JAR:": {
     "en": "Active JARs checked:",
@@ -4322,7 +5280,9 @@
     "fr": "JAR actifs vérifiés :",
     "pt-BR": "JARs ativos verificados:",
     "pl": "Sprawdzone aktywne JAR-y:",
-    "zh-CN": "已检查的启用 JAR："
+    "zh-CN": "已检查的启用 JAR：",
+    "ja": "確認済みの有効な JAR：",
+    "ar": "ملفات JAR النشطة المفحوصة:"
   },
   "· Отключено:": {
     "en": "· Disabled:",
@@ -4331,7 +5291,9 @@
     "fr": "· Désactivés :",
     "pt-BR": "· Desativados:",
     "pl": "· Wyłączone:",
-    "zh-CN": "· 已禁用："
+    "zh-CN": "· 已禁用：",
+    "ja": "· 無効：",
+    "ar": "· المعطّلة:"
   },
   "Проверка неполная. Без подтверждённых метаданных:": {
     "en": "Check incomplete. Without confirmed metadata:",
@@ -4340,7 +5302,9 @@
     "fr": "Vérification incomplète. Sans métadonnées confirmées :",
     "pt-BR": "Verificação incompleta. Sem metadados confirmados:",
     "pl": "Sprawdzanie niepełne. Bez potwierdzonych metadanych:",
-    "zh-CN": "检查不完整。缺少已确认元数据的项目："
+    "zh-CN": "检查不完整。缺少已确认元数据的项目：",
+    "ja": "確認は未完了です。メタデータ未確認：",
+    "ar": "الفحص غير مكتمل. دون بيانات وصفية مؤكدة:"
   },
   "Результат требует проверки": {
     "en": "Result needs review",
@@ -4349,7 +5313,9 @@
     "fr": "Résultat à vérifier",
     "pt-BR": "Resultado precisa de revisão",
     "pl": "Wynik wymaga sprawdzenia",
-    "zh-CN": "结果需要复查"
+    "zh-CN": "结果需要复查",
+    "ja": "結果の確認が必要",
+    "ar": "تحتاج النتيجة إلى مراجعة"
   },
   "Заявленных конфликтов не найдено": {
     "en": "No declared conflicts found",
@@ -4358,7 +5324,9 @@
     "fr": "Aucun conflit déclaré trouvé",
     "pt-BR": "Nenhum conflito declarado encontrado",
     "pl": "Nie znaleziono zadeklarowanych konfliktów",
-    "zh-CN": "未找到已声明的冲突"
+    "zh-CN": "未找到已声明的冲突",
+    "ja": "明示された競合は見つかりませんでした",
+    "ar": "لم تُكتشف تعارضات معلنة"
   },
   "Ещё замечаний:": {
     "en": "More findings:",
@@ -4367,7 +5335,9 @@
     "fr": "Autres remarques :",
     "pt-BR": "Mais observações:",
     "pl": "Dalsze uwagi:",
-    "zh-CN": "其他问题："
+    "zh-CN": "其他问题：",
+    "ja": "その他の検出事項：",
+    "ar": "نتائج إضافية:"
   },
   ". Исправь показанные проблемы и повтори проверку.": {
     "en": ". Fix the listed issues and check again.",
@@ -4376,7 +5346,9 @@
     "fr": ". Corrige les problèmes indiqués et vérifie à nouveau.",
     "pt-BR": ". Corrija os problemas indicados e verifique novamente.",
     "pl": ". Usuń pokazane problemy i sprawdź ponownie.",
-    "zh-CN": "。请解决显示的问题后重新检查。"
+    "zh-CN": "。请解决显示的问题后重新检查。",
+    "ja": "。表示された問題を修正し、もう一度確認してください。",
+    "ar": ". أصلح المشكلات المذكورة ثم أعد الفحص."
   },
   "Проверка основана на метаданных модов. Конфликты поведения могут проявиться только в игре.": {
     "en": "Checks use mod metadata. Behavioral conflicts may only become apparent in game.",
@@ -4385,7 +5357,9 @@
     "fr": "La vérification utilise les métadonnées des mods. Les conflits de comportement peuvent apparaître uniquement en jeu.",
     "pt-BR": "A verificação usa metadados dos mods. Conflitos de comportamento podem aparecer apenas durante o jogo.",
     "pl": "Sprawdzanie korzysta z metadanych modów. Konflikty działania mogą ujawnić się dopiero w grze.",
-    "zh-CN": "检查依据模组元数据。行为冲突可能只有在游戏中才会显现。"
+    "zh-CN": "检查依据模组元数据。行为冲突可能只有在游戏中才会显现。",
+    "ja": "MOD のメタデータに基づいて確認します。動作上の競合は、ゲーム内で初めて分かる場合があります。",
+    "ar": "تعتمد الفحوص على بيانات المودات الوصفية. قد لا تظهر التعارضات السلوكية إلا داخل اللعبة."
   },
   "Конфликты модов": {
     "en": "Mod conflicts",
@@ -4394,7 +5368,9 @@
     "fr": "Conflits de mods",
     "pt-BR": "Conflitos de mods",
     "pl": "Konflikty modów",
-    "zh-CN": "模组冲突"
+    "zh-CN": "模组冲突",
+    "ja": "MOD の競合",
+    "ar": "تعارضات المودات"
   },
   "Результат проверки модов": {
     "en": "Mod check results",
@@ -4403,7 +5379,9 @@
     "fr": "Résultat de la vérification des mods",
     "pt-BR": "Resultado da verificação de mods",
     "pl": "Wynik sprawdzania modów",
-    "zh-CN": "模组检查结果"
+    "zh-CN": "模组检查结果",
+    "ja": "MOD の確認結果",
+    "ar": "نتائج فحص المودات"
   },
   "Приключения": {
     "en": "Adventure",
@@ -4412,7 +5390,9 @@
     "fr": "Aventure",
     "pt-BR": "Aventura",
     "pl": "Przygody",
-    "zh-CN": "冒险"
+    "zh-CN": "冒险",
+    "ja": "冒険",
+    "ar": "المغامرة"
   },
   "Испытания": {
     "en": "Challenges",
@@ -4421,7 +5401,9 @@
     "fr": "Défis",
     "pt-BR": "Desafios",
     "pl": "Wyzwania",
-    "zh-CN": "挑战"
+    "zh-CN": "挑战",
+    "ja": "チャレンジ",
+    "ar": "التحديات"
   },
   "Сражения": {
     "en": "Combat",
@@ -4430,7 +5412,9 @@
     "fr": "Combat",
     "pt-BR": "Combate",
     "pl": "Walka",
-    "zh-CN": "战斗"
+    "zh-CN": "战斗",
+    "ja": "戦闘",
+    "ar": "القتال"
   },
   "Всё вместе": {
     "en": "Kitchen sink",
@@ -4439,7 +5423,9 @@
     "fr": "Tout-en-un",
     "pt-BR": "De tudo um pouco",
     "pl": "Wszystko razem",
-    "zh-CN": "综合"
+    "zh-CN": "综合",
+    "ja": "多要素",
+    "ar": "متنوعة"
   },
   "Лёгкие сборки": {
     "en": "Lightweight instances",
@@ -4448,7 +5434,9 @@
     "fr": "Instances légères",
     "pt-BR": "Instâncias leves",
     "pl": "Lekkie instancje",
-    "zh-CN": "轻量实例"
+    "zh-CN": "轻量实例",
+    "ja": "軽量インスタンス",
+    "ar": "نسخ خفيفة"
   },
   "Магия": {
     "en": "Magic",
@@ -4457,7 +5445,9 @@
     "fr": "Magie",
     "pt-BR": "Magia",
     "pl": "Magia",
-    "zh-CN": "魔法"
+    "zh-CN": "魔法",
+    "ja": "魔法",
+    "ar": "السحر"
   },
   "Для друзей": {
     "en": "For friends",
@@ -4466,7 +5456,9 @@
     "fr": "Entre amis",
     "pt-BR": "Para amigos",
     "pl": "Dla znajomych",
-    "zh-CN": "好友联机"
+    "zh-CN": "好友联机",
+    "ja": "フレンド向け",
+    "ar": "للأصدقاء"
   },
   "Оптимизация": {
     "en": "Optimization",
@@ -4475,7 +5467,9 @@
     "fr": "Optimisation",
     "pt-BR": "Otimização",
     "pl": "Optymalizacja",
-    "zh-CN": "优化"
+    "zh-CN": "优化",
+    "ja": "最適化",
+    "ar": "تحسين الأداء"
   },
   "Квесты": {
     "en": "Quests",
@@ -4484,7 +5478,9 @@
     "fr": "Quêtes",
     "pt-BR": "Missões",
     "pl": "Zadania",
-    "zh-CN": "任务"
+    "zh-CN": "任务",
+    "ja": "クエスト",
+    "ar": "المهام"
   },
   "Технологии": {
     "en": "Technology",
@@ -4493,7 +5489,9 @@
     "fr": "Technologie",
     "pt-BR": "Tecnologia",
     "pl": "Technologia",
-    "zh-CN": "科技"
+    "zh-CN": "科技",
+    "ja": "技術",
+    "ar": "التقنية"
   },
   "Модпаки не найдены. Попробуй другие фильтры.": {
     "en": "No modpacks found. Try different filters.",
@@ -4502,7 +5500,9 @@
     "fr": "Aucun modpack trouvé. Essaie d’autres filtres.",
     "pt-BR": "Nenhum modpack encontrado. Tente outros filtros.",
     "pl": "Nie znaleziono modpacków. Spróbuj innych filtrów.",
-    "zh-CN": "未找到整合包。请尝试其他筛选条件。"
+    "zh-CN": "未找到整合包。请尝试其他筛选条件。",
+    "ja": "MOD パックが見つかりません。別のフィルターを試してください。",
+    "ar": "لم تُعثر على حزم مودات. جرّب مرشحات مختلفة."
   },
   "Выбрать выпуск": {
     "en": "Choose release",
@@ -4511,7 +5511,9 @@
     "fr": "Choisir une version",
     "pt-BR": "Escolher versão",
     "pl": "Wybierz wydanie",
-    "zh-CN": "选择版本"
+    "zh-CN": "选择版本",
+    "ja": "リリースを選択",
+    "ar": "اختيار الإصدار"
   },
   "загрузок": {
     "en": "downloads",
@@ -4520,7 +5522,9 @@
     "fr": "téléchargements",
     "pt-BR": "downloads",
     "pl": "pobrań",
-    "zh-CN": "次下载"
+    "zh-CN": "次下载",
+    "ja": "ダウンロード",
+    "ar": "تنزيل"
   },
   "0 результатов": {
     "en": "0 results",
@@ -4529,7 +5533,9 @@
     "fr": "0 résultat",
     "pt-BR": "0 resultados",
     "pl": "0 wyników",
-    "zh-CN": "0 个结果"
+    "zh-CN": "0 个结果",
+    "ja": "0 件の結果",
+    "ar": "0 نتائج"
   },
   "Страницы модпаков": {
     "en": "Modpack pages",
@@ -4538,7 +5544,9 @@
     "fr": "Pages de modpacks",
     "pt-BR": "Páginas de modpacks",
     "pl": "Strony modpacków",
-    "zh-CN": "整合包页面"
+    "zh-CN": "整合包页面",
+    "ja": "MOD パックのページ",
+    "ar": "صفحات حزم المودات"
   },
   "Модпаки ·": {
     "en": "Modpacks ·",
@@ -4547,7 +5555,9 @@
     "fr": "Modpacks ·",
     "pt-BR": "Modpacks ·",
     "pl": "Modpacki ·",
-    "zh-CN": "整合包 ·"
+    "zh-CN": "整合包 ·",
+    "ja": "MOD パック ·",
+    "ar": "حزم المودات ·"
   },
   "Ищем сборки игроков…": {
     "en": "Searching player instances…",
@@ -4556,7 +5566,9 @@
     "fr": "Recherche d’instances de joueurs…",
     "pt-BR": "Buscando instâncias de jogadores…",
     "pl": "Wyszukiwanie instancji graczy…",
-    "zh-CN": "正在搜索玩家实例…"
+    "zh-CN": "正在搜索玩家实例…",
+    "ja": "プレイヤーのインスタンスを検索しています…",
+    "ar": "جارٍ البحث عن نسخ اللاعبين…"
   },
   "Основной каталог недоступен. В резервном каталоге нет новых часовых публикаций.": {
     "en": "The main catalog is unavailable. The backup catalog has no new one-hour listings.",
@@ -4565,7 +5577,9 @@
     "fr": "Le catalogue principal est indisponible. Le catalogue de secours ne contient aucune nouvelle publication d’une heure.",
     "pt-BR": "O catálogo principal está indisponível. O catálogo de reserva não tem novas publicações de uma hora.",
     "pl": "Główny katalog jest niedostępny. Katalog zapasowy nie zawiera nowych jednogodzinnych publikacji.",
-    "zh-CN": "主目录不可用。备用目录没有新的限时一小时发布。"
+    "zh-CN": "主目录不可用。备用目录没有新的限时一小时发布。",
+    "ja": "メインカタログに接続できません。予備カタログには新しい 1 時間限定の公開情報はありません。",
+    "ar": "الكتالوج الرئيسي غير متاح. لا يحتوي الكتالوج الاحتياطي على منشورات جديدة مدتها ساعة واحدة."
   },
   "Сборок игроков по этому запросу пока нет.": {
     "en": "No player instances match this search yet.",
@@ -4574,7 +5588,9 @@
     "fr": "Aucune instance de joueur ne correspond encore à cette recherche.",
     "pt-BR": "Ainda não há instâncias de jogadores para esta busca.",
     "pl": "Nie ma jeszcze instancji graczy pasujących do wyszukiwania.",
-    "zh-CN": "尚无符合搜索条件的玩家实例。"
+    "zh-CN": "尚无符合搜索条件的玩家实例。",
+    "ja": "検索に一致するプレイヤーのインスタンスはまだありません。",
+    "ar": "لا توجد نسخ لاعبين تطابق هذا البحث بعد."
   },
   "Основной сервер ещё не подтверждает часовое автоудаление публикаций.": {
     "en": "The main server has not confirmed automatic deletion after one hour.",
@@ -4583,7 +5599,9 @@
     "fr": "Le serveur principal n’a pas encore confirmé la suppression automatique après une heure.",
     "pt-BR": "O servidor principal ainda não confirmou a exclusão automática após uma hora.",
     "pl": "Główny serwer nie potwierdził jeszcze automatycznego usuwania po godzinie.",
-    "zh-CN": "主服务器尚未确认一小时后自动删除发布。"
+    "zh-CN": "主服务器尚未确认一小时后自动删除发布。",
+    "ja": "メインサーバーでの 1 時間後の自動削除が確認されていません。",
+    "ar": "لم يؤكد الخادم الرئيسي الحذف التلقائي بعد ساعة واحدة."
   },
   "Сборки игроков BlockHarbor": {
     "en": "BlockHarbor player instances",
@@ -4592,7 +5610,9 @@
     "fr": "Instances des joueurs BlockHarbor",
     "pt-BR": "Instâncias de jogadores do BlockHarbor",
     "pl": "Instancje graczy BlockHarbor",
-    "zh-CN": "BlockHarbor 玩家实例"
+    "zh-CN": "BlockHarbor 玩家实例",
+    "ja": "BlockHarbor プレイヤーのインスタンス",
+    "ar": "نسخ لاعبي BlockHarbor"
   },
   "Страницы сборок игроков": {
     "en": "Player instance pages",
@@ -4601,7 +5621,9 @@
     "fr": "Pages des instances de joueurs",
     "pt-BR": "Páginas de instâncias de jogadores",
     "pl": "Strony instancji graczy",
-    "zh-CN": "玩家实例页面"
+    "zh-CN": "玩家实例页面",
+    "ja": "プレイヤーのインスタンスのページ",
+    "ar": "صفحات نسخ اللاعبين"
   },
   "Игроки ·": {
     "en": "Players ·",
@@ -4610,7 +5632,9 @@
     "fr": "Joueurs ·",
     "pt-BR": "Jogadores ·",
     "pl": "Gracze ·",
-    "zh-CN": "玩家 ·"
+    "zh-CN": "玩家 ·",
+    "ja": "プレイヤー ·",
+    "ar": "اللاعبون ·"
   },
   "Проверить публикацию": {
     "en": "Check publication",
@@ -4619,7 +5643,9 @@
     "fr": "Vérifier la publication",
     "pt-BR": "Verificar publicação",
     "pl": "Sprawdź publikację",
-    "zh-CN": "检查发布"
+    "zh-CN": "检查发布",
+    "ja": "公開状況を確認",
+    "ar": "فحص النشر"
   },
   "Последний подтверждённый срок:": {
     "en": "Last confirmed expiry:",
@@ -4628,7 +5654,9 @@
     "fr": "Dernière expiration confirmée :",
     "pt-BR": "Último prazo confirmado:",
     "pl": "Ostatni potwierdzony termin:",
-    "zh-CN": "最近确认的到期时间："
+    "zh-CN": "最近确认的到期时间：",
+    "ja": "最後に確認した公開期限：",
+    "ar": "آخر وقت انتهاء مؤكّد:"
   },
   "Публикация доступна до": {
     "en": "Publication available until",
@@ -4637,7 +5665,9 @@
     "fr": "Publication disponible jusqu’à",
     "pt-BR": "Publicação disponível até",
     "pl": "Publikacja dostępna do",
-    "zh-CN": "发布有效期至"
+    "zh-CN": "发布有效期至",
+    "ja": "公開期限",
+    "ar": "النشر متاح حتى"
   },
   ", затем автоматически удалится из каталога.": {
     "en": ", then it will be removed from the catalog automatically.",
@@ -4646,7 +5676,9 @@
     "fr": ", puis elle sera supprimée automatiquement du catalogue.",
     "pt-BR": ", depois será removida automaticamente do catálogo.",
     "pl": ", następnie zostanie automatycznie usunięta z katalogu.",
-    "zh-CN": "，之后将自动从目录中删除。"
+    "zh-CN": "，之后将自动从目录中删除。",
+    "ja": "。その後、カタログから自動で削除されます。",
+    "ar": "، ثم سيُحذف من الكتالوج تلقائيًا."
   },
   "Сервер не подтвердил срок автоматического удаления. Когда публикация станет не нужна, удали её вручную.": {
     "en": "The server did not confirm automatic expiry. Delete the publication manually when it is no longer needed.",
@@ -4655,7 +5687,9 @@
     "fr": "Le serveur n’a pas confirmé l’expiration automatique. Supprime la publication manuellement lorsqu’elle n’est plus nécessaire.",
     "pt-BR": "O servidor não confirmou a exclusão automática. Remova a publicação manualmente quando não precisar mais dela.",
     "pl": "Serwer nie potwierdził automatycznego usunięcia. Usuń publikację ręcznie, gdy nie będzie już potrzebna.",
-    "zh-CN": "服务器未确认自动删除时间。不再需要发布时，请手动删除。"
+    "zh-CN": "服务器未确认自动删除时间。不再需要发布时，请手动删除。",
+    "ja": "サーバーから自動公開終了の確認がありません。不要になったら手動で公開を削除してください。",
+    "ar": "لم يؤكد الخادم انتهاء النشر تلقائيًا. احذف المنشور يدويًا عندما لا يعود مطلوبًا."
   },
   "Скопировать ID": {
     "en": "Copy ID",
@@ -4664,7 +5698,9 @@
     "fr": "Copier l’ID",
     "pt-BR": "Copiar ID",
     "pl": "Kopiuj ID",
-    "zh-CN": "复制 ID"
+    "zh-CN": "复制 ID",
+    "ja": "ID をコピー",
+    "ar": "نسخ المعرّف"
   },
   "Скопировать ссылку": {
     "en": "Copy link",
@@ -4673,7 +5709,9 @@
     "fr": "Copier le lien",
     "pt-BR": "Copiar link",
     "pl": "Kopiuj link",
-    "zh-CN": "复制链接"
+    "zh-CN": "复制链接",
+    "ja": "リンクをコピー",
+    "ar": "نسخ الرابط"
   },
   "Удалить публикацию": {
     "en": "Delete publication",
@@ -4682,7 +5720,9 @@
     "fr": "Supprimer la publication",
     "pt-BR": "Excluir publicação",
     "pl": "Usuń publikację",
-    "zh-CN": "删除发布"
+    "zh-CN": "删除发布",
+    "ja": "公開を削除",
+    "ar": "حذف المنشور"
   },
   "Код или ссылка на сборку": {
     "en": "Instance code or link",
@@ -4691,7 +5731,9 @@
     "fr": "Code ou lien de l’instance",
     "pt-BR": "Código ou link da instância",
     "pl": "Kod lub link instancji",
-    "zh-CN": "实例代码或链接"
+    "zh-CN": "实例代码或链接",
+    "ja": "インスタンスのコードまたはリンク",
+    "ar": "رمز النسخة أو رابطها"
   },
   "Локальная сборка сохранится.": {
     "en": "The local instance will be preserved.",
@@ -4700,7 +5742,9 @@
     "fr": "L’instance locale sera conservée.",
     "pt-BR": "A instância local será preservada.",
     "pl": "Lokalna instancja zostanie zachowana.",
-    "zh-CN": "本地实例会保留。"
+    "zh-CN": "本地实例会保留。",
+    "ja": "ローカルのインスタンスは保持されます。",
+    "ar": "ستُحفظ النسخة المحلية."
   },
   "Код сборки": {
     "en": "Instance code",
@@ -4709,7 +5753,9 @@
     "fr": "Code de l’instance",
     "pt-BR": "Código da instância",
     "pl": "Kod instancji",
-    "zh-CN": "实例代码"
+    "zh-CN": "实例代码",
+    "ja": "インスタンスのコード",
+    "ar": "رمز النسخة"
   },
   "Действия с публикацией": {
     "en": "Publication actions",
@@ -4718,7 +5764,9 @@
     "fr": "Actions de publication",
     "pt-BR": "Ações de publicação",
     "pl": "Działania publikacji",
-    "zh-CN": "发布操作"
+    "zh-CN": "发布操作",
+    "ja": "公開の操作",
+    "ar": "إجراءات النشر"
   },
   "Друг может вставить ID или ссылку в «Каталог сборок». Ссылка также скачивает ZIP в браузере, пока публикация доступна.": {
     "en": "A friend can paste the ID or link into the Instance catalog. The link also downloads the ZIP in a browser while the publication is available.",
@@ -4727,7 +5775,9 @@
     "fr": "Un ami peut coller l’ID ou le lien dans le catalogue d’instances. Le lien permet aussi de télécharger le ZIP dans le navigateur tant que la publication est disponible.",
     "pt-BR": "Um amigo pode colar o ID ou link no Catálogo de instâncias. O link também baixa o ZIP no navegador enquanto a publicação estiver disponível.",
     "pl": "Znajomy może wkleić ID lub link do Katalogu instancji. Link pozwala też pobrać ZIP w przeglądarce, dopóki publikacja jest dostępna.",
-    "zh-CN": "好友可在“实例目录”中粘贴 ID 或链接。在发布有效期内，该链接也可通过浏览器下载 ZIP。"
+    "zh-CN": "好友可在“实例目录”中粘贴 ID 或链接。在发布有效期内，该链接也可通过浏览器下载 ZIP。",
+    "ja": "フレンドはインスタンスカタログに ID またはリンクを貼り付けられます。公開中は、リンクを使ってブラウザーから ZIP をダウンロードすることもできます。",
+    "ar": "يمكن لصديقك لصق المعرّف أو الرابط في كتالوج النسخ. يتيح الرابط أيضًا تنزيل ZIP من المتصفح ما دام المنشور متاحًا."
   },
   "Статус: доступность публикации не подтверждена. Код и удаление доступны.": {
     "en": "Status: publication availability not confirmed. Code and deletion are available.",
@@ -4736,7 +5786,9 @@
     "fr": "État : disponibilité non confirmée. Le code et la suppression sont disponibles.",
     "pt-BR": "Status: disponibilidade não confirmada. Código e exclusão estão disponíveis.",
     "pl": "Stan: dostępność publikacji niepotwierdzona. Kod i usuwanie są dostępne.",
-    "zh-CN": "状态：尚未确认发布是否可用。仍可获取代码或删除发布。"
+    "zh-CN": "状态：尚未确认发布是否可用。仍可获取代码或删除发布。",
+    "ja": "状態：公開状況を確認できません。コードの取得と削除は可能です。",
+    "ar": "الحالة: لم يُؤكَّد توفر المنشور. الرمز والحذف متاحان."
   },
   "Статус: опубликовано. Автоматическое удаление через 1 час после публикации.": {
     "en": "Status: published. Automatically deleted one hour after publication.",
@@ -4745,7 +5797,9 @@
     "fr": "État : publié. Suppression automatique une heure après publication.",
     "pt-BR": "Status: publicado. Exclusão automática uma hora após a publicação.",
     "pl": "Stan: opublikowano. Automatyczne usunięcie po godzinie od publikacji.",
-    "zh-CN": "状态：已发布。发布一小时后自动删除。"
+    "zh-CN": "状态：已发布。发布一小时后自动删除。",
+    "ja": "状態：公開済み。公開から 1 時間後に自動削除されます。",
+    "ar": "الحالة: منشورة. تُحذف تلقائيًا بعد ساعة من النشر."
   },
   "Статус: не опубликовано.": {
     "en": "Status: not published.",
@@ -4754,7 +5808,9 @@
     "fr": "État : non publié.",
     "pt-BR": "Status: não publicado.",
     "pl": "Stan: nie opublikowano.",
-    "zh-CN": "状态：未发布。"
+    "zh-CN": "状态：未发布。",
+    "ja": "状態：未公開。",
+    "ar": "الحالة: غير منشورة."
   },
   "Не удалось проверить статус публикации.": {
     "en": "Could not check publication status.",
@@ -4763,7 +5819,9 @@
     "fr": "Impossible de vérifier l’état de la publication.",
     "pt-BR": "Não foi possível verificar o status da publicação.",
     "pl": "Nie udało się sprawdzić stanu publikacji.",
-    "zh-CN": "无法检查发布状态。"
+    "zh-CN": "无法检查发布状态。",
+    "ja": "公開状況を確認できませんでした。",
+    "ar": "تعذر فحص حالة النشر."
   },
   "Не удалось подтвердить правила публикации на сервере.": {
     "en": "Could not confirm the server’s publication rules.",
@@ -4772,7 +5830,9 @@
     "fr": "Impossible de confirmer les règles de publication du serveur.",
     "pt-BR": "Não foi possível confirmar as regras de publicação do servidor.",
     "pl": "Nie udało się potwierdzić zasad publikacji na serwerze.",
-    "zh-CN": "无法确认服务器的发布规则。"
+    "zh-CN": "无法确认服务器的发布规则。",
+    "ja": "サーバーの公開ルールを確認できませんでした。",
+    "ar": "تعذر تأكيد قواعد النشر على الخادم."
   },
   "Невозможно проверить сервер. Часовое удаление и антиспам не подтверждены.": {
     "en": "Could not verify the server. One-hour deletion and spam protection are not confirmed.",
@@ -4781,7 +5841,9 @@
     "fr": "Impossible de vérifier le serveur. La suppression après une heure et l’antispam ne sont pas confirmés.",
     "pt-BR": "Não foi possível verificar o servidor. A exclusão após uma hora e a proteção antispam não foram confirmadas.",
     "pl": "Nie można sprawdzić serwera. Usuwanie po godzinie i ochrona przed spamem nie są potwierdzone.",
-    "zh-CN": "无法验证服务器。尚未确认一小时删除机制和反垃圾保护。"
+    "zh-CN": "无法验证服务器。尚未确认一小时删除机制和反垃圾保护。",
+    "ja": "サーバーを検証できませんでした。1 時間後の削除とスパム対策は未確認です。",
+    "ar": "تعذر التحقق من الخادم. لم يُؤكَّد الحذف بعد ساعة والحماية من الرسائل المزعجة."
   },
   "Название в каталоге": {
     "en": "Name in catalog",
@@ -4790,7 +5852,9 @@
     "fr": "Nom dans le catalogue",
     "pt-BR": "Nome no catálogo",
     "pl": "Nazwa w katalogu",
-    "zh-CN": "目录中的名称"
+    "zh-CN": "目录中的名称",
+    "ja": "カタログに表示する名前",
+    "ar": "الاسم في الكتالوج"
   },
   "Категория": {
     "en": "Category",
@@ -4799,7 +5863,9 @@
     "fr": "Catégorie",
     "pt-BR": "Categoria",
     "pl": "Kategoria",
-    "zh-CN": "分类"
+    "zh-CN": "分类",
+    "ja": "カテゴリ",
+    "ar": "الفئة"
   },
   "Выбери категорию": {
     "en": "Choose a category",
@@ -4808,7 +5874,9 @@
     "fr": "Choisis une catégorie",
     "pt-BR": "Escolha uma categoria",
     "pl": "Wybierz kategorię",
-    "zh-CN": "选择分类"
+    "zh-CN": "选择分类",
+    "ja": "カテゴリを選択",
+    "ar": "اختيار فئة"
   },
   "Включить настройки модов": {
     "en": "Include mod settings",
@@ -4817,7 +5885,9 @@
     "fr": "Inclure les paramètres des mods",
     "pt-BR": "Incluir configurações dos mods",
     "pl": "Dołącz ustawienia modów",
-    "zh-CN": "包含模组设置"
+    "zh-CN": "包含模组设置",
+    "ja": "MOD の設定を含める",
+    "ar": "تضمين إعدادات المودات"
   },
   "В архив войдут подходящие файлы из config и defaultconfigs. Перед публикацией проверь их содержимое на личные данные.": {
     "en": "The archive will include eligible files from config and defaultconfigs. Check their contents for personal data before publishing.",
@@ -4826,7 +5896,9 @@
     "fr": "L’archive inclura les fichiers admissibles de config et defaultconfigs. Vérifie leur contenu pour les données personnelles avant de publier.",
     "pt-BR": "O arquivo incluirá os arquivos permitidos de config e defaultconfigs. Verifique se contêm dados pessoais antes de publicar.",
     "pl": "Archiwum zawierać będzie odpowiednie pliki z config i defaultconfigs. Przed publikacją sprawdź ich zawartość pod kątem danych osobowych.",
-    "zh-CN": "压缩包将包含 config 和 defaultconfigs 中符合条件的文件。发布前请检查其中是否有个人信息。"
+    "zh-CN": "压缩包将包含 config 和 defaultconfigs 中符合条件的文件。发布前请检查其中是否有个人信息。",
+    "ja": "アーカイブには config と defaultconfigs から対象のファイルを含めます。公開前に、個人情報が含まれていないか確認してください。",
+    "ar": "سيشمل الأرشيف الملفات المؤهلة من config وdefaultconfigs. تحقق من خلوها من البيانات الشخصية قبل النشر."
   },
   "Максимальный размер ZIP — 256 МиБ. Новая публикация доступна 60 минут, одновременно разрешены 3 активные публикации. Для одной сборки разрешены 3 попытки подряд, затем — не более одной новой попытки каждые 5 минут. Публикация станет доступна после подтверждения этих правил сервером. Миры, журналы и данные учётных записей не публикуются.": {
     "en": "Maximum ZIP size: 256 MiB. A new publication lasts 60 minutes; up to 3 may be active at once. Each instance allows 3 attempts in a row, then no more than one new attempt every 5 minutes. Publishing becomes available after the server confirms these rules. Worlds, logs and account data are not published.",
@@ -4835,7 +5907,9 @@
     "fr": "Taille maximale du ZIP : 256 Mio. Une publication dure 60 minutes ; 3 peuvent être actives simultanément. Chaque instance autorise 3 tentatives consécutives, puis une nouvelle tentative au maximum toutes les 5 minutes. La publication sera disponible lorsque le serveur aura confirmé ces règles. Les mondes, journaux et données de compte ne sont pas publiés.",
     "pt-BR": "Tamanho máximo do ZIP: 256 MiB. Uma publicação dura 60 minutos; até 3 podem ficar ativas ao mesmo tempo. Cada instância permite 3 tentativas seguidas e, depois, no máximo uma nova a cada 5 minutos. A publicação ficará disponível após o servidor confirmar essas regras. Mundos, registros e dados de contas não são publicados.",
     "pl": "Maksymalny rozmiar ZIP: 256 MiB. Nowa publikacja jest dostępna przez 60 minut; jednocześnie mogą być aktywne 3 publikacje. Dla jednej instancji dozwolone są 3 próby z rzędu, potem najwyżej jedna nowa próba co 5 minut. Publikowanie będzie dostępne po potwierdzeniu tych zasad przez serwer. Światy, dzienniki i dane kont nie są publikowane.",
-    "zh-CN": "ZIP 最大为 256 MiB。新发布有效期为 60 分钟，同时最多允许 3 个有效发布。每个实例可连续尝试 3 次，之后每 5 分钟最多尝试一次。服务器确认这些规则后才会开放发布。世界、日志和账户数据不会发布。"
+    "zh-CN": "ZIP 最大为 256 MiB。新发布有效期为 60 分钟，同时最多允许 3 个有效发布。每个实例可连续尝试 3 次，之后每 5 分钟最多尝试一次。服务器确认这些规则后才会开放发布。世界、日志和账户数据不会发布。",
+    "ja": "ZIP の上限は 256 MiB です。新規の公開は 60 分間有効で、同時に 3 件まで公開できます。各インスタンスで連続 3 回試行でき、その後は 5 分に 1 回までです。サーバーがこれらのルールを確認すると公開できます。ワールド、ログ、アカウント情報は公開しません。",
+    "ar": "الحد الأقصى لملف ZIP هو 256 MiB. يستمر المنشور الجديد 60 دقيقة، ويمكن إبقاء 3 منشورات نشطة في الوقت نفسه. تتيح كل نسخة 3 محاولات متتالية، ثم محاولة واحدة جديدة كل 5 دقائق. يصبح النشر متاحًا بعد تأكيد الخادم لهذه القواعد. لا تُنشر العوالم أو السجلات أو بيانات الحساب."
   },
   "Проверяем, действуют ли новые ограничения на сервере…": {
     "en": "Checking whether the server applies the new limits…",
@@ -4844,7 +5918,9 @@
     "fr": "Vérification des nouvelles limites sur le serveur…",
     "pt-BR": "Verificando se o servidor aplica os novos limites…",
     "pl": "Sprawdzanie, czy serwer stosuje nowe limity…",
-    "zh-CN": "正在检查服务器是否执行新的限制…"
+    "zh-CN": "正在检查服务器是否执行新的限制…",
+    "ja": "サーバーに新しい制限が適用されているか確認しています…",
+    "ar": "جارٍ التحقق من تطبيق الخادم للحدود الجديدة…"
   },
   "Повторить проверку сервера": {
     "en": "Check server again",
@@ -4853,7 +5929,9 @@
     "fr": "Vérifier à nouveau le serveur",
     "pt-BR": "Verificar servidor novamente",
     "pl": "Sprawdź serwer ponownie",
-    "zh-CN": "重新检查服务器"
+    "zh-CN": "重新检查服务器",
+    "ja": "サーバーを再確認",
+    "ar": "فحص الخادم مجددًا"
   },
   "Опубликовать": {
     "en": "Publish",
@@ -4862,7 +5940,9 @@
     "fr": "Publier",
     "pt-BR": "Publicar",
     "pl": "Opublikuj",
-    "zh-CN": "发布"
+    "zh-CN": "发布",
+    "ja": "公開",
+    "ar": "نشر"
   },
   "Проверяем статус публикации…": {
     "en": "Checking publication status…",
@@ -4871,7 +5951,9 @@
     "fr": "Vérification de l’état de la publication…",
     "pt-BR": "Verificando status da publicação…",
     "pl": "Sprawdzanie stanu publikacji…",
-    "zh-CN": "正在检查发布状态…"
+    "zh-CN": "正在检查发布状态…",
+    "ja": "公開状況を確認しています…",
+    "ar": "جارٍ فحص حالة النشر…"
   },
   "мин": {
     "en": "min",
@@ -4880,7 +5962,9 @@
     "fr": "min",
     "pt-BR": "min",
     "pl": "min",
-    "zh-CN": "分钟"
+    "zh-CN": "分钟",
+    "ja": "分",
+    "ar": "دقيقة"
   },
   "Повторная публикация": {
     "en": "Republish",
@@ -4889,7 +5973,9 @@
     "fr": "Republier",
     "pt-BR": "Publicar novamente",
     "pl": "Opublikuj ponownie",
-    "zh-CN": "重新发布"
+    "zh-CN": "重新发布",
+    "ja": "再公開",
+    "ar": "إعادة النشر"
   },
   "· До": {
     "en": "· Until",
@@ -4898,7 +5984,9 @@
     "fr": "· Jusqu’à",
     "pt-BR": "· Até",
     "pl": "· Do",
-    "zh-CN": "· 截止"
+    "zh-CN": "· 截止",
+    "ja": "· 期限",
+    "ar": "· حتى"
   },
   "Понятно": {
     "en": "Got it",
@@ -4907,7 +5995,9 @@
     "fr": "Compris",
     "pt-BR": "Entendi",
     "pl": "Rozumiem",
-    "zh-CN": "知道了"
+    "zh-CN": "知道了",
+    "ja": "了解",
+    "ar": "حسنًا"
   },
   "Подожди перед следующей попыткой": {
     "en": "Wait before trying again",
@@ -4916,7 +6006,9 @@
     "fr": "Patiente avant de réessayer",
     "pt-BR": "Aguarde antes de tentar novamente",
     "pl": "Poczekaj przed kolejną próbą",
-    "zh-CN": "请稍候再试"
+    "zh-CN": "请稍候再试",
+    "ja": "再試行までお待ちください",
+    "ar": "انتظر قبل المحاولة مجددًا"
   },
   "Для этой сборки использованы 3 быстрые попытки. Следующая попытка станет доступна после паузы; далее можно пробовать не чаще одного раза в 5 минут.": {
     "en": "This instance has used its 3 quick attempts. The next attempt is available after a pause; further attempts are limited to one every 5 minutes.",
@@ -4925,7 +6017,9 @@
     "fr": "Cette instance a utilisé ses 3 tentatives rapides. La prochaine sera disponible après une pause ; les suivantes sont limitées à une toutes les 5 minutes.",
     "pt-BR": "Esta instância usou suas 3 tentativas rápidas. A próxima ficará disponível após uma pausa; depois, é permitida uma tentativa a cada 5 minutos.",
     "pl": "Ta instancja wykorzystała 3 szybkie próby. Następna będzie dostępna po przerwie; kolejne są ograniczone do jednej co 5 minut.",
-    "zh-CN": "此实例已用完 3 次快速尝试。等待后可再次尝试，此后每 5 分钟最多尝试一次。"
+    "zh-CN": "此实例已用完 3 次快速尝试。等待后可再次尝试，此后每 5 分钟最多尝试一次。",
+    "ja": "このインスタンスは連続 3 回の試行を使い切りました。しばらく待つと再試行できます。それ以降は 5 分に 1 回までです。",
+    "ar": "استخدمت هذه النسخة محاولاتها السريعة الثلاث. تتاح المحاولة التالية بعد الانتظار، ثم تُحدَّد المحاولات بمرة كل 5 دقائق."
   },
   "Осталось:": {
     "en": "Remaining:",
@@ -4934,7 +6028,9 @@
     "fr": "Restant :",
     "pt-BR": "Restante:",
     "pl": "Pozostało:",
-    "zh-CN": "剩余："
+    "zh-CN": "剩余：",
+    "ja": "残り：",
+    "ar": "المتبقي:"
   },
   "Остальные возможности BlockHarbor работают как обычно: ты можешь запускать Minecraft, устанавливать моды и скачивать сборки игроков.": {
     "en": "Other BlockHarbor features work as usual: you can launch Minecraft, install mods and download player instances.",
@@ -4943,7 +6039,9 @@
     "fr": "Les autres fonctions de BlockHarbor restent disponibles : tu peux lancer Minecraft, installer des mods et télécharger des instances de joueurs.",
     "pt-BR": "Os demais recursos do BlockHarbor funcionam normalmente: você pode iniciar o Minecraft, instalar mods e baixar instâncias de jogadores.",
     "pl": "Pozostałe funkcje BlockHarbor działają normalnie: możesz uruchamiać Minecraft, instalować mody i pobierać instancje graczy.",
-    "zh-CN": "BlockHarbor 的其他功能正常运行：你仍可启动 Minecraft、安装模组和下载玩家实例。"
+    "zh-CN": "BlockHarbor 的其他功能正常运行：你仍可启动 Minecraft、安装模组和下载玩家实例。",
+    "ja": "BlockHarbor の他の機能は通常どおり使えます。Minecraft の起動、MOD のインストール、プレイヤーのインスタンスのダウンロードが可能です。",
+    "ar": "تعمل ميزات BlockHarbor الأخرى كالمعتاد: يمكنك تشغيل Minecraft وتثبيت المودات وتنزيل نسخ اللاعبين."
   },
   "Дождись завершения текущей публикации.": {
     "en": "Wait for the current publication to finish.",
@@ -4952,7 +6050,9 @@
     "fr": "Attends la fin de la publication en cours.",
     "pt-BR": "Aguarde a publicação atual terminar.",
     "pl": "Poczekaj na zakończenie bieżącej publikacji.",
-    "zh-CN": "请等待当前发布完成。"
+    "zh-CN": "请等待当前发布完成。",
+    "ja": "現在の公開処理が終わるまでお待ちください。",
+    "ar": "انتظر اكتمال عملية النشر الحالية."
   },
   "Публикуем сборку…": {
     "en": "Publishing instance…",
@@ -4961,7 +6061,9 @@
     "fr": "Publication de l’instance…",
     "pt-BR": "Publicando instância…",
     "pl": "Publikowanie instancji…",
-    "zh-CN": "正在发布实例…"
+    "zh-CN": "正在发布实例…",
+    "ja": "インスタンスを公開しています…",
+    "ar": "جارٍ نشر النسخة…"
   },
   "Снимаем сборку с публикации…": {
     "en": "Unpublishing instance…",
@@ -4970,7 +6072,9 @@
     "fr": "Retrait de la publication de l’instance…",
     "pt-BR": "Removendo publicação da instância…",
     "pl": "Wycofywanie publikacji instancji…",
-    "zh-CN": "正在撤回实例发布…"
+    "zh-CN": "正在撤回实例发布…",
+    "ja": "インスタンスの公開を取り消しています…",
+    "ar": "جارٍ إلغاء نشر النسخة…"
   },
   "Сборка опубликована. Её ID можно скопировать ниже.": {
     "en": "Instance published. You can copy its ID below.",
@@ -4979,7 +6083,9 @@
     "fr": "Instance publiée. Tu peux copier son ID ci-dessous.",
     "pt-BR": "Instância publicada. Você pode copiar o ID abaixo.",
     "pl": "Instancja opublikowana. Możesz skopiować jej ID poniżej.",
-    "zh-CN": "实例已发布。可在下方复制其 ID。"
+    "zh-CN": "实例已发布。可在下方复制其 ID。",
+    "ja": "インスタンスを公開しました。以下から ID をコピーできます。",
+    "ar": "نُشرت النسخة. يمكنك نسخ معرّفها أدناه."
   },
   "Сборка снята с публикации.": {
     "en": "Instance unpublished.",
@@ -4988,7 +6094,9 @@
     "fr": "Publication de l’instance retirée.",
     "pt-BR": "Publicação da instância removida.",
     "pl": "Wycofano publikację instancji.",
-    "zh-CN": "实例发布已撤回。"
+    "zh-CN": "实例发布已撤回。",
+    "ja": "インスタンスの公開を取り消しました。",
+    "ar": "أُلغي نشر النسخة."
   },
   "Название сборки, ID или ссылка": {
     "en": "Instance name, ID or link",
@@ -4997,7 +6105,9 @@
     "fr": "Nom, ID ou lien de l’instance",
     "pt-BR": "Nome, ID ou link da instância",
     "pl": "Nazwa, ID lub link instancji",
-    "zh-CN": "实例名称、ID 或链接"
+    "zh-CN": "实例名称、ID 或链接",
+    "ja": "インスタンス名、ID、またはリンク",
+    "ar": "اسم النسخة أو معرّفها أو رابطها"
   },
   "Название модпака": {
     "en": "Modpack name",
@@ -5006,7 +6116,9 @@
     "fr": "Nom du modpack",
     "pt-BR": "Nome do modpack",
     "pl": "Nazwa modpacka",
-    "zh-CN": "整合包名称"
+    "zh-CN": "整合包名称",
+    "ja": "MOD パック名",
+    "ar": "اسم حزمة المودات"
   },
   "Все версии": {
     "en": "All versions",
@@ -5015,7 +6127,9 @@
     "fr": "Toutes les versions",
     "pt-BR": "Todas as versões",
     "pl": "Wszystkie wersje",
-    "zh-CN": "所有版本"
+    "zh-CN": "所有版本",
+    "ja": "すべてのバージョン",
+    "ar": "جميع الإصدارات"
   },
   "Любой": {
     "en": "Any",
@@ -5024,7 +6138,9 @@
     "fr": "Tous",
     "pt-BR": "Qualquer",
     "pl": "Dowolny",
-    "zh-CN": "任意"
+    "zh-CN": "任意",
+    "ja": "指定なし",
+    "ar": "أيّ"
   },
   "Все категории": {
     "en": "All categories",
@@ -5033,7 +6149,9 @@
     "fr": "Toutes les catégories",
     "pt-BR": "Todas as categorias",
     "pl": "Wszystkie kategorie",
-    "zh-CN": "所有分类"
+    "zh-CN": "所有分类",
+    "ja": "すべてのカテゴリ",
+    "ar": "جميع الفئات"
   },
   "По релевантности": {
     "en": "By relevance",
@@ -5042,7 +6160,9 @@
     "fr": "Par pertinence",
     "pt-BR": "Por relevância",
     "pl": "Według trafności",
-    "zh-CN": "按相关性"
+    "zh-CN": "按相关性",
+    "ja": "関連度順",
+    "ar": "حسب الصلة"
   },
   "По загрузкам": {
     "en": "By downloads",
@@ -5051,7 +6171,9 @@
     "fr": "Par téléchargements",
     "pt-BR": "Por downloads",
     "pl": "Według pobrań",
-    "zh-CN": "按下载次数"
+    "zh-CN": "按下载次数",
+    "ja": "ダウンロード数順",
+    "ar": "حسب التنزيلات"
   },
   "По подписчикам": {
     "en": "By followers",
@@ -5060,7 +6182,9 @@
     "fr": "Par abonnés",
     "pt-BR": "Por seguidores",
     "pl": "Według obserwujących",
-    "zh-CN": "按关注人数"
+    "zh-CN": "按关注人数",
+    "ja": "フォロワー数順",
+    "ar": "حسب المتابعين"
   },
   "Сначала новые": {
     "en": "Newest first",
@@ -5069,7 +6193,9 @@
     "fr": "Plus récents d’abord",
     "pt-BR": "Mais novos primeiro",
     "pl": "Najnowsze najpierw",
-    "zh-CN": "最新发布优先"
+    "zh-CN": "最新发布优先",
+    "ja": "新しい順",
+    "ar": "الأحدث أولًا"
   },
   "Недавно обновлённые": {
     "en": "Recently updated",
@@ -5078,7 +6204,9 @@
     "fr": "Mis à jour récemment",
     "pt-BR": "Atualizados recentemente",
     "pl": "Ostatnio zaktualizowane",
-    "zh-CN": "最近更新"
+    "zh-CN": "最近更新",
+    "ja": "最近の更新順",
+    "ar": "الأحدث تحديثًا"
   },
   "Загружаем каталог…": {
     "en": "Loading catalog…",
@@ -5087,7 +6215,9 @@
     "fr": "Chargement du catalogue…",
     "pt-BR": "Carregando catálogo…",
     "pl": "Wczytywanie katalogu…",
-    "zh-CN": "正在加载目录…"
+    "zh-CN": "正在加载目录…",
+    "ja": "カタログを読み込んでいます…",
+    "ar": "جارٍ تحميل الكتالوج…"
   },
   "Готовые сборки устанавливаются отдельно, со своей версией Minecraft и настройками.": {
     "en": "Modpacks install separately with their own Minecraft version and settings.",
@@ -5096,7 +6226,9 @@
     "fr": "Les modpacks s’installent séparément avec leur propre version de Minecraft et leurs paramètres.",
     "pt-BR": "Modpacks são instalados separadamente com sua própria versão do Minecraft e configurações.",
     "pl": "Modpacki instalują się oddzielnie, z własną wersją Minecraft i ustawieniami.",
-    "zh-CN": "整合包会独立安装，使用各自的 Minecraft 版本和设置。"
+    "zh-CN": "整合包会独立安装，使用各自的 Minecraft 版本和设置。",
+    "ja": "MOD パックは、それぞれの Minecraft バージョンと設定を持つ別のインスタンスとしてインストールされます。",
+    "ar": "تُثبّت حزم المودات بصورة منفصلة مع إصدار Minecraft وإعدادات خاصة بكل حزمة."
   },
   "Сортировка": {
     "en": "Sort by",
@@ -5105,7 +6237,9 @@
     "fr": "Trier par",
     "pt-BR": "Ordenar por",
     "pl": "Sortowanie",
-    "zh-CN": "排序"
+    "zh-CN": "排序",
+    "ja": "並べ替え",
+    "ar": "الترتيب حسب"
   },
   "Модпаки": {
     "en": "Modpacks",
@@ -5114,7 +6248,9 @@
     "fr": "Modpacks",
     "pt-BR": "Modpacks",
     "pl": "Modpacki",
-    "zh-CN": "整合包"
+    "zh-CN": "整合包",
+    "ja": "MOD パック",
+    "ar": "حزم المودات"
   },
   "Получаем версии…": {
     "en": "Fetching versions…",
@@ -5123,7 +6259,9 @@
     "fr": "Récupération des versions…",
     "pt-BR": "Obtendo versões…",
     "pl": "Pobieranie wersji…",
-    "zh-CN": "正在获取版本…"
+    "zh-CN": "正在获取版本…",
+    "ja": "バージョンを取得しています…",
+    "ar": "جارٍ جلب الإصدارات…"
   },
   "Подготовить установку": {
     "en": "Prepare installation",
@@ -5132,7 +6270,9 @@
     "fr": "Préparer l’installation",
     "pt-BR": "Preparar instalação",
     "pl": "Przygotuj instalację",
-    "zh-CN": "准备安装"
+    "zh-CN": "准备安装",
+    "ja": "インストールを準備",
+    "ar": "تجهيز التثبيت"
   },
   "У этого модпака нет доступных выпусков .mrpack.": {
     "en": "This modpack has no available .mrpack releases.",
@@ -5141,7 +6281,9 @@
     "fr": "Ce modpack n’a aucune version .mrpack disponible.",
     "pt-BR": "Este modpack não tem versões .mrpack disponíveis.",
     "pl": "Ten modpack nie ma dostępnych wydań .mrpack.",
-    "zh-CN": "此整合包没有可用的 .mrpack 版本。"
+    "zh-CN": "此整合包没有可用的 .mrpack 版本。",
+    "ja": "この MOD パックには利用可能な .mrpack リリースがありません。",
+    "ar": "لا توجد إصدارات .mrpack متاحة لحزمة المودات هذه."
   },
   "Выпуск": {
     "en": "Release",
@@ -5150,7 +6292,9 @@
     "fr": "Version",
     "pt-BR": "Versão",
     "pl": "Wydanie",
-    "zh-CN": "版本"
+    "zh-CN": "版本",
+    "ja": "リリース",
+    "ar": "الإصدار"
   },
   "Выбранный выпуск сразу установится в отдельную сборку. Необязательные компоненты не добавляются.": {
     "en": "The selected release will install immediately as a separate instance. Optional components are not added.",
@@ -5159,7 +6303,9 @@
     "fr": "La version choisie s’installera immédiatement dans une instance séparée. Les composants facultatifs ne sont pas ajoutés.",
     "pt-BR": "A versão selecionada será instalada imediatamente em uma instância separada. Componentes opcionais não são adicionados.",
     "pl": "Wybrane wydanie zostanie od razu zainstalowane w osobnej instancji. Opcjonalne składniki nie są dodawane.",
-    "zh-CN": "所选版本将立即安装为独立实例。不会添加可选组件。"
+    "zh-CN": "所选版本将立即安装为独立实例。不会添加可选组件。",
+    "ja": "選択したリリースを別のインスタンスとして直ちにインストールします。任意のコンポーネントは追加しません。",
+    "ar": "سيُثبّت الإصدار المحدد مباشرةً كنسخة منفصلة. لن تُضاف المكونات الاختيارية."
   },
   "Запускаем установку…": {
     "en": "Starting installation…",
@@ -5168,7 +6314,9 @@
     "fr": "Démarrage de l’installation…",
     "pt-BR": "Iniciando instalação…",
     "pl": "Rozpoczynanie instalacji…",
-    "zh-CN": "正在开始安装…"
+    "zh-CN": "正在开始安装…",
+    "ja": "インストールを開始しています…",
+    "ar": "جارٍ بدء التثبيت…"
   },
   "Загружаем и проверяем модпак…": {
     "en": "Downloading and checking modpack…",
@@ -5177,7 +6325,9 @@
     "fr": "Téléchargement et vérification du modpack…",
     "pt-BR": "Baixando e verificando modpack…",
     "pl": "Pobieranie i sprawdzanie modpacka…",
-    "zh-CN": "正在下载并检查整合包…"
+    "zh-CN": "正在下载并检查整合包…",
+    "ja": "MOD パックをダウンロードして確認しています…",
+    "ar": "جارٍ تنزيل حزمة المودات وفحصها…"
   },
   "Если встроенное подключение через Steam недоступно, сборка установится без него.": {
     "en": "If the built-in Steam connection is unavailable, the instance will install without it.",
@@ -5186,7 +6336,9 @@
     "fr": "Si la connexion Steam intégrée est indisponible, l’instance s’installera sans elle.",
     "pt-BR": "Se a conexão integrada com o Steam estiver indisponível, a instância será instalada sem ela.",
     "pl": "Jeśli wbudowane połączenie Steam jest niedostępne, instancja zainstaluje się bez niego.",
-    "zh-CN": "若内置 Steam 连接不可用，实例将不包含该功能并继续安装。"
+    "zh-CN": "若内置 Steam 连接不可用，实例将不包含该功能并继续安装。",
+    "ja": "内蔵 Steam 接続が利用できない場合は、その機能なしでインストールします。",
+    "ar": "إذا تعذر اتصال Steam المضمّن، فستُثبّت النسخة بدونه."
   },
   "Поддержка Steam уточнится при установке. Если совместимого компонента нет, сборка установится без него.": {
     "en": "Steam support will be checked during installation. If no compatible component exists, the instance will install without it.",
@@ -5195,7 +6347,9 @@
     "fr": "La prise en charge Steam sera vérifiée à l’installation. En l’absence de composant compatible, l’instance s’installera sans lui.",
     "pt-BR": "O suporte ao Steam será verificado durante a instalação. Se não houver componente compatível, a instância será instalada sem ele.",
     "pl": "Obsługa Steam zostanie sprawdzona przy instalacji. Jeśli nie ma zgodnego składnika, instancja zainstaluje się bez niego.",
-    "zh-CN": "安装时将检查 Steam 支持。若无兼容组件，实例将不包含该组件并继续安装。"
+    "zh-CN": "安装时将检查 Steam 支持。若无兼容组件，实例将不包含该组件并继续安装。",
+    "ja": "Steam 対応はインストール時に確認します。対応コンポーネントがなければ、その機能なしでインストールします。",
+    "ar": "سيُفحص دعم Steam أثناء التثبيت. إذا لم يوجد مكوّن متوافق، فستُثبّت النسخة بدونه."
   },
   "Встроенное подключение через Steam доступно не для всех вариантов этого выпуска. При необходимости сборка установится без него.": {
     "en": "Built-in Steam connection is not available for every variant of this release. The instance will install without it if needed.",
@@ -5204,7 +6358,9 @@
     "fr": "La connexion Steam intégrée n’est pas disponible pour toutes les variantes de cette version. Si nécessaire, l’instance s’installera sans elle.",
     "pt-BR": "A conexão integrada com o Steam não está disponível para todas as variantes desta versão. Se necessário, a instância será instalada sem ela.",
     "pl": "Wbudowane połączenie Steam nie jest dostępne dla wszystkich wariantów wydania. W razie potrzeby instancja zainstaluje się bez niego.",
-    "zh-CN": "此版本的部分变体不支持内置 Steam 连接。必要时将不包含该功能并继续安装。"
+    "zh-CN": "此版本的部分变体不支持内置 Steam 连接。必要时将不包含该功能并继续安装。",
+    "ja": "このリリースのすべての構成で内蔵 Steam 接続が使えるわけではありません。必要に応じて、その機能なしでインストールします。",
+    "ar": "اتصال Steam المضمّن غير متاح لكل تكوينات هذا الإصدار. ستُثبّت النسخة بدونه عند الحاجة."
   },
   "Выбери выпуск модпака ещё раз.": {
     "en": "Choose the modpack release again.",
@@ -5213,7 +6369,9 @@
     "fr": "Choisis à nouveau la version du modpack.",
     "pt-BR": "Escolha novamente a versão do modpack.",
     "pl": "Wybierz wydanie modpacka ponownie.",
-    "zh-CN": "请重新选择整合包版本。"
+    "zh-CN": "请重新选择整合包版本。",
+    "ja": "MOD パックのリリースを選び直してください。",
+    "ar": "اختر إصدار حزمة المودات مجددًا."
   },
   "Установить модпак": {
     "en": "Install modpack",
@@ -5222,7 +6380,9 @@
     "fr": "Installer le modpack",
     "pt-BR": "Instalar modpack",
     "pl": "Zainstaluj modpack",
-    "zh-CN": "安装整合包"
+    "zh-CN": "安装整合包",
+    "ja": "MOD パックをインストール",
+    "ar": "تثبيت حزمة المودات"
   },
   "К выпускам": {
     "en": "Back to releases",
@@ -5231,7 +6391,9 @@
     "fr": "Retour aux versions",
     "pt-BR": "Voltar às versões",
     "pl": "Do wydań",
-    "zh-CN": "返回版本列表"
+    "zh-CN": "返回版本列表",
+    "ja": "リリース一覧に戻る",
+    "ar": "العودة إلى الإصدارات"
   },
   "Необязательные компоненты": {
     "en": "Optional components",
@@ -5240,7 +6402,9 @@
     "fr": "Composants facultatifs",
     "pt-BR": "Componentes opcionais",
     "pl": "Opcjonalne składniki",
-    "zh-CN": "可选组件"
+    "zh-CN": "可选组件",
+    "ja": "任意のコンポーネント",
+    "ar": "المكونات الاختيارية"
   },
   "файлов только для выделенного сервера будут пропущены.": {
     "en": "dedicated-server-only files will be skipped.",
@@ -5249,7 +6413,9 @@
     "fr": "fichiers réservés aux serveurs dédiés seront ignorés.",
     "pt-BR": "arquivos exclusivos de servidor dedicado serão ignorados.",
     "pl": "plików tylko dla serwera dedykowanego zostanie pominiętych.",
-    "zh-CN": "个仅用于独立服务器的文件将跳过。"
+    "zh-CN": "个仅用于独立服务器的文件将跳过。",
+    "ja": "専用サーバー向けのファイルはスキップします。",
+    "ar": "ستُتخطّى الملفات المخصصة للخوادم المستقلة فقط."
   },
   "Установить отдельную сборку": {
     "en": "Install as separate instance",
@@ -5258,7 +6424,9 @@
     "fr": "Installer dans une instance séparée",
     "pt-BR": "Instalar como instância separada",
     "pl": "Zainstaluj jako osobną instancję",
-    "zh-CN": "安装为独立实例"
+    "zh-CN": "安装为独立实例",
+    "ja": "別のインスタンスとしてインストール",
+    "ar": "التثبيت كنسخة منفصلة"
   },
   "файлов": {
     "en": "files",
@@ -5267,7 +6435,9 @@
     "fr": "fichiers",
     "pt-BR": "arquivos",
     "pl": "plików",
-    "zh-CN": "个文件"
+    "zh-CN": "个文件",
+    "ja": "ファイル",
+    "ar": "ملفات"
   },
   "загрузка": {
     "en": "download",
@@ -5276,7 +6446,9 @@
     "fr": "téléchargement",
     "pt-BR": "download",
     "pl": "pobieranie",
-    "zh-CN": "下载"
+    "zh-CN": "下载",
+    "ja": "ダウンロード",
+    "ar": "تنزيل"
   },
   "Название новой сборки": {
     "en": "New instance name",
@@ -5285,7 +6457,9 @@
     "fr": "Nom de la nouvelle instance",
     "pt-BR": "Nome da nova instância",
     "pl": "Nazwa nowej instancji",
-    "zh-CN": "新实例名称"
+    "zh-CN": "新实例名称",
+    "ja": "新しいインスタンスの名前",
+    "ar": "اسم النسخة الجديدة"
   },
   "Текущие сборки останутся на месте. Файлы проверяются по размеру, SHA-1 и SHA-512.": {
     "en": "Existing instances will remain in place. Files are checked by size, SHA-1 and SHA-512.",
@@ -5294,7 +6468,9 @@
     "fr": "Les instances existantes restent en place. Les fichiers sont vérifiés par taille, SHA-1 et SHA-512.",
     "pt-BR": "As instâncias existentes serão mantidas. Os arquivos são verificados por tamanho, SHA-1 e SHA-512.",
     "pl": "Istniejące instancje pozostaną na miejscu. Pliki są sprawdzane według rozmiaru, SHA-1 i SHA-512.",
-    "zh-CN": "现有实例将保留。文件会通过大小、SHA-1 和 SHA-512 验证。"
+    "zh-CN": "现有实例将保留。文件会通过大小、SHA-1 和 SHA-512 验证。",
+    "ja": "既存のインスタンスは保持されます。ファイルはサイズ、SHA-1、SHA-512 で検証します。",
+    "ar": "ستبقى النسخ الموجودة كما هي. يُتحقق من الملفات بالحجم وSHA-1 وSHA-512."
   },
   "Введи название сборки.": {
     "en": "Enter an instance name.",
@@ -5303,7 +6479,9 @@
     "fr": "Saisis un nom d’instance.",
     "pt-BR": "Digite um nome para a instância.",
     "pl": "Wpisz nazwę instancji.",
-    "zh-CN": "请输入实例名称。"
+    "zh-CN": "请输入实例名称。",
+    "ja": "インスタンス名を入力してください。",
+    "ar": "أدخل اسم النسخة."
   },
   "ID сборки скопирован.": {
     "en": "Instance ID copied.",
@@ -5312,7 +6490,9 @@
     "fr": "ID de l’instance copié.",
     "pt-BR": "ID da instância copiado.",
     "pl": "Skopiowano ID instancji.",
-    "zh-CN": "实例 ID 已复制。"
+    "zh-CN": "实例 ID 已复制。",
+    "ja": "インスタンス ID をコピーしました。",
+    "ar": "تم نسخ معرّف النسخة."
   },
   "ID выделен. Нажми Ctrl+C, чтобы скопировать.": {
     "en": "ID selected. Press Ctrl+C to copy.",
@@ -5321,7 +6501,9 @@
     "fr": "ID sélectionné. Appuie sur Ctrl+C pour copier.",
     "pt-BR": "ID selecionado. Pressione Ctrl+C para copiar.",
     "pl": "ID zaznaczone. Naciśnij Ctrl+C, aby skopiować.",
-    "zh-CN": "ID 已选中。按 Ctrl+C 复制。"
+    "zh-CN": "ID 已选中。按 Ctrl+C 复制。",
+    "ja": "ID を選択しました。Ctrl+C でコピーしてください。",
+    "ar": "تم تحديد المعرّف. اضغط Ctrl+C لنسخه."
   },
   "Ссылка на сборку скопирована.": {
     "en": "Instance link copied.",
@@ -5330,7 +6512,9 @@
     "fr": "Lien de l’instance copié.",
     "pt-BR": "Link da instância copiado.",
     "pl": "Skopiowano link instancji.",
-    "zh-CN": "实例链接已复制。"
+    "zh-CN": "实例链接已复制。",
+    "ja": "インスタンスのリンクをコピーしました。",
+    "ar": "تم نسخ رابط النسخة."
   },
   "Ссылка выделена. Нажми Ctrl+C, чтобы скопировать.": {
     "en": "Link selected. Press Ctrl+C to copy.",
@@ -5339,7 +6523,9 @@
     "fr": "Lien sélectionné. Appuie sur Ctrl+C pour copier.",
     "pt-BR": "Link selecionado. Pressione Ctrl+C para copiar.",
     "pl": "Link zaznaczony. Naciśnij Ctrl+C, aby skopiować.",
-    "zh-CN": "链接已选中。按 Ctrl+C 复制。"
+    "zh-CN": "链接已选中。按 Ctrl+C 复制。",
+    "ja": "リンクを選択しました。Ctrl+C でコピーしてください。",
+    "ar": "تم تحديد الرابط. اضغط Ctrl+C لنسخه."
   },
   "Зелёное": {
     "en": "Green",
@@ -5348,7 +6534,9 @@
     "fr": "Vert",
     "pt-BR": "Verde",
     "pl": "Zielony",
-    "zh-CN": "绿色"
+    "zh-CN": "绿色",
+    "ja": "緑",
+    "ar": "أخضر"
   },
   "Фиолетовое": {
     "en": "Purple",
@@ -5357,7 +6545,9 @@
     "fr": "Violet",
     "pt-BR": "Roxo",
     "pl": "Fioletowy",
-    "zh-CN": "紫色"
+    "zh-CN": "紫色",
+    "ja": "紫",
+    "ar": "بنفسجي"
   },
   "Синее": {
     "en": "Blue",
@@ -5366,7 +6556,9 @@
     "fr": "Bleu",
     "pt-BR": "Azul",
     "pl": "Niebieski",
-    "zh-CN": "蓝色"
+    "zh-CN": "蓝色",
+    "ja": "青",
+    "ar": "أزرق"
   },
   "Красное": {
     "en": "Red",
@@ -5375,7 +6567,9 @@
     "fr": "Rouge",
     "pt-BR": "Vermelho",
     "pl": "Czerwony",
-    "zh-CN": "红色"
+    "zh-CN": "红色",
+    "ja": "赤",
+    "ar": "أحمر"
   },
   "Оранжевое": {
     "en": "Orange",
@@ -5384,7 +6578,9 @@
     "fr": "Orange",
     "pt-BR": "Laranja",
     "pl": "Pomarańczowy",
-    "zh-CN": "橙色"
+    "zh-CN": "橙色",
+    "ja": "オレンジ",
+    "ar": "برتقالي"
   },
   "дней": {
     "en": "days",
@@ -5393,7 +6589,9 @@
     "fr": "jours",
     "pt-BR": "dias",
     "pl": "dni",
-    "zh-CN": "天"
+    "zh-CN": "天",
+    "ja": "日",
+    "ar": "أيام"
   },
   "день": {
     "en": "day",
@@ -5402,7 +6600,19 @@
     "fr": "jour",
     "pt-BR": "dia",
     "pl": "dzień",
-    "zh-CN": "天"
+    "zh-CN": "天",
+    "ja": "日",
+    "ar": "يوم",
+    "plural": {
+      "ar": {
+        "zero": "أيام",
+        "one": "يوم",
+        "two": "يومان",
+        "few": "أيام",
+        "many": "يومًا",
+        "other": "يوم"
+      }
+    }
   },
   "дня": {
     "en": "days",
@@ -5411,7 +6621,9 @@
     "fr": "jours",
     "pt-BR": "dias",
     "pl": "dni",
-    "zh-CN": "天"
+    "zh-CN": "天",
+    "ja": "日",
+    "ar": "أيام"
   },
   "пламя: от": {
     "en": "flame: from",
@@ -5420,7 +6632,9 @@
     "fr": "flamme : à partir de",
     "pt-BR": "chama: a partir de",
     "pl": "płomień: od",
-    "zh-CN": "火焰：至少连续"
+    "zh-CN": "火焰：至少连续",
+    "ja": "炎：",
+    "ar": "الشعلة: بدءًا من"
   },
   "дней подряд": {
     "en": "consecutive days",
@@ -5429,7 +6643,9 @@
     "fr": "jours consécutifs",
     "pt-BR": "dias consecutivos",
     "pl": "dni z rzędu",
-    "zh-CN": "天"
+    "zh-CN": "天",
+    "ja": "日連続から",
+    "ar": "أيام متتالية"
   },
   "История дней временно недоступна": {
     "en": "Day history temporarily unavailable",
@@ -5438,7 +6654,9 @@
     "fr": "Historique des jours temporairement indisponible",
     "pt-BR": "Histórico de dias temporariamente indisponível",
     "pl": "Historia dni jest tymczasowo niedostępna",
-    "zh-CN": "游玩记录暂时不可用"
+    "zh-CN": "游玩记录暂时不可用",
+    "ja": "プレイ日数の履歴は一時的に利用できません",
+    "ar": "سجل الأيام غير متاح مؤقتًا"
   },
   "играл в этой сборке": {
     "en": "played this instance",
@@ -5447,7 +6665,9 @@
     "fr": "partie dans cette instance",
     "pt-BR": "jogou nesta instância",
     "pl": "grano w tej instancji",
-    "zh-CN": "在此实例中游玩"
+    "zh-CN": "在此实例中游玩",
+    "ja": "このインスタンスでプレイ",
+    "ar": "لعب هذه النسخة"
   },
   "играл в другой сборке": {
     "en": "played another instance",
@@ -5456,7 +6676,9 @@
     "fr": "partie dans une autre instance",
     "pt-BR": "jogou em outra instância",
     "pl": "grano w innej instancji",
-    "zh-CN": "在其他实例中游玩"
+    "zh-CN": "在其他实例中游玩",
+    "ja": "別のインスタンスでプレイ",
+    "ar": "لعب نسخة أخرى"
   },
   "ещё не играл": {
     "en": "not played yet",
@@ -5465,7 +6687,9 @@
     "fr": "pas encore joué",
     "pt-BR": "ainda não jogou",
     "pl": "jeszcze nie grano",
-    "zh-CN": "尚未游玩"
+    "zh-CN": "尚未游玩",
+    "ja": "まだプレイしていません",
+    "ar": "لم يلعب بعد"
   },
   "не играл": {
     "en": "did not play",
@@ -5474,7 +6698,9 @@
     "fr": "pas joué",
     "pt-BR": "não jogou",
     "pl": "nie grano",
-    "zh-CN": "未游玩"
+    "zh-CN": "未游玩",
+    "ja": "プレイなし",
+    "ar": "لم يلعب"
   },
   "— сегодня": {
     "en": "— today",
@@ -5483,7 +6709,9 @@
     "fr": "— aujourd’hui",
     "pt-BR": "— hoje",
     "pl": "— dzisiaj",
-    "zh-CN": "— 今天"
+    "zh-CN": "— 今天",
+    "ja": "— 今日",
+    "ar": "— اليوم"
   },
   "подряд": {
     "en": "in a row",
@@ -5492,7 +6720,9 @@
     "fr": "de suite",
     "pt-BR": "seguidos",
     "pl": "z rzędu",
-    "zh-CN": "连续游玩"
+    "zh-CN": "连续游玩",
+    "ja": "連続",
+    "ar": "متتالية"
   },
   "Считается игра в любой сборке. Серия сбрасывается после целого дня без игры.": {
     "en": "Play in any instance counts. The streak resets after a full day without playing.",
@@ -5501,7 +6731,9 @@
     "fr": "Jouer dans n’importe quelle instance compte. La série est réinitialisée après une journée entière sans jouer.",
     "pt-BR": "Jogar em qualquer instância conta. A sequência é reiniciada após um dia inteiro sem jogar.",
     "pl": "Liczy się gra w dowolnej instancji. Seria zeruje się po całym dniu bez gry.",
-    "zh-CN": "在任意实例中游玩都会计入记录。整天未游玩后，连续记录将重置。"
+    "zh-CN": "在任意实例中游玩都会计入记录。整天未游玩后，连续记录将重置。",
+    "ja": "どのインスタンスでのプレイも対象です。丸一日プレイしなかった場合、連続記録はリセットされます。",
+    "ar": "يُحتسب اللعب في أي نسخة. يُصفَّر التتابع بعد يوم كامل دون لعب."
   },
   "Дни в Minecraft": {
     "en": "Days in Minecraft",
@@ -5510,7 +6742,9 @@
     "fr": "Jours dans Minecraft",
     "pt-BR": "Dias no Minecraft",
     "pl": "Dni w Minecraft",
-    "zh-CN": "Minecraft 游玩天数"
+    "zh-CN": "Minecraft 游玩天数",
+    "ja": "Minecraft のプレイ日数",
+    "ar": "أيام اللعب في Minecraft"
   },
   "Дни в этой сборке": {
     "en": "Days in this instance",
@@ -5519,7 +6753,9 @@
     "fr": "Jours dans cette instance",
     "pt-BR": "Dias nesta instância",
     "pl": "Dni w tej instancji",
-    "zh-CN": "此实例的游玩天数"
+    "zh-CN": "此实例的游玩天数",
+    "ja": "このインスタンスのプレイ日数",
+    "ar": "أيام اللعب في هذه النسخة"
   },
   "Последние": {
     "en": "Last",
@@ -5528,7 +6764,9 @@
     "fr": "Derniers",
     "pt-BR": "Últimos",
     "pl": "Ostatnie",
-    "zh-CN": "最近"
+    "zh-CN": "最近",
+    "ja": "直近",
+    "ar": "آخر"
   },
   "дней в выбранной сборке": {
     "en": "days in selected instance",
@@ -5537,7 +6775,9 @@
     "fr": "jours dans l’instance sélectionnée",
     "pt-BR": "dias na instância selecionada",
     "pl": "dni w wybranej instancji",
-    "zh-CN": "天在所选实例中的记录"
+    "zh-CN": "天在所选实例中的记录",
+    "ja": "日間、このインスタンスでプレイ",
+    "ar": "يومًا في النسخة المحددة"
   },
   "Серия Minecraft": {
     "en": "Minecraft streak",
@@ -5546,7 +6786,9 @@
     "fr": "Série Minecraft",
     "pt-BR": "Sequência no Minecraft",
     "pl": "Seria Minecraft",
-    "zh-CN": "Minecraft 连续游玩"
+    "zh-CN": "Minecraft 连续游玩",
+    "ja": "Minecraft の連続プレイ日数",
+    "ar": "تتابع أيام Minecraft"
   },
   "В очереди": {
     "en": "Queued",
@@ -5555,7 +6797,9 @@
     "fr": "En attente",
     "pt-BR": "Na fila",
     "pl": "W kolejce",
-    "zh-CN": "排队中"
+    "zh-CN": "排队中",
+    "ja": "キュー待ち",
+    "ar": "في قائمة الانتظار"
   },
   "Загрузка": {
     "en": "Download",
@@ -5564,7 +6808,9 @@
     "fr": "Téléchargement",
     "pt-BR": "Download",
     "pl": "Pobieranie",
-    "zh-CN": "下载"
+    "zh-CN": "下载",
+    "ja": "ダウンロード",
+    "ar": "التنزيل"
   },
   "Проверка": {
     "en": "Verification",
@@ -5573,7 +6819,9 @@
     "fr": "Vérification",
     "pt-BR": "Verificação",
     "pl": "Sprawdzanie",
-    "zh-CN": "验证"
+    "zh-CN": "验证",
+    "ja": "検証",
+    "ar": "التحقق"
   },
   "Готово": {
     "en": "Done",
@@ -5582,7 +6830,9 @@
     "fr": "Terminé",
     "pt-BR": "Concluído",
     "pl": "Gotowe",
-    "zh-CN": "完成"
+    "zh-CN": "完成",
+    "ja": "完了",
+    "ar": "مكتمل"
   },
   "Ошибка": {
     "en": "Error",
@@ -5591,7 +6841,9 @@
     "fr": "Erreur",
     "pt-BR": "Erro",
     "pl": "Błąd",
-    "zh-CN": "错误"
+    "zh-CN": "错误",
+    "ja": "エラー",
+    "ar": "خطأ"
   },
   "Прервано": {
     "en": "Interrupted",
@@ -5600,7 +6852,9 @@
     "fr": "Interrompu",
     "pt-BR": "Interrompido",
     "pl": "Przerwano",
-    "zh-CN": "已中断"
+    "zh-CN": "已中断",
+    "ja": "中断",
+    "ar": "مقاطَع"
   },
   "Ещё не проверяли": {
     "en": "Not checked yet",
@@ -5609,7 +6863,9 @@
     "fr": "Pas encore vérifié",
     "pt-BR": "Ainda não verificado",
     "pl": "Jeszcze nie sprawdzono",
-    "zh-CN": "尚未检查"
+    "zh-CN": "尚未检查",
+    "ja": "未確認",
+    "ar": "لم يُفحص بعد"
   },
   "Готовим обновление": {
     "en": "Preparing update",
@@ -5618,7 +6874,9 @@
     "fr": "Préparation de la mise à jour",
     "pt-BR": "Preparando atualização",
     "pl": "Przygotowywanie aktualizacji",
-    "zh-CN": "正在准备更新"
+    "zh-CN": "正在准备更新",
+    "ja": "更新を準備中",
+    "ar": "جارٍ تجهيز التحديث"
   },
   ": проверяем установщик и сохраняем предыдущую версию…": {
     "en": ": checking installer and saving previous version…",
@@ -5627,7 +6885,9 @@
     "fr": " : vérification du programme d’installation et sauvegarde de la version précédente…",
     "pt-BR": ": verificando instalador e salvando a versão anterior…",
     "pl": ": sprawdzanie instalatora i zapisywanie poprzedniej wersji…",
-    "zh-CN": "：正在检查安装程序并保存上一版本…"
+    "zh-CN": "：正在检查安装程序并保存上一版本…",
+    "ja": "：インストーラーを検証し、以前のバージョンを保存しています…",
+    "ar": ": جارٍ فحص برنامج التثبيت وحفظ الإصدار السابق…"
   },
   "Устанавливаем": {
     "en": "Installing",
@@ -5636,7 +6896,9 @@
     "fr": "Installation de",
     "pt-BR": "Instalando",
     "pl": "Instalowanie",
-    "zh-CN": "正在安装"
+    "zh-CN": "正在安装",
+    "ja": "インストール中",
+    "ar": "جارٍ التثبيت"
   },
   ". Лаунчер ненадолго закроется и откроется после обновления.": {
     "en": ". The launcher will briefly close and reopen after the update.",
@@ -5645,7 +6907,9 @@
     "fr": ". Le lanceur se fermera brièvement et rouvrira après la mise à jour.",
     "pt-BR": ". O launcher fechará brevemente e reabrirá após a atualização.",
     "pl": ". Launcher na chwilę się zamknie i otworzy ponownie po aktualizacji.",
-    "zh-CN": "。启动器将暂时关闭，并在更新后重新打开。"
+    "zh-CN": "。启动器将暂时关闭，并在更新后重新打开。",
+    "ja": "。ランチャーは一時的に閉じ、更新後に再び開きます。",
+    "ar": ". سيُغلق المشغّل مؤقتًا ويُفتح مجددًا بعد التحديث."
   },
   "Открываем установщик": {
     "en": "Opening installer",
@@ -5654,7 +6918,9 @@
     "fr": "Ouverture du programme d’installation",
     "pt-BR": "Abrindo instalador",
     "pl": "Otwieranie instalatora",
-    "zh-CN": "正在打开安装程序"
+    "zh-CN": "正在打开安装程序",
+    "ja": "インストーラーを開いています",
+    "ar": "جارٍ فتح برنامج التثبيت"
   },
   ". Лаунчер закроется для установки.": {
     "en": ". The launcher will close for installation.",
@@ -5663,7 +6929,9 @@
     "fr": ". Le lanceur se fermera pour l’installation.",
     "pt-BR": ". O launcher fechará para a instalação.",
     "pl": ". Launcher zamknie się na czas instalacji.",
-    "zh-CN": "。启动器将关闭以进行安装。"
+    "zh-CN": "。启动器将关闭以进行安装。",
+    "ja": "。インストールのためランチャーを閉じます。",
+    "ar": ". سيُغلق المشغّل لإجراء التثبيت."
   },
   "Проверяем загруженный файл": {
     "en": "Checking downloaded file",
@@ -5672,7 +6940,9 @@
     "fr": "Vérification du fichier téléchargé",
     "pt-BR": "Verificando arquivo baixado",
     "pl": "Sprawdzanie pobranego pliku",
-    "zh-CN": "正在检查已下载的文件"
+    "zh-CN": "正在检查已下载的文件",
+    "ja": "ダウンロード済みファイルを検証中",
+    "ar": "جارٍ فحص الملف المنزّل"
   },
   ": загрузка ожидает своей очереди…": {
     "en": ": download is waiting in the queue…",
@@ -5681,7 +6951,9 @@
     "fr": " : le téléchargement attend son tour…",
     "pt-BR": ": o download está aguardando na fila…",
     "pl": ": pobieranie czeka w kolejce…",
-    "zh-CN": "：下载正在排队等待…"
+    "zh-CN": "：下载正在排队等待…",
+    "ja": "：ダウンロードはキューで待機中です…",
+    "ar": ": التنزيل في قائمة الانتظار…"
   },
   "Скачиваем": {
     "en": "Downloading",
@@ -5690,7 +6962,9 @@
     "fr": "Téléchargement de",
     "pt-BR": "Baixando",
     "pl": "Pobieranie",
-    "zh-CN": "正在下载"
+    "zh-CN": "正在下载",
+    "ja": "ダウンロード中",
+    "ar": "جارٍ التنزيل"
   },
   "Проверяем обновления BlockHarbor…": {
     "en": "Checking for BlockHarbor updates…",
@@ -5699,7 +6973,9 @@
     "fr": "Recherche de mises à jour de BlockHarbor…",
     "pt-BR": "Verificando atualizações do BlockHarbor…",
     "pl": "Sprawdzanie aktualizacji BlockHarbor…",
-    "zh-CN": "正在检查 BlockHarbor 更新…"
+    "zh-CN": "正在检查 BlockHarbor 更新…",
+    "ja": "BlockHarbor の更新を確認しています…",
+    "ar": "جارٍ البحث عن تحديثات BlockHarbor…"
   },
   "готов к установке. Обновление начнётся после завершения игр, операций и закрытия остальных окон лаунчера.": {
     "en": "is ready to install. The update will start after games and operations finish and other launcher windows close.",
@@ -5708,7 +6984,9 @@
     "fr": "est prêt à être installé. La mise à jour commencera après la fin des jeux et opérations et la fermeture des autres fenêtres du lanceur.",
     "pt-BR": "está pronto para instalar. A atualização começará após jogos e operações terminarem e as outras janelas do launcher fecharem.",
     "pl": "jest gotowy do instalacji. Aktualizacja rozpocznie się po zakończeniu gier i operacji oraz zamknięciu pozostałych okien launchera.",
-    "zh-CN": "已可安装。游戏和操作结束且其他启动器窗口关闭后，将开始更新。"
+    "zh-CN": "已可安装。游戏和操作结束且其他启动器窗口关闭后，将开始更新。",
+    "ja": "のインストール準備ができました。ゲームと操作が完了し、他のランチャーウィンドウが閉じると更新を開始します。",
+    "ar": "جاهز للتثبيت. سيبدأ التحديث بعد انتهاء الألعاب والعمليات وإغلاق نوافذ المشغّل الأخرى."
   },
   "запланирована. После завершения игр и операций откроется установщик.": {
     "en": "is scheduled. The installer will open after games and operations finish.",
@@ -5717,7 +6995,9 @@
     "fr": "est planifiée. Le programme d’installation s’ouvrira après la fin des jeux et opérations.",
     "pt-BR": "está agendada. O instalador abrirá após jogos e operações terminarem.",
     "pl": "jest zaplanowana. Instalator otworzy się po zakończeniu gier i operacji.",
-    "zh-CN": "已安排。游戏和操作结束后将打开安装程序。"
+    "zh-CN": "已安排。游戏和操作结束后将打开安装程序。",
+    "ja": "のインストールを予約しました。ゲームと操作が完了するとインストーラーが開きます。",
+    "ar": "مجدول للتثبيت. سيُفتح برنامج التثبيت بعد انتهاء الألعاب والعمليات."
   },
   "скачан и проверен. Обновление готово к установке.": {
     "en": "is downloaded and verified. The update is ready to install.",
@@ -5726,7 +7006,9 @@
     "fr": "est téléchargé et vérifié. La mise à jour est prête à être installée.",
     "pt-BR": "foi baixado e verificado. A atualização está pronta para instalar.",
     "pl": "został pobrany i sprawdzony. Aktualizacja jest gotowa do instalacji.",
-    "zh-CN": "已下载并验证。更新已可安装。"
+    "zh-CN": "已下载并验证。更新已可安装。",
+    "ja": "はダウンロードと検証が完了し、インストールできます。",
+    "ar": "تم تنزيله والتحقق منه. التحديث جاهز للتثبيت."
   },
   "Загрузка обновления отменена.": {
     "en": "Update download cancelled.",
@@ -5735,7 +7017,9 @@
     "fr": "Téléchargement de la mise à jour annulé.",
     "pt-BR": "Download da atualização cancelado.",
     "pl": "Anulowano pobieranie aktualizacji.",
-    "zh-CN": "更新下载已取消。"
+    "zh-CN": "更新下载已取消。",
+    "ja": "更新のダウンロードをキャンセルしました。",
+    "ar": "أُلغي تنزيل التحديث."
   },
   "Не удалось скачать обновление BlockHarbor. Повтори загрузку в настройках.": {
     "en": "Could not download the BlockHarbor update. Retry the download in settings.",
@@ -5744,7 +7028,9 @@
     "fr": "Impossible de télécharger la mise à jour de BlockHarbor. Réessaie dans les paramètres.",
     "pt-BR": "Não foi possível baixar a atualização do BlockHarbor. Tente novamente nas configurações.",
     "pl": "Nie udało się pobrać aktualizacji BlockHarbor. Ponów pobieranie w ustawieniach.",
-    "zh-CN": "无法下载 BlockHarbor 更新。请在设置中重新下载。"
+    "zh-CN": "无法下载 BlockHarbor 更新。请在设置中重新下载。",
+    "ja": "BlockHarbor の更新をダウンロードできませんでした。設定から再試行してください。",
+    "ar": "تعذر تنزيل تحديث BlockHarbor. أعد محاولة التنزيل من الإعدادات."
   },
   "использует другой формат данных. Автоматическая установка недоступна.": {
     "en": "uses a different data format. Automatic installation is unavailable.",
@@ -5753,7 +7039,9 @@
     "fr": "utilise un autre format de données. L’installation automatique est indisponible.",
     "pt-BR": "usa outro formato de dados. A instalação automática está indisponível.",
     "pl": "używa innego formatu danych. Automatyczna instalacja jest niedostępna.",
-    "zh-CN": "使用不同的数据格式。无法自动安装。"
+    "zh-CN": "使用不同的数据格式。无法自动安装。",
+    "ja": "はデータ形式が異なるため、自動インストールできません。",
+    "ar": "يستخدم تنسيق بيانات مختلفًا. التثبيت التلقائي غير متاح."
   },
   "Доступен": {
     "en": "Available",
@@ -5762,7 +7050,9 @@
     "fr": "Disponible",
     "pt-BR": "Disponível",
     "pl": "Dostępny",
-    "zh-CN": "可用"
+    "zh-CN": "可用",
+    "ja": "利用可能",
+    "ar": "متاح"
   },
   ". Подробности — в «Настройки → Загрузки и обновления».": {
     "en": ". Details are in Settings → Downloads and updates.",
@@ -5771,7 +7061,9 @@
     "fr": ". Détails dans Paramètres → Téléchargements et mises à jour.",
     "pt-BR": ". Detalhes em Configurações → Downloads e atualizações.",
     "pl": ". Szczegóły w Ustawienia → Pobieranie i aktualizacje.",
-    "zh-CN": "。详情见“设置 → 下载与更新”。"
+    "zh-CN": "。详情见“设置 → 下载与更新”。",
+    "ja": "。詳細は「設定 → ダウンロードと更新」にあります。",
+    "ar": ". التفاصيل في «الإعدادات ← التنزيلات والتحديثات»."
   },
   "У тебя актуальная версия BlockHarbor.": {
     "en": "You have the latest version of BlockHarbor.",
@@ -5780,7 +7072,9 @@
     "fr": "Tu disposes de la dernière version de BlockHarbor.",
     "pt-BR": "Você tem a versão mais recente do BlockHarbor.",
     "pl": "Masz najnowszą wersję BlockHarbor.",
-    "zh-CN": "你正在使用最新版 BlockHarbor。"
+    "zh-CN": "你正在使用最新版 BlockHarbor。",
+    "ja": "BlockHarbor は最新バージョンです。",
+    "ar": "لديك أحدث إصدار من BlockHarbor."
   },
   "Версии лаунчера, очередь файлов и результаты проверки.": {
     "en": "Launcher versions, file queue and verification results.",
@@ -5789,7 +7083,9 @@
     "fr": "Versions du lanceur, file d’attente et résultats de vérification.",
     "pt-BR": "Versões do launcher, fila de arquivos e resultados da verificação.",
     "pl": "Wersje launchera, kolejka plików i wyniki sprawdzania.",
-    "zh-CN": "启动器版本、文件队列和验证结果。"
+    "zh-CN": "启动器版本、文件队列和验证结果。",
+    "ja": "ランチャーのバージョン、ファイルのキュー、検証結果。",
+    "ar": "إصدارات المشغّل وقائمة انتظار الملفات ونتائج التحقق."
   },
   "Очистить историю": {
     "en": "Clear history",
@@ -5798,7 +7094,9 @@
     "fr": "Effacer l’historique",
     "pt-BR": "Limpar histórico",
     "pl": "Wyczyść historię",
-    "zh-CN": "清空历史记录"
+    "zh-CN": "清空历史记录",
+    "ja": "履歴を消去",
+    "ar": "مسح السجل"
   },
   "Загружаем очередь…": {
     "en": "Loading queue…",
@@ -5807,7 +7105,9 @@
     "fr": "Chargement de la file d’attente…",
     "pt-BR": "Carregando fila…",
     "pl": "Wczytywanie kolejki…",
-    "zh-CN": "正在加载队列…"
+    "zh-CN": "正在加载队列…",
+    "ja": "キューを読み込んでいます…",
+    "ar": "جارٍ تحميل قائمة الانتظار…"
   },
   "Автоматически обновлять BlockHarbor": {
     "en": "Update BlockHarbor automatically",
@@ -5816,7 +7116,9 @@
     "fr": "Mettre à jour BlockHarbor automatiquement",
     "pt-BR": "Atualizar o BlockHarbor automaticamente",
     "pl": "Aktualizuj BlockHarbor automatycznie",
-    "zh-CN": "自动更新 BlockHarbor"
+    "zh-CN": "自动更新 BlockHarbor",
+    "ja": "BlockHarbor を自動更新",
+    "ar": "تحديث BlockHarbor تلقائيًا"
   },
   "Загрузки": {
     "en": "Downloads",
@@ -5825,7 +7127,9 @@
     "fr": "Téléchargements",
     "pt-BR": "Downloads",
     "pl": "Pobieranie",
-    "zh-CN": "下载"
+    "zh-CN": "下载",
+    "ja": "ダウンロード",
+    "ar": "التنزيلات"
   },
   "Проверяем обновления": {
     "en": "Checking for updates",
@@ -5834,7 +7138,9 @@
     "fr": "Recherche de mises à jour",
     "pt-BR": "Verificando atualizações",
     "pl": "Sprawdzanie aktualizacji",
-    "zh-CN": "正在检查更新"
+    "zh-CN": "正在检查更新",
+    "ja": "更新を確認中",
+    "ar": "جارٍ البحث عن تحديثات"
   },
   "Проверить обновления": {
     "en": "Check for updates",
@@ -5843,7 +7149,9 @@
     "fr": "Rechercher des mises à jour",
     "pt-BR": "Verificar atualizações",
     "pl": "Sprawdź aktualizacje",
-    "zh-CN": "检查更新"
+    "zh-CN": "检查更新",
+    "ja": "更新を確認",
+    "ar": "البحث عن تحديثات"
   },
   "Получаем состояние обновлений…": {
     "en": "Getting update status…",
@@ -5852,7 +7160,9 @@
     "fr": "Récupération de l’état des mises à jour…",
     "pt-BR": "Obtendo status das atualizações…",
     "pl": "Pobieranie stanu aktualizacji…",
-    "zh-CN": "正在获取更新状态…"
+    "zh-CN": "正在获取更新状态…",
+    "ja": "更新状況を取得しています…",
+    "ar": "جارٍ جلب حالة التحديث…"
   },
   "Последняя проверка:": {
     "en": "Last checked:",
@@ -5861,7 +7171,9 @@
     "fr": "Dernière vérification :",
     "pt-BR": "Última verificação:",
     "pl": "Ostatnio sprawdzono:",
-    "zh-CN": "上次检查："
+    "zh-CN": "上次检查：",
+    "ja": "最終確認：",
+    "ar": "آخر فحص:"
   },
   "Повторная сетевая проверка доступна с:": {
     "en": "Next network check available at:",
@@ -5870,7 +7182,9 @@
     "fr": "Prochaine vérification réseau disponible à :",
     "pt-BR": "Próxima verificação de rede disponível às:",
     "pl": "Ponowne sprawdzanie sieci dostępne od:",
-    "zh-CN": "下次可联网检查的时间："
+    "zh-CN": "下次可联网检查的时间：",
+    "ja": "次にオンラインで確認できる日時：",
+    "ar": "موعد إتاحة الفحص التالي عبر الشبكة:"
   },
   "Доступен BlockHarbor": {
     "en": "BlockHarbor available",
@@ -5879,7 +7193,9 @@
     "fr": "BlockHarbor disponible",
     "pt-BR": "BlockHarbor disponível",
     "pl": "Dostępny BlockHarbor",
-    "zh-CN": "可用的 BlockHarbor"
+    "zh-CN": "可用的 BlockHarbor",
+    "ja": "利用可能な BlockHarbor",
+    "ar": "إصدار BlockHarbor المتاح"
   },
   "Тестовая версия": {
     "en": "Test version",
@@ -5888,7 +7204,9 @@
     "fr": "Version de test",
     "pt-BR": "Versão de teste",
     "pl": "Wersja testowa",
-    "zh-CN": "测试版本"
+    "zh-CN": "测试版本",
+    "ja": "テスト版",
+    "ar": "إصدار تجريبي"
   },
   "Стабильная версия": {
     "en": "Stable version",
@@ -5897,7 +7215,9 @@
     "fr": "Version stable",
     "pt-BR": "Versão estável",
     "pl": "Wersja stabilna",
-    "zh-CN": "稳定版本"
+    "zh-CN": "稳定版本",
+    "ja": "安定版",
+    "ar": "إصدار مستقر"
   },
   "Формат данных совместим": {
     "en": "Compatible data format",
@@ -5906,7 +7226,9 @@
     "fr": "Format de données compatible",
     "pt-BR": "Formato de dados compatível",
     "pl": "Zgodny format danych",
-    "zh-CN": "数据格式兼容"
+    "zh-CN": "数据格式兼容",
+    "ja": "互換性のあるデータ形式",
+    "ar": "تنسيق بيانات متوافق"
   },
   "Нужна миграция данных": {
     "en": "Data migration required",
@@ -5915,7 +7237,9 @@
     "fr": "Migration des données nécessaire",
     "pt-BR": "Migração de dados necessária",
     "pl": "Wymagana migracja danych",
-    "zh-CN": "需要迁移数据"
+    "zh-CN": "需要迁移数据",
+    "ja": "データの移行が必要",
+    "ar": "يلزم ترحيل البيانات"
   },
   "Эта версия использует другой формат данных. Автоматическая установка недоступна.": {
     "en": "This version uses a different data format. Automatic installation is unavailable.",
@@ -5924,7 +7248,9 @@
     "fr": "Cette version utilise un autre format de données. L’installation automatique est indisponible.",
     "pt-BR": "Esta versão usa outro formato de dados. A instalação automática está indisponível.",
     "pl": "Ta wersja używa innego formatu danych. Automatyczna instalacja jest niedostępna.",
-    "zh-CN": "此版本使用不同的数据格式。无法自动安装。"
+    "zh-CN": "此版本使用不同的数据格式。无法自动安装。",
+    "ja": "このバージョンはデータ形式が異なります。自動インストールは利用できません。",
+    "ar": "يستخدم هذا الإصدار تنسيق بيانات مختلفًا. التثبيت التلقائي غير متاح."
   },
   "Установщик скачан и проверен. Предыдущий исполняемый файл и копия настроек сохраняются перед установкой.": {
     "en": "The installer is downloaded and verified. The previous executable and a settings backup are saved before installation.",
@@ -5933,7 +7259,9 @@
     "fr": "Le programme d’installation est téléchargé et vérifié. L’exécutable précédent et une copie des paramètres sont sauvegardés avant l’installation.",
     "pt-BR": "O instalador foi baixado e verificado. O executável anterior e uma cópia das configurações são salvos antes da instalação.",
     "pl": "Instalator został pobrany i sprawdzony. Przed instalacją zapisywany jest poprzedni plik wykonywalny i kopia ustawień.",
-    "zh-CN": "安装程序已下载并验证。安装前会保存上一版本的可执行文件和设置备份。"
+    "zh-CN": "安装程序已下载并验证。安装前会保存上一版本的可执行文件和设置备份。",
+    "ja": "インストーラーのダウンロードと検証が完了しました。インストール前に、以前の実行ファイルと設定のバックアップを保存します。",
+    "ar": "تم تنزيل برنامج التثبيت والتحقق منه. يُحفظ الملف التنفيذي السابق ونسخة احتياطية من الإعدادات قبل التثبيت."
   },
   "Установить обновление": {
     "en": "Install update",
@@ -5942,7 +7270,9 @@
     "fr": "Installer la mise à jour",
     "pt-BR": "Instalar atualização",
     "pl": "Zainstaluj aktualizację",
-    "zh-CN": "安装更新"
+    "zh-CN": "安装更新",
+    "ja": "更新をインストール",
+    "ar": "تثبيت التحديث"
   },
   "Загрузка выполняется": {
     "en": "Download in progress",
@@ -5951,7 +7281,9 @@
     "fr": "Téléchargement en cours",
     "pt-BR": "Download em andamento",
     "pl": "Trwa pobieranie",
-    "zh-CN": "正在下载"
+    "zh-CN": "正在下载",
+    "ja": "ダウンロード実行中",
+    "ar": "التنزيل جارٍ"
   },
   "Скачать обновление": {
     "en": "Download update",
@@ -5960,7 +7292,9 @@
     "fr": "Télécharger la mise à jour",
     "pt-BR": "Baixar atualização",
     "pl": "Pobierz aktualizację",
-    "zh-CN": "下载更新"
+    "zh-CN": "下载更新",
+    "ja": "更新をダウンロード",
+    "ar": "تنزيل التحديث"
   },
   "Что изменилось": {
     "en": "What changed",
@@ -5969,7 +7303,9 @@
     "fr": "Nouveautés",
     "pt-BR": "O que mudou",
     "pl": "Co się zmieniło",
-    "zh-CN": "更新内容"
+    "zh-CN": "更新内容",
+    "ja": "変更内容",
+    "ar": "ما الجديد"
   },
   "Релиз на GitHub": {
     "en": "Release on GitHub",
@@ -5978,7 +7314,9 @@
     "fr": "Version sur GitHub",
     "pt-BR": "Versão no GitHub",
     "pl": "Wydanie na GitHub",
-    "zh-CN": "GitHub 上的发行版"
+    "zh-CN": "GitHub 上的发行版",
+    "ja": "GitHub のリリース",
+    "ar": "الإصدار على GitHub"
   },
   "Более новая версия не найдена.": {
     "en": "No newer version found.",
@@ -5987,7 +7325,9 @@
     "fr": "Aucune version plus récente trouvée.",
     "pt-BR": "Nenhuma versão mais recente encontrada.",
     "pl": "Nie znaleziono nowszej wersji.",
-    "zh-CN": "未找到更新版本。"
+    "zh-CN": "未找到更新版本。",
+    "ja": "新しいバージョンは見つかりませんでした。",
+    "ar": "لم يُعثر على إصدار أحدث."
   },
   "Загрузка обновления BlockHarbor": {
     "en": "Downloading BlockHarbor update",
@@ -5996,7 +7336,9 @@
     "fr": "Téléchargement de la mise à jour de BlockHarbor",
     "pt-BR": "Baixando atualização do BlockHarbor",
     "pl": "Pobieranie aktualizacji BlockHarbor",
-    "zh-CN": "正在下载 BlockHarbor 更新"
+    "zh-CN": "正在下载 BlockHarbor 更新",
+    "ja": "BlockHarbor の更新をダウンロード中",
+    "ar": "جارٍ تنزيل تحديث BlockHarbor"
   },
   "Не удалось скачать обновление. Повтори загрузку.": {
     "en": "Could not download the update. Try again.",
@@ -6005,7 +7347,9 @@
     "fr": "Impossible de télécharger la mise à jour. Réessaie.",
     "pt-BR": "Não foi possível baixar a atualização. Tente novamente.",
     "pl": "Nie udało się pobrać aktualizacji. Spróbuj ponownie.",
-    "zh-CN": "无法下载更新。请重试。"
+    "zh-CN": "无法下载更新。请重试。",
+    "ja": "更新をダウンロードできませんでした。もう一度お試しください。",
+    "ar": "تعذر تنزيل التحديث. حاول مجددًا."
   },
   "Автоматическое обновление готово": {
     "en": "Automatic update ready",
@@ -6014,7 +7358,9 @@
     "fr": "Mise à jour automatique prête",
     "pt-BR": "Atualização automática pronta",
     "pl": "Automatyczna aktualizacja gotowa",
-    "zh-CN": "自动更新已就绪"
+    "zh-CN": "自动更新已就绪",
+    "ja": "自動更新の準備完了",
+    "ar": "التحديث التلقائي جاهز"
   },
   "Установка запланирована": {
     "en": "Installation scheduled",
@@ -6023,7 +7369,9 @@
     "fr": "Installation planifiée",
     "pt-BR": "Instalação agendada",
     "pl": "Instalacja zaplanowana",
-    "zh-CN": "已安排安装"
+    "zh-CN": "已安排安装",
+    "ja": "インストール予約済み",
+    "ar": "التثبيت مجدول"
   },
   "Сохраняем предыдущую версию": {
     "en": "Saving previous version",
@@ -6032,7 +7380,9 @@
     "fr": "Sauvegarde de la version précédente",
     "pt-BR": "Salvando versão anterior",
     "pl": "Zapisywanie poprzedniej wersji",
-    "zh-CN": "正在保存上一版本"
+    "zh-CN": "正在保存上一版本",
+    "ja": "以前のバージョンを保存中",
+    "ar": "جارٍ حفظ الإصدار السابق"
   },
   "Устанавливаем обновление": {
     "en": "Installing update",
@@ -6041,7 +7391,9 @@
     "fr": "Installation de la mise à jour",
     "pt-BR": "Instalando atualização",
     "pl": "Instalowanie aktualizacji",
-    "zh-CN": "正在安装更新"
+    "zh-CN": "正在安装更新",
+    "ja": "更新をインストール中",
+    "ar": "جارٍ تثبيت التحديث"
   },
   "Закрой другие окна BlockHarbor. После завершения игр, загрузок и операций приложение обновится и откроется снова.": {
     "en": "Close other BlockHarbor windows. After games, downloads and operations finish, the application will update and reopen.",
@@ -6050,7 +7402,9 @@
     "fr": "Ferme les autres fenêtres de BlockHarbor. Après la fin des jeux, téléchargements et opérations, l’application sera mise à jour et rouvrira.",
     "pt-BR": "Feche as outras janelas do BlockHarbor. Após jogos, downloads e operações terminarem, o aplicativo será atualizado e reabrirá.",
     "pl": "Zamknij pozostałe okna BlockHarbor. Po zakończeniu gier, pobierania i operacji aplikacja zaktualizuje się i otworzy ponownie.",
-    "zh-CN": "请关闭其他 BlockHarbor 窗口。游戏、下载和操作结束后，应用程序将更新并重新打开。"
+    "zh-CN": "请关闭其他 BlockHarbor 窗口。游戏、下载和操作结束后，应用程序将更新并重新打开。",
+    "ja": "他の BlockHarbor ウィンドウを閉じてください。ゲーム、ダウンロード、操作が完了すると、アプリが更新されて再び開きます。",
+    "ar": "أغلق نوافذ BlockHarbor الأخرى. بعد انتهاء الألعاب والتنزيلات والعمليات، سيُحدَّث التطبيق ويُفتح مجددًا."
   },
   "Закрой другие окна BlockHarbor. После выхода из всех игр и завершения операций откроется установщик.": {
     "en": "Close other BlockHarbor windows. The installer will open after all games and operations finish.",
@@ -6059,7 +7413,9 @@
     "fr": "Ferme les autres fenêtres de BlockHarbor. Le programme d’installation s’ouvrira après la fin de tous les jeux et opérations.",
     "pt-BR": "Feche as outras janelas do BlockHarbor. O instalador abrirá após todos os jogos e operações terminarem.",
     "pl": "Zamknij pozostałe okna BlockHarbor. Instalator otworzy się po zakończeniu wszystkich gier i operacji.",
-    "zh-CN": "请关闭其他 BlockHarbor 窗口。所有游戏和操作结束后将打开安装程序。"
+    "zh-CN": "请关闭其他 BlockHarbor 窗口。所有游戏和操作结束后将打开安装程序。",
+    "ja": "他の BlockHarbor ウィンドウを閉じてください。すべてのゲームと操作が完了するとインストーラーが開きます。",
+    "ar": "أغلق نوافذ BlockHarbor الأخرى. سيُفتح برنامج التثبيت بعد انتهاء جميع الألعاب والعمليات."
   },
   "BlockHarbor ненадолго закроется и автоматически откроется после успешной установки.": {
     "en": "BlockHarbor will briefly close and reopen automatically after successful installation.",
@@ -6068,7 +7424,9 @@
     "fr": "BlockHarbor se fermera brièvement et rouvrira automatiquement après une installation réussie.",
     "pt-BR": "O BlockHarbor fechará brevemente e reabrirá automaticamente após a instalação bem-sucedida.",
     "pl": "BlockHarbor na chwilę się zamknie i otworzy automatycznie po udanej instalacji.",
-    "zh-CN": "BlockHarbor 将暂时关闭，并在安装成功后自动重新打开。"
+    "zh-CN": "BlockHarbor 将暂时关闭，并在安装成功后自动重新打开。",
+    "ja": "BlockHarbor は一時的に閉じ、インストール成功後に自動で再び開きます。",
+    "ar": "سيُغلق BlockHarbor مؤقتًا ويُفتح تلقائيًا بعد نجاح التثبيت."
   },
   "BlockHarbor закроется после подготовки помощника установки.": {
     "en": "BlockHarbor will close after the installation helper is prepared.",
@@ -6077,7 +7435,9 @@
     "fr": "BlockHarbor se fermera après la préparation de l’assistant d’installation.",
     "pt-BR": "O BlockHarbor fechará após preparar o assistente de instalação.",
     "pl": "BlockHarbor zamknie się po przygotowaniu pomocnika instalacji.",
-    "zh-CN": "安装助手准备完成后，BlockHarbor 将关闭。"
+    "zh-CN": "安装助手准备完成后，BlockHarbor 将关闭。",
+    "ja": "インストール補助プログラムの準備ができると BlockHarbor を閉じます。",
+    "ar": "سيُغلق BlockHarbor بعد تجهيز مساعد التثبيت."
   },
   "Отложить до следующего запуска": {
     "en": "Defer until next launch",
@@ -6086,7 +7446,9 @@
     "fr": "Reporter au prochain lancement",
     "pt-BR": "Adiar até a próxima inicialização",
     "pl": "Odłóż do następnego uruchomienia",
-    "zh-CN": "推迟到下次启动"
+    "zh-CN": "推迟到下次启动",
+    "ja": "次回起動まで延期",
+    "ar": "التأجيل إلى التشغيل القادم"
   },
   "Автоматическая установка .exe выполняется в Windows. Сейчас открыт запуск для разработки.": {
     "en": "Automatic .exe installation runs on Windows. This is a development launch.",
@@ -6095,7 +7457,9 @@
     "fr": "L’installation automatique des .exe se fait sous Windows. Ce lancement est en mode développement.",
     "pt-BR": "A instalação automática de .exe ocorre no Windows. Esta execução é de desenvolvimento.",
     "pl": "Automatyczna instalacja .exe działa w Windows. To uruchomienie deweloperskie.",
-    "zh-CN": "自动安装 .exe 仅在 Windows 上进行。当前为开发运行模式。"
+    "zh-CN": "自动安装 .exe 仅在 Windows 上进行。当前为开发运行模式。",
+    "ja": ".exe の自動インストールは Windows で実行します。これは開発用の起動です。",
+    "ar": "يعمل التثبيت التلقائي لملفات .exe على Windows. هذا تشغيل للتطوير."
   },
   "Скрыть историю": {
     "en": "Hide history",
@@ -6104,7 +7468,9 @@
     "fr": "Masquer l’historique",
     "pt-BR": "Ocultar histórico",
     "pl": "Ukryj historię",
-    "zh-CN": "隐藏历史记录"
+    "zh-CN": "隐藏历史记录",
+    "ja": "履歴を隠す",
+    "ar": "إخفاء السجل"
   },
   "Показать историю": {
     "en": "Show history",
@@ -6113,7 +7479,9 @@
     "fr": "Afficher l’historique",
     "pt-BR": "Mostrar histórico",
     "pl": "Pokaż historię",
-    "zh-CN": "显示历史记录"
+    "zh-CN": "显示历史记录",
+    "ja": "履歴を表示",
+    "ar": "عرض السجل"
   },
   "Текущая операция": {
     "en": "Current operation",
@@ -6122,7 +7490,9 @@
     "fr": "Opération en cours",
     "pt-BR": "Operação atual",
     "pl": "Bieżąca operacja",
-    "zh-CN": "当前操作"
+    "zh-CN": "当前操作",
+    "ja": "現在の操作",
+    "ar": "العملية الحالية"
   },
   "Здесь появятся скачиваемые файлы и результаты их проверки.": {
     "en": "Downloaded files and their verification results will appear here.",
@@ -6131,7 +7501,9 @@
     "fr": "Les fichiers téléchargés et leurs résultats de vérification apparaîtront ici.",
     "pt-BR": "Arquivos baixados e os resultados de verificação aparecerão aqui.",
     "pl": "Tutaj pojawią się pobierane pliki i wyniki ich sprawdzania.",
-    "zh-CN": "正在下载的文件及其验证结果将显示在这里。"
+    "zh-CN": "正在下载的文件及其验证结果将显示在这里。",
+    "ja": "ダウンロードしたファイルと検証結果がここに表示されます。",
+    "ar": "ستظهر هنا الملفات المنزّلة ونتائج التحقق منها."
   },
   "· продолжена": {
     "en": "· resumed",
@@ -6140,7 +7512,9 @@
     "fr": "· repris",
     "pt-BR": "· retomado",
     "pl": "· wznowiono",
-    "zh-CN": "· 已恢复"
+    "zh-CN": "· 已恢复",
+    "ja": "· 再開済み",
+    "ar": "· استُؤنف"
   },
   "Повтори установку из исходного окна.": {
     "en": "Retry installation from the original window.",
@@ -6149,7 +7523,9 @@
     "fr": "Réessaie l’installation depuis la fenêtre d’origine.",
     "pt-BR": "Tente instalar novamente pela janela original.",
     "pl": "Ponów instalację w pierwotnym oknie.",
-    "zh-CN": "请在原始窗口中重试安装。"
+    "zh-CN": "请在原始窗口中重试安装。",
+    "ja": "元のウィンドウからインストールを再試行してください。",
+    "ar": "أعد محاولة التثبيت من النافذة الأصلية."
   },
   "Автоустановка версии": {
     "en": "Automatic installation of version",
@@ -6158,7 +7534,9 @@
     "fr": "Installation automatique de la version",
     "pt-BR": "Instalação automática da versão",
     "pl": "Automatyczna instalacja wersji",
-    "zh-CN": "自动安装版本"
+    "zh-CN": "自动安装版本",
+    "ja": "次のバージョンの自動インストール：",
+    "ar": "التثبيت التلقائي للإصدار"
   },
   "приостановлена после ошибки. Повторить можно кнопкой «Установить обновление».": {
     "en": "paused after an error. Retry with Install update.",
@@ -6167,7 +7545,9 @@
     "fr": "mise en pause après une erreur. Réessaie avec Installer la mise à jour.",
     "pt-BR": "pausada após um erro. Tente novamente com Instalar atualização.",
     "pl": "wstrzymana po błędzie. Ponów przyciskiem Zainstaluj aktualizację.",
-    "zh-CN": "因错误已暂停。可点击“安装更新”重试。"
+    "zh-CN": "因错误已暂停。可点击“安装更新”重试。",
+    "ja": "はエラーで一時停止しました。「更新をインストール」で再試行してください。",
+    "ar": "توقف بعد خطأ. أعد المحاولة باستخدام «تثبيت التحديث»."
   },
   "Обновление до": {
     "en": "Update to",
@@ -6176,7 +7556,9 @@
     "fr": "Mise à jour vers",
     "pt-BR": "Atualização para",
     "pl": "Aktualizacja do",
-    "zh-CN": "更新至"
+    "zh-CN": "更新至",
+    "ja": "更新先",
+    "ar": "التحديث إلى"
   },
   "отложено до следующего запуска.": {
     "en": "deferred until next launch.",
@@ -6185,7 +7567,9 @@
     "fr": "reportée au prochain lancement.",
     "pt-BR": "adiada até a próxima inicialização.",
     "pl": "odłożona do następnego uruchomienia.",
-    "zh-CN": "已推迟到下次启动。"
+    "zh-CN": "已推迟到下次启动。",
+    "ja": "は次回起動まで延期されました。",
+    "ar": "أُجّل إلى التشغيل القادم."
   },
   "Проверяем обновление BlockHarbor…": {
     "en": "Checking BlockHarbor update…",
@@ -6194,7 +7578,9 @@
     "fr": "Vérification de la mise à jour de BlockHarbor…",
     "pt-BR": "Verificando atualização do BlockHarbor…",
     "pl": "Sprawdzanie aktualizacji BlockHarbor…",
-    "zh-CN": "正在检查 BlockHarbor 更新…"
+    "zh-CN": "正在检查 BlockHarbor 更新…",
+    "ja": "BlockHarbor の更新を検証しています…",
+    "ar": "جارٍ فحص تحديث BlockHarbor…"
   },
   "Вернуться к предыдущей версии": {
     "en": "Return to previous version",
@@ -6203,7 +7589,9 @@
     "fr": "Revenir à la version précédente",
     "pt-BR": "Voltar à versão anterior",
     "pl": "Wróć do poprzedniej wersji",
-    "zh-CN": "恢复到上一版本"
+    "zh-CN": "恢复到上一版本",
+    "ja": "以前のバージョンに戻す",
+    "ar": "العودة إلى الإصدار السابق"
   },
   "заменит текущую версию приложения": {
     "en": "will replace the current application version",
@@ -6212,7 +7600,9 @@
     "fr": "remplacera la version actuelle de l’application",
     "pt-BR": "substituirá a versão atual do aplicativo",
     "pl": "zastąpi bieżącą wersję aplikacji",
-    "zh-CN": "将替换应用程序当前版本"
+    "zh-CN": "将替换应用程序当前版本",
+    "ja": "が現在のアプリバージョンを置き換えます",
+    "ar": "سيحل محل إصدار التطبيق الحالي"
   },
   "будет установлен после закрытия лаунчера": {
     "en": "will be installed after the launcher closes",
@@ -6221,7 +7611,9 @@
     "fr": "sera installé après la fermeture du lanceur",
     "pt-BR": "será instalado após fechar o launcher",
     "pl": "zostanie zainstalowany po zamknięciu launchera",
-    "zh-CN": "将在启动器关闭后安装"
+    "zh-CN": "将在启动器关闭后安装",
+    "ja": "はランチャーを閉じた後にインストールされます",
+    "ar": "سيُثبَّت بعد إغلاق المشغّل"
   },
   "Совместимость формата данных проверена. Откат приложения не откатывает изменения внутри миров.": {
     "en": "Data format compatibility is verified. Rolling back the application does not undo changes within worlds.",
@@ -6230,7 +7622,9 @@
     "fr": "La compatibilité du format de données est vérifiée. Revenir à une ancienne version de l’application n’annule pas les changements dans les mondes.",
     "pt-BR": "A compatibilidade do formato de dados foi verificada. Reverter o aplicativo não desfaz alterações nos mundos.",
     "pl": "Sprawdzono zgodność formatu danych. Przywrócenie wersji aplikacji nie cofa zmian wewnątrz światów.",
-    "zh-CN": "已验证数据格式兼容性。回滚应用程序不会撤销世界中的更改。"
+    "zh-CN": "已验证数据格式兼容性。回滚应用程序不会撤销世界中的更改。",
+    "ja": "データ形式の互換性は確認済みです。アプリを以前のバージョンに戻しても、ワールド内の変更は元に戻りません。",
+    "ar": "تم التحقق من توافق تنسيق البيانات. الرجوع بإصدار التطبيق لا يعكس التغييرات داخل العوالم."
   },
   "Перед установкой сохранятся предыдущий исполняемый файл и копия настроек. Откроется обычный мастер установки Windows.": {
     "en": "The previous executable and a settings backup will be saved before installation. The standard Windows setup wizard will open.",
@@ -6239,7 +7633,9 @@
     "fr": "L’exécutable précédent et une copie des paramètres seront sauvegardés avant l’installation. L’assistant d’installation Windows habituel s’ouvrira.",
     "pt-BR": "O executável anterior e uma cópia das configurações serão salvos antes da instalação. O assistente de instalação padrão do Windows será aberto.",
     "pl": "Przed instalacją zapisany zostanie poprzedni plik wykonywalny i kopia ustawień. Otworzy się standardowy kreator instalacji Windows.",
-    "zh-CN": "安装前会保存上一版本的可执行文件和设置备份。随后打开常规 Windows 安装向导。"
+    "zh-CN": "安装前会保存上一版本的可执行文件和设置备份。随后打开常规 Windows 安装向导。",
+    "ja": "インストール前に、以前の実行ファイルと設定のバックアップを保存します。通常の Windows セットアップウィザードが開きます。",
+    "ar": "سيُحفظ الملف التنفيذي السابق ونسخة احتياطية من الإعدادات قبل التثبيت. سيُفتح معالج تثبيت Windows المعتاد."
   },
   "Для установки закрой остальные окна BlockHarbor. Запущенные игры можно завершить обычным способом.": {
     "en": "Close other BlockHarbor windows to install. Running games can be closed normally.",
@@ -6248,7 +7644,9 @@
     "fr": "Ferme les autres fenêtres de BlockHarbor pour installer. Les jeux en cours peuvent être quittés normalement.",
     "pt-BR": "Feche as outras janelas do BlockHarbor para instalar. Os jogos em execução podem ser encerrados normalmente.",
     "pl": "Aby zainstalować, zamknij pozostałe okna BlockHarbor. Działające gry możesz zakończyć normalnie.",
-    "zh-CN": "安装前请关闭其他 BlockHarbor 窗口。正在运行的游戏可以正常退出。"
+    "zh-CN": "安装前请关闭其他 BlockHarbor 窗口。正在运行的游戏可以正常退出。",
+    "ja": "インストールするには他の BlockHarbor ウィンドウを閉じてください。実行中のゲームは通常の方法で終了できます。",
+    "ar": "أغلق نوافذ BlockHarbor الأخرى للتثبيت. يمكنك إغلاق الألعاب الجارية بالطريقة المعتادة."
   },
   "Установить после завершения сеансов": {
     "en": "Install after sessions finish",
@@ -6257,7 +7655,9 @@
     "fr": "Installer après la fin des sessions",
     "pt-BR": "Instalar após as sessões terminarem",
     "pl": "Zainstaluj po zakończeniu sesji",
-    "zh-CN": "会话结束后安装"
+    "zh-CN": "会话结束后安装",
+    "ja": "セッション終了後にインストール",
+    "ar": "التثبيت بعد انتهاء الجلسات"
   },
   "Закрыть лаунчер и установить": {
     "en": "Close launcher and install",
@@ -6266,7 +7666,9 @@
     "fr": "Fermer le lanceur et installer",
     "pt-BR": "Fechar launcher e instalar",
     "pl": "Zamknij launcher i zainstaluj",
-    "zh-CN": "关闭启动器并安装"
+    "zh-CN": "关闭启动器并安装",
+    "ja": "ランチャーを閉じてインストール",
+    "ar": "إغلاق المشغّل والتثبيت"
   },
   ". Сборки и миры останутся в текущем состоянии.": {
     "en": ". Instances and worlds will remain in their current state.",
@@ -6275,7 +7677,9 @@
     "fr": ". Les instances et les mondes conserveront leur état actuel.",
     "pt-BR": ". Instâncias e mundos permanecerão no estado atual.",
     "pl": ". Instancje i światy zachowają bieżący stan.",
-    "zh-CN": "。实例和世界将保持当前状态。"
+    "zh-CN": "。实例和世界将保持当前状态。",
+    "ja": "。インスタンスとワールドは現在の状態を保持します。",
+    "ar": ". ستبقى النسخ والعوالم بحالتها الحالية."
   },
   "Установка запланирована. Закрой остальные окна BlockHarbor и заверши игры.": {
     "en": "Installation scheduled. Close other BlockHarbor windows and finish your games.",
@@ -6284,7 +7688,9 @@
     "fr": "Installation planifiée. Ferme les autres fenêtres de BlockHarbor et termine tes parties.",
     "pt-BR": "Instalação agendada. Feche as outras janelas do BlockHarbor e encerre os jogos.",
     "pl": "Instalacja zaplanowana. Zamknij pozostałe okna BlockHarbor i zakończ gry.",
-    "zh-CN": "已安排安装。请关闭其他 BlockHarbor 窗口并退出游戏。"
+    "zh-CN": "已安排安装。请关闭其他 BlockHarbor 窗口并退出游戏。",
+    "ja": "インストールを予約しました。他の BlockHarbor ウィンドウを閉じ、ゲームを終了してください。",
+    "ar": "جُدول التثبيت. أغلق نوافذ BlockHarbor الأخرى وأنهِ ألعابك."
   },
   "Обновление добавлено в очередь загрузок.": {
     "en": "Update added to download queue.",
@@ -6293,7 +7699,9 @@
     "fr": "Mise à jour ajoutée à la file de téléchargement.",
     "pt-BR": "Atualização adicionada à fila de downloads.",
     "pl": "Dodano aktualizację do kolejki pobierania.",
-    "zh-CN": "更新已加入下载队列。"
+    "zh-CN": "更新已加入下载队列。",
+    "ja": "更新をダウンロードキューに追加しました。",
+    "ar": "أُضيف التحديث إلى قائمة انتظار التنزيلات."
   },
   "Автоматическое обновление отложено до следующего запуска.": {
     "en": "Automatic update deferred until next launch.",
@@ -6302,7 +7710,9 @@
     "fr": "Mise à jour automatique reportée au prochain lancement.",
     "pt-BR": "Atualização automática adiada até a próxima inicialização.",
     "pl": "Automatyczna aktualizacja odłożona do następnego uruchomienia.",
-    "zh-CN": "自动更新已推迟到下次启动。"
+    "zh-CN": "自动更新已推迟到下次启动。",
+    "ja": "自動更新を次回起動まで延期しました。",
+    "ar": "أُجّل التحديث التلقائي إلى التشغيل القادم."
   },
   "Отложенная установка отменена.": {
     "en": "Scheduled installation cancelled.",
@@ -6311,6 +7721,8 @@
     "fr": "Installation planifiée annulée.",
     "pt-BR": "Instalação agendada cancelada.",
     "pl": "Anulowano zaplanowaną instalację.",
-    "zh-CN": "已取消计划安装。"
+    "zh-CN": "已取消计划安装。",
+    "ja": "インストールの予約をキャンセルしました。",
+    "ar": "أُلغي التثبيت المجدول."
   }
 }));

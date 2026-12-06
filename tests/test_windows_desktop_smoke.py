@@ -349,6 +349,34 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(smoke.installer_palette_pixels(background + bytes.fromhex("60b06000") * 32),
                          {"background": 100, "accent": 0})
 
+    def test_expanded_language_list_probe_rejects_stock_surfaces_and_missing_rows(self):
+        width, height = 180, 300
+        panel, selected = bytes.fromhex("21201900"), bytes.fromhex("78f4c500")
+        text = bytes.fromhex("ecf3f100")
+        pixels = panel * (width * 270) + selected * (width * 30)
+        pixels = text * 200 + pixels[200 * 4:]
+        result = smoke.installer_dropdown_pixels(width, height, pixels)
+        self.assertGreater(result["panelFraction"], 0.85)
+        self.assertEqual(result["accentFraction"], 0.1)
+        self.assertEqual(result["lightTextPixels"], 200)
+        self.assertLess(result["paleFraction"], 0.01)
+        stock = smoke.installer_dropdown_pixels(width, height, bytes.fromhex("ffffff00") * width * height)
+        self.assertEqual(stock["paleFraction"], 1)
+        self.assertEqual(stock["panelFraction"], 0)
+        native_blue = pixels[:-width * 30 * 4] + bytes.fromhex("d7780000") * width * 30
+        self.assertEqual(smoke.installer_dropdown_pixels(width, height, native_blue)["accentFraction"], 0)
+        for bad_width, bad_height, raw in ((80, height, pixels), (width, 50, pixels), (width, height, pixels[:-4])):
+            with self.subTest(size=(bad_width, bad_height)), self.assertRaises(ValueError):
+                smoke.installer_dropdown_pixels(bad_width, bad_height, raw)
+
+    def test_combo_box_info_matches_the_win32_pointer_sized_abi(self):
+        pointer = ctypes.sizeof(ctypes.c_void_p)
+        self.assertEqual(smoke.ComboBoxInfo.stateButton.offset, 36)
+        self.assertEqual(smoke.ComboBoxInfo.hwndCombo.offset, 40)
+        self.assertEqual(smoke.ComboBoxInfo.hwndItem.offset, 40 + pointer)
+        self.assertEqual(smoke.ComboBoxInfo.hwndList.offset, 40 + pointer * 2)
+        self.assertEqual(ctypes.sizeof(smoke.ComboBoxInfo), 40 + pointer * 3)
+
     def test_installer_control_probe_distinguishes_visible_text_from_groupbox_overpaint(self):
         width, height = 100, 40
         bounds = [10, 5, 90, 35]
@@ -882,6 +910,49 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             native.key(10, 55, 0x20)
         native.user.SendInput.assert_not_called()
 
+    def test_keyboard_accepts_only_real_owned_buttons_and_combo_boxes(self):
+        for kind in ("ComboBox", "Edit", "ComboLBox", "Chrome_WidgetWin_1"):
+            with self.subTest(kind=kind):
+                native = self.click_native()
+                native.text = lambda handle, **_kwargs: "#32770" if handle == 10 else kind
+                native.input_state.return_value = {"guiThreadAvailable": True, "rootIsForeground": True, "focusHwnd": 55}
+                native.user.SendInput.return_value = 2
+                if kind == "ComboBox":
+                    native.key(10, 55, 0x24)
+                    events = native.user.SendInput.call_args.args[1]
+                    self.assertEqual([event.ki.dwFlags for event in events], [1, 3])
+                else:
+                    with self.assertRaisesRegex(AssertionError, "owned visible control"):
+                        native.key(10, 55, 0x24)
+                    native.user.SendInput.assert_not_called()
+
+    def test_language_popup_resolves_only_the_live_owned_native_list(self):
+        def fixture():
+            native = object.__new__(smoke.Native)
+            native.owned_pids = {1234}
+            def pid(_handle, value):
+                ctypes.cast(value, ctypes.POINTER(wintypes.DWORD)).contents.value = 1234
+            def info(_combo, value):
+                result = ctypes.cast(value, ctypes.POINTER(smoke.ComboBoxInfo)).contents
+                result.hwndCombo, result.hwndList = 55, 77
+                return True
+            native.user = SimpleNamespace(GetWindowThreadProcessId=Mock(side_effect=pid),
+                GetAncestor=Mock(return_value=10), IsWindowVisible=Mock(return_value=True),
+                GetComboBoxInfo=Mock(side_effect=info))
+            native.text = Mock(side_effect=lambda handle, **_kwargs: {10: "#32770", 55: "ComboBox", 77: "ComboLBox"}[handle])
+            native.send = Mock(return_value=1)
+            return native
+        native = fixture()
+        self.assertEqual(native.combo_popup(10, 55), 77)
+        for changed in ("unowned", "closed", "wrong-dialog", "wrong-popup", "hidden"):
+            native = fixture()
+            if changed == "unowned": native.owned_pids.clear()
+            elif changed == "closed": native.send.return_value = 0
+            elif changed == "wrong-dialog": native.user.GetAncestor.return_value = 99
+            elif changed == "wrong-popup": native.text.side_effect = lambda handle, **_kwargs: {10: "#32770", 55: "ComboBox", 77: "ListBox"}[handle]
+            else: native.user.IsWindowVisible.side_effect = lambda handle: handle != 77
+            with self.subTest(changed=changed), self.assertRaises(AssertionError):
+                native.combo_popup(10, 55)
     def test_partial_keyboard_input_only_releases_the_inserted_key(self):
         for virtual_key, release_flags in ((0x28, 3), (0x20, 2)):
             with self.subTest(virtual_key=virtual_key):

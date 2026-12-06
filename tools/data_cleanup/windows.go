@@ -671,7 +671,9 @@ func pinCleanupDataRootWith(parent *os.Root, canonical string, create func(strin
 		}
 		pin, err = pinDirectory(canonical, true, true)
 	}
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	if pin.info.FileAttributes&reparsePoint != 0 {
 		pin.close()
 		// Clearing Windows credentials also affects running portable launchers.
@@ -802,10 +804,7 @@ func removeData(installDir string, skinReport *skinCleanupReport) (notice string
 func message(owner uintptr, text string, errorMessage bool, language string) {
 	title, _ := syscall.UTF16PtrFromString(cleanupLanguage(language).title)
 	body, _ := syscall.UTF16PtrFromString(text)
-	flags := uintptr(0x40)
-	if errorMessage {
-		flags = 0x10
-	}
+	flags := cleanupMessageFlags(errorMessage, language)
 	// The signed native theme is extracted beside this helper in NSIS's private
 	// temporary directory. Load only that exact sibling and system dependencies;
 	// neither the data being removed nor PATH can supply a theme DLL.

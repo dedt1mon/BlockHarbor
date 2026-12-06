@@ -105,7 +105,9 @@ def check_appearance_layout(page):
         colors:elements('.appearance-colors > fieldset'),keys:[...panel.querySelectorAll('[data-color-picker]')].map(el=>el.dataset.colorPicker),
         options:elements('.appearance-options > label'),scale:rect(panel.querySelector('#uiScale')),
         motion:{label:rect(motion),input:rect(motion.querySelector('input')),text:rect(motion.querySelector('span'))},
-        actions:rect(panel.querySelector('.appearance-actions')),buttons:elements('.appearance-actions > button:not([hidden])'),status:rect(panel.querySelector('[data-appearance-save-status]'))};
+        actions:rect(panel.querySelector('.appearance-actions')),buttons:elements('.appearance-actions > button:not([hidden])'),
+        status:{...rect(panel.querySelector('[data-appearance-save-status]')),hidden:panel.querySelector('[data-appearance-save-status]').hidden,
+          text:panel.querySelector('[data-appearance-save-status]').textContent}};
     }""")
     assert layout["keys"] == ["themeColor", "surfaceColor", "accentColor", "textColor"]
     columns = 1 if layout["viewport"] <= 480 else 2
@@ -130,15 +132,13 @@ def check_appearance_layout(page):
     for item in (motion["input"], motion["text"]):
         assert item["left"] >= motion["label"]["left"] - 1 and item["right"] <= motion["label"]["right"] + 1, layout
         assert item["top"] >= motion["label"]["top"] - 1 and item["bottom"] <= motion["label"]["bottom"] + 1, layout
-    # Reset and save status share the row; no manual Save button remains.
+    # Reset fills the row. Successful autosave leaves no idle status note.
     buttons, actions, status = layout["buttons"], layout["actions"], layout["status"]
     assert len(buttons) == 1, layout
     assert abs(actions["left"] - layout["content"]["left"]) <= 1 and abs(actions["right"] - layout["content"]["right"]) <= 1, layout
     assert abs(buttons[0]["left"] - actions["left"]) <= 1, layout
-    if columns == 2:
-        assert status["left"] > buttons[0]["right"] and abs(status["right"] - actions["right"]) <= 1, layout
-    else:
-        assert abs(buttons[0]["width"] - actions["width"]) <= 1 and status["top"] >= buttons[0]["bottom"], layout
+    assert abs(buttons[0]["width"] - actions["width"]) <= 1, layout
+    assert status["hidden"] and status["width"] == status["height"] == 0 and status["text"] == "", layout
     return {"columns": columns, **layout}
 
 
@@ -189,7 +189,8 @@ def check_live_layout(page, api, output, label):
         assert target.is_enabled()
         assert target.evaluate("""el => {
           const r=el.getBoundingClientRect();
-          return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button') === el;
+          const target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+          return target === el || el.contains(target);
         }"""), "A bottom Settings control cannot receive input: " + selector
 
     previous_size = None
@@ -226,7 +227,7 @@ def check_live_layout(page, api, output, label):
             }""")
             wheel_checks += 1
         # No locator.click/scroll_into_view: both controls must be reached by wheel.
-        reach('[data-act="saveSettings"]')
+        reach('#skinSharingEnabled')
         reach('[data-experience="resetPreferences"]')
         if name in {"small", "expanded"}:
             page.screenshot(path=str(output / (label + "-settings-" + name + ".png")))
@@ -239,34 +240,34 @@ def check_live_layout(page, api, output, label):
     return {"sameDocument": True, "wheelChecks": wheel_checks, "steps": observations}
 
 
-def wait_for_accent_actions(page):
+def wait_for_accent_actions(page, controls=(("deletion", '[data-act="uninstallLauncher"]'),)):
     # Live dragging updates the chosen HEX before the browser commits the next
     # painted frame. Even reduced motion retains a .01ms CSS transition. Wait
     # for the exact current target, including hover, without accepting an old
     # drag point or replacing the application's animation settings.
     try:
-        wait_for_ui(page, """() => {
+        wait_for_ui(page, """controls => {
           const tokenColor=key=>{const hex=document.documentElement.style.getPropertyValue(key).trim();
             return 'rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';};
-          return ['[data-act="saveSettings"]','[data-act="uninstallLauncher"]'].every(selector=>{
+          return controls.every(([name,selector])=>{
             const el=document.querySelector(selector); if(!el)return false;
             const style=getComputedStyle(el), hovered=el.matches(':hover')&&!el.disabled;
-            const destructive=selector.includes('uninstallLauncher');
+            const destructive=name==='deletion';
             return style.backgroundColor===tokenColor(destructive?(hovered?'--delete-hover':'--delete-fill'):(hovered?'--accent-hover':'--accent-fill')) && style.color===tokenColor(destructive?'--delete-ink':'--ink');
           });
-        }""", timeout=3000)
+        }""", arg=controls, timeout=3000)
     except Exception as error:
-        observed = page.evaluate("""() => {
+        observed = page.evaluate("""controls => {
           const root=document.documentElement.style;
           return {tokens:Object.fromEntries(['--accent-fill','--accent-hover','--ink','--delete-fill','--delete-hover','--delete-ink'].map(key=>[key,root.getPropertyValue(key)])),
-            controls:['[data-act="saveSettings"]','[data-act="uninstallLauncher"]'].map(selector=>{
+            controls:controls.map(([name,selector])=>{
               const el=document.querySelector(selector); if(!el)return {selector,missing:true};
               const style=getComputedStyle(el);
               return {selector,background:style.backgroundColor,color:style.color,hovered:el.matches(':hover'),disabled:el.disabled,
                 transitionProperty:style.transitionProperty,transitionDuration:style.transitionDuration,
                 animations:el.getAnimations().map(a=>({state:a.playState,time:a.currentTime,progress:a.effect?.getComputedTiming().progress}))};
             })};
-        }""")
+        }""", controls)
         raise AssertionError("Accent preview did not reach its exact target: " + json.dumps(observed, ensure_ascii=False)) from error
 
 
@@ -290,16 +291,16 @@ def colors_and_contrast(page):
       const result = {theme: document.documentElement.dataset.theme, accent: document.documentElement.dataset.accent,
         body: read('body'), panel: read('.appearance-settings'), field: read('#uiScale'),
         heading: read('.appearance-settings > h3', '.appearance-settings'),
-        primary: read('[data-act="saveSettings"]'), neutral: read('[data-experience="resetPreferences"]'),
+        neutral: read('[data-experience="resetPreferences"]'),
         deletion: read('[data-act="uninstallLauncher"]')};
-      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'primary', 'neutral', 'deletion'].map(key => [key, contrast(result[key])]));
+      result.contrast = Object.fromEntries(['body', 'panel', 'field', 'heading', 'neutral', 'deletion'].map(key => [key, contrast(result[key])]));
       const tokenColor = key => {
         const hex=document.documentElement.style.getPropertyValue(key).trim();
         if (!/^#[0-9a-f]{6}$/i.test(hex)) throw Error('Expected resolved color token: '+key+'='+hex);
         return 'rgb('+[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)).join(', ')+')';
       };
       result.accentActions={};
-      for (const [name, selector] of [['primary','[data-act="saveSettings"]'], ['deletion','[data-act="uninstallLauncher"]']]) {
+      for (const [name, selector] of [['deletion','[data-act="uninstallLauncher"]']]) {
         const el=document.querySelector(selector), hovered=el.matches(':hover')&&!el.disabled;
         const expected=tokenColor(name==='deletion'?(hovered?'--delete-hover':'--delete-fill'):(hovered?'--accent-hover':'--accent-fill'));
         const ink=tokenColor(name==='deletion'?'--delete-ink':'--ink');
@@ -311,6 +312,26 @@ def colors_and_contrast(page):
     }""")
     result["logo"] = check_accent_logo(page, "aside .brand-mark", "aside")
     return result
+
+
+def check_primary_palette_action(page):
+    """Measure the actual Play button, outside Settings and any open picker."""
+    assert page.locator('[data-color-popover]:visible').count() == 0
+    selector = '[data-act="play"]'
+    navigate(page, "home", selector)
+    button = page.locator(selector)
+    assert button.is_enabled() and button.is_visible()
+    button.scroll_into_view_if_needed()
+    page.mouse.move(5, 5)
+    assert not button.evaluate("el => el.matches(':hover')")
+    wait_for_accent_actions(page, (("primary", selector),))
+    normal = readable_surface(page, selector)
+    button.hover()
+    assert button.evaluate("el => el.matches(':hover')")
+    wait_for_accent_actions(page, (("primary", selector),))
+    hovered = readable_surface(page, selector)
+    navigate(page, "settings", ".appearance-color")
+    return {"selector": selector, "normal": normal, "hovered": hovered, "actualPlayButton": True}
 
 
 def check_accent_logo(page, selector, surface):
@@ -630,6 +651,7 @@ def check_palettes(page, api, output, label, exhaustive):
         if index in (1, 3):
             page.locator(".appearance-settings").scroll_into_view_if_needed()
             page.screenshot(path=str(output / (label + "-custom-" + str(index) + "-settings.png")))
+        colors[-1]["primaryAction"] = check_primary_palette_action(page)
     for surface in ("body", "panel", "field"):
         assert len({json.dumps(row[surface]) for row in colors}) == 4, (surface, colors)
     if exhaustive:
@@ -637,6 +659,7 @@ def check_palettes(page, api, output, label, exhaustive):
             save_palette(page, theme, accent)
             result = colors_and_contrast(page)
             assert all(ratio >= 4.5 for ratio in result["contrast"].values()), result
+            result["primaryAction"] = check_primary_palette_action(page)
             colors.append(result)
     save_palette(page, "#101516", "#c5f478")
     colors[0]["pickerChecks"] = [
@@ -1096,25 +1119,42 @@ def check_notification_arrival(page, api, output, label, animated):
 
 def check_settings_actions(page, api, output, label):
     navigate(page, "settings", "#steamAutoStart")
+    assert page.locator('[data-act="saveSettings"]').count() == 0
+    assert page.locator("#settingsSaveStatus").is_hidden()
+    assert page.locator("#settingsSaveRetry").is_hidden()
     consent = page.locator("#steamAutoStart")
     assert not consent.is_checked(), "Steam started enabled without consent"
     sharing = page.locator("#skinSharingEnabled")
     assert sharing.is_checked(), "Existing shared-skin behaviour changed without a choice"
+    start = len(api.actions)
     sharing.uncheck()
     consent.check()
-    page.locator('[data-act="saveSettings"]').click()
-    settle(page)
+    page.locator("#ram").fill("6144")
+    wait_for_ui(page, "state.steamAutoStart === true && state.skinSharingEnabled === false && !state.autoMemory && state.memory === 6144")
     assert api.steam_auto_start is True
     assert api.skin_sharing_enabled is False
+    assert api.general_settings["memory"] == "6144"
+    writes = [row for row in api.actions[start:] if row["action"] == "settings"]
+    assert writes and any(row.get("memory") == "6144" for row in writes), writes
+    assert all(not {"mode", "clientId"}.intersection(row) for row in writes), writes
+    assert page.locator("#settingsSaveStatus").is_hidden() and page.locator("#settingsSaveStatus").inner_text() == ""
     page.reload()
     wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
     navigate(page, "settings", "#steamAutoStart")
     assert consent.is_checked(), "Saved Steam consent was lost on reload"
     assert not sharing.is_checked(), "Saved shared-skin opt-out was lost on reload"
+    assert page.locator("#ram").input_value() == "6144", "Autosaved memory was lost on reload"
     consent.uncheck()
-    page.locator('[data-act="saveSettings"]').click()
-    settle(page)
+    page.locator("#ram").fill("")
+    wait_for_ui(page, "state.steamAutoStart === false && state.autoMemory === true")
     assert api.steam_auto_start is False
+    assert api.general_settings["memory"] == "auto"
+    page.reload()
+    wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
+    navigate(page, "settings", "#steamAutoStart")
+    assert not consent.is_checked() and not sharing.is_checked()
+    assert page.locator("#ram").input_value() == ""
+    assert page.locator("#settingsSaveStatus").is_hidden() and page.locator("#settingsSaveRetry").is_hidden()
     assert page.locator('[data-settings-section="uninstall"]').count() == 0
     page.locator(".settings-uninstall").wait_for()
     assert page.locator('[data-act="uninstallLauncher"]').is_disabled()
@@ -1147,7 +1187,9 @@ def check_settings_actions(page, api, output, label):
     assert sum(row["action"] == "uninstallLauncher" for row in api.actions) == 1
     assert page.evaluate("window.BlockHarborClosing === true")
     assert button.is_disabled() and page.locator("#uninstallStatus").is_visible()
-    return {"consentDefaultOff": True, "consentPersisted": True, "skinSharingOptOutPersisted": True, "nativeUninstallRequested": True, "uninstallBounds": bounds}
+    return {"consentDefaultOff": True, "consentPersisted": True, "skinSharingOptOutPersisted": True,
+            "automaticGeneralSave": True, "memoryPersisted": 6144, "automaticMemoryPersisted": True,
+            "partialWrites": writes, "nativeUninstallRequested": True, "uninstallBounds": bounds}
 
 
 def main():

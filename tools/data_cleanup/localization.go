@@ -72,6 +72,22 @@ var cleanupTranslations = map[string]cleanupCopy{
 		"快捷方式和应用注册信息已保留。请关闭启动器和 Minecraft，检查目录权限后重新卸载。",
 		"技术详情（原始文本）：",
 	},
+	"ja": {
+		"BlockHarbor をアンインストール",
+		"このコンポーネントは BlockHarbor のアンインストーラーから起動してください。",
+		"データの削除は始まっていません。",
+		"BlockHarbor の全データを削除できませんでした。一部はすでに削除された可能性がありますが、残りは保持されています。",
+		"ショートカットとアプリの登録は保持されています。ランチャーと Minecraft を終了し、フォルダーへのアクセス権を確認してから、再度アンインストールしてください。",
+		"技術情報（原文）：",
+	},
+	"ar": {
+		"إزالة BlockHarbor",
+		"يجب تشغيل هذا المكوّن من برنامج إزالة BlockHarbor.",
+		"لم تبدأ إزالة البيانات.",
+		"لم تُحذف جميع بيانات BlockHarbor. ربما حُذف بعضها بالفعل؛ البيانات المتبقية محفوظة.",
+		"الاختصارات وتسجيل التطبيق محفوظان. أغلق المشغّل وMinecraft، وتحقق من صلاحية الوصول إلى المجلد، ثم أعد محاولة الإزالة.",
+		"التفاصيل التقنية (النص الأصلي):",
+	},
 }
 
 func cleanupLanguage(language string) cleanupCopy {
@@ -79,4 +95,15 @@ func cleanupLanguage(language string) cleanupCopy {
 		return messages
 	}
 	return cleanupTranslations["en"]
+}
+
+func cleanupMessageFlags(errorMessage bool, language string) uintptr {
+	flags := uintptr(0x40) // MB_ICONINFORMATION
+	if errorMessage {
+		flags = 0x10 // MB_ICONERROR
+	}
+	if language == "ar" {
+		flags |= 0x00080000 | 0x00100000 // MB_RIGHT | MB_RTLREADING
+	}
+	return flags
 }

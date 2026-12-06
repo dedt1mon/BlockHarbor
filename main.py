@@ -102,6 +102,8 @@ STATIC = {
     "/icon.svg": "icon.svg",
     "/experience.js": "experience.js",
     "/appearance.js": "appearance.js",
+    "/settings-autosave.js": "settings-autosave.js",
+    "/rtl.css": "rtl.css",
     "/experience.css": "experience.css",
     "/build-care.js": "build-care.js",
     "/build-care.css": "build-care.css",
@@ -191,6 +193,8 @@ class App:
         self.account = None
         self.auth_generation = 0
         self.lock = threading.RLock()
+        self.settings_save_lock = threading.RLock()
+        self.settings_save_sessions = {}
         self.catalog_lock = threading.Lock()
         self.catalog_search = catalog_search.SearchService(self.scope)
         self.jobs_lock = threading.Lock()
@@ -1297,6 +1301,54 @@ class App:
 
         return self.start_job(apply, profile=pid)
 
+    def save_settings(self, p):
+        """Order one page's autosaves without locking unrelated game files."""
+        session, revision = p.get("settingsSession"), p.get("settingsRevision")
+        ordered = "settingsSession" in p or "settingsRevision" in p
+        if ordered and (
+            not isinstance(session, str)
+            or not re.fullmatch(r"(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})", session)
+            or type(revision) is not int or not 1 <= revision <= 2**53 - 1
+        ):
+            raise ValueError("Некорректный запрос.")
+        with self.settings_save_lock:
+            def snapshot():
+                privacy.save_snapshot(self.store)
+                if "language" in p:
+                    localization.save_snapshot(self.store)
+
+            def receipt(saved_revision, **extra):
+                fields = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled", "language")
+                saved = {key: self.store.get(key) for key in fields if key in p}
+                for key in ("steamAutoStart", "skinSharingEnabled"):
+                    if key in saved:
+                        saved[key] = saved[key] == "1"
+                return {"ok": True, "settingsRevision": saved_revision, "settings": saved, **extra}
+
+            moment = time.monotonic()
+            self.settings_save_sessions = {
+                key: value for key, value in self.settings_save_sessions.items()
+                if moment - value[1] <= 3600
+            }
+            if ordered:
+                prior = self.settings_save_sessions.get(session)
+                if prior and revision <= prior[0]:
+                    if revision == prior[0]:
+                        # The database commit may have succeeded before an INI
+                        # write failed. Retry its snapshots, never the old edit.
+                        snapshot()
+                    return receipt(prior[0], ignored=True)
+                if prior is None and len(self.settings_save_sessions) >= 256:
+                    raise ValueError("Некорректный запрос.")
+            result = self._action("settings", p)
+            # The database is already committed. Protect that revision even if
+            # a following INI write fails, so a delayed older request cannot
+            # overwrite it. Validation/DB failures do not consume a revision.
+            if ordered:
+                self.settings_save_sessions[session] = (revision, moment)
+            snapshot()
+            return receipt(revision) if ordered else result
+
     def action(self, action, p):
         self.scope.check()
         if action == "settings" and set(p) == {"language"}:
@@ -1304,6 +1356,9 @@ class App:
             # rewrite account, privacy, memory, and launch-mode settings.
             self.require_mutations_allowed()
             return {"ok": True, "language": localization.save(self.store, p["language"])}
+        if action == "settings":
+            self.require_mutations_allowed()
+            return self.save_settings(p)
         if action == "cancelCatalogInstall":
             with self.jobs_lock:
                 if p.get("job") != self.job["id"] or self.job.get("kind") != "catalog-install":
@@ -1537,9 +1592,6 @@ class App:
             if changed_client:
                 self.auth_generation += 1
                 self.account = None
-            privacy.save_snapshot(s)
-            if "language" in p:
-                localization.save_snapshot(s)
         elif action == "uninstallLauncher":
             if not self.shutdown:
                 raise ValueError("Открой установленный BlockHarbor через его ярлык, чтобы запустить удаление.")

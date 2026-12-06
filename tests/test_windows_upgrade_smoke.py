@@ -37,14 +37,16 @@ class PinnedPreviousInstallerTests(unittest.TestCase):
 
     def transfer(self, response):
         with patch.object(release, "PREVIOUS_SETUP_SHA256", self.pin), \
+                patch.object(release, "PREVIOUS_SETUP_BYTES", len(self.content)), \
                 patch.object(release, "build_opener", return_value=Mock(open=Mock(return_value=response))):
             return release.download_previous_setup(self.path)
 
     def test_verified_transfer_is_the_exact_file_later_verified_before_execution(self):
         receipt = self.transfer(DownloadResponse(self.content, length=len(self.content)))
         self.assertEqual(self.path.read_bytes(), self.content)
-        self.assertEqual(receipt, {"version": "2.7.9", "sha256": self.pin, "bytes": len(self.content)})
-        with patch.object(release, "PREVIOUS_SETUP_SHA256", self.pin):
+        self.assertEqual(receipt, {"version": "2.7.10", "sha256": self.pin, "bytes": len(self.content)})
+        with patch.object(release, "PREVIOUS_SETUP_SHA256", self.pin), \
+                patch.object(release, "PREVIOUS_SETUP_BYTES", len(self.content)):
             self.assertEqual(release.verify_previous_setup(self.path), receipt)
             self.path.write_bytes(self.content + b"changed after download")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
@@ -89,7 +91,7 @@ class PinnedPreviousInstallerTests(unittest.TestCase):
         with patch.object(release, "install") as install:
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 release.test_previous_upgrade(self.path, Path("new.exe"), Path("portable.exe"),
-                                              "2.7.10", Path(self.temporary.name) / "report.json")
+                                              "2.7.11", Path(self.temporary.name) / "report.json")
         install.assert_not_called()
         self.assertFalse((Path(self.temporary.name) / "report.json").exists())
 
@@ -123,6 +125,7 @@ class UpgradeFixtureStartupTests(unittest.TestCase):
                                               "loader": "vanilla", "allowWithoutSteam": True})
                     self.assertEqual(sorted((p["name"], p["version"]) for p in app.store.all()),
                                      sorted(expected))
+                    app.action("settings", {"language": "de"})
                 finally:
                     app.close()
                 reopened = main.App(data)
@@ -130,6 +133,7 @@ class UpgradeFixtureStartupTests(unittest.TestCase):
                     reopened.initialize_first_run()
                     self.assertEqual(sorted((p["name"], p["version"]) for p in reopened.store.all()),
                                      sorted(expected))
+                    self.assertEqual(reopened.store.get("language"), "de")
                     for setting in ("checkUpdatesOnStart", "autoUpdate", "steamAutoStart", "skinSharingEnabled"):
                         self.assertEqual(reopened.store.get(setting), "0")
                 finally:
@@ -349,7 +353,7 @@ class RequiredDesktopGateTests(unittest.TestCase):
     def test_required_cli_rejects_unavailable_and_preserves_the_explicit_report(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
-            argv = ["smoke", "--setup", "setup.exe", "--portable", "app.exe", "--version", "2.7.10",
+            argv = ["smoke", "--setup", "setup.exe", "--portable", "app.exe", "--version", "2.7.11",
                     "--output", str(output), "--require-desktop"]
             with patch.object(sys, "argv", argv), \
                     patch.object(desktop, "run", side_effect=lambda _args, report: report.update(status="unavailable")), \
@@ -362,7 +366,7 @@ class RequiredDesktopGateTests(unittest.TestCase):
 
     def test_required_cli_accepts_only_a_completed_native_pass(self):
         with tempfile.TemporaryDirectory() as temporary:
-            argv = ["smoke", "--setup", "setup.exe", "--portable", "app.exe", "--version", "2.7.10",
+            argv = ["smoke", "--setup", "setup.exe", "--portable", "app.exe", "--version", "2.7.11",
                     "--output", temporary, "--require-desktop"]
             with patch.object(sys, "argv", argv), \
                     patch.object(desktop, "run", side_effect=lambda _args, report: report.update(status="passed")):

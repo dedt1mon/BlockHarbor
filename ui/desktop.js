@@ -82,6 +82,8 @@ function bhDesktopText(literal) { return globalThis.BlockHarborI18n?.source(lite
       if (command === "close") {
         // The native host may stop the backend before pagehide can post a
         // final draft. Await its persisted acknowledgement before closing it.
+        await window.LanguageUI?.flushPending?.();
+        await window.SettingsUI?.flushSettings?.();
         await window.ExperienceUI?.flushPreferences?.();
         window.BlockHarborClosing = true;
       }

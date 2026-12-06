@@ -1,6 +1,6 @@
 """Real production-UI localization checks with deterministic local API fixtures.
 
-Checks eight bundled languages under the production CSP, live changes during an
+Checks ten bundled languages under the production CSP, live changes during an
 active download, settings drafts, persistence and source/user-text separation.
 This does not claim native installer or real Steam-client coverage.
 """
@@ -17,11 +17,36 @@ import traceback
 from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
 
 
-LANGUAGES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN")
+LANGUAGES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar")
 NAV = {"ru": "Главная", "en": "Home", "de": "Startseite", "es": "Inicio",
-       "fr": "Accueil", "pt-BR": "Início", "pl": "Strona główna", "zh-CN": "主页"}
+       "fr": "Accueil", "pt-BR": "Início", "pl": "Strona główna", "zh-CN": "主页",
+       "ja": "ホーム", "ar": "الرئيسية"}
 CJK_FONT_FAMILIES = frozenset({"microsoft yahei", "microsoft yahei ui", "微软雅黑",
                                "noto sans cjk sc", "noto sans sc"})
+SCRIPT_FONT_FAMILIES = {
+    "zh-CN": CJK_FONT_FAMILIES,
+    "ja": frozenset({"yu gothic", "yu gothic ui", "游ゴシック", "meiryo", "メイリオ",
+                     # Windows CDP can expose a face name, including its weight.
+                     # https://learn.microsoft.com/en-us/typography/font-list/yu-gothic
+                     "yu gothic light", "yu gothic regular", "yu gothic medium", "yu gothic bold",
+                     "yu gothic ui light", "yu gothic ui semilight", "yu gothic ui regular",
+                     "yu gothic ui semibold", "yu gothic ui bold",
+                     "noto sans cjk jp", "noto sans jp"}),
+    "ar": frozenset({"segoe ui", "tahoma", "arial", "noto sans arabic", "noto naskh arabic",
+                     # Explicit upright faces; do not admit Segoe UI Symbol/Emoji.
+                     # https://learn.microsoft.com/en-us/typography/font-list/segoe-ui
+                     "segoe ui light", "segoe ui semilight", "segoe ui semibold",
+                     "segoe ui bold", "segoe ui black"}),
+}
+
+
+def verified_script_fonts(usage, language):
+    fonts = [font for font in usage if font.get("glyphCount", 0) > 0]
+    # Match the actual family/face, not a prefix or a claimed PostScript name.
+    return bool(fonts) and all(
+        not font.get("isCustomFont") and font.get("familyName", "").casefold() in SCRIPT_FONT_FAMILIES[language]
+        for font in fonts
+    ) and sum(font["glyphCount"] for font in fonts) >= (1 if language == "ar" else len(NAV[language]))
 
 
 class LanguageAPI(FixtureAPI):
@@ -67,11 +92,11 @@ def attach(page, api, errors):
     settle(page)
 
 
-def chinese_font_receipt(page, output, stem):
-    """Check fonts that actually drew Han glyphs, not merely CSS declarations."""
+def script_font_receipt(page, output, stem, language):
+    """Check the installed fonts that actually drew the selected script's glyphs."""
     selector = 'aside [data-view="home"] span[data-i18n]'
     label = page.locator(selector)
-    assert label.is_visible() and label.inner_text() == NAV["zh-CN"]
+    assert label.is_visible() and label.inner_text() == NAV[language]
     page.evaluate("document.fonts.ready")
     session = page.context.new_cdp_session(page)
     try:
@@ -79,20 +104,63 @@ def chinese_font_receipt(page, output, stem):
         session.send("CSS.enable")
         root = session.send("DOM.getDocument", {"depth": 1})["root"]["nodeId"]
         node = session.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
-        assert node, "Chinese navigation label is absent from the rendered DOM"
+        assert node, f"{language} navigation label is absent from the rendered DOM"
         usage = session.send("CSS.getPlatformFontsForNode", {"nodeId": node})["fonts"]
     finally:
         session.detach()
-    fonts = [font for font in usage if font.get("glyphCount", 0) > 0]
-    verified = bool(fonts) and all(
-        not font.get("isCustomFont") and font.get("familyName", "").casefold() in CJK_FONT_FAMILIES
-        for font in fonts
-    ) and sum(font["glyphCount"] for font in fonts) >= len(NAV["zh-CN"])
-    receipt = {"schema": 1, "language": "zh-CN", "platform": sys.platform, "selector": selector,
-               "text": NAV["zh-CN"], "fonts": usage, "verifiedCjkGlyphs": verified}
+    verified = verified_script_fonts(usage, language)
+    # Arabic shaping may combine letters; a glyph count is not a character count.
+    receipt = {"schema": 1, "language": language, "platform": sys.platform, "selector": selector,
+               "text": NAV[language], "fonts": usage, "verifiedScriptGlyphs": verified}
+    if language == "zh-CN":
+        receipt["verifiedCjkGlyphs"] = verified  # Retain the release receipt contract.
     (output / (stem + "-fonts.json")).write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    assert verified, "Chinese glyphs were not rendered by an installed CJK font: " + json.dumps(usage, ensure_ascii=False)
+    assert verified, f"{language} glyphs were not rendered by an installed script font: " + json.dumps(usage, ensure_ascii=False)
     return receipt
+
+
+def chinese_font_receipt(page, output, stem):
+    return script_font_receipt(page, output, stem, "zh-CN")
+
+
+def direction_receipt(page, language):
+    """Verify actual mirrored layout and readable identifiers after a live switch."""
+    expected = "rtl" if language == "ar" else "ltr"
+    assert page.locator("html").get_attribute("dir") == expected
+    layout = page.evaluate("""() => {
+      const aside = document.querySelector('aside').getBoundingClientRect();
+      const main = document.querySelector('main').getBoundingClientRect();
+      const client = document.querySelector('#clientId');
+      const progress = document.querySelector('#downloadProgress');
+      const p = progress && !progress.hidden ? progress.getBoundingClientRect() : null;
+      const ram = document.querySelector('#ram'), memory = ram.getBoundingClientRect();
+      const stepper = document.querySelector('.memory-stepper').getBoundingClientRect();
+      const memoryStyle = getComputedStyle(ram);
+      return {sidebarLeft: aside.left, sidebarRight: aside.right,
+        mainLeft: main.left, mainRight: main.right,
+        direction: getComputedStyle(document.body).direction,
+        clientDirection: getComputedStyle(client).direction,
+        clientBidi: getComputedStyle(client).unicodeBidi,
+        memory: {direction: memoryStyle.direction, stepperLeft: stepper.left,
+          stepperRight: stepper.right, fieldRight: memory.right,
+          textRight: memory.right - parseFloat(memoryStyle.borderRightWidth) - parseFloat(memoryStyle.paddingRight)},
+        progress: p ? {left: p.left, right: p.right,
+          center: (p.left + p.right) / 2, mainCenter: (main.left + main.right) / 2} : null};
+    }""")
+    assert layout["direction"] == expected
+    memory = layout["memory"]
+    assert memory["direction"] == "ltr", layout
+    assert memory["textRight"] <= memory["stepperLeft"] and memory["stepperRight"] < memory["fieldRight"], layout
+    if expected == "rtl":
+        assert layout["sidebarLeft"] >= layout["mainRight"] - 1, layout
+        assert layout["clientDirection"] == "ltr" and layout["clientBidi"] == "isolate", layout
+    else:
+        assert layout["sidebarRight"] <= layout["mainLeft"] + 1, layout
+    if layout["progress"]:
+        progress = layout["progress"]
+        assert abs(progress["center"] - progress["mainCenter"]) <= 2, layout
+        assert progress["left"] >= layout["mainLeft"] + 15 and progress["right"] <= layout["mainRight"] - 15, layout
+    return {"language": language, **layout}
 
 
 def capture_language_settings(page, path):
@@ -127,6 +195,8 @@ def live_changes(browser, output, width, height):
     errors = []
     evidence = []
     cjk_fonts = None
+    script_fonts = {}
+    directions = []
     context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
     page = context.new_page()
     try:
@@ -139,6 +209,10 @@ def live_changes(browser, output, width, height):
         page.locator("#ram").fill("8192")
         page.locator("#clientId").fill("unsaved-local-client-id")
         page.locator("#skinSharingEnabled").uncheck()
+        wait_for_ui(page, "state.memory === 8192 && state.skinSharingEnabled === false")
+        assert api.general_settings["memory"] == "8192"
+        assert api.general_settings["mode"] == "local" and api.general_settings["clientId"] == ""
+        assert page.locator('[data-act="saveSettings"]').count() == 0
         api.job.update(id="language-download", kind="catalog-install", busy=True, ok=False,
                        message="User log: Настройки", items=[{"project": "mod-0", "title": "Моды", "status": "downloading"}],
                        reviews=[])
@@ -150,23 +224,30 @@ def live_changes(browser, output, width, height):
             wait_for_ui(page, "code => !savingLanguage && state.language === code", arg=language)
             settle(page)
             assert page.locator("html").get_attribute("lang") == language
+            directions.append(direction_receipt(page, language))
             assert page.locator('aside [data-view="home"]').inner_text().strip() == NAV[language]
             assert page.locator("#interfaceLanguage").input_value() == language
             assert page.locator("#mode").input_value() == "direct"
             assert page.locator("#ram").input_value() == "8192"
             assert page.locator("#clientId").input_value() == "unsaved-local-client-id"
             assert not page.locator("#skinSharingEnabled").is_checked()
-            assert api.skin_sharing_enabled is True, "Unrelated settings were persisted"
+            assert api.skin_sharing_enabled is False, "A valid independent setting was not autosaved"
+            assert api.general_settings["mode"] == "local", "An incomplete direct login replaced valid persisted settings"
+            assert page.locator("#languageSaveStatus").is_hidden()
             assert page.evaluate("state.job.id") == "language-download"
             assert page.evaluate("acceptedJobGeneration") == generation
             assert page.locator("#downloadProgress").is_visible()
             geometry(page)
-            if language in {"en", "de", "zh-CN"}:
+            if language in {"en", "de", "zh-CN", "ja", "ar"}:
                 evidence.append(capture_language_settings(page, output / f"{width}x{height}-{language}-settings.png"))
             if language == "zh-CN":
                 cjk_fonts = chinese_font_receipt(page, output, f"{width}x{height}-zh-CN")
+            if language in {"ja", "ar"}:
+                script_fonts[language] = script_font_receipt(page, output, f"{width}x{height}-{language}", language)
         assert len([request for request in api.requests if request["path"] == "/"]) == initial_documents, "Language change reloaded the page"
-        assert len([a for a in api.actions if a["action"] == "settings"]) == 8
+        locale_actions = [a for a in api.actions if a["action"] == "settings" and "language" in a]
+        assert len(locale_actions) == len(LANGUAGES)
+        assert all(set(a) == {"action", "language"} for a in locale_actions)
 
         # A failed save keeps the acknowledged language and lets the user retry.
         api.fail_language = True
@@ -200,12 +281,20 @@ def live_changes(browser, output, width, height):
         attach(second, api, errors)
         assert second.locator("html").get_attribute("lang") == "en"
         assert second.locator('aside [data-view="home"]').inner_text().strip() == "Home"
+        second.locator('aside [data-view="settings"]').click()
+        assert second.locator("#ram").input_value() == "8192"
+        assert not second.locator("#skinSharingEnabled").is_checked()
+        assert second.locator("#mode").input_value() == "local"
+        assert second.locator("#clientId").input_value() == ""
+        assert second.locator("#settingsSaveStatus").is_hidden()
         second.close()
         return {"viewport": [width, height], "languages": list(LANGUAGES), "result": "PASS",
-                "chineseFonts": cjk_fonts, "screenshots": evidence,
-                "checks": ["live changes", "eight language-only saves", "unsaved drafts", "active operation", "no reload",
+                "chineseFonts": cjk_fonts, "scriptFonts": script_fonts,
+                "directions": directions, "screenshots": evidence,
+                "checks": ["live changes", "ten language-only saves", "valid settings autosave", "invalid drafts retained", "active operation", "no reload",
                            "failed save and retry", "user text unchanged", "backend persistence", "geometry",
-                           "actual installed CJK glyph font", "visible language selector", "screenshot scroll restored"]}
+                           "actual installed Chinese, Japanese and Arabic glyph fonts", "RTL layout and LTR identifiers",
+                           "visible language selector", "screenshot scroll restored"]}
     finally:
         context.close()
 
@@ -225,7 +314,7 @@ def main():
             for width, height in ((1366, 768), (800, 600)):
                 try:
                     report["cases"].append(live_changes(browser, args.output, width, height))
-                    print(f"PASS: {width}x{height}, eight locales, draft/operation retention and persistence", flush=True)
+                    print(f"PASS: {width}x{height}, {len(LANGUAGES)} locales, operation retention and persistence", flush=True)
                 except Exception as error:
                     report["failures"].append({"viewport": [width, height], "error": str(error), "traceback": traceback.format_exc()})
                     print(f"FAIL: {width}x{height}: {error}", flush=True)

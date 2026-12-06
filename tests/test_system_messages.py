@@ -29,6 +29,8 @@ class FixedMessageTests(unittest.TestCase):
             "pt-BR": "Solicitação inválida.",
             "pl": "Nieprawidłowe żądanie.",
             "zh-CN": "请求无效。",
+            "ja": "無効なリクエストです。",
+            "ar": "الطلب غير صالح.",
         }
         self.assertEqual(set(expected), set(localization.LANGUAGES))
         for locale, message in expected.items():
@@ -225,7 +227,8 @@ class SystemMessageBoundaryTests(unittest.TestCase):
         notification = {"notificationUnread": 1, "notificationLatest": {"message": source}}
         with patch.object(self.app.updates, "state", return_value=updates), \
                 patch.object(self.app.experience, "notification_state", return_value=notification):
-            for locale, expected in (("en", "Preparing…"), ("de", "Vorbereitung…"), ("ru", source)):
+            for locale, expected in (("en", "Preparing…"), ("de", "Vorbereitung…"),
+                                     ("ja", "準備中…"), ("ar", "جارٍ التجهيز…"), ("ru", source)):
                 self.app.store.set("language", locale)
                 snapshot = self.app.ui_job_snapshot(include_activity=False)
                 self.assertEqual(snapshot["message"], expected)

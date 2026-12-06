@@ -65,6 +65,8 @@ class FixtureAPI:
         self.preferences = {"theme": "dark", "accent": "green", "scale": 100, "reducedMotion": True}
         self.steam_auto_start = False
         self.skin_sharing_enabled = True
+        self.general_settings = {"mode": "local", "clientId": "", "memory": "auto"}
+        self.settings_revisions = {}
         self.notifications = [{"id": 1, "created": 1770000000, "message": "Срок действия ссылки на сборку истёк. Сборка автоматически удалена с сервера", "level": "info", "read": False}]
         self.notification_keys = set()
         self.job = {"id": "", "busy": False, "ok": True, "message": "", "gameRunning": False, "localGameRunning": False, "runningProfiles": [], "gameExit": None, "launcherCount": 1}
@@ -90,8 +92,10 @@ class FixtureAPI:
                 "uninstall": {"available": False, "reason": "Мастер удаления доступен в установленной версии для Windows."},
                 "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True, "message": "Готово"},
                 "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
-                "account": "", "memory": 4096, "autoMemory": True, "distanceSettings": True, "recommendedMemory": 4096, "clientId": "", "versions": ["1.20.1", "1.21.1"],
-                "job": {**self.job, "notificationUnread": self.unread}, "mode": "local", "gameRunning": False, "gameExit": None, "localGameRunning": False, "runningProfiles": [], "launcherCount": 1}
+                "account": "", "memory": 4096 if self.general_settings["memory"] == "auto" else int(self.general_settings["memory"]),
+                "autoMemory": self.general_settings["memory"] == "auto", "distanceSettings": True, "recommendedMemory": 4096,
+                "clientId": self.general_settings["clientId"], "versions": ["1.20.1", "1.21.1"],
+                "job": {**self.job, "notificationUnread": self.unread}, "mode": self.general_settings["mode"], "gameRunning": False, "gameExit": None, "localGameRunning": False, "runningProfiles": [], "launcherCount": 1}
 
     def mod_conflicts(self, pid, refresh=False):
         """Known-compatible fixture metadata; never infer real JAR compatibility."""
@@ -155,11 +159,24 @@ class FixtureAPI:
                     self.preferences[key] = copy.deepcopy(data[key])
             return {"ok": True}
         if action == "settings":
-            assert type(data["steamAutoStart"]) is bool
-            self.steam_auto_start = data["steamAutoStart"]
-            assert type(data["skinSharingEnabled"]) is bool
-            self.skin_sharing_enabled = data["skinSharingEnabled"]
-            return {"ok": True}
+            session, revision = data.get("settingsSession"), data.get("settingsRevision")
+            assert isinstance(session, str) and type(revision) is int
+            assert set(data) <= {"action", "settingsSession", "settingsRevision", "mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled"}
+            saved_revision = self.settings_revisions.get(session, 0)
+            if revision > saved_revision:
+                if "steamAutoStart" in data:
+                    assert type(data["steamAutoStart"]) is bool
+                    self.steam_auto_start = data["steamAutoStart"]
+                if "skinSharingEnabled" in data:
+                    assert type(data["skinSharingEnabled"]) is bool
+                    self.skin_sharing_enabled = data["skinSharingEnabled"]
+                for key in self.general_settings:
+                    if key in data:
+                        self.general_settings[key] = data[key]
+                self.settings_revisions[session] = revision
+            saved = {**self.general_settings, "steamAutoStart": self.steam_auto_start, "skinSharingEnabled": self.skin_sharing_enabled}
+            return {"ok": True, "settingsRevision": max(revision, saved_revision),
+                    "settings": {key: value for key, value in saved.items() if key in data}}
         if action == "experienceDownloadScreenshot":
             assert data["id"] == self.profile["id"]
             assert any(row["name"] == data["name"] and row["token"] == data["token"]
@@ -571,12 +588,14 @@ def open_select_picker(page, selector, output, stem):
 def settings_flows(page, api, output, label, results):
     """Focused visual coverage; preferences arrive through the real state API."""
     original_preferences, original_job = copy.deepcopy(api.preferences), copy.deepcopy(api.job)
+    original_general = copy.deepcopy(api.general_settings)
     session = page.context.new_cdp_session(page)
     failures, passed = [], 0
     try:
         api.job = copy.deepcopy(FixtureAPI().job)
         for app_scale in (100, 85, 120):
             api.preferences["scale"] = app_scale
+            api.general_settings = copy.deepcopy(FixtureAPI().general_settings)
             stem = label + "-settings-app" + str(app_scale)
             record = {"case": label, "appTextScale": app_scale, "failures": [], "screenshotsPrefix": stem}
             results.append(record)
@@ -605,10 +624,13 @@ def settings_flows(page, api, output, label, results):
             assert page.locator("#settingsGeneralTab").get_attribute("aria-selected") == "true"
             assert page.locator("#settingsPanel").get_attribute("aria-labelledby") == "settingsGeneralTab"
             check("ram-auto", lambda: settings_field(page, session, "#ram", output, stem + "-ram-auto"))
+            assert len(api.actions) == action_start, "Opening settings unexpectedly saved values"
             page.locator("#mode").select_option("direct")
             assert page.locator("#advancedAuth").is_visible()
             page.locator("#ram").fill("8192")
             page.locator("#clientId").fill("12345678-1234-1234-1234-123456789abc")
+            wait_for_ui(page, """state.mode === 'direct' && state.memory === 8192 &&
+              state.clientId === '12345678-1234-1234-1234-123456789abc'""")
             assert page.locator("#modeHelp, #advancedAuth p").count() == 0
             check("general-layout", lambda: settings_panel_geometry(page, []))
             for selector in ("#mode", "#ram", "#clientId", "#uiScale"):
@@ -634,11 +656,19 @@ def settings_flows(page, api, output, label, results):
             settle(page)
             page.screenshot(path=str(output / (stem + "-downloads.png")))
             passed += len(record["failures"]) == general_failures
-            assert len(api.actions) == action_start, "Settings visual checks unexpectedly saved preferences or settings"
+            expected = {"mode": "direct", "memory": "8192",
+                        "clientId": "12345678-1234-1234-1234-123456789abc"}
+            assert api.general_settings == expected, "Edited settings were not autosaved"
+            writes = api.actions[action_start:]
+            assert writes, "Editing settings did not send an autosave"
+            for write in writes:
+                assert write["action"] == "settings", "Visual checks changed unrelated preferences"
+                assert set(write) <= {"action", "settingsSession", "settingsRevision", *expected}, write
+                assert all(write[key] == value for key, value in expected.items() if key in write), write
             record["result"] = "FAIL" if record["failures"] else "PASS"
             failures.extend("app " + str(app_scale) + "% " + message for message in record["failures"])
     finally:
-        api.preferences, api.job = original_preferences, original_job
+        api.preferences, api.job, api.general_settings = original_preferences, original_job, original_general
         session.detach()
     return passed, failures
 

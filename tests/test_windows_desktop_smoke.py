@@ -349,6 +349,123 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual(smoke.installer_palette_pixels(background + bytes.fromhex("60b06000") * 32),
                          {"background": 100, "accent": 0})
 
+    def test_expanded_language_list_probe_rejects_stock_surfaces_and_missing_rows(self):
+        width, height = 180, 300
+        panel, selected = bytes.fromhex("21201900"), bytes.fromhex("78f4c500")
+        text = bytes.fromhex("ecf3f100")
+        pixels = panel * (width * 270) + selected * (width * 30)
+        pixels = text * 200 + pixels[200 * 4:]
+        result = smoke.installer_dropdown_pixels(width, height, pixels)
+        self.assertGreater(result["panelFraction"], 0.85)
+        self.assertEqual(result["accentFraction"], 0.1)
+        self.assertEqual(result["lightTextPixels"], 200)
+        self.assertLess(result["paleFraction"], 0.01)
+        stock = smoke.installer_dropdown_pixels(width, height, bytes.fromhex("ffffff00") * width * height)
+        self.assertEqual(stock["paleFraction"], 1)
+        self.assertEqual(stock["panelFraction"], 0)
+        native_blue = pixels[:-width * 30 * 4] + bytes.fromhex("d7780000") * width * 30
+        self.assertEqual(smoke.installer_dropdown_pixels(width, height, native_blue)["accentFraction"], 0)
+        for bad_width, bad_height, raw in ((80, height, pixels), (width, 50, pixels), (width, height, pixels[:-4])):
+            with self.subTest(size=(bad_width, bad_height)), self.assertRaises(ValueError):
+                smoke.installer_dropdown_pixels(bad_width, bad_height, raw)
+
+    def test_combo_box_info_matches_the_win32_pointer_sized_abi(self):
+        pointer = ctypes.sizeof(ctypes.c_void_p)
+        self.assertEqual(smoke.ComboBoxInfo.stateButton.offset, 36)
+        self.assertEqual(smoke.ComboBoxInfo.hwndCombo.offset, 40)
+        self.assertEqual(smoke.ComboBoxInfo.hwndItem.offset, 40 + pointer)
+        self.assertEqual(smoke.ComboBoxInfo.hwndList.offset, 40 + pointer * 2)
+        self.assertEqual(ctypes.sizeof(smoke.ComboBoxInfo), 40 + pointer * 3)
+
+    @staticmethod
+    def rtl_evidence():
+        return {"windowExStyle": 0x7000,
+                "label": {"class": "Static", "exStyle": 0x6000, "style": 2},
+                "footer": {"cancel": {"bounds": [20, 400, 110, 430]},
+                           "next": {"bounds": [120, 400, 210, 430]},
+                           "back": {"bounds": [220, 400, 310, 430]}},
+                "choices": []}
+
+    def test_arabic_geometry_gate_recognizes_nsis_rtl_and_rejects_unmirrored_controls(self):
+        evidence = self.rtl_evidence()
+        self.assertFalse(evidence["windowExStyle"] & 0x400000)
+        smoke.require_installer_rtl(evidence)
+        for problem in ("window-reading", "label-reading", "label-alignment", "cancel-next", "back"):
+            with self.subTest(problem=problem):
+                broken = self.rtl_evidence()
+                if problem == "window-reading": broken["windowExStyle"] = 0
+                elif problem == "label-reading": broken["label"]["exStyle"] = 0
+                elif problem == "label-alignment": broken["label"]["style"] = 0
+                elif problem == "cancel-next":
+                    broken["footer"]["cancel"], broken["footer"]["next"] = broken["footer"]["next"], broken["footer"]["cancel"]
+                else: broken["footer"]["back"]["bounds"] = [0, 400, 90, 430]
+                with self.assertRaises(AssertionError):
+                    smoke.require_installer_rtl(broken)
+
+    def test_arabic_choice_gate_requires_the_visible_right_indicator_and_its_real_state(self):
+        for dpi in (96, 144, 192):
+            scale = dpi / 96
+            width, height = round(240 * scale), round(50 * scale)
+            bounds = [round(n * scale) for n in (10, 10, 230, 40)]
+            size, inset = round(16 * scale), max(1, round(scale))
+            for checked in (False, True):
+                for side in ("left", "right"):
+                    with self.subTest(dpi=dpi, checked=checked, side=side):
+                        pixels = bytearray(bytes.fromhex("16151000") * width * height)
+                        x0 = bounds[0] + inset if side == "left" else bounds[2] - inset - size
+                        y0 = bounds[1] + (bounds[3] - bounds[1] - size) // 2
+                        for y in range(size):
+                            for x in range(size):
+                                accent = checked and size // 4 <= x < size * 3 // 4 and size // 4 <= y < size * 3 // 4
+                                offset = ((y0 + y) * width + x0 + x) * 4
+                                pixels[offset:offset + 4] = bytes.fromhex("78f4c500" if accent else "21201900")
+                        probe = smoke.installer_choice_pixels(width, height, pixels, bounds, dpi)
+                        choice = {"class": "Button", "exStyle": 0x6000, "style": 0x23,
+                                  "checked": checked, "pixels": probe}
+                        evidence = self.rtl_evidence()
+                        evidence["choices"] = [choice]
+                        if side == "left":
+                            with self.assertRaisesRegex(AssertionError, "wrong side"):
+                                smoke.require_installer_rtl(evidence)
+                            continue
+                        smoke.require_installer_rtl(evidence)
+                        choice["checked"] = not checked
+                        with self.assertRaisesRegex(AssertionError, "indicator is not visible"):
+                            smoke.require_installer_rtl(evidence)
+                        choice["checked"] = checked
+                        choice["style"] = 3
+                        with self.assertRaisesRegex(AssertionError, "indicator on the right"):
+                            smoke.require_installer_rtl(evidence)
+
+    def test_arabic_radio_gate_uses_the_real_gdi_dot_and_empty_circle(self):
+        # Actual 96-DPI Windows capture after the theme's supersampled draw:
+        # the selected radio has only 16 solid accent pixels in its 16x16 area.
+        observed = {
+            True: {"panelFraction": 9 / 256, "accentFraction": 16 / 256, "centerAccentFraction": 1.0},
+            False: {"panelFraction": 88 / 256, "accentFraction": 0.0, "centerAccentFraction": 0.0},
+        }
+        absent = {"panelFraction": 0.0, "accentFraction": 0.0, "centerAccentFraction": 0.0}
+        for kind in (4, 9):
+            for checked in (False, True):
+                for problem in (None, "wrong-side", "missing", "both-sides", "wrong-state", "wrong-style", "checkbox"):
+                    with self.subTest(kind=kind, checked=checked, problem=problem):
+                        choice = {"class": "Button", "exStyle": 0x6000, "style": 0x20 | kind,
+                                  "checked": checked, "pixels": {"right": observed[checked], "left": absent}}
+                        if problem == "wrong-side":
+                            choice["pixels"] = {"right": absent, "left": observed[checked]}
+                        elif problem == "missing": choice["pixels"]["right"] = absent
+                        elif problem == "both-sides": choice["pixels"]["left"] = observed[checked]
+                        elif problem == "wrong-state": choice["checked"] = not checked
+                        elif problem == "wrong-style": choice["style"] = kind
+                        elif problem == "checkbox": choice["style"] = 0x23
+                        evidence = self.rtl_evidence()
+                        evidence["choices"] = [choice]
+                        if problem is None:
+                            smoke.require_installer_rtl(evidence)
+                        else:
+                            with self.assertRaises(AssertionError):
+                                smoke.require_installer_rtl(evidence)
+
     def test_installer_control_probe_distinguishes_visible_text_from_groupbox_overpaint(self):
         width, height = 100, 40
         bounds = [10, 5, 90, 35]
@@ -703,11 +820,11 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             smoke.mouse_click_inputs(-1921, 0, bounds)
 
     @staticmethod
-    def click_native():
+    def click_native(kind="Button", combo_style=3):
         native = smoke.Native.__new__(smoke.Native)
         native.owned_pids = {1234}
         native.report = {}
-        native.text = lambda handle, kind=False: "Button" if handle == 55 else "#32770"
+        native.text = lambda handle, **_kwargs: kind if handle == 55 else "#32770"
         native.input_state = Mock(return_value={"rootIsForeground": True})
 
         def process_id(_, address):
@@ -730,7 +847,8 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             GetDlgCtrlID=Mock(return_value=1), IsWindowVisible=Mock(return_value=True),
             IsWindowEnabled=Mock(return_value=True), SetForegroundWindow=Mock(return_value=True),
             GetForegroundWindow=Mock(return_value=10), GetWindowRect=Mock(side_effect=rectangle),
-            GetWindowLongPtrW=Mock(side_effect=lambda _window, _index: 0x8 if native.topmost else 0),
+            GetWindowLongPtrW=Mock(side_effect=lambda window, index:
+                combo_style if window == 55 and index == -16 else 0x8 if native.topmost else 0),
             SetWindowPos=Mock(side_effect=z_order),
             GetSystemMetrics=lambda index: {76: -1920, 77: 0, 78: 3840, 79: 1080}[index],
             WindowFromPoint=Mock(return_value=55), SendInput=Mock(return_value=3))
@@ -746,6 +864,44 @@ class NativeSmokeHelpersTests(unittest.TestCase):
         self.assertEqual([event.mi.dwFlags for event in events], [0xC001, 2, 4])
         self.assertEqual(native.report["nativeClicks"][0]["eventsInserted"], 3)
         self.assertTrue(native.report["nativeClicks"][0]["topmostPinned"])
+
+    def test_click_opens_only_a_real_owned_read_only_language_combo(self):
+        native = self.click_native("ComboBox")
+        native.click(55)
+        native.user.SendInput.assert_called_once()
+        self.assertEqual(native.report["nativeClicks"][0]["controlClass"], "ComboBox")
+        self.assertEqual([event.mi.dwFlags for event in native.user.SendInput.call_args.args[1]], [0xC001, 2, 4])
+        for kind, style in (("ComboBox", 1), ("ComboBox", 2), ("Edit", 3), ("ComboLBox", 3), ("ListBox", 3)):
+            with self.subTest(kind=kind, style=style):
+                native = self.click_native(kind, style)
+                with self.assertRaisesRegex(AssertionError, "owned visible enabled"):
+                    native.click(55)
+                native.user.SendInput.assert_not_called()
+                native.user.SetWindowPos.assert_not_called()
+
+    def test_language_combo_rechecks_class_style_and_process_before_physical_input(self):
+        for change in ("class", "style", "process", "obscured"):
+            with self.subTest(change=change):
+                native = self.click_native("ComboBox")
+
+                def activated(_root):
+                    if change == "class":
+                        native.text = lambda handle, **_kwargs: "Edit" if handle == 55 else "#32770"
+                    elif change == "style":
+                        native.user.GetWindowLongPtrW.side_effect = lambda window, index: 2 if window == 55 and index == -16 else 8
+                    elif change == "process":
+                        def replaced(window, pointer):
+                            ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD)).contents.value = 4321 if window == 55 else 1234
+                            return 100
+                        native.user.GetWindowThreadProcessId.side_effect = replaced
+                    else:
+                        native.user.WindowFromPoint.return_value = 99
+                    return True
+
+                native.user.SetForegroundWindow.side_effect = activated
+                with self.assertRaisesRegex(AssertionError, "unobscured foreground hit target"):
+                    native.click(55)
+                native.user.SendInput.assert_not_called()
 
     def test_click_rejects_unowned_hidden_and_obscured_targets_without_input(self):
         for condition in ("unowned", "hidden", "disabled-owner", "changed-pid", "obscured"):
@@ -882,6 +1038,49 @@ class NativeSmokeHelpersTests(unittest.TestCase):
             native.key(10, 55, 0x20)
         native.user.SendInput.assert_not_called()
 
+    def test_keyboard_accepts_only_real_owned_buttons_and_combo_boxes(self):
+        for kind in ("ComboBox", "Edit", "ComboLBox", "Chrome_WidgetWin_1"):
+            with self.subTest(kind=kind):
+                native = self.click_native()
+                native.text = lambda handle, **_kwargs: "#32770" if handle == 10 else kind
+                native.input_state.return_value = {"guiThreadAvailable": True, "rootIsForeground": True, "focusHwnd": 55}
+                native.user.SendInput.return_value = 2
+                if kind == "ComboBox":
+                    native.key(10, 55, 0x24)
+                    events = native.user.SendInput.call_args.args[1]
+                    self.assertEqual([event.ki.dwFlags for event in events], [1, 3])
+                else:
+                    with self.assertRaisesRegex(AssertionError, "owned visible control"):
+                        native.key(10, 55, 0x24)
+                    native.user.SendInput.assert_not_called()
+
+    def test_language_popup_resolves_only_the_live_owned_native_list(self):
+        def fixture():
+            native = object.__new__(smoke.Native)
+            native.owned_pids = {1234}
+            def pid(_handle, value):
+                ctypes.cast(value, ctypes.POINTER(wintypes.DWORD)).contents.value = 1234
+            def info(_combo, value):
+                result = ctypes.cast(value, ctypes.POINTER(smoke.ComboBoxInfo)).contents
+                result.hwndCombo, result.hwndList = 55, 77
+                return True
+            native.user = SimpleNamespace(GetWindowThreadProcessId=Mock(side_effect=pid),
+                GetAncestor=Mock(return_value=10), IsWindowVisible=Mock(return_value=True),
+                GetComboBoxInfo=Mock(side_effect=info))
+            native.text = Mock(side_effect=lambda handle, **_kwargs: {10: "#32770", 55: "ComboBox", 77: "ComboLBox"}[handle])
+            native.send = Mock(return_value=1)
+            return native
+        native = fixture()
+        self.assertEqual(native.combo_popup(10, 55), 77)
+        for changed in ("unowned", "closed", "wrong-dialog", "wrong-popup", "hidden"):
+            native = fixture()
+            if changed == "unowned": native.owned_pids.clear()
+            elif changed == "closed": native.send.return_value = 0
+            elif changed == "wrong-dialog": native.user.GetAncestor.return_value = 99
+            elif changed == "wrong-popup": native.text.side_effect = lambda handle, **_kwargs: {10: "#32770", 55: "ComboBox", 77: "ListBox"}[handle]
+            else: native.user.IsWindowVisible.side_effect = lambda handle: handle != 77
+            with self.subTest(changed=changed), self.assertRaises(AssertionError):
+                native.combo_popup(10, 55)
     def test_partial_keyboard_input_only_releases_the_inserted_key(self):
         for virtual_key, release_flags in ((0x28, 3), (0x20, 2)):
             with self.subTest(virtual_key=virtual_key):

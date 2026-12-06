@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const {test} = require("node:test");
+const settle = () => new Promise(setImmediate);
 
 function element(dataset = {}) {
   const attributes = new Map();
@@ -42,6 +43,7 @@ function harness(available = true) {
 test("shared click dispatch launches the uninstaller once and keeps its button disabled during handoff", async () => {
   const h = harness();
   const click = h.click();
+  await settle();
   assert.equal(h.actions.length, 1, "The shared disabled state suppressed the uninstall request");
   assert.deepEqual(h.actions[0].data, {action: "uninstallLauncher"});
   assert.equal(h.button.disabled, true);
@@ -62,6 +64,7 @@ test("shared click dispatch launches the uninstaller once and keeps its button d
 test("a failed uninstall handoff stays in the app and permits a deliberate retry", async () => {
   const h = harness();
   const failed = h.click();
+  await settle();
   assert.equal(h.actions.length, 1);
   h.actions[0].reply({error: "Закрой Minecraft перед удалением."}, false);
   await failed;
@@ -71,6 +74,7 @@ test("a failed uninstall handoff stays in the app and permits a deliberate retry
   assert.equal(h.status.hidden, false);
   assert.equal(h.status.textContent, "Закрой Minecraft перед удалением.");
   const retried = h.click();
+  await settle();
   assert.equal(h.actions.length, 2);
   h.actions[1].reply({ok: true, closing: true});
   await retried;
@@ -84,4 +88,25 @@ test("an unavailable uninstaller never submits a handoff even through a stale en
   assert.equal(h.actions.length, 0);
   assert.notEqual(h.context.window.BlockHarborClosing, true);
   assert.equal(h.status.hidden, true);
+});
+
+test("uninstall waits for language and both autosaves and keeps the app open if persistence fails", async () => {
+  const h = harness();
+  let completeLanguage, completeSettings, completeAppearance;
+  h.context.window.LanguageUI = {flushPending: () => new Promise(resolve => { completeLanguage=resolve; })};
+  h.context.window.SettingsUI = {flushSettings: () => new Promise(resolve => { completeSettings=resolve; })};
+  h.context.window.ExperienceUI = {flushPreferences: () => new Promise(resolve => { completeAppearance=resolve; })};
+  const click=h.click();
+  await settle();assert.equal(h.actions.length,0);
+  completeLanguage();await settle();assert.equal(h.actions.length,0);
+  completeSettings();await settle();assert.equal(h.actions.length,0);
+  completeAppearance();await settle();assert.equal(h.actions.length,1);
+  h.actions[0].reply({ok:true,closing:true});await click;
+
+  const failure=harness();
+  failure.context.window.SettingsUI = {async flushSettings() { throw Error("Settings could not be saved"); }};
+  await failure.click();
+  assert.equal(failure.actions.length,0);
+  assert.equal(failure.button.disabled,false);
+  assert.equal(failure.status.textContent,"Settings could not be saved");
 });

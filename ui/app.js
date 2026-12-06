@@ -48,7 +48,7 @@ const paths = {
   game: "M6 7h12l3 10q0 4-4 2l-3-3h-4l-3 3q-4 2-4-2z M7 10v4m-2-2h4m7 1h.1m2-3h.1",
 };
 const ic = (n) =>
-  '<i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision"><path d="' +
+  '<i aria-hidden="true"' + (["back", "arrow"].includes(n) ? ' class="directional-icon"' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision"><path d="' +
   (paths[n] || paths.cube) +
   '"' + (n === "check" ? ' stroke-width="2.5"' : "") + '/></svg></i>';
 document
@@ -311,6 +311,7 @@ async function refresh() {
   if (await updateAppState()) render();
 }
 function navigate(v) {
+  window.SettingsUI?.flushPending();
   navigationRequest++;
   if (v === "downloads") return showSettingsSection("downloads");
   if (v === "packs") return window.PackHubUI?.openCatalog();
@@ -321,6 +322,7 @@ function navigate(v) {
   window.scrollTo(0, 0);
 }
 async function navigateFresh(v, section = null) {
+  window.SettingsUI?.flushPending();
   const request = ++navigationRequest;
   await updateAppState(() => request === navigationRequest);
   if (request !== navigationRequest) return false;
@@ -331,6 +333,7 @@ async function navigateFresh(v, section = null) {
   return true;
 }
 function showSettingsSection(section) {
+  window.SettingsUI?.flushPending();
   settingsSection = ["downloads", "support"].includes(section) ? section : "general";
   navigate("settings");
 }
@@ -883,6 +886,11 @@ function profile() {
   );
 }
 function generalSettings() {
+  const general = window.SettingsUI?.values() || {
+    mode: state.mode, memory: state.autoMemory ? "auto" : String(state.memory),
+    clientId: state.clientId, steamAutoStart: state.steamAutoStart === true,
+    skinSharingEnabled: state.skinSharingEnabled !== false,
+  };
   const modes = [
     ["local", (bhAppText("Локальный профиль"))],
     ["prism", (bhAppText("Официальный Minecraft · Microsoft через Prism"))],
@@ -892,37 +900,36 @@ function generalSettings() {
     (bhAppText('<div class="panel stack settings-card"><section class="language-setting"><h3>Язык интерфейса</h3><label for="interfaceLanguage">Язык / Language</label><select id="interfaceLanguage" class="field" aria-describedby="languageSaveStatus">')) +
     (globalThis.BlockHarborI18n?.languages || [{code: "ru", name: "Русский"}]).map(({code, name}) =>
       '<option value="' + code + '"' + ((state.language || "ru") === code ? ' selected' : '') + '>' + esc(name) + '</option>').join('') +
-    (bhAppText('</select><small id="languageSaveStatus" class="note" role="status" aria-live="polite">Язык сохраняется автоматически.</small></section><h3>Запуск Minecraft</h3><label>Профиль запуска<select id="mode" class="field">')) +
+    (bhAppText('</select><small id="languageSaveStatus" class="note" role="status" aria-live="polite" hidden></small></section><h3>Запуск Minecraft</h3><label>Профиль запуска<select id="mode" class="field">')) +
     modes
       .map(
         ([k, v]) =>
           '<option value="' +
           k +
           '" ' +
-          (state.mode === k ? "selected" : "") +
+          (general.mode === k ? "selected" : "") +
           ">" +
           v +
           "</option>",
       )
       .join("") +
     (bhAppText('</select></label><div class="memory-setting"><label for="ram">Оперативная память для игры, МБ</label><div class="memory-field"><input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="')) +
-    (state.autoMemory ? "" : state.memory) +
+    esc(general.memory === "auto" ? "" : general.memory) +
     (bhAppText('" placeholder="Автоматически · ')) +
     state.recommendedMemory +
     (bhAppText('"><div class="memory-stepper"><button type="button" data-memory-step="1" aria-controls="ram" aria-label="Увеличить память на 256 МБ">')) + ic("down") + (bhAppText('</button><button type="button" data-memory-step="-1" aria-controls="ram" aria-label="Уменьшить память на 256 МБ">')) + ic("down") + '</button></div></div></div>' +
     '<div id="advancedAuth" class="stack"><label>Application (client) ID<input id="clientId" class="field" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="' +
-    esc(state.clientId) +
+    esc(general.clientId) +
     '"></label>' +
     '</div>' +
-    (bhAppText('<fieldset class="steam-startup-setting" aria-label="Запуск Steam"><label class="inline-check"><input id="steamAutoStart" type="checkbox"')) + (state.steamAutoStart === true ? " checked" : "") + (bhAppText('>Я согласен открывать Steam вместе с BlockHarbor</label></fieldset>')) +
-    '<label class="inline-check skin-sharing-setting"><input id="skinSharingEnabled" type="checkbox"' + (state.skinSharingEnabled !== false ? " checked" : "") + (bhAppText('>Публиковать ник и скин для друзей</label>')) +
-    '<div class="actions">' +
-    btn("saveSettings", (bhAppText("Сохранить настройки")), "check", "main") +
-    '<span id="authAction">' +
+    (bhAppText('<fieldset class="steam-startup-setting" aria-label="Запуск Steam"><label class="inline-check"><input id="steamAutoStart" type="checkbox"')) + (general.steamAutoStart ? " checked" : "") + (bhAppText('>Я согласен открывать Steam вместе с BlockHarbor</label></fieldset>')) +
+    '<label class="inline-check skin-sharing-setting"><input id="skinSharingEnabled" type="checkbox"' + (general.skinSharingEnabled ? " checked" : "") + (bhAppText('>Публиковать ник и скин для друзей</label>')) +
+    '<div id="authAction" class="actions">' +
     (state.account
       ? btn("logout", (bhAppText("Выйти (")) + esc(state.account) + ")", "user")
       : btn("signin", (bhAppText("Войти в Microsoft")), "user")) +
-    "</span></div></div>"
+    '</div><p id="settingsSaveStatus" class="note settings-save-error" role="status" aria-live="polite" hidden></p>' +
+    '<div id="settingsSaveRetry" class="actions" hidden>' + btn("retrySettings", (bhAppText("Повторить сохранение")), "refresh") + '</div></div>'
   );
 }
 function supportSettings() {
@@ -982,6 +989,7 @@ function render() {
     gallery: () => window.ExperienceUI?.gallery() || "",
   }[view]();
   window.ExperienceUI?.mount();
+  window.SettingsUI?.mount();
   window.BuildCareUI?.mount();
   window.DatapacksUI?.mount();
   window.PackHubUI?.mount();
@@ -1457,6 +1465,8 @@ async function dispatch(action) {
       playSubmission = true;
       updatePlayButtons();
       try {
+        await window.LanguageUI?.flushPending();
+        await window.SettingsUI?.flushSettings();
         const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
         if (!confirmation) return;
         return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});
@@ -1604,14 +1614,8 @@ async function dispatch(action) {
     case "saveWithFabric":
       closeDialog();
       return saveAppearance("fabric");
-    case "saveSettings":
-      try {
-        await saveSettings();
-      } catch (error) {
-        return notice((bhAppText("Не удалось сохранить настройки. ")) + error.message, true);
-      }
-      await refresh();
-      return notice((bhAppText("Успешно сохранено")));
+    case "retrySettings":
+      return window.SettingsUI?.retry();
     case "uninstallLauncher": {
       if (state.uninstall?.available !== true) return;
       const button = document.querySelector('[data-act="uninstallLauncher"]'), status = $("#uninstallStatus");
@@ -1621,6 +1625,9 @@ async function dispatch(action) {
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       try {
+        await window.LanguageUI?.flushPending();
+        await window.SettingsUI?.flushSettings();
+        await window.ExperienceUI?.flushPreferences?.();
         const result = await act("uninstallLauncher");
         if (result.closing === true) window.BlockHarborClosing = true;
         if (status?.isConnected) { status.hidden = false; status.textContent = result.message || (bhAppText("Закрываем BlockHarbor и открываем мастер удаления…")); }
@@ -1631,7 +1638,8 @@ async function dispatch(action) {
       return;
     }
     case "signin":
-      await saveSettings();
+      await window.LanguageUI?.flushPending();
+      await window.SettingsUI?.flushSettings();
       return runJob("signin");
     case "logout":
       await act("logout");
@@ -1692,15 +1700,19 @@ document.addEventListener("change", (e) => {
     if (state.skin || characterDraft().file) preview();
   }
 });
-const saveSettings = () =>
-  act("settings", {
-    mode: $("#mode").value,
-    clientId: $("#clientId").value,
-    memory: $("#ram").value || "auto",
-    steamAutoStart: $("#steamAutoStart").checked,
-    skinSharingEnabled: $("#skinSharingEnabled").checked,
-  });
-let savingLanguage = false;
+let savingLanguage = false, pendingLanguageSave = null;
+window.LanguageUI = {
+  async flushPending() {
+    const pending = pendingLanguageSave;
+    if (!pending) return;
+    let timeout;
+    try {
+      await Promise.race([pending, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error(bhAppText("Не удалось сохранить язык. Попробуй ещё раз."))), 5000);
+      })]);
+    } finally { clearTimeout(timeout); }
+  },
+};
 function captureGeneralDraft() {
   if (view !== "settings" || settingsSection !== "general") return [];
   return [...document.querySelectorAll("#settingsPanel input, #settingsPanel select, #settingsPanel textarea")]
@@ -1731,10 +1743,12 @@ document.addEventListener("change", async (event) => {
   savingLanguage = true;
   control.disabled = true;
   const status = $("#languageSaveStatus");
-  if (status) status.textContent = (bhAppText("Сохраняем язык…"));
+  if (status) { status.textContent = ""; status.hidden = true; }
   try {
     // Locale updates never submit unrelated, potentially unsaved settings.
-    await act("settings", {language: chosen});
+    pendingLanguageSave = api("/api/action", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "settings", language: chosen}), keepalive: true});
+    await pendingLanguageSave;
     appliedAppSequence = ++appRequestSequence;
     state = {...state, language: chosen};
     globalThis.BlockHarborI18n?.setLanguage(chosen);
@@ -1749,13 +1763,14 @@ document.addEventListener("change", async (event) => {
     if (wasFocused && selection && (!document.activeElement || document.activeElement === document.body || document.activeElement === control))
       selection.focus({preventScroll: true});
     const saved = $("#languageSaveStatus");
-    if (saved) saved.textContent = (bhAppText("Язык сохранён."));
+    if (saved) { saved.textContent = ""; saved.hidden = true; }
   } catch (error) {
     control.value = previous;
     const failure = $("#languageSaveStatus");
-    if (failure) failure.textContent = (bhAppText("Не удалось сохранить язык. Попробуй ещё раз."));
+    if (failure) { failure.textContent = (bhAppText("Не удалось сохранить язык. Попробуй ещё раз.")); failure.hidden = false; }
     notice(error.message, true);
   } finally {
+    pendingLanguageSave = null;
     savingLanguage = false;
     const current = $("#interfaceLanguage");
     if (current) current.disabled = false;

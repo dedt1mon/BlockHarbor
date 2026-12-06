@@ -12,7 +12,7 @@ from pathlib import Path
 import secrets
 import stat
 
-LANGUAGES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN")
+LANGUAGES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar")
 DEFAULT = "ru"
 PENDING = "installer-language.json"
 SNAPSHOT = "language-preferences.ini"

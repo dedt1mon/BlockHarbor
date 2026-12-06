@@ -39,9 +39,10 @@ REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
 })
-PREVIOUS_VERSION = "2.7.9"
-PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.9/BlockHarbor-Setup-2.7.9.exe"
-PREVIOUS_SETUP_SHA256 = "011909be27092909813712ce30b7bc64cfc60550ea82634dbf0f2d70a531cfe6"
+PREVIOUS_VERSION = "2.7.10"
+PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.10/BlockHarbor-Setup-2.7.10.exe"
+PREVIOUS_SETUP_BYTES = 81180554
+PREVIOUS_SETUP_SHA256 = "9f4792c4c89a1a6aa71194ca02fc0ba05bd165267ca9bba188751d5e62c6d4dd"
 MAX_PREVIOUS_SETUP_BYTES = 256 * 1024**2
 PREVIOUS_DOWNLOAD_SECONDS = 180
 UPGRADE_SETTINGS = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled",
@@ -94,8 +95,8 @@ def verify_previous_setup(path):
             or getattr(stamp, "st_file_attributes", 0) & 0x400
             or not 0 < stamp.st_size <= MAX_PREVIOUS_SETUP_BYTES):
         raise ValueError("Previous installer must be a bounded regular file")
-    if digest(path) != PREVIOUS_SETUP_SHA256:
-        raise ValueError("Previous installer failed pinned SHA-256 verification")
+    if stamp.st_size != PREVIOUS_SETUP_BYTES or digest(path) != PREVIOUS_SETUP_SHA256:
+        raise ValueError("Previous installer failed pinned size or SHA-256 verification")
     after = path.lstat()
     if (stamp.st_dev, stamp.st_ino, stamp.st_size, stamp.st_mtime_ns) != (
             after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
@@ -389,7 +390,10 @@ def test_previous_upgrade(previous, setup, portable, version, output):
                 call("api/action", {"action": "settings", "mode": "direct", "memory": "6144",
                                     "clientId": "00000000-0000-4000-8000-000000000001",
                                     "steamAutoStart": False, "skinSharingEnabled": False})
-                profiles = call("api/state")["profiles"]
+                call("api/action", {"action": "settings", "language": "de"})
+                previous_state = call("api/state")
+                assert previous_state["language"] == "de", "Previous release did not save the selected language"
+                profiles = previous_state["profiles"]
                 assert len(profiles) == 2, "Previous release did not create the isolated build fixtures"
             checkpoint("seed-world-fixtures", previousRuntimeStarted=True, fixtureBuilds=len(profiles))
             files = []
@@ -408,38 +412,40 @@ def test_previous_upgrade(previous, setup, portable, version, output):
                     target.write_bytes(content)
                     files.append(relative)
             before = upgrade_state(data, files)
-            assert "language" not in before["settings"], "Previous release unexpectedly supplied language support"
+            assert before["settings"]["language"] == "de"
+            checkpoint("mirror-saved-language", savedLanguage="de")
+            # The CLI data root is isolated; mirror only the previous release's
+            # exact INI to the absent KnownFolder root before the real upgrade.
+            # This never copies worlds or opens another user's database.
+            mirrored_snapshot = (data / "language-preferences.ini").read_bytes()
+            actual_data.mkdir()
+            snapshot.write_bytes(mirrored_snapshot)
             checkpoint("previous-to-current-upgrade", fixtureUserFiles=len(files))
             install(setup, folder, upgrade=True)
             assert digest(installed) == digest(portable) and digest(installed) != old_payload
             check_registry(folder, version)
             verify_upgrade_state(data, before)
-            assert not os.path.lexists(actual_data), "Automatic upgrade wrote new installer preferences"
+            assert set(actual_data.iterdir()) == {snapshot}, "Automatic upgrade wrote extra installer preferences"
+            assert snapshot.read_bytes() == mirrored_snapshot
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APP_REG, 0,
+                                winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                assert winreg.QueryValueEx(key, "InstallerLanguage")[0] == 1031, \
+                    "Upgrade did not preserve the previous release's saved German language"
             checkpoint("upgraded-runtime-localization", previousToCurrentUpgrade=True)
             with runtime(root / "upgraded-runtime", version) as call:
                 state = call("api/state")
-                assert state["language"] == "ru", "Legacy data did not get the documented default language"
+                assert state["language"] == "de", "Upgrade replaced the previous release's saved language"
                 assert state["mode"] == "direct" and state["memory"] == 6144 and not state["skinSharingEnabled"]
-                verify_upgrade_state(data, before)
-                call("api/action", {"action": "settings", "language": "de"})
-                assert call("api/state")["language"] == "de"
                 verify_upgrade_state(data, before)
             localized = upgrade_state(data, files)
             assert localized["settings"]["language"] == "de"
-            checkpoint("mirror-saved-language", upgradedRuntimeStarted=True,
-                       accountAndPrivacyPreserved=True, legacyDefaultLanguage="ru", savedLanguage="de")
-            # The CLI data root is isolated; mirror only its exact INI to the
-            # absent KnownFolder root so the actual NSIS updater reads the same
-            # preference. This never copies worlds or opens another user's DB.
-            mirrored_snapshot = (data / "language-preferences.ini").read_bytes()
-            actual_data.mkdir()
-            snapshot.write_bytes(mirrored_snapshot)
-            checkpoint("silent-update-with-conflicting-language")
+            checkpoint("silent-update-with-conflicting-language", upgradedRuntimeStarted=True,
+                       accountAndPrivacyPreserved=True, previousSavedLanguagePreserved=True)
             install(setup, folder, upgrade=True, language="ru")
             verify_upgrade_state(data, localized)
             assert set(actual_data.iterdir()) == {snapshot}
             assert snapshot.read_bytes() == mirrored_snapshot
-            import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APP_REG, 0,
                                 winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
                 assert winreg.QueryValueEx(key, "InstallerLanguage")[0] == 1031, \

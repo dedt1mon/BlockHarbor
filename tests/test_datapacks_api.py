@@ -1,5 +1,6 @@
 """Authenticated datapack HTTP flows with isolated game, download and scanner inputs."""
 
+import faulthandler
 import io
 import json
 import hashlib
@@ -9,7 +10,7 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
@@ -64,7 +65,7 @@ class DatapackApiTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
 
-    def call(self, path, data=None, *, auth=True, origin=None):
+    def call(self, path, data=None, *, auth=True, origin=None, timeout=5):
         headers = {"Authorization": "Bearer " + self.app.token} if auth else {}
         if origin:
             headers["Origin"] = origin
@@ -74,7 +75,7 @@ class DatapackApiTests(unittest.TestCase):
             else:
                 data = json.dumps(data).encode()
                 headers["Content-Type"] = "application/json"
-        with self.opener.open(Request(self.base + path, data=data, headers=headers), timeout=5) as response:
+        with self.opener.open(Request(self.base + path, data=data, headers=headers), timeout=timeout) as response:
             return json.loads(response.read())
 
     def query(self, **extra):
@@ -86,12 +87,26 @@ class DatapackApiTests(unittest.TestCase):
 
     def terminal(self, job):
         end = time.monotonic() + 8
-        while time.monotonic() < end:
-            current = self.call("/api/job")
-            self.assertEqual(current["id"], job["id"])
-            if not current["busy"]:
-                return current
-            time.sleep(.01)
+        dumped = False
+        while (remaining := end - time.monotonic()) > 0:
+            try:
+                current = self.call("/api/job", timeout=min(5, remaining))
+            except TimeoutError:
+                # A status read may hit its socket deadline on a busy host.
+                # Capture the real wait once, then retry only this idempotent
+                # GET within the original job budget. Never replay a mutation.
+                if not dumped:
+                    faulthandler.dump_traceback(all_threads=True)
+                    dumped = True
+            else:
+                self.assertEqual(current["id"], job["id"])
+                if time.monotonic() >= end:
+                    break
+                if not current["busy"]:
+                    return current
+            remaining = end - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(.01, remaining))
         self.fail("Datapack job did not finish within eight seconds")
 
     def install(self, preview, **extra):
@@ -421,3 +436,100 @@ class DatapackApiTests(unittest.TestCase):
         self.assertIn("изменился", result["message"])
         self.assertEqual(target.read_bytes(), changed)
         self.assertFalse(self.app.care.state(self.pid)["snapshots"])
+
+
+class DatapackPollingDeadlineTests(unittest.TestCase):
+    """Exercise polling deadlines without a server, sleeps or real thread dumps."""
+
+    def setUp(self):
+        self.clock = 100.0
+        self.api = DatapackApiTests()
+        self.api.call = Mock()
+        self.job = {"id": "fixture-job"}
+        self.finished = {**self.job, "busy": False, "ok": True}
+        monotonic = patch.object(time, "monotonic", side_effect=lambda: self.clock)
+        sleep = patch.object(time, "sleep", side_effect=self.advance)
+        dump = patch.object(faulthandler, "dump_traceback")
+        for mocked in (monotonic, sleep, dump):
+            mocked.start()
+            self.addCleanup(mocked.stop)
+        self.dump = faulthandler.dump_traceback
+
+    def advance(self, seconds):
+        self.clock += seconds
+
+    def test_status_timeout_retries_get_without_replaying_install(self):
+        reads = []
+
+        def respond(path, data=None, *, timeout=None):
+            if data is not None:
+                self.assertEqual(path, "/api/datapacks/install")
+                return self.job
+            self.assertEqual(path, "/api/job")
+            reads.append(timeout)
+            if len(reads) == 1:
+                self.advance(timeout)
+                raise TimeoutError("fixture delayed status")
+            self.advance(.05)
+            return self.finished
+
+        self.api.call.side_effect = respond
+        result = self.api.install({"token": "fixture-preview"}, backup=False)
+        self.assertEqual(result, self.finished)
+        self.assertEqual(self.api.call.call_count, 3)
+        self.assertEqual(self.api.call.call_args_list[0], call("/api/datapacks/install", {
+            "token": "fixture-preview", "backup": False,
+            "consentPaxi": False, "acknowledgeRisk": False,
+        }))
+        self.assertEqual(reads[0], 5)
+        self.assertAlmostEqual(reads[1], 2.99)
+        self.assertLess(self.clock, 108)
+        self.dump.assert_called_once_with(all_threads=True)
+
+    def test_persistent_status_timeout_keeps_the_eight_second_deadline(self):
+        reads = []
+
+        def timeout(path, *, timeout):
+            self.assertEqual(path, "/api/job")
+            reads.append(timeout)
+            self.advance(timeout)
+            raise TimeoutError("fixture unavailable status")
+
+        self.api.call.side_effect = timeout
+        with self.assertRaisesRegex(AssertionError, "within eight seconds"):
+            self.api.terminal(self.job)
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(reads[0], 5)
+        self.assertAlmostEqual(reads[1], 2.99)
+        self.assertAlmostEqual(self.clock, 108)
+        self.dump.assert_called_once_with(all_threads=True)
+
+    def test_successful_response_after_deadline_is_rejected(self):
+        def late_response(*args, **kwargs):
+            self.advance(8.001)
+            return self.finished
+
+        self.api.call.side_effect = late_response
+        with self.assertRaisesRegex(AssertionError, "within eight seconds"):
+            self.api.terminal(self.job)
+        self.api.call.assert_called_once_with("/api/job", timeout=5)
+        self.dump.assert_not_called()
+
+    def test_retried_status_cannot_belong_to_another_job(self):
+        self.api.call.side_effect = [
+            TimeoutError("fixture delayed status"),
+            {**self.finished, "id": "another-job"},
+        ]
+        with self.assertRaises(AssertionError):
+            self.api.terminal(self.job)
+        self.assertEqual(self.api.call.call_count, 2)
+        self.dump.assert_called_once_with(all_threads=True)
+
+    def test_http_error_is_not_retried(self):
+        error = HTTPError("http://127.0.0.1/api/job", 500, "fixture HTTP error", {}, None)
+        self.api.call.side_effect = error
+        with self.assertRaises(HTTPError) as raised:
+            self.api.terminal(self.job)
+        self.assertIs(raised.exception, error)
+        self.api.call.assert_called_once_with("/api/job", timeout=5)
+        self.dump.assert_not_called()

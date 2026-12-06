@@ -62,10 +62,10 @@ jobs:
       - name: Install dependencies
         id: dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
-      - name: Install CJK fonts for real Chinese UI rendering
+      - name: Install fonts for Chinese, Japanese and Arabic UI rendering
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk fonts-noto-core
       - name: Verify Python behavior, concurrent download targets and shipped static assets
         run: python -u tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: Save Linux Python test results
@@ -494,7 +494,7 @@ jobs:
           $portable = Join-Path $release "BlockHarbor.exe"
           python tools/verify_installer_languages.py --setup $setup --output artifacts/windows-release-smoke/installer-languages.json
           if ($LASTEXITCODE -ne 0) { throw "Installer multilingual version resource verification failed" }
-          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.9-Setup.exe") --download-previous-setup
+          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.10-Setup.exe") --download-previous-setup
           if ($LASTEXITCODE -ne 0) { throw "Windows install and packaged runtime smoke test failed" }
 
       - name: Save Windows release diagnostics

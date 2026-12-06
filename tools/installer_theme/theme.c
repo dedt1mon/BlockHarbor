@@ -30,6 +30,9 @@
 
 static const WCHAR P_WIZARD[] = L"BlockHarbor.theme.wizard";
 static const WCHAR P_MESSAGE[] = L"BlockHarbor.theme.message";
+static const WCHAR P_LANGUAGE[] = L"BlockHarbor.theme.language";
+static const WCHAR P_LANGUAGE_LIST[] = L"BlockHarbor.theme.language-list";
+static const WCHAR P_LANGUAGE_POPUP[] = L"BlockHarbor.theme.language-popup";
 static const WCHAR P_HOVER[] = L"BlockHarbor.theme.hover";
 static const WCHAR P_FONT[] = L"BlockHarbor.theme.font";
 static const WCHAR P_IMAGE[] = L"BlockHarbor.theme.image";
@@ -37,6 +40,7 @@ static HBRUSH backgroundBrush, panelBrush;
 static _Thread_local HHOOK dialogHook;
 static _Thread_local BOOL messagePending;
 static _Thread_local HWND messageOwner;
+static _Thread_local BOOL languagePending;
 static BOOL highContrast;
 static SRWLOCK hookLock = SRWLOCK_INIT;
 typedef struct HookRegistration {
@@ -56,6 +60,61 @@ static int px(HWND window, int value) {
 static BOOL classIs(HWND window, LPCWSTR expected) {
     WCHAR name[64];
     return GetClassNameW(window, name, 64) && lstrcmpiW(name, expected) == 0;
+}
+
+static BOOL rtlText(LPCWSTR text) {
+    // Language names may have their own reading direction in an LTR picker.
+    // DrawTextW shapes the original Unicode text; never reverse characters.
+    for (const WCHAR *p = text; p && *p; ++p) {
+        if ((*p >= 0x0590 && *p <= 0x08ff) || (*p >= 0xfb1d && *p <= 0xfdff)
+                || (*p >= 0xfe70 && *p <= 0xfeff)) return TRUE;
+        if ((*p >= L'A' && *p <= L'Z') || (*p >= L'a' && *p <= L'z')
+                || (*p >= 0x00c0 && *p <= 0x052f) || (*p >= 0x3040 && *p <= 0x9fff)) return FALSE;
+    }
+    return FALSE;
+}
+
+static UINT textDirection(HWND window, HDC dc, LPCWSTR text) {
+    LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (!(style & (WS_EX_LAYOUTRTL | WS_EX_RTLREADING)) && !rtlText(text)) return 0;
+    // Mirrored DCs already place the leading edge on the right. An ordinary
+    // LTR language picker still right-aligns its Arabic row explicitly.
+    return DT_RTLREADING | ((GetLayout(dc) & LAYOUT_RTL) ? 0 : DT_RIGHT);
+}
+
+static BOOL paintLanguageItem(const DRAWITEMSTRUCT *item) {
+    if (!item || item->CtlType != ODT_COMBOBOX || !GetPropW(item->hwndItem, P_LANGUAGE_LIST)) return FALSE;
+    int saved = SaveDC(item->hDC);
+    if (!saved) return FALSE;
+    BOOL selected = (item->itemState & ODS_SELECTED) != 0;
+    HBRUSH brush = CreateSolidBrush(selected ? BH_ACCENT : BH_PANEL);
+    FillRect(item->hDC, &item->rcItem, brush);
+    DeleteObject(brush);
+    if (item->itemID != (UINT)-1) {
+        WCHAR text[512];
+        LRESULT length = SendMessageW(item->hwndItem, CB_GETLBTEXTLEN, item->itemID, 0);
+        if (length >= 0 && length < 512
+                && SendMessageW(item->hwndItem, CB_GETLBTEXT, item->itemID, (LPARAM)text) != CB_ERR) {
+            HFONT font = (HFONT)SendMessageW(item->hwndItem, WM_GETFONT, 0, 0);
+            if (font) SelectObject(item->hDC, font);
+            SetBkMode(item->hDC, TRANSPARENT);
+            SetTextColor(item->hDC, selected ? BH_INK : BH_TEXT);
+            RECT label = item->rcItem;
+            label.left += px(item->hwndItem, 12);
+            label.right -= px(item->hwndItem, 12);
+            DrawTextW(item->hDC, text, -1, &label, DT_SINGLELINE | DT_VCENTER
+                | DT_NOPREFIX | DT_END_ELLIPSIS | textDirection(item->hwndItem, item->hDC, text));
+        }
+    }
+    if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT)) {
+        RECT focus = item->rcItem;
+        InflateRect(&focus, -px(item->hwndItem, 3), -px(item->hwndItem, 3));
+        SetTextColor(item->hDC, selected ? BH_INK : BH_ACCENT);
+        SetBkColor(item->hDC, selected ? BH_ACCENT : BH_PANEL);
+        DrawFocusRect(item->hDC, &focus);
+    }
+    RestoreDC(item->hDC, saved);
+    return TRUE;
 }
 
 static void rounded(HDC dc, int x, int y, int width, int height, int radius, COLORREF fill) {
@@ -168,6 +227,11 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
     if (check || radio) {
         int size = px(window, 16);
         int left = px(window, 1), top = (height - size) / 2;
+        // NSIS mirrors RTL templates/control positions itself and expresses
+        // the indicator side with BS_LEFTTEXT, without a mirrored window DC.
+        BOOL rightIndicator = (GetWindowLongPtrW(window, GWL_STYLE) & BS_LEFTTEXT)
+            && !(GetLayout(target) & LAYOUT_RTL);
+        if (rightIndicator) left = width - size - px(window, 1);
         COLORREF border = !enabled ? BH_EDGE : hovered ? BH_ACCENT : RGB(113, 133, 119);
         LRESULT checked = SendMessageW(window, BM_GETCHECK, 0, 0);
         if (radio) {
@@ -185,7 +249,8 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
                 line(memory, left + px(window, 4), top + size / 2, left + size - px(window, 4), top + size / 2, BH_INK, px(window, 2));
             }
         }
-        text.left = left + size + px(window, 9);
+        if (rightIndicator) text.right = left - px(window, 9);
+        else text.left = left + size + px(window, 9);
     } else if (group) {
         rounded(memory, 0, px(window, 7), width, height - px(window, 7), radius, BH_EDGE);
         rounded(memory, inset, px(window, 7) + inset, width - inset * 2, height - px(window, 7) - inset * 2, radius, BH_BG);
@@ -229,6 +294,10 @@ static void paintButton(HWND window, HDC target, BOOL combo) {
     if (!check && !radio && !combo && !group) format |= DT_CENTER;
     if (SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEACCEL) format |= DT_HIDEPREFIX;
     if (group) format = DT_SINGLELINE | DT_LEFT;
+    UINT direction = textDirection(window, target, caption);
+    // Preserve the deliberate centering of action buttons, including Arabic.
+    if (format & DT_CENTER) direction &= ~DT_RIGHT;
+    format |= direction;
     DrawTextW(target, caption, -1, &text, format);
     if ((check || radio) && GetFocus() == window && !(SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
         RECT focus = text;
@@ -311,11 +380,16 @@ static void layoutWizard(HWND window) {
     GetClientRect(window, &area);
     int width = px(window, 92), height = px(window, 28), gap = px(window, 10);
     int right = area.right - px(window, 16), top = area.bottom - px(window, 13) - height;
+    LONG_PTR direction = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    BOOL manualRtl = (direction & WS_EX_RTLREADING) && !(direction & WS_EX_LAYOUTRTL);
+    int left = px(window, 16);
     const int ids[] = {IDCANCEL, IDOK, 3};
     for (int i = 0; i < 3; ++i) {
         HWND button = GetDlgItem(window, ids[i]);
-        if (button) SetWindowPos(button, NULL, right - width, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (button) SetWindowPos(button, NULL, manualRtl ? left : right - width,
+            top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
         right -= width + gap;
+        left += width + gap;
     }
     const int hidden[] = {1028, 1256, 1035, 1045};
     for (int i = 0; i < 4; ++i) ShowWindow(GetDlgItem(window, hidden[i]), SW_HIDE);
@@ -354,6 +428,36 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
     }
     if ((button || combo || picture) && message == WM_ERASEBKGND) return 1;
     switch (message) {
+    case WM_MEASUREITEM:
+        if (GetPropW(window, P_LANGUAGE) && lparam) {
+            MEASUREITEMSTRUCT *item = (MEASUREITEMSTRUCT *)lparam;
+            if (item->CtlType == ODT_COMBOBOX) {
+                item->itemHeight = (UINT)px(window, 30);
+                return TRUE;
+            }
+        }
+        break;
+    case WM_DRAWITEM:
+        if (paintLanguageItem((const DRAWITEMSTRUCT *)lparam)) return TRUE;
+        break;
+    case WM_NCPAINT:
+        if (GetPropW(window, P_LANGUAGE_POPUP)) {
+            // Keep native scrollbars usable when a high-DPI list cannot fit
+            // all rows on the monitor. Repaint only its ordinary outer edge.
+            LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+            HDC dc = GetWindowDC(window);
+            if (dc) {
+                RECT border;
+                GetWindowRect(window, &border);
+                OffsetRect(&border, -border.left, -border.top);
+                HBRUSH brush = CreateSolidBrush(BH_EDGE);
+                FrameRect(dc, &border, brush);
+                DeleteObject(brush);
+                ReleaseDC(window, dc);
+            }
+            return result;
+        }
+        break;
     case WM_CTLCOLORDLG:
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLORBTN:
@@ -403,6 +507,9 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         HBITMAP bitmap = (HBITMAP)RemovePropW(window, P_IMAGE);
         RemovePropW(window, P_WIZARD);
         RemovePropW(window, P_MESSAGE);
+        RemovePropW(window, P_LANGUAGE);
+        RemovePropW(window, P_LANGUAGE_LIST);
+        RemovePropW(window, P_LANGUAGE_POPUP);
         RemovePropW(window, P_HOVER);
         RemoveWindowSubclass(window, controlProc, BH_SUBCLASS);
         LRESULT result = DefSubclassProc(window, message, wparam, lparam);
@@ -551,6 +658,127 @@ static void themeWindow(HWND window) {
     }
 }
 
+static BOOL themeLanguageList(HWND dialog) {
+    HWND original = FindWindowExW(dialog, NULL, L"ComboBox", NULL);
+    if (!original || GetPropW(original, P_LANGUAGE_LIST)) return FALSE;
+    LONG_PTR style = GetWindowLongPtrW(original, GWL_STYLE);
+    if ((style & 3) != CBS_DROPDOWNLIST) return FALSE;
+    int count = (int)SendMessageW(original, CB_GETCOUNT, 0, 0);
+    int id = GetDlgCtrlID(original);
+    RECT bounds;
+    if (count < 1 || count > 64 || id <= 0 || !GetWindowRect(original, &bounds)) return FALSE;
+    MapWindowPoints(NULL, dialog, (LPPOINT)&bounds, 2);
+    typedef struct LanguageItem {
+        WCHAR text[512];
+        LPARAM data;
+    } LanguageItem;
+    LanguageItem *items = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (SIZE_T)count * sizeof(*items));
+    if (!items) return FALSE;
+    BOOL copied = TRUE;
+    for (int i = 0; i < count; ++i) {
+        LRESULT length = SendMessageW(original, CB_GETLBTEXTLEN, (WPARAM)i, 0);
+        items[i].data = SendMessageW(original, CB_GETITEMDATA, (WPARAM)i, 0);
+        if (length < 1 || length >= 512 || items[i].data == CB_ERR
+                || SendMessageW(original, CB_GETLBTEXT, (WPARAM)i, (LPARAM)items[i].text) != length) {
+            copied = FALSE;
+            break;
+        }
+    }
+    if (!copied) {
+        HeapFree(GetProcessHeap(), 0, items);
+        return FALSE;
+    }
+    int selected = (int)SendMessageW(original, CB_GETCURSEL, 0, 0);
+    HFONT font = (HFONT)SendMessageW(original, WM_GETFONT, 0, 0);
+    HWND previous = GetWindow(original, GW_HWNDPREV);
+    BOOL focused = GetFocus() == original;
+    // LangDLL always addresses IDC_LANGUAGE with SendDlgItemMessage; it never
+    // caches this HWND. Its item data is an owned pointer to an ID string,
+    // not the integer LANGID: copy it opaquely, without freeing or changing it.
+    // Preserve its exact order, locale, ID, native typeahead and accessible
+    // strings. CBS_HASSTRINGS is required for the standard IAccessible object.
+    LONG_PTR ownerStyle = (style & ~(LONG_PTR)(WS_VISIBLE | CBS_OWNERDRAWVARIABLE))
+        | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
+    HWND combo = CreateWindowExW((DWORD)GetWindowLongPtrW(original, GWL_EXSTYLE), L"ComboBox", L"",
+        (DWORD)ownerStyle, bounds.left, bounds.top, bounds.right - bounds.left,
+        px(dialog, 34) + count * px(dialog, 30), dialog, NULL,
+        (HINSTANCE)GetWindowLongPtrW(original, GWLP_HINSTANCE), NULL);
+    if (!combo) {
+        HeapFree(GetProcessHeap(), 0, items);
+        return FALSE;
+    }
+    if (!SetPropW(combo, P_LANGUAGE_LIST, (HANDLE)1)) {
+        DestroyWindow(combo);
+        HeapFree(GetProcessHeap(), 0, items);
+        return FALSE;
+    }
+    SendMessageW(combo, CB_SETLOCALE, (WPARAM)SendMessageW(original, CB_GETLOCALE, 0, 0), 0);
+    SendMessageW(combo, WM_SETFONT, (WPARAM)font, FALSE);
+    for (int i = 0; i < count; ++i) {
+        // INSERTSTRING deliberately retains the original order, even if
+        // LangDLL's resource has CBS_SORT. Keep the style for future changes.
+        if (SendMessageW(combo, CB_INSERTSTRING, (WPARAM)i, (LPARAM)items[i].text) != i
+                || SendMessageW(combo, CB_SETITEMDATA, (WPARAM)i, items[i].data) == CB_ERR) {
+            copied = FALSE;
+            break;
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, items);
+    if (!copied) {
+        RemovePropW(combo, P_LANGUAGE_LIST);
+        DestroyWindow(combo);
+        return FALSE;
+    }
+    SendMessageW(combo, CB_SETCURSEL, (WPARAM)selected, 0);
+    SendMessageW(combo, CB_SETMINVISIBLE, (WPARAM)count, 0);
+    themeWindow(combo);
+    SendMessageW(combo, CB_SETITEMHEIGHT, 0, px(dialog, 30));
+    SendMessageW(combo, CB_SETITEMHEIGHT, (WPARAM)-1, px(dialog, 26));
+    SetWindowLongPtrW(original, GWLP_ID, 0);
+    SetWindowLongPtrW(combo, GWLP_ID, id);
+    if (GetDlgItem(dialog, id) != combo) {
+        SetWindowLongPtrW(combo, GWLP_ID, 0);
+        SetWindowLongPtrW(original, GWLP_ID, id);
+        DestroyWindow(combo);
+        return FALSE;
+    }
+    SetWindowPos(combo, previous ? previous : HWND_TOP, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    ShowWindow(original, SW_HIDE);
+    DestroyWindow(original);
+    // The larger field keeps the launcher's spacing at the current DPI. Move
+    // the real footer controls down by the same delta; never cover the label
+    // or enlarge a hidden popup over the buttons in the closed state.
+    RECT closed;
+    if (GetWindowRect(combo, &closed)) {
+        int delta = (closed.bottom - closed.top) - (bounds.bottom - bounds.top);
+        if (delta > 0) {
+            for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+                RECT row;
+                if (child == combo || !GetWindowRect(child, &row)) continue;
+                MapWindowPoints(NULL, dialog, (LPPOINT)&row, 2);
+                if (row.top >= bounds.bottom)
+                    SetWindowPos(child, NULL, row.left, row.top + delta, 0, 0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            RECT frame;
+            if (GetWindowRect(dialog, &frame))
+                SetWindowPos(dialog, NULL, 0, 0, frame.right - frame.left,
+                    frame.bottom - frame.top + delta, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+    COMBOBOXINFO info = {0};
+    info.cbSize = sizeof(info);
+    if (GetComboBoxInfo(combo, &info) && info.hwndList) {
+        SetPropW(info.hwndList, P_LANGUAGE_POPUP, (HANDLE)1);
+        SetWindowTheme(info.hwndList, L" ", L" ");
+        themeWindow(info.hwndList);
+    }
+    if (style & WS_VISIBLE) ShowWindow(combo, SW_SHOW);
+    if (focused) SetFocus(combo);
+    return TRUE;
+}
+
 static LRESULT CALLBACK activationHook(int code, WPARAM wparam, LPARAM lparam) {
     if (code == HCBT_ACTIVATE && classIs((HWND)wparam, L"#32770")) {
         HWND window = (HWND)wparam;
@@ -561,7 +789,11 @@ static LRESULT CALLBACK activationHook(int code, WPARAM wparam, LPARAM lparam) {
             if (GetWindow(window, GW_OWNER) == owner)
                 SetPropW(window, P_MESSAGE, (HANDLE)1);
         }
+        BOOL language = languagePending;
+        languagePending = FALSE;
+        if (language) SetPropW(window, P_LANGUAGE, (HANDLE)1);
         themeWindow(window);
+        if (language) themeLanguageList(window);
         EnumChildWindows(window, themeChild, 0);
         layoutWizard(window);
         RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
@@ -613,6 +845,13 @@ EXPORT void WINAPI BlockHarborThemePrepareMessage(HWND owner, BOOL enable) {
     messageOwner = messagePending && owner ? GetAncestor(owner, GA_ROOT) : NULL;
 }
 
+// The mark is consumed only on this thread, after LangDLL has filled its
+// native list. Silent installs, /LANG and /AUTOUPDATE never arm this hook.
+EXPORT void WINAPI BlockHarborThemePrepareLanguage(BOOL enable) {
+    if (enable) initialize();
+    languagePending = enable && dialogHook && !highContrast;
+}
+
 /* NSIS may already have resized its own BMP with COLORONCOLOR. Keep a private
  * original for the custom Static painter, then resize once with HALFTONE.
  * The original is released on the native control's WM_NCDESTROY.
@@ -646,6 +885,9 @@ static BOOL CALLBACK detachChild(HWND window, LPARAM parameter) {
     HBITMAP bitmap = (HBITMAP)RemovePropW(window, P_IMAGE);
     RemovePropW(window, P_WIZARD);
     RemovePropW(window, P_MESSAGE);
+    RemovePropW(window, P_LANGUAGE);
+    RemovePropW(window, P_LANGUAGE_LIST);
+    RemovePropW(window, P_LANGUAGE_POPUP);
     RemovePropW(window, P_HOVER);
     RemoveWindowSubclass(window, controlProc, BH_SUBCLASS);
     if (font) {
@@ -671,6 +913,7 @@ EXPORT void WINAPI BlockHarborThemeShutdown(HWND wizard) {
     dialogHook = NULL;
     messagePending = FALSE;
     messageOwner = NULL;
+    languagePending = FALSE;
     ReleaseSRWLockExclusive(&hookLock);
     if (IsWindow(wizard)) {
         EnumChildWindows(wizard, detachChild, 0);

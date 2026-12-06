@@ -130,6 +130,90 @@ def installer_palette_pixels(bgr):
     }
 
 
+def installer_dropdown_pixels(width, height, bgr):
+    """Require the expanded list itself, including its selected native row."""
+    if width < 100 or height < 100 or len(bgr) != width * height * 4:
+        raise ValueError("Expanded language list pixels have invalid dimensions")
+    pixels = [bgr[index:index + 3] for index in range(0, len(bgr), 4)]
+    total = len(pixels)
+    return {"samplePixels": total,
+            "panelFraction": sum(pixel == INSTALLER_PANEL for pixel in pixels) / total,
+            "accentFraction": sum(pixel == INSTALLER_ACCENTS[0] for pixel in pixels) / total,
+            "lightTextPixels": sum(min(pixel) >= 150 for pixel in pixels),
+            "paleFraction": sum(min(pixel) >= 230 for pixel in pixels) / total}
+
+
+def installer_choice_pixels(width, height, bgr, bounds, dpi=96):
+    """Locate the painted checkbox/radio at the actual left or right edge."""
+    left, top, right, bottom = bounds
+    size, inset = max(1, round(16 * dpi / 96)), max(1, round(dpi / 96))
+    if (len(bgr) != width * height * 4 or not 0 <= left < right <= width
+            or not 0 <= top < bottom <= height or right - left < size * 3 or bottom - top < size):
+        raise ValueError("Native choice has invalid visible bounds")
+    y0 = top + (bottom - top - size) // 2
+    result = {}
+    for side, x0 in (("left", left + inset), ("right", right - inset - size)):
+        pixels = [bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+                  for y in range(y0, y0 + size) for x in range(x0, x0 + size)]
+        margin = max(1, size * 3 // 8)
+        center = [bgr[(y * width + x) * 4:(y * width + x) * 4 + 3]
+                  for y in range(y0 + margin, y0 + size - margin)
+                  for x in range(x0 + margin, x0 + size - margin)]
+        result[side] = {
+            "panelFraction": sum(all(abs(pixel[i] - INSTALLER_PANEL[i]) <= 1 for i in range(3))
+                                 for pixel in pixels) / len(pixels),
+            "accentFraction": sum(pixel in INSTALLER_ACCENTS for pixel in pixels) / len(pixels),
+            "centerAccentFraction": sum(pixel in INSTALLER_ACCENTS for pixel in center) / len(center),
+        }
+    return result
+
+
+def require_installer_rtl(evidence):
+    """NSIS mirrors coordinates and sets reading/alignment styles, not LAYOUTRTL."""
+    rtl_reading, mirrored = 0x2000, 0x400000
+    assert evidence["windowExStyle"] & (rtl_reading | mirrored), "Arabic wizard lacks RTL reading direction"
+    label = evidence["label"]
+    assert label["class"] == "Static" and label["exStyle"] & (rtl_reading | mirrored), \
+        "Arabic disclosure lacks native RTL reading direction"
+    alignment = label["style"] & 0x1f
+    assert alignment == 2 or (label["exStyle"] & mirrored and alignment == 0), \
+        "Arabic disclosure is not right aligned"
+    footer = evidence["footer"]
+    assert footer["cancel"]["bounds"][2] <= footer["next"]["bounds"][0], \
+        "Arabic footer did not mirror Cancel and Next"
+    if footer.get("back"):
+        assert footer["next"]["bounds"][2] <= footer["back"]["bounds"][0], \
+            "Arabic footer did not mirror Back"
+    for choice in evidence["choices"]:
+        assert choice["class"] == "Button" and choice["exStyle"] & (rtl_reading | mirrored), \
+            "Arabic choice lacks native RTL reading direction"
+        assert choice["style"] & 0x20 or choice["exStyle"] & mirrored, \
+            "Arabic choice does not place its indicator on the right"
+        right, left = choice["pixels"]["right"], choice["pixels"]["left"]
+        if choice["style"] & 0xf in (4, 9):  # BS_RADIOBUTTON / BS_AUTORADIOBUTTON
+            # A supersampled radio has a small solid centre, unlike a filled
+            # checkbox. Compare the dot or empty circle with the opposite edge.
+            if choice["checked"]:
+                assert right["centerAccentFraction"] > left["centerAccentFraction"] + 0.5, \
+                    "Arabic choice indicator was painted on the wrong side"
+                assert right["accentFraction"] >= 0.04 and right["centerAccentFraction"] >= 0.75, \
+                    "Arabic checked radio indicator is not visible at the right edge"
+            else:
+                assert right["panelFraction"] > left["panelFraction"] + 0.2, \
+                    "Arabic choice indicator was painted on the wrong side"
+                assert right["panelFraction"] >= 0.25 and right["centerAccentFraction"] <= 0.05, \
+                    "Arabic unchecked radio indicator is not visible at the right edge"
+            continue
+        assert right["panelFraction"] + right["accentFraction"] > left["panelFraction"] + left["accentFraction"] + 0.2, \
+            "Arabic choice indicator was painted on the wrong side"
+        if choice["checked"]:
+            assert right["accentFraction"] >= 0.1 and right["centerAccentFraction"] >= 0.25, \
+                "Arabic checked indicator is not visible at the right edge"
+        else:
+            assert right["panelFraction"] >= 0.35 and right["centerAccentFraction"] <= 0.05, \
+                "Arabic unchecked indicator is not visible at the right edge"
+
+
 def installer_control_pixels(width, height, bgr, bounds, dpi=96, *, highlight_colour=None):
     """Check visible text on the screen, not a separately repainted control."""
     left, top, right, bottom = bounds
@@ -282,6 +366,12 @@ class WindowPlacement(ctypes.Structure):
     _fields_ = [("length", ctypes.c_uint32), ("flags", ctypes.c_uint32),
                 ("showCmd", ctypes.c_uint32), ("ptMinPosition", ctypes.c_int32 * 2),
                 ("ptMaxPosition", ctypes.c_int32 * 2), ("rcNormalPosition", ctypes.c_int32 * 4)]
+
+
+class ComboBoxInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("rcItem", ctypes.c_int32 * 4),
+                ("rcButton", ctypes.c_int32 * 4), ("stateButton", ctypes.c_uint32),
+                ("hwndCombo", wt.HWND), ("hwndItem", wt.HWND), ("hwndList", wt.HWND)]
 
 
 def usable_restored_window(state, desktop_size):
@@ -453,6 +543,7 @@ class Native:
             "GetWindowLongPtrW": (ctypes.c_ssize_t, [wt.HWND, ctypes.c_int]),
             "GetDlgCtrlID": (ctypes.c_int, [wt.HWND]),
             "GetDlgItem": (wt.HWND, [wt.HWND, ctypes.c_int]),
+            "GetComboBoxInfo": (wt.BOOL, [wt.HWND, ctypes.POINTER(ComboBoxInfo)]),
             "IsWindow": (wt.BOOL, [wt.HWND]),
             "IsWindowVisible": (wt.BOOL, [wt.HWND]),
             "IsWindowEnabled": (wt.BOOL, [wt.HWND]),
@@ -575,6 +666,31 @@ class Native:
     def control(self, window, text):
         return next((row["hwnd"] for row in self.controls(window) if text in row["text"]), None)
 
+    def rtl_layout(self, window, label, capture, choices=()):
+        """Read native styles/geometry plus the already captured screen pixels."""
+        def control(handle):
+            rectangle = wt.RECT()
+            assert handle and self.user.GetWindowRect(handle, ctypes.byref(rectangle)), "RTL control bounds are unavailable"
+            return {"class": self.text(handle, kind=True), "style": self.user.GetWindowLongPtrW(handle, -16),
+                    "exStyle": self.user.GetWindowLongPtrW(handle, -20),
+                    "bounds": [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom]}
+
+        footer = {name: control(self.user.GetDlgItem(window, identifier)) for name, identifier in (("cancel", 2), ("next", 1))}
+        back = self.user.GetDlgItem(window, 3)
+        if back and self.user.IsWindowVisible(back):
+            footer["back"] = control(back)
+        result = {"windowExStyle": self.user.GetWindowLongPtrW(window, -20),
+                  "label": control(label), "footer": footer, "choices": []}
+        origin_x, origin_y = max(capture["outer"][0], 0), max(capture["outer"][1], 0)
+        for handle in choices:
+            row = control(handle)
+            x0, y0, x1, y1 = row["bounds"]
+            row["checked"] = bool(self.send(handle, 0xf0))  # BM_GETCHECK
+            row["pixels"] = installer_choice_pixels(*self.last_capture_pixels,
+                [x0 - origin_x, y0 - origin_y, x1 - origin_x, y1 - origin_y], capture["dpi"])
+            result["choices"].append(row)
+        return result
+
     def edit_selection(self, window, handle):
         start, end = wt.DWORD(), wt.DWORD()
         self.send(handle, 0x00B0, ctypes.addressof(start), ctypes.addressof(end))  # EM_GETSEL
@@ -629,14 +745,21 @@ class Native:
 
     def click(self, handle):
         root = self.user.GetAncestor(handle, 2) if handle else None  # GA_ROOT
-        pid = wt.DWORD()
+        pid, control_pid = wt.DWORD(), wt.DWORD()
         if root:
             self.user.GetWindowThreadProcessId(root, ctypes.byref(pid))
+            self.user.GetWindowThreadProcessId(handle, ctypes.byref(control_pid))
+        kind = self.text(handle, kind=True) if handle else ""
+        # A language selector is a real read-only ComboBox. Its first click
+        # must open the native popup under the same ownership/hit-test checks
+        # as buttons; editable combos and arbitrary controls remain excluded.
+        allowed = kind == "Button" or (kind == "ComboBox"
+            and self.user.GetWindowLongPtrW(handle, -16) & 3 == 3)  # CBS_DROPDOWNLIST
         if (not root or pid.value not in self.owned_pids or self.text(root, kind=True) != "#32770"
-                or self.text(handle, kind=True) != "Button"
+                or control_pid.value != pid.value or not allowed
                 or not self.user.IsWindowVisible(handle) or not self.user.IsWindowEnabled(handle)):
-            raise AssertionError("Expected an owned visible enabled installer button")
-        row = {"controlId": self.user.GetDlgCtrlID(handle), "before": self.input_state(root)}
+            raise AssertionError("Expected an owned visible enabled installer button or language list")
+        row = {"controlId": self.user.GetDlgCtrlID(handle), "controlClass": kind, "before": self.input_state(root)}
         if self.report is not None:
             self.report.setdefault("nativeClicks", []).append(row)
         try:
@@ -665,20 +788,23 @@ class Native:
                              "Owned installer dialog could not become foreground", 3)
             rect = wt.RECT()
             assert self.user.GetWindowRect(handle, ctypes.byref(rect))
-            assert rect.right > rect.left and rect.bottom > rect.top, "Native button has no visible area"
+            assert rect.right > rect.left and rect.bottom > rect.top, "Native control has no visible area"
             point = wt.POINT((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
             bounds = tuple(self.user.GetSystemMetrics(index) for index in (76, 77, 78, 79))
             events = mouse_click_inputs(point.x, point.y, bounds)
             row["activated"] = self.input_state(root)
-            current_pid = wt.DWORD()
+            current_pid, control_pid = wt.DWORD(), wt.DWORD()
             self.user.GetWindowThreadProcessId(root, ctypes.byref(current_pid))
+            self.user.GetWindowThreadProcessId(handle, ctypes.byref(control_pid))
             # Check the actual physical target immediately before injection; an
             # overlapping or foreign window must never receive this click.
             if (current_pid.value != pid.value or self.user.GetForegroundWindow() != root
+                    or control_pid.value != pid.value or self.text(handle, kind=True) != kind
+                    or (kind == "ComboBox" and self.user.GetWindowLongPtrW(handle, -16) & 3 != 3)
                     or self.user.GetAncestor(handle, 2) != root
                     or not self.user.IsWindowVisible(handle) or not self.user.IsWindowEnabled(handle)
                     or self.user.WindowFromPoint(point) != handle):
-                raise AssertionError("Owned installer button is not the unobscured foreground hit target")
+                raise AssertionError("Owned installer control is not the unobscured foreground hit target")
             sent = self.user.SendInput(len(events), events, ctypes.sizeof(Input))
             row["eventsInserted"] = sent
             if sent != len(events):
@@ -711,9 +837,10 @@ class Native:
             if (original_pid.value not in self.owned_pids or current_pid.value != original_pid.value
                     or control_pid.value != original_pid.value
                     or self.user.GetAncestor(control, 2) != window
-                    or self.text(window, kind=True) != "#32770" or self.text(control, kind=True) != "Button"
+                    or self.text(window, kind=True) != "#32770"
+                    or self.text(control, kind=True) not in ("Button", "ComboBox")
                     or not self.user.IsWindowVisible(control) or not self.user.IsWindowEnabled(control)):
-                raise AssertionError("Installer keyboard target is no longer an owned visible button")
+                raise AssertionError("Installer keyboard target is no longer an owned visible control")
             state = self.input_state(window)
             return state if (state["guiThreadAvailable"] and state["rootIsForeground"]
                              and state["focusHwnd"] == control) else None
@@ -723,16 +850,16 @@ class Native:
             self.report.setdefault("installerKeys", []).append(row)
         # SendInput inserts events; the target thread may still be processing
         # the click, especially when an already-selected radio does not change.
-        row["focused"] = Deadline(3).wait(focused, "Owned installer button did not receive keyboard focus", 3)
+        row["focused"] = Deadline(3).wait(focused, "Owned installer control did not receive keyboard focus", 3)
         row["beforeInput"] = focused()
         if not row["beforeInput"]:
-            raise AssertionError("Installer button lost keyboard focus before input")
+            raise AssertionError("Installer control lost keyboard focus before input")
         events = (Input * 2)()
         events[0].type = events[1].type = 1
         events[0].ki.wVk = events[1].ki.wVk = virtual_key
         # Arrow-cluster keys are extended; without E0 Windows can interpret
         # them as numeric-keypad keys whose meaning depends on NumLock.
-        key_flags = 1 if virtual_key in (0x25, 0x26, 0x27, 0x28) else 0
+        key_flags = 1 if virtual_key in (0x23, 0x24, 0x25, 0x26, 0x27, 0x28) else 0
         events[0].ki.dwFlags = key_flags
         events[1].ki.dwFlags = key_flags | 2
         inserted = self.user.SendInput(2, events, ctypes.sizeof(Input))
@@ -743,6 +870,26 @@ class Native:
                 release = events[1]
                 row["releaseInserted"] = self.user.SendInput(1, ctypes.byref(release), ctypes.sizeof(Input))
             raise RuntimeError("Installer keyboard input was not fully inserted")
+
+    def combo_popup(self, window, combo):
+        """Resolve only this owned dialog's real, currently expanded list."""
+        dialog_pid, combo_pid, popup_pid = wt.DWORD(), wt.DWORD(), wt.DWORD()
+        self.user.GetWindowThreadProcessId(window, ctypes.byref(dialog_pid))
+        self.user.GetWindowThreadProcessId(combo, ctypes.byref(combo_pid))
+        if (dialog_pid.value not in self.owned_pids or combo_pid.value != dialog_pid.value
+                or self.user.GetAncestor(combo, 2) != window
+                or self.text(window, kind=True) != "#32770" or self.text(combo, kind=True) != "ComboBox"
+                or not self.user.IsWindowVisible(combo) or self.send(combo, 0x0157) != 1):  # CB_GETDROPPEDSTATE
+            raise AssertionError("Language list is not an owned expanded native ComboBox")
+        info = ComboBoxInfo()
+        info.cbSize = ctypes.sizeof(info)
+        if not self.user.GetComboBoxInfo(combo, ctypes.byref(info)) or info.hwndCombo != combo or not info.hwndList:
+            raise RuntimeError("Native ComboBox did not expose its popup")
+        self.user.GetWindowThreadProcessId(info.hwndList, ctypes.byref(popup_pid))
+        if (popup_pid.value != dialog_pid.value or self.text(info.hwndList, kind=True) != "ComboLBox"
+                or not self.user.IsWindowVisible(info.hwndList)):
+            raise AssertionError("Language popup is no longer an owned visible native list")
+        return info.hwndList
 
     def drag(self, window, start, end):
         """Exercise the real caption/resize input path of this owned host."""
@@ -1058,6 +1205,83 @@ def kill_owned(process):
         process.wait(timeout=15)
 
 
+def choose_installer_language(native, process, timer, output, report, locale, *, exercise_escape=False):
+    """Use the real popup and physical keys; preserve pixels before accepting."""
+    names = {"ru": "Русский", "ja": "日本語", "ar": "العربية"}
+    window = timer.wait(lambda: next((handle for handle in native.windows(process)
+                       if native.text(handle) == "BlockHarbor · Language"), None),
+                       "Branded language selector did not appear", 25)
+    combo = next(row["hwnd"] for row in native.controls(window) if row["class"] == "ComboBox")
+    count = native.send(combo, 0x0146)  # CB_GETCOUNT
+    assert count == 10, "Installer must offer all ten supported languages"
+    style = native.user.GetWindowLongPtrW(combo, -16)
+    assert style & 3 == 3 and style & 0x10 and style & 0x200 and style & 0x10000, \
+        "Language picker must retain a tabbable native owner-drawn ComboBox with accessible strings"
+    labels = []
+    for index in range(count):
+        size = native.send(combo, 0x0149, index)  # CB_GETLBTEXTLEN
+        assert 0 < size < 512, "Language picker exposed invalid accessible text"
+        value = ctypes.create_unicode_buffer(size + 1)
+        assert native.send(combo, 0x0148, index, ctypes.addressof(value)) == size  # CB_GETLBTEXT
+        labels.append(value.value)
+    assert len(set(labels)) == count and all(value in labels for value in names.values()), \
+        "Native language picker lost its localized Japanese, Arabic or Russian names"
+    selected = labels.index(names[locale])
+    record = {"count": count, "chosen": locale, "nativeComboBox": True,
+              "accessibleStrings": labels, "ownerDrawn": True, "keyboard": {}}
+
+    def opened():
+        native.click(combo)
+        timer.wait(lambda: native.send(combo, 0x0157) == 1, "Language list did not open from a real click", 3)
+
+    def key_select(key, expected):
+        native.key(window, combo, key)
+        timer.wait(lambda: native.send(combo, 0x0147) == expected, "Language arrow/typeahead selection did not change", 3)
+
+    opened()
+    if exercise_escape:
+        key_select(0x24, 0)  # Home: select the first item.
+        key_select(0x28, 1)  # Down: prove native arrow navigation.
+        english = next(index for index, value in enumerate(labels) if value == "English")
+        key_select(0x45, english)  # E: standard ComboBox incremental search.
+        native.key(window, combo, 0x1B)
+        timer.wait(lambda: native.user.IsWindow(window) and native.send(combo, 0x0157) == 0,
+                   "Escape did not close only the expanded language list", 3)
+        assert process.poll() is None and native.user.IsWindowVisible(window)
+        record["keyboard"].update(arrowNavigation=True, typeahead=True, escapePreservedDialog=True)
+        opened()
+    key_select(0x24, 0)
+    for index in range(selected):
+        key_select(0x28, index + 1)
+    popup = native.combo_popup(window, combo)
+    # Never focus or redraw a replacement surface: capture the visible popup
+    # that the user actually opened, including its native text and selection.
+    time.sleep(0.15)
+    expanded = native.capture(popup, output / ("setup-language-expanded-" + locale + ".png"), focus=False)
+    report["captures"].append(expanded)
+    expanded["dropdownPixels"] = installer_dropdown_pixels(*native.last_capture_pixels)
+    pixels = expanded["dropdownPixels"]
+    assert pixels["panelFraction"] >= 0.65, "Expanded language list retained a system background"
+    assert 0.025 <= pixels["accentFraction"] <= 0.25, "Expanded language selection lost the launcher accent"
+    assert pixels["lightTextPixels"] >= 100 and pixels["paleFraction"] < 0.08, \
+        "Expanded language names are missing or the list retained a light surface"
+    record["expandedPopup"] = {"file": expanded["file"], "class": expanded["class"],
+                               "selectedText": labels[selected], "selectedIndex": selected, **pixels}
+    record["branded"] = True
+    native.key(window, combo, 0x0D)
+    timer.wait(lambda: not native.user.IsWindow(window) or native.send(combo, 0x0157) == 0,
+               "Enter did not accept the native dropdown selection", 3)
+    if native.user.IsWindow(window):
+        assert native.send(combo, 0x0147) == selected, "Closing the popup changed the chosen language"
+        shot = native.capture(window, output / ("setup-language-" + locale + ".png"))
+        report["captures"].append(shot)
+        assert shot["palettePixels"]["background"] > 1000 and shot["palettePixels"]["accent"] > 20
+        native.key(window, combo, 0x0D)
+    timer.wait(lambda: not native.user.IsWindow(window), "Enter did not confirm the chosen installer language", 5)
+    record["keyboard"].update(homeAndArrowsSelected=True, enterAccepted=True)
+    return record
+
+
 def preview_installer_languages(native, setup, root, timer, output, report, environment, actual_data):
     """Read every non-Russian wizard before cancelling, without installing."""
     from installer_localization import read_catalog
@@ -1066,13 +1290,42 @@ def preview_installer_languages(native, setup, root, timer, output, report, envi
         if locale == "ru":  # The full install/update/uninstall scenario below uses Russian.
             continue
         target = root / ("language-preview-" + locale)
-        process = subprocess.Popen(subprocess.list2cmdline([str(setup), "/LANG=" + locale])
+        # Select the new scripts through the real popup, proving its opaque
+        # LangDLL item data selects the correct localized wizard afterwards.
+        chooser = locale in ("ja", "ar")
+        process = subprocess.Popen(subprocess.list2cmdline([str(setup)] + ([] if chooser else ["/LANG=" + locale]))
                                    + " /D=" + str(target), env=environment)
         record = {"language": locale, "pages": []}
+        report.setdefault("installerLanguagePreviews", []).append(record)
         try:
+            if chooser:
+                record["chooser"] = choose_installer_language(native, process, timer, output, report, locale)
             for key in ("WelcomeBody", "DirectoryBody", "PrivacyBody", "ShortcutBody"):
                 window = page(native, process, timer, text[key].splitlines()[0][:60])
                 record["pages"].append(key)
+                if locale == "ar":
+                    # Preserve the actual Arabic surface before any RTL gate.
+                    # NSIS uses mirrored coordinates plus RTLREADING/SS_RIGHT,
+                    # not WS_EX_LAYOUTRTL on its top-level wizard.
+                    shot = native.capture(window, output / ("setup-ar-" + key + ".png"))
+                    report["captures"].append(shot)
+                    choice_keys = ({"PrivacyBody": ("DisableSkinSharing", "DisableAutomaticUpdates"),
+                                    "ShortcutBody": ("DesktopShortcut", "TaskbarPin", "StartPin")}).get(key, ())
+                    choices = [native.control(window, text[name]) for name in choice_keys]
+                    rtl = native.rtl_layout(window, native.control(window, text[key].splitlines()[0][:60]), shot, choices)
+                    record.setdefault("rtlPages", {})[key] = rtl
+                    require_installer_rtl(rtl)
+                    record["rightToLeft"] = True
+                    if key == "PrivacyBody":
+                        initial = bool(native.send(choices[0], 0xf0))
+                        for checked in (True, False):
+                            native.check(choices[0], checked)
+                            shot = native.capture(window, output / ("setup-ar-checkbox-" + str(checked).lower() + ".png"))
+                            report["captures"].append(shot)
+                            state = native.rtl_layout(window, native.control(window, text[key].splitlines()[0][:60]), shot, choices)
+                            record.setdefault("rtlCheckboxStates", []).append(state)
+                            require_installer_rtl(state)
+                        native.check(choices[0], initial)
                 if key == "PrivacyBody":
                     label = native.control(window, text[key].splitlines()[0][:60])
                     measure = native.text_fit(label)
@@ -1094,7 +1347,6 @@ def preview_installer_languages(native, setup, root, timer, output, report, envi
             assert not target.exists(), "Preview copied application files before consent"
             assert not os.path.lexists(actual_data), "Cancelled preview wrote user preferences"
             record["cancelledBeforeInstall"] = True
-            report.setdefault("installerLanguagePreviews", []).append(record)
         finally:
             kill_owned(process)
 
@@ -1119,6 +1371,7 @@ def preview_uninstaller_languages(native, uninstaller, install_dir, timer, outpu
             process = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)])
                                        + " _?=" + str(install_dir), env=environment)
             record = {"language": locale, "snapshotRead": True}
+            report.setdefault("uninstallerLanguagePreviews", []).append(record)
             try:
                 window = page(native, process, timer, text["RemoveApp"])
                 for key in ("RemoveDataBody", "DataLocation"):
@@ -1130,9 +1383,19 @@ def preview_uninstaller_languages(native, uninstaller, install_dir, timer, outpu
                         assert measure["required"][1] <= measure["client"][1], "Translated removal warning is clipped: " + locale
                 shot = native.capture(window, output / ("uninstall-choices-" + locale + ".png"))
                 report["captures"].append(shot)
+                if locale == "ar":
+                    choices = [native.control(window, text[name]) for name in ("RemoveApp", "RemoveAll")]
+                    record["rtlChoices"] = native.rtl_layout(window, native.control(window, text["RemoveDataBody"].splitlines()[0][:60]), shot, choices)
+                    require_installer_rtl(record["rtlChoices"])
                 assert shot["palettePixels"]["background"] > 1000
                 assert shot["palettePixels"]["accent"] > 20
                 native.click(native.control(window, text["RemoveAll"]))
+                if locale == "ar":
+                    timer.wait(lambda: native.send(choices[1], 0xf0) == 1, "Arabic removal radio did not become checked", 3)
+                    shot = native.capture(window, output / "uninstall-choices-ar-all.png")
+                    report["captures"].append(shot)
+                    record["rtlAllSelected"] = native.rtl_layout(window, native.control(window, text["RemoveDataBody"].splitlines()[0][:60]), shot, choices)
+                    require_installer_rtl(record["rtlAllSelected"])
                 native.click(native.user.GetDlgItem(window, 1))
                 window = page(native, process, timer, text["RemoveAllSummary"].splitlines()[0][:60])
                 assert native.control(window, text["RemoveAllSummary"].splitlines()[-1]), "Translated server-retention disclosure is missing"
@@ -1142,7 +1405,6 @@ def preview_uninstaller_languages(native, uninstaller, install_dir, timer, outpu
                 assert (install_dir / "BlockHarbor.exe").is_file(), "Preview removed the application"
                 assert snapshot.is_file(), "Preview removed local data"
                 record["cancelledBeforeRemoval"] = True
-                report.setdefault("uninstallerLanguagePreviews", []).append(record)
             finally:
                 kill_owned(process)
         assert set(actual_data.iterdir()) == {snapshot}, "Unexpected files appeared during language previews"
@@ -1673,20 +1935,8 @@ def run(args, report):
                 assert "Учётные записи Microsoft и Steam сохранятся." in note["text"]
                 assert description["outer"][3] <= note["outer"][1], "Full-removal description overlaps the accounts note"
 
-            language_window = timer.wait(
-                lambda: next((handle for handle in native.windows(setup)
-                              if native.text(handle) == "BlockHarbor · Language"), None),
-                "Branded language selector did not appear", 25)
-            combo = next(row["hwnd"] for row in native.controls(language_window) if row["class"] == "ComboBox")
-            assert native.send(combo, 0x0146) == 8, "Installer must offer all eight supported languages"  # CB_GETCOUNT
-            russian = ctypes.create_unicode_buffer("Русский")
-            assert native.send(combo, 0x014D, -1, ctypes.addressof(russian)) >= 0  # CB_SELECTSTRING
-            language_shot = native.capture(language_window, args.output / "setup-language.png", primary_id=1)
-            report["captures"].append(language_shot)
-            assert language_shot["palettePixels"]["background"] > 1000, "Language selector lost the installer background"
-            assert language_shot["palettePixels"]["accent"] > 20, "Language selector lost the installer accent"
-            report["installerLanguages"] = {"count": 8, "chosen": "ru", "nativeComboBox": True, "branded": True}
-            native.click(native.user.GetDlgItem(language_window, 1))
+            report["installerLanguages"] = choose_installer_language(
+                native, setup, timer, args.output, report, "ru", exercise_escape=True)
             window = page(native, setup, timer, "Мастер установит")
             capture(window, "setup-welcome")
             native.click(native.user.GetDlgItem(window, 2))

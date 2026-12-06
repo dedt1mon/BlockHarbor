@@ -39,9 +39,8 @@ function bhExperienceHtml(parts, ...values) {
     if (!el) return;
     const status = appearanceSaveStatus.state;
     el.dataset.saveState = status;
-    el.textContent = status === "error" ? (bhExperienceText("Сохранение оформления не подтверждено. Повтори сохранение."))
-      : status === "pending" || status === "saving" ? (bhExperienceText("Сохраняем изменения…"))
-      : (bhExperienceText("Изменения сохраняются автоматически."));
+    el.hidden = status !== "error";
+    el.textContent = status === "error" ? (bhExperienceText("Сохранение оформления не подтверждено. Повтори сохранение.")) : "";
     const retry = document.querySelector('[data-experience="retryPreferences"]');
     if (retry) retry.hidden = status !== "error";
   }
@@ -111,7 +110,9 @@ function bhExperienceHtml(parts, ...values) {
     pill.textContent = item.message;
     pill.dataset.level = item.level;
     pill.classList.remove("is-leaving");
-    pill.style.maxWidth = Math.max(110, Math.min(360, bell.getBoundingClientRect().left - 14)) + "px";
+    const bellBounds = bell.getBoundingClientRect();
+    const availableWidth = document.documentElement.dir === "rtl" ? innerWidth - bellBounds.right - 14 : bellBounds.left - 14;
+    pill.style.maxWidth = Math.max(110, Math.min(360, availableWidth)) + "px";
     pill.hidden = false;
     arrivalTimer = setTimeout(() => {
       pill.classList.add("is-leaving");
@@ -239,7 +240,7 @@ function bhExperienceHtml(parts, ...values) {
         <label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"></label>
         <div class="appearance-color-status"><span data-color-coordinates></span></div>
       </div></fieldset>`;
-    return (bhExperienceHtml)`<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", (bhExperienceText("Основной фон")))}${colorField("surfaceColor", (bhExperienceText("Панели и меню")))}${colorField("accentColor", (bhExperienceText("Цвет акцента")))}${colorField("textColor", (bhExperienceText("Цвет текста")))}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("resetPreferences",(bhExperienceText("По умолчанию")),"refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite">Изменения сохраняются автоматически.</p>${expButton("retryPreferences",(bhExperienceText("Повторить сохранение")),"refresh","hidden")}</div></section>`;
+    return (bhExperienceHtml)`<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", (bhExperienceText("Основной фон")))}${colorField("surfaceColor", (bhExperienceText("Панели и меню")))}${colorField("accentColor", (bhExperienceText("Цвет акцента")))}${colorField("textColor", (bhExperienceText("Цвет текста")))}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("resetPreferences",(bhExperienceText("По умолчанию")),"refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite" hidden></p>${expButton("retryPreferences",(bhExperienceText("Повторить сохранение")),"refresh","hidden")}</div></section>`;
   }
   function mountColorPickers() {
     colorModels.clear();

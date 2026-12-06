@@ -753,19 +753,22 @@ def check_screens(page, api, output, width, height, case):
         assert abs(metrics[0]["height"] - metrics[1]["height"]) <= 1, metrics
     check_layout(page)
     page.locator(".profile-panels").screenshot(path=str(output / f"{width}-profile.png"))
-    saved_mode = page.evaluate("state.mode")
+    expected_settings = {**api.general_settings, "mode": "prism"}
     saved_settings = sum(row["action"] == "settings" for row in api.actions)
     # Microsoft entry remains in Settings after removal of the profile promo.
-    # Changing the selector must still wait for the player's explicit Save.
+    # A valid mode selection is persisted immediately without a Save button.
     navigate(page, "settings", "#mode")
     page.locator("#mode").select_option("prism")
-    settle(page)
+    wait_for_ui(page, "state.mode === 'prism'")
     assert page.locator("#mode").input_value() == "prism"
     assert page.locator("#settingsGeneralTab").get_attribute("aria-selected") == "true"
-    assert page.evaluate("state.mode") == saved_mode
-    assert sum(row["action"] == "settings" for row in api.actions) == saved_settings, "Changing the account mode saved settings without the user's Save action"
+    assert api.general_settings == expected_settings, "Mode autosave changed other settings"
+    writes = [row for row in api.actions if row["action"] == "settings"][saved_settings:]
+    assert len(writes) == 1 and writes[0]["mode"] == "prism", writes
+    assert set(writes[0]) == {"action", "mode", "settingsSession", "settingsRevision"}, writes
+    assert page.locator('[data-act="saveSettings"]').count() == 0
     check_layout(page)
-    case["microsoftModeSelection"] = {"selectedMode": "prism", "persistedMode": saved_mode, "automaticallySaved": False, "profilePromotionAbsent": True}
+    case["microsoftModeSelection"] = {"selectedMode": "prism", "persistedMode": "prism", "automaticallySaved": True, "profilePromotionAbsent": True}
     navigate(page, "friends", ".friends-panels")
     assert "Только по приглашению" not in page.locator(".friends-panels").inner_text()
     assert page.locator('.friends-panels [data-act="checkSteam"]').count() == 0

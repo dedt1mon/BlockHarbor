@@ -1,7 +1,7 @@
 """Reviewable, exact build comparison and invitations carried by the users.
 
 A share code contains a compressed descriptor, not a promise of an online room.
-Steam remains the transport and admission authority for the actual game session.
+Steam invitations and room control remain unavailable in the public release.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from . import build_archive, e4steam, lifecycle, modrinth, room_bridge, steam_network
+from . import build_archive, lifecycle, modrinth, steam_release
 from .modfiles import file_hash, file_stamp, mod_info, read_descriptor
 from .pack_hub import _hashes, _path, _size, _unique_name, _url, _validate_paths, download_verified
 from .staging import create_directory, prune_abandoned
@@ -205,8 +205,6 @@ class SharedBuilds:
             if build_archive._reparse(path.lstat()) or path.resolve().parent != self.store.folder(pid).resolve() / path.parent.name:
                 raise ValueError("В сборке обнаружена ссылка вместо обычного дополнения.")
             metadata = _metadata(path, path.parent.name)
-            if path.name == room_bridge.FILENAME and room_bridge.installed(self.store.folder(pid)):
-                metadata.update(role="client", title="BlockHarbor Room Status")
             rows.append({"path": path.parent.name + "/" + path.name, "size": stamp[0],
                          "hashes": {kind: file_hash(path, stamp, kind) for kind in ("sha1", "sha512")},
                          "project": "", "version": "", "downloads": [], **metadata})
@@ -242,16 +240,6 @@ class SharedBuilds:
                             row["role"] = "required"
             except (ValueError, OSError):
                 pass  # Exact local hashes remain useful when the catalog is offline.
-        # Built-in components have pinned upstream sources even when not on Modrinth.
-        for row in rows:
-            if row["downloads"] or not row["path"].startswith("mods/"):
-                continue
-            path = folder.joinpath(*_path(row["path"]))
-            for asset in e4steam._plan(profile["version"], profile["loader"]):
-                if row["size"] == asset.size and file_hash(path, file_stamp(path), asset.algorithm) == asset.digest:
-                    row["downloads"] = [_url(asset.urls[0])]
-                    row["role"] = "required"
-                    break
         value = {"format": "BlockHarborSharedBuild", "formatVersion": 1, "name": profile["name"],
                  "minecraft": profile["version"], "loader": profile["loader"], "loaderVersion": _pin(self.store, pid), "files": rows}
         return validate_descriptor(value)
@@ -457,96 +445,24 @@ class SharedBuilds:
 
     def room_state(self, pid):
         profile = self.store.profile(pid)
-        # A log line is evidence of the last local event, not live participant presence.
-        folder = self.store.folder(pid).resolve()
-        running = bool(self.game_running(pid))
-        current = room_bridge.status(folder, game_running=running)
-        capability = {"bridgeSupported": room_bridge.supported(profile["version"], profile["loader"]),
-                      "bridgeInstalled": room_bridge.installed(folder)}
-        if current:
-            phase = {"ACTIVE": "Сеанс Steam активен.", "CREATING": "e4steam создаёт сеанс.", "RECONNECTING": "e4steam восстанавливает соединение.",
-                     "CLOSING": "Сеанс закрывается.", "CLOSED": "Сеанс закрыт.", "FAILED": "e4steam сообщил об ошибке сеанса.",
-                     "NONE": "Мир ещё не открыт для друзей.", "UNAVAILABLE": "API e4steam пока не предоставил активный сеанс."}[current["state"]]
-            return {"gameRunning": running, "lastEvent": current["state"].lower(), "lastEventTime": current["sampledAt"] / 1000,
-                    "message": phase, "liveParticipants": current["names"], "peerCount": current["peers"], "capacity": current["capacity"],
-                    "statusSource": "e4steam-api", "room": current, **capability,
-                    "note": "Статус получен из текущего процесса Minecraft. Показаны имена только подтверждённых e4steam участников."}
-        try:
-            event, updated = steam_network._latest(folder)
-            description = steam_network._LOG_TEXT[event]
-        except (OSError, ValueError):
-            event, updated, description = "unknown", None, "Журнал e4steam недоступен."
-        return {"gameRunning": running, "lastEvent": event, "lastEventTime": updated,
-                "message": description, "liveParticipants": None,
-                "statusSource": "latest.log", **capability,
-                "note": "Свежий статус из игры пока недоступен. Журнал показывает последний локальный сигнал; список участников подтверждается в Minecraft."}
+        return {
+            **steam_release.capability(profile["version"], profile["loader"]),
+            "gameRunning": bool(self.game_running(pid)),
+            "lastEvent": "unavailable", "lastEventTime": None,
+            "liveParticipants": None, "statusSource": "release-policy",
+            "bridgeSupported": False, "bridgeInstalled": False,
+            "note": steam_release.MESSAGE,
+        }
 
     def add_server(self, pid, address, label="Мир друга"):
-        """Add only an explicit e4steam invitation; preserve all existing NBT tags."""
-        address = validate_address(address)
-        label = _text(label, 80, "Мир друга") or "Мир друга"
-        folder = self.store.folder(pid)
-        if self.game_running(pid):
-            raise ValueError("Закрой Minecraft, чтобы он не перезаписал список серверов.")
-        require_idle_files(folder)
-        path, backup = folder / "servers.dat", folder / ".blockharbor-servers.bak"
-        for item in (path, backup):
-            if item.is_symlink() or item.resolve().parent != folder.resolve():
-                raise ValueError("Файл списка серверов перенаправлен.")
-        existed = path.exists()
-        if existed:
-            if path.stat().st_size > 2 * 1024**2:
-                raise ValueError("Список серверов слишком большой для автоматического изменения.")
-            original = path.read_bytes()
-            raw = original
-            if raw.startswith(b"\x1f\x8b"):
-                with gzip.GzipFile(fileobj=io.BytesIO(raw)) as zipped:
-                    raw = zipped.read(2 * 1024**2 + 1)
-                if len(raw) > 2 * 1024**2:
-                    raise ValueError("Распакованный список серверов слишком велик.")
-            tree = _NBT(raw).read()
-        else:
-            original, tree = b"", (10, b"", [])
-        if tree[0] != 10:
-            raise ValueError("Неизвестный формат servers.dat.")
-        server_tags = [tag for tag in tree[2] if tag[1] == b"servers"]
-        if len(server_tags) > 1:
-            raise ValueError("В servers.dat повторяется список серверов.")
-        if server_tags:
-            tag = server_tags[0]
-            if tag[0] != 9 or (tag[2][0] != 10 and not (tag[2][0] == 0 and not tag[2][1])):
-                raise ValueError("Неизвестный формат списка серверов.")
-            servers = tag[2][1]
-            if tag[2][0] == 0:
-                tree[2][tree[2].index(tag)] = (9, b"servers", (10, servers))
-        else:
-            servers = []
-            tree[2].append((9, b"servers", (10, servers)))
-        for server in servers:
-            if any(kind == 8 and name == b"ip" and data == address.encode("ascii") for kind, name, data in server):
-                return {"ok": True, "message": "Этот мир уже есть в списке серверов.", "address": address}
-        if len(servers) >= 2048:
-            raise ValueError("В Minecraft уже слишком много сохранённых серверов.")
-        servers.append([(8, b"name", _modified_utf8(label)), (8, b"ip", address.encode("ascii"))])
-        data = _NBT.encode(tree)
-        self.before_change(pid, "Добавление мира друга в список серверов")
-        with tempfile.TemporaryDirectory(dir=folder, prefix=".servers-") as temporary:
-            stage = Path(temporary) / "servers.dat"
-            stage.write_bytes(data)
-            if path.is_symlink() or (path.read_bytes() != original if existed and path.exists() else path.exists() != existed):
-                raise ValueError("Список серверов изменился во время подготовки. Повтори добавление.")
-            if existed:
-                old = Path(temporary) / "previous.dat"
-                old.write_bytes(original)
-                os.replace(old, backup)
-            os.replace(stage, path)
-        return {"ok": True, "message": "Мир добавлен. Запусти сборку и открой «Сетевая игра». Адрес действует, пока хозяин не закроет текущий сеанс.", "address": address}
+        """Reject retired e4steam addresses without changing servers.dat."""
+        steam_release.require_available()
 
     def handle(self, action, p, status=lambda message: None):
-        if action in {"shareCreate", "shareInvite"}:
+        if action in steam_release.BLOCKED_ACTIONS:
+            steam_release.require_available()
+        if action == "shareCreate":
             value = self.descriptor(p["id"])
-            if action == "shareInvite":
-                value["invite"] = {"address": validate_address(p.get("address")), "label": _text(p.get("label"), 80, value["name"])}
             value = validate_descriptor(value)
             return {"descriptor": value, "code": encode_descriptor(value), "name": value["name"] + ".bhshare",
                     "manual": sum(not row["downloads"] and row["role"] != "client" for row in value["files"])}

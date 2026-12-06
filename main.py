@@ -34,7 +34,6 @@ from launcher import (
     catalog_sources,
     compatibility,
     distances,
-    e4steam,
     features,
     file_exports,
     friends,
@@ -46,11 +45,11 @@ from launcher import (
     platforms,
     privacy,
     preparation,
-    room_bridge,
     skin_sync,
     skin_network,
     skins,
     steam_network,
+    steam_release,
     staging,
     system_messages,
     uninstall,
@@ -579,9 +578,7 @@ class App:
             extra_folders = set()
         for profile in profiles:
             profile.update({key: value for key, value in details.get(profile["id"], {}).items() if key != "profile"})
-            profile["steamNoticeAcknowledged"] = e4steam.notice_acknowledged(
-                settings, profile["id"], profile["version"], profile["loader"]
-            )
+            profile["steamNoticeAcknowledged"] = True
             profile["extraGameFolders"] = profile["id"] in extra_folders
         active = next(
             (profile for profile in profiles if profile["id"] == pid),
@@ -591,19 +588,18 @@ class App:
         activity = self._activity_state(pid, profiles=profiles)
         job["playActivity"] = activity
         version, loader = (active["version"], active["loader"]) if active else ("", "")
-        supported = bool(active and e4steam.support(version, loader))
         content = s.content(pid) if active else {kind: [] for kind in KINDS}
         folder = s.folder(pid) if active else None
-        ready = supported and e4steam.installed(
-            folder, version, loader, sizes={row["size"] for row in content["mods"]}
-        )
         managed = skin_sync.managed_files(folder, version, loader, content["mods"])
-        if ready:
-            managed.update(e4steam.protected_names(version, loader))
-        if folder and room_bridge.installed(folder):
-            managed.add(room_bridge.FILENAME)
         for entry in content["mods"]:
             entry["managed"] = entry["name"] in managed
+        steam = system_messages.translate_field(steam_release.capability(version, loader), "message", language)
+        try:
+            legacy = steam_release.legacy_status(folder, loader)
+        except (OSError, ValueError) as exc:
+            legacy = {"detected": False, "blocked": True, "files": [], "reason": "legacy-check-unavailable",
+                      "message": str(exc), "action": "openMods"}
+        steam["legacyStatus"] = system_messages.translate_field(legacy, "message", language)
         configured = settings.get("memory", "auto")
         estimated = automatic_heap()
         return {
@@ -621,26 +617,7 @@ class App:
             "active": pid,
             "playActivity": activity,
             "contents": content,
-            "steam": {
-                "supported": supported,
-                "version": version,
-                "loader": loader,
-                "canContinue": True,
-                "acknowledged": bool(active and active["steamNoticeAcknowledged"]),
-                "message": system_messages.translate(
-                    e4steam.compatibility(version, loader)["message"] if active else "Сначала создай или выбери сборку.",
-                    language,
-                ),
-                "installed": ready,
-                "canEnable": loader == "vanilla" and e4steam.support(version, "fabric"),
-                "reason": system_messages.translate(
-                    "" if supported else (
-                        "Для Steam нужен загрузчик модов."
-                        if loader == "vanilla"
-                        else "Для этой версии и загрузчика нет совместимого комплекта e4steam и Public Servers."
-                    ), language,
-                ),
-            },
+            "steam": steam,
             "skinNetwork": bool(aliases.skin_release(version, loader)) or skin_sync.support(version, loader),
             "skinSharing": system_messages.translate_field(
                 skin_network.sharing_status(s, settings.get("nickname", "")), "message", language)
@@ -1351,6 +1328,8 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action in steam_release.BLOCKED_ACTIONS:
+            steam_release.require_available()
         if action == "settings" and set(p) == {"language"}:
             # Interface preferences never acquire the Minecraft files lock or
             # rewrite account, privacy, memory, and launch-mode settings.
@@ -1380,10 +1359,12 @@ class App:
 
     def _action(self, action, p):
         s = self.store
+        if action in steam_release.BLOCKED_ACTIONS:
+            steam_release.require_available()
         if action == "diagnostics" or any(action in service.ACTIONS for service in self.features):
             return self.feature_action(action, p)
         self.require_mutations_allowed()
-        if action in {"remove", "enableSteam", "skinInstall", "aliasInstall", "prepareSteam", "repairSteamSettings"}:
+        if action in {"remove", "skinInstall", "aliasInstall"}:
             if self.job_snapshot()["busy"]:
                 raise ValueError("Дождись завершения текущей операции.")
             self.require_profile_idle(p["id"])
@@ -1428,7 +1409,6 @@ class App:
             name, version, loader = input_profile(
                 p.get("name"), p.get("version"), p.get("loader")
             )
-            allow_without_steam = e4steam.notice_permission(p)
             if self.job_snapshot()["busy"]:
                 raise ValueError("Дождись завершения текущей операции.")
             loader_catalog.require_supported(s.root / "game-cache", version, loader)
@@ -1440,28 +1420,7 @@ class App:
                     return {"ok": True, "message": "Создана отдельная тестовая сборка Cleanroom.", "profileId": result["id"]}
 
                 return self.start_job(create_cleanroom, cancellable=True)
-            if e4steam.support(version, loader):
-
-                def create_with_steam(status):
-                    def prepare(folder):
-                        status("Готовим компоненты для игры с друзьями…")
-                        e4steam.ensure_if_supported(
-                            folder,
-                            version,
-                            loader,
-                            status,
-                            cache_dir=s.root / "steam-mod-cache",
-                        )
-
-                        skin_sync.prepare(folder, version, loader)
-
-                    s.create(name, version, loader, prepare=prepare)
-                    return "Сборка создана. Игра с друзьями готова."
-
-                return self.start_job(create_with_steam)
-            pid = s.create(name, version, loader)
-            if allow_without_steam:
-                e4steam.acknowledge_notice(s, pid, version, loader)
+            s.create(name, version, loader)
         elif action == "cleanroomCopy":
             from launcher import cleanroom
 
@@ -1519,19 +1478,11 @@ class App:
             if p["kind"] == "mods":
                 profile = s.profile(p["id"])
                 version, loader = profile["version"], profile["loader"]
-                if p["name"] == room_bridge.FILENAME and room_bridge.installed(s.folder(p["id"])):
-                    raise ValueError("Этот компонент передаёт лаунчеру состояние комнаты Steam.")
                 if skin_sync.managed_file(
                     s.folder(p["id"]), version, loader, p["name"]
                 ):
                     raise ValueError(
                         "Этот файл нужен для передачи скинов участникам мира."
-                    )
-                if p["name"] in e4steam.protected_names(
-                    version, loader
-                ) and e4steam.installed(s.folder(p["id"]), version, loader):
-                    raise ValueError(
-                        "Этот файл входит в поддержку Steam выбранной сборки."
                     )
             self.care.before_change(p["id"], "Удаление дополнения " + p["name"])
             s.remove(p["id"], p["kind"], p["name"])
@@ -1717,54 +1668,6 @@ class App:
             path = file_exports.save_to_downloads("BlockHarbor-diagnostics.txt", text.encode("utf-8-sig"))
             return {"ok": True, "name": path.name, "path": str(path),
                     "message": "Отчёт сохранён в «Загрузки»: " + path.name}
-        elif action in ("prepareSteam", "repairSteamSettings"):
-            pid = p["id"]
-            profile = s.profile(pid)
-            version, loader = profile["version"], profile["loader"]
-            if not e4steam.support(version, loader):
-                raise ValueError("Выбери совместимую сетевую сборку.")
-            if self.profile_running(pid):
-                raise ValueError("Закрой игру и повтори подготовку Steam.")
-            folder = s.folder(pid)
-
-            def prepare_steam(status):
-                if action == "repairSteamSettings":
-                    status("Проверяем настройки открытия мира…")
-                    return steam_network.repair_settings(folder)
-                e4steam.ensure(
-                    folder,
-                    version,
-                    loader,
-                    status,
-                    cache_dir=s.root / "steam-mod-cache",
-                )
-                return "Файлы для игры через Steam готовы."
-
-            return self.start_job(prepare_steam, profile=pid)
-        elif action == "enableSteam":
-            profile = s.profile(p["id"])
-            if profile["loader"] != "vanilla" or not e4steam.support(
-                profile["version"], "fabric"
-            ):
-                raise ValueError("Переход на Fabric для этой сборки недоступен.")
-            if self.profile_running(profile["id"]):
-                raise ValueError("Закрой Minecraft перед изменением загрузчика.")
-            folder = s.folder(profile["id"])
-
-            def enable(status):
-                self.care.before_change(profile["id"], "Переход на Fabric для Steam")
-                e4steam.ensure(
-                    folder,
-                    profile["version"],
-                    "fabric",
-                    status,
-                    cache_dir=s.root / "steam-mod-cache",
-                )
-                skin_sync.prepare(folder, profile["version"], "fabric")
-                s.enable_fabric(profile["id"])
-                return f"Сборка «{profile['name']}» готова для Steam. Нажми «Играть»."
-
-            return self.start_job(enable, profile=profile["id"])
         elif action == "play":
             from launcher import game
 
@@ -1772,7 +1675,6 @@ class App:
                 raise ValueError("Запланировано обновление лаунчера. Отмени его в «Настройки → Загрузки и обновления» перед новым запуском игры.")
 
             pro = s.profile(p["id"])
-            allow_without_steam = e4steam.notice_permission(p)
             if pro["id"] in self.care.recovery_errors:
                 raise ValueError(self.care.recovery_errors[pro["id"]])
             mode = s.get("mode", "local")
@@ -1791,6 +1693,7 @@ class App:
                 if pro["id"] in self.care.recovery_errors:
                     raise ValueError(self.care.recovery_errors[pro["id"]])
                 source = s.folder(pro["id"]).resolve()
+                steam_release.require_safe_launch(source, pro["loader"])
                 run_id = self.coordinator.claim(pro["id"], concurrent=True)
                 try:
                     slot = self.coordinator.run_slot(run_id)
@@ -1813,8 +1716,9 @@ class App:
                 return automatic_heap() if configured == "auto" else int(configured)
 
             def launch_claimed(status, run_id, folder, slot):
-                if allow_without_steam:
-                    e4steam.acknowledge_notice(s, pro["id"], pro["version"], pro["loader"])
+                # Check the actual run copy too; additional windows have their
+                # own directory, while known legacy mods must never reach Java.
+                steam_release.require_safe_launch(folder, pro["loader"])
                 if mode == "local":
                     s.set("nickname", nick)
                 image = self.skin_path()
@@ -1824,14 +1728,6 @@ class App:
                     image if image.is_file() else None, s.get("model", "classic"),
                     mode=mode, status=status, notify=self.experience.notify,
                 )
-                if e4steam.ensure_if_supported(
-                    folder,
-                    pro["version"],
-                    pro["loader"],
-                    status,
-                    cache_dir=s.root / "steam-mod-cache",
-                ):
-                    room_bridge.prepare(folder, pro["version"], pro["loader"])
                 self.experience.prepare_game_wardrobe(
                     pro["id"], status=status, player_name=target,
                     player_id=game._java_offline_uuid(target) if mode == "local" else (session or {}).get("id") if mode == "direct" else None,
@@ -2125,19 +2021,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, system_messages.mod_conflicts(result, localization.current(self.app.store)))
             elif u.path == "/api/steam/check":
                 q = parse_qs(u.query)
-                self.reply(200, steam_network.check(self.app.store, q["id"][0]))
+                result = steam_network.check(self.app.store, q["id"][0])
+                language = localization.current(self.app.store)
+                result = system_messages.translate_field(result, "message", language)
+                result["legacyStatus"] = system_messages.translate_field(result["legacyStatus"], "message", language)
+                self.reply(200, result)
             elif u.path == "/api/steam/compatibility":
                 q = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
-                pid, acknowledged = q.get("id"), False
+                pid = q.get("id")
                 if pid is not None:
                     profile = self.app.store.profile(pid)
                     version, loader = profile["version"], profile["loader"]
-                    acknowledged = e4steam.notice_acknowledged(
-                        self.app.store.settings(), pid, version, loader
-                    )
                 else:
                     _, version, loader = input_profile("Сборка", q.get("version"), q.get("loader"))
-                result = e4steam.compatibility(version, loader, acknowledged=acknowledged)
+                result = steam_release.capability(version, loader)
                 result["message"] = system_messages.translate(
                     result["message"], localization.current(self.app.store)
                 )

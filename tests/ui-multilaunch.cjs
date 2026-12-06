@@ -19,13 +19,13 @@ function element(dataset = {}) {
 }
 function harness() {
   const polls = [], actions = [], notices = [], delays = [], confirmations = [];
-  const play = element(), steam = element(), folders = element();
+  const play = element(), folders = element();
   const activeCount = element({runningProfile: "one"});
   const rows = [element({runningProfile: "one"}), element({runningProfile: "two"})];
   const dummy = element();
   const context = {
     document: {hidden: false, addEventListener() {},
-      querySelector(selector) {return selector === '[data-act="enableSteam"]' ? steam : dummy;},
+      querySelector() {return dummy;},
       querySelectorAll(selector) {
         if (selector === '[data-act="play"]') return [play];
         if (selector === '[data-act="gameRunsFolder"]') return [folders];
@@ -73,7 +73,7 @@ function harness() {
       runningProfiles:[], runningCounts:{}, preparingProfiles:[], gameRunning:false, ...data}));
     await pending;
   }
-  return {run, state, poll, play, steam, folders, activeCount, rows, polls, actions, notices, delays, confirmations};
+  return {run, state, poll, play, folders, activeCount, rows, polls, actions, notices, delays, confirmations};
 }
 
 test("same-build Play remains available and live window counts survive 2 to 1 to 0", async () => {
@@ -87,21 +87,18 @@ test("same-build Play remains available and live window counts survive 2 to 1 to
   assert.equal(h.activeCount.textContent, "Открыто окон: 2");
   assert.equal(h.rows[0].textContent, "Открыто окон: 2");
   assert.equal(h.rows[1].hidden, true);
-  assert.equal(h.steam.disabled, true, "Live build mutation must remain blocked");
   assert.equal(h.folders.hidden, false);
   assert.equal(h.delays.at(-1), 3000, "Live windows should not wait for the idle 15-second poll");
   await h.poll({runningProfiles:["one"], runningCounts:{one:1}, gameRunning:true});
   assert.equal(h.activeCount.textContent, "Открыто окон: 1");
   assert.equal(h.play.dataset.label, "Запустить ещё");
   assert.equal(h.play.disabled, false);
-  assert.equal(h.steam.disabled, true);
   assert.equal(h.folders.hidden, false, "A closed extra window must not hide its saved files");
   await h.poll({});
   assert.equal(h.activeCount.hidden, true);
   assert.equal(h.rows[0].hidden, true);
   assert.equal(h.play.dataset.label, "Играть");
   assert.equal(h.play.disabled, false);
-  assert.equal(h.steam.disabled, false);
   assert.equal(h.folders.hidden, false);
 });
 
@@ -110,7 +107,6 @@ test("running counts and separate-window folders belong to the selected build", 
   h.state({runningProfiles:["two"], runningCounts:{two:3}, gameRunning:true});
   assert.equal(h.play.dataset.label, "Играть");
   assert.equal(h.play.disabled, false);
-  assert.equal(h.steam.disabled, false);
   assert.equal(h.activeCount.hidden, true);
   assert.equal(h.rows[1].textContent, "Открыто окон: 3");
   assert.equal(h.folders.hidden, true);
@@ -132,7 +128,6 @@ test("preparing reservations do not count as open windows and block repeat prepa
   assert.equal(h.activeCount.hidden, true);
   assert.equal(h.play.disabled, true);
   assert.equal(h.play.dataset.label, "Подождите…");
-  assert.equal(h.steam.disabled, true);
   await h.run("dispatch('play')");
   assert.equal(h.actions.length, 0);
   await h.poll({runningProfiles:["one"], runningCounts:{one:1}, gameRunning:true});

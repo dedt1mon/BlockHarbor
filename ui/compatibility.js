@@ -9,7 +9,13 @@ function bhCompatibilityHtml(parts, ...values) {
 const steamCompatibilityKey = (version, loader) => JSON.stringify([version, loader]);
 let steamCompatibilityPrompt = null;
 
+function steamReleaseBlocked(report = null) {
+  return report?.reason === "steamworks-release-blocked" ||
+    (typeof state !== "undefined" && state?.steam?.reason === "steamworks-release-blocked");
+}
+
 function showSteamCompatibilityWarning(report, variants) {
+  if (steamReleaseBlocked(report)) return Promise.resolve(true);
   // A separate dialog preserves the new-build form or modpack preview below it.
   if (steamCompatibilityPrompt) return Promise.resolve(false);
   const previousFocus = document.activeElement;
@@ -52,9 +58,12 @@ function showSteamCompatibilityWarning(report, variants) {
 }
 
 async function confirmSteamCompatibility(profile, {report = null, acceptedPairs = new Set(), isCurrent = () => true} = {}) {
+  if (!isCurrent()) return null;
+  if (steamReleaseBlocked(report)) return {allowWithoutSteam: true, acceptedPairs: new Set(acceptedPairs)};
   const query = new URLSearchParams(profile.id ? {id: profile.id} : {version: profile.version, loader: profile.loader});
   const info = report || await api("/api/steam/compatibility?" + query);
   if (!isCurrent()) return null;
+  if (steamReleaseBlocked(info)) return {allowWithoutSteam: true, acceptedPairs: new Set(acceptedPairs)};
   const variants = (info.variants || [info]).filter(item => !item.supported && item.version && item.loader);
   const keys = variants.map(item => steamCompatibilityKey(item.version, item.loader));
   const needsWarning = !info.supported && !info.acknowledged && (info.unknown || !keys.length || keys.some(key => !acceptedPairs.has(key)));

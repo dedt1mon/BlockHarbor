@@ -13,7 +13,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from launcher import compatibility, e4steam, localization, presentation_messages, system_messages
+from launcher import compatibility, steam_release, localization, presentation_messages, system_messages
 from main import App, Handler, Server
 
 
@@ -259,9 +259,9 @@ class SystemMessageBoundaryTests(unittest.TestCase):
         self.assertEqual(state["active"], pid)
         self.assertEqual(state["account"], source)
         self.assertEqual(state["contents"], content)
-        self.assertEqual(state["steam"]["reason"], "Steam support requires a mod loader.")
+        self.assertEqual(state["steam"]["reason"], "steamworks-release-blocked")
         self.assertEqual(state["steam"]["message"], system_messages.translate(
-            e4steam.compatibility("1.21.1", "vanilla")["message"], "en"))
+            steam_release.capability("1.21.1", "vanilla")["message"], "en"))
         self.assertFalse(state["steam"]["supported"])
         self.assertEqual(self.app.store.profile(pid)["name"], source)
 
@@ -325,14 +325,14 @@ class SystemMessageBoundaryTests(unittest.TestCase):
     def test_steam_compatibility_localizes_message_but_preserves_protocol_fields(self):
         self.start_server()
         self.app.store.set("language", "fr")
-        original = e4steam.compatibility("1.21.1", "vanilla")
+        original = steam_release.capability("1.21.1", "vanilla")
         status, result = self.request("/api/steam/compatibility?version=1.21.1&loader=vanilla")
         self.assertEqual(status, 200)
         expected = {**original, "message": system_messages.translate(original["message"], "fr")}
         self.assertEqual(result, expected)
-        self.assertEqual(result["reason"], "vanilla")
+        self.assertEqual(result["reason"], "steamworks-release-blocked")
         self.assertTrue(result["canContinue"])
-        self.assertEqual(e4steam.compatibility("1.21.1", "vanilla"), original)
+        self.assertEqual(steam_release.capability("1.21.1", "vanilla"), original)
 
 
 if __name__ == "__main__":

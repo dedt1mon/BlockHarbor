@@ -59,44 +59,17 @@ class CreateBuildTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail("Creation job timed out")
 
-    def test_new_coop_build_prepares_before_activation_and_can_be_retried(self):
+    def test_all_normal_builds_are_created_without_steam_network_or_payload(self):
         store = self.app.store
-        old = store.get("active")
-        prior = set(store.instances.iterdir())
-        wanted = dict(name="Остров", loader="forge", version="1.20.1")
-        with patch.object(e4steam, "ensure", side_effect=ValueError("Сбой загрузки")):
-            result = self.result(self.app.action("create", wanted))
-        self.assertFalse(result["ok"])
-        self.assertIn("Сбой загрузки", result["message"])
-        self.assertEqual(set(store.instances.iterdir()), prior)
-        self.assertEqual(store.get("active"), old)
-
-        entered, finish = threading.Event(), threading.Event()
-
-        def prepare(folder, version, loader, status, *, cache_dir):
-            self.assertEqual((version, loader), ("1.20.1", "forge"))
-            self.assertEqual(cache_dir, store.root / "steam-mod-cache")
-            entered.set()
-            self.assertTrue(finish.wait(5))
-            (folder / "mods").mkdir()
-            (folder / "mods" / "sample.jar").write_bytes(b"ready")
-
-        with patch.object(e4steam, "ensure", side_effect=prepare):
-            job = self.app.action("create", wanted)
-            try:
-                self.assertTrue(entered.wait(5))
-                self.assertEqual(store.get("active"), old)
-                with self.assertRaisesRegex(ValueError, "операции"):
-                    self.app.action("create", {**wanted, "loader": "vanilla"})
-            finally:
-                finish.set()
-            self.assertTrue(self.result(job)["ok"])
-        self.assertEqual(len(store.all()), len(prior) + 1)
-        self.assertEqual(store.profile(store.get("active"))["name"], "Остров")
-        self.assertEqual(
-            (store.folder(store.get("active")) / "mods" / "sample.jar").read_bytes(),
-            b"ready",
-        )
+        with patch.object(e4steam, "ensure", side_effect=AssertionError("public builds never install Steam")):
+            for loader in ("vanilla", "fabric", "forge", "quilt", "neoforge"):
+                result = self.app.action("create", dict(name=loader, loader=loader, version="1.20.2" if loader == "neoforge" else "1.20.1"))
+                self.assertTrue(result["ok"])
+                pid = store.get("active")
+                self.assertEqual(store.profile(pid)["loader"], loader)
+                self.assertEqual(list((store.folder(pid) / "mods").iterdir()), [])
+        self.assertEqual(len(store.all()), 5)
+        self.assertFalse((store.root / "steam-mod-cache").exists())
 
     def test_vanilla_and_old_releases_can_be_created_offline(self):
         with patch.object(e4steam, "ensure") as ensure:

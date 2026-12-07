@@ -85,6 +85,7 @@ function bhDesktopText(literal) { return globalThis.BlockHarborI18n?.source(lite
         await window.LanguageUI?.flushPending?.();
         await window.SettingsUI?.flushSettings?.();
         await window.ExperienceUI?.flushPreferences?.();
+        await window.ProfileUI?.flushProfile?.();
         window.BlockHarborClosing = true;
       }
       const {response, result} = await request("/api/action", {method: "POST",

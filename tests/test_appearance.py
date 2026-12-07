@@ -207,6 +207,9 @@ class GlobalPlayerProfileTests(unittest.TestCase):
         self.addCleanup(self.app.close)
 
     def completed(self, job):
+        if "job" not in job:
+            self.assertTrue(job["ok"], job)
+            return job
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             result = self.app.job_snapshot()

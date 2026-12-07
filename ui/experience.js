@@ -609,24 +609,30 @@ function bhExperienceHtml(parts, ...values) {
       }
     }
     if (action === "saveSkin") {
-      if (profileDraft?.file || (profileDraft && profileDraft.model !== state.model)) return notice((bhExperienceText("Сначала сохрани параметры профиля, чтобы добавить выбранный скин в гардероб.")), true);
+      await window.ProfileUI?.flushProfile();
       if (!state.skin) return notice((bhExperienceText("Сначала выбери и сохрани скин игрока.")), true);
       modal((bhExperienceText("Сохранить скин в гардероб")), (bhExperienceText('<form id="wardrobeSave" class="stack"><label>Название<input class="field" id="wardrobeName" maxlength="60" value="Мой скин" required></label><button class="btn main" type="submit">Сохранить</button></form>')));
-      $("#wardrobeSave").onsubmit = async e=>{e.preventDefault();try{await act("experienceSaveSkin",{name:$("#wardrobeName").value});closeDialog();await loadWardrobe();notice((bhExperienceText("Скин добавлен в гардероб.")));}catch(e){notice(e.message,true);}}; return;
+      $("#wardrobeSave").onsubmit = async e=>{e.preventDefault();try{const name=$("#wardrobeName").value;await window.ProfileUI.withSavedProfile(()=>act("experienceSaveSkin",{name}));closeDialog();await loadWardrobe();notice((bhExperienceText("Скин добавлен в гардероб.")));}catch(e){notice(e.message,true);}}; return;
     }
     if (action === "useSkin") {
       if (profileJob || profileSubmission) return notice((bhExperienceText("Дождись сохранения параметров профиля.")), true);
-      const draft = characterDraft(), file = draft.file, revision = draft.revisions.model;
-      const result = await act("experienceUseSkin", {skin:el.dataset.skin});
-      state = await api("/api/state");
-      // Choosing a saved skin must not discard an edited player name.
-      if (draft.file === file && draft.revisions.model === revision) {
-        draft.file = null;
-        draft.model = state.model || "classic";
-        draft.dirty.model = false;
-      }
-      render();
-      return notice(result.message || (bhExperienceText("Скин выбран для следующего запуска.")));
+      return window.ProfileUI.withSavedProfile(async () => {
+        const draft = characterDraft(), file = draft.file, revision = draft.revisions.model;
+        const result = await act("experienceUseSkin", {skin:el.dataset.skin});
+        const saved = await api("/api/state");
+        // A skin acknowledgement must not replace a newer job/account snapshot.
+        // Polling can legitimately advance while this dedicated read is in flight.
+        appliedAppSequence = ++appRequestSequence;
+        state = {...state, skin: saved.skin, model: saved.model};
+        // Later typing or a newly chosen file still wins after this selection.
+        if (draft.file === file && draft.revisions.model === revision) {
+          draft.file = null;
+          draft.model = state.model || "classic";
+          draft.dirty.model = false;
+        }
+        render();
+        return notice(result.message || (bhExperienceText("Скин выбран для следующего запуска.")));
+      });
     }
     if (action === "deleteSkin") {
       const id = el.dataset.skin;

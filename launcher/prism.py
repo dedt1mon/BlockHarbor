@@ -14,7 +14,7 @@ from typing import Callable, TYPE_CHECKING
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from . import game, lifecycle, version_ids
+from . import builtin_mods, game, lifecycle, version_ids
 from .store import input_profile
 from .version import VERSION
 
@@ -127,12 +127,16 @@ def _components(folder: Path, version: str, loader: str) -> list[dict]:
     ]
     # Respect a loader already pinned by BlockHarbor direct launch.
     saved = game._record(folder)
+    pin = None
     if (
         saved.get("version") == version
         and saved.get("loader") == loader
         and saved.get("loader_version")
     ):
         pin = saved["loader_version"]
+    if not pin:
+        pin = builtin_mods.planned_pin(folder, version, loader)
+    if pin:
         if loader == "forge":
             # Prism indexes Forge by its numeric build, without the Maven branch.
             prefix = version.replace("-pre", "_pre") + "-"
@@ -299,6 +303,8 @@ def launch(
         with lifecycle.guard():
             if before_start is not None:
                 before_start()
+            builtin_mods.require_loader(folder, version, loader,
+                                       _prepared_loader_version(data, identifier, version, loader))
             process = subprocess.Popen(
                 [str(runtime), "--dir", str(data), "--launch", identifier],
                 cwd=runtime.parent,

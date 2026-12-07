@@ -44,7 +44,7 @@ class PinnedPreviousInstallerTests(unittest.TestCase):
     def test_verified_transfer_is_the_exact_file_later_verified_before_execution(self):
         receipt = self.transfer(DownloadResponse(self.content, length=len(self.content)))
         self.assertEqual(self.path.read_bytes(), self.content)
-        self.assertEqual(receipt, {"version": "2.7.12", "sha256": self.pin, "bytes": len(self.content)})
+        self.assertEqual(receipt, {"version": "2.7.13", "sha256": self.pin, "bytes": len(self.content)})
         with patch.object(release, "PREVIOUS_SETUP_SHA256", self.pin), \
                 patch.object(release, "PREVIOUS_SETUP_BYTES", len(self.content)):
             self.assertEqual(release.verify_previous_setup(self.path), receipt)

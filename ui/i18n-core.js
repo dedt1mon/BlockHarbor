@@ -4129,6 +4129,17 @@
     "ja": "Client ID は UUID 形式で入力してください。",
     "ar": "يجب أن يكون Client ID بتنسيق UUID."
   },
+  "Не удалось сохранить параметры персонажа.": {
+    "en": "Could not save the character settings.",
+    "de": "Die Charaktereinstellungen konnten nicht gespeichert werden.",
+    "es": "No se pudieron guardar los ajustes del personaje.",
+    "fr": "Impossible d’enregistrer les paramètres du personnage.",
+    "pt-BR": "Não foi possível salvar as configurações do personagem.",
+    "pl": "Nie udało się zapisać ustawień postaci.",
+    "zh-CN": "无法保存角色设置。",
+    "ja": "キャラクター設定を保存できませんでした。",
+    "ar": "تعذر حفظ إعدادات الشخصية."
+  },
   "Введи Client ID для входа через собственное приложение Microsoft.": {
     "en": "Enter a Client ID to sign in using your own Microsoft application.",
     "de": "Gib die Client ID ein, um dich über deine eigene Microsoft-Anwendung anzumelden.",

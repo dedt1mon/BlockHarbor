@@ -11,6 +11,7 @@ import argparse
 import ast
 import copy
 import hashlib
+import io
 import json
 import math
 import mimetypes
@@ -25,6 +26,7 @@ from smoke_ui_layout import FIXTURE, ROOT, UI
 
 sys.path.insert(0, str(ROOT))
 from launcher.catalog_sources import describe as describe_sources
+from launcher import skins
 
 RESOLUTIONS = ((1280, 720), (1366, 768), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160))
 SCALES = (1, 1.25, 1.5, 2)
@@ -66,6 +68,10 @@ class FixtureAPI:
         self.steam_auto_start = False
         self.skin_sharing_enabled = True
         self.general_settings = {"mode": "local", "clientId": "", "memory": "auto"}
+        self.player_values = {"nickname": "Player", "realName": "", "model": "classic", "skin": False}
+        self.profile_revisions = {}
+        self.profile_writes = []
+        self.skin_png = None
         self.settings_revisions = {}
         self.notifications = [{"id": 1, "created": 1770000000, "message": "Срок действия ссылки на сборку истёк. Сборка автоматически удалена с сервера", "level": "info", "read": False}]
         self.notification_keys = set()
@@ -92,7 +98,7 @@ class FixtureAPI:
                 "uninstall": {"available": False, "reason": "Мастер удаления доступен в установленной версии для Windows."},
                 "steam": {"supported": True, "installed": True, "canEnable": False, "canContinue": True,
                           "twoClientAcceptance": "NOT_RUN", "message": "Готово"},
-                "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, "realName": "", "nickname": "Player", "model": "classic", "skin": False,
+                "skinNetwork": {"supported": True}, "skinSupport": True, "canUseFabricSkin": False, **self.player_values,
                 "account": "", "memory": 4096 if self.general_settings["memory"] == "auto" else int(self.general_settings["memory"]),
                 "autoMemory": self.general_settings["memory"] == "auto", "distanceSettings": True, "recommendedMemory": 4096,
                 "clientId": self.general_settings["clientId"], "versions": ["1.20.1", "1.21.1"],
@@ -263,6 +269,33 @@ class FixtureAPI:
                     result = self.feature(first("action"))
                 elif path == "/api/action":
                     result = self.action(request.post_data_json)
+                elif path in {"/api/skin-preview", "/api/preview"}:
+                    raw = request.post_data_buffer if path == "/api/skin-preview" else self.skin_png
+                    preview = io.BytesIO()
+                    skins.skin_preview(raw, first("model", "classic")).save(preview, format="PNG")
+                    route.fulfill(body=preview.getvalue(), content_type="image/png")
+                    return
+                elif path == "/api/profile":
+                    parameters = {key: values[0] for key, values in parse_qs(url.query, keep_blank_values=True).items()}
+                    assert request.method == "POST" and parameters["skinDestination"] == "profile"
+                    assert set(parameters) <= {"skinDestination", "profileSession", "profileRevision", "nickname", "realName", "model"}
+                    session, revision = parameters["profileSession"], int(parameters["profileRevision"])
+                    previous = self.profile_revisions.get(session, 0)
+                    values = {key: parameters[key] for key in ("nickname", "realName", "model") if key in parameters}
+                    raw = request.post_data_buffer
+                    if revision > previous:
+                        for key in ("nickname", "realName"):
+                            if key in values and (key == "nickname" or values[key]):
+                                values[key] = skins.validate_nickname(values[key])
+                        if raw:
+                            values["model"] = values.get("model", self.player_values["model"])
+                            self.skin_png = skins.appearance_skin(raw, values["model"])
+                            values["skin"] = True
+                        self.player_values.update(values)
+                        self.profile_revisions[session] = revision
+                        self.profile_writes.append({**values, "profileRevision": revision, "bytes": len(raw or b"")})
+                    result = {"ok": True, "profileRevision": max(previous, revision),
+                              "profile": {key: self.player_values[key] for key in values}, "ignored": revision <= previous}
                 elif path == "/api/catalog/filters":
                     result = {"sort": {"relevance": "По релевантности", "downloads": "По загрузкам"},
                               "groups": [{"id": "category", "name": "Категория", "mode": "include",

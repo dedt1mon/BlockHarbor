@@ -25,7 +25,7 @@ from typing import Callable
 from urllib.parse import parse_qs, quote, urlsplit
 from uuid import UUID
 
-from . import forge_install, legacy_assets, legacy_forge, lifecycle, loader_catalog, preparation, version_ids
+from . import builtin_mods, forge_install, legacy_assets, legacy_forge, lifecycle, loader_catalog, preparation, version_ids
 from .version import VERSION
 
 REDIRECT_URI = "http://localhost:43821/callback"
@@ -791,6 +791,8 @@ def _install(
     previous = _record(instance)
     same = previous.get("version") == version and previous.get("loader") == loader
     pin = previous.get("loader_version") if same else None
+    if not pin:
+        pin = builtin_mods.planned_pin(instance, version, loader)
     pinned = bool(pin)
     callbacks = _callback(status)
     installed = version
@@ -1445,6 +1447,7 @@ def _start_java(
         with game_stderr(instance) as stderr, lifecycle.guard():
             if before_start is not None:
                 before_start()
+            builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
             process = subprocess.Popen(
                 command,
                 cwd=instance,

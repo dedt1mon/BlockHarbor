@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import argparse
 import copy
+import io
 import json
 import math
 from pathlib import Path
 import shutil
 import sys
 import traceback
+
+from PIL import Image
 
 from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
 
@@ -984,9 +987,11 @@ def check_build_controls_and_profile(page, api, output, label):
     navigate(page, "profile", "#nick")
     assert page.locator("#skinSharingStatus").count() == 0, "A shared-skin ownership conflict still shows the removed warning"
     assert page.locator("#nick").input_value() == "Player"
-    assert page.locator('[data-act="saveProfile"]').is_enabled(), "A shared-skin conflict blocked local profile saving"
+    assert page.locator('[data-act="saveProfile"]').count() == 0
+    assert page.locator('.profile-heading [data-act="pickSkin"]').is_enabled()
     page.locator("#nick").fill("NewWalker")
     page.locator("#nick").fill("Player")
+    page.evaluate("ProfileUI.flushProfile()")
     assert page.locator("#skinSharingStatus").count() == 0
     page.screenshot(path=str(output / (label + "-profile-local-skin.png")))
 
@@ -998,18 +1003,50 @@ def check_build_controls_and_profile(page, api, output, label):
     status.wait_for(state="visible")
     assert status.inner_text() == api.skin_sharing["message"], "A real skin-service outage lost its profile status"
     assert page.locator("#nick").input_value() == "Player"
-    assert page.locator('[data-act="saveProfile"]').is_enabled(), "A cosmetic network outage blocked local profile saving"
+    assert page.locator('[data-act="saveProfile"]').count() == 0
+    assert page.locator('.profile-heading [data-act="pickSkin"]').is_enabled()
     page.locator("#nick").fill("NewWalker")
     assert status.is_hidden(), "A previous nickname's sharing status leaked into an edited nickname"
     page.locator("#nick").fill("Player")
     assert status.is_visible()
+    page.evaluate("ProfileUI.flushProfile()")
     page.screenshot(path=str(output / (label + "-profile-skin-unavailable.png")))
     api.skin_sharing = {"state": "local", "message": "", "canPlay": True, "recoverySaved": True}
     page.evaluate("refresh()")
     settle(page)
     assert page.locator("#skinSharingStatus").count() == 0
+    # Exercise the production input/picker flow against the partial API contract.
+    # Successful saves remain silent and never replace the current job snapshot.
+    previous_job = copy.deepcopy(api.job)
+    page.locator("#nick").fill("AutoSavedPlayer")
+    wait_for_ui(page, "state.nickname === 'AutoSavedPlayer' && !characterDraft().dirty.nickname")
+    assert api.player_values["nickname"] == "AutoSavedPlayer"
+    assert page.locator("#profileSaveStatus").is_hidden()
+    assert page.locator("#profileSaveRetry").is_hidden()
+    png = io.BytesIO()
+    Image.new("RGBA", (64, 64), (70, 120, 200, 255)).save(png, "PNG")
+    page.locator("#skinPick").set_input_files({"name": "autosave-skin.png", "mimeType": "image/png", "buffer": png.getvalue()})
+    wait_for_ui(page, "state.skin === true && !characterDraft().file")
+    page.locator("#skinModel").select_option("slim")
+    wait_for_ui(page, "state.model === 'slim' && !characterDraft().dirty.model")
+    assert api.player_values["skin"] and api.player_values["model"] == "slim"
+    assert api.job == previous_job, "Character autosave replaced an unrelated operation"
+    assert not page.locator('[data-act="saveProfile"], #useFabricSkin').count()
+    heading = page.locator(".profile-heading").evaluate("""el => {
+      const h = el.querySelector('h3').getBoundingClientRect(), b = el.querySelector('button').getBoundingClientRect();
+      return {titleRight:h.right, titleBottom:h.bottom, buttonLeft:b.left, buttonTop:b.top};
+    }""")
+    assert heading["buttonLeft"] >= heading["titleRight"] - 1 or heading["buttonTop"] >= heading["titleBottom"] - 1, heading
+    page.evaluate("refresh()")
+    settle(page)
+    assert page.locator("#nick").input_value() == "AutoSavedPlayer"
+    assert page.locator("#skinModel").input_value() == "slim"
+    assert page.locator("#profileSaveStatus").is_hidden()
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-profile-autosaved.png")))
     return {"controls": controls, "sharingConflictAllowsLocalProfile": True,
-            "sharingConflictHidden": True, "unavailableSharingStatusVisible": True}
+            "sharingConflictHidden": True, "unavailableSharingStatusVisible": True,
+            "characterAutosave": True, "pickerInHeading": heading}
 
 
 def check_download_dock(page, api, output, label):

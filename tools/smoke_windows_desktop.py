@@ -1583,13 +1583,19 @@ def desktop(native, installed, root, timer, output, report, version, *, privacy_
         (data / "installer-privacy.json").write_bytes(privacy_choices)
     if language_choice is not None:
         (data / "installer-language.json").write_bytes(language_choice)
-    # Use the application's settings contract before startup so no automatic
-    # update or network-dependent game preparation is needed for this UI check.
+    # Seed an existing metadata-only profile for the native UI/installer check.
+    # Fresh-start built-in downloads have their own creation tests; this gate
+    # must keep measuring the desktop without depending on mod CDN availability.
+    profile_id = secrets.token_hex(16)
     with closing(sqlite3.connect(data / "settings.sqlite3")) as database:
         with database:
             database.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            database.execute("CREATE TABLE profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, loader TEXT NOT NULL)")
+            database.execute("INSERT INTO profiles VALUES (?, ?, ?, ?)", (profile_id, "Моя сборка", "1.20.1", "forge"))
             database.executemany("INSERT INTO settings VALUES (?, ?)", [
-                ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "1")])
+                ("checkUpdatesOnStart", "0"), ("autoUpdate", "0"), ("starterPending", "0"), ("active", profile_id)])
+    for kind in ("mods", "shaderpacks", "resourcepacks"):
+        (data / "instances" / profile_id / kind).mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ, LOCALAPPDATA=str(local))
     # Keep bounded, opt-in startup milestones after the temporary installation
     # is removed. The host never records URLs, tokens or profile paths here.

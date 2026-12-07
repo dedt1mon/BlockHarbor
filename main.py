@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from launcher import (
     aliases,
     build_archive,
+    builtin_mods,
     cards,
     catalog_batch,
     catalog_search,
@@ -46,6 +47,7 @@ from launcher import (
     platforms,
     privacy,
     preparation,
+    profile_autosave,
     room_bridge,
     skin_sync,
     skin_network,
@@ -103,6 +105,7 @@ STATIC = {
     "/experience.js": "experience.js",
     "/appearance.js": "appearance.js",
     "/settings-autosave.js": "settings-autosave.js",
+    "/profile-autosave.js": "profile-autosave.js",
     "/rtl.css": "rtl.css",
     "/experience.css": "experience.css",
     "/build-care.js": "build-care.js",
@@ -195,6 +198,7 @@ class App:
         self.lock = threading.RLock()
         self.settings_save_lock = threading.RLock()
         self.settings_save_sessions = {}
+        self.profile_autosave = profile_autosave.ProfileAutosave(self)
         self.catalog_lock = threading.Lock()
         self.catalog_search = catalog_search.SearchService(self.scope)
         self.jobs_lock = threading.Lock()
@@ -234,14 +238,57 @@ class App:
         self.coordinator.recover = self._recover_shared_state
 
     def initialize_first_run(self):
-        """Create only metadata on a fresh desktop install; game files wait for Play."""
+        """Create metadata immediately; prepare built-in mods after the window opens."""
         with self.coordinator.operation(), self.store.connection() as db:
             pending = db.execute("SELECT value FROM settings WHERE key='starterPending'").fetchone()
             if not pending or pending[0] != "1":
                 return
             if not db.execute("SELECT 1 FROM profiles LIMIT 1").fetchone():
-                self.store._create(db, "Моя сборка", "1.20.1", "forge")
+                pid = self.store._create(db, "Моя сборка", "1.20.1", "forge")
+                db.execute("REPLACE INTO settings VALUES ('starterComponentsPending', ?)", (pid,))
             db.execute("REPLACE INTO settings VALUES ('starterPending', '0')")
+
+    def start_starter_components_in_background(self):
+        """One deferred attempt per desktop opening, with durable retry after failure."""
+        def schedule():
+            with self.lock:
+                pid = self.store.get("starterComponentsPending")
+                if not pid or self.job_snapshot()["busy"]:
+                    return
+                profiles = {row["id"]: row for row in self.store.all()}
+                if pid not in profiles:
+                    try:
+                        with self.coordinator.registry(), lifecycle.guard():
+                            self.require_mutations_allowed()
+                            self.coordinator._require_no_update()
+                            with self.store.connection() as db:
+                                db.execute("DELETE FROM settings WHERE key='starterComponentsPending' AND value=?", (pid,))
+                    except (ValueError, lifecycle.OperationCancelled):
+                        pass  # Keep the request until the next desktop opening.
+                    return
+                if self.profile_running(pid):
+                    return
+
+                def prepare(status):
+                    # A second window may have finished the same request while
+                    # this job waited for the shared game-files operation lock.
+                    if self.store.get("starterComponentsPending") != pid:
+                        return "Встроенные компоненты сборки готовы."
+                    profile = self.store.profile(pid)
+                    builtin_mods.prepare(self.store.root, self.store.folder(pid),
+                                         profile["version"], profile["loader"], status=status)
+                    with lifecycle.guard(), self.store.connection() as db:
+                        db.execute("DELETE FROM settings WHERE key='starterComponentsPending' AND value=?", (pid,))
+                    return {"ok": True, "message": "Встроенные компоненты начальной сборки готовы.", "profileId": pid}
+
+                try:
+                    self.start_job(prepare, profile=pid, cancellable=True)
+                except (ValueError, lifecycle.OperationCancelled):
+                    pass  # Closing, updater handoff or another job can win startup.
+        try:
+            return self.later(0, schedule)
+        except lifecycle.OperationCancelled:
+            return None
 
     def start_steam(self):
         # An earlier release started Steam unconditionally. Missing consent is
@@ -598,6 +645,7 @@ class App:
             folder, version, loader, sizes={row["size"] for row in content["mods"]}
         )
         managed = skin_sync.managed_files(folder, version, loader, content["mods"])
+        managed.update(builtin_mods.managed_files(folder, version, loader, content["mods"]))
         if ready:
             managed.update(e4steam.protected_names(version, loader))
         if folder and room_bridge.installed(folder):
@@ -1181,6 +1229,10 @@ class App:
         return {"job": jid}
 
     def save_appearance(self, params, uploaded):
+        if params.get("skinDestination") == "profile":
+            return self.profile_autosave.save(params, uploaded)
+        if "profileSession" in params or "profileRevision" in params:
+            raise ValueError("Некорректный запрос автосохранения профиля.")
         store = self.store
         model = params.get("model", store.get("model", "classic"))
         skins._check_model(model)
@@ -1212,20 +1264,6 @@ class App:
             if uploaded or current.is_file()
             else None
         )
-        if params.get("skinDestination") == "profile":
-            # Player identity belongs to the launcher profile. Saving it must
-            # work before any build exists and while a different game is open.
-            # Compatible builds receive the saved skin during their next launch.
-            def save_player(status):
-                values = {"nickname": nick, "realName": real or "", "model": model}
-                if pixels:
-                    values["skinDigest"] = skins.save_texture(store.root, pixels)
-                store.set_many(values)
-                self.experience.sync_game_wardrobes()
-                return "Успешно сохранено"
-
-            return self.start_job(save_player)
-
         profile = store.profile(params["id"])
         version, loader = profile["version"], profile["loader"]
         convert = bool(
@@ -1440,23 +1478,18 @@ class App:
                     return {"ok": True, "message": "Создана отдельная тестовая сборка Cleanroom.", "profileId": result["id"]}
 
                 return self.start_job(create_cleanroom, cancellable=True)
-            if e4steam.support(version, loader):
+            if builtin_mods.supported(version, loader):
 
-                def create_with_steam(status):
+                def create_with_components(status):
                     def prepare(folder):
-                        status("Готовим компоненты для игры с друзьями…")
-                        e4steam.ensure_if_supported(
-                            folder,
-                            version,
-                            loader,
-                            status,
-                            cache_dir=s.root / "steam-mod-cache",
-                        )
+                        builtin_mods.prepare(s.root, folder, version, loader, status=status)
 
-                    s.create(name, version, loader, prepare=prepare)
-                    return "Сборка создана. Игра с друзьями готова."
+                    pid = s.create(name, version, loader, prepare=prepare)
+                    if allow_without_steam:
+                        e4steam.acknowledge_notice(s, pid, version, loader)
+                    return {"ok": True, "message": "Сборка создана. Встроенные компоненты готовы.", "profileId": pid}
 
-                return self.start_job(create_with_steam)
+                return self.start_job(create_with_components, cancellable=True)
             pid = s.create(name, version, loader)
             if allow_without_steam:
                 e4steam.acknowledge_notice(s, pid, version, loader)
@@ -1517,6 +1550,8 @@ class App:
             if p["kind"] == "mods":
                 profile = s.profile(p["id"])
                 version, loader = profile["version"], profile["loader"]
+                if p["name"] in builtin_mods.managed_files(s.folder(p["id"]), version, loader):
+                    raise ValueError("Этот файл входит во встроенные компоненты выбранной сборки.")
                 if p["name"] == room_bridge.FILENAME and room_bridge.installed(s.folder(p["id"])):
                     raise ValueError("Этот компонент передаёт лаунчеру состояние комнаты Steam.")
                 if skin_sync.managed_file(
@@ -1826,6 +1861,10 @@ class App:
                 ):
                     room_bridge.prepare(folder, pro["version"], pro["loader"])
                 def prepare_wardrobe(loader_version=None):
+                    # Creation may already have installed the selector. Its
+                    # loader failure must not be swallowed as an optional skin
+                    # warning while leaving an incompatible active JAR behind.
+                    builtin_mods.require_loader(folder, pro["version"], pro["loader"], loader_version)
                     return self.experience.prepare_game_wardrobe(
                         pro["id"], status=status, player_name=target,
                         player_id=game._java_offline_uuid(target) if mode == "local" else (session or {}).get("id") if mode == "direct" else None,
@@ -2477,6 +2516,13 @@ class Handler(BaseHTTPRequestHandler):
                         preview, format="PNG"
                     )
                     return self.reply(200, preview.getvalue(), "image/png")
+                if parameters.get("skinDestination") == "profile":
+                    revision = parameters.get("profileRevision")
+                    if revision is not None:
+                        if not re.fullmatch(r"[1-9][0-9]{0,15}", revision):
+                            raise ValueError("Некорректный запрос автосохранения профиля.")
+                        parameters["profileRevision"] = int(revision)
+                    return self.reply(200, self.app.save_appearance(parameters, raw))
                 with self.app.lock, self.app.coordinator.operation():
                     self.app.require_mutations_allowed()
                     return self.reply(200, self.app.save_appearance(parameters, raw))
@@ -2640,6 +2686,7 @@ def run():
                 print(url, flush=True)
             else:
                 app.window.show(url)
+                app.start_starter_components_in_background()
                 app.start_steam_in_background()
                 app.updates.start_auto()
             if not app.closing.is_set():

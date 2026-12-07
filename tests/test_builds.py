@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from launcher import e4steam, game
+from launcher import builtin_mods, e4steam, game
 from main import App
 
 
@@ -65,7 +65,7 @@ class CreateBuildTests(unittest.TestCase):
         old = store.get("active")
         prior = set(store.instances.iterdir())
         wanted = dict(name="Остров", loader="forge", version="1.20.1")
-        with patch.object(e4steam, "ensure", side_effect=ValueError("Сбой загрузки")):
+        with patch.object(builtin_mods, "prepare", side_effect=ValueError("Сбой загрузки")):
             result = self.result(self.app.action("create", wanted))
         self.assertFalse(result["ok"])
         self.assertIn("Сбой загрузки", result["message"])
@@ -74,15 +74,15 @@ class CreateBuildTests(unittest.TestCase):
 
         entered, finish = threading.Event(), threading.Event()
 
-        def prepare(folder, version, loader, status, *, cache_dir):
+        def prepare(root, folder, version, loader, *, status):
             self.assertEqual((version, loader), ("1.20.1", "forge"))
-            self.assertEqual(cache_dir, store.root / "steam-mod-cache")
+            self.assertEqual(root, store.root)
             entered.set()
             self.assertTrue(finish.wait(5))
             (folder / "mods").mkdir()
             (folder / "mods" / "sample.jar").write_bytes(b"ready")
 
-        with patch.object(e4steam, "ensure", side_effect=prepare):
+        with patch.object(builtin_mods, "prepare", side_effect=prepare):
             job = self.app.action("create", wanted)
             try:
                 self.assertTrue(entered.wait(5))

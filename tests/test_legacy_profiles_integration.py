@@ -259,7 +259,7 @@ class LegacyAcceptanceCliTests(unittest.TestCase):
                     patch("launcher.legacy_acceptance.prepare_data") as prepare, \
                     patch.object(main, "App", side_effect=AssertionError("ordinary GUI must not start")):
                 main.run()
-            prepare.assert_called_once_with(root, source_pid=None)
+            prepare.assert_called_once_with(root.resolve(), source_pid=None)
 
     def test_source_flag_alone_cannot_modify_a_build(self):
         with patch.object(sys, "argv", ["main.py", "--legacy-forge-source", "a" * 32]), \

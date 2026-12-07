@@ -430,6 +430,28 @@ def uninstall_app(folder, profile):
     assert not menu_shortcut(profile).exists() and not desktop_shortcut(profile).exists(), "App-only uninstall left its shortcuts"
 
 
+def wait_for_uninstall_finish(native, process, timer, profile):
+    # This is the MUI_UNPAGE_FINISH heading in both the pinned stable 2.7.14
+    # installer and the profile-generated Development catalog. The earlier
+    # confirmation also says "будут удалены.", so a body substring is unsafe.
+    title = profile.display_name + " удалён"
+
+    def find():
+        if process.poll() is not None:
+            raise RuntimeError("Owned full-uninstall wizard exited before its finish page")
+        for window in native.windows(process):
+            # Native.controls includes visible controls only. Require the
+            # exact heading and wait until its actual Finish button is ready.
+            if not any(row["text"] == title for row in native.controls(window)):
+                continue
+            button = native.user.GetDlgItem(window, 1)
+            if button and native.user.IsWindowVisible(button) and native.user.IsWindowEnabled(button):
+                return window
+        return None
+
+    return timer.wait(find, "Owned full-uninstall finish page did not appear", 45)
+
+
 def full_uninstall(native, folder, profile, data, ownership):
     require_owned_data(data, ownership)
     verify_registration(profile, folder, STABLE_VERSION)
@@ -453,7 +475,7 @@ def full_uninstall(native, folder, profile, data, ownership):
         require_owned_data(data, ownership)
         verify_registration(profile, folder, STABLE_VERSION)
         native.click(native.user.GetDlgItem(window, 1))
-        window = page_with("удалены.")
+        window = wait_for_uninstall_finish(native, process, timer, profile)
         assert not os.path.lexists(data), "Full uninstall left its owned data root"
         assert not (folder / "BlockHarbor.exe").exists() and not registered(profile), "Full uninstall left application or registration"
         assert not menu_shortcut(profile).exists() and not desktop_shortcut(profile).exists(), "Full uninstall left its own shortcuts"

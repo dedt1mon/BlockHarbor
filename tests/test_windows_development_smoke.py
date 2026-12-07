@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 from collections import UserDict
 from pathlib import Path
 import tempfile
@@ -14,6 +15,7 @@ import warnings
 from zipfile import ZipFile
 
 from launcher import product
+from tools.installer_localization import read_catalog
 from tools import smoke_windows_development as smoke
 
 
@@ -77,6 +79,93 @@ class PackagedRuntimeStartupTests(unittest.TestCase):
             request = opener.open.call_args.args[0]
             self.assertEqual(request.full_url, "http://127.0.0.1:43123/api/state")
             self.assertEqual(request.get_header("Authorization"), "Bearer " + "a" * 48)
+
+
+class FullUninstallTransitionTests(unittest.TestCase):
+    def exercise(self, profile, body, *, leave_data=False):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder, data = root / "installed", root / profile.data_directory
+            folder.mkdir()
+            executable = folder / "BlockHarbor.exe"
+            executable.write_bytes(b"owned application fixture")
+            ownership = smoke.prepare_data(data)
+            shortcuts = [root / "menu.lnk", root / "desktop.lnk"]
+            for link in shortcuts:
+                link.write_bytes(b"owned shortcut fixture")
+            catalog = read_catalog(profile=profile.name)["ru"]
+            state = {"page": "choices", "pending": False, "polls": 0, "closed": False, "removed": False}
+            process = Mock(returncode=0)
+            process.poll.side_effect = lambda: 0 if state["closed"] else None
+            native = Mock()
+
+            def windows(_process):
+                if state["pending"]:
+                    state["polls"] += 1
+                    state["page"] = ("confirmation", "progress", "finish-disabled", "finish")[min(state["polls"], 4) - 1]
+                    if state["polls"] == 3:
+                        if not leave_data:
+                            shutil.rmtree(data)
+                        executable.unlink()
+                        for link in shortcuts:
+                            link.unlink()
+                        state["removed"] = True
+                return [10]
+
+            def controls(_window):
+                if state["page"] == "choices":
+                    texts = [catalog["RemoveApp"], catalog["RemoveAll"]]
+                elif state["page"] == "confirmation":
+                    texts = [catalog["RemoveAllSummary"]]
+                elif state["page"] == "progress":
+                    texts = ["Удаление файлов…"]
+                else:
+                    texts = [catalog["RemovedTitle"], catalog[body]]
+                return [{"hwnd": 20 + index, "text": text} for index, text in enumerate(texts)]
+
+            def click(_button):
+                if state["page"] == "choices":
+                    state["page"] = "confirmation"
+                elif state["page"] == "confirmation":
+                    # Native.click posts input; the old page remains visible.
+                    state["pending"] = True
+                else:
+                    self.assertEqual(state["page"], "finish", "Clicked before the native finish button became enabled")
+                    state["closed"] = True
+
+            native.windows.side_effect = windows
+            native.controls.side_effect = controls
+            native.control.side_effect = lambda window, text: smoke.Native.control(native, window, text)
+            native.click.side_effect = click
+            native.send.return_value = 1
+            native.user.GetDlgItem.return_value = 11
+            native.user.IsWindowVisible.return_value = True
+            native.user.IsWindowEnabled.side_effect = lambda _button: state["page"] == "finish"
+            with patch.object(smoke.subprocess, "Popen", return_value=process), \
+                    patch.object(smoke, "verify_registration"), \
+                    patch.object(smoke, "registered", side_effect=lambda _profile: {} if state["removed"] else {"owned": True}), \
+                    patch.object(smoke, "menu_shortcut", return_value=shortcuts[0]), \
+                    patch.object(smoke, "desktop_shortcut", return_value=shortcuts[1]), \
+                    patch.object(smoke, "kill_owned"), \
+                    patch.object(smoke.time, "sleep"):
+                if leave_data:
+                    with self.assertRaisesRegex(AssertionError, "left its owned data root"):
+                        smoke.full_uninstall(native, folder, profile, data, ownership)
+                    self.assertFalse(state["closed"], "Failed data-removal assertion must not click Finish")
+                else:
+                    smoke.full_uninstall(native, folder, profile, data, ownership)
+                    self.assertTrue(state["closed"])
+                    self.assertFalse(data.exists())
+                self.assertEqual(state["polls"], 4, "Must pass the stale confirmation and disabled finish states")
+
+    def test_stale_confirmation_is_not_finished_for_either_product_or_cleanup_result(self):
+        for profile in (smoke.STABLE, smoke.DEVELOPMENT):
+            for body in ("RemovedAllBody", "RemoteRetainedBody"):
+                with self.subTest(profile=profile.name, body=body):
+                    self.exercise(profile, body)
+
+    def test_true_finish_page_does_not_replace_actual_data_removal_assertion(self):
+        self.exercise(smoke.DEVELOPMENT, "RemoteRetainedBody", leave_data=True)
 
 
 class PinnedStableInputTests(unittest.TestCase):

@@ -13,6 +13,28 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Подготавливаются отдельные библиотеки запуска…": {
+        "en": "Preparing separate launch libraries…",
+        "de": "Separate Startbibliotheken werden vorbereitet…",
+        "es": "Preparando bibliotecas de inicio separadas…",
+        "fr": "Préparation des bibliothèques de lancement séparées…",
+        "pt-BR": "Preparando bibliotecas de inicialização separadas…",
+        "pl": "Przygotowywanie oddzielnych bibliotek uruchomienia…",
+        "zh-CN": "正在准备独立的启动库…",
+        "ja": "分離した起動ライブラリを準備中…",
+        "ar": "جارٍ تجهيز مكتبات تشغيل منفصلة…"
+    },
+    "Этот способ запуска использует обычные библиотеки.": {
+        "en": "This launch method uses the standard library files.",
+        "de": "Diese Startmethode verwendet die üblichen Bibliotheksdateien.",
+        "es": "Este método de inicio utiliza los archivos de biblioteca habituales.",
+        "fr": "Cette méthode de lancement utilise les fichiers de bibliothèque habituels.",
+        "pt-BR": "Este método de inicialização usa os arquivos de biblioteca habituais.",
+        "pl": "Ten sposób uruchamiania korzysta ze zwykłych plików bibliotek.",
+        "zh-CN": "此启动方式使用常规库文件。",
+        "ja": "この起動方法では通常のライブラリファイルを使用します。",
+        "ar": "تستخدم طريقة التشغيل هذه ملفات المكتبات المعتادة."
+    },
     "Создаём отдельную сборку из сохранённых файлов…": {
         "en": "Creating a separate instance from the saved files…",
         "de": "Separate Instanz wird aus den gespeicherten Dateien erstellt…",

@@ -54,7 +54,9 @@ class RunSnapshotFixture(FixtureAPI):
         self.copy_name = ""
         self.new_profiles = []
         self.active_copy = None
-        self.runs = [captured(0), captured(1), captured(2, capture="unavailable", reason="unsupported-launch-mode",
+        self.runs = [captured(0, execution={"status": "isolated", "scope": "classpath", "revisionId": "9" * 64,
+                                          "fileCount": 4, "byteCount": 8192}),
+                     captured(1), captured(2, capture="unavailable", reason="unsupported-launch-mode",
                                                      snapshotId=None, runtime=None, fileCount=None, byteCount=None,
                                                      copy={"available": False, "reason": "snapshot-unavailable"})]
 
@@ -219,19 +221,31 @@ def run_case(browser, output, width, height, scale):
         copy_button_heights = page.locator('[data-run-snapshot-copy]').evaluate_all(
             "nodes => nodes.map(node => node.getBoundingClientRect().height)")
         assert all(value >= 44 for value in copy_button_heights), copy_button_heights
+        assert page.locator('[data-run-execution="isolated"]').all_inner_texts() == ["Отдельные библиотеки запуска"]
+        assert page.locator('[data-run-execution="unconfirmed"]').count() == 2
+        assert "Изоляция библиотек не подтверждена" in page.locator('.run-snapshots').inner_text()
+        assert "Отдельные библиотеки не закрепляют Java, моды и мир игры." in page.locator('.run-snapshots').inner_text()
+        assert "9" * 64 not in page.locator('.run-snapshots').inner_text()
+        check("execution-classpath-scope")
         screenshot("panel")
 
         # A real state refresh must update content, while user text remains text.
         previous_reads = api.state_reads
         api.profile["name"] = 'Аврора <img src=x onerror="alert(1)">'
         api.runs[0]["fileCount"] = 27
+        execution = api.runs[0]["execution"]
+        api.runs[0]["execution"] = {"status": "unconfirmed"}
         page.locator('[data-act="refreshRunSnapshots"]').click()
         wait_for_ui(page, "document.querySelector('.run-snapshot-card').innerText.includes('27')")
         assert api.state_reads > previous_reads
         assert '<img src=x onerror="alert(1)">' in page.locator('.run-snapshot-card').first.inner_text()
         assert page.locator('.run-snapshots img, .run-snapshots script').count() == 0
         check("refresh-and-escaping")
+        assert page.locator('[data-run-execution="isolated"]').count() == 0
+        assert page.locator('[data-run-execution="unconfirmed"]').count() == 3
+        check("execution-unconfirmed-on-refresh")
         api.profile["name"] = "Сборка Аврора"
+        api.runs[0]["execution"] = execution
         page.locator('[data-act="refreshRunSnapshots"]').click()
         settle(page)
 

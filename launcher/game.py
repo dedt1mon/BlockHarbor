@@ -1377,7 +1377,7 @@ def launch(
     nickname: str = "",
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1390,7 +1390,8 @@ def launch(
         )
     if nickname and nickname != session["name"]:
         return launch_local(cache, instance, nickname, memory_mb, status,
-                            before_start=before_start, prepared=prepared, capture=capture)
+                            before_start=before_start, prepared=prepared, capture=capture,
+                            execution_factory=execution_factory)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1414,6 +1415,7 @@ def launch(
         before_start=before_start,
         prepared=prepared,
         capture=capture,
+        execution_factory=execution_factory,
     )
 
 
@@ -1423,7 +1425,7 @@ def launch_local(
     nickname: str,
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1445,7 +1447,27 @@ def launch_local(
         before_start=before_start,
         prepared=prepared,
         capture=capture,
+        execution_factory=execution_factory,
     )
+
+
+def _execution_command(installed, original_cache, frozen_metadata, options):
+    """Use frozen version JSON while retaining the original Java installation.
+
+    The classpath and logging configuration use the private input root. Java,
+    instance files and per-run natives keep their existing owners; the revision
+    preparer explicitly restores only --assetsDir to the shared asset cache.
+    """
+    import minecraft_launcher_lib as mc
+
+    options = {**options, "jvmArguments": list(options["jvmArguments"])}
+    if not options.get("executablePath"):
+        metadata = _launch_metadata(frozen_metadata, installed)
+        component = (metadata.get("javaVersion") or {}).get("component")
+        options["executablePath"] = (
+            mc.runtime.get_executable_path(component, original_cache) if component else None
+        ) or options.get("defaultExecutablePath", "java")
+    return _minecraft_command(installed, frozen_metadata, options)
 
 
 def _start_java(
@@ -1458,7 +1480,7 @@ def _start_java(
     xuid: str,
     memory_mb: int,
     status: Status,
-    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
@@ -1475,7 +1497,7 @@ def _start_java(
             "cleanroomRecipe": prepared.cleanroom_recipe, "javaVersion": prepared.java_version,
         }
     else:
-        if capture is not None:
+        if capture is not None or execution_factory is not None:
             raise ValueError("Для снимка запуска нужна запись завершённой подготовки сборки.")
         record = _record(instance)
     if record.get("cache") != str(cache) or not record.get("id"):
@@ -1510,10 +1532,42 @@ def _start_java(
     if record.get("loader") == "cleanroom":
         from . import cleanroom
         options["jvmArguments"].extend(cleanroom.launch_options(record))
-    try:
-        command = _minecraft_command(installed, cache, options)
-    except BaseException:
+    lease = revision = None
+    child_environment = None
+
+    def discard_unstarted():
+        if lease is not None:
+            lease.abort_before_spawn()
         shutil.rmtree(natives, ignore_errors=True)
+
+    try:
+        if execution_factory is not None:
+            from . import execution_revision
+            status("Подготавливаются отдельные библиотеки запуска…")
+            lease = execution_factory()
+            # These exact environment values are also passed to Popen. A later
+            # process-global environment change cannot inject a new classpath.
+            child_environment = dict(os.environ)
+            def revision_command(frozen):
+                # Validate the final Windows command length, including runtime
+                # credentials, without storing those arguments in the manifest.
+                return [arg.replace("${clientid}", client_id).replace("${auth_xuid}", xuid)
+                        for arg in _execution_command(installed, cache, frozen, options)]
+            try:
+                revision = execution_revision.prepare(
+                    lease.directory, cache, revision_command,
+                    runtime=prepared.runtime_identity(), environment=child_environment,
+                )
+            except execution_revision.UnsupportedExecutionRevision:
+                # Unsupported command forms retain ordinary Play. Corrupt
+                # inputs and I/O failures deliberately do not enter this path.
+                lease.abort_before_spawn()
+                lease = None
+                child_environment = None
+                status("Этот способ запуска использует обычные библиотеки.")
+        command = revision.command if revision is not None else _minecraft_command(installed, cache, options)
+    except BaseException:
+        discard_unstarted()
         raise
     # Launcher-lib 8 leaves these placeholders unresolved in modern release metadata.
     command = [
@@ -1540,10 +1594,13 @@ def _start_java(
             if captured is not None:
                 captured.recheck()
             lifecycle.check()
+        if revision is not None:
+            revision.verify()
     except BaseException:
-        shutil.rmtree(natives, ignore_errors=True)
+        discard_unstarted()
         raise
     # The game writes logs/latest.log. Never log the command line which includes a token.
+    process = None
     try:
         from .diagnostics import game_stderr
         with game_stderr(instance) as stderr, lifecycle.guard():
@@ -1558,6 +1615,8 @@ def _start_java(
             # must not bypass the last compatibility guard for a built-in mod
             # changed during capture/recheck, even when its snapshot is lost.
             builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
+            if lease is not None:
+                lease.arm(revision)
             process = subprocess.Popen(
                 command,
                 cwd=instance,
@@ -1565,15 +1624,25 @@ def _start_java(
                 stdout=subprocess.DEVNULL,
                 stderr=stderr,
                 creationflags=flags,
+                **({"env": child_environment} if revision is not None else {}),
             )
+            if lease is not None:
+                # attach never checks cancellation or raises on journal I/O:
+                # the durable pending record already protects the live child.
+                lease.attach(process)
     except FileNotFoundError:
-        shutil.rmtree(natives, ignore_errors=True)
-        raise RuntimeError(
-            "Исполняемый файл Java не найден. Проверь подключение и снова нажми «Играть» для восстановления файлов."
-        ) from None
+        if process is None:
+            discard_unstarted()
+            raise RuntimeError(
+                "Исполняемый файл Java не найден. Проверь подключение и снова нажми «Играть» для восстановления файлов."
+            ) from None
     except BaseException:
-        shutil.rmtree(natives, ignore_errors=True)
-        raise
+        if process is None:
+            discard_unstarted()
+            raise
+        # A returned child must reach the caller even if a context finalizer
+        # fails. Pending ownership already retains its inputs; do not remove
+        # its natives or lose the only Popen handle after a successful spawn.
     scope = lifecycle.current_scope()
     def clean_natives():
         while process.poll() is None:
@@ -1586,11 +1655,20 @@ def _start_java(
             return
         if natives.resolve().parent == native_root.resolve() and not natives.is_symlink():
             shutil.rmtree(natives, ignore_errors=True)
-    threading.Thread(target=clean_natives, daemon=True, name="blockharbor-native-files").start()
+    try:
+        threading.Thread(target=clean_natives, daemon=True, name="blockharbor-native-files").start()
+    except RuntimeError:
+        # Failure to start optional cleanup cannot hide an already running
+        # child. The next idle launch can clean these private native files.
+        pass
     try:
         exit_code = process.wait(timeout=1.25)
     except subprocess.TimeoutExpired:
         return process
+    if lease is not None:
+        # A child may exit before its birth time can be observed. The exact
+        # Popen handle now proves it finished, resolving a pending handoff.
+        lease.attach(process)
     if isinstance(exit_code, int) and exit_code != 0:
         log = instance / "logs" / "latest.log"
         detail = (

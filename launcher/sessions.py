@@ -96,7 +96,9 @@ def process_identity(pid):
         kernel.GetExitCodeProcess.restype = wintypes.BOOL
         handle = kernel.OpenProcess(0x1000, False, pid)
         if not handle:
-            return {"pid": pid, "birth": "unknown"} if ctypes.get_last_error() == 5 else None
+            # Only an absent/invalid PID proves exit. Resource exhaustion and
+            # other query failures must not release a surviving game's files.
+            return None if ctypes.get_last_error() == 87 else {"pid": pid, "birth": "unknown"}
         try:
             code = wintypes.DWORD()
             if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:
@@ -465,6 +467,9 @@ class SessionCoordinator:
         self.session = secrets.token_hex(12)
         self.owner = process_identity(os.getpid())
         self.claims = {}
+        # Development may supplement lost session rows from durable execution
+        # journals. Stable never installs a provider or changes its disk schema.
+        self.supplemental_runs = None
         self.guard_paths = set()
         self.record_lock = threading.RLock()
         self.thread_lock = threading.RLock()
@@ -671,25 +676,88 @@ class SessionCoordinator:
         A live owner retains its reservation until its process observer releases
         it; after owner exit only genuinely surviving processes retain slots.
         """
-        return [run for row, live in self._records() for run in self._runs(row, live)
+        runs = [run for row, live in self._records() for run in self._runs(row, live)]
+        return [run for run in self._merge_runs(runs)
                 if profile_id is None or run["profile"] == profile_id]
+
+    def _merge_runs(self, runs):
+        provider = getattr(self, "supplemental_runs", None)
+        if provider is None:
+            return runs
+        supplemental = provider()
+        if not isinstance(supplemental, list) or len(supplemental) > MAX_RUNS * 32:
+            raise ValueError("Не удалось проверить дополнительные записи запущенных игр.")
+        by_binding = {}
+        for run in runs:
+            if not isinstance(run.get("session"), str) or not re.fullmatch(r"[a-f0-9]{24}", run["session"]):
+                continue  # Preserve old/corrupt reservations without guessing a match.
+            key = tuple(run.get(field) for field in ("runId", "profile", "slot", "session"))
+            by_binding.setdefault(key, []).append(run)
+        for extra in supplemental:
+            process = extra.get("process") if isinstance(extra, dict) else None
+            if (not isinstance(extra, dict)
+                    or not {"runId", "profile", "slot", "stage", "process", "session", "ownerLive", "processAlive"}.issubset(extra)
+                    or any(not isinstance(extra.get(key), str) or not _PROFILE_ID.fullmatch(extra[key]) for key in ("runId", "profile"))
+                    or type(extra.get("slot")) is not int or not 0 <= extra["slot"] < MAX_RUNS
+                    or not isinstance(extra.get("stage"), str)
+                    or extra.get("stage") not in {"preparing", "game", "prism"}
+                    or type(extra.get("ownerLive")) is not bool or type(extra.get("processAlive")) is not bool
+                    or extra.get("processAlive") and process is None
+                    or (extra.get("session") is not None and (not isinstance(extra["session"], str) or not re.fullmatch(r"[a-f0-9]{24}", extra["session"])))
+                    or (process is not None and (not isinstance(process, dict) or set(process) != {"pid", "birth"}
+                        or type(process.get("pid")) is not int or not 0 < process["pid"] < 2**32
+                        or not isinstance(process.get("birth"), str) or not 0 < len(process["birth"]) <= 128))):
+                raise ValueError("Не удалось проверить дополнительные записи запущенных игр.")
+            supplied = extra.get("execution")
+            extra = {key: extra[key] for key in ("runId", "profile", "slot", "stage", "process", "session", "ownerLive", "processAlive")}
+            if process is not None:
+                extra["process"] = dict(process)
+            key = tuple(extra[field] for field in ("runId", "profile", "slot", "session"))
+            original = None if extra["session"] is None else next((run for run in by_binding.get(key, ())
+                             if run.get("process") == process or run.get("process") is None or process is None), None)
+            execution = None
+            if (isinstance(supplied, dict) and set(supplied) == {"status", "scope", "revisionId", "fileCount", "byteCount"}
+                    and supplied.get("status") == "isolated" and supplied.get("scope") == "classpath"
+                    and isinstance(supplied.get("revisionId"), str) and re.fullmatch(r"[a-f0-9]{64}", supplied["revisionId"])
+                    and type(supplied.get("fileCount")) is int and 1 <= supplied["fileCount"] <= 4096
+                    and type(supplied.get("byteCount")) is int and 0 <= supplied["byteCount"] <= 8 * 1024**3
+                    and extra["processAlive"] and extra["stage"] == "game" and process is not None and process["birth"] != "unknown"):
+                execution = dict(supplied)
+            if original is None:
+                if execution is not None:
+                    extra["execution"] = execution
+                runs.append(extra)
+                by_binding.setdefault(key, []).append(extra)
+                continue
+            if original.get("process") is None and process is not None:
+                original.update({key: extra[key] for key in ("process", "processAlive", "stage")})
+            else:
+                original["processAlive"] = original["processAlive"] or extra["processAlive"]
+                if original["stage"] == "preparing" and extra["stage"] == "game":
+                    original["stage"] = "game"
+            original["ownerLive"] = original["ownerLive"] or extra["ownerLive"]
+            if execution is not None and original.get("process") == process:
+                original["execution"] = execution
+        return runs
 
     def snapshot(self):
         launchers, profiles, preparing, counts = 0, set(), set(), {}
+        runs = []
         for row, live in self._records():
             if live:
                 launchers += 1
-            for run in self._runs(row, live):
-                pid = run["profile"]
-                profiles.add(pid)
-                if run["stage"] == "game":
-                    # Preparing and Prism waiting claims protect files but are
-                    # not open Minecraft windows. Identity-less owned records
-                    # remain conservative until the owner's observer cleans up.
-                    if run["processAlive"] or live and run["process"] is None:
-                        counts[pid] = counts.get(pid, 0) + 1
-                else:
-                    preparing.add(pid)
+            runs.extend(self._runs(row, live))
+        for run in self._merge_runs(runs):
+            pid = run["profile"]
+            profiles.add(pid)
+            if run["stage"] == "game":
+                # Preparing and Prism waiting claims protect files but are
+                # not open Minecraft windows. Identity-less owned records
+                # remain conservative until the owner's observer cleans up.
+                if run["processAlive"] or run["ownerLive"] and run["process"] is None:
+                    counts[pid] = counts.get(pid, 0) + 1
+            else:
+                preparing.add(pid)
         return {"runningProfiles": sorted(profiles), "runningCounts": counts,
                 "preparingProfiles": sorted(preparing), "launcherCount": launchers}
 

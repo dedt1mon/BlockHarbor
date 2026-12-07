@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from unittest.mock import patch
 import minecraft_launcher_lib as mc
 
 import main
-from launcher import builtin_mods, e4steam, game, lifecycle, prism, product, run_manifest, skin_network
+from launcher import builtin_mods, e4steam, execution_lifecycle, game, lifecycle, prism, product, run_manifest, skin_network
 
 
 BUILD_ID = "1234567890abcdef1234567890abcdef12345678"
@@ -46,6 +47,13 @@ class RunCaptureLaunchTests(unittest.TestCase):
         self.privacy = self.enterContext(patch.object(skin_network, "enforce_privacy", return_value=False))
         self.loader_guard = self.enterContext(patch.object(builtin_mods, "require_loader"))
         self.enterContext(patch.object(mc.natives, "extract_natives"))
+        self.actual_minecraft_command = game._minecraft_command
+        self.actual_execution_factory = main.App._execution_factory
+        # These M1a fixtures intentionally install only an identity stamp and
+        # exercise selected-input capture, not a complete runtime installation.
+        # Keep that boundary explicit on Windows, where M1c is automatic. The
+        # dedicated test below restores the real factory and command builder.
+        self.enterContext(patch.object(main.App, "_execution_factory", return_value=None))
         self.enterContext(patch.object(game, "_minecraft_command", return_value=["fixture-java", "fixture.Main"]))
         self.installs = self.enterContext(patch.object(game, "install", side_effect=self.install))
         self.children = []
@@ -279,6 +287,124 @@ class RunCaptureLaunchTests(unittest.TestCase):
         reopened = self.new_app(self.app.store.root)
         after = self.rows(reopened)[0]
         self.assertEqual(after, before)
+
+    def test_main_play_uses_private_classpath_and_reopening_keeps_live_revision_slot(self):
+        cache = self.app.store.root / "game-cache"
+        installed = "fabric-loader-0.16.10-1.20.1"
+        library = "libraries/fixture/loader/1/loader-1.jar"
+        client = "versions/1.20.1/1.20.1.jar"
+        library_bytes, client_bytes = mod_bytes("runtime library"), mod_bytes("runtime client")
+        seen = {}
+        factory_calls = []
+
+        def put(relative, raw):
+            target = cache / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+
+        def install_runtime(version, loader, actual_cache, folder, status):
+            self.assertEqual(actual_cache, cache)
+            result = self.install(version, loader, actual_cache, folder, status)
+            put("versions/1.20.1/1.20.1.json", json.dumps({
+                "id": "1.20.1", "type": "release", "mainClass": "net.minecraft.client.main.Main",
+                "assets": "5", "assetIndex": {"id": "5"},
+                "libraries": [{"name": "fixture:loader:1", "downloads": {
+                    "artifact": {"path": library.removeprefix("libraries/")}}}],
+                "arguments": {
+                    "jvm": ["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"],
+                    "game": ["--username", "${auth_player_name}", "--gameDir", "${game_directory}",
+                             "--assetsDir", "${assets_root}"]},
+            }).encode("utf-8"))
+            put(f"versions/{installed}/{installed}.json", json.dumps({
+                "id": installed, "inheritsFrom": "1.20.1", "jar": "1.20.1",
+                "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient", "libraries": [],
+            }).encode("utf-8"))
+            put(library, library_bytes)
+            put(client, client_bytes)
+            return result
+
+        def force_supported_factory(app, prepared, run_id, profile_id, slot):
+            # Exercise the actual product factory on both CI hosts. Restore
+            # the real platform before preparation/command/process I/O; never
+            # change os.name or replace the lifecycle service with a stand-in.
+            with patch.object(main.sys, "platform", "win32"), \
+                    patch.object(main.platform, "machine", return_value="AMD64"):
+                factory = self.actual_execution_factory(app, prepared, run_id, profile_id, slot)
+            self.assertIsNotNone(factory)
+            factory_calls.append((run_id, profile_id, slot))
+            return factory
+
+        def spawn_private_command(command, **kwargs):
+            # This test covers App -> game -> real command preparation. The
+            # separate JVM smoke verifies Java's actual late class/resource reads.
+            self.assertIn("net.fabricmc.loader.impl.launch.knot.KnotClient", command)
+            directories = list((self.app.store.root / execution_lifecycle.DIRECTORY).iterdir())
+            self.assertEqual(len(directories), 1)
+            directory = directories[0]
+            inputs = directory / "inputs"
+            classpath = [Path(value) for value in command[command.index("-cp") + 1].split(os.pathsep)]
+            self.assertEqual(len(classpath), 2)
+            for path in classpath:
+                self.assertTrue(path.is_relative_to(inputs))
+                self.assertTrue(path.is_file())
+            self.assertEqual([path.read_bytes() for path in classpath], [library_bytes, client_bytes])
+            self.assertEqual(command[0], str(cache / "runtime" / "java.exe"))
+            self.assertEqual(command[command.index("--gameDir") + 1], str(self.folder))
+            self.assertEqual(command[command.index("--assetsDir") + 1], str(cache / "assets"))
+            self.assertEqual(kwargs["cwd"], self.folder)
+            owner = json.loads((directory / execution_lifecycle.MARKER).read_text("utf-8"))
+            self.assertEqual(owner["state"], "spawn-pending")
+            self.assertIsNone(owner["process"])
+            self.assertEqual((owner["profile"], owner["slot"]), (self.pid, 0))
+            manifest = json.loads((directory / "revision.json").read_text("utf-8"))
+            self.assertFalse(manifest["coverage"]["complete"])
+            self.assertFalse(manifest["shareable"])
+            self.assertEqual(owner["revision"]["fileCount"], len(manifest["files"]))
+            seen.update(directory=directory, classpath=classpath, revision=owner["revision"])
+            process = REAL_POPEN([sys.executable, "-c", "import time; time.sleep(120)"], **kwargs)
+            self.children.append(process)
+            return process
+
+        self.installs.side_effect = install_runtime
+        self.spawn.side_effect = spawn_private_command
+        with patch.object(main.App, "_execution_factory", new=force_supported_factory), \
+                patch.object(game, "_minecraft_command", new=self.actual_minecraft_command), \
+                patch.object(platform, "architecture", return_value=("64bit", "")), \
+                patch.dict(os.environ, {key: "" for key in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH")}):
+            result = self.play()
+            self.assertTrue(result["ok"], result)
+            self.spawn.assert_called_once()
+            self.assertEqual(len(factory_calls), 1)
+            row = self.rows()[0]
+            self.assertEqual(factory_calls[0], (row["runId"], self.pid, 0))
+            expected_execution = {"status": "isolated", "scope": "classpath", **seen["revision"]}
+            self.assertEqual(row["execution"], expected_execution)
+            self.assertEqual(row["capture"], "captured-before-start")
+            self.assertFalse(row["shareable"])
+            owner = json.loads((seen["directory"] / execution_lifecycle.MARKER).read_text("utf-8"))
+            self.assertEqual(owner["state"], "running")
+            self.assertEqual(owner["process"]["pid"], self.children[0].pid)
+            self.assertNotEqual(owner["process"]["birth"], "unknown")
+
+            put(library, mod_bytes("later cache change"))
+            self.app.close(timeout=3)
+            self.assertIsNone(self.children[0].poll())
+            reopened = self.new_app(self.app.store.root)
+            self.assertTrue(seen["directory"].is_dir())
+            self.assertEqual([path.read_bytes() for path in seen["classpath"]], [library_bytes, client_bytes])
+            after = self.rows(reopened)[0]
+            self.assertEqual((after["runId"], after["snapshotId"]), (row["runId"], row["snapshotId"]))
+            self.assertEqual(after["execution"], expected_execution)
+            runs = reopened.coordinator.active_runs(self.pid)
+            self.assertEqual(len(runs), 1)
+            self.assertEqual((runs[0]["runId"], runs[0]["slot"]), (row["runId"], 0))
+            self.assertTrue(runs[0]["processAlive"])
+            with reopened.coordinator.operation():
+                next_run = reopened.coordinator.claim(self.pid, concurrent=True)
+                try:
+                    self.assertEqual(reopened.coordinator.run_slot(next_run), 1)
+                finally:
+                    reopened.coordinator.release(next_run)
 
     def test_compact_state_and_read_only_comparison_expose_no_private_launch_data(self):
         self.app.store.set("mode", "direct")

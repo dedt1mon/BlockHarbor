@@ -16,7 +16,7 @@ import re
 import stat
 import threading
 
-from . import lifecycle, run_compare, run_manifest, run_materialize, sessions
+from . import execution_revision, lifecycle, run_compare, run_manifest, run_materialize, sessions
 
 
 _FORMAT = "BlockHarborRunRecord/1"
@@ -52,6 +52,18 @@ def _identity(value):
 
 def _known(identity):
     return identity is not None and identity["birth"] != "unknown"
+
+
+def _execution(value):
+    """Project only a confirmed, bounded classpath summary, never its paths."""
+    if (not isinstance(value, dict)
+            or set(value) != {"status", "scope", "revisionId", "fileCount", "byteCount"}
+            or value["status"] != "isolated" or value["scope"] != "classpath"
+            or not isinstance(value["revisionId"], str) or not _HASH.fullmatch(value["revisionId"])
+            or type(value["fileCount"]) is not int or not 1 <= value["fileCount"] <= execution_revision.MAX_FILES
+            or type(value["byteCount"]) is not int or not 0 <= value["byteCount"] <= execution_revision.MAX_TOTAL):
+        return {"status": "unconfirmed"}
+    return dict(value)
 
 
 def _ordinary(info):
@@ -227,7 +239,7 @@ class RunSnapshots:
     def _row(self, run):
         result = {**self._base(run), "capture": "unavailable", "reason": "record-unavailable",
                   "snapshotId": None, "runtime": None, "fileCount": None, "byteCount": None,
-                  "compatibility": "unconfirmed", "shareable": False}
+                  "compatibility": "unconfirmed", "shareable": False, "execution": {"status": "unconfirmed"}}
         if run.get("stage") != "game":
             result.update(capture="preparing", reason=None)
             return result
@@ -235,6 +247,7 @@ class RunSnapshots:
         if not _known(identity) or run.get("processAlive") is not True:
             result["reason"] = "unverified-process"
             return result
+        result["execution"] = _execution(run.get("execution"))
         try:
             record = _read_record(self.root, run["runId"])
         except (OSError, ValueError, RecursionError):

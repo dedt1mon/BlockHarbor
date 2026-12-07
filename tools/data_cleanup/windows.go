@@ -466,6 +466,9 @@ func (c *coordinator) prepare() error {
 	if err := checkRecords(c.root, processAlive); err != nil {
 		return err
 	}
+	if err := checkExecutionRevisions(c.root, processAlive); err != nil {
+		return err
+	}
 	if err := checkOwnedProcesses(c.canonical); err != nil {
 		return err
 	}

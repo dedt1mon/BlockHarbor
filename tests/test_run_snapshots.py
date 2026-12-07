@@ -141,6 +141,44 @@ class RunSnapshotTests(unittest.TestCase):
         for private in (str(self.root), '"pid"', '"birth"', "12345", '"files"', "local.jar"):
             self.assertNotIn(private, raw)
 
+    def test_execution_scope_is_independent_of_optional_mod_capture(self):
+        execution = {"status": "isolated", "scope": "classpath", "revisionId": "d" * 64,
+                     "fileCount": 4, "byteCount": 8192}
+        row = self.row(self.active(execution=execution, ownerLive=False))
+        self.assertEqual(row["capture"], "unavailable")
+        self.assertEqual(row["execution"], execution)
+        self.assertIsNot(row["execution"], execution)
+        row["execution"]["status"] = "unconfirmed"
+        self.assertEqual(execution["status"], "isolated")
+        raw = json.dumps(self.service.state([self.active(execution=execution)]))
+        for private in (str(self.root), '"pid"', '"birth"', "12345", '"files"'):
+            self.assertNotIn(private, raw)
+
+    def test_execution_scope_requires_known_live_game_identity(self):
+        execution = {"status": "isolated", "scope": "classpath", "revisionId": "d" * 64,
+                     "fileCount": 4, "byteCount": 8192}
+        cases = (self.active(), self.active(stage="preparing", execution=execution),
+                 self.active(identity={"pid": 12345, "birth": "unknown"}, execution=execution),
+                 self.active(processAlive=False, execution=execution))
+        for active in cases:
+            with self.subTest(active=active):
+                self.assertEqual(self.row(active)["execution"], {"status": "unconfirmed"})
+
+    def test_execution_scope_rejects_bad_metadata_and_never_passes_private_fields(self):
+        execution = {"status": "isolated", "scope": "classpath", "revisionId": "d" * 64,
+                     "fileCount": 4, "byteCount": 8192}
+        invalid = [None, [], "isolated", {}, {"status": "isolated"},
+                   {**execution, "path": "C:/private/library.jar"},
+                   {**execution, "status": "complete"}, {**execution, "scope": "whole-game"},
+                   {**execution, "revisionId": "D" * 64}, {**execution, "revisionId": "../private"},
+                   *({**execution, "fileCount": value} for value in (True, 0, -1, 4097, "4")),
+                   *({**execution, "byteCount": value} for value in (True, -1, 8 * 1024**3 + 1, "8192"))]
+        for value in invalid:
+            with self.subTest(value=value):
+                row = self.row(self.active(execution=value))
+                self.assertEqual(row["execution"], {"status": "unconfirmed"})
+                self.assertNotIn("private", json.dumps(row))
+
     def test_two_runs_compare_captured_bytes_and_reject_nonlive_or_bad_identifiers(self):
         self.capture()
         self.bind()

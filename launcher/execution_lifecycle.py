@@ -1,0 +1,431 @@
+"""Own private classpath copies across launcher and game process lifetimes.
+
+The caller serializes preparation, pruning and destructive checks with the
+session coordinator's operation lock. No Python-held handle is a lease on a
+surviving JVM. A durable spawn-pending record is deliberately retained if the
+launcher dies before recording the child; crash-handoff recovery is not claimed.
+These records describe ownership, not filesystem immutability or shareability.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import threading
+from pathlib import Path
+
+from . import lifecycle
+from .sessions import MAX_RUNS, _PROFILE_ID as _ID, _record_reader, atomic_json, process_identity
+
+DIRECTORY = "execution-revisions"
+MARKER = "owner.json"
+FORMAT = "BlockHarborExecutionLease/1"
+MAX_REVISIONS = 2048
+MAX_RECORD = 8192
+MAX_TREE_ENTRIES = 100_000
+# The receipt is bounded by the same payload policy as execution_revision.
+MAX_REVISION_FILES = 4096
+MAX_REVISION_BYTES = 8 * 1024**3
+_SESSION = re.compile(r"[a-f0-9]{24}\Z")
+_HASH = re.compile(r"[a-f0-9]{64}\Z")
+_NAME = re.compile(r"([a-f0-9]{32})\.(0|[1-9][0-9]{0,2})\.([a-f0-9]{32})\.([a-f0-9]{16})\Z")
+_BIRTH = re.compile(r"(?:[1-9][0-9]{0,19}|darwin:[1-9][0-9]*:[0-9]{1,6})\Z")
+_FIELDS = {"format", "leaseId", "profile", "runId", "slot", "session", "owner", "state", "process", "revision"}
+_BUSY = "Не удалось подтвердить завершение запуска Minecraft. Файлы его ревизии сохранены."
+_UNAVAILABLE = "Папка ревизий запуска недоступна или перенаправлена."
+
+
+def _ordinary(path, *, directory=False):
+    info = path.lstat()
+    if (getattr(info, "st_file_attributes", 0) & 0x400
+            or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+            or path.resolve() != path):
+        raise ValueError(_UNAVAILABLE)
+    return info
+
+
+def _same_file(first, second):
+    return (first.st_dev, first.st_ino) == (second.st_dev, second.st_ino)
+
+
+def _parent(root, *, create=False):
+    root = Path(root).absolute()
+    _ordinary(root, directory=True)
+    parent = root / DIRECTORY
+    if create:
+        parent.mkdir(exist_ok=True)
+    try:
+        _ordinary(parent, directory=True)
+    except FileNotFoundError:
+        if not create:
+            return None
+        raise
+    return parent
+
+
+def _binding(name):
+    match = _NAME.fullmatch(name)
+    if match and int(match[2]) < MAX_RUNS:
+        return {"profile": match[1], "slot": int(match[2]), "runId": match[3]}
+    return None
+
+
+def _identity(value):
+    return (isinstance(value, dict) and set(value) == {"pid", "birth"}
+            and type(value.get("pid")) is int and 0 < value["pid"] < 2**32
+            and isinstance(value.get("birth"), str)
+            and (value["birth"] == "unknown" or bool(_BIRTH.fullmatch(value["birth"])))
+            and (not value["birth"].isdecimal() or int(value["birth"]) < 2**64))
+
+
+def _object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(_BUSY)
+        result[key] = value
+    return result
+
+
+def _summary(value):
+    if value is None:
+        return None
+    if (not isinstance(value, dict) or set(value) != {"revisionId", "fileCount", "byteCount"}
+            or not isinstance(value.get("revisionId"), str) or not _HASH.fullmatch(value["revisionId"])
+            or type(value.get("fileCount")) is not int or not 1 <= value["fileCount"] <= MAX_REVISION_FILES
+            or type(value.get("byteCount")) is not int or not 0 <= value["byteCount"] <= MAX_REVISION_BYTES):
+        raise ValueError(_BUSY)
+    return dict(value)
+
+
+def _read(directory):
+    _ordinary(directory, directory=True)
+    binding = _binding(directory.name)
+    if binding is None:
+        raise ValueError(_BUSY)
+    path = directory / MARKER
+    info = _ordinary(path)
+    if info.st_size > MAX_RECORD:
+        raise ValueError(_BUSY)
+    with _record_reader(path) as reader:
+        raw = reader.read(MAX_RECORD + 1)
+    if len(raw) > MAX_RECORD:
+        raise ValueError(_BUSY)
+    try:
+        row = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
+    except RecursionError as error:
+        raise ValueError(_BUSY) from error
+    if (not isinstance(row, dict) or set(row) != _FIELDS or row.get("format") != FORMAT
+            or row.get("leaseId") != directory.name
+            or any(row.get(key) != value for key, value in binding.items())
+            or type(row.get("slot")) is not int
+            or not isinstance(row.get("session"), str) or not _SESSION.fullmatch(row["session"])
+            or not _identity(row.get("owner"))
+            or not isinstance(row.get("state"), str)
+            or row.get("state") not in {"preparing", "spawn-pending", "running", "finished"}):
+        raise ValueError(_BUSY)
+    if row["state"] == "running":
+        if not _identity(row.get("process")):
+            raise ValueError(_BUSY)
+    elif row.get("process") is not None:
+        raise ValueError(_BUSY)
+    if row["state"] == "preparing" and row.get("revision") is not None:
+        raise ValueError(_BUSY)
+    _summary(row.get("revision"))
+    return row
+
+
+def _probe(identity):
+    """A denied probe or unknown birth never proves that an owner has exited."""
+    if not _identity(identity) or identity["birth"] == "unknown":
+        return "unknown"
+    try:
+        current = process_identity(identity["pid"])
+    except Exception:
+        return "unknown"
+    if current is None:
+        return "dead"
+    if not _identity(current) or current["birth"] == "unknown":
+        return "unknown"
+    return "alive" if current == identity else "dead"
+
+
+def _idle(row):
+    if row["owner"]["birth"] == "unknown":
+        return False
+    if row["state"] == "finished":
+        return True
+    if row["state"] == "running":
+        return _probe(row["process"]) == "dead"
+    if row["state"] == "preparing":
+        return _probe(row["owner"]) == "dead"
+    return False
+
+
+def _entries(parent):
+    rows = list(itertools.islice(parent.iterdir(), MAX_REVISIONS + 1))
+    return rows[:MAX_REVISIONS], len(rows) > MAX_REVISIONS
+
+
+def _validate_tree(directory):
+    pending = [directory]
+    count = 0
+    while pending:
+        current = pending.pop()
+        _ordinary(current, directory=True)
+        for path in current.iterdir():
+            count += 1
+            if count > MAX_TREE_ENTRIES:
+                raise ValueError(_BUSY)
+            info = path.lstat()
+            is_directory = stat.S_ISDIR(info.st_mode)
+            _ordinary(path, directory=is_directory)
+            if is_directory:
+                pending.append(path)
+
+
+def _remove(directory, expected, directory_info=None):
+    """Keep the ownership marker until the entire validated payload is gone."""
+    _ordinary(directory.parent.parent, directory=True)
+    _ordinary(directory.parent, directory=True)
+    actual = _ordinary(directory, directory=True)
+    if directory_info is not None and not _same_file(actual, directory_info):
+        raise ValueError(_BUSY)
+    if _read(directory) != expected:
+        raise ValueError(_BUSY)
+    _validate_tree(directory)
+    if _read(directory) != expected or not _same_file(actual, _ordinary(directory, directory=True)):
+        raise ValueError(_BUSY)
+    for path in directory.iterdir():
+        if path.name == MARKER:
+            continue
+        info = path.lstat()
+        is_directory = stat.S_ISDIR(info.st_mode)
+        _ordinary(path, directory=is_directory)
+        if is_directory:
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    if _read(directory) != expected:
+        raise ValueError(_BUSY)
+    (directory / MARKER).unlink()
+    directory.rmdir()
+
+
+class RevisionLease:
+    """Explicit spawn handoff; destruction/launcher shutdown never removes files."""
+
+    def __init__(self, directory, row):
+        self.directory = directory
+        self._row = row
+        self._directory_info = _ordinary(directory, directory=True)
+        self._parent_info = _ordinary(directory.parent, directory=True)
+        self._root_info = _ordinary(directory.parent.parent, directory=True)
+        self._spawned = False
+        self._removed = False
+        self._lock = threading.RLock()
+
+    def _owned(self):
+        for path, info in ((self.directory, self._directory_info),
+                           (self.directory.parent, self._parent_info),
+                           (self.directory.parent.parent, self._root_info)):
+            if not _same_file(info, _ordinary(path, directory=True)):
+                raise ValueError(_BUSY)
+        if _read(self.directory) != self._row:
+            raise ValueError(_BUSY)
+
+    def arm(self, revision=None):
+        """Durably record the possibility of spawn before entering Popen."""
+        with self._lock, lifecycle.guard():
+            if self._removed or self._spawned or self._row["state"] != "preparing":
+                raise ValueError(_BUSY)
+            self._owned()
+            summary = None
+            if revision is not None:
+                if Path(revision.directory) != self.directory:
+                    raise ValueError(_BUSY)
+                files = revision.manifest["files"]
+                if not isinstance(files, list) or any(not isinstance(row, dict) or type(row.get("size")) is not int or row["size"] < 0 for row in files):
+                    raise ValueError(_BUSY)
+                summary = _summary({"revisionId": revision.revision_id,
+                                    "fileCount": len(files), "byteCount": sum(row["size"] for row in files)})
+            row = {**self._row, "state": "spawn-pending", "revision": summary}
+            atomic_json(self.directory / MARKER, row)
+            self._row = row
+
+    def attach(self, process):
+        """Retain Popen even if its durable binding fails; never check cancellation.
+
+        The exact Popen handle can prove a very early exit before a birth time
+        was observed. Otherwise a missing/unknown child identity leaves the
+        spawn-pending marker intact for conservative recovery.
+        """
+        with self._lock:
+            self._spawned = True
+            try:
+                if self._removed or self._row["state"] != "spawn-pending":
+                    return False
+                self._owned()
+                if type(getattr(process, "pid", None)) is not int or not 0 < process.pid < 2**32:
+                    return False
+                code = process.poll()
+                try:
+                    identity = None if type(code) is int else process_identity(process.pid)
+                except Exception:
+                    identity = None
+                ended = type(code) is int or type(process.poll()) is int
+                if not ended and (not _identity(identity) or identity["pid"] != process.pid or identity["birth"] == "unknown"):
+                    return False
+                row = {**self._row, "state": "finished" if ended else "running",
+                       "process": None if ended else dict(identity)}
+                atomic_json(self.directory / MARKER, row)
+                self._row = row
+                return True
+            except Exception:
+                # The pending marker was persisted before Popen. Its payload
+                # belongs to a possibly live game even after this window exits.
+                return False
+
+    def abort_before_spawn(self):
+        """Caller asserts Popen never returned a child; usable after cancellation."""
+        with self._lock:
+            if self._removed:
+                return True
+            if self._spawned or self._row["state"] not in {"preparing", "spawn-pending"}:
+                return False
+            try:
+                self._owned()
+                _remove(self.directory, self._row, self._directory_info)
+                self._removed = True
+                return True
+            except (OSError, ValueError):
+                return False
+
+
+def begin(root, *, profile_id, run_id, session, owner, slot=0):
+    """Create a new owned parent; this does not prepare or launch Minecraft."""
+    if (not isinstance(profile_id, str) or not _ID.fullmatch(profile_id)
+            or not isinstance(run_id, str) or not _ID.fullmatch(run_id)
+            or not isinstance(session, str) or not _SESSION.fullmatch(session)
+            or type(slot) is not int or not 0 <= slot < MAX_RUNS
+            or not _identity(owner) or owner["birth"] == "unknown"
+            or owner != process_identity(os.getpid())):
+        raise ValueError("Не удалось подтвердить владельца ревизии запуска.")
+    with lifecycle.guard():
+        parent = _parent(root, create=True)
+        entries, overflow = _entries(parent)
+        if overflow or len(entries) >= MAX_REVISIONS:
+            raise ValueError("Слишком много сохранённых ревизий запуска.")
+        directory = parent / (profile_id + "." + str(slot) + "." + run_id + "." + secrets.token_hex(8))
+        directory.mkdir()
+        directory_info = _ordinary(directory, directory=True)
+        row = {"format": FORMAT, "leaseId": directory.name, "profile": profile_id,
+               "runId": run_id, "slot": slot, "session": session, "owner": dict(owner),
+               "state": "preparing", "process": None, "revision": None}
+        try:
+            atomic_json(directory / MARKER, row)
+            return RevisionLease(directory, row)
+        except BaseException:
+            # This call has not exposed the directory or entered Popen.
+            try:
+                if _same_file(directory_info, _ordinary(directory, directory=True)):
+                    shutil.rmtree(directory)
+            except (OSError, ValueError):
+                pass
+            raise
+
+
+def _profile(profile_id):
+    if profile_id is not None and (not isinstance(profile_id, str) or not _ID.fullmatch(profile_id)):
+        raise ValueError("Недопустимый идентификатор сборки.")
+
+
+def prune(root, profile_id=None):
+    """Best-effort recovery under coordinator.operation; ambiguity retains data."""
+    _profile(profile_id)
+    removed = 0
+    try:
+        parent = _parent(root)
+        if parent is None:
+            return 0
+        entries, _ = _entries(parent)
+    except (OSError, ValueError):
+        return 0
+    for directory in entries:
+        try:
+            row = _read(directory)
+            if profile_id is not None and row["profile"] != profile_id:
+                continue
+            if _idle(row):
+                _remove(directory, row)
+                removed += 1
+        except (OSError, ValueError):
+            continue
+    return removed
+
+
+def require_idle(root, profile_id=None):
+    """Destructive operations require every relevant launch to be known idle."""
+    _profile(profile_id)
+    try:
+        parent = _parent(root)
+        if parent is None:
+            return
+        entries, overflow = _entries(parent)
+        if overflow:
+            raise ValueError(_BUSY)
+        for directory in entries:
+            binding = _binding(directory.name)
+            if binding is None:
+                raise ValueError(_BUSY)
+            if profile_id is not None and binding["profile"] != profile_id:
+                continue
+            row = _read(directory)
+            if not _idle(row):
+                raise ValueError(_BUSY)
+    except (OSError, ValueError) as error:
+        raise ValueError(_BUSY) from error
+
+
+def active_runs(root):
+    """Supplement missing session records with bounded, conservatively held slots.
+
+    The directory name keeps the profile/slot/run reservation recoverable even
+    when its journal is corrupt. It never supplies a guessed process identity.
+    Unknown names remain untouched and prevent destructive cleanup.
+    """
+    try:
+        parent = _parent(root)
+        if parent is None:
+            return []
+        entries, overflow = _entries(parent)
+        if overflow:
+            raise ValueError(_BUSY)
+    except FileNotFoundError:
+        return []
+    runs = []
+    for directory in entries:
+        binding = _binding(directory.name)
+        if binding is None:
+            continue
+        base = {**binding, "stage": "preparing", "session": None,
+                "process": None, "ownerLive": False, "processAlive": False}
+        try:
+            row = _read(directory)
+            if _idle(row):
+                continue
+            process_state = _probe(row["process"]) if row["state"] == "running" else "unknown"
+            base.update({"session": row["session"], "ownerLive": _probe(row["owner"]) != "dead",
+                         "process": row["process"], "processAlive": process_state == "alive",
+                         "stage": "game" if row["state"] == "running" else "preparing"})
+            if process_state == "alive" and row["revision"] is not None:
+                base["execution"] = {"status": "isolated", "scope": "classpath", **row["revision"]}
+        except (OSError, ValueError):
+            pass
+        runs.append(base)
+    return runs

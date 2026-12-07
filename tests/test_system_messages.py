@@ -120,6 +120,19 @@ class FixedMessageTests(unittest.TestCase):
                         self.assertNotEqual(text, source)
                         self.assertTrue(text.strip())
 
+    def test_execution_library_statuses_have_all_translations(self):
+        messages = ("Подготавливаются отдельные библиотеки запуска…",
+                    "Этот способ запуска использует обычные библиотеки.")
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    text = system_messages.translate(source, locale)
+                    if locale == "ru":
+                        self.assertEqual(text, source)
+                    else:
+                        self.assertNotEqual(text, source)
+                        self.assertTrue(text.strip())
+
     def test_reason_templates_are_complete_and_interpolation_never_interprets_parameters(self):
         opaque = 'Готово. {version} "<&>" [file.__class__] %s.jar'
         descriptor = {"key": "metadata-unreadable", "params": {"file": opaque}}

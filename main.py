@@ -8,6 +8,7 @@ import io
 import json
 import math
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -225,6 +226,9 @@ class App:
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
         self.run_snapshots = RunSnapshots(root) if product.profile().development else None
+        if self.run_snapshots is not None:
+            from launcher import execution_lifecycle
+            self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
         self.game_started_at = {}
         self.process_lock = threading.Lock()
         self.game_exit = None
@@ -343,6 +347,9 @@ class App:
         self.community.recover_staging()
         self.packs.recover_staging()
         staging.prune_abandoned(self.store.root, "catalog-")
+        if self.run_snapshots is not None:
+            from launcher import execution_lifecycle
+            execution_lifecycle.prune(self.store.root)
 
     def _signal_close(self, reason):
         with self.lifecycle_lock:
@@ -561,11 +568,30 @@ class App:
 
     def require_profile_idle(self, pid):
         self.store.profile(pid)
+        self._require_execution_idle(pid)
         if pid in self.care.recovery_errors:
             raise ValueError(self.care.recovery_errors[pid])
         if self.profile_running(pid):
             raise ValueError("Закрой эту сборку в Minecraft или Prism во всех окнах перед изменением файлов.")
         require_idle_files(self.store.folder(pid))
+
+    def _require_execution_idle(self, pid=None):
+        if getattr(self, "run_snapshots", None) is not None:
+            from launcher import execution_lifecycle
+            execution_lifecycle.require_idle(self.store.root, pid)
+
+    def _execution_factory(self, prepared, run_id, profile_id, slot):
+        # The implementation is exercised on both CI hosts; automatic product
+        # use is initially limited to built-in Fabric on Windows x64.
+        if (self.run_snapshots is None or sys.platform != "win32"
+                or platform.machine().lower() not in {"amd64", "x86_64"}
+                or sys.maxsize <= 2**32 or prepared.loader != "fabric"):
+            return None
+        from launcher import execution_lifecycle
+        return lambda: execution_lifecycle.begin(
+            self.store.root, profile_id=profile_id, run_id=run_id, slot=slot,
+            session=self.coordinator.session, owner=self.coordinator.owner,
+        )
 
     def require_mutations_allowed(self):
         self.scope.check()
@@ -1618,6 +1644,7 @@ class App:
 
             def purge(status):
                 status("Безвозвратно удаляем файлы сборки…")
+                self._require_execution_idle(pid)
                 if self.profile_running(pid):
                     raise ValueError("Закрой все окна этой сборки перед удалением её файлов.")
                 s.purge_profile(pid, before_remove=lambda: game_runs.purge_owned(s.root, pid))
@@ -1633,6 +1660,7 @@ class App:
             if self.job_snapshot()["busy"]:
                 raise ValueError("Дождись завершения текущей операции и повтори.")
             if action == "deleteBuild":
+                self._require_execution_idle(pid)
                 if self.profile_running(pid):
                     raise ValueError(
                         "Закрой эту сборку в Minecraft или Prism перед удалением."
@@ -1727,6 +1755,7 @@ class App:
                 raise ValueError("Открой установленный BlockHarbor через его ярлык, чтобы запустить удаление.")
             if not self._can_update():
                 raise ValueError("Закрой Minecraft и остальные окна BlockHarbor и дождись завершения загрузок перед удалением.")
+            self._require_execution_idle()
             # The native wizard opens only after these exact Python/bootstrap
             # processes exit. It still performs its own full session checks and
             # offers the normal, default-preserve choice; this does not delete data.
@@ -2018,6 +2047,9 @@ class App:
                             run_id, pro["id"], slot, value, status=status,
                         ),
                     }
+                    execution_factory = self._execution_factory(prepared, run_id, pro["id"], slot)
+                    if execution_factory is not None:
+                        launch_options["execution_factory"] = execution_factory
                 else:
                     # Stable retains its existing launch/stand-in contract.
                     record = game._record(folder)

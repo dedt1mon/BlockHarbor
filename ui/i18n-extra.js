@@ -4,6 +4,61 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Отдельные библиотеки запуска": {
+    "en": "Separate launch libraries",
+    "de": "Separate Startbibliotheken",
+    "es": "Bibliotecas de inicio separadas",
+    "fr": "Bibliothèques de lancement séparées",
+    "pt-BR": "Bibliotecas de inicialização separadas",
+    "pl": "Oddzielne biblioteki uruchomienia",
+    "zh-CN": "独立的启动库",
+    "ja": "起動ライブラリを分離",
+    "ar": "مكتبات تشغيل منفصلة"
+  },
+  "Изоляция библиотек не подтверждена": {
+    "en": "Library isolation is unconfirmed",
+    "de": "Isolierung der Bibliotheken nicht bestätigt",
+    "es": "No se ha confirmado el aislamiento de las bibliotecas",
+    "fr": "L’isolation des bibliothèques n’est pas confirmée",
+    "pt-BR": "O isolamento das bibliotecas não foi confirmado",
+    "pl": "Izolacja bibliotek nie jest potwierdzona",
+    "zh-CN": "尚未确认库隔离",
+    "ja": "ライブラリの分離は未確認です",
+    "ar": "لم يتم تأكيد عزل المكتبات"
+  },
+  "Отдельные библиотеки не закрепляют Java, моды и мир игры.": {
+    "en": "Separate libraries do not freeze Java, mods or the game world.",
+    "de": "Separate Bibliotheken halten Java, Mods und die Spielwelt nicht unverändert.",
+    "es": "Las bibliotecas separadas no fijan Java, los mods ni el mundo del juego.",
+    "fr": "Les bibliothèques séparées ne figent ni Java, ni les mods, ni le monde du jeu.",
+    "pt-BR": "Bibliotecas separadas não fixam Java, mods nem o mundo do jogo.",
+    "pl": "Oddzielne biblioteki nie zamrażają Javy, modów ani świata gry.",
+    "zh-CN": "独立的库不会固定 Java、模组和游戏世界。",
+    "ja": "ライブラリの分離では、Java、Mod、ゲームワールドは固定されません。",
+    "ar": "المكتبات المنفصلة لا تمنع تغيّر Java أو المودات أو عالم اللعبة."
+  },
+  "Подготавливаются отдельные библиотеки запуска…": {
+    "en": "Preparing separate launch libraries…",
+    "de": "Separate Startbibliotheken werden vorbereitet…",
+    "es": "Preparando bibliotecas de inicio separadas…",
+    "fr": "Préparation des bibliothèques de lancement séparées…",
+    "pt-BR": "Preparando bibliotecas de inicialização separadas…",
+    "pl": "Przygotowywanie oddzielnych bibliotek uruchomienia…",
+    "zh-CN": "正在准备独立的启动库…",
+    "ja": "分離した起動ライブラリを準備中…",
+    "ar": "جارٍ تجهيز مكتبات تشغيل منفصلة…"
+  },
+  "Этот способ запуска использует обычные библиотеки.": {
+    "en": "This launch method uses the standard library files.",
+    "de": "Diese Startmethode verwendet die üblichen Bibliotheksdateien.",
+    "es": "Este método de inicio utiliza los archivos de biblioteca habituales.",
+    "fr": "Cette méthode de lancement utilise les fichiers de bibliothèque habituels.",
+    "pt-BR": "Este método de inicialização usa os arquivos de biblioteca habituais.",
+    "pl": "Ten sposób uruchamiania korzysta ze zwykłych plików bibliotek.",
+    "zh-CN": "此启动方式使用常规库文件。",
+    "ja": "この起動方法では通常のライブラリファイルを使用します。",
+    "ar": "تستخدم طريقة التشغيل هذه ملفات المكتبات المعتادة."
+  },
   "Создать отдельную сборку": {
     "en": "Create a separate instance",
     "de": "Separate Instanz erstellen",

@@ -170,6 +170,38 @@ test("cards show all capture states and exact runtime while excluding local iden
   assert.match(h.run("runSnapshotsPanel()"), /Запусти Minecraft в Development/);
 });
 
+test("execution status distinguishes confirmed classpaths without claiming a frozen game", () => {
+  const h = harness();
+  const execution = {status: "isolated", scope: "classpath", revisionId: "f".repeat(64), fileCount: 4, byteCount: 8192};
+  h.state.runSnapshots.runs = [row(0, {execution}), row(1, {execution, capture: "unavailable"}),
+    row(2, {execution, capture: "preparing"})];
+  const html = h.run("runSnapshotsPanel()");
+  assert.equal((html.match(/data-run-execution="isolated"/g) || []).length, 2);
+  assert.match(html, /Отдельные библиотеки запуска/);
+  assert.match(html, /Отдельные библиотеки не закрепляют Java, моды и мир игры/);
+  assert.doesNotMatch(html, /f{64}|classpath|8192|Изоляция библиотек не подтверждена/);
+  h.state.runSnapshots.runs = [row(0)];
+  const legacy = h.run("runSnapshotsPanel()");
+  assert.match(legacy, /data-run-execution="unconfirmed"/);
+  assert.match(legacy, /Изоляция библиотек не подтверждена/);
+});
+
+test("malformed execution metadata cannot claim isolated libraries or leak its values", () => {
+  const h = harness();
+  const execution = {status: "isolated", scope: "classpath", revisionId: "f".repeat(64), fileCount: 4, byteCount: 8192};
+  const invalid = [undefined, null, [], "isolated", {}, {status: "isolated"},
+    {...execution, path: 'C:/private/<script>bad</script>'}, {...execution, status: "complete"},
+    {...execution, scope: "whole-game"}, {...execution, revisionId: "F".repeat(64)},
+    {...execution, revisionId: "../private"}, ...[true, 0, -1, 4097, "4"].map(fileCount => ({...execution, fileCount})),
+    ...[true, -1, 8 * 1024 ** 3 + 1, "8192"].map(byteCount => ({...execution, byteCount}))];
+  for (const value of invalid) {
+    h.state.runSnapshots.runs = [row(0, {execution: value})];
+    const html = h.run("runSnapshotsPanel()");
+    assert.match(html, /data-run-execution="unconfirmed"/);
+    assert.doesNotMatch(html, /data-run-execution="isolated"|C:\/private|<script>|f{64}|whole-game/);
+  }
+});
+
 test("exact, different and unknown stay unconfirmed and render counts without filenames", () => {
   const h = harness();
   for (const [value, title] of [[result(), "Выбранные файлы совпадают"],

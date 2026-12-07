@@ -781,6 +781,17 @@ function runSnapshotRuntime(row) {
     : runtime.loader === "vanilla" ? "" : " · " + bhAppText("Версия загрузчика неизвестна");
   return "Minecraft " + runtime.minecraft.slice(0, 150) + " · " + String(loader).slice(0, 150) + pin;
 }
+function runSnapshotExecution(row) {
+  if (row.capture === "preparing") return "";
+  const value = row.execution;
+  const isolated = value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 5 &&
+    value.status === "isolated" && value.scope === "classpath" &&
+    typeof value.revisionId === "string" && /^[a-f0-9]{64}$/.test(value.revisionId) &&
+    Number.isInteger(value.fileCount) && value.fileCount >= 1 && value.fileCount <= 4096 &&
+    Number.isSafeInteger(value.byteCount) && value.byteCount >= 0 && value.byteCount <= 8 * 1024 ** 3;
+  const label = isolated ? bhAppText("Отдельные библиотеки запуска") : bhAppText("Изоляция библиотек не подтверждена");
+  return '<p class="note" data-run-execution="' + (isolated ? 'isolated' : 'unconfirmed') + '">' + esc(label) + '</p>';
+}
 function capturedRunSnapshots() {
   return runSnapshotRows().filter(row => row.capture === "captured-before-start" &&
     typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId));
@@ -836,7 +847,8 @@ function runSnapshotsPanel() {
       ic("copy") + esc(bhAppText("Создать отдельную сборку")) + '</button>' +
       (canCopy ? '' : '<p class="note" id="' + reasonId + '">' + esc(runSnapshotCopyReason(row)) + '</p>') + '</div>' : '';
     return '<li class="run-snapshot-card"><strong>' + esc(runSnapshotLabel(row)) + '</strong><p>' +
-      esc(runSnapshotRuntime(row)) + '</p><div class="run-snapshot-meta"><span>' + esc(label) + '</span>' + count + '</div>' + copy + '</li>';
+      esc(runSnapshotRuntime(row)) + '</p><div class="run-snapshot-meta"><span>' + esc(label) + '</span>' + count + '</div>' +
+      runSnapshotExecution(row) + copy + '</li>';
   }).join("");
   return '<section class="panel run-snapshots" aria-labelledby="runSnapshotsTitle"><div class="run-snapshot-heading"><div>' +
     '<h3 id="runSnapshotsTitle">' + esc(bhAppText("Проверка состава запуска")) + '</h3><span class="run-snapshot-badge">Development</span></div>' +
@@ -845,7 +857,8 @@ function runSnapshotsPanel() {
     ic("layers") + esc(bhAppText("Сравнить запуски")) + '</button></div></div>' +
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
       esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
-    '<p class="note">' + esc(runSnapshotNotice()) + '</p></section>';
+    '<p class="note">' + esc(runSnapshotNotice()) + (rows.length ? ' ' +
+      esc(bhAppText("Отдельные библиотеки не закрепляют Java, моды и мир игры.")) : '') + '</p></section>';
 }
 
 function showRunSnapshotCopy(runId, snapshotId) {

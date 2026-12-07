@@ -46,6 +46,9 @@ jobs:
           java-version: '21.0.13+100000002.0.LTS'
       - name: Rebuild every owned bridge class and test the shipped JAR on the real JVM
         run: python -u tools/verify_room_bridge_source.py --output artifacts/room-bridge-source.json
+      - name: Verify private classpath copies after launcher exit with two real JVMs
+        timeout-minutes: 3
+        run: python -u tools/smoke_execution_revision.py --output artifacts/execution-revision/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -131,6 +134,7 @@ jobs:
             artifacts/run-snapshots-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
+            artifacts/execution-revision/report.json
             artifacts/go-*-linux.jsonl
           if-no-files-found: ignore
           retention-days: 14
@@ -158,8 +162,16 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: false
+      - name: Set up the pinned JDK for execution revision verification
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+100000002.0.LTS'
       - name: Install application and browser test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
+      - name: Verify private classpath copies after launcher exit with two real Windows JVMs
+        timeout-minutes: 3
+        run: python -u tools/smoke_execution_revision.py --output artifacts/execution-revision/report.json
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
         id: portable
@@ -245,6 +257,7 @@ jobs:
           python tools/smoke_windows_development.py --setup $devSetup --portable $devPortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --download-stable-setup --output artifacts/windows-development/isolation.json
           if ($LASTEXITCODE -ne 0) { throw 'Stable and Development side-by-side acceptance failed' }
           Copy-Item artifacts/windows-development/isolation.json (Join-Path $devArtifact 'windows-isolation.json')
+          Copy-Item artifacts/execution-revision/report.json (Join-Path $devArtifact 'execution-revision.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -269,9 +282,14 @@ jobs:
           Из поддержанного снимка можно создать отдельную локальную сборку с сохранёнными файлами.
           Миры и личные настройки исходной сборки не копируются; новая сборка запускается обычной кнопкой Играть.
           Совпадение выбранных файлов пока не подтверждает совместимость работающего мира.
+          Встроенный Fabric на Windows x64 запускает поддержанную команду с отдельными копиями библиотек.
+          Java, моды, миры и общие игровые ресурсы в эту ревизию не входят.
+          При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
+          Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
           Новые комнаты друзей, обмен сборками и новая доставка скинов ещё не реализованы.
           Текущий этап и проверки: https://github.com/dedt1mon/BlockHarbor/pull/24
           Проверка Windows: windows-isolation.json. Minecraft и Steam multiplayer этим smoke не запускались.
+          Проверка двух реальных JVM: execution-revision.json. Это собственная fixture, не Minecraft/Fabric.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -363,6 +381,7 @@ jobs:
             artifacts/refinements-ui
             artifacts/datapacks-ui
             artifacts/tests-windows.json
+            artifacts/execution-revision/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

@@ -2,7 +2,9 @@
 
 import hashlib
 import io
+import json
 import os
+from collections import UserDict
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -25,6 +27,56 @@ class Response(io.BytesIO):
 
     def geturl(self):
         return self.url
+
+
+class WindowsEnvironment(UserDict):
+    """Windows enumerates uppercase environment names but permits mixed lookup."""
+
+    def __getitem__(self, key):
+        return super().__getitem__(key.upper())
+
+
+class PackagedRuntimeStartupTests(unittest.TestCase):
+    def test_uppercase_windows_environment_reaches_packaged_runtime_without_data_override(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = root / "local" / "BlockHarbor-Dev"
+            installed = root / "installed" / "BlockHarbor.exe"
+            windows = root / "Windows"
+            environment = WindowsEnvironment({"SYSTEMROOT": str(windows), "LOCALAPPDATA": str(data.parent),
+                                              "PATH": "foreign tools", "JAVA_HOME": "foreign java",
+                                              "PYTHONPATH": "foreign python", "VIRTUAL_ENV": "foreign venv"})
+            # Reproduce the hosted-Windows failure even on the Linux test job.
+            self.assertNotIn("SystemRoot", dict(environment))
+            process = Mock()
+            process.poll.return_value = None
+
+            def start(arguments, **kwargs):
+                self.assertEqual(arguments, [str(installed), "--no-browser"])
+                child_environment = kwargs["env"]
+                self.assertEqual(child_environment["SYSTEMROOT"], str(windows))
+                self.assertEqual(child_environment["LOCALAPPDATA"], str(data.parent))
+                self.assertEqual(child_environment["PATH"], os.pathsep.join((str(windows / "System32"), str(windows))))
+                self.assertFalse({"JAVA_HOME", "PYTHONPATH", "VIRTUAL_ENV"}.intersection(child_environment))
+                log = data / "logs/startup.log"
+                log.parent.mkdir(parents=True)
+                log.write_bytes(b"http://127.0.0.1:43123/#" + b"a" * 48 + b"\n")
+                return process
+
+            report = {"runtimeShutdowns": []}
+            response = io.BytesIO(json.dumps({"appVersion": "2.7.14"}).encode())
+            opener = Mock(open=Mock(return_value=response))
+            with patch.object(smoke.os, "environ", environment), \
+                    patch.object(smoke.subprocess, "Popen", side_effect=start) as spawn, \
+                    patch.object(smoke, "build_opener", return_value=opener), \
+                    patch.object(smoke.release, "stop_upgrade_runtime") as stop:
+                with smoke.runtime(installed, data, "2.7.14", report) as call:
+                    self.assertTrue(callable(call))
+                spawn.assert_called_once()
+                stop.assert_called_once_with(process, installed, report["runtimeShutdowns"][0])
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.full_url, "http://127.0.0.1:43123/api/state")
+            self.assertEqual(request.get_header("Authorization"), "Bearer " + "a" * 48)
 
 
 class PinnedStableInputTests(unittest.TestCase):

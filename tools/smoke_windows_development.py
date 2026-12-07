@@ -285,7 +285,9 @@ def runtime(installed, data, version, report):
     log = data / "logs/startup.log"
     offset = log.stat().st_size if log.is_file() else 0
     environment = dict(os.environ)
-    windows = Path(environment["SystemRoot"])
+    # Windows os.environ handles variable names case-insensitively, but its
+    # plain dict copy contains SYSTEMROOT and loses that lookup behavior.
+    windows = Path(os.environ["SystemRoot"])
     environment["PATH"] = os.pathsep.join((str(windows / "System32"), str(windows)))
     for name in ("JAVA_HOME", "JDK_HOME", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP",
                  "VIRTUAL_ENV", "CONDA_PREFIX", "GOROOT", "GOPATH"):

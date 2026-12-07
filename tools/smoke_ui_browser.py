@@ -825,15 +825,26 @@ def interaction_flows(page, api, output, label):
         page.keyboard.press("Escape")
 
     # Acknowledging a rendered snapshot must preserve a newer racing event.
+    def notification_read_response(response):
+        return (urlsplit(response.url).path == "/api/action"
+                and response.request.method == "POST"
+                and response.request.post_data_json.get("action") == "experienceReadNotifications")
+
     before = page.locator(".notification-bell").bounding_box()
     assert page.locator(".notification-dot").is_visible()
-    page.locator(".notification-bell").click()
+    with page.expect_response(notification_read_response) as first_read:
+        page.locator(".notification-bell").click()
+    # The generic fetch counter reaches zero at headers, before the history
+    # JSON and its following read acknowledgement have necessarily completed.
+    first_read.value.body()
     settle(page)
-    assert api.reads == [1]
-    assert api.unread == 1 and page.locator(".notification-dot").is_visible()
-    page.locator("[data-notifications-refresh]").click()
+    assert api.reads == [1], {"reads": api.reads, "unread": api.unread}
+    assert api.unread == 1 and page.locator(".notification-dot").is_visible(), {"reads": api.reads, "unread": api.unread}
+    with page.expect_response(notification_read_response) as second_read:
+        page.locator("[data-notifications-refresh]").click()
+    second_read.value.body()
     settle(page)
-    assert api.reads == [1, 2] and not page.locator(".notification-dot").is_visible()
+    assert api.reads == [1, 2] and not page.locator(".notification-dot").is_visible(), {"reads": api.reads, "unread": api.unread}
     page.locator("#dialogClose").click()
     after = page.locator(".notification-bell").bounding_box()
     assert before == after, "Unread dot changed bell geometry"

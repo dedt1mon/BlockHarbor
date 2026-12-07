@@ -24,6 +24,7 @@ DIAGNOSTIC_EXIT_CODES = {
     55: "cleanup-start",
     56: "cleanup-failed",
     57: "application-remove",
+    58: "install-target",
 }
 
 # Both ordinary and diagnostic builds receive the same symbolic map. Only the

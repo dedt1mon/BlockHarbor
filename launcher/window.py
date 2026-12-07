@@ -15,19 +15,20 @@ import webbrowser
 from ctypes import wintypes
 from pathlib import Path
 
-from . import lifecycle
+from . import lifecycle, product
 
 WIDTH, HEIGHT = 1360, 840
 HOST_REGISTRATION_GRACE = 30
-WINDOW_TITLE = "BlockHarbor"
 PROJECT = Path(__file__).resolve().parents[1]
-NATIVE_HOST_CLASS = "BlockHarborWindow"
-HOST_CLASSES = (NATIVE_HOST_CLASS, "Chrome_WidgetWin_1", "MozillaWindowClass")
 WM_SYSCOMMAND = 0x0112
 SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0xF020, 0xF030, 0xF120
 # Host windows retain their HICONs. Reuse the two handles for this process
 # lifetime; Windows releases them when the launcher exits.
 _WINDOW_ICONS = {}
+
+
+def host_classes():
+    return (product.profile().window_class, "Chrome_WidgetWin_1", "MozillaWindowClass")
 
 
 class MonitorInfo(ctypes.Structure):
@@ -224,7 +225,7 @@ class NativeFrame:
         title = ctypes.create_unicode_buffer(512)
         pid = wintypes.DWORD()
         self.user.GetClassNameW(handle, kind, len(kind))
-        if kind.value not in HOST_CLASSES:
+        if kind.value not in host_classes():
             return kind.value, "", 0
         self.user.GetWindowTextW(handle, title, len(title))
         self.user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
@@ -244,7 +245,7 @@ class NativeFrame:
         )
 
     def register(self, marker):
-        caption = f"{WINDOW_TITLE} [{marker}]"
+        caption = f"{product.profile().display_name} [{marker}]"
         prop = f"BlockHarbor.frame.{marker}"
 
         @self.enum_callback
@@ -276,7 +277,7 @@ class NativeFrame:
         @self.enum_callback
         def match(handle, _):
             kind, _, owner = self._identity(handle)
-            if (owner == pid and kind in HOST_CLASSES
+            if (owner == pid and kind in host_classes()
                     and self.user.SetPropW(handle, prop, 1)):
                 self.hwnd, self.pid = handle, owner
                 self.frame_property, self.registration_marker = prop, marker
@@ -341,7 +342,7 @@ class NativeFrame:
             return False
         kind, _, pid = self._identity(self.hwnd)
         return (
-            kind in HOST_CLASSES
+            kind in host_classes()
             and pid == self.pid
             and self.frame_property
             and self.user.GetPropW(self.hwnd, self.frame_property) == 1
@@ -352,8 +353,8 @@ class NativeFrame:
             return False
         _, title, _ = self._identity(self.hwnd)
         return bool(getattr(self, "owned_host", False) or (
-                self._caption(title, WINDOW_TITLE)
-                or self._caption(title, f"{WINDOW_TITLE} [{self.registration_marker}]")
+                self._caption(title, product.profile().display_name)
+                or self._caption(title, f"{product.profile().display_name} [{self.registration_marker}]")
             ))
 
     def hide(self):
@@ -368,7 +369,7 @@ class NativeFrame:
         # The packaged host owns its non-client rendering. Browser app windows
         # can paint their own title bar even without WS_CAPTION, so retain their
         # original frame and let the page hide its HTML caption on fallback.
-        return bool(self.current() and self._identity(self.hwnd)[0] == NATIVE_HOST_CLASS)
+        return bool(self.current() and self._identity(self.hwnd)[0] == product.profile().window_class)
 
     def _system_command(self, command):
         result = ctypes.c_size_t()
@@ -720,7 +721,7 @@ class DesktopWindow:
         threading.Thread(target=read_ready, daemon=True, name="desktop-host-ready").start()
         try:
             process.stdin.write(json.dumps({"url": address, "profile": str(profile),
-                                            "title": WINDOW_TITLE, "width": WIDTH, "height": HEIGHT}) + "\n")
+                                            "title": product.profile().display_name, "width": WIDTH, "height": HEIGHT}) + "\n")
             process.stdin.flush()
             if not received.wait(15) or not response or json.loads(response[0]).get("ready") is not True:
                 raise RuntimeError("Не удалось запустить системное окно BlockHarbor. Проверь установку приложения и графическую сессию.")

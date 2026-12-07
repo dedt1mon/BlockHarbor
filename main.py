@@ -20,6 +20,7 @@ import threading
 import time
 import zipfile
 from contextlib import contextmanager
+from html import escape
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,6 +47,7 @@ from launcher import (
     modrinth,
     platforms,
     privacy,
+    product,
     preparation,
     profile_autosave,
     room_bridge,
@@ -138,11 +140,24 @@ def default_root():
     return platforms.data_root()
 
 
+def launcher_html(payload):
+    """Render packaged product identity before the browser's title handshake."""
+    if not product.profile().development:
+        return payload
+    text = payload.decode("utf-8")
+    name = escape(product.profile().display_name)
+    text = text.replace("<body>", '<body data-build-profile="development">')
+    text = text.replace("<title>BlockHarbor</title>", "<title>" + name + "</title>")
+    text = text.replace("data-product-name>BlockHarbor<", "data-product-name>" + name + "<")
+    text = re.sub(r"(?<=data-app-version>)[^<]*", lambda _: escape(product.display_version(VERSION)), text)
+    return text.encode("utf-8")
+
+
 class App:
     def __init__(self, root):
         # Share one canonical data root with every owner. A relative path or
         # Windows 8.3 alias must not look like a redirected build later on.
-        root = Path(root).resolve()
+        root = platforms.validate_data_root(root)
         self.scope = lifecycle.CancellationScope()
         self.closing = self.scope.event
         self.lifecycle_lock = threading.RLock()
@@ -232,7 +247,8 @@ class App:
         self.updates = UpdateService(self.store, self.transfers, VERSION, can_install=self._can_update, request_shutdown=self._shutdown_for_update,
                                      namespace=self.coordinator.namespace, install_guard=self.coordinator.update_guard, handoff_metadata=self.coordinator.handoff,
                                      cancel_handoff=self.coordinator.cancel_update,
-                                     managed_update=platforms.external_updates() if platforms.flatpak() or sys.platform == "darwin" else None)
+                                     managed_update=platforms.external_updates()
+                                     if product.profile().development or platforms.flatpak() or sys.platform == "darwin" else None)
         self.features = (self.care, self.experience, self.performance, self.packs, self.sharing, self.community, self.updates)
         self.initial_recovery = False
         self.coordinator.recover = self._recover_shared_state
@@ -656,6 +672,10 @@ class App:
         estimated = automatic_heap()
         return {
             "appVersion": VERSION,
+            "appDisplayVersion": product.display_version(VERSION),
+            "appDisplayName": product.profile().display_name,
+            "buildProfile": product.profile().name,
+            "buildId": product.build_id(),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -2146,7 +2166,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if u.path in STATIC:
                 path = HERE / "ui" / STATIC[u.path]
-                self.reply(200, path.read_bytes(), MIME[path.suffix])
+                payload = path.read_bytes()
+                self.reply(200, launcher_html(payload) if u.path == "/" else payload, MIME[path.suffix])
             elif u.path == "/api/state":
                 with self.app.lock:
                     state = self.app.state()
@@ -2645,6 +2666,7 @@ def run():
     parser.add_argument("--prepare-legacy-acceptance", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--legacy-forge-source", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    args.data = platforms.validate_data_root(args.data)
     if args.prepare_legacy_acceptance:
         if args.data.resolve() == default_root().resolve():
             raise ValueError("Для проверки специальных профилей укажи отдельную тестовую папку через --data.")
@@ -2708,4 +2730,4 @@ if __name__ == "__main__":
             raise
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, str(e), "BlockHarbor", 16)
+        ctypes.windll.user32.MessageBoxW(None, str(e), product.profile().display_name, 16)

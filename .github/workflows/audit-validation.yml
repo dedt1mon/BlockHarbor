@@ -162,7 +162,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
           $env:BLOCKHARBOR_RELEASE_EXE = "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe"
-          go test -json tools/bootstrap_payload.go tools/bootstrap_payload_test.go | Tee-Object -FilePath artifacts/go-bootstrap-windows.jsonl
+          go test -json tools/bootstrap_payload.go tools/bootstrap_payload_test.go tools/bootstrap_windows.go tools/bootstrap_windows_test.go tools/product_identity.go | Tee-Object -FilePath artifacts/go-bootstrap-windows.jsonl
           if ($LASTEXITCODE -ne 0) { throw 'Windows bootstrap regressions failed' }
           Push-Location tools/data_cleanup
           try {
@@ -203,12 +203,64 @@ jobs:
         run: ./tools/ensure_ci_webview2.ps1
       - name: Verify native installer privacy choices and launcher startup
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        id: desktop
         timeout-minutes: 10
         shell: pwsh
         run: |
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           python tools/smoke_windows_desktop.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --output artifacts/windows-desktop --require-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Native installer privacy and desktop verification failed' }
+      - name: Build and verify Development alongside released stable 2.7.14
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' && steps.desktop.outcome == 'success' }}
+        id: development
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
+          $buildId = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $buildId -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the checked-out commit' }
+          $devArtifact = Join-Path $env:BH_AUDIT_OUTPUT 'development-artifact'
+          New-Item -ItemType Directory -Force $devArtifact | Out-Null
+          $devPortable = "$env:BH_AUDIT_OUTPUT\development-portable\BlockHarbor.exe"
+          $devSetup = Join-Path $devArtifact "BlockHarbor-Development-Setup-$version.exe"
+          $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
+          $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
+          $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
+          python tools/build_windows.py --profile development --build-id $buildId --output "$env:BH_AUDIT_OUTPUT\development-portable"
+          if ($LASTEXITCODE -ne 0) { throw 'Development portable build failed' }
+          python tools/build_installer.py --profile development --launcher $devPortable --output $devSetup --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
+          if ($LASTEXITCODE -ne 0) { throw 'Development installer build failed' }
+          python tools/verify_installer_languages.py --profile development --setup $devSetup --output artifacts/windows-development/installer-languages.json
+          if ($LASTEXITCODE -ne 0) { throw 'Development installer product and language resources failed verification' }
+          python tools/smoke_windows_development.py --setup $devSetup --portable $devPortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --download-stable-setup --output artifacts/windows-development/isolation.json
+          if ($LASTEXITCODE -ne 0) { throw 'Stable and Development side-by-side acceptance failed' }
+          Copy-Item artifacts/windows-development/isolation.json (Join-Path $devArtifact 'windows-isolation.json')
+          $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $checksums | Set-Content (Join-Path $devArtifact 'SHA256SUMS.txt') -Encoding utf8
+          @"
+          BlockHarbor Development — Windows x64
+          Numeric package version: $version
+          Source commit: $buildId
+
+          Для обычной установки запусти BlockHarbor-Development-Setup-$version.exe.
+          Python, Git, Java и среда разработки для запуска лаунчера не нужны.
+
+          Имя приложения: BlockHarbor Development.
+          Установка: %LOCALAPPDATA%\Programs\BlockHarbor-Dev.
+          Данные и сборки: %LOCALAPPDATA%\BlockHarbor-Dev.
+          Установки и данные стабильной 2.7.14 остаются отдельными.
+          Встроенное обновление Development отключено. Новый тестовый пакет устанавливается вручную.
+
+          Это тестовый CI-артефакт этапа M0, не выпуск 3.0.0 и не обновление stable.
+          Новые комнаты друзей, обмен сборками и новая доставка скинов ещё не реализованы.
+          Проверка Windows: windows-isolation.json. Minecraft и Steam multiplayer этим smoke не запускались.
+          Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
+          "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -217,6 +269,7 @@ jobs:
           path: |
             artifacts/windows-release-smoke
             artifacts/windows-desktop
+            artifacts/windows-development
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -290,8 +343,18 @@ jobs:
             artifacts/go-*-windows.jsonl
             artifacts/windows-release-smoke
             artifacts/windows-desktop
+            artifacts/windows-development
           if-no-files-found: ignore
           retention-days: 14
+      - name: Save verified Development installer for ordinary Windows testing
+        if: ${{ success() && steps.development.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: BlockHarbor-Development-windows-x64-${{ github.sha }}
+          path: ${{ env.BH_AUDIT_OUTPUT }}/development-artifact/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
   validation-gate:
     name: Validation gate

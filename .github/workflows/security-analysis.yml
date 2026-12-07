@@ -138,9 +138,9 @@ jobs:
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'security-go-build'
           New-Item -ItemType Directory -Force $output | Out-Null
-          go build -trimpath -buildvcs=false -o "$output\bootstrap.exe" tools/bootstrap_windows.go tools/bootstrap_payload.go
+          go build -trimpath -buildvcs=false -o "$output\bootstrap.exe" tools/bootstrap_windows.go tools/bootstrap_payload.go tools/product_identity.go
           if ($LASTEXITCODE -ne 0) { throw 'Bootstrap build failed' }
-          go build -trimpath -buildvcs=false -o "$output\native-window.exe" tools/native_window_windows.go tools/native_window_policy.go
+          go build -trimpath -buildvcs=false -o "$output\native-window.exe" tools/native_window_windows.go tools/native_window_policy.go tools/product_identity.go
           if ($LASTEXITCODE -ne 0) { throw 'Native window build failed' }
           go -C tools/data_cleanup build -trimpath -buildvcs=false -o "$output\data-cleanup.exe" .
           if ($LASTEXITCODE -ne 0) { throw 'Data cleanup build failed' }

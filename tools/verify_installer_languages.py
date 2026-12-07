@@ -198,9 +198,9 @@ def read_descriptions(path: Path) -> dict[int, str]:
     return descriptions
 
 
-def verify(path: Path) -> dict:
+def verify(path: Path, *, profile="stable") -> dict:
     actual = read_descriptions(path)
-    catalog = read_catalog()
+    catalog = read_catalog(profile=profile)
     expected = {language_id: catalog[locale]["FileDescription"]
                 for locale, (_, language_id) in LANGUAGES.items()}
     if set(actual) != set(expected):
@@ -221,8 +221,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--setup", type=Path, required=True)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--profile", choices=("stable", "development"), default="stable")
     args = parser.parse_args()
-    report = verify(args.setup)
+    report = verify(args.setup, profile=args.profile)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

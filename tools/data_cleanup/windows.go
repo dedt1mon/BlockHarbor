@@ -318,7 +318,7 @@ func registeredInstall(requested string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, key := range []string{`Software\BlockHarbor`, `Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor`} {
+	for _, key := range []string{productRegistryKey, productUninstallRegistryKey} {
 		registered, err := readRegistry(key)
 		if err != nil {
 			return "", errors.New("установка не зарегистрирована для текущего пользователя")
@@ -666,7 +666,7 @@ func pinCleanupDataRootWith(parent *os.Root, canonical string, create func(strin
 		// Credentials may outlive the entire data folder. Recreate only this
 		// fixed directory to take the normal launch barriers before removing
 		// them. A concurrent launch/reparse replacement is checked again.
-		if err = create("BlockHarbor", 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+		if err = create(productDataDirectory, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return nil, err
 		}
 		pin, err = pinDirectory(canonical, true, true)
@@ -686,6 +686,9 @@ func pinCleanupDataRootWith(parent *os.Root, canonical string, create func(strin
 func removeData(installDir string, skinReport *skinCleanupReport) (notice string, changed bool, result error) {
 	installed, err := registeredInstall(installDir)
 	if err != nil {
+		return "", false, err
+	}
+	if err = checkInstallTarget(installed); err != nil {
 		return "", false, err
 	}
 	// Prevent a new installed EXE from entering bootstrap before Python's session
@@ -728,7 +731,7 @@ func removeData(installDir string, skinReport *skinCleanupReport) (notice string
 	if err != nil {
 		return "", false, err
 	}
-	canonical := filepath.Join(canonicalParent, "BlockHarbor")
+	canonical := filepath.Join(canonicalParent, productDataDirectory)
 	executable, err := os.Executable()
 	if err != nil {
 		return "", false, err
@@ -742,7 +745,7 @@ func removeData(installDir string, skinReport *skinCleanupReport) (notice string
 		return "", false, fmt.Errorf("не удалось открыть стандартную папку данных: %w", err)
 	}
 	defer pin.close()
-	root, err := parent.OpenRoot("BlockHarbor")
+	root, err := parent.OpenRoot(productDataDirectory)
 	if err != nil {
 		return "", false, err
 	}
@@ -828,6 +831,7 @@ func message(owner uintptr, text string, errorMessage bool, language string) {
 
 func main() {
 	remove := flag.Bool("remove-data", false, "Remove standard current-user data")
+	checkTarget := flag.Bool("check-install-target", false, "Check the fixed product's install directory without changing files")
 	install := flag.String("install-dir", "", "Registered application directory")
 	owner := flag.Uint64("owner-window", 0, "Native uninstaller window for owned notices")
 	language := flag.String("language", "ru", "Interface language")
@@ -839,7 +843,16 @@ func main() {
 	if parentPID != uint32(os.Getppid()) {
 		window = 0
 	}
-	if !*remove || *install == "" || flag.NArg() != 0 {
+	if *checkTarget && !*remove && *install != "" && flag.NArg() == 0 {
+		if err := checkInstallTarget(*install); err != nil {
+			// NSIS owns the localized failure dialog and silent-install policy.
+			// A modal helper dialog would hang a rejected /S installation.
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
+	}
+	if !*remove || *checkTarget || *install == "" || flag.NArg() != 0 {
 		message(window, messages.invalid, true, *language)
 		os.Exit(2)
 	}

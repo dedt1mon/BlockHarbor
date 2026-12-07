@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+from launcher.product import encode_identity, get_profile, make_identity
 from tools.installer_diagnostics import DIAGNOSTIC_EXIT_CODES, NSIS_FAILURE_DEFINES
 
 MODULE = Path(__file__).resolve().parents[1] / "tools/build_installer.py"
@@ -35,12 +36,17 @@ class InstallerPackageTests(unittest.TestCase):
         struct.pack_into("<I", binary, 0x80 + 24 + 108, 16)
         return bytes(binary)
 
-    def package(self):
+    def package(self, profile=None, metadata_members=()):
         binary = self.native_binary()
         payload = io.BytesIO()
         with zipfile.ZipFile(payload, "w") as z:
             # Repeated fixture builds must not differ at DOS time boundaries.
             z.writestr(zipfile.ZipInfo("main.py", (2026, 1, 1, 0, 0, 0)), "print('BlockHarbor')\n")
+            if profile is not None:
+                metadata = encode_identity(make_identity(profile, "a" * 40))
+                z.writestr(zipfile.ZipInfo("launcher/_build_profile.json", (2026, 1, 1, 0, 0, 0)), metadata)
+            for name, data in metadata_members:
+                z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data)
         data = payload.getvalue()
         return (
             bytes(binary)
@@ -160,9 +166,16 @@ class InstallerPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "BlockHarborDataCleanup.exe"
             calls = []
+            source_identity = builder.TOOLS / "data_cleanup/product_identity.go"
+            original = source_identity.read_bytes()
 
             def compile_helper(command, **kwargs):
                 calls.append((command, kwargs))
+                source = kwargs["cwd"]
+                self.assertNotEqual(source, builder.TOOLS / "data_cleanup")
+                self.assertEqual((source / "go.mod").read_bytes(), (builder.TOOLS / "data_cleanup/go.mod").read_bytes())
+                self.assertIn('"stable"', (source / "product_identity.go").read_text())
+                self.assertIn('"BlockHarbor/SharedSkin/v1/"', (source / "product_identity.go").read_text())
                 output.write_bytes(self.native_binary())
 
             with mock.patch.object(builder.subprocess, "run", side_effect=compile_helper):
@@ -170,12 +183,80 @@ class InstallerPackageTests(unittest.TestCase):
             command, kwargs = calls[0]
             self.assertEqual(command[:2], ["/tools/go", "build"])
             self.assertIn("-ldflags=-H=windowsgui -s -w -buildid=", command)
-            self.assertEqual(kwargs["cwd"], builder.TOOLS / "data_cleanup")
+            self.assertFalse(kwargs["cwd"].exists())
+            self.assertEqual(source_identity.read_bytes(), original)
             self.assertEqual(
                 {key: kwargs["env"][key] for key in ("GOOS", "GOARCH", "CGO_ENABLED", "GOTOOLCHAIN", "GOWORK", "GOFLAGS")},
                 dict(GOOS="windows", GOARCH="amd64", CGO_ENABLED="0", GOTOOLCHAIN="local", GOWORK="off", GOFLAGS=""),
             )
             self.assertTrue(kwargs["check"])
+
+    def test_installer_accepts_only_its_portable_profile_and_legacy_is_stable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "BlockHarbor.exe"
+            for profile in (None, "stable", "development"):
+                path.write_bytes(self.package(profile))
+                expected = profile or "stable"
+                self.assertEqual(builder.verify_launcher(path, expected), path.stat().st_size)
+                wrong = "stable" if expected == "development" else "development"
+                with self.assertRaisesRegex(ValueError, "profile"):
+                    builder.verify_launcher(path, wrong)
+            for member in (
+                ("launcher/_build_profile.json", b"not json"),
+                ("launcher/_BUILD_PROFILE.json", encode_identity(make_identity("stable"))),
+            ):
+                path.write_bytes(self.package(metadata_members=[member]))
+                with self.assertRaises(ValueError):
+                    builder.verify_launcher(path)
+
+    def test_development_setup_and_cleanup_use_the_portables_fixed_product(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            launcher = root / "BlockHarbor.exe"
+            launcher.write_bytes(self.package("development"))
+            profile = get_profile("development")
+            compiled = []
+
+            def compile_step(command, **kwargs):
+                if command[1] == "build":
+                    identity = (kwargs["cwd"] / "product_identity.go").read_text(encoding="utf-8")
+                    self.assertIn('"development"', identity)
+                    self.assertIn('"BlockHarbor-Dev"', identity)
+                    self.assertIn('"BlockHarbor-Dev/SharedSkin/v1/"', identity)
+                    self.assertNotIn('"BlockHarbor/SharedSkin/v1/"', identity)
+                    target = Path(command[command.index("-o") + 1])
+                elif "-shared" in command:
+                    target = Path(command[command.index("-o") + 1])
+                else:
+                    definitions = dict(arg[2:].split("=", 1) for arg in command if arg.startswith(("-D", "/D")))
+                    compiled.append(definitions)
+                    for key, value in {
+                        "PRODUCT_NAME": profile.display_name,
+                        "PRODUCT_DIRECTORY": profile.data_directory,
+                        "APP_REG": profile.app_registry_key,
+                        "UNINSTALL_REG": profile.uninstall_registry_key,
+                        "PRODUCT_SHORTCUT": profile.shortcut_name,
+                        "PRODUCT_SHORTCUT_GROUP": profile.shortcut_group,
+                        "PRODUCT_INSTALLER_MUTEX": profile.installer_mutex,
+                    }.items():
+                        self.assertEqual(definitions[key], value)
+                    locale = Path(definitions["LOCALE_INCLUDE"]).read_text(encoding="utf-8-sig")
+                    self.assertIn("Install BlockHarbor Development", locale)
+                    self.assertIn("%LOCALAPPDATA%\\BlockHarbor-Dev", locale)
+                    self.assertNotIn('Delete "$SMPROGRAMS\\BlockHarbor\\', locale)
+                    target = Path(definitions["OUT_FILE"])
+                target.write_bytes(self.native_binary(dll="-shared" in command))
+
+            argv = ["build_installer.py", "--launcher", str(launcher), "--profile", "development", "--version", "2.7.14"]
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(builder, "PROJECT", root / "checkout"), \
+                    mock.patch.object(builder.Signer, "from_environment", return_value=mock.Mock(enabled=False, inline=False)), \
+                    mock.patch.object(builder, "generate_artwork", return_value={}), \
+                    mock.patch.object(builder.subprocess, "run", side_effect=compile_step), mock.patch("builtins.print"):
+                builder.main()
+            self.assertEqual(len(compiled), 1)
+            self.assertTrue((root / "BlockHarbor-Dev-Setup-2.7.14.exe").is_file())
+            self.assertFalse((root / "BlockHarbor-Setup-2.7.14.exe").exists())
 
     def test_cleanup_rejects_wrong_or_missing_executable(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -60,7 +60,8 @@
     "RemoveAppError": "Не удалось удалить файл BlockHarbor. Закрой приложение и повтори удаление.",
     "LanguagePrompt": "Выбери язык установки и первого запуска BlockHarbor.",
     "LanguageSaveError": "Не удалось сохранить выбранный язык. Проверь доступ к папке данных и повтори установку. Автоматический запуск отменён.",
-    "InvalidLanguage": "Неизвестный язык. Допустимы: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Неизвестный язык. Допустимы: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Эта папка пересекается с приложением или данными другой версии BlockHarbor, либо профиль существующего приложения не удалось проверить. Выбери отдельную папку установки. Если ошибка возникла при удалении, открой деинсталлятор нужной версии через «Параметры → Приложения» Windows."
   },
   "en": {
     "FileDescription": "BlockHarbor Installer",
@@ -123,7 +124,8 @@
     "RemoveAppError": "Could not remove the BlockHarbor file. Close the app and try uninstalling again.",
     "LanguagePrompt": "Choose the language for setup and the first BlockHarbor launch.",
     "LanguageSaveError": "Could not save the selected language. Check access to the data folder and run setup again. Automatic launch was cancelled.",
-    "InvalidLanguage": "Unknown language. Supported: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Unknown language. Supported: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "This folder overlaps another BlockHarbor edition or its data, or the existing application profile could not be checked. Choose a separate installation folder. If uninstalling, open the correct edition through Windows Settings → Apps."
   },
   "de": {
     "FileDescription": "BlockHarbor-Installationsprogramm",
@@ -186,7 +188,8 @@
     "RemoveAppError": "BlockHarbor-Datei konnte nicht gelöscht werden. Schließe die App und wiederhole die Deinstallation.",
     "LanguagePrompt": "Wähle die Sprache für Installation und ersten Start von BlockHarbor.",
     "LanguageSaveError": "Die Sprache konnte nicht gespeichert werden. Prüfe den Zugriff auf den Datenordner und installiere erneut. Der automatische Start wurde abgebrochen.",
-    "InvalidLanguage": "Unbekannte Sprache. Unterstützt: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Unbekannte Sprache. Unterstützt: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Dieser Ordner überschneidet sich mit einer anderen BlockHarbor-Ausgabe oder ihren Daten, oder das vorhandene Anwendungsprofil konnte nicht geprüft werden. Wähle einen separaten Installationsordner. Öffne zum Deinstallieren die richtige Ausgabe über Windows-Einstellungen → Apps."
   },
   "es": {
     "FileDescription": "Instalador de BlockHarbor",
@@ -249,7 +252,8 @@
     "RemoveAppError": "No se pudo eliminar el archivo de BlockHarbor. Cierra la aplicación e intenta desinstalarla de nuevo.",
     "LanguagePrompt": "Elige el idioma de la instalación y del primer inicio de BlockHarbor.",
     "LanguageSaveError": "No se pudo guardar el idioma. Comprueba el acceso a la carpeta de datos y repite la instalación. Se canceló el inicio automático.",
-    "InvalidLanguage": "Idioma desconocido. Disponibles: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Idioma desconocido. Disponibles: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Esta carpeta coincide con otra edición de BlockHarbor o sus datos, o no se pudo comprobar el perfil de la aplicación existente. Elige una carpeta de instalación independiente. Para desinstalar, abre la edición correcta en Configuración de Windows → Aplicaciones."
   },
   "fr": {
     "FileDescription": "Programme d’installation BlockHarbor",
@@ -312,7 +316,8 @@
     "RemoveAppError": "Impossible de supprimer le fichier BlockHarbor. Ferme l’application et relance la désinstallation.",
     "LanguagePrompt": "Choisis la langue de l’installation et du premier démarrage de BlockHarbor.",
     "LanguageSaveError": "Impossible d’enregistrer la langue. Vérifie l’accès au dossier de données et relance l’installation. Le démarrage automatique est annulé.",
-    "InvalidLanguage": "Langue inconnue. Disponibles : ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Langue inconnue. Disponibles : ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Ce dossier recoupe une autre édition de BlockHarbor ou ses données, ou le profil de l’application existante n’a pas pu être vérifié. Choisis un dossier d’installation distinct. Pour désinstaller, ouvre la bonne édition dans Paramètres Windows → Applications."
   },
   "pt-BR": {
     "FileDescription": "Instalador do BlockHarbor",
@@ -375,7 +380,8 @@
     "RemoveAppError": "Não foi possível remover o arquivo do BlockHarbor. Feche o aplicativo e tente desinstalá-lo novamente.",
     "LanguagePrompt": "Escolha o idioma da instalação e da primeira abertura do BlockHarbor.",
     "LanguageSaveError": "Não foi possível salvar o idioma. Verifique o acesso à pasta de dados e instale novamente. A abertura automática foi cancelada.",
-    "InvalidLanguage": "Idioma desconhecido. Disponíveis: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Idioma desconhecido. Disponíveis: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Esta pasta se sobrepõe a outra edição do BlockHarbor ou aos seus dados, ou não foi possível verificar o perfil do aplicativo existente. Escolha uma pasta de instalação separada. Para desinstalar, abra a edição correta em Configurações do Windows → Aplicativos."
   },
   "pl": {
     "FileDescription": "Instalator BlockHarbor",
@@ -438,7 +444,8 @@
     "RemoveAppError": "Nie udało się usunąć pliku BlockHarbor. Zamknij aplikację i spróbuj ponownie.",
     "LanguagePrompt": "Wybierz język instalacji i pierwszego uruchomienia BlockHarbor.",
     "LanguageSaveError": "Nie udało się zapisać języka. Sprawdź dostęp do folderu danych i powtórz instalację. Automatyczny start został anulowany.",
-    "InvalidLanguage": "Nieznany język. Dostępne: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Nieznany język. Dostępne: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Ten folder pokrywa się z inną edycją BlockHarbor lub jej danymi albo nie udało się sprawdzić profilu istniejącej aplikacji. Wybierz osobny folder instalacji. Aby odinstalować, otwórz właściwą edycję w Ustawieniach systemu Windows → Aplikacje."
   },
   "zh-CN": {
     "FileDescription": "BlockHarbor 安装程序",
@@ -501,7 +508,8 @@
     "RemoveAppError": "无法删除 BlockHarbor 文件。请关闭应用后重新卸载。",
     "LanguagePrompt": "选择安装程序和 BlockHarbor 首次启动时使用的语言。",
     "LanguageSaveError": "无法保存所选语言。请检查数据目录的访问权限并重新安装。已取消自动启动。",
-    "InvalidLanguage": "未知语言。支持：ru、en、de、es、fr、pt-BR、pl、zh-CN。"
+    "InvalidLanguage": "未知语言。支持：ru、en、de、es、fr、pt-BR、pl、zh-CN。",
+    "InstallTargetError": "此文件夹与其他 BlockHarbor 版本或其数据重叠，或无法检查现有应用的配置。请选择独立的安装文件夹。如需卸载，请在 Windows 设置 → 应用中打开正确的版本。"
   },
   "ja": {
     "FileDescription": "BlockHarbor インストーラー",
@@ -564,7 +572,8 @@
     "RemoveAppError": "BlockHarbor のファイルを削除できませんでした。アプリを終了して、再度アンインストールしてください。",
     "LanguagePrompt": "インストールと BlockHarbor の初回起動に使う言語を選んでください。",
     "LanguageSaveError": "選択した言語を保存できませんでした。データフォルダーへのアクセス権を確認し、再度インストールしてください。自動起動を中止しました。",
-    "InvalidLanguage": "不明な言語です。対応言語：ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar。"
+    "InvalidLanguage": "不明な言語です。対応言語：ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar。",
+    "InstallTargetError": "このフォルダーは別の BlockHarbor エディションまたはそのデータと重複しているか、既存アプリのプロファイルを確認できませんでした。別のインストール先を選んでください。アンインストールする場合は、Windows の設定 → アプリから正しいエディションを開いてください。"
   },
   "ar": {
     "FileDescription": "مثبّت BlockHarbor",
@@ -627,6 +636,7 @@
     "RemoveAppError": "تعذّر حذف ملف BlockHarbor. أغلق التطبيق وأعد محاولة إزالته.",
     "LanguagePrompt": "اختر لغة التثبيت والتشغيل الأول لـ BlockHarbor.",
     "LanguageSaveError": "تعذّر حفظ اللغة المحددة. تحقق من صلاحية الوصول إلى مجلد البيانات وأعد التثبيت. أُلغي التشغيل التلقائي.",
-    "InvalidLanguage": "لغة غير معروفة. اللغات المدعومة: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "لغة غير معروفة. اللغات المدعومة: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "يتداخل هذا المجلد مع إصدار آخر من BlockHarbor أو بياناته، أو تعذر التحقق من ملف تعريف التطبيق الموجود. اختر مجلد تثبيت منفصلاً. لإلغاء التثبيت، افتح الإصدار الصحيح من إعدادات Windows ← التطبيقات."
   }
 }

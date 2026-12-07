@@ -108,6 +108,30 @@ class InstallerLocalizationTests(unittest.TestCase):
                 with self.subTest(change=mutate), self.assertRaises(ValueError):
                     localization.read_catalog(path)
 
+    def test_development_copy_identifies_its_data_shortcuts_and_resources(self):
+        stable = localization.read_catalog()
+        development = localization.read_catalog(profile="development")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            default = localization.stage_include(root / "default.nsh").read_bytes()
+            explicit = localization.stage_include(root / "stable.nsh", profile="stable").read_bytes()
+            self.assertEqual(default, explicit)
+            staged = localization.stage_include(root / "dev.nsh", profile="development").read_text(encoding="utf-8-sig")
+        self.assertIn('"ProductName" "BlockHarbor Development"', staged)
+        self.assertIn('Delete "$SMPROGRAMS\\BlockHarbor Development\\', staged)
+        self.assertNotIn('Delete "$SMPROGRAMS\\BlockHarbor\\', staged)
+        for locale in localization.LANGUAGES:
+            self.assertIn("BlockHarbor-Dev", development[locale]["DataLocation"])
+            self.assertNotIn("BlockHarbor Development", development[locale]["DataLocation"])
+            self.assertIn("BlockHarbor Development", development[locale]["FileDescription"])
+        descriptions = {language_id: development[locale]["FileDescription"]
+                        for locale, (_, language_id) in localization.LANGUAGES.items()}
+        with mock.patch.object(resource_check, "read_descriptions", return_value=descriptions):
+            self.assertEqual(resource_check.verify(Path("dev.exe"), profile="development")["verifiedLanguages"], 10)
+            with self.assertRaisesRegex(ValueError, "description differs"):
+                resource_check.verify(Path("dev.exe"))
+        self.assertEqual(localization.read_catalog(), stable)
+
     def test_resource_verification_requires_every_language_and_exact_unicode(self):
         catalog = localization.read_catalog()
         descriptions = {language_id: catalog[locale]["FileDescription"]

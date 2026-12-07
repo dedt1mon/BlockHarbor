@@ -1861,15 +1861,16 @@ class App:
                 ):
                     room_bridge.prepare(folder, pro["version"], pro["loader"])
                 def prepare_wardrobe(loader_version=None):
-                    # Creation may already have installed the selector. Its
-                    # loader failure must not be swallowed as an optional skin
-                    # warning while leaving an incompatible active JAR behind.
-                    builtin_mods.require_loader(folder, pro["version"], pro["loader"], loader_version)
-                    return self.experience.prepare_game_wardrobe(
+                    # Restore missing dependencies first. A swallowed optional
+                    # warning must still fail closed if an active built-in
+                    # selector is incompatible with the actual loader.
+                    result = self.experience.prepare_game_wardrobe(
                         pro["id"], status=status, player_name=target,
                         player_id=game._java_offline_uuid(target) if mode == "local" else (session or {}).get("id") if mode == "direct" else None,
                         instance_dir=folder, loader_version=loader_version,
                     )
+                    builtin_mods.require_loader(folder, pro["version"], pro["loader"], loader_version)
+                    return result
                 if mode == "prism":
                     from launcher import prism
 

@@ -967,6 +967,36 @@ def check_shell_controls(page, api):
     return {**prevention, "geometry": caption, "browserFallbackDownloads": True}
 
 
+def check_profile_sizing(page):
+    if page.locator("#skinPreview").count():
+        wait_for_ui(page, "document.querySelector('#skinPreview')?.complete && document.querySelector('#skinPreview')?.naturalWidth > 0")
+    layout = page.locator(".profile-panels .side-panel").evaluate("""panel => {
+      const stage=panel.querySelector('.skin-stage'), stack=panel.querySelector(':scope > .stack');
+      const box=el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,height:r.height};};
+      const visible=[...stack.children].filter(el=>el.getBoundingClientRect().height>0);
+      const image=stage.querySelector('img');
+      return {viewportWidth:innerWidth,desktop:innerWidth>1100,minimumHeight:parseFloat(getComputedStyle(stage).minHeight),
+        stage:box(stage),stack:box(stack),lastControl:box(visible.at(-1)),
+        image:image?{...box(image),fit:getComputedStyle(image).objectFit}:null};
+    }""")
+    if layout["desktop"]:
+        # A stretched stack can conceal the old blank Save row. Compare with
+        # the final visible control, not with the stack's stretched height.
+        assert abs(layout["stage"]["bottom"] - layout["lastControl"]["bottom"]) <= 1, layout
+        assert abs(layout["stage"]["top"] - layout["stack"]["top"]) <= 1, layout
+        if image := layout["image"]:
+            assert image["fit"] == "contain", layout
+            for edge in ("left", "top"):
+                assert image[edge] >= layout["stage"][edge] + 19, layout
+            for edge in ("right", "bottom"):
+                assert image[edge] <= layout["stage"][edge] - 19, layout
+    else:
+        expected_minimum = 160 if layout["viewportWidth"] <= 720 else 180
+        assert layout["minimumHeight"] == expected_minimum, layout
+        assert layout["stage"]["height"] >= expected_minimum, layout
+    return layout
+
+
 def check_build_controls_and_profile(page, api, output, label):
     navigate(page, "builds", ".build-row:not(.archived-build)")
     selected_row = f'.build-row[data-profile="{api.profile["id"]}"]'
@@ -989,6 +1019,8 @@ def check_build_controls_and_profile(page, api, output, label):
     assert page.locator("#nick").input_value() == "Player"
     assert page.locator('[data-act="saveProfile"]').count() == 0
     assert page.locator('.profile-heading [data-act="pickSkin"]').is_enabled()
+    empty_profile_size = check_profile_sizing(page)
+    assert "В гардеробе пока пусто. Сначала выбери скин в профиле." in page.locator("#wardrobe").inner_text()
     page.locator("#nick").fill("NewWalker")
     page.locator("#nick").fill("Player")
     page.evaluate("ProfileUI.flushProfile()")
@@ -1042,11 +1074,13 @@ def check_build_controls_and_profile(page, api, output, label):
     assert page.locator("#nick").input_value() == "AutoSavedPlayer"
     assert page.locator("#skinModel").input_value() == "slim"
     assert page.locator("#profileSaveStatus").is_hidden()
+    saved_profile_size = check_profile_sizing(page)
     geometry(page)
     page.screenshot(path=str(output / (label + "-profile-autosaved.png")))
     return {"controls": controls, "sharingConflictAllowsLocalProfile": True,
             "sharingConflictHidden": True, "unavailableSharingStatusVisible": True,
-            "characterAutosave": True, "pickerInHeading": heading}
+            "characterAutosave": True, "pickerInHeading": heading,
+            "emptyProfileSizing": empty_profile_size, "savedProfileSizing": saved_profile_size}
 
 
 def check_download_dock(page, api, output, label):

@@ -395,7 +395,7 @@ function bhExperienceHtml(parts, ...values) {
           : game.hint || "";
         hint.hidden = !hint.textContent;
       }
-      el.innerHTML = data.wardrobe.length ? data.wardrobe.map(s=>`<article class="wardrobe-card">${media(s.preview)?`<img src="${media(s.preview)}" alt="" loading="lazy">`:ic("user")}<strong>${esc(s.name)}</strong><small>${s.model==="slim"?"Slim":"Classic"}</small><div class="wardrobe-actions">${expButton("useSkin",(bhExperienceText("Надеть")),"check",`data-skin="${esc(s.id)}"`)}${expButton("deleteSkin",(bhExperienceText("Удалить")),"trash",`data-skin="${esc(s.id)}" ${wardrobeDeletes.has(s.id) ? "disabled" : ""}`)}</div></article>`).join("") : (bhExperienceText('<p class="note">В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.</p>'));
+      el.innerHTML = data.wardrobe.length ? data.wardrobe.map(s=>`<article class="wardrobe-card">${media(s.preview)?`<img src="${media(s.preview)}" alt="" loading="lazy">`:ic("user")}<strong>${esc(s.name)}</strong><small>${s.model==="slim"?"Slim":"Classic"}</small><div class="wardrobe-actions">${expButton("useSkin",(bhExperienceText("Надеть")),"check",`data-skin="${esc(s.id)}"`)}${expButton("deleteSkin",(bhExperienceText("Удалить")),"trash",`data-skin="${esc(s.id)}" ${wardrobeDeletes.has(s.id) ? "disabled" : ""}`)}</div></article>`).join("") : (bhExperienceText('<p class="note">В гардеробе пока пусто. Сначала выбери скин в профиле.</p>'));
     } catch(e) { if(el.isConnected) el.textContent = e.message; }
   }
   function galleryState(pid) {
@@ -610,7 +610,7 @@ function bhExperienceHtml(parts, ...values) {
     }
     if (action === "saveSkin") {
       await window.ProfileUI?.flushProfile();
-      if (!state.skin) return notice((bhExperienceText("Сначала выбери и сохрани скин игрока.")), true);
+      if (!state.skin) return notice((bhExperienceText("Сначала выбери скин игрока.")), true);
       modal((bhExperienceText("Сохранить скин в гардероб")), (bhExperienceText('<form id="wardrobeSave" class="stack"><label>Название<input class="field" id="wardrobeName" maxlength="60" value="Мой скин" required></label><button class="btn main" type="submit">Сохранить</button></form>')));
       $("#wardrobeSave").onsubmit = async e=>{e.preventDefault();try{const name=$("#wardrobeName").value;await window.ProfileUI.withSavedProfile(()=>act("experienceSaveSkin",{name}));closeDialog();await loadWardrobe();notice((bhExperienceText("Скин добавлен в гардероб.")));}catch(e){notice(e.message,true);}}; return;
     }

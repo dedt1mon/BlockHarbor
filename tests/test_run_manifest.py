@@ -83,6 +83,104 @@ class RunManifestTests(unittest.TestCase):
         self.assertEqual(captured.snapshot_id, manifests.manifest_id(captured.manifest))
         self.assertEqual(self.staged(), [])
 
+    def test_copy_object_checks_same_open_bytes_and_creates_independent_file(self):
+        source = self.put(self.instance, "mods/example.jar", b"original retained bytes")
+        captured = self.capture()
+        entry = captured.manifest["files"][0]
+        target = self.root / "materialized.jar"
+        with patch.object(manifests, "verified_object", side_effect=AssertionError("No check-then-reopen")):
+            result = manifests.copy_verified_object(self.root, entry, target)
+        cached = manifests.verified_object(self.root, entry)
+        self.assertEqual(result, target)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+        self.assertEqual(target.stat().st_nlink, 1)
+        self.assertFalse(os.path.samestat(target.stat(), cached.stat()))
+        self.assertFalse(os.path.samestat(target.stat(), source.stat()))
+        target.write_bytes(b"independent edited profile")
+        self.assertEqual(cached.read_bytes(), b"original retained bytes")
+
+    def test_copy_object_does_not_overwrite_or_remove_existing_destination(self):
+        self.put(self.instance, "mods/example.jar", b"mod")
+        entry = self.capture().manifest["files"][0]
+        target = self.put(self.root, "existing.jar", b"my existing file")
+        with self.assertRaises(FileExistsError):
+            manifests.copy_verified_object(self.root, entry, target)
+        self.assertEqual(target.read_bytes(), b"my existing file")
+        directory = self.root / "existing-directory"
+        directory.mkdir()
+        with self.assertRaises(OSError):
+            manifests.copy_verified_object(self.root, entry, directory)
+        self.assertTrue(directory.is_dir())
+
+    def test_copy_object_checks_both_hashes_and_removes_partial_copy(self):
+        self.put(self.instance, "mods/example.jar", b"mod")
+        entry = self.capture().manifest["files"][0]
+        target = self.root / "materialized.jar"
+        entry["sha512"] = "0" * 128
+        with self.assertRaises(ValueError):
+            manifests.copy_verified_object(self.root, entry, target)
+        self.assertFalse(target.exists())
+
+    def test_copy_object_bounds_read_by_declared_size(self):
+        self.put(self.instance, "mods/example.jar", b"mod")
+        entry = self.capture().manifest["files"][0]
+        cached = manifests.verified_object(self.root, entry)
+        cached.write_bytes(b"oversized retained object")
+        target = self.root / "materialized.jar"
+        with patch.object(manifests, "_hash_stream", side_effect=AssertionError("Must reject before reading")), \
+                self.assertRaises(ValueError):
+            manifests.copy_verified_object(self.root, entry, target)
+        self.assertFalse(target.exists())
+
+    def test_copy_object_cancellation_and_disk_error_remove_only_new_file(self):
+        self.put(self.instance, "mods/example.jar", b"mod")
+        entry = self.capture().manifest["files"][0]
+        target = self.root / "materialized.jar"
+
+        def cancelled(_source, *, output, **_kwargs):
+            output.write(b"partial")
+            raise lifecycle.OperationCancelled("cancelled copy")
+
+        with patch.object(manifests, "_read_file", side_effect=cancelled), \
+                self.assertRaises(lifecycle.OperationCancelled):
+            manifests.copy_verified_object(self.root, entry, target)
+        self.assertFalse(target.exists())
+        with patch.object(manifests.os, "fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            manifests.copy_verified_object(self.root, entry, target)
+        self.assertFalse(target.exists())
+
+    def test_copy_object_refuses_source_replacement_before_open(self):
+        self.put(self.instance, "mods/example.jar", b"first")
+        entry = self.capture().manifest["files"][0]
+        cached = manifests.verified_object(self.root, entry)
+        target = self.root / "materialized.jar"
+        original = os.open
+
+        def replace(path, flags, *args, **kwargs):
+            if Path(path) == cached:
+                cached.rename(cached.with_suffix(".old"))
+                cached.write_bytes(b"other")
+            return original(path, flags, *args, **kwargs)
+
+        with patch.object(manifests.os, "open", side_effect=replace), self.assertRaises(ValueError):
+            manifests.copy_verified_object(self.root, entry, target)
+        self.assertFalse(target.exists())
+
+    def test_copy_object_failed_cleanup_preserves_replacement_by_another_writer(self):
+        self.put(self.instance, "mods/example.jar", b"mod")
+        entry = self.capture().manifest["files"][0]
+        target = self.root / "materialized.jar"
+
+        def replace(_source, *, output, **_kwargs):
+            output.close()
+            target.rename(target.with_suffix(".previous"))
+            target.write_bytes(b"another writer")
+            raise ValueError("source failure after destination replacement")
+
+        with patch.object(manifests, "_read_file", side_effect=replace), self.assertRaises(ValueError):
+            manifests.copy_verified_object(self.root, entry, target)
+        self.assertEqual(target.read_bytes(), b"another writer")
+
     def test_identical_content_has_same_id_in_another_folder_and_deduplicates_objects(self):
         self.put(self.instance, "mods/first.jar", b"same bytes")
         self.put(self.instance, "mods/second.jar", b"same bytes")

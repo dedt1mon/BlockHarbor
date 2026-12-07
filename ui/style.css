@@ -632,6 +632,14 @@ small,
 .run-snapshot-card > strong { display: block; }
 .run-snapshot-card > p { margin: 6px 0; font-size: 12px; color: var(--muted); }
 .run-snapshot-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.run-snapshot-copy-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.run-snapshot-copy-actions .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: start; }
+.run-snapshot-copy-actions .note { margin: 0; }
+.run-snapshot-copy { min-width: 0; }
+.run-snapshot-copy-source { overflow-wrap: anywhere; }
+.run-snapshot-copy label { min-width: 0; }
+.run-snapshot-copy .field { width: 100%; min-width: 0; min-height: 44px; }
+.run-snapshot-copy [data-run-snapshot-copy-status] { margin: 0; overflow-wrap: anywhere; }
 .run-snapshot-empty { margin-bottom: 0; }
 .run-snapshot-selects > label { display: grid; gap: 6px; min-width: 0; }
 .run-snapshot-selects select { width: 100%; min-width: 0; max-width: 100%; margin-top: 0; }
@@ -649,6 +657,7 @@ small,
   .run-snapshot-heading { align-items: flex-start; }
   .run-snapshot-heading .actions { width: 100%; }
   .run-snapshot-heading .actions > .btn { flex: 1 1 140px; }
+  .run-snapshot-copy-actions, .run-snapshot-copy-actions .btn { width: 100%; }
 }
 @media (max-width: 480px) {
   .run-snapshot-counts { grid-template-columns: minmax(0, 1fr); }

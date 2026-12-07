@@ -13,6 +13,50 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Создаём отдельную сборку из сохранённых файлов…": {
+        "en": "Creating a separate instance from the saved files…",
+        "de": "Separate Instanz wird aus den gespeicherten Dateien erstellt…",
+        "es": "Creando una instancia independiente a partir de los archivos guardados…",
+        "fr": "Création d’une instance séparée à partir des fichiers enregistrés…",
+        "pt-BR": "Criando uma instância separada a partir dos arquivos salvos…",
+        "pl": "Tworzenie osobnej instancji z zapisanych plików…",
+        "zh-CN": "正在使用保存的文件创建独立实例…",
+        "ja": "保存済みファイルから別のインスタンスを作成中…",
+        "ar": "جارٍ إنشاء نسخة مستقلة من الملفات المحفوظة…"
+    },
+    "Проверяем файлы новой сборки…": {
+        "en": "Verifying the new instance’s files…",
+        "de": "Dateien der neuen Instanz werden überprüft…",
+        "es": "Verificando los archivos de la nueva instancia…",
+        "fr": "Vérification des fichiers de la nouvelle instance…",
+        "pt-BR": "Verificando os arquivos da nova instância…",
+        "pl": "Sprawdzanie plików nowej instancji…",
+        "zh-CN": "正在验证新实例的文件…",
+        "ja": "新しいインスタンスのファイルを検証中…",
+        "ar": "جارٍ التحقق من ملفات النسخة الجديدة…"
+    },
+    "Отдельная сборка создана из сохранённых файлов.": {
+        "en": "A separate instance has been created from the saved files.",
+        "de": "Eine separate Instanz wurde aus den gespeicherten Dateien erstellt.",
+        "es": "Se ha creado una instancia independiente a partir de los archivos guardados.",
+        "fr": "Une instance séparée a été créée à partir des fichiers enregistrés.",
+        "pt-BR": "Uma instância separada foi criada a partir dos arquivos salvos.",
+        "pl": "Utworzono osobną instancję z zapisanych plików.",
+        "zh-CN": "已使用保存的文件创建独立实例。",
+        "ja": "保存済みファイルから別のインスタンスを作成しました。",
+        "ar": "أُنشئت نسخة مستقلة من الملفات المحفوظة."
+    },
+    "Создание отдельной сборки отменено.": {
+        "en": "Creation of the separate instance was cancelled.",
+        "de": "Die Erstellung der separaten Instanz wurde abgebrochen.",
+        "es": "Se canceló la creación de la instancia independiente.",
+        "fr": "La création de l’instance séparée a été annulée.",
+        "pt-BR": "A criação da instância separada foi cancelada.",
+        "pl": "Anulowano tworzenie osobnej instancji.",
+        "zh-CN": "已取消创建独立实例。",
+        "ja": "別のインスタンスの作成をキャンセルしました。",
+        "ar": "أُلغي إنشاء النسخة المستقلة."
+    },
     "Файлы подготовки встроенных модов перенаправлены. Файлы сохранены.": {
         "en": "The built-in mod preparation files are redirected. The files have been preserved.",
         "de": "Die Vorbereitungsdateien der integrierten Mods sind umgeleitet. Die Dateien wurden beibehalten.",

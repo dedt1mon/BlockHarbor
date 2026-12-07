@@ -232,6 +232,8 @@ async function flushBackgroundNotices() {
 }
 function observeProgress(job) {
   observeBuildRequests(job);
+  if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) pendingRunSnapshotCopy = null;
+  updateRunSnapshotCopyButtons();
   window.DownloadProgressUI?.observe(job);
   // A completed app update already includes preparing its embedded components.
   const startup = job.updater?.startupResult ? null : job.startupNotice;
@@ -783,6 +785,38 @@ function capturedRunSnapshots() {
   return runSnapshotRows().filter(row => row.capture === "captured-before-start" &&
     typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId));
 }
+let runSnapshotCopySubmission = false, pendingRunSnapshotCopy = null;
+function hasRunSnapshotCopies() {
+  return hasRunSnapshots() && state.runSnapshots.preparation === "local-copy-v1";
+}
+function runSnapshotCanCopy(row) {
+  return hasRunSnapshotCopies() && row?.capture === "captured-before-start" &&
+    typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId) &&
+    row.copy?.available === true && row.copy.reason === null &&
+    typeof row.runtime?.minecraft === "string" && row.runtime.minecraft.length > 0 &&
+    ["vanilla", "fabric", "quilt", "forge", "neoforge"].includes(row.runtime.loader) &&
+    (row.runtime.loader === "vanilla" || typeof row.runtime.loaderVersion === "string" && row.runtime.loaderVersion.length > 0);
+}
+function runSnapshotCopyReason(row) {
+  if (row.copy?.reason === "unsupported-runtime")
+    return bhAppText("Для этой версии игры создание копии пока недоступно.");
+  if (row.copy?.reason === "missing-loader-version" || row.runtime && row.runtime.loader !== "vanilla" && !row.runtime.loaderVersion)
+    return bhAppText("Для копии нужна точная версия загрузчика.");
+  if (["invalid-snapshot", "unsupported-policy", "unsupported-coverage", "incomplete-inputs"].includes(row.copy?.reason))
+    return bhAppText("Состав снимка неполный или не поддерживается для копирования.");
+  return bhAppText("Снимок недоступен. Обнови список запусков.");
+}
+function runSnapshotCopyNotice() {
+  return bhAppText("Сохранённые выбранные файлы будут скопированы в новую сборку. Миры и личные настройки не переносятся. Полная совместимость игры не подтверждена.");
+}
+function updateRunSnapshotCopyButtons() {
+  const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
+  for (const button of document.querySelectorAll('[data-run-snapshot-copy]')) {
+    const row = rows.get(button.dataset.runSnapshotCopy);
+    button.disabled = runSnapshotCopySubmission || Boolean(pendingRunSnapshotCopy) || Boolean(state?.job?.busy) ||
+      !runSnapshotCanCopy(row) || row.snapshotId !== button.dataset.snapshotId;
+  }
+}
 function runSnapshotNotice() {
   return bhAppText("Здесь показаны запуски на этом компьютере. Совпадение выбранных файлов не подтверждает совместимость мира и работающей игры или возможность подключения друзей.");
 }
@@ -794,8 +828,15 @@ function runSnapshotsPanel() {
       : row.capture === "preparing" ? bhAppText("Подготовка…") : bhAppText("Снимок недоступен");
     const count = row.capture === "captured-before-start" && Number.isInteger(row.fileCount) && row.fileCount >= 0 && row.fileCount <= 4000
       ? '<span>' + esc(bhAppText("Выбранных файлов:")) + " " + row.fileCount + '</span>' : "";
+    const canCopy = runSnapshotCanCopy(row), reasonId = "runSnapshotCopyReason-" + row.runId;
+    const copy = hasRunSnapshotCopies() ? '<div class="run-snapshot-copy-actions"><button type="button" class="btn" data-run-snapshot-copy="' +
+      row.runId + '" data-snapshot-id="' + (canCopy ? row.snapshotId : '') + '"' +
+      (canCopy ? '' : ' aria-describedby="' + reasonId + '"') +
+      (!canCopy || runSnapshotCopySubmission || pendingRunSnapshotCopy || state.job?.busy ? ' disabled' : '') + '>' +
+      ic("copy") + esc(bhAppText("Создать отдельную сборку")) + '</button>' +
+      (canCopy ? '' : '<p class="note" id="' + reasonId + '">' + esc(runSnapshotCopyReason(row)) + '</p>') + '</div>' : '';
     return '<li class="run-snapshot-card"><strong>' + esc(runSnapshotLabel(row)) + '</strong><p>' +
-      esc(runSnapshotRuntime(row)) + '</p><div class="run-snapshot-meta"><span>' + esc(label) + '</span>' + count + '</div></li>';
+      esc(runSnapshotRuntime(row)) + '</p><div class="run-snapshot-meta"><span>' + esc(label) + '</span>' + count + '</div>' + copy + '</li>';
   }).join("");
   return '<section class="panel run-snapshots" aria-labelledby="runSnapshotsTitle"><div class="run-snapshot-heading"><div>' +
     '<h3 id="runSnapshotsTitle">' + esc(bhAppText("Проверка состава запуска")) + '</h3><span class="run-snapshot-badge">Development</span></div>' +
@@ -805,6 +846,83 @@ function runSnapshotsPanel() {
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
       esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
     '<p class="note">' + esc(runSnapshotNotice()) + '</p></section>';
+}
+
+function showRunSnapshotCopy(runId, snapshotId) {
+  if (!hasRunSnapshotCopies() || runSnapshotCopySubmission || pendingRunSnapshotCopy) return;
+  const row = runSnapshotRows().find(value => value.runId === runId);
+  if (!runSnapshotCanCopy(row) || row.snapshotId !== snapshotId)
+    return notice(bhAppText("Запуск или его снимок изменился. Обнови список запусков."), true);
+  if (state.job?.busy) return notice(bhAppText("Дождись завершения текущей операции."), true);
+  const profile = state.profiles?.find(value => value.id === row.profile);
+  const defaultName = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
+  modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
+    esc(runSnapshotLabel(row)) + '<br>' + esc(runSnapshotRuntime(row)) + '</p><label>' + esc(bhAppText("Название сборки")) +
+    '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
+    esc(runSnapshotCopyNotice()) + '</p><div class="dialog-actions"><button type="submit" class="btn main">' +
+    ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-snapshot-copy-status role="status" aria-live="polite" hidden></p></form>',
+    {contentSized: true});
+  const form = $("#runSnapshotCopyForm"), dialog = $("#dialog");
+  const input = form.querySelector('[name="copyName"]'), submit = form.querySelector('[type="submit"]');
+  const output = form.querySelector('[data-run-snapshot-copy-status]');
+  const current = () => hasRunSnapshotCopies() && form.isConnected && dialog.open && $("#runSnapshotCopyForm") === form;
+  const sameCapture = () => {
+    const latest = runSnapshotRows().find(value => value.runId === runId);
+    return runSnapshotCanCopy(latest) && latest.snapshotId === snapshotId;
+  };
+  form.addEventListener("input", () => {
+    if (runSnapshotCopySubmission) return;
+    output.hidden = true;
+    output.textContent = "";
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (runSnapshotCopySubmission || pendingRunSnapshotCopy || submit.disabled || !current()) return;
+    output.hidden = true;
+    output.textContent = "";
+    const name = input.value.trim(), navigation = navigationRequest;
+    try {
+      if (!sameCapture()) throw Error(bhAppText("Запуск или его снимок изменился. Обнови список запусков."));
+      if (state.job?.busy) throw Error(bhAppText("Дождись завершения текущей операции."));
+      if (!name || Array.from(name).length > 48 || /[\u0000-\u001f\u007f]/.test(name))
+        throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
+      runSnapshotCopySubmission = true;
+      input.disabled = true;
+      submit.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      updateRunSnapshotCopyButtons();
+      await runJob("createRunSnapshotCopy", {runId, snapshotId, name}, {
+        origin: form, navigation, isCurrent: () => current() && sameCapture() && navigation === navigationRequest && input.value.trim() === name,
+      });
+    } catch (error) {
+      if (current()) {
+        output.textContent = error.message || bhAppText("Не удалось начать создание сборки.");
+        output.hidden = false;
+      }
+    } finally {
+      runSnapshotCopySubmission = false;
+      updateRunSnapshotCopyButtons();
+      if (current()) {
+        input.disabled = false;
+        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
+      }
+    }
+  });
+}
+
+function finishRunSnapshotCopy(job) {
+  if (pendingRunSnapshotCopy?.id !== job.id) return;
+  const target = pendingRunSnapshotCopy;
+  pendingRunSnapshotCopy = null;
+  if (hasRunSnapshotCopies() && job.ok && !job.cancelled && job.kind === "run-snapshot-copy" && job.sourceSnapshotId === target.snapshotId &&
+      target.follow && target.navigation === navigationRequest && view === "friends" && !$("#dialog").open &&
+      state.job?.id === job.id && !state.job.busy &&
+      typeof job.createdProfile === "string" && /^[a-f0-9]{32}$/.test(job.createdProfile) &&
+      state.profiles?.some(profile => profile.id === job.createdProfile)) {
+    navigate("builds");
+    document.querySelector('[data-pick="' + job.createdProfile + '"]')?.focus({preventScroll: true});
+  }
 }
 function runSnapshotComparisonMarkup(result) {
   if (!result || !["exact", "different", "unknown"].includes(result.compositionMatch) ||
@@ -1401,9 +1519,16 @@ function createBox(preferredLoader = "forge") {
 async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const j = await act(action, data);
+  if (action === "createRunSnapshotCopy" && (!j || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job)))
+    throw Error(bhAppText("Не удалось начать создание сборки."));
   acceptedJobGeneration++;
   lastJob = j.job;
   window.DownloadProgressUI?.remember(j.job, action);
+  if (action === "createRunSnapshotCopy") {
+    const follow = Boolean(ui.isCurrent?.());
+    pendingRunSnapshotCopy = {id: j.job, snapshotId: data.snapshotId, navigation: ui.navigation, follow};
+    if (follow) closeDialog();
+  } else pendingRunSnapshotCopy = null;
   if (action === "purgeBuild") buildPurgeJobs.set(data.id, j.job);
   if (action === "play") {
     lastPlayJob = j.job;
@@ -1498,7 +1623,10 @@ async function tick(wake = false) {
     if (j.busy) {
       lastJob = j.id;
       notice(j.message, false, true);
-    } else if (j.id && lastJob === j.id) {
+    } else if (j.id && (lastJob === j.id || pendingRunSnapshotCopy?.id === j.id)) {
+      // Keep a completed copy pending until its full profile refresh succeeds.
+      // A transient /api/state failure must be retryable on the next job poll.
+      const firstCompletion = lastJob === j.id;
       lastJob = "";
       if (j.id === profileJob) {
         if (j.ok && profileSubmission) {
@@ -1521,11 +1649,12 @@ async function tick(wake = false) {
         j.id === lastPlayJob &&
         !j.gameRunning &&
         j.message.startsWith("Запущен Minecraft");
-      notice(ended ? (bhAppText("Игра завершена.")) : j.message, !j.ok);
+      if (firstCompletion) notice(ended ? (bhAppText("Игра завершена.")) : j.message, !j.ok);
       if (j.id === lastPlayJob && j.ok && j.gameRunning)
         refreshAfterPlay = true;
       else await refresh();
       if (generation !== acceptedJobGeneration) return;
+      finishRunSnapshotCopy(j);
       if (pendingBuild && j.id === pendingBuild.id) {
         const { form, destination } = pendingBuild;
         pendingBuild = null;
@@ -1955,6 +2084,7 @@ document.addEventListener("click", async (e) => {
       kind = el.dataset.kind;
       return await navigateFresh("addons");
     }
+    if (el.dataset.runSnapshotCopy) return showRunSnapshotCopy(el.dataset.runSnapshotCopy, el.dataset.snapshotId);
     if (el.dataset.favoriteBuild) {
       const id = el.dataset.favoriteBuild;
       const build = state.profiles.find((p) => p.id === id);

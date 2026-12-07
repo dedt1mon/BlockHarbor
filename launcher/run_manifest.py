@@ -415,6 +415,56 @@ def verified_object(root, file_entry):
     return path
 
 
+def copy_verified_object(root, file_entry, destination):
+    """Copy and hash the same open CAS bytes into a new independent file.
+
+    A verified Path followed by a second open would admit a cache replacement
+    between verification and copying. This operation binds both to _read_file's
+    checked handle, and never overwrites a destination or creates a hard link.
+    The caller owns the new directory and must not publish it until all files
+    have been copied and the preparation has completed.
+    """
+    lifecycle.check()
+    entry = _file(file_entry)
+    source = _object_directory(root) / entry["sha256"]
+    destination = Path(destination).absolute()
+    parent = _ordinary(destination.parent, directory=True)
+    opened = None
+    try:
+        with destination.open("xb") as output:
+            opened = os.fstat(output.fileno())
+            current = _ordinary(destination, private=True)
+            if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+                    or not os.path.samestat(current, opened)
+                    or not os.path.samestat(parent, _ordinary(destination.parent, directory=True))):
+                raise _error("папка копии изменилась во время подготовки.")
+            actual = _read_file(source, output=output, maximum=entry["size"], private=True)
+            if any(actual[key] != entry[key] for key in ("size", "sha256", "sha512")):
+                raise _error("содержимое файла не совпадает с контрольными суммами.")
+            output.flush()
+            os.fsync(output.fileno())
+            written = os.fstat(output.fileno())
+            if (not os.path.samestat(opened, written) or written.st_nlink != 1
+                    or written.st_size != entry["size"]):
+                raise _error("копия файла изменилась во время записи.")
+        current = _ordinary(destination, private=True)
+        if (not os.path.samestat(opened, current) or current.st_size != entry["size"]
+                or not os.path.samestat(parent, _ordinary(destination.parent, directory=True))):
+            raise _error("папка копии изменилась во время подготовки.")
+        lifecycle.check()
+        return destination
+    except BaseException:
+        # An existing destination was never ours. Also avoid unlinking a file
+        # that another writer has put in place of our incomplete copy.
+        if opened is not None:
+            try:
+                if os.path.samestat(opened, destination.lstat()):
+                    destination.unlink()
+            except OSError:
+                pass
+        raise
+
+
 def _read_manifest(root, snapshot_id):
     if not isinstance(snapshot_id, str) or not _HASH.fullmatch(snapshot_id):
         raise _error("недопустимый идентификатор снимка.")

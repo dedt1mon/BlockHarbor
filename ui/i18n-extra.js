@@ -4,6 +4,171 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Создать отдельную сборку": {
+    "en": "Create a separate instance",
+    "de": "Separate Instanz erstellen",
+    "es": "Crear una instancia independiente",
+    "fr": "Créer une instance séparée",
+    "pt-BR": "Criar uma instância separada",
+    "pl": "Utwórz osobną instancję",
+    "zh-CN": "创建独立实例",
+    "ja": "別のインスタンスを作成",
+    "ar": "إنشاء نسخة مستقلة"
+  },
+  "Создание отдельной сборки": {
+    "en": "Creating a separate instance",
+    "de": "Separate Instanz wird erstellt",
+    "es": "Creando una instancia independiente",
+    "fr": "Création d’une instance séparée",
+    "pt-BR": "Criando uma instância separada",
+    "pl": "Tworzenie osobnej instancji",
+    "zh-CN": "正在创建独立实例",
+    "ja": "別のインスタンスを作成中",
+    "ar": "جارٍ إنشاء نسخة مستقلة"
+  },
+  "Создаём отдельную сборку из сохранённых файлов…": {
+    "en": "Creating a separate instance from the saved files…",
+    "de": "Separate Instanz wird aus den gespeicherten Dateien erstellt…",
+    "es": "Creando una instancia independiente a partir de los archivos guardados…",
+    "fr": "Création d’une instance séparée à partir des fichiers enregistrés…",
+    "pt-BR": "Criando uma instância separada a partir dos arquivos salvos…",
+    "pl": "Tworzenie osobnej instancji z zapisanych plików…",
+    "zh-CN": "正在使用保存的文件创建独立实例…",
+    "ja": "保存済みファイルから別のインスタンスを作成中…",
+    "ar": "جارٍ إنشاء نسخة مستقلة من الملفات المحفوظة…"
+  },
+  "Проверяем файлы новой сборки…": {
+    "en": "Verifying the new instance’s files…",
+    "de": "Dateien der neuen Instanz werden überprüft…",
+    "es": "Verificando los archivos de la nueva instancia…",
+    "fr": "Vérification des fichiers de la nouvelle instance…",
+    "pt-BR": "Verificando os arquivos da nova instância…",
+    "pl": "Sprawdzanie plików nowej instancji…",
+    "zh-CN": "正在验证新实例的文件…",
+    "ja": "新しいインスタンスのファイルを検証中…",
+    "ar": "جارٍ التحقق من ملفات النسخة الجديدة…"
+  },
+  "Для этой версии игры создание копии пока недоступно.": {
+    "en": "Copy creation is not yet available for this game version.",
+    "de": "Für diese Spielversion können noch keine Kopien erstellt werden.",
+    "es": "La creación de copias aún no está disponible para esta versión del juego.",
+    "fr": "La création de copies n’est pas encore disponible pour cette version du jeu.",
+    "pt-BR": "A criação de cópias ainda não está disponível para esta versão do jogo.",
+    "pl": "Tworzenie kopii nie jest jeszcze dostępne dla tej wersji gry.",
+    "zh-CN": "此游戏版本暂不支持创建副本。",
+    "ja": "このゲームバージョンでは、まだコピーを作成できません。",
+    "ar": "إنشاء نسخة غير متاح بعد لهذا الإصدار من اللعبة."
+  },
+  "Для копии нужна точная версия загрузчика.": {
+    "en": "The exact loader version is required to create a copy.",
+    "de": "Zum Erstellen einer Kopie wird die genaue Loader-Version benötigt.",
+    "es": "Se necesita la versión exacta del cargador para crear una copia.",
+    "fr": "La version exacte du chargeur est nécessaire pour créer une copie.",
+    "pt-BR": "A versão exata do carregador é necessária para criar uma cópia.",
+    "pl": "Do utworzenia kopii potrzebna jest dokładna wersja programu ładującego.",
+    "zh-CN": "创建副本需要确切的加载器版本。",
+    "ja": "コピーの作成には正確なローダーバージョンが必要です。",
+    "ar": "يلزم إصدار محمّل التعديلات الدقيق لإنشاء نسخة."
+  },
+  "Состав снимка неполный или не поддерживается для копирования.": {
+    "en": "The captured contents are incomplete or unsupported for copying.",
+    "de": "Die erfassten Inhalte sind unvollständig oder werden beim Kopieren nicht unterstützt.",
+    "es": "El contenido registrado está incompleto o no es compatible con la copia.",
+    "fr": "Le contenu enregistré est incomplet ou non pris en charge pour la copie.",
+    "pt-BR": "O conteúdo registrado está incompleto ou não é compatível com a cópia.",
+    "pl": "Zapisana zawartość jest niepełna lub nieobsługiwana przy kopiowaniu.",
+    "zh-CN": "记录的内容不完整或不支持复制。",
+    "ja": "記録された内容が不完全か、コピーに対応していません。",
+    "ar": "المحتوى المسجّل غير مكتمل أو غير مدعوم للنسخ."
+  },
+  "Снимок недоступен. Обнови список запусков.": {
+    "en": "The capture is unavailable. Refresh the list of launches.",
+    "de": "Die Erfassung ist nicht verfügbar. Aktualisiere die Liste der Spielstarts.",
+    "es": "El registro no está disponible. Actualiza la lista de inicios.",
+    "fr": "La capture est indisponible. Actualise la liste des lancements.",
+    "pt-BR": "O registro está indisponível. Atualize a lista de inicializações.",
+    "pl": "Zapis jest niedostępny. Odśwież listę uruchomień.",
+    "zh-CN": "记录不可用。请刷新启动列表。",
+    "ja": "記録を利用できません。起動一覧を更新してください。",
+    "ar": "السجل غير متاح. حدّث قائمة عمليات التشغيل."
+  },
+  "Сохранённые выбранные файлы будут скопированы в новую сборку. Миры и личные настройки не переносятся. Полная совместимость игры не подтверждена.": {
+    "en": "The saved selected files will be copied into a new instance. Worlds and personal settings are not transferred. Full game compatibility has not been confirmed.",
+    "de": "Die gespeicherten ausgewählten Dateien werden in eine neue Instanz kopiert. Welten und persönliche Einstellungen werden nicht übertragen. Die vollständige Spielkompatibilität ist nicht bestätigt.",
+    "es": "Los archivos seleccionados guardados se copiarán a una nueva instancia. No se transfieren mundos ni ajustes personales. La compatibilidad completa del juego no está confirmada.",
+    "fr": "Les fichiers sélectionnés enregistrés seront copiés dans une nouvelle instance. Les mondes et les paramètres personnels ne seront pas transférés. La compatibilité complète du jeu n’est pas confirmée.",
+    "pt-BR": "Os arquivos selecionados salvos serão copiados para uma nova instância. Mundos e configurações pessoais não são transferidos. A compatibilidade completa do jogo não foi confirmada.",
+    "pl": "Zapisane wybrane pliki zostaną skopiowane do nowej instancji. Światy i ustawienia osobiste nie są przenoszone. Pełna zgodność gry nie została potwierdzona.",
+    "zh-CN": "已保存的所选文件将复制到新实例中。世界和个人设置不会转移。尚未确认完整的游戏兼容性。",
+    "ja": "保存済みの選択されたファイルを新しいインスタンスにコピーします。ワールドや個人設定は移しません。ゲーム全体の互換性は未確認です。",
+    "ar": "ستُنسخ الملفات المحددة المحفوظة إلى نسخة جديدة. لا تُنقل العوالم أو الإعدادات الشخصية. لم يُؤكَّد التوافق الكامل للعبة."
+  },
+  "Запуск или его снимок изменился. Обнови список запусков.": {
+    "en": "The launch or its capture has changed. Refresh the list of launches.",
+    "de": "Der Spielstart oder seine Erfassung hat sich geändert. Aktualisiere die Liste der Spielstarts.",
+    "es": "El inicio o su registro ha cambiado. Actualiza la lista de inicios.",
+    "fr": "Le lancement ou sa capture a changé. Actualise la liste des lancements.",
+    "pt-BR": "A inicialização ou seu registro mudou. Atualize a lista de inicializações.",
+    "pl": "Uruchomienie lub jego zapis uległo zmianie. Odśwież listę uruchomień.",
+    "zh-CN": "启动或其记录已更改。请刷新启动列表。",
+    "ja": "起動状態または記録が変わりました。起動一覧を更新してください。",
+    "ar": "تغيّر التشغيل أو سجله. حدّث قائمة عمليات التشغيل."
+  },
+  "Копия снимка": {
+    "en": "Capture copy",
+    "de": "Kopie der Erfassung",
+    "es": "Copia del registro",
+    "fr": "Copie de la capture",
+    "pt-BR": "Cópia do registro",
+    "pl": "Kopia zapisu",
+    "zh-CN": "记录副本",
+    "ja": "記録のコピー",
+    "ar": "نسخة من السجل"
+  },
+  "Укажи название сборки от 1 до 48 символов.": {
+    "en": "Enter an instance name with 1 to 48 characters.",
+    "de": "Gib einen Instanznamen mit 1 bis 48 Zeichen ein.",
+    "es": "Introduce un nombre de instancia de 1 a 48 caracteres.",
+    "fr": "Saisis un nom d’instance de 1 à 48 caractères.",
+    "pt-BR": "Digite um nome de instância com 1 a 48 caracteres.",
+    "pl": "Podaj nazwę instancji o długości od 1 do 48 znaków.",
+    "zh-CN": "请输入 1 到 48 个字符的实例名称。",
+    "ja": "インスタンス名を1～48文字で入力してください。",
+    "ar": "أدخل اسمًا للنسخة يتكون من حرف واحد إلى 48 حرفًا."
+  },
+  "Не удалось начать создание сборки.": {
+    "en": "Could not start creating the instance.",
+    "de": "Die Erstellung der Instanz konnte nicht gestartet werden.",
+    "es": "No se pudo iniciar la creación de la instancia.",
+    "fr": "Impossible de commencer la création de l’instance.",
+    "pt-BR": "Não foi possível iniciar a criação da instância.",
+    "pl": "Nie udało się rozpocząć tworzenia instancji.",
+    "zh-CN": "无法开始创建实例。",
+    "ja": "インスタンスの作成を開始できませんでした。",
+    "ar": "تعذّر بدء إنشاء النسخة."
+  },
+  "Отдельная сборка создана из сохранённых файлов.": {
+    "en": "A separate instance has been created from the saved files.",
+    "de": "Eine separate Instanz wurde aus den gespeicherten Dateien erstellt.",
+    "es": "Se ha creado una instancia independiente a partir de los archivos guardados.",
+    "fr": "Une instance séparée a été créée à partir des fichiers enregistrés.",
+    "pt-BR": "Uma instância separada foi criada a partir dos arquivos salvos.",
+    "pl": "Utworzono osobną instancję z zapisanych plików.",
+    "zh-CN": "已使用保存的文件创建独立实例。",
+    "ja": "保存済みファイルから別のインスタンスを作成しました。",
+    "ar": "أُنشئت نسخة مستقلة من الملفات المحفوظة."
+  },
+  "Создание отдельной сборки отменено.": {
+    "en": "Creation of the separate instance was cancelled.",
+    "de": "Die Erstellung der separaten Instanz wurde abgebrochen.",
+    "es": "Se canceló la creación de la instancia independiente.",
+    "fr": "La création de l’instance séparée a été annulée.",
+    "pt-BR": "A criação da instância separada foi cancelada.",
+    "pl": "Anulowano tworzenie osobnej instancji.",
+    "zh-CN": "已取消创建独立实例。",
+    "ja": "別のインスタンスの作成をキャンセルしました。",
+    "ar": "أُلغي إنشاء النسخة المستقلة."
+  },
   "Окно": {
     "en": "Window",
     "de": "Fenster",

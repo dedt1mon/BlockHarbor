@@ -20,7 +20,8 @@ function row(index, changes = {}) {
   return {runId: ids[index], profile: profiles[index % 2], slot: index,
     capture: "captured-before-start", reason: null, snapshotId: hashes[index],
     runtime: {minecraft: "1.20.1", loader: "fabric", loaderVersion: "0.16.10", installedId: "fabric-loader-0.16.10-1.20.1"},
-    fileCount: 3, byteCount: 120, compatibility: "unconfirmed", shareable: false, ...changes};
+    fileCount: 3, byteCount: 120, compatibility: "unconfirmed", shareable: false,
+    copy: {available: true, reason: null}, ...changes};
 }
 function result(changes = {}) {
   return {requiredSnapshotId: hashes[0], candidateSnapshotId: hashes[1], compositionMatch: "exact",
@@ -32,35 +33,56 @@ function outputNode() {
     get innerHTML() {return html;}, set innerHTML(value) {html = String(value); text = "";}};
 }
 function harness() {
-  const requests = [], notices = [], modals = [], nodes = new Map();
+  const requests = [], notices = [], modals = [], nodes = new Map(), navigations = [], remembered = [];
   let form = null, refreshes = 0;
-  const dialog = {open: false, addEventListener() {}, removeEventListener() {}};
-  const dummy = {addEventListener() {}, classList: {toggle() {}}, setAttribute() {}, querySelector() {return this;}};
+  const dialog = {open: false, close() {this.open = false;}, addEventListener() {}, removeEventListener() {}};
+  const dummy = {addEventListener() {}, classList: {toggle() {}}, setAttribute() {}, replaceChildren() {},
+    focus() {}, querySelector() {return this;}};
   const context = {
     BlockHarborI18n: i18n,
     document: {hidden: false, querySelectorAll: () => [], querySelector: selector => nodes.get(selector) || dummy,
       addEventListener() {}, body: {}},
-    window: {addEventListener() {}, scrollTo() {}},
+    window: {addEventListener() {}, scrollTo() {}, DownloadProgressUI: {
+      remember(id, action) {remembered.push({id, action});}, relocate() {},
+    }},
     location: {hash: "#test-token", pathname: "/"}, sessionStorage: {setItem() {}, getItem: () => "test-token"},
     history: {replaceState() {}}, setTimeout: () => 1, clearTimeout() {}, URLSearchParams, AbortController,
     fetch: () => new Promise(() => {}),
     recordNotice: (...args) => notices.push(args),
-    recordRefresh: async () => {refreshes++; if (context.refreshWait) await context.refreshWait;},
-    recordApi(url, options) {
+    recordNavigation: value => navigations.push(value),
+    recordRefresh: async () => {
+      refreshes++;
+      if (context.refreshWait) await context.refreshWait;
+      if (context.refreshFailure) throw context.refreshFailure;
+      context.refreshEffect?.();
+    },
+    recordApi(url, options = {}) {
       const pending = deferred();
-      requests.push({url, data: JSON.parse(options.body), ...pending});
+      requests.push({url, data: options.body ? JSON.parse(options.body) : null, ...pending});
       return pending.promise;
     },
     recordModal(title, html, options) {
       if (form) form.isConnected = false;
+      const submit = {disabled: false, attributes: {}, setAttribute(key, value) {this.attributes[key] = value;},
+        removeAttribute(key) {delete this.attributes[key];}};
+      if (html.includes('id="runSnapshotCopyForm"')) {
+        const input = {value: html.match(/name="copyName"[^>]*value="([^"]*)"/)[1], disabled: false};
+        const output = outputNode();
+        form = {isConnected: true, listeners: {}, input, output, submit,
+          addEventListener(type, listener) {this.listeners[type] = listener;},
+          querySelector(selector) {return ({'[name="copyName"]': input, '[type="submit"]': submit,
+            '[data-run-snapshot-copy-status]': output})[selector];}};
+        nodes.set("#runSnapshotCopyForm", form);
+        dialog.open = true;
+        modals.push({title, html, options, form});
+        return;
+      }
       const selected = name => {
         const body = html.match(new RegExp('<select name="' + name + '"[^>]*>([\\s\\S]*?)</select>'))[1];
         const entries = [...body.matchAll(/<option value="([^"]+)"( selected)?>/g)];
         return {value: (entries.find(entry => entry[2]) || entries[0])[1]};
       };
       const first = selected("requiredRunId"), second = selected("candidateRunId"), output = outputNode();
-      const submit = {disabled: false, attributes: {}, setAttribute(key, value) {this.attributes[key] = value;},
-        removeAttribute(key) {delete this.attributes[key];}};
       form = {isConnected: true, listeners: {}, first, second, output, submit,
         addEventListener(type, listener) {this.listeners[type] = listener;},
         querySelector(selector) {return ({'[name="requiredRunId"]': first, '[name="candidateRunId"]': second,
@@ -80,13 +102,31 @@ function harness() {
     steam: {supported: true, installed: true}, job: {busy: false}, preparingProfiles: [],
     runSnapshots: {phase: "M1a", compatibility: "unconfirmed", shareable: false, runs: [row(0), row(1)]}};
   context.fixture = state;
-  run("state = fixture; api = recordApi; modal = recordModal; notice = recordNotice; refresh = recordRefresh;");
-  return {run, state, context, requests, notices, modals, dialog, get form() {return form;}, get refreshes() {return refreshes;},
+  run("state = fixture; api = recordApi; modal = recordModal; notice = recordNotice; refresh = recordRefresh; globalThis.productionTick = tick;");
+  return {run, state, context, requests, notices, modals, dialog, navigations, remembered,
+    get form() {return form;}, get refreshes() {return refreshes;},
     open() {run("showRunSnapshotCompare()"); return form;},
     submit() {return form.listeners.submit({preventDefault() {}});},
     change(first, second) {if (first !== undefined) form.first.value = first; if (second !== undefined) form.second.value = second; form.listeners.change();},
-    replace() {form.isConnected = false; nodes.delete("#runSnapshotCompareForm"); dialog.open = true;},
+    replace() {form.isConnected = false; nodes.delete("#runSnapshotCompareForm"); nodes.delete("#runSnapshotCopyForm"); dialog.open = true;},
   };
+}
+
+function copyHarness() {
+  const h = harness();
+  h.state.runSnapshots.preparation = "local-copy-v1";
+  h.run('view = "friends"; tick = async () => {}; navigate = recordNavigation;');
+  h.openCopy = (id = ids[0], hash = hashes[0]) => {
+    h.context.copyId = id; h.context.copyHash = hash;
+    h.run("showRunSnapshotCopy(copyId, copyHash)");
+    return h.form;
+  };
+  h.completeCopy = (changes = {}) => {
+    h.context.completedCopy = {id: "abc1234567", busy: false, ok: true, kind: "run-snapshot-copy",
+      sourceSnapshotId: hashes[0], createdProfile: profiles[1], ...changes};
+    h.run("state.job = completedCopy; finishRunSnapshotCopy(completedCopy)");
+  };
+  return h;
 }
 
 test("panel and dialog require both the Development product and the M1a state", () => {
@@ -265,4 +305,197 @@ test("a refreshed state ending or replacing a selected capture invalidates an in
     assert.equal(h.form.output.hidden, false, change);
     assert.equal(h.form.submit.disabled, false, change);
   }
+});
+
+test("copy controls require the explicit capability and render safe unavailable reasons", () => {
+  const h = copyHarness();
+  for (const change of ["stable", "missing", "future"]) {
+    h.state.buildProfile = change === "stable" ? "stable" : "development";
+    h.state.runSnapshots.preparation = change === "future" ? "future" : change === "missing" ? undefined : "local-copy-v1";
+    assert.doesNotMatch(h.run("runSnapshotsPanel()"), /data-run-snapshot-copy/);
+    h.openCopy();
+    assert.equal(h.modals.length, 0);
+  }
+  h.state.runSnapshots.preparation = "local-copy-v1";
+  h.state.runSnapshots.runs = [row(0, {copy: {available: false, reason: "unsupported-runtime"}}),
+    row(1, {copy: {available: false, reason: "incomplete-inputs"}}),
+    row(2, {copy: {available: false, reason: '<img src=x onerror="bad">'}})];
+  const html = h.run("runSnapshotsPanel()");
+  assert.equal((html.match(/data-run-snapshot-copy=/g) || []).length, 3);
+  assert.equal((html.match(/aria-describedby="runSnapshotCopyReason-[a-f0-9]+" disabled/g) || []).length, 3);
+  assert.match(html, /Для этой версии игры создание копии пока недоступно/);
+  assert.match(html, /Состав снимка неполный/);
+  assert.doesNotMatch(html, /<img|onerror|unsupported-runtime|incomplete-inputs/);
+  h.openCopy();
+  assert.equal(h.modals.length, 0);
+});
+
+test("copy modal escapes its source and explains its scope in all supported languages", () => {
+  const h = copyHarness();
+  h.state.profiles[0].name = '<img src=x onerror="bad">';
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      h.openCopy();
+      const html = h.modals.at(-1).html;
+      assert.match(html, /&lt;img src=x onerror=&quot;bad&quot;&gt;/);
+      assert.doesNotMatch(html, /<img|<script/);
+      assert.match(html, /maxlength="48" required/);
+      if (code === "ru") assert.match(html, /Миры и личные настройки не переносятся.*совместимость игры не подтверждена/);
+      else assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
+    }
+  } finally {i18n.setLanguage("ru");}
+});
+
+test("copy acceptance sends only the selected capture and name, closes its own form and prevents duplicate requests", async () => {
+  const h = copyHarness(), form = h.openCopy();
+  form.input.value = "  My independent build  ";
+  const task = h.submit();
+  await h.submit();
+  h.openCopy(ids[1], hashes[1]);
+  assert.equal(h.modals.length, 1);
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.requests[0].data, {action: "createRunSnapshotCopy", runId: ids[0], snapshotId: hashes[0], name: "My independent build"});
+  assert.equal(form.input.disabled, true);
+  assert.equal(form.submit.disabled, true);
+  h.requests[0].resolve({job: "abc1234567"});
+  await task;
+  assert.equal(h.dialog.open, false);
+  assert.deepEqual(h.remembered, [{id: "abc1234567", action: "createRunSnapshotCopy"}]);
+  h.openCopy(ids[1], hashes[1]);
+  assert.equal(h.modals.length, 1, "Acceptance must stay busy before the first job poll arrives");
+  h.completeCopy();
+  assert.deepEqual(h.navigations, ["builds"]);
+  h.completeCopy();
+  assert.deepEqual(h.navigations, ["builds"], "Completion is handled once");
+  assert.equal(h.requests.some(request => request.data?.action === "play"), false);
+});
+
+test("copy names and stale or unsupported captures are rejected before a mutation request", async () => {
+  for (const name of ["", "   ", "x".repeat(49), "bad\u0000name", "bad\nname"]) {
+    const h = copyHarness(), form = h.openCopy();
+    form.input.value = name;
+    await h.submit();
+    assert.equal(h.requests.length, 0);
+    assert.match(form.output.textContent, /от 1 до 48/);
+    assert.equal(form.submit.disabled, false);
+  }
+  for (const change of ["ended", "hash", "unavailable", "pin", "loader", "busy"]) {
+    const h = copyHarness(), form = h.openCopy();
+    if (change === "ended") h.state.runSnapshots.runs = [];
+    if (change === "hash") h.state.runSnapshots.runs[0].snapshotId = hashes[2];
+    if (change === "unavailable") h.state.runSnapshots.runs[0].copy.available = false;
+    if (change === "pin") h.state.runSnapshots.runs[0].runtime.loaderVersion = null;
+    if (change === "loader") h.state.runSnapshots.runs[0].runtime.loader = "cleanroom";
+    if (change === "busy") h.state.job.busy = true;
+    await h.submit();
+    assert.equal(h.requests.length, 0, change);
+    assert.match(form.output.textContent, change === "busy" ? /Дождись/ : /изменился/, change);
+  }
+});
+
+test("copy rejection and malformed acceptance remain text errors and permit an explicit retry", async () => {
+  const h = copyHarness(), form = h.openCopy();
+  let task = h.submit();
+  h.requests[0].reject(Error('<script>failed</script>'));
+  await task;
+  assert.equal(form.output.textContent, '<script>failed</script>');
+  assert.equal(form.output.innerHTML, "");
+  assert.equal(form.submit.disabled, false);
+  assert.equal(form.input.disabled, false);
+  assert.equal(h.dialog.open, true);
+  task = h.submit();
+  h.requests[1].resolve({job: "not-a-job"});
+  await task;
+  assert.match(form.output.textContent, /Не удалось начать/);
+  assert.equal(h.dialog.open, true);
+  assert.equal(h.run("lastJob"), "");
+  assert.equal(h.remembered.length, 0);
+});
+
+test("late copy acceptance cannot close a replacement modal or hijack changed navigation", async () => {
+  for (const change of ["closed", "replaced", "navigation", "stable", "hash", "ended", "name"]) {
+    const h = copyHarness(), form = h.openCopy(), task = h.submit();
+    if (change === "closed") h.dialog.open = false;
+    if (change === "replaced") h.replace();
+    if (change === "navigation") h.run("navigationRequest++;");
+    if (change === "stable") h.state.buildProfile = "stable";
+    if (change === "hash") h.state.runSnapshots.runs[0].snapshotId = hashes[2];
+    if (change === "ended") h.state.runSnapshots.runs = [];
+    if (change === "name") form.input.value = "A changed choice";
+    const wasOpen = h.dialog.open;
+    h.requests[0].resolve({job: "abc1234567"});
+    await task;
+    if (change !== "navigation") assert.equal(h.dialog.open, wasOpen, change);
+    h.completeCopy();
+    assert.deepEqual(h.navigations, [], change);
+    assert.equal(form.output.textContent, "", change);
+  }
+  const h = copyHarness(), original = h.openCopy(), task = h.submit();
+  h.replace();
+  h.requests[0].reject(Error("obsolete failure"));
+  await task;
+  assert.equal(original.output.textContent, "");
+  assert.equal(h.notices.length, 0);
+});
+
+test("completed copy keeps later dialogs and navigation, and rejects failure or mismatched result identity", async () => {
+  for (const change of ["dialog", "navigation", "failed", "cancelled", "snapshot", "profile", "kind"]) {
+    const h = copyHarness();
+    h.openCopy();
+    const task = h.submit();
+    h.requests[0].resolve({job: "abc1234567"});
+    await task;
+    if (change === "dialog") h.dialog.open = true;
+    if (change === "navigation") h.run("navigationRequest++;");
+    h.completeCopy(change === "failed" ? {ok: false} : change === "cancelled" ? {cancelled: true} :
+      change === "snapshot" ? {sourceSnapshotId: hashes[2]} : change === "profile" ? {createdProfile: "f".repeat(32)} :
+        change === "kind" ? {kind: "other-job"} : {});
+    assert.deepEqual(h.navigations, [], change);
+  }
+});
+
+test("the ordinary job poll refreshes a completed copy before opening the build list", async () => {
+  const h = copyHarness();
+  h.run("tick = productionTick;");
+  h.openCopy();
+  const task = h.submit();
+  h.requests[0].resolve({job: "abc1234567"});
+  await flush();
+  assert.equal(h.requests[1].url, "/api/job");
+  h.requests[1].resolve({id: "abc1234567", busy: false, ok: true, kind: "run-snapshot-copy",
+    sourceSnapshotId: hashes[0], createdProfile: profiles[1], message: "Created"});
+  await task;
+  assert.equal(h.refreshes, 1);
+  assert.deepEqual(h.navigations, ["builds"]);
+});
+
+test("a failed completion refresh retries on the next job poll without wedging copy controls", async () => {
+  const h = copyHarness(), createdProfile = "f".repeat(32);
+  const completed = {id: "abc1234567", busy: false, ok: true, kind: "run-snapshot-copy",
+    sourceSnapshotId: hashes[0], createdProfile, message: "Created"};
+  h.run("tick = productionTick;");
+  h.context.refreshFailure = Error("Temporary state failure");
+  h.openCopy();
+  const task = h.submit();
+  h.requests[0].resolve({job: completed.id});
+  await flush();
+  h.requests[1].resolve(completed);
+  await task;
+  assert.equal(h.refreshes, 1);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.state.profiles.some(profile => profile.id === createdProfile), false);
+  h.openCopy();
+  assert.equal(h.modals.length, 1, "The accepted job remains owned until its result is refreshed");
+  h.context.refreshFailure = null;
+  h.context.refreshEffect = () => h.state.profiles.push({...h.state.profiles[0], id: createdProfile});
+  const retry = h.run("tick()");
+  assert.equal(h.requests[2].url, "/api/job");
+  h.requests[2].resolve(completed);
+  await retry;
+  assert.equal(h.refreshes, 2);
+  assert.deepEqual(h.navigations, ["builds"]);
+  assert.equal(h.notices.filter(([text]) => text === "Created").length, 1);
+  h.openCopy();
+  assert.equal(h.modals.length, 2, "A successful retry releases copy controls");
 });

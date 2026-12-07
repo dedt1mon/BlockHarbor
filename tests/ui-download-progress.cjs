@@ -139,6 +139,55 @@ test("catalog installation shows processed item counts and cancels its exact job
   assert.equal(h.fields["[data-download-cancel]"].disabled, false, "Old cancellation cannot disable a newer install");
 });
 
+test("snapshot copying stays visible between local files and cancels only its exact job", async () => {
+  const h = harness();
+  const job = snapshot({id: "copy-a", kind: "run-snapshot-copy", busy: true, cancellable: true,
+    message: "Проверяем сохранённые файлы…", contentTransfers: {tasks: [transfer()]}});
+  h.ui.observe(job);
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-title]"].textContent, "Создание отдельной сборки");
+  assert.equal(h.fields["[data-download-message]"].textContent, job.message);
+  assert.equal(h.fields.progress.value, undefined, "An unrelated transfer must not supply fake copy percentages");
+  assert.equal(h.fields["[data-download-details]"].hidden, true);
+  assert.equal(h.fields["[data-download-cancel]"].hidden, false);
+  await h.click("[data-download-cancel]");
+  await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [{action: "cancelRunSnapshotCopy", params: {job: "copy-a"}}]);
+  h.ui.observe({...job, contentTransfers: {tasks: []}, cancelRequested: true, message: "Отменяем…"});
+  assert.equal(h.panel.hidden, false, "Rollback must remain visible until the worker finishes");
+  assert.equal(h.fields["[data-download-cancel]"].disabled, true);
+  assert.equal(h.fields["[data-download-cancel]"].textContent, "Отменяем…");
+  h.ui.observe({...job, id: "copy-b", contentTransfers: {tasks: []}});
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false, "An earlier cancellation cannot disable another copy");
+  h.ui.observe({...job, busy: false, cancelled: true, contentTransfers: {tasks: []}});
+  assert.equal(h.panel.hidden, true);
+  assert.deepEqual(h.notices, []);
+});
+
+test("snapshot cancellation failures permit retry and old replies cannot target a newer operation", async () => {
+  const h = harness();
+  const job = snapshot({id: "copy-a", kind: "run-snapshot-copy", busy: true, cancellable: true});
+  h.ui.observe(job);
+  h.act = async () => {throw Error("Cancel failed");};
+  await h.click("[data-download-cancel]");
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  assert.deepEqual(h.notices, [{message: "Cancel failed", bad: true}]);
+  let resolve;
+  h.act = () => new Promise(done => {resolve = done;});
+  const pending = h.click("[data-download-cancel]");
+  h.ui.observe(snapshot({id: "other-a", kind: "catalog-install", busy: true, cancellable: true, items: []}));
+  resolve({ok: true});
+  await pending;
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  h.act = async () => ({ok: true});
+  await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [
+    {action: "cancelRunSnapshotCopy", params: {job: "copy-a"}},
+    {action: "cancelRunSnapshotCopy", params: {job: "copy-a"}},
+    {action: "cancelCatalogInstall", params: {job: "other-a"}},
+  ]);
+});
+
 test("transfer cancellation errors stay in notification history and allow retry", async () => {
   const h = harness();
   h.ui.observe(snapshot({contentTransfers: {tasks: [transfer()]}}));

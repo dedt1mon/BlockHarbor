@@ -1154,6 +1154,43 @@ class App:
                 raise
         return service.snapshot(token)
 
+    def start_run_snapshot_copy(self, params):
+        """Prepare a new local profile from one explicitly selected live run.
+
+        Resolve the run after the worker has acquired the shared operation
+        lock. Once resolved, the retained snapshot is independent of the
+        source process: closing that game need not destroy a valid new copy.
+        """
+        if self.run_snapshots is None:
+            raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"runId", "snapshotId", "name"}
+                or not isinstance(params["runId"], str)
+                or not re.fullmatch(r"[a-f0-9]{32}", params["runId"])
+                or not isinstance(params["snapshotId"], str)
+                or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Для копии выбери актуальный снимок игрового запуска.")
+        name = params["name"]
+        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 48
+                or any(ord(char) < 32 for char in name)):
+            raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
+        run_id, snapshot_id, name = params["runId"], params["snapshotId"], name.strip()
+        service = self.run_snapshots
+
+        def prepare(status):
+            from launcher import run_materialize
+
+            service.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
+            result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status)
+            # Store.create has committed a normal independent profile. Do not
+            # turn a late cancellation into a report that it was never saved.
+            return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
+                    "createdProfile": result["id"], "sourceSnapshotId": snapshot_id,
+                    "fileCount": result["fileCount"], "byteCount": result["byteCount"]}
+
+        return self.start_job(prepare, cancellable=True,
+                              job_data={"kind": "run-snapshot-copy", "sourceRunId": run_id,
+                                        "sourceSnapshotId": snapshot_id})
+
     def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
                   cancel_scope=None, on_finish=None):
         self.require_mutations_allowed()
@@ -1209,6 +1246,7 @@ class App:
                          else {"message": result or "Готово.", "ok": True, "busy": False})
             except lifecycle.OperationCancelled:
                 cancelled = ("Операция с датапаком отменена." if (job_data or {}).get("kind", "").startswith("datapack-")
+                             else "Создание отдельной сборки отменено." if (job_data or {}).get("kind") == "run-snapshot-copy"
                              else "Установка отменена. Уже установленные группы сохранены.")
                 final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else cancelled, "ok": False, "busy": False, "cancelled": True}
             except modrinth.NeedsReview as exc:
@@ -1421,6 +1459,23 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "createRunSnapshotCopy":
+            return self.start_run_snapshot_copy(p)
+        if action == "cancelRunSnapshotCopy":
+            if self.run_snapshots is None:
+                raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+            if (not isinstance(p, dict) or set(p) != {"job"}
+                    or not isinstance(p["job"], str)):
+                raise ValueError("Некорректный запрос отмены копирования.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-copy":
+                    raise ValueError("Это копирование уже завершено или заменено новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
         if action == "compareRunSnapshots":
             if self.run_snapshots is None:
                 raise ValueError("Сравнение снимков запуска доступно в development-сборке.")

@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -99,6 +100,10 @@ class RunCaptureLaunchTests(unittest.TestCase):
     def play(self, app=None, pid=None):
         app, pid = app or self.app, pid or self.pid
         response = app.action("play", {"id": pid, "allowWithoutSteam": True})
+        return self.wait_job(response, app)
+
+    def wait_job(self, response, app=None):
+        app = app or self.app
         self.assertIn("job", response)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
@@ -106,7 +111,7 @@ class RunCaptureLaunchTests(unittest.TestCase):
             if result["id"] == response["job"] and not result["busy"]:
                 return result
             time.sleep(0.01)
-        self.fail("Development launch job did not finish")
+        self.fail("Development operation did not finish")
 
     def rows(self, app=None):
         return (app or self.app).state()["runSnapshots"]["runs"]
@@ -301,6 +306,173 @@ class RunCaptureLaunchTests(unittest.TestCase):
                 with self.subTest(params=invalid), self.assertRaises(ValueError):
                     self.app.action("compareRunSnapshots", invalid)
 
+    def test_snapshot_copy_is_independent_and_uses_the_normal_managed_launch(self):
+        from launcher import run_materialize
+
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        self.assertTrue(source["copy"]["available"])
+        changed = mod_bytes("edited original after capture")
+        (self.folder / "mods" / "base.jar").write_bytes(changed)
+        (self.folder / "saves" / "Private world").mkdir(parents=True)
+        (self.folder / "options.txt").write_text("private-options", encoding="utf-8")
+        (self.folder / "config").mkdir(exist_ok=True)
+        (self.folder / "config" / "accounts.json").write_text('{"token":"private-token"}', encoding="utf-8")
+
+        response = self.app.action("createRunSnapshotCopy", {
+            "runId": source["runId"], "snapshotId": source["snapshotId"], "name": "  Saved copy  ",
+        })
+        copied = self.wait_job(response)
+        self.assertTrue(copied["ok"], copied)
+        self.assertEqual(copied["id"], response["job"])
+        self.assertEqual(copied["kind"], "run-snapshot-copy")
+        self.assertEqual(copied["sourceSnapshotId"], source["snapshotId"])
+        self.assertEqual(copied["fileCount"], 2)
+        pid = copied["createdProfile"]
+        self.assertNotEqual(pid, self.pid)
+        profile = self.app.store.profile(pid)
+        self.assertEqual((profile["name"], profile["version"], profile["loader"]),
+                         ("Saved copy", "1.20.1", "fabric"))
+        target = self.app.store.folder(pid)
+        self.assertEqual(self.app.state()["active"], pid)
+        self.assertEqual((target / "mods" / "base.jar").read_bytes(), self.base_bytes)
+        self.assertEqual((self.folder / "mods" / "base.jar").read_bytes(), changed)
+        for private in ("saves", "options.txt", "config"):
+            self.assertFalse((target / private).exists())
+        self.assertEqual(json.loads((target / game.STAMP).read_text("utf-8")),
+                         {"version": "1.20.1", "loader": "fabric", "loader_version": "0.16.10"})
+        receipt = json.loads((target / run_materialize.RECEIPT).read_text("utf-8"))
+        self.assertEqual(receipt["snapshotId"], source["snapshotId"])
+        self.assertFalse(receipt["shareable"])
+        self.assertIsNone(self.children[0].poll())
+
+        launched = self.play(pid=pid)
+        self.assertTrue(launched["ok"], launched)
+        new_run = next(row for row in self.rows() if row["profile"] == pid)
+        self.assertEqual(self.app.launch_runs[new_run["runId"]]["folder"], target)
+        compared = self.app.action("compareRunSnapshots", {
+            "requiredRunId": source["runId"], "candidateRunId": new_run["runId"],
+        })
+        self.assertEqual(compared["compositionMatch"], "exact")
+        self.assertEqual(compared["compatibility"], "unconfirmed")
+        self.assertFalse(compared["shareable"])
+
+        # A later independent reader still obtains retained bytes after the
+        # source file disappears. This is not a real Minecraft/JVM test.
+        (self.folder / "mods" / "base.jar").unlink()
+        reader = REAL_POPEN([sys.executable, "-c",
+                            "import hashlib,pathlib,sys;print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())",
+                            str(target / "mods" / "base.jar")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stdout, stderr = reader.communicate(timeout=5)
+        self.assertEqual(reader.returncode, 0, stderr)
+        self.assertEqual(stdout.decode().strip(), hashlib.sha256(self.base_bytes).hexdigest())
+        (target / "mods" / "base.jar").write_bytes(b"editable independent copy")
+        entry = next(row for row in run_manifest.read_manifest(self.app.store.root, source["snapshotId"])["files"]
+                     if row["path"] == "mods/base.jar")
+        self.assertEqual(run_manifest.verified_object(self.app.store.root, entry).read_bytes(), self.base_bytes)
+
+    def test_copy_action_rejects_client_paths_invalid_names_and_replaced_snapshot(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        params = {"runId": source["runId"], "snapshotId": source["snapshotId"], "name": "Copy"}
+        original = self.app.store.all()
+        for invalid in (None, [], {}, {**params, "path": str(self.folder)},
+                        {**params, "manifest": {}}, {**params, "runId": "../outside"},
+                        {**params, "snapshotId": True}, {**params, "name": "  "},
+                        {**params, "name": "x" * 49}, {**params, "name": "x\n"}):
+            with self.subTest(params=invalid), self.assertRaises(ValueError):
+                self.app.action("createRunSnapshotCopy", invalid)
+        wrong = "0" * 64 if source["snapshotId"] != "0" * 64 else "1" * 64
+        result = self.wait_job(self.app.action("createRunSnapshotCopy", {**params, "snapshotId": wrong}))
+        self.assertFalse(result["ok"], result)
+        self.assertNotIn("createdProfile", result)
+        self.assertEqual(self.app.store.all(), original)
+
+    def test_copy_resolves_the_source_after_waiting_for_the_operation_lock(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        original = self.app.store.all()
+        with self.app.coordinator.operation():
+            response = self.app.action("createRunSnapshotCopy", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"], "name": "Stale copy",
+            })
+            self.children[0].terminate()
+            self.children[0].communicate(timeout=5)
+        result = self.wait_job(response)
+        self.assertFalse(result["ok"], result)
+        self.assertNotIn("createdProfile", result)
+        self.assertEqual(self.app.store.all(), original)
+
+    def test_copy_cancellation_while_waiting_keeps_the_launcher_and_source_running(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        original = self.app.store.all()
+        with self.app.coordinator.operation(), \
+                patch.object(self.app.run_snapshots, "resolve_for_copy", side_effect=AssertionError("Cancelled job must not resolve")):
+            response = self.app.action("createRunSnapshotCopy", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"], "name": "Cancelled copy",
+            })
+            for invalid in ({"job": "stale"}, {"job": response["job"], "path": "bad"}, []):
+                with self.subTest(params=invalid), self.assertRaises(ValueError):
+                    self.app.action("cancelRunSnapshotCopy", invalid)
+            self.assertTrue(self.app.action("cancelRunSnapshotCopy", {"job": response["job"]})["cancelRequested"])
+            result = self.wait_job(response)
+        self.assertTrue(result["cancelled"], result)
+        self.assertEqual(result["message"], "Создание отдельной сборки отменено.")
+        self.assertFalse(self.app.scope.event.is_set())
+        self.assertIsNone(self.app.catalog_scope)
+        self.assertIsNone(self.children[0].poll())
+        self.assertEqual(self.app.store.all(), original)
+        other = self.app.start_job(lambda status: "still usable")
+        self.assertTrue(self.wait_job(other)["ok"])
+        with self.assertRaises(ValueError):
+            self.app.action("cancelRunSnapshotCopy", {"job": other["job"]})
+
+    def test_copy_can_finish_when_source_closes_after_selection(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        real_copy = run_manifest.copy_verified_object
+        closed = False
+
+        def close_source_then_copy(*args, **kwargs):
+            nonlocal closed
+            if not closed:
+                closed = True
+                self.children[0].terminate()
+                self.children[0].communicate(timeout=5)
+            return real_copy(*args, **kwargs)
+
+        with patch.object(run_manifest, "copy_verified_object", side_effect=close_source_then_copy):
+            result = self.wait_job(self.app.action("createRunSnapshotCopy", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"], "name": "Saved after exit",
+            }))
+        self.assertTrue(closed)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual((self.app.store.folder(result["createdProfile"]) / "mods" / "base.jar").read_bytes(), self.base_bytes)
+
+    def test_cancel_during_copy_removes_unpublished_profile(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        original = self.app.store.all()
+        started = threading.Event()
+
+        def pause_copy(*_args, **_kwargs):
+            started.set()
+            lifecycle.wait(20)
+            self.fail("Copy cancellation did not interrupt the worker")
+
+        with patch.object(run_manifest, "copy_verified_object", side_effect=pause_copy):
+            response = self.app.action("createRunSnapshotCopy", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"], "name": "Partial copy",
+            })
+            self.assertTrue(started.wait(3))
+            self.app.action("cancelRunSnapshotCopy", {"job": response["job"]})
+            result = self.wait_job(response)
+        self.assertTrue(result["cancelled"], result)
+        self.assertEqual(self.app.store.all(), original)
+        self.assertEqual({path.name for path in self.app.store.instances.iterdir()}, {self.pid})
+        self.assertIsNone(self.children[0].poll())
+
     def test_stable_launch_keeps_existing_kwargs_and_creates_no_snapshot_storage(self):
         with patch.object(product, "_identity", product.make_identity("stable")), \
                 patch.object(main, "RunSnapshots", side_effect=AssertionError("Stable must not instantiate snapshot service")), \
@@ -316,6 +488,9 @@ class RunCaptureLaunchTests(unittest.TestCase):
             self.assertNotIn("capture", launch.call_args.kwargs)
             with self.assertRaisesRegex(ValueError, "development"):
                 stable.action("compareRunSnapshots", {"requiredRunId": "a" * 32, "candidateRunId": "b" * 32})
+            for action in ("createRunSnapshotCopy", "cancelRunSnapshotCopy"):
+                with self.subTest(action=action), self.assertRaisesRegex(ValueError, "development"):
+                    stable.action(action, {})
         self.assertFalse((stable.store.root / "run-snapshots").exists())
 
     def test_prism_is_explicitly_unavailable_and_does_not_call_capture(self):

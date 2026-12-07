@@ -8,6 +8,7 @@ Closing a launcher does not remove retained objects or surviving game records.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ import re
 import stat
 import threading
 
-from . import lifecycle, run_compare, run_manifest, sessions
+from . import lifecycle, run_compare, run_manifest, run_materialize, sessions
 
 
 _FORMAT = "BlockHarborRunRecord/1"
@@ -23,6 +24,7 @@ _ID = re.compile(r"[a-f0-9]{32}\Z")
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 _BIRTH = re.compile(r"(?:[0-9]{1,32}|darwin:[0-9]{1,24}:[0-9]{1,12}|unknown)\Z")
 _MAX_RECORD = 16384
+_MAX_CAPABILITIES = sessions.MAX_RUNS
 _REASONS = {
     "capture-unavailable", "inputs-changed", "inputs-unreadable",
     "inputs-not-rechecked", "unsupported-launch-mode", "unverified-process",
@@ -148,6 +150,7 @@ class RunSnapshots:
     def __init__(self, root):
         self.root = Path(root)
         self._pending = {}
+        self._copy_capabilities = OrderedDict()
         self._lock = threading.Lock()
 
     def capture(self, run_id, profile_id, slot, prepared, *, status=lambda _message: None):
@@ -247,11 +250,93 @@ class RunSnapshots:
         rows = []
         for run in active_runs[:sessions.MAX_RUNS]:
             try:
-                rows.append(self._row(run))
+                row = self._row(run)
+                row["copy"] = self._copy_state(row)
+                rows.append(row)
+            except lifecycle.OperationCancelled:
+                raise
             except (KeyError, TypeError, ValueError):
                 continue  # A malformed/stale external coordinator record grants nothing.
-        return {"phase": "M1a", "shareable": False, "compatibility": "unconfirmed",
+        return {"phase": "M1a", "preparation": "local-copy-v1", "shareable": False, "compatibility": "unconfirmed",
                 "runs": sorted(rows, key=lambda row: (row["profile"], row["slot"], row["runId"]))}
+
+    def _copy_state(self, row):
+        """Cache only advisory manifest eligibility, never object/launch authority.
+
+        A state poll must not hash every retained JAR. Content-addressed manifest
+        capabilities are small and bounded; resolve_for_copy() rereads the
+        manifest and checks the live run when the queued operation really starts.
+        The materializer separately verifies every copied object's actual bytes.
+        """
+        unavailable = {"available": False, "reason": "snapshot-unavailable"}
+        if row["capture"] != run_manifest.CAPTURE:
+            return unavailable
+        snapshot_id = row["snapshotId"]
+        with self._lock:
+            cached = self._copy_capabilities.get(snapshot_id)
+            if cached is not None:
+                self._copy_capabilities.move_to_end(snapshot_id)
+                return dict(cached)
+        try:
+            manifest = run_manifest.read_manifest(self.root, snapshot_id)
+            capability = run_materialize.capability(manifest)
+        except lifecycle.OperationCancelled:
+            raise
+        except (OSError, ValueError, RecursionError):
+            return unavailable
+        result = {"available": capability["supported"], "reason": capability["reason"]}
+        with self._lock:
+            self._copy_capabilities[snapshot_id] = result
+            self._copy_capabilities.move_to_end(snapshot_id)
+            while len(self._copy_capabilities) > _MAX_CAPABILITIES:
+                self._copy_capabilities.popitem(last=False)
+        return dict(result)
+
+    def resolve_for_copy(self, run_id, expected_snapshot_id, active_runs):
+        """Bind a requested local copy to the selected live run's saved bytes.
+
+        Call inside the job after waiting for the coordinator's operation lock.
+        A successful return is a point-in-time selection: the source process
+        need not remain alive while retained objects are copied into a new
+        profile. No source folder, arbitrary path or client manifest is accepted.
+        """
+        lifecycle.check()
+        if not isinstance(run_id, str) or not _ID.fullmatch(run_id):
+            raise ValueError("Недопустимый идентификатор игрового запуска.")
+        if not isinstance(expected_snapshot_id, str) or not _HASH.fullmatch(expected_snapshot_id):
+            raise ValueError("Недопустимый идентификатор снимка запуска.")
+        matching = [run for run in active_runs if isinstance(run, dict) and run.get("runId") == run_id]
+        if len(matching) != 1:
+            raise ValueError("Этот игровой запуск уже завершён или недоступен. Обнови список запусков.")
+        run = matching[0]
+        try:
+            row = self._row(run)
+            identity = _identity(run.get("process"))
+        except lifecycle.OperationCancelled:
+            raise
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Для этого запуска нет подтверждённого снимка состава.") from None
+        if (row["capture"] != run_manifest.CAPTURE or not _known(identity)
+                or sessions.process_identity(identity["pid"]) != identity):
+            raise ValueError("Для этого запуска нет подтверждённого снимка состава.")
+        if row["snapshotId"] != expected_snapshot_id:
+            raise ValueError("Выбранный снимок запуска изменился. Обнови список запусков.")
+        try:
+            manifest = run_manifest.read_manifest(self.root, expected_snapshot_id)
+        except lifecycle.OperationCancelled:
+            raise
+        except (OSError, ValueError, RecursionError):
+            raise ValueError("Сохранённый снимок недоступен. Обнови список запусков.") from None
+        if (manifest["runtime"] != row["runtime"] or len(manifest["files"]) != row["fileCount"]
+                or sum(entry["size"] for entry in manifest["files"]) != row["byteCount"]):
+            raise ValueError("Запись запуска не соответствует сохранённому снимку.")
+        capability = run_materialize.capability(manifest)
+        if not capability["supported"]:
+            raise ValueError("Этот снимок пока нельзя использовать для создания отдельной сборки.")
+        lifecycle.check()
+        if sessions.process_identity(identity["pid"]) != identity:
+            raise ValueError("Игровой запуск завершился или изменился во время выбора снимка.")
+        return manifest
 
     def compare(self, required_run_id, candidate_run_id, active_runs):
         """Compare two captured local runs; never read a client-supplied path/JSON."""

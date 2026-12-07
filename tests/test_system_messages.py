@@ -103,6 +103,23 @@ class FixedMessageTests(unittest.TestCase):
             self.assertIs(system_messages.translate(source, locale), source)
         self.assertEqual(system_messages.translate("Операция не удалась.", "en"), "Operation failed.")
 
+    def test_local_snapshot_copy_status_and_results_have_all_translations(self):
+        messages = (
+            "Создаём отдельную сборку из сохранённых файлов…",
+            "Проверяем файлы новой сборки…",
+            "Отдельная сборка создана из сохранённых файлов.",
+            "Создание отдельной сборки отменено.",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    text = system_messages.translate(source, locale)
+                    if locale == "ru":
+                        self.assertEqual(text, source)
+                    else:
+                        self.assertNotEqual(text, source)
+                        self.assertTrue(text.strip())
+
     def test_reason_templates_are_complete_and_interpolation_never_interprets_parameters(self):
         opaque = 'Готово. {version} "<&>" [file.__class__] %s.jar'
         descriptor = {"key": "metadata-unreadable", "params": {"file": opaque}}

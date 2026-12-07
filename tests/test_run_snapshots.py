@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from launcher import lifecycle, run_manifest, run_snapshots, sessions
+from launcher import lifecycle, run_manifest, run_materialize, run_snapshots, sessions
 
 
 class RunSnapshotTests(unittest.TestCase):
@@ -168,6 +168,170 @@ class RunSnapshotTests(unittest.TestCase):
         with patch.object(sessions, "process_identity", side_effect=[self.identity, self.identity, None]), \
                 self.assertRaisesRegex(ValueError, "завершился"):
             self.service.compare(self.run, self.run, [self.active()])
+
+    def test_copy_selection_returns_saved_detached_inputs_without_reopening_source(self):
+        attempt = self.capture()
+        self.bind()
+        snapshot_id = attempt.captured.snapshot_id
+        (self.instance / "mods" / "local.jar").unlink()
+        reopened = run_snapshots.RunSnapshots(self.root)
+        with patch.object(sessions, "process_identity", return_value=self.identity) as identify:
+            selected = reopened.resolve_for_copy(self.run, snapshot_id, [self.active(ownerLive=False)])
+        self.assertEqual(identify.call_count, 2)
+        self.assertEqual(selected, attempt.captured.manifest)
+        self.assertFalse(selected["shareable"])
+        self.assertFalse(selected["coverage"]["complete"])
+        selected["runtime"]["loaderVersion"] = "0.17.0"
+        self.assertEqual(run_manifest.read_manifest(self.root, snapshot_id)["runtime"], self.runtime)
+
+    def test_copy_selection_rejects_bad_or_stale_identifiers_before_manifest_read(self):
+        attempt = self.capture()
+        self.bind()
+        snapshot_id = attempt.captured.snapshot_id
+        with patch.object(run_manifest, "read_manifest", side_effect=AssertionError("Unselected manifest read")):
+            for run_id in ("../accounts.json", "", None, True, {}, self.run.upper(), self.run + "/x"):
+                with self.subTest(run_id=run_id), self.assertRaises(ValueError):
+                    self.service.resolve_for_copy(run_id, snapshot_id, [self.active()])
+            for expected in ("../accounts.json", "", None, True, {}, snapshot_id.upper(), "a" * 63):
+                with self.subTest(snapshot=expected), self.assertRaises(ValueError):
+                    self.service.resolve_for_copy(self.run, expected, [self.active()])
+            with patch.object(sessions, "process_identity", return_value=self.identity), \
+                    self.assertRaisesRegex(ValueError, "снимок запуска изменился"):
+                self.service.resolve_for_copy(self.run, "0" * 64, [self.active()])
+
+    def test_copy_selection_rejects_missing_duplicate_or_mismatched_live_run(self):
+        attempt = self.capture()
+        self.bind()
+        snapshot_id = attempt.captured.snapshot_id
+        invalid_rows = [
+            [], [self.active(), self.active()], [self.active(stage="preparing")],
+            [self.active(processAlive=False)], [self.active(profile="c" * 32)],
+            [self.active(slot=1)], [self.active(identity={"pid": 12345, "birth": "unknown"})],
+            [self.active(identity={"pid": 12345, "birth": "10001"})],
+            [self.active(profile="../other")], [self.active(slot=True)],
+            [{"runId": self.run}],
+        ]
+        with patch.object(run_manifest, "read_manifest", side_effect=AssertionError("Unconfirmed manifest read")):
+            for active in invalid_rows:
+                with self.subTest(active=active), self.assertRaises(ValueError):
+                    self.service.resolve_for_copy(self.run, snapshot_id, active)
+            for identity in (None, {"pid": 12345, "birth": "10001"}):
+                with self.subTest(actual=identity), \
+                        patch.object(sessions, "process_identity", return_value=identity), \
+                        self.assertRaises(ValueError):
+                    self.service.resolve_for_copy(self.run, snapshot_id, [self.active()])
+
+    def test_copy_selection_rechecks_process_after_manifest_read(self):
+        attempt = self.capture()
+        self.bind()
+        for identity in (None, {"pid": 12345, "birth": "10001"}):
+            with self.subTest(actual=identity), \
+                    patch.object(sessions, "process_identity", side_effect=[self.identity, identity]), \
+                    self.assertRaisesRegex(ValueError, "во время выбора снимка"):
+                self.service.resolve_for_copy(self.run, attempt.captured.snapshot_id, [self.active()])
+
+    def test_copy_selection_checks_journal_summary_against_canonical_manifest(self):
+        attempt = self.capture()
+        self.bind()
+        path = self.root / "run-snapshots" / "runs" / (self.run + ".json")
+        original = json.loads(path.read_bytes())
+        changes = [
+            {"fileCount": original["fileCount"] + 1},
+            {"byteCount": original["byteCount"] + 1},
+            {"runtime": {**original["runtime"], "loaderVersion": "0.17.0"}},
+        ]
+        for fields in changes:
+            sessions.atomic_json(path, {**original, **fields})
+            with self.subTest(fields=fields), \
+                    patch.object(sessions, "process_identity", return_value=self.identity), \
+                    self.assertRaisesRegex(ValueError, "не соответствует сохранённому снимку"):
+                self.service.resolve_for_copy(self.run, attempt.captured.snapshot_id, [self.active()])
+
+    def test_copy_state_is_advisory_and_selection_rereads_a_cached_manifest(self):
+        attempt = self.capture()
+        self.bind()
+        snapshot_id = attempt.captured.snapshot_id
+        manifest_path = self.root / "run-snapshots" / "manifests" / (snapshot_id + ".json")
+        state = self.service.state([self.active()])
+        self.assertEqual(state["phase"], "M1a")
+        self.assertEqual(state["preparation"], "local-copy-v1")
+        self.assertEqual(state["runs"][0]["copy"], {"available": True, "reason": None})
+        manifest_path.write_bytes(b"{broken manifest}")
+        self.assertTrue(self.row()["copy"]["available"])
+        with patch.object(sessions, "process_identity", return_value=self.identity), \
+                self.assertRaisesRegex(ValueError, "Сохранённый снимок недоступен"):
+            self.service.resolve_for_copy(self.run, snapshot_id, [self.active()])
+
+    def test_copy_state_never_hashes_objects_and_caches_only_small_capabilities(self):
+        self.capture()
+        self.bind()
+        read_manifest = run_manifest.read_manifest
+        with patch.object(run_manifest, "read_manifest", wraps=read_manifest) as read, \
+                patch.object(run_manifest, "verified_object", side_effect=AssertionError("State must not hash JARs")), \
+                patch.object(run_manifest, "_verify", side_effect=AssertionError("State must not verify objects")):
+            first = self.row()
+            first["copy"]["available"] = False
+            second = self.row()
+        self.assertTrue(second["copy"]["available"])
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(list(self.service._copy_capabilities.values()), [{"available": True, "reason": None}])
+
+    def test_copy_capability_cache_is_bounded_and_eviction_rereads_metadata(self):
+        snapshots = []
+        with patch.object(run_snapshots, "_MAX_CAPABILITIES", 2):
+            for index in range(3):
+                (self.instance / "mods" / "local.jar").write_bytes(str(index).encode())
+                attempt = self.capture()
+                self.bind()
+                snapshots.append((attempt.captured.snapshot_id, self.row()))
+        self.assertEqual(len(self.service._copy_capabilities), 2)
+        self.assertNotIn(snapshots[0][0], self.service._copy_capabilities)
+        with patch.object(run_manifest, "read_manifest", wraps=run_manifest.read_manifest) as read:
+            capability = self.service._copy_state(snapshots[0][1])
+        self.assertTrue(capability["available"])
+        read.assert_called_once_with(self.root, snapshots[0][0])
+
+    def test_copy_capability_reports_incomplete_inputs_and_missing_pin(self):
+        for issue in ("missing-loader-version", "incomplete-inputs"):
+            with self.subTest(issue=issue):
+                if issue == "missing-loader-version":
+                    self.runtime["loaderVersion"] = None
+                else:
+                    self.runtime["loaderVersion"] = "0.16.10"
+                    (self.instance / "mods" / "nested").mkdir()
+                attempt = self.capture()
+                self.bind()
+                self.assertEqual(self.row()["copy"], {"available": False, "reason": issue})
+                with patch.object(sessions, "process_identity", return_value=self.identity), \
+                        self.assertRaisesRegex(ValueError, "нельзя использовать"):
+                    self.service.resolve_for_copy(self.run, attempt.captured.snapshot_id, [self.active()])
+
+    def test_unavailable_copy_state_does_not_expose_manifest_failure_or_create_storage(self):
+        self.assertEqual(self.row()["copy"], {"available": False, "reason": "snapshot-unavailable"})
+        self.assertFalse((self.root / "run-snapshots").exists())
+        self.capture()
+        self.bind()
+        with patch.object(run_manifest, "read_manifest", side_effect=OSError("private filesystem detail")):
+            row = self.row()
+        self.assertEqual(row["copy"], {"available": False, "reason": "snapshot-unavailable"})
+        self.assertNotIn("private", json.dumps(row))
+
+    def test_copy_selection_cancellation_propagates_without_reading_the_source(self):
+        attempt = self.capture()
+        self.bind()
+        with patch.object(sessions, "process_identity", return_value=self.identity), \
+                patch.object(run_manifest, "read_manifest", side_effect=lifecycle.OperationCancelled("closed")), \
+                self.assertRaises(lifecycle.OperationCancelled):
+            self.service.resolve_for_copy(self.run, attempt.captured.snapshot_id, [self.active()])
+
+    def test_copy_selection_does_not_reuse_cached_capability_as_authority(self):
+        attempt = self.capture()
+        self.bind()
+        self.assertTrue(self.row()["copy"]["available"])
+        with patch.object(sessions, "process_identity", return_value=self.identity), \
+                patch.object(run_materialize, "capability", return_value={"supported": False, "reason": "unsupported-policy"}), \
+                self.assertRaisesRegex(ValueError, "нельзя использовать"):
+            self.service.resolve_for_copy(self.run, attempt.captured.snapshot_id, [self.active()])
 
     def test_corrupt_oversized_duplicate_or_linked_record_is_unavailable(self):
         self.capture()

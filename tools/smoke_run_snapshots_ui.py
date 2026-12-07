@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import time
 import traceback
 from urllib.parse import urlsplit
 
@@ -31,6 +32,7 @@ def captured(index, **changes):
             "runtime": {"minecraft": "1.20.1", "loader": "fabric", "loaderVersion": "0.16.10",
                         "installedId": "fabric-loader-0.16.10-1.20.1"},
             "fileCount": 18 + index, "byteCount": 123456, "compatibility": "unconfirmed", "shareable": False,
+            "copy": {"available": True, "reason": None},
             **changes}
 
 
@@ -45,20 +47,49 @@ class RunSnapshotFixture(FixtureAPI):
         self.composition = "exact"
         self.ended = False
         self.expected_errors = []
+        self.copy_error = None
+        self.hold_copy = False
+        self.held_copy = None
+        self.copy_counter = 0
+        self.copy_name = ""
+        self.new_profiles = []
+        self.active_copy = None
         self.runs = [captured(0), captured(1), captured(2, capture="unavailable", reason="unsupported-launch-mode",
-                                                     snapshotId=None, runtime=None, fileCount=None, byteCount=None)]
+                                                     snapshotId=None, runtime=None, fileCount=None, byteCount=None,
+                                                     copy={"available": False, "reason": "snapshot-unavailable"})]
 
     def state(self):
         self.state_reads += 1
         value = super().state()
         value["profiles"] = [copy.deepcopy(self.profile), {**self.profile, "id": PROFILE_IDS[1],
-                              "name": "Аврора — отдельная сборка для проверки"}]
+                              "name": "Аврора — отдельная сборка для проверки"}, *copy.deepcopy(self.new_profiles)]
+        if self.active_copy:
+            value["active"] = self.active_copy
         value.update(buildProfile="development" if self.development else "stable",
                      runSnapshots={"phase": "M1a", "compatibility": "unconfirmed", "shareable": False,
+                                   "preparation": "local-copy-v1",
                                    "runs": copy.deepcopy(self.runs)})
         return value
 
     def action(self, data):
+        if data["action"] == "createRunSnapshotCopy":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "runId", "snapshotId", "name"}
+            assert data["runId"] == RUN_IDS[0] and data["snapshotId"] == SNAPSHOT_IDS[0]
+            assert isinstance(data["name"], str) and 1 <= len(data["name"]) <= 48
+            assert not self.job["busy"]
+            self.copy_counter += 1
+            self.copy_name = data["name"]
+            self.job = {"id": f"{self.copy_counter:010x}", "busy": True, "ok": True, "kind": "run-snapshot-copy",
+                        "cancellable": True, "cancelRequested": False, "sourceSnapshotId": SNAPSHOT_IDS[0],
+                        "message": "Создаём отдельную сборку из сохранённых файлов…"}
+            return {"job": self.job["id"]}
+        if data["action"] == "cancelRunSnapshotCopy":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "job"} and data["job"] == self.job["id"]
+            assert self.job["kind"] == "run-snapshot-copy" and self.job["busy"]
+            self.job.update(cancelRequested=True, message="Отменяем…")
+            return {"ok": True, "cancelRequested": True}
         if data["action"] != "compareRunSnapshots":
             return super().action(data)
         self.actions.append(copy.deepcopy(data))
@@ -76,8 +107,38 @@ class RunSnapshotFixture(FixtureAPI):
             result["reasons"] = ["candidate:coverage:nested-mod-inputs"]
         return result
 
+    def finish_copy(self, *, cancelled=False):
+        assert self.job["kind"] == "run-snapshot-copy" and self.job["busy"]
+        if not cancelled:
+            pid = f"{100 + self.copy_counter:032x}"
+            self.new_profiles.append({**self.profile, "id": pid, "name": self.copy_name})
+            self.active_copy = pid
+            self.job["createdProfile"] = pid
+        self.job.update(busy=False, cancellable=False, ok=not cancelled, cancelled=cancelled,
+                        message="Создание отдельной сборки отменено." if cancelled else
+                                "Отдельная сборка создана из сохранённых файлов.")
+
+    def release_copy(self):
+        route, data = self.held_copy
+        self.held_copy = None
+        self.hold_copy = False
+        route.fulfill(status=200, json=self.action(data))
+
     def route(self, route):
         request = route.request
+        if urlsplit(request.url).path == "/api/action" and request.method == "POST":
+            data = request.post_data_json
+            if data.get("action") == "createRunSnapshotCopy" and (self.copy_error or self.hold_copy):
+                assert request.headers.get("authorization") == "Bearer " + TOKEN
+                assert set(data) == {"action", "runId", "snapshotId", "name"}
+                if self.copy_error:
+                    self.actions.append(copy.deepcopy(data))
+                    self.expected_errors.append(self.copy_error)
+                    route.fulfill(status=400, json={"error": self.copy_error})
+                else:
+                    assert self.held_copy is None
+                    self.held_copy = (route, data)
+                return
         if self.ended and urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
             if data.get("action") == "compareRunSnapshots":
@@ -153,6 +214,11 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('.run-snapshots').inner_text().count("Зафиксировано перед запуском") == 2
         assert "Снимок недоступен" in page.locator('.run-snapshots').inner_text()
         assert page.locator('.run-snapshots').evaluate("node => Boolean(node.nextElementSibling?.classList.contains('friends-panels'))")
+        assert page.locator('[data-run-snapshot-copy]:enabled').count() == 2
+        assert page.locator('[data-run-snapshot-copy]:disabled').count() == 1
+        copy_button_heights = page.locator('[data-run-snapshot-copy]').evaluate_all(
+            "nodes => nodes.map(node => node.getBoundingClientRect().height)")
+        assert all(value >= 44 for value in copy_button_heights), copy_button_heights
         screenshot("panel")
 
         # A real state refresh must update content, while user text remains text.
@@ -202,6 +268,97 @@ def run_case(browser, output, width, height, scale):
         check("ended-run-message", dialog=True)
         screenshot("ended-run")
         page.locator('#dialogClose').click()
+        api.ended = False
+
+        copy_selector = '[data-run-snapshot-copy="' + RUN_IDS[0] + '"]'
+        page.locator(copy_selector).click()
+        wait_for_ui(page, "document.querySelector('#runSnapshotCopyForm') && document.querySelector('#dialog').open")
+        form = page.locator('#runSnapshotCopyForm')
+        assert "Миры и личные настройки не переносятся" in form.inner_text()
+        assert "Полная совместимость игры не подтверждена" in form.inner_text()
+        copy_controls = form.evaluate("node => ({inputHeight: node.querySelector('input').getBoundingClientRect().height, "
+                                      "submitHeight: node.querySelector('[type=submit]').getBoundingClientRect().height})")
+        assert copy_controls["inputHeight"] >= 44 and copy_controls["submitHeight"] >= 44, copy_controls
+        form.locator('[name="copyName"]').fill("Аврора — сохранённая копия")
+        check("copy-form", dialog=True)
+        screenshot("copy-form")
+        form.locator('[type="submit"]').click()
+        wait_for_ui(page, "!document.querySelector('#dialog').open && state.job?.kind === 'run-snapshot-copy' && state.job.busy")
+        assert page.locator('[data-run-snapshot-copy]:enabled').count() == 0
+        assert page.locator('#downloadProgress').is_visible()
+        assert page.locator('[data-download-cancel]').is_enabled()
+        check("copy-progress")
+        screenshot("copy-progress")
+        api.finish_copy()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "view === 'builds' && state.profiles.some(profile => profile.name === 'Аврора — сохранённая копия')")
+        state_copy = api.active_copy
+        assert state_copy
+        assert page.locator('[data-pick="' + state_copy + '"]').count() == 1
+        assert not any(action.get("action") == "play" for action in api.actions)
+        check("copy-created-build")
+        screenshot("copy-created")
+
+        page.locator('aside [data-view="friends"]').click()
+        wait_for_ui(page, "view === 'friends' && document.querySelector('[data-run-snapshot-copy]')")
+        page.locator(copy_selector).click()
+        page.locator('#runSnapshotCopyForm [name="copyName"]').fill("Отменённая копия")
+        page.locator('#runSnapshotCopyForm [type="submit"]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-copy' && state.job.busy && !document.querySelector('#dialog').open")
+        cancellation_job = api.job["id"]
+        page.locator('[data-download-cancel]').click()
+        wait_for_ui(page, "state.job.cancelRequested && document.querySelector('[data-download-cancel]').disabled")
+        assert page.locator('#downloadProgress').is_visible()
+        assert page.locator('[data-download-cancel]').inner_text() == "Отменяем…"
+        check("copy-cancelling")
+        screenshot("copy-cancelling")
+        api.finish_copy(cancelled=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "state.job.cancelled && !state.job.busy && !window.DownloadProgressUI.isActive()")
+        assert page.evaluate("view") == "friends"
+        assert len(api.new_profiles) == 1
+        assert {"action": "cancelRunSnapshotCopy", "job": cancellation_job} in api.actions
+        check("copy-cancelled")
+
+        api.copy_error = 'Сохранённый файл недоступен <script>bad</script>'
+        page.locator(copy_selector).click()
+        page.locator('#runSnapshotCopyForm [type="submit"]').click()
+        wait_for_ui(page, "message => document.querySelector('[data-run-snapshot-copy-status]').textContent === message", arg=api.copy_error)
+        assert page.locator('#runSnapshotCopyForm script').count() == 0
+        assert page.locator('#runSnapshotCopyForm [type="submit"]').is_enabled()
+        assert page.locator('#runSnapshotCopyForm [name="copyName"]').is_enabled()
+        check("copy-error-as-text", dialog=True)
+        screenshot("copy-error")
+        api.copy_error = None
+        page.locator('#dialogClose').click()
+
+        # Accepting an earlier request must preserve a newer user-owned modal.
+        api.hold_copy = True
+        page.locator(copy_selector).click()
+        page.locator('#runSnapshotCopyForm [type="submit"]').click()
+        wait_for_ui(page, "document.querySelector('#runSnapshotCopyForm [type=submit]').disabled")
+        deadline = time.monotonic() + 10
+        while api.held_copy is None and time.monotonic() < deadline:
+            # Pump Playwright's route callbacks until this specific deferred
+            # request arrives; a disabled button alone precedes the network IO.
+            page.wait_for_timeout(20)
+        assert api.held_copy is not None
+        page.locator('#dialogClose').click()
+        page.locator('[data-act="compareRunSnapshotsUI"]').click()
+        wait_for_ui(page, "document.querySelector('#runSnapshotCompareForm') && document.querySelector('#dialog').open")
+        api.release_copy()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-copy' && state.job.busy")
+        assert page.locator('#runSnapshotCompareForm').count() == 1
+        assert page.locator('#dialog').evaluate("node => node.open")
+        api.finish_copy()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && state.job.createdProfile && state.profiles.length === 4")
+        assert page.evaluate("view") == "friends"
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert page.locator('#runSnapshotCompareForm').count() == 1
+        check("copy-late-acceptance", dialog=True)
+        screenshot("copy-late-acceptance")
+        page.locator('#dialogClose').click()
 
         api.runs = [api.runs[0]]
         page.locator('[data-act="refreshRunSnapshots"]').click()
@@ -218,6 +375,8 @@ def run_case(browser, output, width, height, scale):
         screenshot("stable-hidden")
         return {"case": label, "result": "PASS", "viewport": {"width": width, "height": height},
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
+                "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
+                "copyRequests": [row for row in api.actions if row.get("action") in ("createRunSnapshotCopy", "cancelRunSnapshotCopy")],
                 "compareRequests": [row for row in api.actions if row.get("action") == "compareRunSnapshots"],
                 "expectedErrors": api.expected_errors}
     except Exception as error:

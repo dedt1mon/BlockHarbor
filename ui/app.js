@@ -752,6 +752,151 @@ async function showSteamCheck() {
   modal((bhAppText("Проверка игры по сети")), body);
 }
 
+function hasRunSnapshots() {
+  return state?.buildProfile === "development" && state?.runSnapshots?.phase === "M1a";
+}
+function runSnapshotRows() {
+  if (!hasRunSnapshots() || !Array.isArray(state.runSnapshots.runs)) return [];
+  const ids = new Set();
+  return state.runSnapshots.runs.slice(0, 128).filter(row => {
+    if (!row || !/^[a-f0-9]{32}$/.test(row.runId) || !/^[a-f0-9]{32}$/.test(row.profile) ||
+        !Number.isInteger(row.slot) || row.slot < 0 || row.slot > 127 || ids.has(row.runId) ||
+        !["captured-before-start", "unavailable", "preparing"].includes(row.capture)) return false;
+    ids.add(row.runId);
+    return true;
+  });
+}
+function runSnapshotLabel(row) {
+  const profile = state.profiles?.find(value => value.id === row.profile);
+  return (profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Окно") + " " + (row.slot + 1);
+}
+function runSnapshotRuntime(row) {
+  const runtime = row.runtime;
+  if (!runtime || typeof runtime.minecraft !== "string" || typeof runtime.loader !== "string")
+    return bhAppText("Версия запуска не зафиксирована");
+  const loader = Object.hasOwn(loaders, runtime.loader) ? loaders[runtime.loader] : runtime.loader;
+  const pin = typeof runtime.loaderVersion === "string" ? " " + runtime.loaderVersion.slice(0, 150)
+    : runtime.loader === "vanilla" ? "" : " · " + bhAppText("Версия загрузчика неизвестна");
+  return "Minecraft " + runtime.minecraft.slice(0, 150) + " · " + String(loader).slice(0, 150) + pin;
+}
+function capturedRunSnapshots() {
+  return runSnapshotRows().filter(row => row.capture === "captured-before-start" &&
+    typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId));
+}
+function runSnapshotNotice() {
+  return bhAppText("Здесь показаны запуски на этом компьютере. Совпадение выбранных файлов не подтверждает совместимость мира и работающей игры или возможность подключения друзей.");
+}
+function runSnapshotsPanel() {
+  if (!hasRunSnapshots()) return "";
+  const rows = runSnapshotRows();
+  const cards = rows.map(row => {
+    const label = row.capture === "captured-before-start" ? bhAppText("Зафиксировано перед запуском")
+      : row.capture === "preparing" ? bhAppText("Подготовка…") : bhAppText("Снимок недоступен");
+    const count = row.capture === "captured-before-start" && Number.isInteger(row.fileCount) && row.fileCount >= 0 && row.fileCount <= 4000
+      ? '<span>' + esc(bhAppText("Выбранных файлов:")) + " " + row.fileCount + '</span>' : "";
+    return '<li class="run-snapshot-card"><strong>' + esc(runSnapshotLabel(row)) + '</strong><p>' +
+      esc(runSnapshotRuntime(row)) + '</p><div class="run-snapshot-meta"><span>' + esc(label) + '</span>' + count + '</div></li>';
+  }).join("");
+  return '<section class="panel run-snapshots" aria-labelledby="runSnapshotsTitle"><div class="run-snapshot-heading"><div>' +
+    '<h3 id="runSnapshotsTitle">' + esc(bhAppText("Проверка состава запуска")) + '</h3><span class="run-snapshot-badge">Development</span></div>' +
+    '<div class="actions">' + btn("refreshRunSnapshots", esc(bhAppText("Обновить")), "refresh") +
+    '<button type="button" class="btn" data-act="compareRunSnapshotsUI"' + (capturedRunSnapshots().length < 2 ? ' disabled' : '') + '>' +
+    ic("layers") + esc(bhAppText("Сравнить запуски")) + '</button></div></div>' +
+    (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
+      esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
+    '<p class="note">' + esc(runSnapshotNotice()) + '</p></section>';
+}
+function runSnapshotComparisonMarkup(result) {
+  if (!result || !["exact", "different", "unknown"].includes(result.compositionMatch) ||
+      result.compatibility !== "unconfirmed" || result.shareable !== false ||
+      !["missing", "extra", "changed", "runtimeDifferences", "reasons"].every(key => Array.isArray(result[key])) ||
+      result.missing.length > 4000 || result.extra.length > 4000 || result.changed.length > 4000 ||
+      result.runtimeDifferences.length > 4 || result.reasons.length > 160 ||
+      result.compositionMatch === "exact" && (result.missing.length || result.extra.length || result.changed.length ||
+        result.runtimeDifferences.length || result.reasons.length))
+    throw new Error(bhAppText("Не удалось прочитать результат сравнения."));
+  const title = result.compositionMatch === "exact" ? bhAppText("Выбранные файлы совпадают")
+    : result.compositionMatch === "different" ? bhAppText("Состав запусков отличается") : bhAppText("Сравнение неполное");
+  const names = {minecraft: "Minecraft", loader: bhAppText("Загрузчик"),
+    loaderVersion: bhAppText("Версия загрузчика"), installedId: bhAppText("Установленная версия")};
+  const changes = result.runtimeDifferences.map(row => {
+    if (!row || !Object.hasOwn(names, row.field) ||
+        ![row.required, row.candidate].every(value => value === null || typeof value === "string" && value.length <= 150))
+      throw new Error(bhAppText("Не удалось прочитать результат сравнения."));
+    return '<li><strong>' + esc(names[row.field]) + ':</strong> ' + esc(row.required ?? "—") + ' → ' + esc(row.candidate ?? "—") + '</li>';
+  }).join("");
+  return '<div class="run-snapshot-result" data-composition="' + result.compositionMatch + '"><h3>' + esc(title) + '</h3>' +
+    '<dl class="run-snapshot-counts"><div><dt>' + esc(bhAppText("Нет во втором запуске")) + '</dt><dd>' + result.missing.length + '</dd></div>' +
+    '<div><dt>' + esc(bhAppText("Лишних во втором запуске")) + '</dt><dd>' + result.extra.length + '</dd></div>' +
+    '<div><dt>' + esc(bhAppText("Изменённых файлов")) + '</dt><dd>' + result.changed.length + '</dd></div></dl>' +
+    (changes ? '<ul class="run-snapshot-differences">' + changes + '</ul>' : '') +
+    (result.reasons.some(reason => typeof reason === "string" && reason.includes(":")) || result.compositionMatch === "unknown"
+      ? '<p>' + esc(bhAppText("Не все файлы или сведения о версии загрузчика доступны для проверки.")) + '</p>' : '') +
+    '<p class="note">' + esc(runSnapshotNotice()) + '</p></div>';
+}
+function showRunSnapshotCompare() {
+  if (!hasRunSnapshots()) return;
+  const rows = capturedRunSnapshots();
+  if (rows.length < 2) return notice(bhAppText("Для сравнения нужны два запущенных окна Minecraft со снимками состава."), true);
+  const options = selected => rows.map((row, index) => '<option value="' + esc(row.runId) + '"' + (index === selected ? ' selected' : '') + '>' +
+    esc(runSnapshotLabel(row) + " · " + runSnapshotRuntime(row)) + '</option>').join("");
+  modal(bhAppText("Сравнить запуски"), '<form id="runSnapshotCompareForm" class="run-snapshot-compare"><div class="run-snapshot-selects">' +
+    '<label>' + esc(bhAppText("Первый запуск")) + '<select name="requiredRunId" class="field">' + options(0) + '</select></label>' +
+    '<label>' + esc(bhAppText("Второй запуск")) + '<select name="candidateRunId" class="field">' + options(1) + '</select></label></div>' +
+    '<p class="note">' + esc(runSnapshotNotice()) + '</p><div class="dialog-actions"><button type="submit" class="btn main">' +
+    esc(bhAppText("Сравнить")) + '</button></div><section data-run-snapshot-result role="status" aria-live="polite" hidden></section></form>',
+    {size: "large", contentSized: true});
+  const form = $("#runSnapshotCompareForm"), dialog = $("#dialog");
+  const first = form.querySelector('[name="requiredRunId"]'), second = form.querySelector('[name="candidateRunId"]');
+  const submit = form.querySelector('[type="submit"]'), output = form.querySelector('[data-run-snapshot-result]');
+  let revision = 0;
+  const current = () => hasRunSnapshots() && form.isConnected && dialog.open && $("#runSnapshotCompareForm") === form;
+  const reset = () => {
+    revision++;
+    output.hidden = true;
+    output.textContent = "";
+    submit.disabled = false;
+    submit.removeAttribute("aria-busy");
+  };
+  form.addEventListener("change", reset);
+  whenDialogClosed(dialog, form, () => { revision++; });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submit.disabled || !current()) return;
+    const requiredRunId = first.value, candidateRunId = second.value, request = ++revision;
+    const isCurrent = () => current() && request === revision && first.value === requiredRunId && second.value === candidateRunId;
+    output.hidden = true;
+    output.textContent = "";
+    submit.disabled = true;
+    submit.setAttribute("aria-busy", "true");
+    try {
+      if (requiredRunId === candidateRunId)
+        throw new Error(bhAppText("Выбери два разных запуска."));
+      const available = new Map(capturedRunSnapshots().map(row => [row.runId, row]));
+      if (!available.has(requiredRunId) || !available.has(candidateRunId))
+        throw new Error(bhAppText("Один из запусков завершился. Обнови список запусков."));
+      const result = await act("compareRunSnapshots", {requiredRunId, candidateRunId});
+      if (!isCurrent()) return;
+      const latest = new Map(capturedRunSnapshots().map(row => [row.runId, row]));
+      if ([requiredRunId, candidateRunId].some(id => !latest.has(id) || latest.get(id).snapshotId !== available.get(id).snapshotId))
+        throw new Error(bhAppText("Один из запусков завершился. Обнови список запусков."));
+      if (!result || result.requiredSnapshotId !== available.get(requiredRunId).snapshotId || result.candidateSnapshotId !== available.get(candidateRunId).snapshotId)
+        throw new Error(bhAppText("Не удалось прочитать результат сравнения."));
+      output.innerHTML = runSnapshotComparisonMarkup(result);
+      output.hidden = false;
+    } catch (error) {
+      if (!isCurrent()) return;
+      output.textContent = error.message || bhAppText("Не удалось прочитать результат сравнения.");
+      output.hidden = false;
+    } finally {
+      if (isCurrent()) {
+        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
+      }
+    }
+  });
+}
+
 function friendsView() {
   const profile = active();
   const steam = state.steam || {};
@@ -767,6 +912,7 @@ function friendsView() {
           (bhAppText(" Доступны одиночная игра, обычные серверы и другие способы подключения."));
   return (
     head((bhAppText("Игра через Steam")), homeBuildPicker()) +
+    runSnapshotsPanel() +
     '<div class="friends-panels"><section class="panel"><div class="line">' +
     ic("cube") +
     "<h3>" +
@@ -1429,6 +1575,11 @@ async function dispatch(action) {
     if (extension?.dispatch && await extension.dispatch(action)) return;
   }
   switch (action) {
+    case "refreshRunSnapshots":
+      if (hasRunSnapshots()) await refresh();
+      return;
+    case "compareRunSnapshotsUI":
+      return showRunSnapshotCompare();
     case "openDownloads":
       return act("openDownloads");
     case "reconnect":

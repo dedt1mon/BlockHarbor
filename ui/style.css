@@ -612,6 +612,48 @@ small,
 .profile-panels .side-panel .actions { align-items: stretch; }
 .profile-panels .side-panel .actions > .btn { flex: 1 1 0; min-width: 0; white-space: normal; }
 .friends-panels > .friends-join { grid-column: 1 / -1; }
+.run-snapshots { margin-bottom: 20px; }
+.run-snapshot-heading, .run-snapshot-heading > div:first-child {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+}
+.run-snapshot-heading { justify-content: space-between; gap: 12px; }
+.run-snapshot-heading h3 { margin: 0; }
+.run-snapshot-heading .actions { margin: 0; flex-wrap: wrap; }
+.run-snapshot-heading .btn { white-space: normal; }
+.run-snapshot-badge {
+  padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--muted); font-size: 11px; font-weight: 600;
+}
+.run-snapshot-list, .run-snapshot-selects {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+}
+.run-snapshot-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.run-snapshot-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.run-snapshot-card > strong { display: block; }
+.run-snapshot-card > p { margin: 6px 0; font-size: 12px; color: var(--muted); }
+.run-snapshot-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.run-snapshot-empty { margin-bottom: 0; }
+.run-snapshot-selects > label { display: grid; gap: 6px; min-width: 0; }
+.run-snapshot-selects select { width: 100%; min-width: 0; max-width: 100%; margin-top: 0; }
+.run-snapshot-compare > [data-run-snapshot-result]:not([hidden]) { margin-top: 16px; }
+.run-snapshot-result { padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.run-snapshot-result h3 { margin: 0 0 12px; font-size: 16px; }
+.run-snapshot-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.run-snapshot-counts > div { min-width: 0; }
+.run-snapshot-counts dt { font-size: 12px; color: var(--muted); }
+.run-snapshot-counts dd { margin: 4px 0 0; font-size: 20px; font-weight: 600; }
+.run-snapshot-differences { margin: 12px 0 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.run-snapshot-result > .note { margin-bottom: 0; }
+@media (max-width: 800px) {
+  .run-snapshot-list, .run-snapshot-selects { grid-template-columns: minmax(0, 1fr); }
+  .run-snapshot-heading { align-items: flex-start; }
+  .run-snapshot-heading .actions { width: 100%; }
+  .run-snapshot-heading .actions > .btn { flex: 1 1 140px; }
+}
+@media (max-width: 480px) {
+  .run-snapshot-counts { grid-template-columns: minmax(0, 1fr); }
+  .run-snapshot-counts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+}
 .build-errors-heading {
   display: flex;
   align-items: center;

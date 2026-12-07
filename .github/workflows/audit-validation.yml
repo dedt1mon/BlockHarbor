@@ -107,6 +107,13 @@ jobs:
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_ui_language.py --browser "$bh_browser" --output artifacts/language-ui
+      - name: Development run composition UI
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_run_snapshots_ui.py --browser "$bh_browser" --output artifacts/run-snapshots-ui
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -121,6 +128,7 @@ jobs:
             artifacts/refinements-ui
             artifacts/datapacks-ui
             artifacts/language-ui
+            artifacts/run-snapshots-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/go-*-linux.jsonl
@@ -327,6 +335,15 @@ jobs:
           if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
           python tools/smoke_ui_language.py --browser $bhBrowser --output artifacts/language-ui
           if ($LASTEXITCODE -ne 0) { throw 'Live language UI checks failed' }
+      - name: Development run composition UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_run_snapshots_ui.py --browser $bhBrowser --output artifacts/run-snapshots-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Development run composition UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -342,6 +359,7 @@ jobs:
             artifacts/datapacks-ui
             artifacts/tests-windows.json
             artifacts/language-ui
+            artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl
             artifacts/windows-release-smoke
             artifacts/windows-desktop

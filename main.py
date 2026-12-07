@@ -83,6 +83,7 @@ from launcher.updates import UpdateService, version_key
 from launcher.pack_hub import PackHub
 from launcher.community_catalog import CommunityCatalog, CatalogError as CommunityCatalogError
 from launcher.shared_builds import SharedBuilds
+from launcher.run_snapshots import RunSnapshots
 
 HERE = Path(__file__).resolve().parent
 STATIC = {
@@ -223,6 +224,7 @@ class App:
         self.child = None
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
+        self.run_snapshots = RunSnapshots(root) if product.profile().development else None
         self.game_started_at = {}
         self.process_lock = threading.Lock()
         self.game_exit = None
@@ -676,6 +678,8 @@ class App:
             "appDisplayName": product.profile().display_name,
             "buildProfile": product.profile().name,
             "buildId": product.build_id(),
+            **({"runSnapshots": self.run_snapshots.state(self.coordinator.active_runs())}
+               if self.run_snapshots is not None else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -815,6 +819,12 @@ class App:
             else:
                 self.games[run_id] = (process, profile["name"])
             self.coordinator.attach(run_id, process)
+            if self.run_snapshots is not None:
+                self.run_snapshots.attach(
+                    run_id, profile["id"], slot,
+                    self.coordinator.claims.get(run_id, {}).get("process"),
+                    supported=not prism,
+                )
             try:
                 self.play_activity.record_launch(profile["id"], process)
             except (OSError, ValueError, sqlite3.Error):
@@ -884,6 +894,8 @@ class App:
                 except (OSError, ValueError, sqlite3.Error):
                     pass  # Always finish process cleanup even if the journal is unavailable.
             self.coordinator.release(run_id)
+            if self.run_snapshots is not None:
+                self.run_snapshots.discard(run_id)
             self.metrics.finish(pid, code, run_id=run_id)
             if slot == 0:
                 self.pending_world_backups.add(pid)
@@ -1409,6 +1421,16 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "compareRunSnapshots":
+            if self.run_snapshots is None:
+                raise ValueError("Сравнение снимков запуска доступно в development-сборке.")
+            if not isinstance(p, dict) or set(p) != {"requiredRunId", "candidateRunId"}:
+                raise ValueError("Для сравнения нужны идентификаторы двух игровых запусков.")
+            # Local metadata only: this read remains available during file work
+            # and never accepts an object identifier, arbitrary path or URL.
+            return self.run_snapshots.compare(
+                p["requiredRunId"], p["candidateRunId"], self.coordinator.active_runs(),
+            )
         if action == "settings" and set(p) == {"language"}:
             # Interface preferences never acquire the Minecraft files lock or
             # rewrite account, privacy, memory, and launch-mode settings.
@@ -1855,6 +1877,8 @@ class App:
                         if not retained:
                             self.launch_runs.pop(run_id, None)
                             self.coordinator.release(run_id)
+                            if self.run_snapshots is not None:
+                                self.run_snapshots.discard(run_id)
                             self.metrics.finish(pro["id"], 0, run_id=run_id)
 
             def memory_for_launch():
@@ -1924,27 +1948,43 @@ class App:
                     return "Запуск передан Prism. При первом входе заверши настройку аккаунта."
                 cache = s.root / "game-cache"
                 installed = game.install(pro["version"], pro["loader"], cache, folder, status)
-                # install() has just verified and recorded the exact loader.
-                # Resolve cosmetics against that choice, including a first run
-                # and an isolated additional window, before starting Minecraft.
-                record = game._record(folder)
-                loader_version = record.get("loader_version") if (
-                    record.get("id") == installed
-                    and record.get("version") == pro["version"]
-                    and record.get("loader") == pro["loader"]
-                    and record.get("cache") == str(cache.resolve())
-                ) else None
+                launch_options = {}
+                if self.run_snapshots is not None:
+                    # One completed install choice feeds cosmetics, command
+                    # construction and the capture of this actual slot folder.
+                    prepared = game.prepare_launch(
+                        cache, folder, expected_installed=installed,
+                        expected_version=pro["version"], expected_loader=pro["loader"],
+                    )
+                    loader_version = prepared.loader_version
+                    launch_options = {
+                        "prepared": prepared,
+                        "capture": lambda value: self.run_snapshots.capture(
+                            run_id, pro["id"], slot, value, status=status,
+                        ),
+                    }
+                else:
+                    # Stable retains its existing launch/stand-in contract.
+                    record = game._record(folder)
+                    loader_version = record.get("loader_version") if (
+                        record.get("id") == installed
+                        and record.get("version") == pro["version"]
+                        and record.get("loader") == pro["loader"]
+                        and record.get("cache") == str(cache.resolve())
+                    ) else None
                 prepare_wardrobe(loader_version)
                 memory = memory_for_launch()
                 if mode == "local":
                     process = game.launch_local(
                         cache, folder, nick, memory_mb=memory, status=status,
                         before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        **launch_options,
                     )
                 else:
                     process = game.launch(
                         cache, folder, session, memory_mb=memory, status=status,
                         before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        **launch_options,
                     )
                 self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
                 return f"Запущен Minecraft {pro['version']} · {pro['name']} · окно {slot + 1}."

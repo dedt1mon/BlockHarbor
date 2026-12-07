@@ -18,6 +18,7 @@ import time
 import webbrowser
 import zipfile
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -142,6 +143,69 @@ def _record(instance: Path) -> dict:
     if not isinstance(data, dict):
         raise ValueError("Повреждена запись об установке сборки.")
     return data
+
+
+@dataclass(frozen=True)
+class PreparedLaunch:
+    """One completed installation choice shared by cosmetics and Java startup.
+
+    This freezes identities, not the mutable game/cache files. Only the small
+    runtime_identity() projection belongs in a captured run manifest; paths and
+    launch credentials must never be added to that projection.
+    """
+
+    cache: Path
+    instance: Path
+    installed: str
+    version: str
+    loader: str
+    loader_version: str | None
+    java: str | None = None
+    cleanroom_recipe: str | None = None
+    java_version: str | None = None
+
+    def runtime_identity(self) -> dict:
+        return {
+            "minecraft": self.version,
+            "loader": self.loader,
+            "loaderVersion": self.loader_version,
+            "installedId": self.installed,
+        }
+
+
+def prepare_launch(
+    cache: Path,
+    instance: Path,
+    *,
+    expected_installed: str,
+    expected_version: str,
+    expected_loader: str,
+) -> PreparedLaunch:
+    """Read the exact completed install once, without consulting a catalogue."""
+    lifecycle.check()
+    cache, instance = Path(cache).resolve(), Path(instance).resolve()
+    installed, version = _version_id(expected_installed), _version_id(expected_version)
+    if not isinstance(expected_loader, str) or expected_loader not in LOADERS:
+        raise ValueError("Неизвестный загрузчик подготовленной сборки.")
+    loader = _check(version, expected_loader)
+    record = _record(instance)
+    if (record.get("cache") != str(cache) or record.get("id") != installed
+            or record.get("version") != version or record.get("loader") != loader):
+        raise ValueError("Запись подготовленной сборки изменилась. Повтори запуск Minecraft.")
+    pin = record.get("loader_version")
+    if pin is not None:
+        # A missing pin remains explicit incomplete evidence. Never replace it
+        # with a planned or current catalogue version when describing a run.
+        _version_id(pin)
+    java = record.get("java")
+    if java is not None and (not isinstance(java, str) or not java or len(java) > 32768
+                             or any(ord(char) < 32 for char in java)):
+        raise ValueError("Некорректный путь Java в подготовленной сборке.")
+    recipe, java_version = record.get("cleanroomRecipe"), record.get("javaVersion")
+    for value in (recipe, java_version):
+        if value is not None:
+            _version_id(value)
+    return PreparedLaunch(cache, instance, installed, version, loader, pin, java, recipe, java_version)
 
 
 def _manifest_path(cache: Path, version: str) -> Path:
@@ -1313,7 +1377,7 @@ def launch(
     nickname: str = "",
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1325,7 +1389,8 @@ def launch(
             "Для прямого запуска сначала войди в Microsoft с Minecraft Java."
         )
     if nickname and nickname != session["name"]:
-        return launch_local(cache, instance, nickname, memory_mb, status, before_start=before_start)
+        return launch_local(cache, instance, nickname, memory_mb, status,
+                            before_start=before_start, prepared=prepared, capture=capture)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1347,6 +1412,8 @@ def launch(
         memory_mb,
         status,
         before_start=before_start,
+        prepared=prepared,
+        capture=capture,
     )
 
 
@@ -1356,7 +1423,7 @@ def launch_local(
     nickname: str,
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1376,6 +1443,8 @@ def launch_local(
         memory_mb,
         status,
         before_start=before_start,
+        prepared=prepared,
+        capture=capture,
     )
 
 
@@ -1389,14 +1458,26 @@ def _start_java(
     xuid: str,
     memory_mb: int,
     status: Status,
-    *, before_start=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
     lifecycle.check()
 
     cache, instance = Path(cache).resolve(), Path(instance).resolve()
-    record = _record(instance)
+    if prepared is not None:
+        if (not isinstance(prepared, PreparedLaunch)
+                or prepared.cache != cache or prepared.instance != instance):
+            raise ValueError("Подготовленный запуск относится к другой папке сборки.")
+        record = {
+            "id": prepared.installed, "version": prepared.version, "loader": prepared.loader,
+            "loader_version": prepared.loader_version, "cache": str(prepared.cache), "java": prepared.java,
+            "cleanroomRecipe": prepared.cleanroom_recipe, "javaVersion": prepared.java_version,
+        }
+    else:
+        if capture is not None:
+            raise ValueError("Для снимка запуска нужна запись завершённой подготовки сборки.")
+        record = _record(instance)
     if record.get("cache") != str(cache) or not record.get("id"):
         raise ValueError("Сначала установи файлы этой сборки для прямого запуска.")
     installed = _version_id(record["id"])
@@ -1439,14 +1520,43 @@ def _start_java(
         arg.replace("${clientid}", client_id).replace("${auth_xuid}", xuid)
         for arg in command
     ]
-    status("Запускается Minecraft…")
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        status("Запускается Minecraft…")
+        if capture is not None:
+            # Apply launcher-owned mutations before describing the input files.
+            # Hashing and its full recheck remain cancellable and outside the
+            # short atomic spawn guard. They do not freeze late JVM reads of a
+            # mutable instance or turn this into a shareable session.
+            if before_start is not None:
+                before_start()
+            builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
+            captured = capture(prepared)
+            # A privacy preference can change during a large capture. The hook
+            # is idempotent; any resulting input rewrite invalidates the earlier
+            # snapshot at recheck instead of publishing stale shared settings.
+            if before_start is not None:
+                before_start()
+            if captured is not None:
+                captured.recheck()
+            lifecycle.check()
+    except BaseException:
+        shutil.rmtree(natives, ignore_errors=True)
+        raise
     # The game writes logs/latest.log. Never log the command line which includes a token.
     try:
         from .diagnostics import game_stderr
         with game_stderr(instance) as stderr, lifecycle.guard():
+            # Full input recheck can also take time: respect privacy revoked
+            # during that read at the actual spawn boundary. Development M1a
+            # captures mods only; this idempotent hook changes private
+            # CustomSkinLoader settings outside that policy. Broader future
+            # capture policies must invalidate/reconcile any included settings.
             if before_start is not None:
                 before_start()
+            # Capture failure can deliberately fall back to ordinary play. It
+            # must not bypass the last compatibility guard for a built-in mod
+            # changed during capture/recheck, even when its snapshot is lost.
             builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
             process = subprocess.Popen(
                 command,

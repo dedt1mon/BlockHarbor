@@ -1,5 +1,6 @@
 """System text is localized at presentation boundaries, never in user data."""
 
+import ast
 import io
 import json
 import os
@@ -62,6 +63,29 @@ class FixedMessageTests(unittest.TestCase):
             for locale in localization.LANGUAGES[1:]:
                 with self.subTest(source=source, locale=locale):
                     self.assertNotEqual(system_messages.translate(source, locale), source)
+
+    def test_builtin_preparation_and_profile_autosave_messages_have_all_translations(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = {
+            "Встроенные компоненты сборки готовы.",
+            "Встроенные компоненты начальной сборки готовы.",
+            "Сборка создана. Встроенные компоненты готовы.",
+            "Этот файл входит во встроенные компоненты выбранной сборки.",
+        }
+        for name in ("builtin_mods.py", "profile_autosave.py"):
+            tree = ast.parse((root / "launcher" / name).read_text("utf-8"))
+            sources.update(node.value for node in ast.walk(tree)
+                           if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                           and any("А" <= char <= "я" or char in "Ёё" for char in node.value))
+        self.assertGreaterEqual(len(sources), 23)
+        for source in sources:
+            self.assertEqual(system_messages.translate(source, "ru"), source)
+            for locale in localization.LANGUAGES[1:]:
+                with self.subTest(source=source, locale=locale):
+                    translated = system_messages.translate(source, locale)
+                    self.assertNotEqual(translated, source)
+                    if "CustomSkinLoader" in source:
+                        self.assertIn("CustomSkinLoader", translated)
 
     def test_unknown_diagnostics_and_non_strings_are_returned_verbatim(self):
         values = [
@@ -231,6 +255,20 @@ class SystemMessageBoundaryTests(unittest.TestCase):
         status, result = self.request("/api/state", authenticated=False)
         self.assertEqual(status, 403)
         self.assertEqual(result["error"], "Öffne BlockHarbor.exe, um die Sitzung wiederherzustellen.")
+
+    def test_profile_autosave_errors_follow_language_without_saving_invalid_requests(self):
+        self.start_server()
+        original = self.app.store.get("nickname")
+        source = "Некорректный запрос автосохранения профиля."
+        for locale in localization.LANGUAGES:
+            self.app.store.set("language", locale)
+            with self.subTest(locale=locale):
+                status, result = self.request(
+                    "/api/profile?skinDestination=profile&profileSession=invalid&profileRevision=1&nickname=Changed",
+                    body={})
+                self.assertEqual(status, 400)
+                self.assertEqual(result["error"], system_messages.translate(source, locale))
+                self.assertEqual(self.app.store.get("nickname"), original)
 
     def test_ui_job_follows_language_without_rewriting_internal_state_or_history(self):
         source = "Подготовка…"

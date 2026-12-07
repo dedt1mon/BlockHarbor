@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 
-from launcher import build_archive, e4steam, game, pack_hub, room_bridge, skin_sync
+from launcher import build_archive, builtin_mods, e4steam, game, pack_hub, room_bridge, skin_sync
 from main import App, Handler, Server
 from tests.test_build_archive import sample_zip
 from tests.test_pack_hub import file_row, pack_file
@@ -70,6 +70,7 @@ class OptionalSteamAppTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(e4steam, "urlopen", side_effect=AssertionError("app fixtures must not download Steam components")))
         self.enterContext(patch("launcher.aliases.ensure_skin_support"))
+        self.builtin_prepare = self.enterContext(patch.object(builtin_mods, "prepare"))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         # Match the launch paths after Windows expands a short TEMP alias.
@@ -98,7 +99,7 @@ class OptionalSteamAppTests(unittest.TestCase):
         ):
             for version, loader in pairs:
                 with self.subTest(version=version, loader=loader):
-                    created = self.app.action("create", {"name":version,"version":version,"loader":loader})
+                    created = self.finish(self.app.action("create", {"name":version,"version":version,"loader":loader}))
                     self.assertTrue(created["ok"])
                     pid = self.app.store.get("active")
                     folder = self.app.store.folder(pid)
@@ -119,9 +120,9 @@ class OptionalSteamAppTests(unittest.TestCase):
                     self.app.job_snapshot()
 
     def test_notice_receipt_is_per_build_and_exact_version_loader_and_survives_restart(self):
-        self.app.action("create", {"name":"Old Fabric","version":"1.16.4","loader":"fabric","allowWithoutSteam":True})
+        self.finish(self.app.action("create", {"name":"Old Fabric","version":"1.16.4","loader":"fabric","allowWithoutSteam":True}))
         pid = self.app.store.get("active")
-        self.app.action("create", {"name":"Other","version":"1.16.4","loader":"fabric"})
+        self.finish(self.app.action("create", {"name":"Other","version":"1.16.4","loader":"fabric"}))
         other = self.app.store.get("active")
         state = {p["id"]:p for p in self.app.state()["profiles"]}
         self.assertTrue(state[pid]["steamNoticeAcknowledged"])
@@ -171,7 +172,10 @@ class OptionalSteamAppTests(unittest.TestCase):
             pid = self.app.store.get("active")
             played = self.finish(self.app.action("play", {"id":pid,"allowWithoutSteam":True}))
             self.assertTrue(played["ok"], played)
-            self.assertEqual(ensure.call_count, 2)
+            self.builtin_prepare.assert_called_once()
+            self.assertEqual(self.builtin_prepare.call_args.args,
+                             (self.root, self.app.store.folder(pid), "1.20.1", "fabric"))
+            self.assertEqual(ensure.call_count, 1)
             self.assertEqual(ensure.call_args.args[1:3], ("1.20.1", "fabric"))
             bridge.assert_called_once_with(self.app.store.folder(pid), "1.20.1", "fabric")
             self.assertEqual(self.app.store.get("steamNotice:" + pid), "")

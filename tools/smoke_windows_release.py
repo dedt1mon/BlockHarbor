@@ -41,10 +41,10 @@ REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
 })
-PREVIOUS_VERSION = "2.7.12"
-PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.12/BlockHarbor-Setup-2.7.12.exe"
-PREVIOUS_SETUP_BYTES = 77418219
-PREVIOUS_SETUP_SHA256 = "c53c75f1199f4b6e2de1da353d70660ad4af07450318ab318d51448b9d662d07"
+PREVIOUS_VERSION = "2.7.13"
+PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.13/BlockHarbor-Setup-2.7.13.exe"
+PREVIOUS_SETUP_BYTES = 81360490
+PREVIOUS_SETUP_SHA256 = "581579d2d987a18416b429c2a8aa3482e010dea6315fab1f2ce9625eb6c8d3ea"
 MAX_PREVIOUS_SETUP_BYTES = 256 * 1024**2
 PREVIOUS_DOWNLOAD_SECONDS = 180
 UPGRADE_SETTINGS = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled",

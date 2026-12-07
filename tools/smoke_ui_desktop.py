@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import argparse
 import copy
+import io
 import json
 import math
 from pathlib import Path
 import shutil
 import sys
 import traceback
+
+from PIL import Image
 
 from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
 
@@ -964,6 +967,36 @@ def check_shell_controls(page, api):
     return {**prevention, "geometry": caption, "browserFallbackDownloads": True}
 
 
+def check_profile_sizing(page):
+    if page.locator("#skinPreview").count():
+        wait_for_ui(page, "document.querySelector('#skinPreview')?.complete && document.querySelector('#skinPreview')?.naturalWidth > 0")
+    layout = page.locator(".profile-panels .side-panel").evaluate("""panel => {
+      const stage=panel.querySelector('.skin-stage'), stack=panel.querySelector(':scope > .stack');
+      const box=el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,height:r.height};};
+      const visible=[...stack.children].filter(el=>el.getBoundingClientRect().height>0);
+      const image=stage.querySelector('img');
+      return {viewportWidth:innerWidth,desktop:innerWidth>1100,minimumHeight:parseFloat(getComputedStyle(stage).minHeight),
+        stage:box(stage),stack:box(stack),lastControl:box(visible.at(-1)),
+        image:image?{...box(image),fit:getComputedStyle(image).objectFit}:null};
+    }""")
+    if layout["desktop"]:
+        # A stretched stack can conceal the old blank Save row. Compare with
+        # the final visible control, not with the stack's stretched height.
+        assert abs(layout["stage"]["bottom"] - layout["lastControl"]["bottom"]) <= 1, layout
+        assert abs(layout["stage"]["top"] - layout["stack"]["top"]) <= 1, layout
+        if image := layout["image"]:
+            assert image["fit"] == "contain", layout
+            for edge in ("left", "top"):
+                assert image[edge] >= layout["stage"][edge] + 19, layout
+            for edge in ("right", "bottom"):
+                assert image[edge] <= layout["stage"][edge] - 19, layout
+    else:
+        expected_minimum = 160 if layout["viewportWidth"] <= 720 else 180
+        assert layout["minimumHeight"] == expected_minimum, layout
+        assert layout["stage"]["height"] >= expected_minimum, layout
+    return layout
+
+
 def check_build_controls_and_profile(page, api, output, label):
     navigate(page, "builds", ".build-row:not(.archived-build)")
     selected_row = f'.build-row[data-profile="{api.profile["id"]}"]'
@@ -984,9 +1017,13 @@ def check_build_controls_and_profile(page, api, output, label):
     navigate(page, "profile", "#nick")
     assert page.locator("#skinSharingStatus").count() == 0, "A shared-skin ownership conflict still shows the removed warning"
     assert page.locator("#nick").input_value() == "Player"
-    assert page.locator('[data-act="saveProfile"]').is_enabled(), "A shared-skin conflict blocked local profile saving"
+    assert page.locator('[data-act="saveProfile"]').count() == 0
+    assert page.locator('.profile-heading [data-act="pickSkin"]').is_enabled()
+    empty_profile_size = check_profile_sizing(page)
+    assert "В гардеробе пока пусто. Сначала выбери скин в профиле." in page.locator("#wardrobe").inner_text()
     page.locator("#nick").fill("NewWalker")
     page.locator("#nick").fill("Player")
+    page.evaluate("ProfileUI.flushProfile()")
     assert page.locator("#skinSharingStatus").count() == 0
     page.screenshot(path=str(output / (label + "-profile-local-skin.png")))
 
@@ -998,18 +1035,52 @@ def check_build_controls_and_profile(page, api, output, label):
     status.wait_for(state="visible")
     assert status.inner_text() == api.skin_sharing["message"], "A real skin-service outage lost its profile status"
     assert page.locator("#nick").input_value() == "Player"
-    assert page.locator('[data-act="saveProfile"]').is_enabled(), "A cosmetic network outage blocked local profile saving"
+    assert page.locator('[data-act="saveProfile"]').count() == 0
+    assert page.locator('.profile-heading [data-act="pickSkin"]').is_enabled()
     page.locator("#nick").fill("NewWalker")
     assert status.is_hidden(), "A previous nickname's sharing status leaked into an edited nickname"
     page.locator("#nick").fill("Player")
     assert status.is_visible()
+    page.evaluate("ProfileUI.flushProfile()")
     page.screenshot(path=str(output / (label + "-profile-skin-unavailable.png")))
     api.skin_sharing = {"state": "local", "message": "", "canPlay": True, "recoverySaved": True}
     page.evaluate("refresh()")
     settle(page)
     assert page.locator("#skinSharingStatus").count() == 0
+    # Exercise the production input/picker flow against the partial API contract.
+    # Successful saves remain silent and never replace the current job snapshot.
+    previous_job = copy.deepcopy(api.job)
+    page.locator("#nick").fill("AutoSavedPlayer")
+    wait_for_ui(page, "state.nickname === 'AutoSavedPlayer' && !characterDraft().dirty.nickname")
+    assert api.player_values["nickname"] == "AutoSavedPlayer"
+    assert page.locator("#profileSaveStatus").is_hidden()
+    assert page.locator("#profileSaveRetry").is_hidden()
+    png = io.BytesIO()
+    Image.new("RGBA", (64, 64), (70, 120, 200, 255)).save(png, "PNG")
+    page.locator("#skinPick").set_input_files({"name": "autosave-skin.png", "mimeType": "image/png", "buffer": png.getvalue()})
+    wait_for_ui(page, "state.skin === true && !characterDraft().file")
+    page.locator("#skinModel").select_option("slim")
+    wait_for_ui(page, "state.model === 'slim' && !characterDraft().dirty.model")
+    assert api.player_values["skin"] and api.player_values["model"] == "slim"
+    assert api.job == previous_job, "Character autosave replaced an unrelated operation"
+    assert not page.locator('[data-act="saveProfile"], #useFabricSkin').count()
+    heading = page.locator(".profile-heading").evaluate("""el => {
+      const h = el.querySelector('h3').getBoundingClientRect(), b = el.querySelector('button').getBoundingClientRect();
+      return {titleRight:h.right, titleBottom:h.bottom, buttonLeft:b.left, buttonTop:b.top};
+    }""")
+    assert heading["buttonLeft"] >= heading["titleRight"] - 1 or heading["buttonTop"] >= heading["titleBottom"] - 1, heading
+    page.evaluate("refresh()")
+    settle(page)
+    assert page.locator("#nick").input_value() == "AutoSavedPlayer"
+    assert page.locator("#skinModel").input_value() == "slim"
+    assert page.locator("#profileSaveStatus").is_hidden()
+    saved_profile_size = check_profile_sizing(page)
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-profile-autosaved.png")))
     return {"controls": controls, "sharingConflictAllowsLocalProfile": True,
-            "sharingConflictHidden": True, "unavailableSharingStatusVisible": True}
+            "sharingConflictHidden": True, "unavailableSharingStatusVisible": True,
+            "characterAutosave": True, "pickerInHeading": heading,
+            "emptyProfileSizing": empty_profile_size, "savedProfileSizing": saved_profile_size}
 
 
 def check_download_dock(page, api, output, label):

@@ -588,6 +588,10 @@ small,
   grid-template-columns: minmax(100px, .4fr) minmax(0, 1fr);
 }
 .profile-panels .side-panel > .stack { min-width: 0; }
+.profile-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.profile-heading h3 { margin: 0; }
+.profile-heading > .btn { margin-inline-start: auto; }
+.profile-save-error { color: var(--danger-text); }
 .profile-panels .side-panel .actions { align-items: stretch; }
 .profile-panels .side-panel .actions > .btn { flex: 1 1 0; min-width: 0; white-space: normal; }
 .friends-panels > .friends-join { grid-column: 1 / -1; }
@@ -643,6 +647,18 @@ small,
 .skin-stage img {
   width: 106px;
   image-rendering: pixelated;
+}
+@media (min-width: 1101px) {
+  .profile-panels .skin-stage { min-height: 0; position: relative; }
+  .profile-panels .skin-stage img {
+    position: absolute;
+    inset: 20px;
+    width: calc(100% - 40px);
+    max-width: 106px;
+    height: calc(100% - 40px);
+    margin-inline: auto;
+    object-fit: contain;
+  }
 }
 .skin-stage i svg {
   width: 50px;
@@ -1399,9 +1415,6 @@ dialog[open] > #notice {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-}
-.play-controls .game-run-count {
-  font-family: inherit;
 }
 .btn:disabled {
   cursor: default;

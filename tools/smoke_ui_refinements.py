@@ -594,13 +594,13 @@ def check_download_arrival(page, api, previous, output, label):
 
 
 def check_multiple_windows(page, api, output, width, case):
-    """Exercise real Play clicks and live per-build counters through the HTTP API."""
+    """Exercise repeated Play and authoritative counts without visible counters."""
     case["stage"] = "multiple-windows"
     play = page.locator('[data-act="play"]')
-    counter = page.locator('.play-controls [data-running-profile="profile-a"]')
+    counters = page.locator('[data-running-profile]')
     folders = page.locator('[data-act="gameRunsFolder"]')
     assert play.is_enabled() and play.inner_text() == "Играть"
-    assert counter.is_hidden() and folders.is_hidden()
+    assert counters.count() == 0 and folders.is_hidden()
     observed = []
     for count in (1, 2):
         play.click()
@@ -610,8 +610,8 @@ def check_multiple_windows(page, api, output, width, case):
         no_confirmation(page)
         complete_job(page, api)
         assert play.is_enabled() and play.inner_text() == "Запустить ещё"
-        assert counter.inner_text() == "Открыто окон: " + str(count)
-        assert counter.is_visible()
+        assert page.evaluate("state.runningCounts['profile-a']") == count
+        assert counters.count() == 0
         observed.append(count)
     assert folders.is_visible() and folders.is_enabled()
     folders.click()
@@ -622,25 +622,23 @@ def check_multiple_windows(page, api, output, width, case):
     page.screenshot(path=str(output / f"{width}-multiple-windows.png"))
 
     navigate(page, "builds", '[data-profile="profile-a"]')
-    first = page.locator('[data-profile="profile-a"] [data-running-profile="profile-a"]')
-    second = page.locator('[data-profile="profile-b"] [data-running-profile="profile-b"]')
-    assert first.inner_text() == "Открыто окон: 2" and first.is_visible()
-    assert second.is_hidden(), "Another build inherited the running window counter"
+    assert counters.count() == 0, "Builds still display a removed window counter"
+    assert page.evaluate("state.runningCounts['profile-a']") == 2
     api.job["runningCounts"] = {"profile-a": 1}
     page.evaluate("tick(true)")
     wait_for_ui(page, "state.runningCounts['profile-a'] === 1")
-    assert first.inner_text() == "Открыто окон: 1" and first.is_visible()
+    assert counters.count() == 0
     observed.append(1)
     navigate(page, "home", '[data-act="play"]')
     assert play.is_enabled() and play.inner_text() == "Запустить ещё"
-    assert counter.inner_text() == "Открыто окон: 1"
+    assert counters.count() == 0
 
     api.job.update(runningCounts={}, preparingProfiles=[], runningProfiles=[],
                    gameRunning=False, localGameRunning=False)
     page.evaluate("tick(true)")
     wait_for_ui(page, "!state.gameRunning && !activePoll")
     assert play.is_enabled() and play.inner_text() == "Играть"
-    assert counter.is_hidden()
+    assert counters.count() == 0
     # Full-state refresh also retains access to the separate worlds after the
     # final Minecraft window exits; availability is not tied to a live count.
     page.evaluate("refresh()")

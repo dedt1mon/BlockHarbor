@@ -312,6 +312,7 @@ async function refresh() {
 }
 function navigate(v) {
   window.SettingsUI?.flushPending();
+  window.ProfileUI?.flushPending();
   navigationRequest++;
   if (v === "downloads") return showSettingsSection("downloads");
   if (v === "packs") return window.PackHubUI?.openCatalog();
@@ -323,6 +324,7 @@ function navigate(v) {
 }
 async function navigateFresh(v, section = null) {
   window.SettingsUI?.flushPending();
+  window.ProfileUI?.flushPending();
   const request = ++navigationRequest;
   await updateAppState(() => request === navigationRequest);
   if (request !== navigationRequest) return false;
@@ -357,24 +359,12 @@ function profileRunCount(id) {
   if (Array.isArray(state.runningProfiles)) return state.runningProfiles.includes(id) ? 1 : 0;
   return id === state.active && state.gameRunning ? 1 : 0;
 }
-function runCountMarkup(id, element = "span", className = "tag game-run-count") {
-  const count = profileRunCount(id);
-  return '<' + element + ' class="' + className + '" data-running-profile="' + esc(id) +
-    '" role="status" aria-live="polite"' + (count ? "" : " hidden") + '>' +
-    (count ? (bhAppText("Открыто окон: ")) + count : "") + '</' + element + '>';
-}
 function updateRunCounts() {
   // A confirmed second JVM means its separate files exist. Retain this local
   // availability hint until the next full state refresh checks the folders.
   for (const profile of state.profiles || []) {
     if (profileRunCount(profile.id) > 1) profile.extraGameFolders = true;
   }
-  document.querySelectorAll("[data-running-profile]").forEach((label) => {
-    const count = profileRunCount(label.dataset.runningProfile);
-    const text = count ? (bhAppText("Открыто окон: ")) + count : "";
-    label.hidden = count === 0;
-    if (label.textContent !== text) label.textContent = text;
-  });
   document.querySelectorAll('[data-act="gameRunsFolder"]').forEach((button) => {
     button.hidden = !active()?.extraGameFolders;
     button.disabled = selectingBuild;
@@ -395,7 +385,6 @@ function playControls() {
     '<div class="play-controls">' +
     identity +
     btn("play", (bhAppText("Играть")), "play", "main") +
-    runCountMarkup(state.active) +
     "</div>"
   );
 }
@@ -420,7 +409,7 @@ function updatePlayButtons() {
     }
   });
   updateRunCounts();
-  document.querySelectorAll('[data-act="saveProfile"], [data-act="saveProfileOnly"], [data-act="saveWithFabric"]').forEach((button) => {
+  document.querySelectorAll('[data-act="enableFabricSkin"], [data-act="saveWithFabric"]').forEach((button) => {
     button.disabled = Boolean(profileJob || profileSubmission);
   });
 }
@@ -493,7 +482,7 @@ function home() {
   );
 }
 function buildIdentity(p) {
-  if (p.cover && window.ExperienceUI?.media(p.cover)) return `<img class="build-cover" src="${ExperienceUI.media(p.cover)}" alt=""><span class="build-name"><strong>${esc(p.name)}</strong><small>${esc(loaders[p.loader])} · ${esc(p.version)}${p.group_name?" · "+esc(p.group_name):""}</small>${p.description?`<small class="build-description">${esc(p.description)}</small>`:""}${runCountMarkup(p.id, "small", "build-running")}</span>`;
+  if (p.cover && window.ExperienceUI?.media(p.cover)) return `<img class="build-cover" src="${ExperienceUI.media(p.cover)}" alt=""><span class="build-name"><strong>${esc(p.name)}</strong><small>${esc(loaders[p.loader])} · ${esc(p.version)}${p.group_name?" · "+esc(p.group_name):""}</small>${p.description?`<small class="build-description">${esc(p.description)}</small>`:""}</span>`;
   return (
     '<span class="mini-icon">' +
     ic("cube") +
@@ -503,7 +492,7 @@ function buildIdentity(p) {
     esc(loaders[p.loader]) +
     " · " +
     esc(p.version) +
-    "</small>" + runCountMarkup(p.id, "small", "build-running") + "</span>"
+    "</small></span>"
   );
 }
 function buildRows(profiles) {
@@ -853,7 +842,7 @@ function profile() {
     (state.skin || draft.file
       ? (bhAppText('<img id="skinPreview" alt="Персонаж с выбранным скином">'))
       : ic("user") + (bhAppText("<small>Предпросмотр скина</small>"))) +
-    (bhAppText('</div><div class="stack"><h3>Мой персонаж</h3>')) +
+    (bhAppText('</div><div class="stack"><div class="profile-heading"><h3>Мой персонаж</h3>')) + pick + '</div>' +
     (bhAppText('<label>Ник в игре<input id="nick" class="field" maxlength="16" required pattern="[A-Za-z0-9_]{3,16}" spellcheck="false" autocomplete="off" placeholder="Твой ник" value="')) +
     esc(draft.nickname) + '"></label>' +
     (localMode() && state.skinSharing?.state === "unavailable"
@@ -869,15 +858,13 @@ function profile() {
     (bhAppText('<label>Модель скина<select id="skinModel" class="field"><option value="classic">Classic · широкие руки</option><option value="slim"')) +
     (draft.model === "slim" ? " selected" : "") +
     (bhAppText(">Slim · узкие руки</option></select></label>")) +
-    '<div class="actions">' +
-    pick +
-    btn("saveProfile", (bhAppText("Сохранить все параметры")), "check", "main") +
-    "</div>" +
+    '<p id="profileSaveStatus" class="note profile-save-error" role="status" aria-live="polite" hidden></p>' +
+    '<div id="profileSaveRetry" class="actions" hidden>' + btn("retryProfile", (bhAppText("Повторить сохранение")), "refresh") + '</div>' +
     (draft.file
-      ? '<small class="note">' + esc(draft.file.name) + "</small>"
+      ? '<small id="profileSkinFilename" class="note">' + esc(draft.file.name) + "</small>"
       : "") +
     (hasBuild && state.canUseFabricSkin && (state.skin || draft.file)
-      ? (bhAppText('<label><span><input type="checkbox" id="useFabricSkin"> Установить Fabric для скина в выбранной сборке</span></label>'))
+      ? '<div class="actions">' + btn("enableFabricSkin", (bhAppText("Установить Fabric для скина в выбранной сборке")), "plug") + '</div>'
       : "") +
     "</div></section>" +
     (window.ExperienceUI?.wardrobe() || "") +
@@ -995,6 +982,7 @@ function render() {
   }[view]();
   window.ExperienceUI?.mount();
   window.SettingsUI?.mount();
+  window.ProfileUI?.mount();
   window.BuildCareUI?.mount();
   window.DatapacksUI?.mount();
   window.PackHubUI?.mount();
@@ -1380,6 +1368,7 @@ async function tick(wake = false) {
         }
         profileJob = "";
         profileSubmission = null;
+        window.ProfileUI?.flushPending();
       }
       const ended =
         j.ok &&
@@ -1476,6 +1465,7 @@ async function dispatch(action) {
       try {
         await window.LanguageUI?.flushPending();
         await window.SettingsUI?.flushSettings();
+        await window.ProfileUI?.flushProfile();
         const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
         if (!confirmation) return;
         return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});
@@ -1597,13 +1587,9 @@ async function dispatch(action) {
     case "pickSkin":
       $("#skinPick").click();
       return;
-    case "saveProfile": {
-      const draft = captureCharacterFields();
-      draft.nickname = validatePlayerName(draft.nickname);
-      if (
-        $("#useFabricSkin")?.checked && active() &&
-        state.canUseFabricSkin
-      ) {
+    case "enableFabricSkin": {
+      await window.ProfileUI?.flushProfile();
+      if (active() && state.canUseFabricSkin) {
         return modal(
           (bhAppText("Установить Fabric для скина?")),
           (bhAppText("<p>Для скина в сборке «")) +
@@ -1611,18 +1597,18 @@ async function dispatch(action) {
             (bhAppText("» нужен Fabric. Лаунчер установит его на ту же версию Minecraft, в папку твоих миров. Можно сохранить параметры в профиле без изменения сборки.</p>")) +
             '<div class="actions">' +
             btn("saveWithFabric", (bhAppText("Установить и сохранить")), "check", "main") +
-            btn("saveProfileOnly", (bhAppText("Сохранить в профиле")), "user") +
+            btn("close", (bhAppText("Отмена")), "close") +
             "</div>",
         );
       }
-      return saveAppearance();
+      return;
     }
-    case "saveProfileOnly":
-      closeDialog();
-      return saveAppearance();
     case "saveWithFabric":
       closeDialog();
+      await window.ProfileUI?.flushProfile();
       return saveAppearance("fabric");
+    case "retryProfile":
+      return window.ProfileUI?.retry();
     case "retrySettings":
       return window.SettingsUI?.retry();
     case "uninstallLauncher": {
@@ -1637,6 +1623,7 @@ async function dispatch(action) {
         await window.LanguageUI?.flushPending();
         await window.SettingsUI?.flushSettings();
         await window.ExperienceUI?.flushPreferences?.();
+        await window.ProfileUI?.flushProfile();
         const result = await act("uninstallLauncher");
         if (result.closing === true) window.BlockHarborClosing = true;
         if (status?.isConnected) { status.hidden = false; status.textContent = result.message || (bhAppText("Закрываем BlockHarbor и открываем мастер удаления…")); }
@@ -1649,6 +1636,7 @@ async function dispatch(action) {
     case "signin":
       await window.LanguageUI?.flushPending();
       await window.SettingsUI?.flushSettings();
+      await window.ProfileUI?.flushProfile();
       return runJob("signin");
     case "logout":
       await act("logout");
@@ -1685,6 +1673,7 @@ async function saveAppearance(destination = "profile") {
     throw error;
   } finally {
     updatePlayButtons();
+    if (!profileJob) window.ProfileUI?.flushPending();
   }
 }
 document.addEventListener("input", (e) => {
@@ -2071,11 +2060,7 @@ $("#skinPick").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
-  if (file.size > 1024 * 1024)
-    return notice((bhAppText("Файл скина превышает 1 МБ.")), true);
-  const draft = captureCharacterFields();
-  draft.file = file;
-  render();
+  return window.ProfileUI?.pickFile(file);
 });
 let connecting = false, reconnectTimer = 0;
 async function connect() {

@@ -4404,16 +4404,16 @@
     "ja": "着用",
     "ar": "ارتداء"
   },
-  "В гардеробе пока пусто. Сначала выбери и сохрани скин в профиле.": {
-    "en": "The wardrobe is empty. First choose and save a skin in your profile.",
-    "de": "Die Garderobe ist leer. Wähle zuerst einen Skin im Profil aus und speichere ihn.",
-    "es": "El guardarropa está vacío. Primero elige y guarda una skin en tu perfil.",
-    "fr": "La garde-robe est vide. Choisis et enregistre d’abord un skin dans ton profil.",
-    "pt-BR": "O guarda-roupa está vazio. Primeiro escolha e salve uma skin no perfil.",
-    "pl": "Garderoba jest pusta. Najpierw wybierz i zapisz skórkę w profilu.",
-    "zh-CN": "衣柜为空。请先在个人资料中选择并保存皮肤。",
-    "ja": "ワードローブは空です。先にプロフィールでスキンを選んで保存してください。",
-    "ar": "خزانة المظاهر فارغة. اختر مظهرًا واحفظه في ملفك الشخصي أولًا."
+  "В гардеробе пока пусто. Сначала выбери скин в профиле.": {
+    "en": "The wardrobe is empty. First choose a skin in your profile.",
+    "de": "Die Garderobe ist leer. Wähle zuerst einen Skin im Profil aus.",
+    "es": "El guardarropa está vacío. Primero elige una skin en tu perfil.",
+    "fr": "La garde-robe est vide. Choisis d’abord un skin dans ton profil.",
+    "pt-BR": "O guarda-roupa está vazio. Primeiro escolha uma skin no perfil.",
+    "pl": "Garderoba jest pusta. Najpierw wybierz skórkę w profilu.",
+    "zh-CN": "衣柜为空。请先在个人资料中选择皮肤。",
+    "ja": "ワードローブは空です。先にプロフィールでスキンを選んでください。",
+    "ar": "خزانة المظاهر فارغة. اختر مظهرًا في ملفك الشخصي أولًا."
   },
   "У вас пока нет скриншотов": {
     "en": "You have no screenshots yet",
@@ -4800,16 +4800,16 @@
     "ja": "選択したスキンをワードローブに追加するには、先にプロフィール設定を保存してください。",
     "ar": "احفظ إعدادات الملف الشخصي أولًا لإضافة المظهر المحدد إلى الخزانة."
   },
-  "Сначала выбери и сохрани скин игрока.": {
-    "en": "Choose and save a player skin first.",
-    "de": "Wähle und speichere zuerst einen Spieler-Skin.",
-    "es": "Primero elige y guarda una skin de jugador.",
-    "fr": "Choisis et enregistre d’abord un skin de joueur.",
-    "pt-BR": "Escolha e salve uma skin de jogador primeiro.",
-    "pl": "Najpierw wybierz i zapisz skórkę gracza.",
-    "zh-CN": "请先选择并保存玩家皮肤。",
-    "ja": "先にプレイヤースキンを選んで保存してください。",
-    "ar": "اختر مظهر اللاعب واحفظه أولًا."
+  "Сначала выбери скин игрока.": {
+    "en": "Choose a player skin first.",
+    "de": "Wähle zuerst einen Spieler-Skin.",
+    "es": "Primero elige una skin de jugador.",
+    "fr": "Choisis d’abord un skin de joueur.",
+    "pt-BR": "Escolha uma skin de jogador primeiro.",
+    "pl": "Najpierw wybierz skórkę gracza.",
+    "zh-CN": "请先选择玩家皮肤。",
+    "ja": "先にプレイヤースキンを選んでください。",
+    "ar": "اختر مظهر اللاعب أولًا."
   },
   "Сохранить скин в гардероб": {
     "en": "Save skin to wardrobe",

@@ -157,6 +157,7 @@ class DesktopRunSequenceTests(unittest.TestCase):
                 app.closing.is_set.return_value = False
                 app.initialize_first_run.side_effect = lambda: calls.append("metadata")
                 app.window.show.side_effect = lambda _: calls.append("window")
+                app.start_starter_components_in_background.side_effect = lambda: calls.append("components-scheduled")
                 app.start_steam_in_background.side_effect = lambda: calls.append("steam-scheduled")
                 app.updates.start_auto.side_effect = lambda: calls.append("updates")
                 app.close.side_effect = lambda: calls.append("close")
@@ -174,13 +175,14 @@ class DesktopRunSequenceTests(unittest.TestCase):
                         patch.object(main.threading, "Thread") as thread, redirect_stdout(io.StringIO()) as output:
                     main.run()
                 self.assertEqual(calls, ["metadata", "serve", "close"] if headless else
-                                 ["metadata", "window", "steam-scheduled", "updates", "serve", "close"])
+                                 ["metadata", "window", "components-scheduled", "steam-scheduled", "updates", "serve", "close"])
                 app.start_steam.assert_not_called()
                 thread.return_value.start.assert_called_once()
                 thread.return_value.join.assert_called_once_with(timeout=2)
                 if headless:
                     self.assertIn("http://127.0.0.1:18291/#test-session", output.getvalue())
                     app.window.show.assert_not_called()
+                    app.start_starter_components_in_background.assert_not_called()
                     app.start_steam_in_background.assert_not_called()
                     app.updates.start_auto.assert_not_called()
 

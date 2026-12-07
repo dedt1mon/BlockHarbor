@@ -743,7 +743,7 @@ class Native:
             raise RuntimeError("Window control did not respond within 1.5 seconds")
         return result.value
 
-    def click(self, handle):
+    def click(self, handle, *, before_input=None):
         root = self.user.GetAncestor(handle, 2) if handle else None  # GA_ROOT
         pid, control_pid = wt.DWORD(), wt.DWORD()
         if root:
@@ -805,6 +805,13 @@ class Native:
                     or not self.user.IsWindowVisible(handle) or not self.user.IsWindowEnabled(handle)
                     or self.user.WindowFromPoint(point) != handle):
                 raise AssertionError("Owned installer control is not the unobscured foreground hit target")
+            if before_input is not None:
+                # A narrowly scoped caller can recheck its source page after
+                # activation. This primitive still injects at most one click.
+                before_input()
+                if (self.user.GetForegroundWindow() != root
+                        or self.user.WindowFromPoint(point) != handle):
+                    raise AssertionError("Owned installer control changed after its page check")
             sent = self.user.SendInput(len(events), events, ctypes.sizeof(Input))
             row["eventsInserted"] = sent
             if sent != len(events):
@@ -1198,6 +1205,125 @@ def page(native, process, timer, text, seconds=25):
         raise
 
 
+class _WelcomePageChanged(RuntimeError):
+    pass
+
+
+def preview_welcome_next(native, process, timer, window, welcome_text, directory_text, locale):
+    """Recover one lost-focus Welcome click, never a reused consent/action page.
+
+    The first destination timeout and its diagnostics remain in the report.
+    Only this read-only language preview transition may send a second real
+    click, with the original page checked again after activation. Every retry
+    still has to reach Directory through the normal page assertion.
+    """
+    original_pid = process.pid
+    owner = wt.DWORD()
+    original_thread = native.user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+    body = native.control(window, welcome_text)
+    button = native.user.GetDlgItem(window, 1)
+    if not body or not button:
+        raise AssertionError("Language preview is not on its Welcome page")
+    body_text = native.text(body)
+    report = native.report
+    clicks = report.get("nativeClicks", []) if report is not None else []
+    first_index = len(clicks)
+    native.click(button)
+    recorded = report.get("nativeClicks", []) if report is not None else []
+    first = recorded[first_index] if len(recorded) == first_index + 1 else {}
+    try:
+        return page(native, process, timer, directory_text)
+    except TimeoutError as first_error:
+        recovery = {"language": locale, "sourcePage": "WelcomeBody", "destinationPage": "DirectoryBody",
+                    "window": window, "ownerPid": owner.value, "nextControl": button,
+                    "firstClickIndex": first_index, "firstDestinationTimedOut": True,
+                    "retryInputSent": False}
+        if report is not None:
+            report.setdefault("previewWelcomeRecoveries", []).append(recovery)
+
+        def same_dialog():
+            if process.pid != original_pid or process.poll() is not None:
+                return "process-ended"
+            if set(native.windows(process)) != {window}:
+                return "window-changed-or-modal"
+            current = wt.DWORD()
+            thread = native.user.GetWindowThreadProcessId(window, ctypes.byref(current))
+            if (not original_thread or thread != original_thread or current.value != owner.value
+                    or current.value not in native.owned_pids or native.text(window, kind=True) != "#32770"
+                    or native.user.GetAncestor(window, 2) != window
+                    or not native.user.IsWindowVisible(window) or not native.user.IsWindowEnabled(window)):
+                return "owner-changed-or-disabled"
+            return None
+
+        def destination():
+            if same_dialog() is None and native.control(window, directory_text):
+                return window
+            return None
+
+        def same_source():
+            reason = same_dialog()
+            if reason is not None:
+                return reason
+            if (native.control(window, welcome_text) != body or native.text(body) != body_text
+                    or native.text(body, kind=True) != "Static"
+                    or not native.user.IsWindowVisible(body) or native.control(window, directory_text)):
+                return "source-page-changed"
+            if (native.user.GetDlgItem(window, 1) != button or native.text(button, kind=True) != "Button"
+                    or native.user.GetAncestor(button, 2) != window
+                    or not native.user.IsWindowVisible(button) or not native.user.IsWindowEnabled(button)):
+                return "next-control-changed-or-disabled"
+            return None
+
+        found = destination()
+        if found:
+            recovery["outcome"] = "destination-after-timeout"
+            return found
+        recovery["beforeRetry"] = native.input_state(window)
+        reason = same_source()
+        if reason is None and not (first.get("controlId") == 1 and first.get("controlClass") == "Button"
+                and first.get("eventsInserted") == 3
+                and first.get("before", {}).get("rootIsForeground") is True
+                and first.get("activated", {}).get("rootIsForeground") is True
+                and first.get("after", {}).get("rootIsForeground") is False
+                and recovery["beforeRetry"].get("rootIsForeground") is False):
+            reason = "focus-loss-not-confirmed"
+        if reason is not None:
+            recovery.update(outcome="not-retried", reason=reason)
+            raise first_error
+
+        def still_welcome():
+            reason = same_source()
+            if reason is not None:
+                recovery["reason"] = reason
+                raise _WelcomePageChanged("Welcome page changed before retry input")
+
+        try:
+            native.click(button, before_input=still_welcome)
+            recovery["retryInputSent"] = True
+        except _WelcomePageChanged:
+            # The original input may have completed while activation waited.
+            # Its Directory page is success; do not click its reused Next HWND.
+            found = destination()
+            if found:
+                recovery["outcome"] = "destination-before-retry-input"
+                return found
+            recovery["outcome"] = "source-changed-before-retry-input"
+            raise first_error
+        except Exception as error:
+            recovery.update(outcome="retry-input-failed", error=type(error).__name__)
+            raise
+        try:
+            found = page(native, process, timer, directory_text)
+            if destination() != found:
+                recovery["reason"] = same_dialog() or "destination-page-changed"
+                raise AssertionError("Recovered Directory page no longer belongs to the original live dialog")
+        except Exception as error:
+            recovery.update(outcome="retry-destination-failed", error=type(error).__name__)
+            raise
+        recovery["outcome"] = "destination-after-retry"
+        return found
+
+
 def kill_owned(process):
     if process is not None and process.poll() is None:
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], check=False,
@@ -1337,7 +1463,10 @@ def preview_installer_languages(native, setup, root, timer, output, report, envi
                     report["captures"].append(shot)
                     assert shot["palettePixels"]["background"] > 1000
                     assert shot["palettePixels"]["accent"] > 20
-                if key != "ShortcutBody":
+                if key == "WelcomeBody":
+                    preview_welcome_next(native, process, timer, window, text[key].splitlines()[0][:60],
+                                         text["DirectoryBody"].splitlines()[0][:60], locale)
+                elif key != "ShortcutBody":
                     native.click(native.user.GetDlgItem(window, 1))
             native.click(native.user.GetDlgItem(window, 2))
             cancel = page(native, process, timer, text["CancelSetup"].splitlines()[0])

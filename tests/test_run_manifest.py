@@ -7,10 +7,12 @@ import json
 import os
 import socket
 import tempfile
+import time
 import unittest
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from launcher import lifecycle, run_manifest as manifests
@@ -250,6 +252,77 @@ class RunManifestTests(unittest.TestCase):
             manifests._read_file(source, output=io.BytesIO())
         self.assertEqual(len(handles), 2)
         self.assertEqual(handles[0], handles[1])
+
+    @staticmethod
+    def windows_stat(info, *, ctime, **changes):
+        values = {name: getattr(info, name) for name in (
+            "st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_nlink")}
+        # Emulate Windows: the same birth time, but distinct path/fd ctime
+        # semantics even though both results refer to one unchanged file.
+        return SimpleNamespace(**{**values, "st_birthtime_ns": 10,
+                                 "st_ctime_ns": ctime, **changes})
+
+    def test_windows_path_birth_ctime_and_handle_change_ctime_can_describe_the_same_file(self):
+        source = self.put(self.instance, "mods/example.jar", b"unchanged bytes")
+        info, output = source.stat(), io.BytesIO()
+        path_info = self.windows_stat(info, ctime=10)
+        fd_info = self.windows_stat(info, ctime=20)
+        with patch.object(manifests, "_WINDOWS", True), \
+                patch.object(manifests, "_ordinary", side_effect=[path_info, path_info]), \
+                patch.object(manifests.os, "fstat", side_effect=[fd_info, fd_info]), \
+                patch.object(manifests, "_change_token", return_value=None), \
+                patch.object(manifests, "_hash_stream", wraps=manifests._hash_stream) as hashing:
+            result = manifests._read_file(source, output=output)
+        self.assertEqual(result, {key: row(data=b"unchanged bytes")[key]
+                                  for key in ("size", "sha256", "sha512")})
+        self.assertEqual(output.getvalue(), b"unchanged bytes")
+        self.assertEqual(hashing.call_count, 2)
+
+    def test_windows_cross_api_identity_still_rejects_changed_file_or_timestamps_before_hashing(self):
+        source = self.put(self.instance, "mods/example.jar", b"unchanged bytes")
+        info = source.stat()
+        path_info = self.windows_stat(info, ctime=10)
+        for name in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_birthtime_ns"):
+            with self.subTest(field=name):
+                fd_info = self.windows_stat(info, ctime=20, **{name: getattr(path_info, name) + 1})
+                with patch.object(manifests, "_WINDOWS", True), \
+                        patch.object(manifests, "_ordinary", return_value=path_info), \
+                        patch.object(manifests.os, "fstat", return_value=fd_info), \
+                        patch.object(manifests, "_hash_stream", wraps=manifests._hash_stream) as hashing, \
+                        self.assertRaisesRegex(ValueError, "изменился"):
+                    manifests._read_file(source)
+                hashing.assert_not_called()
+
+    def test_windows_same_api_ctime_changes_still_invalidate_a_read(self):
+        source = self.put(self.instance, "mods/example.jar", b"unchanged bytes")
+        info = source.stat()
+        for changed_api in ("path", "handle"):
+            with self.subTest(api=changed_api):
+                path_before = self.windows_stat(info, ctime=10)
+                path_after = self.windows_stat(info, ctime=11 if changed_api == "path" else 10)
+                fd_before = self.windows_stat(info, ctime=20)
+                fd_after = self.windows_stat(info, ctime=21 if changed_api == "handle" else 20)
+                with patch.object(manifests, "_WINDOWS", True), \
+                        patch.object(manifests, "_ordinary", side_effect=[path_before, path_after]), \
+                        patch.object(manifests.os, "fstat", side_effect=[fd_before, fd_after]), \
+                        patch.object(manifests, "_change_token", return_value="unchanged-usn"), \
+                        patch.object(manifests, "_hash_stream", wraps=manifests._hash_stream) as hashing, \
+                        self.assertRaisesRegex(ValueError, "изменился"):
+                    manifests._read_file(source)
+                self.assertEqual(hashing.call_count, 1)
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows path/fd timestamp semantics")
+    def test_native_windows_rewritten_file_keeps_real_path_and_handle_metadata_compatible(self):
+        source = self.put(self.instance, "mods/example.jar", b"original")
+        # Ensure ChangeTime advances past creation on the affected CPython
+        # builds. Do not require the upstream discrepancy on future builds.
+        time.sleep(0.02)
+        source.write_bytes(b"rewritten input")
+        captured = self.capture()
+        captured.recheck()
+        entry = captured.manifest["files"][0]
+        self.assertEqual(manifests.verified_object(self.root, entry).read_bytes(), b"rewritten input")
+        self.assertEqual(manifests.read_manifest(self.root, captured.snapshot_id), captured.manifest)
 
     def test_growing_source_never_reads_or_retains_beyond_bound(self):
         class Growing(io.BytesIO):

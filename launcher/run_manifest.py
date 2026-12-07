@@ -246,8 +246,13 @@ def _inside(root, value):
     return path
 
 
-def _stamp(info):
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+def _stamp(info, *, cross_api=False):
+    stamp = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+             getattr(info, "st_birthtime_ns", None))
+    # CPython's Windows lstat uses birth time for deprecated ctime, while
+    # fstat can return ChangeTime (python/cpython#157671). Compare explicit
+    # birth time across those APIs, but retain ctime within each API below.
+    return stamp if cross_api and _WINDOWS else (*stamp, info.st_ctime_ns)
 
 
 def _change_token(stream):
@@ -295,7 +300,8 @@ def _read_file(path, *, output=None, maximum=None, private=False):
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as stream:
         opened = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(opened.st_mode) or _stamp(opened) != _stamp(before)
+        if (not stat.S_ISREG(opened.st_mode)
+                or _stamp(opened, cross_api=True) != _stamp(before, cross_api=True)
                 or private and opened.st_nlink != 1):
             raise _error("файл изменился во время чтения.")
         token = _change_token(stream)
@@ -312,7 +318,8 @@ def _read_file(path, *, output=None, maximum=None, private=False):
                 raise _error("файл изменился во время чтения.")
         closed = os.fstat(stream.fileno())
     after = _ordinary(path, private=private)
-    if _stamp(before) != _stamp(closed) or _stamp(before) != _stamp(after) or hashes["size"] != before.st_size:
+    if (_stamp(opened) != _stamp(closed) or _stamp(before) != _stamp(after)
+            or hashes["size"] != before.st_size):
         raise _error("файл изменился во время чтения.")
     lifecycle.check()
     return hashes

@@ -6,7 +6,7 @@ import base64
 import hashlib
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -53,6 +53,26 @@ class ExecutionModsSmokeContractTests(unittest.TestCase):
             self.assertEqual(native.call_args_list, [unittest.mock.call(owned)] * 3)
             with self.assertRaises(ValueError):
                 smoke._native_under(owned, self.root / "outside.jar")
+
+    def test_windows_private_work_remains_unicode_in_each_supported_codepage(self):
+        parent = PureWindowsPath("C:/fixture-parent")
+        for codepage, expected in ((1251, "mod-fixture Моды test"), (1252, "mod-fixture Mód test"),
+                                   (65001, "mod-fixture Моды test")):
+            with self.subTest(codepage=codepage):
+                name = smoke._windows_work_name(parent, codepage)
+                self.assertEqual(name, expected)
+                self.assertFalse(name.isascii())
+                self.assertIn(" ", name)
+                value = str(parent / name)
+                self.assertEqual(value.encode("cp" + str(codepage)).decode("cp" + str(codepage)), value)
+
+    def test_windows_private_work_never_falls_back_to_ascii_or_hides_foreign_ancestors(self):
+        parent = PureWindowsPath("C:/fixture-parent")
+        for codepage in (None, True, "1252", 0, -1, 65536, 65534, 20127):
+            with self.subTest(codepage=codepage), self.assertRaises(ValueError):
+                smoke._windows_work_name(parent, codepage)
+        with self.assertRaisesRegex(ValueError, "No supported Unicode private path"):
+            smoke._windows_work_name(parent / "Несовместимый ancestor", 1252)
 
     def test_missing_native_alias_fails_before_download_and_never_skips(self):
         java = self.root / "jdk/bin/java"

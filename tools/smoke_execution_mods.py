@@ -45,6 +45,7 @@ MOD_RESOURCE = "blockharbor/modfixture/payload/value.txt"
 NESTED_RESOURCE = "blockharbor/modfixture/nested/value.txt"
 SERVICE = "META-INF/services/cpw.mods.modlauncher.api.ITransformationService"
 MODFILE = "net.neoforged.fml.loading.moddiscovery.ModFile"
+WINDOWS_WORK_NAMES = ("mod-fixture Моды test", "mod-fixture Mód test")
 DEPENDENCIES = frozenset({
     "net.neoforged.fancymodloader:loader", "cpw.mods:modlauncher", "net.neoforged:mergetool",
     "net.neoforged:bus", "net.jodah:typetools", "com.electronwill.night-config:core", "com.electronwill.night-config:toml",
@@ -159,6 +160,33 @@ def _compile(java, source, destination, classpath):
           "-g:none", "-encoding", "UTF-8", "-Xlint:all,-classfile", "-Werror", "-d",
           _native_under(destination.parent, destination), "-classpath", native_classpath,
           *(_native_under(source, path) for path in sorted(source.rglob("*.java")))], timeout=60)
+
+
+def _windows_work_name(parent, codepage):
+    if type(codepage) is not int or not 0 < codepage <= 65535:
+        raise ValueError("Actual Windows code page is unavailable for Unicode private paths")
+    for name in WINDOWS_WORK_NAMES:
+        value = str(parent / name)
+        try:
+            if value.encode("cp" + str(codepage), "strict").decode("cp" + str(codepage), "strict") == value:
+                return name
+        except (LookupError, UnicodeError):
+            pass
+    raise ValueError("No supported Unicode private path round-trips through the actual Windows code page")
+
+
+def _work_directory(parent):
+    if sys.platform == "win32":
+        from launcher.execution_java import _get_acp
+
+        codepage = _get_acp()
+        name = _windows_work_name(parent, codepage)
+        proof = {"windowsCodePage": codepage, "physicalPrivatePathAcpRoundTrip": True}
+    else:
+        name, proof = "Моды test", {}
+    work = parent / name
+    work.mkdir()
+    return work, {**proof, "unicodeWorkName": name}
 
 
 def _native_root(path):
@@ -418,8 +446,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
     phase = "jdk"
     children, logs = [], []
     temporary = tempfile.TemporaryDirectory(prefix="bhm-")
-    work = Path(temporary.name).resolve() / "Моды test"
-    work.mkdir()
+    work = Path(temporary.name).resolve()
 
     def passed(name, **proof):
         report["checks"].append({"name": name, "status": "passed", **proof})
@@ -431,9 +458,11 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         report["jdk"] = _run([_native_java(java), "-version"])
         report["sourceSha256"] = _source_hashes()
         phase = "native-paths"
+        work, path_proof = _work_directory(work)
         report["nativeTransport"] = {"kind": "checked-ascii-root-aliases" if sys.platform == "win32" else "native-unicode",
                                      "optionsProtocol": "config64/1:", "canonicalPrivateRoot": str(work),
-                                     "nativePrivateRoot": str(_native_root(work)), "jarBasenamesPreserved": True}
+                                     "nativePrivateRoot": str(_native_root(work)), "jarBasenamesPreserved": True,
+                                     **path_proof}
         phase = "upstream"
         upstream = _upstream(artifact_cache)
         report["upstream"] = upstream["evidence"]

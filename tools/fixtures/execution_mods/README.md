@@ -45,9 +45,18 @@ restored, then both original mod JARs are deleted before delayed reads. A third
 JVM with an empty private selection must ignore mod JARs subsequently added to
 the original directory. Game, config, options and world sentinel locations stay
 unchanged. The report checks the actual process executable and `java.home`.
-All mod and loader inputs, descriptors and the game working directory include an
-actual space and Cyrillic characters on each platform. Windows native argument
-transport uses checked existing ASCII directory aliases and preserves every
+All mod and loader inputs, descriptors and the game working directory include
+an actual space and non-ASCII characters. Linux retains `Моды test`. Windows
+reads the actual `GetACP` and selects the first full physical path that round-trips
+losslessly through that code page: `mod-fixture Моды test`, then
+`mod-fixture Mód test`. For example, CP1251 and UTF-8 retain Cyrillic, while
+CP1252 selects the accented Latin name. No ASCII-only fallback or code-page
+change is allowed. Neither candidate being representable fails the gate, as does
+an incompatible ancestor. This matches the production managed-image eligibility
+boundary; unsupported physical Unicode paths are not claimed as supported.
+The report records the actual code page, chosen name and successful round-trip.
+Windows native argument transport also requires checked existing ASCII
+directory aliases and preserves every
 original relative path and JAR basename. An unavailable alias fails the gate.
 The agent receives `config64/1:` followed by canonical padded Base64 of the
 canonical UTF-8 config path; the config and receipt retain the real Unicode

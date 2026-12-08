@@ -210,7 +210,7 @@ class NeoForgeExecutionTests(unittest.TestCase):
             revision.verify()
 
     def test_reviewed_nashorn_index_pin_matches_existing_bundle_lock(self):
-        bundle = json.loads((Path(neoforge.__file__).parent / "neoforge_bundle.json").read_text())
+        bundle = json.loads((Path(neoforge.__file__).parent / "neoforge_bundle.json").read_text(encoding="utf-8"))
         source = "libraries/org/openjdk/nashorn/nashorn-core/15.4/nashorn-core-15.4.jar"
         artifact = next(row for row in bundle["files"] if row.get("path") == source.removeprefix("libraries/"))
         self.assertEqual(indexes.BUNDLED_INDEXES, {source: artifact["sha256"]})

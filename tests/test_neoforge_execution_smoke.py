@@ -21,7 +21,7 @@ class NeoForgeSmokeEvidenceTests(unittest.TestCase):
         with patch.object(smoke, "_upstream") as download, contextlib.redirect_stdout(io.StringIO()):
             self.assertFalse(smoke.verify(None, output, self.root / "cache"))
         download.assert_not_called()
-        report = json.loads(output.read_text())
+        report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "failed")
         self.assertEqual(report["failure"]["phase"], "jdk")
         self.assertEqual(report["checks"], [])

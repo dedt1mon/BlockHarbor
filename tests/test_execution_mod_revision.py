@@ -198,7 +198,8 @@ class ExecutionModRevisionTests(unittest.TestCase):
         unicode_root = self.root / "Данные space"
         unicode_root.mkdir()
         self.fixture(unicode_root)
-        with patch.object(route, "_WINDOWS", True), \
+        with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", return_value=1251), \
+                patch.object(route, "_WINDOWS", True), \
                 patch.object(route, "_short_name", side_effect=OSError("DOS lookup unavailable")) as lookup:
             revision = self.prepare()
         self.assertEqual(lookup.call_count, 1)
@@ -206,6 +207,31 @@ class ExecutionModRevisionTests(unittest.TestCase):
         self.assertTrue(revision.runtime_image)
         self.assertFalse(revision.mod_inputs)
         self.assertEqual(revision.manifest["scope"], "independent-classpath-and-java")
+        revision.verify()
+
+    def test_incompatible_physical_image_keeps_library_only_without_capture_or_runtime_copies(self):
+        unicode_root = self.root / "Данные space"
+        unicode_root.mkdir()
+        self.fixture(unicode_root)
+        with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", return_value=1252), \
+                patch.object(route, "_short_name", side_effect=AssertionError("An alias cannot prove DLL support")) as alias, \
+                patch.object(java, "_marker", side_effect=AssertionError("Unsupported target must precede pin selection")) as marker:
+            revision = self.prepare()
+        alias.assert_not_called()
+        marker.assert_not_called()
+        self.assertEqual(self.capture_calls, 0)
+        self.assertFalse(revision.runtime_image)
+        self.assertFalse(revision.mod_inputs)
+        self.assertEqual(revision.command[0], str(self.cache / java.ROOT / java.EXECUTABLE))
+        self.assertEqual(revision.manifest["scope"], "independent-classpath")
+        self.assertEqual(revision.manifest["coverage"]["java"], "external")
+        self.assertNotIn("javaRuntime", revision.manifest)
+        self.assertNotIn("modInputs", revision.manifest)
+        self.assertFalse(any(row["kind"] in {"java-runtime", "mod", "mod-adapter", "mod-route-config"}
+                             for row in revision.manifest["files"]))
+        self.assertFalse((self.lease.directory / "inputs/r").exists())
+        self.assertFalse((self.lease.directory / "inputs/m").exists())
+        self.assertFalse((self.lease.directory / "inputs/a").exists())
         revision.verify()
 
     def test_unicode_library_basename_is_unsupported_before_capture_without_renaming(self):

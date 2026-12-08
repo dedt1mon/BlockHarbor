@@ -363,8 +363,15 @@ def _runtime(java, work, artifact_cache, supplied):
         executable = Path(supplied).resolve(strict=True)
         image = executable.parent.parent
     else:
-        image = runtime._managed_image(work / "runtime-cache", artifact_cache, catalog)
-        executable = image / catalog["executable"]
+        cache = work.parent.resolve(strict=True) / "runtime-cache"
+        if not str(cache).isascii():
+            raise ValueError("Windows mod smoke requires a physically ASCII runtime directory")
+        image = runtime._managed_image(cache, artifact_cache, catalog).resolve(strict=True)
+        executable = (image / catalog["executable"]).resolve(strict=True)
+    # Native DLL loading canonicalizes an 8.3 spelling back to the long path.
+    # Prove the physical image path itself; a native-argv alias cannot fix it.
+    if not str(image).isascii() or not str(executable).isascii():
+        raise ValueError("Windows mod smoke requires a physically ASCII runtime directory")
     for row in catalog["files"]:
         runtime._verified_file(image / row["path"], row)
     if executable != image / catalog["executable"]:
@@ -372,7 +379,10 @@ def _runtime(java, work, artifact_cache, supplied):
     return str(executable), {"kind": "pinned-managed-image", "version": catalog["version"],
                              "platform": catalog["platform"], "manifest": catalog["manifest"],
                              "fileCount": len(catalog["files"]),
-                             "byteCount": sum(row["size"] for row in catalog["files"])}
+                             "byteCount": sum(row["size"] for row in catalog["files"]),
+                             "placement": {"kind": "supplied-ascii-root" if supplied else "ascii-sibling-temporary-root",
+                                           "canonicalImageRoot": str(image), "canonicalExecutable": str(executable),
+                                           "physicalPathIsAscii": True, "unicodeImagePathTested": False}}
 
 
 def _negative(java, prepared, fixture, *, target, source):

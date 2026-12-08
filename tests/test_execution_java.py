@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from launcher import execution_java as java, execution_neoforge as neo
@@ -48,6 +49,105 @@ class JavaCatalogTests(unittest.TestCase):
         with patch.object(lifecycle, "check", side_effect=lifecycle.OperationCancelled("cancelled")):
             with self.assertRaises(lifecycle.OperationCancelled):
                 java.catalog()
+
+
+class JavaImagePathTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.inputs = self.root / "Данные space" / "inputs"
+        self.inputs.mkdir(parents=True)
+
+    def test_canonical_unicode_path_must_round_trip_in_the_actual_acp(self):
+        for name, codepage, expected in (
+                ("Данные space", 1251, True), ("Данные space", 1252, False),
+                ("Данные space", 65001, True), ("image-😀", 1251, False),
+                ("image-😀", 1252, False), ("image-😀", 65001, True)):
+            with self.subTest(name=name, codepage=codepage):
+                inputs = self.root / name / "inputs"
+                inputs.mkdir(parents=True, exist_ok=True)
+                with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", return_value=codepage):
+                    self.assertIs(java._image_path_supported(inputs), expected)
+
+    def test_ascii_physical_path_needs_no_codepage_api(self):
+        inputs = self.root / "inputs"
+        inputs.mkdir()
+        self.assertTrue(str(inputs).isascii())
+        with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp") as acp:
+            self.assertTrue(java._image_path_supported(inputs))
+        acp.assert_not_called()
+
+    def test_non_windows_fixtures_do_not_claim_or_require_native_acp_support(self):
+        with patch.object(java, "_WINDOWS", False), patch.object(java, "_get_acp") as acp:
+            self.assertTrue(java._image_path_supported(self.inputs))
+        acp.assert_not_called()
+
+    def test_missing_invalid_or_unavailable_codepage_is_unsupported(self):
+        for codepage in (None, True, "1251", 0, -1, 65536, 65534):
+            with self.subTest(codepage=codepage), patch.object(java, "_WINDOWS", True), \
+                    patch.object(java, "_get_acp", return_value=codepage):
+                self.assertFalse(java._image_path_supported(self.inputs))
+        for error in (OSError("GetACP unavailable"), AttributeError("No GetACP export")):
+            with self.subTest(error=error), patch.object(java, "_WINDOWS", True), \
+                    patch.object(java, "_get_acp", side_effect=error):
+                self.assertFalse(java._image_path_supported(self.inputs))
+
+    def test_unexpected_api_errors_are_not_silently_converted_to_fallback(self):
+        with patch.object(java, "_WINDOWS", True), \
+                patch.object(java, "_get_acp", side_effect=RuntimeError("unexpected implementation failure")):
+            with self.assertRaisesRegex(RuntimeError, "unexpected implementation failure"):
+                java._image_path_supported(self.inputs)
+
+    def test_ascii_alias_does_not_prove_unicode_physical_image_support(self):
+        alias = self.root / "ASCII~1"
+        alias.mkdir()
+        resolve = Path.resolve
+
+        def physical(path, *args, **kwargs):
+            return self.inputs if path == alias else resolve(path, *args, **kwargs)
+
+        # Model the GetFinalPathName result of a DOS alias. The canonical input
+        # contract rejects it before the ASCII fast path or any ACP lookup.
+        with patch.object(Path, "resolve", physical), patch.object(java, "_WINDOWS", True), \
+                patch.object(java, "_get_acp") as acp:
+            with self.assertRaises(ValueError):
+                java._image_path_supported(alias)
+        acp.assert_not_called()
+
+    def test_every_physical_parent_must_be_an_ordinary_canonical_directory(self):
+        lstat = Path.lstat
+
+        def redirected_parent(path, *args, **kwargs):
+            info = lstat(path, *args, **kwargs)
+            if path == self.inputs.parent:
+                return SimpleNamespace(st_mode=info.st_mode, st_dev=info.st_dev, st_ino=info.st_ino,
+                                       st_file_attributes=0x400)
+            return info
+
+        with patch.object(Path, "lstat", redirected_parent), patch.object(java, "_get_acp") as acp:
+            with self.assertRaises(ValueError):
+                java._image_path_supported(self.inputs)
+        acp.assert_not_called()
+
+    def test_failed_acp_lookup_does_not_hide_a_replaced_target(self):
+        def failed_lookup():
+            self.inputs.rename(self.inputs.with_name("previous-inputs"))
+            self.inputs.mkdir()
+            raise OSError("lookup failed after replacement")
+
+        with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", side_effect=failed_lookup):
+            with self.assertRaisesRegex(ValueError, "изменилась"):
+                java._image_path_supported(self.inputs)
+
+    def test_compatible_acp_does_not_hide_a_replaced_parent(self):
+        def lookup():
+            parent = self.inputs.parent
+            parent.rename(parent.with_name("previous-parent"))
+            self.inputs.mkdir(parents=True)
+            return 1251
+
+        with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", side_effect=lookup):
+            with self.assertRaisesRegex(ValueError, "изменилась"):
+                java._image_path_supported(self.inputs)
 
 
 class JavaImagePlanTests(unittest.TestCase):
@@ -118,6 +218,27 @@ class JavaImagePlanTests(unittest.TestCase):
         self.marker.write_text("21.0.12-1", encoding="ascii")
         with patch.object(java, "catalog", side_effect=AssertionError("must not read")):
             self.assertIsNone(self.plan())
+
+    def test_unsupported_physical_target_precedes_pinned_marker_and_catalog_reads(self):
+        self.inputs = self.root / "Данные space" / "inputs"
+        self.inputs.mkdir(parents=True)
+        with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", return_value=1252), \
+                patch.object(java, "_marker", side_effect=AssertionError("marker must not be selected")) as marker, \
+                patch.object(java, "catalog", side_effect=AssertionError("catalog must not be read")) as catalog:
+            self.assertIsNone(self.plan())
+        marker.assert_not_called()
+        catalog.assert_not_called()
+        self.assertEqual(list(self.inputs.iterdir()), [])
+
+    def test_supported_unicode_target_keeps_complete_selection_and_corruption_failures(self):
+        self.inputs = self.root / "Данные space" / "inputs"
+        self.inputs.mkdir(parents=True)
+        with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", return_value=1251):
+            plan = self.plan()
+            self.assertEqual(plan.command[0], str(self.inputs / "r/bin/java.exe"))
+            self.assertEqual(len(plan.selections), len(PAYLOADS))
+            self.marker.write_bytes(b"malformed/version")
+            self.assert_hard_error(self.plan)
 
     def test_missing_marker_at_selected_managed_path_is_a_hard_error(self):
         self.marker.unlink()

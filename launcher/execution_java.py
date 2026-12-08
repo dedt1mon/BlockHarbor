@@ -33,6 +33,7 @@ MARKER = "runtime/java-runtime-delta/windows-x64/.version"
 CATALOG = "execution_java_windows.json"
 CATALOG_SHA256 = "004fd4335e120ede185bfa46fd1bb48b9289e153c4fb4647cb4a38c246fdd66f"
 PUBLISHER_SHA256 = "35e132734be6c965cb43019e678bf634da142fdede8a1a6e06661c5171bcb7ea"
+_WINDOWS = os.name == "nt"
 _HOST_SUPPORTED = (os.name == "nt" and struct.calcsize("P") == 8
                    and platform.machine().lower() in {"amd64", "x86_64"})
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,99}\Z")
@@ -223,6 +224,48 @@ def _windows_command(command):
         raise UnsupportedExecutionRevision("windows-java-command-length")
 
 
+def _get_acp():
+    import ctypes
+
+    function = ctypes.WinDLL("kernel32", use_last_error=True).GetACP
+    function.argtypes = []
+    function.restype = ctypes.c_uint
+    return function()
+
+
+def _image_path_supported(inputs):
+    """Check the physical image path before selecting a publisher image.
+
+    JDK 21 canonicalizes DLL paths before converting them through the Windows
+    ANSI code page. A DOS alias or a file.encoding override cannot prove that
+    the physical retained image is loadable. The fixed image suffixes are ASCII.
+    """
+    ancestors = (*reversed(inputs.parents), inputs)
+    before = [run_manifest._ordinary(path, directory=True) for path in ancestors]
+    value = str(inputs / "r")
+    # Non-Windows fixtures can model the image without asserting native ACP
+    # support. Real Windows ASCII paths need no optional API/codec capability.
+    if not _WINDOWS or value.isascii():
+        return True
+    try:
+        codepage = _get_acp()
+    except (AttributeError, OSError):
+        supported = False
+    else:
+        supported = False
+        if type(codepage) is int and 0 < codepage <= 65535:
+            try:
+                codec = "cp" + str(codepage)
+                supported = value.encode(codec, "strict").decode(codec, "strict") == value
+            except (LookupError, UnicodeError):
+                pass
+    # Optional ACP lookup failure must not hide a replaced or redirected root.
+    for path, original in zip(ancestors, before):
+        if not os.path.samestat(original, run_manifest._ordinary(path, directory=True)):
+            raise _error("папка отдельной Java изменилась во время проверки пути.")
+    return supported
+
+
 def _selected_image(command, environment):
     """Exclude verified JDK launcher/VM redirects before the main class.
 
@@ -322,6 +365,12 @@ def plan(cache, inputs, command, runtime, *, managed_java=False, environment=Non
     if (not selected.is_absolute() or selected != selected.absolute()
             or ".." in selected.parts or selected != executable):
         return None
+    supported_path = _image_path_supported(inputs)
+    if (inputs == cache or inputs.is_relative_to(cache) or cache.is_relative_to(inputs)
+            or os.path.lexists(inputs / "r")):
+        raise _error("папка отдельной Java не свободна или пересекается с кэшем.")
+    if not supported_path:
+        return None
     _windows_file(executable)
     _windows_file(cache / MARKER)
     try:
@@ -334,10 +383,6 @@ def plan(cache, inputs, command, runtime, *, managed_java=False, environment=Non
     if version != VERSION:
         return None
     spec = catalog()
-    run_manifest._ordinary(inputs, directory=True)
-    if (inputs == cache or inputs.is_relative_to(cache) or cache.is_relative_to(inputs)
-            or os.path.lexists(inputs / "r")):
-        raise _error("папка отдельной Java не свободна или пересекается с кэшем.")
     selections, expected = [], {}
     for row in spec["files"]:
         source, target = ROOT + "/" + row["path"], "r/" + row["path"]

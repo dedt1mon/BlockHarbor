@@ -23,11 +23,14 @@
 | Явный пользовательский override, другая платформа или рецепт | Java сохраняет статус `external`; этот адаптер её не закрепляет |
 | Другая допустимо записанная версия managed Java | Прежний executable и `external`, без автоматической смены версии ради этого этапа |
 | Перенаправление JVM через `JDK_ALTERNATE_VM`, `-XXaltjvm=` / `-J-XXaltjvm=`, `-Djava.home` или `-Dsun.boot.library.path` | Java остаётся `external`; учитываются JVM-аргументы до главного класса и захваченный environment, а не одно имя executable |
+| Канонический физический путь `inputs/r` не представим без потерь в системной Windows ACP | До выбора закреплённого образа сохраняются исходный executable и прежняя ревизия библиотек; короткий ASCII alias не доказывает пригодность DLL path |
 | Повреждённая версия или содержимое выбранного известного образа | Ошибка подготовки, без скрытого понижения проверки до обычного запуска |
 
 Проверенная версия образа взята из [официального manifest Mojang](https://piston-meta.mojang.com/v1/packages/24da0f69072f1c2a97918923d89e78ff75e0d6d6/manifest.json). Его SHA-1 — `24da0f69072f1c2a97918923d89e78ff75e0d6d6`, SHA-256 — `35e132734be6c965cb43019e678bf634da142fdede8a1a6e06661c5171bcb7ea`, размер — 148 566 байт. Проверенные пути, размеры, publisher SHA-1 и полученные SHA-256 файлов закреплены в `launcher/execution_java_windows.json`. Это сведения конкретного опубликованного образа, а не заявление о версии Java на компьютере владельца.
 
 `.version`, `.sha1` и служебная `.blockharbor-verified` находятся вне образа и в его частную копию не переносятся. Локальная `.sha1` не считается самостоятельным доказательством происхождения. Все 82 каталога этого pin содержат файлы непосредственно или через подкаталоги; отдельных пустых каталогов в нём нет.
+
+При разработке M1g обязательный Windows fixture выявил ограничение этого JDK: перед загрузкой собственных DLL [`NativeLibraries`](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/jdk/internal/loader/NativeLibraries.java) раскрывает физический путь через `getCanonicalPath`, а [native loader](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/native/libjava/NativeLibraries.c) передаёт его в платформенной кодировке. Поэтому короткое ASCII-имя каталога не исправляет непредставимое настоящее имя. До выбора отдельной Java проверяется точное преобразование пути в кодировку [`GetACP`](https://github.com/openjdk/jdk21u/blob/master/src/java.base/windows/native/libjava/java_props_md.c) и обратно. Например, кириллица допустима при ACP1251, но не при ACP1252. Это ограничение выбора частной копии; общая поддержка Unicode в исходной Java, native Minecraft DLL и внешних аргументах игры им не расширяется.
 
 ## Что получает запуск
 

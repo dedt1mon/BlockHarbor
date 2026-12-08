@@ -204,6 +204,16 @@ jobs:
       - name: Verify both pinned FML mod routes and delayed reads on Windows
         timeout-minutes: 8
         run: python -u tools/smoke_execution_mods.py --output artifacts/execution-mods/report.json
+      - name: Save Windows mod-route evidence immediately
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: audit-windows-mod-route
+          path: |
+            artifacts/execution-mods/report.json
+            artifacts/execution-mod-agent-source.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
         id: portable
@@ -325,6 +335,7 @@ jobs:
           Другие версии NeoForge сохраняют обычный запуск; версия загрузчика автоматически не меняется.
           Для этого NeoForge на Windows x64 выбранный управляемый образ Java 21.0.13.1-1 также получает отдельную полную копию.
           Другая версия или явно выбранная Java сохраняет обычное владение; Java автоматически не заменяется ради этого механизма.
+          Если физический путь отдельной Java не представим в системной кодировке Windows, сохраняются исходный Java executable и прежний статус библиотек.
           Для поддержанного набора модов этого NeoForge собственный ранний адаптер направляет оба штатных этапа FML к отдельным копиям JAR.
           Карточка «Отдельные Java, библиотеки и моды» появляется после подтверждения адаптера в живом процессе.
           ZIP, вложенные папки, именованные Java-модули и собственные маршруты поиска модов пока сохраняют прежний статус без закрепления модов.

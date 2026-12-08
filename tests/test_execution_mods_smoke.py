@@ -75,6 +75,40 @@ class ExecutionModsSmokeContractTests(unittest.TestCase):
         self.assertEqual(report["checks"], [])
         self.assertNotIn("skipped", report)
 
+    def test_windows_runtime_requires_physical_ascii_image_outside_unicode_mod_work(self):
+        from launcher import execution_java
+        from tools import smoke_execution_runtime as runtime
+
+        work = self.root / "Моды test"
+        work.mkdir()
+        catalog = execution_java.catalog()
+        cache = self.root / "runtime-cache"
+        image = cache / catalog["root"]
+        executable = image / catalog["executable"]
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+        with patch.object(smoke.sys, "platform", "win32"), \
+                patch.object(execution_java, "catalog", return_value=catalog), \
+                patch.object(runtime, "_managed_image", return_value=image) as managed, \
+                patch.object(runtime, "_verified_file") as verify_file, \
+                patch.object(smoke, "_native_root", side_effect=AssertionError("Do not alias the physical image")):
+            selected, proof = smoke._runtime("unused-compiler-java", work, self.root / "objects", None)
+            managed.assert_called_once_with(cache, self.root / "objects", catalog)
+            self.assertEqual(selected, str(executable.resolve()))
+            self.assertEqual(verify_file.call_count, len(catalog["files"]))
+            self.assertEqual(proof["placement"], {"kind": "ascii-sibling-temporary-root",
+                "canonicalImageRoot": str(image.resolve()), "canonicalExecutable": str(executable.resolve()),
+                "physicalPathIsAscii": True, "unicodeImagePathTested": False})
+
+            # Even an ASCII spelling supplied by the caller cannot conceal a
+            # canonical image under the Unicode work root.
+            foreign = work / "runtime/bin/java.exe"
+            with patch.object(smoke.Path, "resolve", return_value=foreign), \
+                    self.assertRaisesRegex(ValueError, "physically ASCII runtime"):
+                smoke._runtime("unused-compiler-java", work, self.root / "objects", "ASCII~1/bin/java.exe")
+            self.assertEqual(managed.call_count, 1)
+            self.assertEqual(verify_file.call_count, len(catalog["files"]))
+
     def entry(self, raw=b"installer authenticated bytes"):
         name = "owned/fixture/1/fixture-1.jar"
         return {"path": name, "url": smoke.MOJANG + name, "size": len(raw),

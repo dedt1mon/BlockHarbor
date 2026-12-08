@@ -6,7 +6,12 @@ compilation. On Windows the actual JVM comes from the full, hash-verified Mojang
 `artifacts/execution-runtime-inputs/java`, shared with the preceding managed
 runtime gate. Linux uses the supplied JDK for the native JVM proof. An optional
 `--runtime-java` can select another runtime; on Windows it must still match every
-file of the pinned Mojang image.
+file of the pinned Mojang image. The Windows image is physically restored under
+an ASCII sibling of the Unicode fixture directory (`work.parent/runtime-cache`).
+Its canonical image and executable paths must be ASCII, including when supplied
+explicitly; a short alias cannot stand in for that condition. The report records
+this placement and does not claim support for a Unicode Windows runtime image
+root. Mod and loader inputs continue to use the separate real Unicode directory.
 
 These owned sources are compiled with `--release 21`. No copied upstream class
 source is compiled or shipped. All upstream JARs are either authenticated by
@@ -40,7 +45,7 @@ restored, then both original mod JARs are deleted before delayed reads. A third
 JVM with an empty private selection must ignore mod JARs subsequently added to
 the original directory. Game, config, options and world sentinel locations stay
 unchanged. The report checks the actual process executable and `java.home`.
-All private inputs, descriptors and the game working directory include an
+All mod and loader inputs, descriptors and the game working directory include an
 actual space and Cyrillic characters on each platform. Windows native argument
 transport uses checked existing ASCII directory aliases and preserves every
 original relative path and JAR basename. An unavailable alias fails the gate.

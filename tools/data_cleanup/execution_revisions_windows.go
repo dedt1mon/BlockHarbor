@@ -17,6 +17,8 @@ import (
 // Must agree with launcher/execution_lifecycle.py. These journals survive a
 // launcher exit; a Python-held lock is not evidence that a JVM has finished.
 const executionLeaseFormat = "BlockHarborExecutionLease/1"
+const executionHandoffFormat = "BlockHarborExecutionLease/2"
+const executionHandoffProtocol = "win32-suspended-job/1"
 const executionLeaseLimit = 2048
 const executionRecordLimit = 8192
 
@@ -107,13 +109,17 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 	if err != nil || slot < 0 || slot >= 128 {
 		return executionUnconfirmed()
 	}
-	row, err := executionObject(data, "format", "leaseId", "profile", "runId", "slot", "session", "owner", "state", "process", "revision")
+	fields := []string{"format", "leaseId", "profile", "runId", "slot", "session", "owner", "state", "process", "revision"}
+	row, err := executionObject(data, fields...)
+	if err != nil {
+		row, err = executionObject(data, append(fields, "handoff")...)
+	}
 	if err != nil {
 		return err
 	}
 	var format, lease, profile, run, session, state string
 	var savedSlot int
-	if json.Unmarshal(row["format"], &format) != nil || format != executionLeaseFormat ||
+	if json.Unmarshal(row["format"], &format) != nil ||
 		json.Unmarshal(row["leaseId"], &lease) != nil || lease != name ||
 		json.Unmarshal(row["profile"], &profile) != nil || profile != match[1] ||
 		json.Unmarshal(row["runId"], &run) != nil || run != match[3] ||
@@ -123,12 +129,23 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 		json.Unmarshal(row["state"], &state) != nil {
 		return executionUnconfirmed()
 	}
+	suspended := format == executionHandoffFormat
+	if suspended {
+		var handoff string
+		if len(row) != len(fields)+1 || json.Unmarshal(row["handoff"], &handoff) != nil ||
+			handoff != executionHandoffProtocol || state == "preparing" {
+			return executionUnconfirmed()
+		}
+	} else if format != executionLeaseFormat || len(row) != len(fields) {
+		return executionUnconfirmed()
+	}
 	owner, err := executionIdentity(row["owner"], false)
 	if err != nil || owner == nil || owner.Birth == "unknown" {
 		return executionUnconfirmed()
 	}
-	child, err := executionIdentity(row["process"], state != "running")
-	if err != nil || (state != "running" && child != nil) || (state == "running" && (child == nil || child.Birth == "unknown")) {
+	bound := state == "running" || (suspended && state == "bound")
+	child, err := executionIdentity(row["process"], !bound)
+	if err != nil || (!bound && child != nil) || (bound && (child == nil || child.Birth == "unknown")) {
 		return executionUnconfirmed()
 	}
 	if err := checkExecutionSummary(row["revision"]); err != nil {
@@ -143,13 +160,26 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 		observed = owner
 	case "running":
 		observed = child
+	case "bound":
+		if !suspended {
+			return executionUnconfirmed()
+		}
+		// Identity was published before ResumeThread. The child may already
+		// have run; only its exact PID/birth can prove completion.
+		observed = child
 	case "finished":
-		// The owning Popen handle proved exit, including a very early child
+		// The owning process handle proved exit, including a very early child
 		// whose birth could no longer be queried. No PID was guessed.
 		return nil
 	case "spawn-pending":
-		// A crash between Popen and attach is not proof that no child exists.
-		return executionUnconfirmed()
+		if !suspended {
+			// Old Popen journals cannot prove that the child never ran.
+			return executionUnconfirmed()
+		}
+		// This exact protocol never resumes before publishing bound. Once
+		// its actual spawner has ended, the pending child cannot begin using
+		// the files. No separate resume-helper or named-job inference exists.
+		observed = owner
 	default:
 		return executionUnconfirmed()
 	}

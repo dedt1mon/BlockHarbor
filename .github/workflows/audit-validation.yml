@@ -179,6 +179,9 @@ jobs:
       - name: Verify NeoForge bootstrap and private Maven inputs with real Windows JVMs
         timeout-minutes: 5
         run: python -u tools/smoke_neoforge_execution.py --output artifacts/neoforge-execution/report.json
+      - name: Verify Windows suspended handoff and crash recovery with real JVMs
+        timeout-minutes: 5
+        run: python -u tools/smoke_windows_handoff.py --output artifacts/windows-handoff/report.json
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
         id: portable
@@ -266,6 +269,7 @@ jobs:
           Copy-Item artifacts/windows-development/isolation.json (Join-Path $devArtifact 'windows-isolation.json')
           Copy-Item artifacts/execution-revision/report.json (Join-Path $devArtifact 'execution-revision.json')
           Copy-Item artifacts/neoforge-execution/report.json (Join-Path $devArtifact 'neoforge-execution.json')
+          Copy-Item artifacts/windows-handoff/report.json (Join-Path $devArtifact 'windows-handoff.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -296,11 +300,14 @@ jobs:
           Java, моды, миры и общие игровые ресурсы в эту ревизию не входят.
           При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
           Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
+          Поддержанные новые запуски Windows записывают точный процесс до разрешения Java выполнять код.
+          Старые неопределённые журналы запуска сохраняют прежнее осторожное восстановление.
           Новые комнаты друзей, обмен сборками и новая доставка скинов ещё не реализованы.
           Текущий этап и проверки: https://github.com/dedt1mon/BlockHarbor/pull/24
           Проверка Windows: windows-isolation.json. Minecraft и Steam multiplayer этим smoke не запускались.
           Проверка двух реальных JVM: execution-revision.json. Это собственная fixture, не Minecraft/Fabric.
           NeoForge bootstrap и Maven-входы: neoforge-execution.json. Запуск Minecraft этим smoke не подтверждается.
+          Аварийные границы передачи процесса Windows: windows-handoff.json. Это собственные JVM/Python fixtures.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -394,6 +401,7 @@ jobs:
             artifacts/tests-windows.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
+            artifacts/windows-handoff/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

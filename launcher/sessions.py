@@ -92,17 +92,21 @@ def process_identity(pid):
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
         kernel.GetProcessTimes.restype = wintypes.BOOL
-        kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-        kernel.GetExitCodeProcess.restype = wintypes.BOOL
-        handle = kernel.OpenProcess(0x1000, False, pid)
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        # SYNCHRONIZE | QUERY_LIMITED_INFORMATION. A retained process object may
+        # have exited with code 259, so its wait state is the authoritative test.
+        handle = kernel.OpenProcess(0x100000 | 0x1000, False, pid)
         if not handle:
             # Only an absent/invalid PID proves exit. Resource exhaustion and
             # other query failures must not release a surviving game's files.
             return None if ctypes.get_last_error() == 87 else {"pid": pid, "birth": "unknown"}
         try:
-            code = wintypes.DWORD()
-            if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:
+            state = kernel.WaitForSingleObject(handle, 0)
+            if state == 0:  # WAIT_OBJECT_0
                 return None
+            if state != 258:  # Only WAIT_TIMEOUT establishes a live process.
+                return {"pid": pid, "birth": "unknown"}
             created, ended, system, user = (wintypes.FILETIME() for _ in range(4))
             if not kernel.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(ended), ctypes.byref(system), ctypes.byref(user)):
                 return {"pid": pid, "birth": "unknown"}

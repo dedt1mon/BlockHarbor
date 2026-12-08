@@ -32,6 +32,84 @@ func executionBytes(t *testing.T, row map[string]any) []byte {
 	return data
 }
 
+func executionHandoffFixtureRecord() (string, map[string]any) {
+	name, row := executionFixtureRecord()
+	row["format"], row["handoff"], row["state"] = executionHandoffFormat, executionHandoffProtocol, "spawn-pending"
+	return name, row
+}
+
+// Both readers consume these exact wire bytes, including duplicate-key and
+// oversized records. A fixture cannot silently turn an invalid row into a
+// different valid object by decoding/re-encoding it before the real reader.
+func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "execution-handoff.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Format string `json:"format"`
+		Cases  []struct {
+			Name          string  `json:"name"`
+			Directory     string  `json:"directory"`
+			Wire          string  `json:"wire"`
+			OwnerProbe    string  `json:"ownerProbe"`
+			ProcessProbe  string  `json:"processProbe"`
+			ExpectedIdle  bool    `json:"expectedIdle"`
+			ExpectedProbe *string `json:"expectedProbe"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if corpus.Format != "BlockHarborExecutionHandoffCases/1" || len(corpus.Cases) < 60 {
+		t.Fatal("unexpected or truncated parity corpus")
+	}
+	seen := map[string]bool{}
+	for _, row := range corpus.Cases {
+		if row.Name == "" || seen[row.Name] {
+			t.Fatal("missing or duplicate parity case", row.Name)
+		}
+		seen[row.Name] = true
+		t.Run(row.Name, func(t *testing.T) {
+			calls := []string{}
+			probe := func(id identity) (bool, error) {
+				var role, outcome string
+				switch id.PID {
+				case 101:
+					role, outcome = "owner", row.OwnerProbe
+				case 202:
+					role, outcome = "process", row.ProcessProbe
+				default:
+					t.Fatalf("probe used an unbound PID: %d", id.PID)
+				}
+				calls = append(calls, role)
+				switch outcome {
+				case "alive":
+					return true, nil
+				case "dead", "reused":
+					return false, nil
+				case "unknown":
+					return false, errors.New("query denied or unavailable")
+				default:
+					t.Fatalf("unknown fixture probe outcome %q", outcome)
+					return false, nil
+				}
+			}
+			err := checkExecutionRevision([]byte(row.Wire), row.Directory, probe)
+			if (err == nil) != row.ExpectedIdle {
+				t.Fatalf("idle = %v, wanted %v: %v", err == nil, row.ExpectedIdle, err)
+			}
+			if row.ExpectedProbe == nil {
+				if len(calls) != 0 {
+					t.Fatal("unnecessary identity probe", calls)
+				}
+			} else if len(calls) != 1 || calls[0] != *row.ExpectedProbe {
+				t.Fatalf("probed %v, wanted exactly %s", calls, *row.ExpectedProbe)
+			}
+		})
+	}
+}
+
 func TestExecutionRevisionPreflightAcceptsOnlyKnownCompletion(t *testing.T) {
 	for _, state := range []string{"preparing", "running", "finished"} {
 		t.Run(state, func(t *testing.T) {
@@ -182,22 +260,59 @@ func TestExecutionRevisionRegistryRejectsRedirectedMarker(t *testing.T) {
 	}
 }
 
+func TestExecutionHandoffRegistryDistinguishesOldPendingAndBoundChild(t *testing.T) {
+	root, _ := fixture(t)
+	name, row := executionHandoffFixtureRecord()
+	marker := path.Join("execution-revisions", name, "owner.json")
+	writeFixture(t, root, marker, string(executionBytes(t, row)))
+	writeFixture(t, root, path.Join("execution-revisions", name, "inputs/keep.jar"), "owned bytes")
+	dead := func(identity) (bool, error) { return false, nil }
+	if err := checkExecutionRevisions(root, dead); err != nil {
+		t.Fatal("confirmed dead native spawner still blocked never-resumed pending", err)
+	}
+	row["state"], row["process"] = "bound", identity{PID: 202, Birth: "456"}
+	writeFixture(t, root, marker, string(executionBytes(t, row)))
+	if err := checkExecutionRevisions(root, func(id identity) (bool, error) { return id.PID == 202, nil }); err == nil {
+		t.Fatal("dead owner hid a bound live child")
+	}
+	row["format"], row["state"], row["process"] = executionLeaseFormat, "spawn-pending", nil
+	delete(row, "handoff")
+	writeFixture(t, root, marker, string(executionBytes(t, row)))
+	if err := checkExecutionRevisions(root, dead); err == nil {
+		t.Fatal("legacy Popen pending acquired native non-use semantics")
+	}
+	if content, err := root.ReadFile(path.Join("execution-revisions", name, "inputs/keep.jar")); err != nil || string(content) != "owned bytes" {
+		t.Fatal("preflight changed the retained payload", err)
+	}
+}
+
 func TestWindowsExecutionRevisionUsesNativeBirthNotOnlyPID(t *testing.T) {
 	actual, err := currentIdentity(uint32(os.Getpid()))
 	if err != nil || actual == nil {
 		t.Fatal(actual, err)
 	}
-	name, row := executionFixtureRecord()
-	row["state"], row["process"] = "running", actual
-	if err := checkExecutionRevision(executionBytes(t, row), name, processAlive); err == nil {
-		t.Fatal("live native process accepted as idle")
-	}
 	birth, err := strconv.ParseUint(actual.Birth, 10, 64)
 	if err != nil {
 		t.Fatal(err)
 	}
-	row["process"] = identity{PID: actual.PID, Birth: strconv.FormatUint(birth+1, 10)}
-	if err := checkExecutionRevision(executionBytes(t, row), name, processAlive); err != nil {
-		t.Fatal("a different creation time was treated as the same child", err)
+	for _, scenario := range []string{"v1-running", "v2-spawn-pending", "v2-bound", "v2-running"} {
+		t.Run(scenario, func(t *testing.T) {
+			name, row := executionFixtureRecord()
+			if strings.HasPrefix(scenario, "v2-") {
+				name, row = executionHandoffFixtureRecord()
+			}
+			state, identityKey := strings.TrimPrefix(strings.TrimPrefix(scenario, "v1-"), "v2-"), "process"
+			if state == "spawn-pending" {
+				identityKey = "owner"
+			}
+			row["state"], row[identityKey] = state, actual
+			if err := checkExecutionRevision(executionBytes(t, row), name, processAlive); err == nil {
+				t.Fatal("live native process accepted as idle")
+			}
+			row[identityKey] = identity{PID: actual.PID, Birth: strconv.FormatUint(birth+1, 10)}
+			if err := checkExecutionRevision(executionBytes(t, row), name, processAlive); err != nil {
+				t.Fatal("a different creation time was treated as the same owner/child", err)
+			}
+		})
 	}
 }

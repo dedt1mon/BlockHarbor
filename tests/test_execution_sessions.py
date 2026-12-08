@@ -187,9 +187,13 @@ class ExecutionSessionTests(unittest.TestCase):
         self.assertEqual(original["command"], "private token")
         self.assertEqual(len(coordinator.active_runs("f" * 32)), 0)
 
-    def windows_identity(self, pid, *, open_error=None, time_error=False):
+    def windows_identity(self, pid, *, open_error=None, time_error=False, wait_state=258):
+        def times(_handle, created, *_rest):
+            created._obj.dwLowDateTime = 123
+            return 0 if time_error else 1
         kernel = SimpleNamespace(OpenProcess=Mock(return_value=0 if open_error is not None else 42),
-                                 CloseHandle=Mock(), GetProcessTimes=Mock(return_value=0 if time_error else 1),
+                                 CloseHandle=Mock(), GetProcessTimes=Mock(side_effect=times),
+                                 WaitForSingleObject=Mock(return_value=wait_state),
                                  GetExitCodeProcess=Mock(return_value=0))
         with patch.object(sessions.os, "name", "nt"), \
                 patch.object(ctypes, "WinDLL", return_value=kernel, create=True), \
@@ -210,6 +214,29 @@ class ExecutionSessionTests(unittest.TestCase):
     def test_windows_process_time_failure_is_unknown_and_closes_native_handle(self):
         result, kernel = self.windows_identity(123, time_error=True)
         self.assertEqual(result, {"pid": 123, "birth": "unknown"})
+        kernel.CloseHandle.assert_called_once_with(42)
+
+    def test_windows_signaled_process_is_dead_without_interpreting_exit_code_259(self):
+        result, kernel = self.windows_identity(123, wait_state=0)
+        self.assertIsNone(result)
+        kernel.OpenProcess.assert_called_once_with(0x101000, False, 123)
+        kernel.GetExitCodeProcess.assert_not_called()
+        kernel.GetProcessTimes.assert_not_called()
+        kernel.CloseHandle.assert_called_once_with(42)
+
+    def test_windows_wait_failure_never_proves_exit(self):
+        for state in (0xFFFFFFFF, 128, 17):
+            with self.subTest(wait_state=state):
+                result, kernel = self.windows_identity(123, wait_state=state)
+                self.assertEqual(result, {"pid": 123, "birth": "unknown"})
+                kernel.GetProcessTimes.assert_not_called()
+                kernel.CloseHandle.assert_called_once_with(42)
+
+    def test_windows_unsignaled_process_uses_creation_time_from_same_handle(self):
+        result, kernel = self.windows_identity(123)
+        self.assertEqual(result, {"pid": 123, "birth": "123"})
+        kernel.WaitForSingleObject.assert_called_once_with(42, 0)
+        self.assertEqual(kernel.GetProcessTimes.call_args.args[0], 42)
         kernel.CloseHandle.assert_called_once_with(42)
 
     def test_windows_resource_exhaustion_cannot_prune_a_live_revision(self):

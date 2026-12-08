@@ -2,8 +2,9 @@
 
 The caller serializes preparation, pruning and destructive checks with the
 session coordinator's operation lock. No Python-held handle is a lease on a
-surviving JVM. A durable spawn-pending record is deliberately retained if the
-launcher dies before recording the child; crash-handoff recovery is not claimed.
+surviving JVM. Legacy pending records remain conservative. The Windows suspended
+handoff records a child's exact handle identity before permitting execution;
+only its explicitly versioned pending state proves non-use after spawner exit.
 These records describe ownership, not filesystem immutability or shareability.
 """
 
@@ -25,6 +26,8 @@ from .sessions import MAX_RUNS, _PROFILE_ID as _ID, _record_reader, atomic_json,
 DIRECTORY = "execution-revisions"
 MARKER = "owner.json"
 FORMAT = "BlockHarborExecutionLease/1"
+SUSPENDED_FORMAT = "BlockHarborExecutionLease/2"
+SUSPENDED_HANDOFF = "win32-suspended-job/1"
 MAX_REVISIONS = 2048
 MAX_RECORD = 8192
 MAX_TREE_ENTRIES = 100_000
@@ -83,6 +86,11 @@ def _identity(value):
             and (not value["birth"].isdecimal() or int(value["birth"]) < 2**64))
 
 
+def _windows_identity(value):
+    return (_identity(value) and bool(re.fullmatch(r"[1-9][0-9]{0,19}", value["birth"]))
+            and int(value["birth"]) < 2**64)
+
+
 def _object(pairs):
     result = {}
     for key, value in pairs:
@@ -120,17 +128,26 @@ def _read(directory):
         row = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
     except RecursionError as error:
         raise ValueError(_BUSY) from error
-    if (not isinstance(row, dict) or set(row) != _FIELDS or row.get("format") != FORMAT
+    if not isinstance(row, dict):
+        raise ValueError(_BUSY)
+    suspended = row.get("format") == SUSPENDED_FORMAT
+    fields = _FIELDS | {"handoff"} if suspended else _FIELDS
+    states = {"spawn-pending", "bound", "running", "finished"} if suspended else {
+        "preparing", "spawn-pending", "running", "finished"}
+    if (set(row) != fields or not isinstance(row.get("format"), str)
+            or row.get("format") not in {FORMAT, SUSPENDED_FORMAT}
+            or (suspended and (row.get("handoff") != SUSPENDED_HANDOFF
+                               or not _windows_identity(row.get("owner"))))
             or row.get("leaseId") != directory.name
             or any(row.get(key) != value for key, value in binding.items())
             or type(row.get("slot")) is not int
             or not isinstance(row.get("session"), str) or not _SESSION.fullmatch(row["session"])
             or not _identity(row.get("owner"))
             or not isinstance(row.get("state"), str)
-            or row.get("state") not in {"preparing", "spawn-pending", "running", "finished"}):
+            or row.get("state") not in states):
         raise ValueError(_BUSY)
-    if row["state"] == "running":
-        if not _identity(row.get("process")):
+    if row["state"] in {"running", "bound"}:
+        if not (_windows_identity if suspended else _identity)(row.get("process")):
             raise ValueError(_BUSY)
     elif row.get("process") is not None:
         raise ValueError(_BUSY)
@@ -160,9 +177,14 @@ def _idle(row):
         return False
     if row["state"] == "finished":
         return True
-    if row["state"] == "running":
+    if row["state"] in {"running", "bound"}:
         return _probe(row["process"]) == "dead"
     if row["state"] == "preparing":
+        return _probe(row["owner"]) == "dead"
+    if row["state"] == "spawn-pending" and row["format"] == SUSPENDED_FORMAT:
+        # This exact protocol never resumes a child before durable bound. Its
+        # direct spawner is the owner; no independent resume-helper can survive
+        # it. This proves non-use, not the absence of a suspended kernel object.
         return _probe(row["owner"]) == "dead"
     return False
 
@@ -241,10 +263,23 @@ class RevisionLease:
 
     def arm(self, revision=None):
         """Durably record the possibility of spawn before entering Popen."""
+        self._arm(revision, suspended=False)
+
+    def arm_suspended(self, revision=None):
+        """Arm only the direct, never-resumed-until-bound Windows protocol.
+
+        Native preparation must already have succeeded. No ordinary Popen or
+        fallback may use this record after it is published.
+        """
+        self._arm(revision, suspended=True)
+
+    def _arm(self, revision, *, suspended):
         with self._lock, lifecycle.guard():
             if self._removed or self._spawned or self._row["state"] != "preparing":
                 raise ValueError(_BUSY)
             self._owned()
+            if suspended and not _windows_identity(self._row["owner"]):
+                raise ValueError(_BUSY)
             summary = None
             if revision is not None:
                 if Path(revision.directory) != self.directory:
@@ -255,8 +290,34 @@ class RevisionLease:
                 summary = _summary({"revisionId": revision.revision_id,
                                     "fileCount": len(files), "byteCount": sum(row["size"] for row in files)})
             row = {**self._row, "state": "spawn-pending", "revision": summary}
+            if suspended:
+                row.update(format=SUSPENDED_FORMAT, handoff=SUSPENDED_HANDOFF)
             atomic_json(self.directory / MARKER, row)
             self._row = row
+            self._owned()
+
+    def bind_suspended(self, process):
+        """Commit the identity obtained from the owned handle before resume.
+
+        A publication error must abort native startup, even when replacement
+        may already have happened. Never rewrite an uncertain bound to pending.
+        """
+        with self._lock:
+            self._spawned = True
+            if (self._removed or self._row["format"] != SUSPENDED_FORMAT
+                    or self._row["state"] != "spawn-pending"):
+                raise ValueError(_BUSY)
+            self._owned()
+            identity = getattr(process, "identity", None)
+            if (type(getattr(process, "pid", None)) is not int
+                    or not _windows_identity(identity) or identity["pid"] != process.pid
+                    or type(process.poll()) is int):
+                raise ValueError(_BUSY)
+            row = {**self._row, "state": "bound", "process": dict(identity)}
+            atomic_json(self.directory / MARKER, row)
+            self._row = row
+            self._owned()
+            return True
 
     def attach(self, process):
         """Retain Popen even if its durable binding fails; never check cancellation.
@@ -268,17 +329,25 @@ class RevisionLease:
         with self._lock:
             self._spawned = True
             try:
-                if self._removed or self._row["state"] != "spawn-pending":
+                suspended = self._row["format"] == SUSPENDED_FORMAT
+                states = {"spawn-pending", "bound", "running"} if suspended else {"spawn-pending"}
+                if self._removed or self._row["state"] not in states:
                     return False
                 self._owned()
                 if type(getattr(process, "pid", None)) is not int or not 0 < process.pid < 2**32:
                     return False
                 code = process.poll()
                 try:
-                    identity = None if type(code) is int else process_identity(process.pid)
+                    identity = (getattr(process, "identity", None) if suspended
+                                else None if type(code) is int else process_identity(process.pid))
                 except Exception:
                     identity = None
                 ended = type(code) is int or type(process.poll()) is int
+                if suspended:
+                    if self._row["state"] == "spawn-pending" and not ended:
+                        return False  # An unbound live child was never permitted to execute.
+                    if self._row["state"] in {"bound", "running"} and identity != self._row["process"]:
+                        return False
                 if not ended and (not _identity(identity) or identity["pid"] != process.pid or identity["birth"] == "unknown"):
                     return False
                 row = {**self._row, "state": "finished" if ended else "running",
@@ -297,6 +366,21 @@ class RevisionLease:
             if self._removed:
                 return True
             if self._spawned or self._row["state"] not in {"preparing", "spawn-pending"}:
+                return False
+            try:
+                self._owned()
+                _remove(self.directory, self._row, self._directory_info)
+                self._removed = True
+                return True
+            except (OSError, ValueError):
+                return False
+
+    def discard_finished(self):
+        """Remove only this owned journal after attach proved exact child exit."""
+        with self._lock:
+            if self._removed:
+                return True
+            if self._row["state"] != "finished":
                 return False
             try:
                 self._owned()
@@ -419,10 +503,11 @@ def active_runs(root):
             row = _read(directory)
             if _idle(row):
                 continue
-            process_state = _probe(row["process"]) if row["state"] == "running" else "unknown"
+            bound = row["state"] in {"running", "bound"}
+            process_state = _probe(row["process"]) if bound else "unknown"
             base.update({"session": row["session"], "ownerLive": _probe(row["owner"]) != "dead",
                          "process": row["process"], "processAlive": process_state == "alive",
-                         "stage": "game" if row["state"] == "running" else "preparing"})
+                         "stage": "game" if bound else "preparing"})
             if process_state == "alive" and row["revision"] is not None:
                 base["execution"] = {"status": "isolated", "scope": "classpath", **row["revision"]}
         except (OSError, ValueError):

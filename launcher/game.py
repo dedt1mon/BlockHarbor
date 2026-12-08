@@ -1471,6 +1471,17 @@ def _execution_command(installed, original_cache, frozen_metadata, options):
     return _minecraft_command(installed, frozen_metadata, options)
 
 
+def _execution_spawner(command, instance, environment, stderr):
+    """Prepare the optional Windows handoff before any child can exist."""
+    from . import windows_spawn
+    try:
+        return windows_spawn.prepare(command, cwd=instance, env=environment, stderr=stderr)
+    except windows_spawn.UnsupportedHandoff:
+        # No native creation was attempted. The caller will arm the old /1
+        # journal before ordinary Popen, never run it under /2 pending.
+        return None
+
+
 def _start_java(
     cache: Path,
     instance: Path,
@@ -1537,9 +1548,12 @@ def _start_java(
     child_environment = None
 
     def discard_unstarted():
-        if lease is not None:
-            lease.abort_before_spawn()
+        if lease is not None and not (lease.abort_before_spawn() or lease.discard_finished()):
+            # A refused abort also protects DLLs outside the revision tree.
+            # process=None alone is not proof that native creation never ran.
+            return False
         shutil.rmtree(natives, ignore_errors=True)
+        return True
 
     try:
         if execution_factory is not None:
@@ -1602,6 +1616,7 @@ def _start_java(
         raise
     # The game writes logs/latest.log. Never log the command line which includes a token.
     process = None
+    cleanup_safe = True
     try:
         from .diagnostics import game_stderr
         with game_stderr(instance) as stderr, lifecycle.guard():
@@ -1616,30 +1631,54 @@ def _start_java(
             # must not bypass the last compatibility guard for a built-in mod
             # changed during capture/recheck, even when its snapshot is lost.
             builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
-            if lease is not None:
-                lease.arm(revision)
-            process = subprocess.Popen(
-                command,
-                cwd=instance,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=stderr,
-                creationflags=flags,
-                **({"env": child_environment} if revision is not None else {}),
-            )
+            starter = (_execution_spawner(command, instance, child_environment, stderr)
+                       if lease is not None else None)
+            with starter if starter is not None else nullcontext():
+                if starter is not None:
+                    from .windows_spawn import SpawnFailure
+                    lease.arm_suspended(revision)
+                    # Any unclassified exception after this boundary retains
+                    # inputs and natives. Native startup supplies explicit
+                    # proof only when no child exists or its owned handle exited.
+                    cleanup_safe = False
+                    try:
+                        process = starter.start(bind=lease.bind_suspended)
+                    except SpawnFailure as error:
+                        cleanup_safe = error.cleanup_safe is True
+                        if error.process is not None:
+                            lease.attach(error.process)
+                        if cleanup_safe and error.process is None and getattr(error, "winerror", None) in {2, 3}:
+                            # Preserve the ordinary launcher's actionable
+                            # missing-Java message, without exposing its command.
+                            raise FileNotFoundError("Java") from None
+                        raise
+                else:
+                    if lease is not None:
+                        lease.arm(revision)
+                    process = subprocess.Popen(
+                        command,
+                        cwd=instance,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=stderr,
+                        creationflags=flags,
+                        **({"env": child_environment} if revision is not None else {}),
+                    )
             if lease is not None:
                 # attach never checks cancellation or raises on journal I/O:
                 # the durable pending record already protects the live child.
                 lease.attach(process)
     except FileNotFoundError:
         if process is None:
-            discard_unstarted()
+            if cleanup_safe:
+                discard_unstarted()
             raise RuntimeError(
                 "Исполняемый файл Java не найден. Проверь подключение и снова нажми «Играть» для восстановления файлов."
             ) from None
     except BaseException:
         if process is None:
-            discard_unstarted()
+            if cleanup_safe:
+                discard_unstarted()
             raise
         # A returned child must reach the caller even if a context finalizer
         # fails. Pending ownership already retains its inputs; do not remove

@@ -49,6 +49,7 @@ class RunCaptureLaunchTests(unittest.TestCase):
         self.enterContext(patch.object(mc.natives, "extract_natives"))
         self.actual_minecraft_command = game._minecraft_command
         self.actual_execution_factory = main.App._execution_factory
+        self.enterContext(patch.object(game, "_execution_spawner", return_value=None))
         # These M1a fixtures intentionally install only an identity stamp and
         # exercise selected-input capture, not a complete runtime installation.
         # Keep that boundary explicit on Windows, where M1c is automatic. The

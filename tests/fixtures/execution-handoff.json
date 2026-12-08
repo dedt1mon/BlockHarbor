@@ -1,0 +1,581 @@
+{
+  "format": "BlockHarborExecutionHandoffCases/1",
+  "cases": [
+    {
+      "name": "v1-preparing-dead",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"preparing\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v1-running-dead",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-pending-dead",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "alive",
+      "expectedIdle": true,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v2-bound-dead",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-running-dead",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v1-preparing-alive",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"preparing\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "alive",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v1-running-alive",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "alive",
+      "expectedIdle": false,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-pending-alive",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "alive",
+      "processProbe": "alive",
+      "expectedIdle": false,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v2-bound-alive",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "alive",
+      "expectedIdle": false,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-running-alive",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "alive",
+      "expectedIdle": false,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v1-preparing-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"preparing\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "unknown",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v1-running-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "unknown",
+      "expectedIdle": false,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-pending-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "unknown",
+      "processProbe": "alive",
+      "expectedIdle": false,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v2-bound-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "unknown",
+      "expectedIdle": false,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-running-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "unknown",
+      "expectedIdle": false,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v1-preparing-reused",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"preparing\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "reused",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v1-running-reused",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "reused",
+      "expectedIdle": true,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-pending-reused",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "reused",
+      "processProbe": "alive",
+      "expectedIdle": true,
+      "expectedProbe": "owner"
+    },
+    {
+      "name": "v2-bound-reused",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "reused",
+      "expectedIdle": true,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-running-reused",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "reused",
+      "expectedIdle": true,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v1-pending-dead-owner-stays-blocked",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v1-finished-live-owner",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "alive",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-finished-live-owner",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "alive",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": null
+    },
+    {
+      "name": "v1-unknown-owner",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"unknown\"},\"state\":\"finished\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v1-unknown-child",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"running\",\"process\":{\"pid\":202,\"birth\":\"unknown\"},\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v1-bound-is-unknown-state",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v1-does-not-accept-handoff-tag",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/1\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-preparing-is-forbidden",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"preparing\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-owner-birth-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"unknown\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-child-birth-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"unknown\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-owner-birth-darwin",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"darwin:123:0\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-child-birth-darwin",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"darwin:123:0\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-owner-birth-zero",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"0\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-child-birth-zero",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"0\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-owner-birth-leading-zero",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"0123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-child-birth-leading-zero",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"0123\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-owner-birth-negative",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"-123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-child-birth-negative",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"-123\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-owner-birth-too-large",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"18446744073709551616\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-child-birth-too-large",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"18446744073709551616\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-owner-birth-number",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":123},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-child-birth-number",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":123},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-max-birth-is-valid",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":202,\"birth\":\"18446744073709551615\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": "process"
+    },
+    {
+      "name": "v2-handoff-unknown",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"future\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-handoff-null",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-handoff-array",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":[]}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-missing-handoff",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-missing-owner",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-pending-cannot-have-child",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-bound-requires-child",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-finished-cannot-have-child",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":{\"pid\":202,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-invalid-state",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":[\"finished\"],\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-invalid-owner-pid",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":true,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-invalid-child-pid",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"bound\",\"process\":{\"pid\":0,\"birth\":\"456\"},\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-extra-field",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\",\"command\":\"not-allowed\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-profile-binding",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-summary-valid",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":{\"revisionId\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"fileCount\":4096,\"byteCount\":8589934592},\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": true,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-summary-file-limit",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":{\"revisionId\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"fileCount\":4097,\"byteCount\":1},\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-summary-null-bytes",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":{\"revisionId\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"fileCount\":1,\"byteCount\":null},\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-duplicate-state",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\",\"state\":\"finished\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-duplicate-owner-birth",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\",\"birth\":\"456\"},\"state\":\"spawn-pending\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-duplicate-handoff",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\",\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-trailing-object",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "{\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"} {}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    },
+    {
+      "name": "v2-record-size-limit",
+      "directory": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc",
+      "wire": "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 {\"format\":\"BlockHarborExecutionLease/2\",\"leaseId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.0.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccc\",\"profile\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"runId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"slot\":0,\"session\":\"dddddddddddddddddddddddd\",\"owner\":{\"pid\":101,\"birth\":\"123\"},\"state\":\"finished\",\"process\":null,\"revision\":null,\"handoff\":\"win32-suspended-job/1\"}",
+      "ownerProbe": "dead",
+      "processProbe": "dead",
+      "expectedIdle": false,
+      "expectedProbe": null
+    }
+  ]
+}

@@ -67,6 +67,9 @@ class ExecutionLaunchTests(unittest.TestCase):
         # invokes the host's `file` executable through the shared Popen module.
         self.enterContext(patch.object(platform, "architecture", return_value=("64bit", "")))
         self.spawn = self.enterContext(patch.object(game.subprocess, "Popen", return_value=self.process))
+        # This class exercises the retained /1 Popen path on both platforms.
+        # The native /2 boundary has separate integration and Windows smoke.
+        self.native_prepare = self.enterContext(patch.object(game, "_execution_spawner", return_value=None))
         self.enterContext(patch.object(game.threading, "Thread", return_value=SimpleNamespace(start=lambda: None)))
         self.enterContext(patch.object(mc.natives, "extract_natives", side_effect=self.extract))
         self.java_path = self.enterContext(patch.object(mc.runtime, "get_executable_path", return_value=self.java))
@@ -112,6 +115,138 @@ class ExecutionLaunchTests(unittest.TestCase):
         for lease in self.leases:
             self.assertFalse(lease.directory.exists())
         self.assertEqual(list((self.instance / ".blockharbor-natives").glob("launch-*")), [])
+
+    def use_native(self, action, *, close_error=False):
+        self.process.identity = sessions.process_identity(self.process.pid)
+        class Starter:
+            def __enter__(inner):
+                return inner
+            def __exit__(inner, *args):
+                if close_error:
+                    raise OSError("native context close")
+            def start(inner, *, bind):
+                return action(bind)
+        self.native_prepare.return_value = Starter()
+
+    def test_native_handoff_binds_before_start_and_never_reopens_child_pid(self):
+        def start(bind):
+            lease = self.leases[0]
+            pending = execution_lifecycle._read(lease.directory)
+            self.assertEqual(pending["format"], execution_lifecycle.SUSPENDED_FORMAT)
+            self.assertEqual(pending["state"], "spawn-pending")
+            self.enterContext(patch.object(execution_lifecycle, "process_identity",
+                                          side_effect=AssertionError("Do not reopen owned child PID")))
+            self.assertIs(bind(self.process), True)
+            self.assertEqual(execution_lifecycle._read(lease.directory)["state"], "bound")
+            return self.process
+        self.use_native(start)
+        self.assertIs(self.launch(), self.process)
+        self.spawn.assert_not_called()
+        self.assertEqual(execution_lifecycle._read(self.leases[0].directory)["state"], "running")
+        args = self.native_prepare.call_args.args
+        self.assertEqual(args[1], self.instance)
+        self.assertEqual(args[2]["JAVA_TOOL_OPTIONS"], "")
+        self.assertIn(str(self.private(self.library)), args[0][args[0].index("-cp") + 1])
+
+    def test_native_create_failure_with_no_child_cleans_but_never_falls_back(self):
+        from launcher.windows_spawn import SpawnFailure
+        self.use_native(lambda bind: (_ for _ in ()).throw(SpawnFailure("create", cleanup_safe=True)))
+        with self.assertRaises(SpawnFailure):
+            self.launch()
+        self.assert_unstarted_clean()
+
+    def test_native_confirmed_rollback_cleans_both_jars_and_natives(self):
+        from launcher.windows_spawn import SpawnFailure
+        def start(bind):
+            bind(self.process)
+            self.process.poll.return_value = 1
+            raise SpawnFailure("resume", cleanup_safe=True, process=self.process)
+        self.use_native(start)
+        with self.assertRaises(SpawnFailure):
+            self.launch()
+        self.assert_unstarted_clean()
+
+    def test_native_missing_executable_keeps_existing_recovery_message(self):
+        from launcher.windows_spawn import SpawnFailure
+        for code in (2, 3):
+            with self.subTest(winerror=code):
+                cause = OSError("native executable missing")
+                cause.winerror = code
+                def start(bind):
+                    raise SpawnFailure("before-create", cleanup_safe=True, cause=cause)
+                self.use_native(start)
+                with self.assertRaisesRegex(RuntimeError, "Java не найден") as caught:
+                    self.launch()
+                self.assertNotIn(str(self.cache), str(caught.exception))
+                self.assert_unstarted_clean()
+
+    def test_native_uncertain_rollback_retains_jars_natives_and_binding(self):
+        from launcher.windows_spawn import SpawnFailure
+        def start(bind):
+            bind(self.process)
+            raise SpawnFailure("release", cleanup_safe=False, process=self.process)
+        self.use_native(start)
+        with self.assertRaises(SpawnFailure):
+            self.launch()
+        self.spawn.assert_not_called()
+        self.assertTrue(self.private(self.library).exists())
+        self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
+        self.assertEqual(execution_lifecycle._read(self.leases[0].directory)["process"], self.process.identity)
+
+    def test_unclassified_native_creation_exception_does_not_authorize_cleanup(self):
+        self.use_native(lambda bind: (_ for _ in ()).throw(RuntimeError("unknown native outcome")))
+        with self.assertRaisesRegex(RuntimeError, "unknown native outcome"):
+            self.launch()
+        self.spawn.assert_not_called()
+        self.assertTrue(self.private(self.library).exists())
+        self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
+        self.assertEqual(execution_lifecycle._read(self.leases[0].directory)["state"], "spawn-pending")
+
+    def test_published_bound_then_write_error_retains_data_even_after_known_rollback(self):
+        from launcher.windows_spawn import SpawnFailure
+        write = execution_lifecycle.atomic_json
+        def ambiguous(path, row):
+            write(path, row)
+            if row["state"] == "bound":
+                raise OSError("published before finalizer failed")
+        def start(bind):
+            try:
+                bind(self.process)
+            except OSError as error:
+                self.process.poll.return_value = 1
+                raise SpawnFailure("bound", cleanup_safe=True, process=self.process, cause=error)
+            self.fail("Binding should not have returned")
+        self.use_native(start)
+        with patch.object(execution_lifecycle, "atomic_json", side_effect=ambiguous), self.assertRaises(SpawnFailure):
+            self.launch()
+        self.spawn.assert_not_called()
+        self.assertTrue(self.private(self.library).exists())
+        self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
+        self.assertEqual(execution_lifecycle._read(self.leases[0].directory)["state"], "bound")
+
+    def test_native_success_survives_cancellation_and_context_close_failure(self):
+        scope = lifecycle.CancellationScope()
+        def start(bind):
+            bind(self.process)
+            scope.cancel()
+            return self.process
+        self.use_native(start, close_error=True)
+        with lifecycle.bind(scope):
+            self.assertIs(self.launch(), self.process)
+        self.spawn.assert_not_called()
+        # The context finalizer prevented the optional attach. Durable bound is
+        # enough to preserve this exact child and recover it on the next open.
+        self.assertEqual(execution_lifecycle._read(self.leases[0].directory)["state"], "bound")
+        self.assertTrue(self.private(self.library).exists())
+        self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
+
+    def test_failed_legacy_abort_also_retains_native_dlls(self):
+        self.spawn.side_effect = FileNotFoundError("missing Java")
+        with patch.object(execution_lifecycle.RevisionLease, "abort_before_spawn", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "Java не найден"):
+                self.launch()
+        self.assertTrue(self.private(self.library).exists())
+        self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
 
     def test_actual_builder_binds_classpath_and_log_but_keeps_java_world_and_assets(self):
         self.assertIs(self.launch(), self.process)
@@ -272,6 +407,14 @@ class ExecutionLaunchTests(unittest.TestCase):
 
 
 class ExecutionProductBoundaryTests(unittest.TestCase):
+    def test_only_precreate_capability_failure_allows_legacy_spawner(self):
+        from launcher import windows_spawn
+        with patch.object(windows_spawn, "prepare", side_effect=windows_spawn.UnsupportedHandoff()):
+            self.assertIsNone(game._execution_spawner(["java"], Path("."), {}, subprocess.DEVNULL))
+        with patch.object(windows_spawn, "prepare", side_effect=OSError("preparation failed")):
+            with self.assertRaisesRegex(OSError, "preparation failed"):
+                game._execution_spawner(["java"], Path("."), {}, subprocess.DEVNULL)
+
     def test_automatic_factory_requires_development_windows_x64_and_reviewed_recipe(self):
         import main
         app = main.App.__new__(main.App)

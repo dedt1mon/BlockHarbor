@@ -272,22 +272,36 @@ class ExecutionLaunchTests(unittest.TestCase):
 
 
 class ExecutionProductBoundaryTests(unittest.TestCase):
-    def test_automatic_factory_requires_development_windows_x64_and_fabric(self):
+    def test_automatic_factory_requires_development_windows_x64_and_reviewed_recipe(self):
         import main
         app = main.App.__new__(main.App)
         app.run_snapshots = object()
         app.coordinator = Mock()
         prepared = SimpleNamespace(loader="fabric")
+        neoforge_runtime = {"minecraft": "1.21.1", "loader": "neoforge",
+                            "loaderVersion": "21.1.267", "installedId": "neoforge-21.1.267"}
+        neoforge = SimpleNamespace(loader="neoforge", runtime_identity=lambda: dict(neoforge_runtime))
         with patch.object(main.sys, "platform", "win32"), patch.object(main.platform, "machine", return_value="AMD64"):
             self.assertIsNotNone(app._execution_factory(prepared, "b" * 32, "a" * 32, 0))
+            self.assertIsNotNone(app._execution_factory(neoforge, "b" * 32, "a" * 32, 0))
+            for key, value in (("loaderVersion", "21.1.266"), ("minecraft", "1.21"),
+                               ("installedId", "neoforge-21.1.266")):
+                with self.subTest(key=key):
+                    unsupported = SimpleNamespace(loader="neoforge", runtime_identity=lambda: {
+                        **neoforge_runtime, key: value,
+                    })
+                    self.assertIsNone(app._execution_factory(unsupported, "b" * 32, "a" * 32, 0))
             app.run_snapshots = None
             self.assertIsNone(app._execution_factory(prepared, "b" * 32, "a" * 32, 0))
+            self.assertIsNone(app._execution_factory(neoforge, "b" * 32, "a" * 32, 0))
             app.run_snapshots = object()
             self.assertIsNone(app._execution_factory(SimpleNamespace(loader="forge"), "b" * 32, "a" * 32, 0))
             with patch.object(main.platform, "machine", return_value="ARM64"):
                 self.assertIsNone(app._execution_factory(prepared, "b" * 32, "a" * 32, 0))
+                self.assertIsNone(app._execution_factory(neoforge, "b" * 32, "a" * 32, 0))
         with patch.object(main.sys, "platform", "linux"):
             self.assertIsNone(app._execution_factory(prepared, "b" * 32, "a" * 32, 0))
+            self.assertIsNone(app._execution_factory(neoforge, "b" * 32, "a" * 32, 0))
 
 
 if __name__ == "__main__":

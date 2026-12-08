@@ -1454,9 +1454,10 @@ def launch_local(
 def _execution_command(installed, original_cache, frozen_metadata, options):
     """Use frozen version JSON while retaining the original Java installation.
 
-    The classpath and logging configuration use the private input root. Java,
-    instance files and per-run natives keep their existing owners; the revision
-    preparer explicitly restores only --assetsDir to the shared asset cache.
+    The selected launch adapter maps classpath, module and loader-library paths
+    from this private metadata root to its retained inputs. Java, instance files
+    and per-run natives keep their existing owners; --assetsDir is restored to
+    the shared asset cache by the revision preparer.
     """
     import minecraft_launcher_lib as mc
 

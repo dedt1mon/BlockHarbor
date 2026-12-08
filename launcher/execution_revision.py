@@ -1,4 +1,4 @@
-"""Independent local classpath inputs for a narrowly supported Fabric launch.
+"""Independent local inputs for narrowly supported Fabric and NeoForge launches.
 
 This is not an immutable JVM or world. Java, gameDirectory, mods, assets and
 per-run native extraction keep their existing owners. A separate lifecycle
@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import zipfile
+import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +31,7 @@ MAX_TOTAL = 8 * 1024**3
 MAX_METADATA = 4 * 1024**2
 MAX_MANIFEST = 4 * 1024**2
 MAX_COMMAND = 256 * 1024
+MAX_JAR_MAIN = 64 * 1024
 _WINDOWS = os.name == "nt"
 _KNOT = frozenset({"net.fabricmc.loader.impl.launch.knot.KnotClient",
                    "net.fabricmc.loader.launch.knot.KnotClient"})
@@ -72,6 +74,11 @@ def _ordinary(path, *, directory=False, missing=False, private=False):
 
 def _runtime(value):
     value = run_manifest._runtime(value)
+    if value["loader"] == "neoforge":
+        from . import execution_neoforge
+        if not execution_neoforge.supports_runtime(value):
+            raise UnsupportedExecutionRevision("unsupported-runtime")
+        return value
     if value["loader"] != "fabric" or value["loaderVersion"] is None:
         raise UnsupportedExecutionRevision("unsupported-runtime")
     if value["installedId"] != "fabric-loader-" + value["loaderVersion"] + "-" + value["minecraft"]:
@@ -187,6 +194,10 @@ def _metadata(cache, inputs, runtime):
         rows.append({"path": relative, "sourcePath": relative, "kind": "version-metadata", **hashes})
         documents[identifier] = value
     base, fabric = (documents[runtime[key]] for key in ("minecraft", "installedId"))
+    if runtime["loader"] == "neoforge":
+        from . import execution_neoforge
+        main_class, client = execution_neoforge.metadata(base, fabric, runtime)
+        return rows, main_class, client
     if ("inheritsFrom" in base or fabric.get("inheritsFrom") != runtime["minecraft"]
             or fabric.get("mainClass") not in _KNOT):
         raise UnsupportedExecutionRevision("unsupported-version-metadata")
@@ -287,7 +298,73 @@ def _command(command, inputs, cache, main_class, client, separator):
     return tuple(command), classpath, logging, (cp_index, legacy_index, logging_index)
 
 
-def _jar(path):
+class _ManifestInput:
+    """Bound compressed input read while ZipFile opens the selected manifest."""
+
+    def __init__(self, source):
+        self.source, self.remaining = source, None
+
+    def __getattr__(self, name):
+        return getattr(self.source, name)
+
+    def read(self, size=-1):
+        if self.remaining is not None and (size < 0 or size > self.remaining):
+            raise UnsupportedExecutionRevision("unsupported-jar-manifest")
+        data = self.source.read(size)
+        if self.remaining is not None:
+            self.remaining -= len(data)
+        return data
+
+
+def _manifest_main(archive, entry, compressed):
+    """Read a main section, without unpacking per-entry signatures.
+
+    The 64 KiB bound covers raw header bytes including their line endings.
+    Separately cap compressed input actually read; a large signed tail does
+    not consume either budget. The complete JAR is hashed by the copy/verify
+    path, while this reader only inspects the main attributes.
+    """
+    if entry.flag_bits & 1 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        raise UnsupportedExecutionRevision("unsupported-jar-manifest")
+    compressed.remaining = MAX_JAR_MAIN + 65536
+    raw, position, line_start = bytearray(), 0, 0
+    try:
+        with archive.open(entry) as source:
+            while len(raw) < MAX_JAR_MAIN + 4:
+                lifecycle.check()
+                block = source.read(min(4096, MAX_JAR_MAIN + 4 - len(raw)))
+                raw.extend(block)
+                while position < len(raw):
+                    byte = raw[position]
+                    if byte not in (10, 13):
+                        position += 1
+                        continue
+                    # A CR at the end of a chunk may be the first half of
+                    # CRLF. At EOF it is a complete newline on its own.
+                    if byte == 13 and position + 1 == len(raw) and block:
+                        break
+                    end = position + 1
+                    if byte == 13 and end < len(raw) and raw[end] == 10:
+                        end += 1
+                    if position == line_start:
+                        if line_start > MAX_JAR_MAIN:
+                            raise UnsupportedExecutionRevision("unsupported-jar-manifest")
+                        return bytes(raw[:line_start]).replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                    line_start = position = end
+                if not block:
+                    # JarFile also accepts a manifest ending after the final
+                    # header newline, without an additional empty line. Require
+                    # complete EOF, not a truncated prefix or partial last line.
+                    if (0 < len(raw) == entry.file_size <= MAX_JAR_MAIN
+                            and line_start == len(raw)):
+                        return bytes(raw).replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                    break
+    finally:
+        compressed.remaining = None
+    raise UnsupportedExecutionRevision("unsupported-jar-manifest")
+
+
+def _jar(path, *, allow_index=False):
     """Reject implicit classpath expansion that the selected argv cannot close."""
     info = _ordinary(path, private=True)
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -298,28 +375,33 @@ def _jar(path):
             opened = os.fstat(stream.fileno())
             if not os.path.samestat(info, opened) or opened.st_nlink != 1:
                 raise _error("JAR изменился перед проверкой.")
-            with modfiles.metadata_zip(stream, max_entries=180_000, max_directory_size=64 * 1024**2,
+            compressed = _ManifestInput(stream)
+            with modfiles.metadata_zip(compressed, max_entries=180_000, max_directory_size=64 * 1024**2,
                                        allow_zip64=True) as archive:
                 names = set(archive.namelist())
-                if "META-INF/INDEX.LIST" in names:
+                if "META-INF/INDEX.LIST" in names and not allow_index:
                     raise UnsupportedExecutionRevision("jar-index")
-                if "META-INF/MANIFEST.MF" in names:
-                    raw = modfiles.read_archive_entry(archive, "META-INF/MANIFEST.MF", 65536)
-                    if raw is None:
-                        raise UnsupportedExecutionRevision("unsupported-jar-manifest")
-                    main = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").partition(b"\n\n")[0]
+                manifests = [entry for entry in archive.infolist()
+                             if entry.filename.upper() == "META-INF/MANIFEST.MF"]
+                # Java JarFile resolves this name without case sensitivity.
+                # Ambiguous entries must not let our parser inspect a
+                # different main section from the JVM's selected manifest.
+                if len(manifests) > 1:
+                    raise UnsupportedExecutionRevision("unsupported-jar-manifest")
+                if manifests:
+                    main = _manifest_main(archive, manifests[0], compressed)
                     for line in main.replace(b"\n ", b"").split(b"\n"):
                         key, separator, value = line.partition(b":")
                         if separator and key.strip().lower() == b"class-path" and value.strip():
                             raise UnsupportedExecutionRevision("jar-classpath")
-    except zipfile.BadZipFile as error:
+    except (zipfile.BadZipFile, EOFError, zlib.error) as error:
         raise _error("JAR повреждён.") from error
     finally:
         if descriptor is not None:
             os.close(descriptor)
 
 
-def _copy(cache, inputs, source_relative, relative, kind, maximum):
+def _copy(cache, inputs, source_relative, relative, kind, maximum, *, index_exception=None):
     lifecycle.check()
     source = _path(cache, source_relative)
     target = _path(inputs, relative, create=True)
@@ -329,7 +411,9 @@ def _copy(cache, inputs, source_relative, relative, kind, maximum):
         os.fsync(output.fileno())
     _ordinary(target, private=True)
     if kind in {"client", "library"}:
-        _jar(target)
+        # Exception selection happens only in the bounded loader adapter. Bind
+        # it to the complete copied bytes, without rewriting the JAR.
+        _jar(target, allow_index=index_exception is not None and hashes["sha256"] == index_exception)
     return {"path": relative, "sourcePath": source_relative, "kind": kind, **hashes}
 
 
@@ -415,6 +499,9 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         raise ValueError("Некорректное окружение запуска Java.")
     if any(str(key).upper() in _ENVIRONMENT and value for key, value in environment.items()):
         raise UnsupportedExecutionRevision("java-environment")
+    if runtime["loader"] == "neoforge":
+        from . import execution_neoforge
+        execution_neoforge.environment(environment)
     separator = os.pathsep if classpath_separator is None else classpath_separator
     if separator not in {":", ";"} or not callable(command_builder):
         raise ValueError("Некорректный способ построения команды Java.")
@@ -439,23 +526,29 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         lifecycle.check()
         if _inventory(inputs, initial_rows) != before:
             raise _error("построитель команды изменил сохранённые метаданные.")
-        command, sources, logging_source, slots = _command(command, inputs, cache, main_class, client, separator)
-        classpath = [f"c/{index:04d}.jar" for index in range(len(sources))]
-        selections = [(name, private, "client" if name == client else "library")
-                      for name, private in zip(sources, classpath)]
-        logging = "log.xml" if logging_source is not None else None
-        if logging is not None:
-            selections.append((logging_source, logging, "logging-config"))
+        extra, coverage = {}, dict(_COVERAGE)
+        if runtime["loader"] == "neoforge":
+            command, selections, classpath, logging, extra, selected_coverage = execution_neoforge.plan(
+                command, inputs, cache, main_class, client, separator)
+            coverage.update(selected_coverage)
+        else:
+            command, sources, logging_source, slots = _command(command, inputs, cache, main_class, client, separator)
+            classpath = [f"c/{index:04d}.jar" for index in range(len(sources))]
+            selections = [(name, private, "client" if name == client else "library")
+                          for name, private in zip(sources, classpath)]
+            logging = "log.xml" if logging_source is not None else None
+            if logging is not None:
+                selections.append((logging_source, logging, "logging-config"))
+            command = list(command)
+            cp_index, legacy_index, logging_index = slots
+            command[cp_index] = separator.join(str(inputs / name) for name in classpath)
+            if legacy_index is not None:
+                command[legacy_index] = _LEGACY_CP + command[cp_index]
+            if logging_index is not None:
+                command[logging_index] = _LOGGING + str(inputs / logging)
+            command = tuple(command)
         run_manifest._validate_paths([row["sourcePath"] for row in rows] + [source for source, _, _ in selections])
         run_manifest._validate_paths([row["path"] for row in rows] + [name for _, name, _ in selections])
-        command = list(command)
-        cp_index, legacy_index, logging_index = slots
-        command[cp_index] = separator.join(str(inputs / name) for name in classpath)
-        if legacy_index is not None:
-            command[legacy_index] = _LEGACY_CP + command[cp_index]
-        if logging_index is not None:
-            command[logging_index] = _LOGGING + str(inputs / logging)
-        command = tuple(command)
         _windows_command(command)
         if len(rows) + len(selections) > MAX_FILES:
             raise _error("слишком много файлов.")
@@ -474,13 +567,16 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         if sum(sizes) + 64 * 1024 > shutil.disk_usage(directory).free:
             raise _error("недостаточно места для отдельной копии библиотек.")
         for (source, name, kind), size in zip(selections, sizes):
-            row = _copy(cache, inputs, source, name, kind, min(size, MAX_TOTAL - total))
+            options = {}
+            if runtime["loader"] == "neoforge" and source in execution_neoforge.INDEX_EXCEPTIONS:
+                options["index_exception"] = execution_neoforge.INDEX_EXCEPTIONS[source]
+            row = _copy(cache, inputs, source, name, kind, min(size, MAX_TOTAL - total), **options)
             rows.append(row)
             total += row["size"]
         manifest = {"format": FORMAT, "scope": "independent-classpath", "runtime": runtime,
-                    "shareable": False, "compatibility": "unconfirmed", "coverage": dict(_COVERAGE),
+                    "shareable": False, "compatibility": "unconfirmed", "coverage": coverage,
                     "mainClass": main_class, "classpath": classpath, "logging": logging,
-                    "files": sorted(rows, key=lambda row: row["path"])}
+                    "files": sorted(rows, key=lambda row: row["path"]), **extra}
         raw = _canonical(manifest)
         if len(raw) > MAX_MANIFEST:
             raise _error("описание превышает допустимый размер.")

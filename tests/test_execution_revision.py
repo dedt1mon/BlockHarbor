@@ -6,9 +6,11 @@ import io
 import json
 import os
 import shutil
+import struct
 import tempfile
 import unittest
 import zipfile
+import zlib
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,12 +24,14 @@ RUNTIME = {"minecraft": "1.20.1", "loader": "fabric", "loaderVersion": "0.16.10"
            "installedId": "fabric-loader-0.16.10-1.20.1"}
 
 
-def jar(data=b"original", manifest=None, index=False):
+def jar(data=b"original", manifest=None, index=False, *, manifest_name="META-INF/MANIFEST.MF",
+        compression=zipfile.ZIP_STORED):
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
         archive.writestr(zipfile.ZipInfo("fixture/resource.txt", date_time=(1980, 1, 1, 0, 0, 0)), data)
         if manifest is not None:
-            archive.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", date_time=(1980, 1, 1, 0, 0, 0)), manifest)
+            archive.writestr(zipfile.ZipInfo(manifest_name, date_time=(1980, 1, 1, 0, 0, 0)), manifest,
+                             compress_type=compression)
         if index:
             archive.writestr(zipfile.ZipInfo("META-INF/INDEX.LIST", date_time=(1980, 1, 1, 0, 0, 0)), b"JarIndex-Version: 1.0\n\nother.jar\nfixture\n")
     return output.getvalue()
@@ -359,6 +363,136 @@ class ExecutionRevisionTests(unittest.TestCase):
                     self.prepare()
                 self.assertEqual(error.exception.reason, reason)
                 self.assert_rolled_back()
+
+    def test_large_signed_style_manifest_retains_bytes_without_reading_its_tail(self):
+        main = b"Manifest-Version: 1.0\r\nCreated-By: fixture\r\n\r\n"
+        signature = b"Name: fixture.class\r\nSHA-256-Digest: " + b"A" * 44 + b"\r\n\r\n"
+        manifest = main + signature * 40000
+        payload = jar(manifest=manifest, compression=zipfile.ZIP_DEFLATED)
+        self.put(self.library_relative, payload)
+        original, reads = zipfile.ZipExtFile.read, []
+        def tracked(source, size=-1):
+            if source.name == "META-INF/MANIFEST.MF":
+                reads.append(size)
+            return original(source, size)
+        with patch.object(zipfile.ZipExtFile, "read", new=tracked):
+            revision = self.prepare()
+        self.assertEqual(self.retained(revision, self.library_relative).read_bytes(), payload)
+        self.assertTrue(reads)
+        self.assertTrue(all(0 < size <= revisions.MAX_JAR_MAIN + 4 for size in reads))
+        self.assertLessEqual(sum(reads), revisions.MAX_JAR_MAIN + 4)
+        self.assertLess(sum(reads), len(manifest) // 10)
+        revision.verify()
+
+    def test_manifest_main_requires_termination_and_rejects_oversized_headers(self):
+        for manifest in (b"Manifest-Version: 1.0", b"Manifest-Version: 1.0\nClass-Path: hidden.jar",
+                         b"Manifest-Version: 1.0\nClass-Path: \n hidden.jar",
+                         b"Manifest-Version: 1.0\nX: " + b"a" * revisions.MAX_JAR_MAIN + b"\n\n"):
+            with self.subTest(size=len(manifest)):
+                self.put(self.library_relative, jar(manifest=manifest))
+                with self.assertRaises(revisions.UnsupportedExecutionRevision) as error:
+                    self.prepare()
+                self.assertEqual(error.exception.reason, "unsupported-jar-manifest")
+                self.assert_rolled_back()
+
+    def test_manifest_newlines_and_blank_separator_at_chunk_and_header_boundaries(self):
+        for newline in (b"\r\n", b"\r", b"\n"):
+            for main_size in (4095, 4096, revisions.MAX_JAR_MAIN - 1, revisions.MAX_JAR_MAIN):
+                with self.subTest(newline=newline, size=main_size):
+                    prefix = b"Manifest-Version: 1.0" + newline + b"X: "
+                    main = prefix + b"a" * (main_size - len(prefix) - len(newline)) + newline
+                    self.assertEqual(len(main), main_size)
+                    # A Class-Path in a named entry is not a main attribute.
+                    tail = b"Name: fixture.class" + newline + b"Class-Path: ignored.jar" + newline * 2
+                    path = self.put(self.library_relative, jar(manifest=main + newline + tail))
+                    revisions._jar(path)
+            path = self.put(self.library_relative, jar(manifest=b"Manifest-Version: 1.0" + newline * 2))
+            revisions._jar(path)  # Final bare CR also terminates an empty line at EOF.
+
+    def test_manifest_eof_after_completed_lines_preserves_classpath_check_and_size_bound(self):
+        for newline in (b"\r\n", b"\r", b"\n"):
+            for main_size in (41, revisions.MAX_JAR_MAIN, revisions.MAX_JAR_MAIN + 1):
+                with self.subTest(newline=newline, size=main_size):
+                    prefix = b"Manifest-Version: 1.0" + newline + b"X: "
+                    main = prefix + b"a" * (main_size - len(prefix) - len(newline)) + newline
+                    path = self.put(self.library_relative, jar(manifest=main))
+                    if main_size <= revisions.MAX_JAR_MAIN:
+                        revisions._jar(path)
+                    else:
+                        with self.assertRaises(revisions.UnsupportedExecutionRevision):
+                            revisions._jar(path)
+            for folded in (False, True):
+                with self.subTest(newline=newline, folded=folded):
+                    main = (b"Manifest-Version: 1.0" + newline + b"Class-Path: "
+                            + (newline + b" " if folded else b"") + b"hidden.jar" + newline)
+                    self.put(self.library_relative, jar(manifest=main))
+                    with self.assertRaises(revisions.UnsupportedExecutionRevision) as error:
+                        self.prepare()
+                    self.assertEqual(error.exception.reason, "jar-classpath")
+                    self.assert_rolled_back()
+
+    def test_manifest_folded_classpath_is_rejected_for_each_newline(self):
+        for newline in (b"\r\n", b"\r", b"\n"):
+            with self.subTest(newline=newline):
+                manifest = (b"Manifest-Version: 1.0" + newline + b"cLaSs-pAtH: " + newline
+                            + b" foreign.jar" + newline * 2 + b"Name: fixture.class" + newline * 2)
+                self.put(self.library_relative, jar(manifest=manifest))
+                with self.assertRaises(revisions.UnsupportedExecutionRevision) as error:
+                    self.prepare()
+                self.assertEqual(error.exception.reason, "jar-classpath")
+                self.assert_rolled_back()
+
+    def test_case_insensitive_manifest_lookup_cannot_hide_classpath_or_choose_duplicates(self):
+        hidden = b"Manifest-Version: 1.0\r\nClass-Path: foreign.jar\r\n\r\n"
+        for name in ("META-INF/manifest.mf", "Meta-Inf/Manifest.Mf", "meta-inf/manifest.mf"):
+            with self.subTest(name=name):
+                self.put(self.library_relative, jar(manifest=hidden, manifest_name=name))
+                with self.assertRaises(revisions.UnsupportedExecutionRevision) as error:
+                    self.prepare()
+                self.assertEqual(error.exception.reason, "jar-classpath")
+                self.assert_rolled_back()
+        output = io.BytesIO(jar(manifest=b"Manifest-Version: 1.0\n\n"))
+        with zipfile.ZipFile(output, "a") as archive:
+            archive.writestr("meta-inf/manifest.mf", hidden)
+        self.put(self.library_relative, output.getvalue())
+        with self.assertRaises(revisions.UnsupportedExecutionRevision) as error:
+            self.prepare()
+        self.assertEqual(error.exception.reason, "unsupported-jar-manifest")
+        self.assert_rolled_back()
+
+    def test_corrupt_manifest_read_is_not_accepted(self):
+        payload = jar(manifest=b"Manifest-Version: 1.0\n\n")
+        payload = payload.replace(b"Manifest-Version", b"ManifesX-Version", 1)
+        self.put(self.library_relative, payload)
+        with self.assertRaises(ValueError) as error:
+            self.prepare()
+        self.assertNotIsInstance(error.exception, revisions.UnsupportedExecutionRevision)
+        self.assert_rolled_back()
+
+    def test_manifest_compressed_input_has_its_own_budget(self):
+        manifest = b"Manifest-Version: 1.0\n\n"
+        compressor = zlib.compressobj(wbits=-15)
+        # Valid empty nonfinal DEFLATE blocks produce no header bytes. They
+        # must not permit unbounded compressed work for a tiny main section.
+        compressed = b"\0\0\0\xff\xff" * 40000 + compressor.compress(manifest) + compressor.flush()
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("META-INF/MANIFEST.MF", compressed)
+        payload = bytearray(output.getvalue())
+        central = payload.index(b"PK\x01\x02")
+        struct.pack_into("<H", payload, 8, zipfile.ZIP_DEFLATED)
+        struct.pack_into("<I", payload, 14, zlib.crc32(manifest))
+        struct.pack_into("<I", payload, 22, len(manifest))
+        struct.pack_into("<H", payload, central + 10, zipfile.ZIP_DEFLATED)
+        struct.pack_into("<I", payload, central + 16, zlib.crc32(manifest))
+        struct.pack_into("<I", payload, central + 24, len(manifest))
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            self.assertEqual(archive.read("META-INF/MANIFEST.MF"), manifest)
+        self.put(self.library_relative, payload)
+        with self.assertRaises(revisions.UnsupportedExecutionRevision) as error:
+            self.prepare()
+        self.assertEqual(error.exception.reason, "unsupported-jar-manifest")
+        self.assert_rolled_back()
 
     def test_source_replacement_between_stat_and_open_is_detected(self):
         source = self.cache / self.library_relative

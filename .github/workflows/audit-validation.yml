@@ -49,6 +49,9 @@ jobs:
       - name: Verify private classpath copies after launcher exit with two real JVMs
         timeout-minutes: 3
         run: python -u tools/smoke_execution_revision.py --output artifacts/execution-revision/report.json
+      - name: Verify NeoForge bootstrap and private Maven inputs with real JVMs
+        timeout-minutes: 5
+        run: python -u tools/smoke_neoforge_execution.py --output artifacts/neoforge-execution/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -135,6 +138,7 @@ jobs:
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/execution-revision/report.json
+            artifacts/neoforge-execution/report.json
             artifacts/go-*-linux.jsonl
           if-no-files-found: ignore
           retention-days: 14
@@ -172,6 +176,9 @@ jobs:
       - name: Verify private classpath copies after launcher exit with two real Windows JVMs
         timeout-minutes: 3
         run: python -u tools/smoke_execution_revision.py --output artifacts/execution-revision/report.json
+      - name: Verify NeoForge bootstrap and private Maven inputs with real Windows JVMs
+        timeout-minutes: 5
+        run: python -u tools/smoke_neoforge_execution.py --output artifacts/neoforge-execution/report.json
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
         id: portable
@@ -258,6 +265,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Stable and Development side-by-side acceptance failed' }
           Copy-Item artifacts/windows-development/isolation.json (Join-Path $devArtifact 'windows-isolation.json')
           Copy-Item artifacts/execution-revision/report.json (Join-Path $devArtifact 'execution-revision.json')
+          Copy-Item artifacts/neoforge-execution/report.json (Join-Path $devArtifact 'neoforge-execution.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -283,6 +291,8 @@ jobs:
           Миры и личные настройки исходной сборки не копируются; новая сборка запускается обычной кнопкой Играть.
           Совпадение выбранных файлов пока не подтверждает совместимость работающего мира.
           Встроенный Fabric на Windows x64 запускает поддержанную команду с отдельными копиями библиотек.
+          Для Minecraft 1.21.1 с NeoForge 21.1.267 также закрепляются модули и выбранные входы загрузчика.
+          Другие версии NeoForge сохраняют обычный запуск; версия загрузчика автоматически не меняется.
           Java, моды, миры и общие игровые ресурсы в эту ревизию не входят.
           При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
           Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
@@ -290,6 +300,7 @@ jobs:
           Текущий этап и проверки: https://github.com/dedt1mon/BlockHarbor/pull/24
           Проверка Windows: windows-isolation.json. Minecraft и Steam multiplayer этим smoke не запускались.
           Проверка двух реальных JVM: execution-revision.json. Это собственная fixture, не Minecraft/Fabric.
+          NeoForge bootstrap и Maven-входы: neoforge-execution.json. Запуск Minecraft этим smoke не подтверждается.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -382,6 +393,7 @@ jobs:
             artifacts/datapacks-ui
             artifacts/tests-windows.json
             artifacts/execution-revision/report.json
+            artifacts/neoforge-execution/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

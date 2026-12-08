@@ -406,6 +406,101 @@ class RunCaptureLaunchTests(unittest.TestCase):
                 finally:
                     reopened.coordinator.release(next_run)
 
+    def test_main_neoforge_play_retains_modules_and_maven_inputs_after_reopening(self):
+        from launcher import execution_neoforge
+        from test_execution_neoforge import CLIENT, FIXTURE_LIBRARY, write_fixture
+
+        # Keep this integration fixture below ordinary Windows path limits.
+        # The separate JVM smoke exercises upstream bootstrap and FML lookup.
+        self.app = self.new_app(self.root / "n")
+        self.pid = self.app.store.create("NeoForge launch", "1.21.1", "neoforge")
+        self.folder = self.app.store.folder(self.pid)
+        cache = self.app.store.root / "game-cache"
+        installed = execution_neoforge.RUNTIME["installedId"]
+        self.enterContext(patch.object(self.app.experience, "prepare_game_wardrobe", return_value={"ready": True}))
+        seen = {}
+
+        def install_runtime(version, loader, actual_cache, folder, status):
+            self.assertEqual((version, loader, actual_cache), ("1.21.1", "neoforge", cache))
+            write_fixture(cache)
+            game._atomic_json(folder / game.STAMP, {
+                "version": version, "loader": loader, "loader_version": "21.1.267",
+                "id": installed, "cache": str(cache.resolve()),
+                "java": str(cache / "runtime" / "java.exe"),
+            })
+            return installed
+
+        def supported_factory(app, prepared, run_id, profile_id, slot):
+            with patch.object(main.sys, "platform", "win32"), \
+                    patch.object(main.platform, "machine", return_value="AMD64"):
+                factory = self.actual_execution_factory(app, prepared, run_id, profile_id, slot)
+            self.assertIsNotNone(factory)
+            return factory
+
+        def spawn_private_command(command, **kwargs):
+            self.assertIn(execution_neoforge.MAIN_CLASS, command)
+            directory, = (self.app.store.root / execution_lifecycle.DIRECTORY).iterdir()
+            inputs = directory / "inputs"
+            manifest = json.loads((directory / "revision.json").read_text("utf-8"))
+            rows = {row["sourcePath"]: row for row in manifest["files"]}
+            classpath = [Path(p) for p in command[command.index("-cp") + 1].split(os.pathsep)]
+            modules = [Path(p) for p in command[command.index("-p") + 1].split(os.pathsep)]
+            self.assertEqual(len(modules), 8)
+            self.assertTrue(set(modules) <= set(classpath))
+            self.assertIn("-DlibraryDirectory=" + str(inputs / "l"), command)
+            for source in (CLIENT, FIXTURE_LIBRARY, *execution_neoforge.MODULE_SOURCES,
+                           *execution_neoforge.LOADER_SOURCES):
+                private = inputs / rows[source]["path"]
+                self.assertEqual(private.name, Path(source).name)
+                self.assertEqual(private.read_bytes(), (cache / source).read_bytes())
+            for source, target in zip(execution_neoforge.MODULE_SOURCES, modules):
+                self.assertEqual(target, inputs / rows[source]["path"])
+                self.assertEqual(classpath.count(target), 1)
+            for source in execution_neoforge.LOADER_SOURCES:
+                self.assertEqual(rows[source]["path"], "l/" + source.removeprefix("libraries/"))
+            self.assertEqual(command[0], str(cache / "runtime" / "java.exe"))
+            self.assertEqual(command[command.index("--gameDir") + 1], str(self.folder))
+            self.assertEqual(command[command.index("--assetsDir") + 1], str(cache / "assets"))
+            owner = json.loads((directory / "owner.json").read_text("utf-8"))
+            self.assertEqual(owner["state"], "spawn-pending")
+            self.assertIsNone(owner["process"])
+            self.assertFalse(manifest["shareable"])
+            self.assertFalse(manifest["coverage"]["complete"])
+            source = execution_neoforge.LOADER_SOURCES[0]
+            private = inputs / rows[source]["path"]
+            seen.update(directory=directory, source=source, private=private, raw=private.read_bytes())
+            process = REAL_POPEN([sys.executable, "-c", "import time; time.sleep(120)"], **kwargs)
+            self.children.append(process)
+            return process
+
+        self.installs.side_effect = install_runtime
+        self.spawn.side_effect = spawn_private_command
+        with patch.object(game, "_minecraft_command", new=self.actual_minecraft_command), \
+                patch.object(main.App, "_execution_factory", new=supported_factory), \
+                patch.object(platform, "architecture", return_value=("64bit", "")), \
+                patch.dict(os.environ, {key: "" for key in (
+                    "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH", "MOD_CLASSES")}):
+            result = self.play()
+            self.assertTrue(result["ok"], result)
+            row, = self.rows()
+            self.assertEqual(row["runtime"], execution_neoforge.RUNTIME)
+            self.assertEqual(row["execution"]["status"], "isolated")
+            self.assertEqual(row["compatibility"], "unconfirmed")
+            (cache / seen["source"]).write_bytes(b"shared processor output changed after launch")
+            self.app.close(timeout=3)
+            self.assertIsNone(self.children[0].poll())
+            reopened = self.new_app(self.app.store.root)
+            restored, = self.rows(reopened)
+            self.assertEqual(restored["execution"], row["execution"])
+            self.assertEqual(restored["runId"], row["runId"])
+            self.assertEqual(seen["private"].read_bytes(), seen["raw"])
+            with reopened.coordinator.operation():
+                next_run = reopened.coordinator.claim(self.pid, concurrent=True)
+                try:
+                    self.assertEqual(reopened.coordinator.run_slot(next_run), 1)
+                finally:
+                    reopened.coordinator.release(next_run)
+
     def test_compact_state_and_read_only_comparison_expose_no_private_launch_data(self):
         self.app.store.set("mode", "direct")
         self.app.account = {"name": "AccountPlayer", "id": "a" * 32, "access_token": "private-online-token"}

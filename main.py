@@ -582,10 +582,16 @@ class App:
 
     def _execution_factory(self, prepared, run_id, profile_id, slot):
         # The implementation is exercised on both CI hosts; automatic product
-        # use is initially limited to built-in Fabric on Windows x64.
+        # use stays limited to reviewed built-in launch recipes on Windows x64.
         if (self.run_snapshots is None or sys.platform != "win32"
                 or platform.machine().lower() not in {"amd64", "x86_64"}
-                or sys.maxsize <= 2**32 or prepared.loader != "fabric"):
+                or sys.maxsize <= 2**32):
+            return None
+        if prepared.loader == "neoforge":
+            from launcher import execution_neoforge
+            if not execution_neoforge.supports_runtime(prepared.runtime_identity()):
+                return None
+        elif prepared.loader != "fabric":
             return None
         from launcher import execution_lifecycle
         return lambda: execution_lifecycle.begin(

@@ -1452,12 +1452,12 @@ def launch_local(
 
 
 def _execution_command(installed, original_cache, frozen_metadata, options):
-    """Use frozen version JSON while retaining the original Java installation.
+    """Build from frozen version JSON and select the original managed Java.
 
     The selected launch adapter maps classpath, module and loader-library paths
-    from this private metadata root to its retained inputs. Java, instance files
-    and per-run natives keep their existing owners; --assetsDir is restored to
-    the shared asset cache by the revision preparer.
+    from this private metadata root to its retained inputs. A reviewed Java
+    image may then be copied by the revision preparer. Instance files and
+    per-run natives keep their owners; --assetsDir uses the shared asset cache.
     """
     import minecraft_launcher_lib as mc
 
@@ -1558,7 +1558,7 @@ def _start_java(
     try:
         if execution_factory is not None:
             from . import execution_revision
-            status("Подготавливаются отдельные библиотеки запуска…")
+            status("Подготавливаются отдельные файлы запуска…")
             lease = execution_factory()
             # These exact environment values are also passed to Popen. A later
             # process-global environment change cannot inject a new classpath.
@@ -1569,10 +1569,15 @@ def _start_java(
                 return [arg.replace("${clientid}", client_id).replace("${auth_xuid}", xuid)
                         for arg in _execution_command(installed, cache, frozen, options)]
             try:
-                revision = execution_revision.prepare(
-                    lease.directory, cache, revision_command,
-                    runtime=prepared.runtime_identity(), environment=child_environment,
-                )
+                # Serialize the complete read/copy against our managed runtime
+                # updater. The retained copies, not this lock, protect a JVM
+                # after preparation and after launcher exit.
+                with _install_lock(cache):
+                    revision = execution_revision.prepare(
+                        lease.directory, cache, revision_command,
+                        runtime=prepared.runtime_identity(), environment=child_environment,
+                        managed_java=not bool(record.get("java")),
+                    )
             except execution_revision.UnsupportedExecutionRevision:
                 # Unsupported command forms retain ordinary Play. Corrupt
                 # inputs and I/O failures deliberately do not enter this path.
@@ -1636,7 +1641,7 @@ def _start_java(
             with starter if starter is not None else nullcontext():
                 if starter is not None:
                     from .windows_spawn import SpawnFailure
-                    lease.arm_suspended(revision)
+                    lease.arm_suspended(revision, runtime_image=revision.runtime_image)
                     # Any unclassified exception after this boundary retains
                     # inputs and natives. Native startup supplies explicit
                     # proof only when no child exists or its owned handle exited.
@@ -1655,6 +1660,11 @@ def _start_java(
                 else:
                     if lease is not None:
                         lease.arm(revision)
+                        # Popen can raise after CreateProcess already returned
+                        # a child (for example while closing inherited pipe
+                        # handles). No returned Python object is not no-child
+                        # proof. Keep the /1 pending and all owned inputs.
+                        cleanup_safe = False
                     process = subprocess.Popen(
                         command,
                         cwd=instance,
@@ -1672,6 +1682,8 @@ def _start_java(
         if process is None:
             if cleanup_safe:
                 discard_unstarted()
+            else:
+                raise RuntimeError("Запуск Java не подтверждён. Подготовленные файлы сохранены.") from None
             raise RuntimeError(
                 "Исполняемый файл Java не найден. Проверь подключение и снова нажми «Играть» для восстановления файлов."
             ) from None

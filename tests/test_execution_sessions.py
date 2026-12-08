@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from launcher import execution_lifecycle as execution
-from launcher import sessions
+from launcher import run_snapshots, sessions
 from launcher.sessions import SessionCoordinator, atomic_json, process_identity
 
 
@@ -79,6 +79,88 @@ class ExecutionSessionTests(unittest.TestCase):
         self.assertEqual(rows[0]["process"], self.owner)
         self.assertEqual(rows[0]["stage"], "game")
         self.assertEqual(coordinator.snapshot()["runningCounts"], {self.profile: 1})
+
+    def runtime_child(self, coordinator, run):
+        lease = self.lease(coordinator, run)
+        lease.arm_suspended(SimpleNamespace(directory=lease.directory, revision_id="c" * 64,
+                                            manifest={"files": [{"size": 12}]}), runtime_image=True)
+        child = self.self_process()
+        child.identity = dict(self.owner)
+        self.assertTrue(lease.bind_suspended(child))
+        self.assertTrue(lease.attach(child))
+        return lease, child
+
+    def assert_runtime_card(self, coordinator, run):
+        runs = coordinator.active_runs()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["runId"], run)
+        self.assertEqual(runs[0]["execution"]["scope"], "classpath-java")
+        state = run_snapshots.RunSnapshots(self.root).state(runs)
+        self.assertEqual(len(state["runs"]), 1)
+        card = state["runs"][0]
+        self.assertEqual(card["execution"], {"status": "isolated", "scope": "classpath-java",
+                         "revisionId": "c" * 64, "fileCount": 1, "byteCount": 12})
+        self.assertEqual(card["capture"], "unavailable")
+        self.assertFalse(card["shareable"])
+        self.assertEqual(card["compatibility"], "unconfirmed")
+        self.assertNotIn('"pid"', json.dumps(state))
+        self.assertNotIn('"birth"', json.dumps(state))
+        self.assertNotIn(str(self.root), json.dumps(state))
+        self.assertEqual(coordinator.snapshot()["runningCounts"], {self.profile: 1})
+
+    def test_runtime_receipt_reaches_card_through_matching_session_merge(self):
+        coordinator = self.coordinator()
+        with coordinator.operation():
+            run = coordinator.claim(self.profile, concurrent=True)
+            _, child = self.runtime_child(coordinator, run)
+            coordinator.attach(run, child)
+        coordinator.supplemental_runs = lambda: execution.active_runs(self.root)
+        self.assert_runtime_card(coordinator, run)
+        self.assertNotIn("execution", json.loads(coordinator.path.read_text())["profiles"][run])
+
+    def reopened_runtime(self, *, lose_session):
+        previous = self.coordinator()
+        with previous.operation():
+            run = previous.claim(self.profile, concurrent=True)
+            lease, child = self.runtime_child(previous, run)
+            previous.attach(run, child)
+        previous.close()
+        if lose_session:
+            for path in (self.root / "launcher-sessions").glob("*.json"):
+                path.unlink()
+        reopened = self.coordinator()
+        reopened.supplemental_runs = lambda: execution.active_runs(self.root)
+        self.assertNotEqual(reopened.session, execution._read(lease.directory)["session"])
+        self.assert_runtime_card(reopened, run)
+        with reopened.operation():
+            another = reopened.claim(self.profile, concurrent=True)
+        self.assertEqual(reopened.run_slot(another), 1)
+
+    def test_reopened_card_keeps_runtime_receipt_from_previous_launcher_session(self):
+        self.reopened_runtime(lose_session=False)
+
+    def test_lost_session_card_recovers_runtime_receipt_from_execution_journal(self):
+        self.reopened_runtime(lose_session=True)
+
+    def test_runtime_card_still_requires_reviewed_scope_and_known_live_game(self):
+        coordinator = self.coordinator()
+        run = "b" * 32
+        self.runtime_child(coordinator, run)
+        original = execution.active_runs(self.root)[0]
+        self.assertEqual(original["execution"]["scope"], "classpath-java")
+        cases = [
+            {**original, "execution": {**original["execution"], "scope": "whole-game"}},
+            {**original, "execution": {**original["execution"], "path": "C:/private/java.exe"}},
+            {**original, "stage": "preparing"},
+            {**original, "processAlive": False},
+            {**original, "process": {**original["process"], "birth": "unknown"}},
+        ]
+        for supplied in cases:
+            with self.subTest(supplied=supplied):
+                coordinator.supplemental_runs = lambda: [supplied]
+                state = run_snapshots.RunSnapshots(self.root).state(coordinator.active_runs())
+                self.assertEqual(state["runs"][0]["execution"], {"status": "unconfirmed"})
+                self.assertNotIn("private", json.dumps(state))
 
     def test_lost_session_record_does_not_reuse_surviving_child_workspace(self):
         previous = self.coordinator()

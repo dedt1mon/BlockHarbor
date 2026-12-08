@@ -176,7 +176,8 @@ class SharedHandoffCorpusTests(unittest.TestCase):
         path = Path(__file__).parent / "fixtures" / "execution-handoff.json"
         corpus = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(corpus["format"], "BlockHarborExecutionHandoffCases/1")
-        self.assertGreaterEqual(len(corpus["cases"]), 64)
+        self.assertGreaterEqual(len(corpus["cases"]), 96)
+        self.assertGreaterEqual(sum(case["name"].startswith("runtime-") for case in corpus["cases"]), 32)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             for index, case in enumerate(corpus["cases"]):

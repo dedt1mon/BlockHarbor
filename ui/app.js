@@ -785,11 +785,12 @@ function runSnapshotExecution(row) {
   if (row.capture === "preparing") return "";
   const value = row.execution;
   const isolated = value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 5 &&
-    value.status === "isolated" && value.scope === "classpath" &&
+    value.status === "isolated" && ["classpath", "classpath-java"].includes(value.scope) &&
     typeof value.revisionId === "string" && /^[a-f0-9]{64}$/.test(value.revisionId) &&
     Number.isInteger(value.fileCount) && value.fileCount >= 1 && value.fileCount <= 4096 &&
     Number.isSafeInteger(value.byteCount) && value.byteCount >= 0 && value.byteCount <= 8 * 1024 ** 3;
-  const label = isolated ? bhAppText("Отдельные библиотеки запуска") : bhAppText("Изоляция библиотек не подтверждена");
+  const label = isolated ? bhAppText(value.scope === "classpath-java"
+    ? "Отдельные Java и библиотеки" : "Отдельные библиотеки запуска") : bhAppText("Изоляция библиотек не подтверждена");
   return '<p class="note" data-run-execution="' + (isolated ? 'isolated' : 'unconfirmed') + '">' + esc(label) + '</p>';
 }
 function capturedRunSnapshots() {
@@ -858,7 +859,7 @@ function runSnapshotsPanel() {
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
       esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
     '<p class="note">' + esc(runSnapshotNotice()) + (rows.length ? ' ' +
-      esc(bhAppText("Отдельные библиотеки не закрепляют Java, моды и мир игры.")) : '') + '</p></section>';
+      esc(bhAppText("Моды, настройки и мир игры пока не закреплены.")) : '') + '</p></section>';
 }
 
 function showRunSnapshotCopy(runId, snapshotId) {

@@ -15,6 +15,28 @@
     "ja": "起動ライブラリを分離",
     "ar": "مكتبات تشغيل منفصلة"
   },
+  "Отдельные Java и библиотеки": {
+    "en": "Separate Java and libraries",
+    "de": "Separate Java-Umgebung und Bibliotheken",
+    "es": "Java y bibliotecas independientes",
+    "fr": "Java et bibliothèques séparés",
+    "pt-BR": "Java e bibliotecas separados",
+    "pl": "Oddzielna Java i biblioteki",
+    "zh-CN": "独立的 Java 和库",
+    "ja": "分離した Java とライブラリ",
+    "ar": "Java ومكتبات منفصلة"
+  },
+  "Запуск Java не подтверждён. Подготовленные файлы сохранены.": {
+    "en": "Java startup could not be confirmed. The prepared files have been retained.",
+    "de": "Der Java-Start konnte nicht bestätigt werden. Die vorbereiteten Dateien wurden aufbewahrt.",
+    "es": "No se pudo confirmar el inicio de Java. Se han conservado los archivos preparados.",
+    "fr": "Le démarrage de Java n’a pas pu être confirmé. Les fichiers préparés ont été conservés.",
+    "pt-BR": "Não foi possível confirmar a inicialização do Java. Os arquivos preparados foram preservados.",
+    "pl": "Nie udało się potwierdzić uruchomienia Javy. Przygotowane pliki zostały zachowane.",
+    "zh-CN": "无法确认 Java 是否已启动。已保留准备好的文件。",
+    "ja": "Java の起動を確認できませんでした。準備済みのファイルは保持されています。",
+    "ar": "تعذّر تأكيد بدء Java. تم الاحتفاظ بالملفات المُجهّزة."
+  },
   "Изоляция библиотек не подтверждена": {
     "en": "Library isolation is unconfirmed",
     "de": "Isolierung der Bibliotheken nicht bestätigt",
@@ -26,27 +48,27 @@
     "ja": "ライブラリの分離は未確認です",
     "ar": "لم يتم تأكيد عزل المكتبات"
   },
-  "Отдельные библиотеки не закрепляют Java, моды и мир игры.": {
-    "en": "Separate libraries do not freeze Java, mods or the game world.",
-    "de": "Separate Bibliotheken halten Java, Mods und die Spielwelt nicht unverändert.",
-    "es": "Las bibliotecas separadas no fijan Java, los mods ni el mundo del juego.",
-    "fr": "Les bibliothèques séparées ne figent ni Java, ni les mods, ni le monde du jeu.",
-    "pt-BR": "Bibliotecas separadas não fixam Java, mods nem o mundo do jogo.",
-    "pl": "Oddzielne biblioteki nie zamrażają Javy, modów ani świata gry.",
-    "zh-CN": "独立的库不会固定 Java、模组和游戏世界。",
-    "ja": "ライブラリの分離では、Java、Mod、ゲームワールドは固定されません。",
-    "ar": "المكتبات المنفصلة لا تمنع تغيّر Java أو المودات أو عالم اللعبة."
+  "Моды, настройки и мир игры пока не закреплены.": {
+    "en": "Mods, settings and the game world are not frozen yet.",
+    "de": "Mods, Einstellungen und die Spielwelt sind noch nicht unveränderlich gesichert.",
+    "es": "Los mods, la configuración y el mundo del juego aún no están fijados.",
+    "fr": "Les mods, les réglages et le monde du jeu ne sont pas encore figés.",
+    "pt-BR": "Mods, configurações e o mundo do jogo ainda não estão fixados.",
+    "pl": "Mody, ustawienia i świat gry nie są jeszcze utrwalone.",
+    "zh-CN": "模组、设置和游戏世界尚未固定。",
+    "ja": "Mod、設定、ゲームワールドはまだ固定されていません。",
+    "ar": "لم يتم تثبيت ملفات المودات والإعدادات وعالم اللعبة بعد."
   },
-  "Подготавливаются отдельные библиотеки запуска…": {
-    "en": "Preparing separate launch libraries…",
-    "de": "Separate Startbibliotheken werden vorbereitet…",
-    "es": "Preparando bibliotecas de inicio separadas…",
-    "fr": "Préparation des bibliothèques de lancement séparées…",
-    "pt-BR": "Preparando bibliotecas de inicialização separadas…",
-    "pl": "Przygotowywanie oddzielnych bibliotek uruchomienia…",
-    "zh-CN": "正在准备独立的启动库…",
-    "ja": "分離した起動ライブラリを準備中…",
-    "ar": "جارٍ تجهيز مكتبات تشغيل منفصلة…"
+  "Подготавливаются отдельные файлы запуска…": {
+    "en": "Preparing separate launch files…",
+    "de": "Separate Startdateien werden vorbereitet…",
+    "es": "Preparando archivos de inicio independientes…",
+    "fr": "Préparation des fichiers de lancement séparés…",
+    "pt-BR": "Preparando arquivos de inicialização separados…",
+    "pl": "Przygotowywanie oddzielnych plików uruchomienia…",
+    "zh-CN": "正在准备独立的启动文件…",
+    "ja": "分離した起動ファイルを準備中…",
+    "ar": "جارٍ تجهيز ملفات تشغيل منفصلة…"
   },
   "Этот способ запуска использует обычные библиотеки.": {
     "en": "This launch method uses the standard library files.",

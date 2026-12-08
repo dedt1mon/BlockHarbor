@@ -55,10 +55,10 @@ def _known(identity):
 
 
 def _execution(value):
-    """Project only a confirmed, bounded classpath summary, never its paths."""
+    """Project only reviewed, bounded execution scopes, never their paths."""
     if (not isinstance(value, dict)
             or set(value) != {"status", "scope", "revisionId", "fileCount", "byteCount"}
-            or value["status"] != "isolated" or value["scope"] != "classpath"
+            or value["status"] != "isolated" or value["scope"] not in ("classpath", "classpath-java")
             or not isinstance(value["revisionId"], str) or not _HASH.fullmatch(value["revisionId"])
             or type(value["fileCount"]) is not int or not 1 <= value["fileCount"] <= execution_revision.MAX_FILES
             or type(value["byteCount"]) is not int or not 0 <= value["byteCount"] <= execution_revision.MAX_TOTAL):

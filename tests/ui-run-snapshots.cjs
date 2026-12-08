@@ -178,12 +178,25 @@ test("execution status distinguishes confirmed classpaths without claiming a fro
   const html = h.run("runSnapshotsPanel()");
   assert.equal((html.match(/data-run-execution="isolated"/g) || []).length, 2);
   assert.match(html, /Отдельные библиотеки запуска/);
-  assert.match(html, /Отдельные библиотеки не закрепляют Java, моды и мир игры/);
+  assert.match(html, /Моды, настройки и мир игры пока не закреплены/);
   assert.doesNotMatch(html, /f{64}|classpath|8192|Изоляция библиотек не подтверждена/);
   h.state.runSnapshots.runs = [row(0)];
   const legacy = h.run("runSnapshotsPanel()");
   assert.match(legacy, /data-run-execution="unconfirmed"/);
   assert.match(legacy, /Изоляция библиотек не подтверждена/);
+});
+
+test("a confirmed runtime scope shows private Java without widening the mod capture", () => {
+  const h = harness();
+  const execution = {status: "isolated", scope: "classpath-java", revisionId: "e".repeat(64), fileCount: 406, byteCount: 100497036};
+  h.state.runSnapshots.runs = [row(0, {execution})];
+  const html = h.run("runSnapshotsPanel()");
+  assert.match(html, /data-run-execution="isolated"/);
+  assert.match(html, /Отдельные Java и библиотеки/);
+  assert.match(html, /Моды, настройки и мир игры пока не закреплены/);
+  assert.doesNotMatch(html, /classpath-java|e{64}|100497036/);
+  h.state.runSnapshots.runs[0].execution = {...execution, scope: "java-only"};
+  assert.doesNotMatch(h.run("runSnapshotsPanel()"), /Отдельные Java и библиотеки/);
 });
 
 test("malformed execution metadata cannot claim isolated libraries or leak its values", () => {

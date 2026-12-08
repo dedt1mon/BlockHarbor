@@ -61,15 +61,19 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 	if err := json.Unmarshal(data, &corpus); err != nil {
 		t.Fatal(err)
 	}
-	if corpus.Format != "BlockHarborExecutionHandoffCases/1" || len(corpus.Cases) < 60 {
+	if corpus.Format != "BlockHarborExecutionHandoffCases/1" || len(corpus.Cases) < 96 {
 		t.Fatal("unexpected or truncated parity corpus")
 	}
 	seen := map[string]bool{}
+	runtimeCases := 0
 	for _, row := range corpus.Cases {
 		if row.Name == "" || seen[row.Name] {
 			t.Fatal("missing or duplicate parity case", row.Name)
 		}
 		seen[row.Name] = true
+		if strings.HasPrefix(row.Name, "runtime-") {
+			runtimeCases++
+		}
 		t.Run(row.Name, func(t *testing.T) {
 			calls := []string{}
 			probe := func(id identity) (bool, error) {
@@ -107,6 +111,60 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 				t.Fatalf("probed %v, wanted exactly %s", calls, *row.ExpectedProbe)
 			}
 		})
+	}
+	if runtimeCases < 32 {
+		t.Fatal("missing or truncated runtime handoff corpus")
+	}
+}
+
+func TestExecutionRuntimePendingDoesNotUseOwnerDeathAsCleanupProof(t *testing.T) {
+	root, _ := fixture(t)
+	name, row := executionHandoffFixtureRecord()
+	row["handoff"] = executionRuntimeHandoffProtocol
+	marker := path.Join("execution-revisions", name, "owner.json")
+	image := path.Join("execution-revisions", name, "inputs/r/bin/java.exe")
+	writeFixture(t, root, marker, string(executionBytes(t, row)))
+	writeFixture(t, root, image, "private runtime fixture")
+	called := false
+	if err := checkExecutionRevisions(root, func(identity) (bool, error) {
+		called = true
+		return false, nil
+	}); err == nil {
+		t.Fatal("unknown runtime creation was accepted as idle")
+	}
+	if called {
+		t.Fatal("runtime pending guessed an identity from owner death")
+	}
+	if content, err := root.ReadFile(image); err != nil || string(content) != "private runtime fixture" {
+		t.Fatal("preflight changed private executable", err)
+	}
+	for _, state := range []string{"bound", "running"} {
+		row["state"], row["process"] = state, identity{PID: 202, Birth: "456"}
+		writeFixture(t, root, marker, string(executionBytes(t, row)))
+		if err := checkExecutionRevisions(root, func(id identity) (bool, error) {
+			if id.PID != 202 {
+				t.Fatal("runtime completion probed spawner instead of bound child")
+			}
+			return true, nil
+		}); err == nil {
+			t.Fatal("live runtime child was accepted as idle")
+		}
+		if err := checkExecutionRevisions(root, func(id identity) (bool, error) {
+			if id.PID != 202 {
+				t.Fatal("runtime completion guessed a process")
+			}
+			return false, nil
+		}); err != nil {
+			t.Fatal("confirmed runtime child exit was not accepted", err)
+		}
+	}
+	row["state"], row["process"] = "finished", nil
+	writeFixture(t, root, marker, string(executionBytes(t, row)))
+	if err := checkExecutionRevisions(root, func(identity) (bool, error) {
+		t.Fatal("finished owned handle proof reopened a PID")
+		return false, nil
+	}); err != nil {
+		t.Fatal("confirmed local rollback was not accepted", err)
 	}
 }
 
@@ -295,13 +353,17 @@ func TestWindowsExecutionRevisionUsesNativeBirthNotOnlyPID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"v1-running", "v2-spawn-pending", "v2-bound", "v2-running"} {
+	for _, scenario := range []string{"v1-running", "v2-spawn-pending", "v2-bound", "v2-running", "runtime-bound", "runtime-running"} {
 		t.Run(scenario, func(t *testing.T) {
 			name, row := executionFixtureRecord()
-			if strings.HasPrefix(scenario, "v2-") {
+			if strings.HasPrefix(scenario, "v2-") || strings.HasPrefix(scenario, "runtime-") {
 				name, row = executionHandoffFixtureRecord()
 			}
-			state, identityKey := strings.TrimPrefix(strings.TrimPrefix(scenario, "v1-"), "v2-"), "process"
+			if strings.HasPrefix(scenario, "runtime-") {
+				row["handoff"] = executionRuntimeHandoffProtocol
+			}
+			state := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(scenario, "v1-"), "v2-"), "runtime-")
+			identityKey := "process"
 			if state == "spawn-pending" {
 				identityKey = "owner"
 			}

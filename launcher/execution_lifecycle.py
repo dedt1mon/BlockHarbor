@@ -1,10 +1,11 @@
-"""Own private classpath copies across launcher and game process lifetimes.
+"""Own private launch inputs across launcher and game process lifetimes.
 
 The caller serializes preparation, pruning and destructive checks with the
 session coordinator's operation lock. No Python-held handle is a lease on a
 surviving JVM. Legacy pending records remain conservative. The Windows suspended
-handoff records a child's exact handle identity before permitting execution;
-only its explicitly versioned pending state proves non-use after spawner exit.
+handoff records a child's exact handle identity before permitting execution.
+Only the original JAR-only pending protocol proves non-use after spawner exit;
+a private executable can already be mapped before its identity is published.
 These records describe ownership, not filesystem immutability or shareability.
 """
 
@@ -28,6 +29,7 @@ MARKER = "owner.json"
 FORMAT = "BlockHarborExecutionLease/1"
 SUSPENDED_FORMAT = "BlockHarborExecutionLease/2"
 SUSPENDED_HANDOFF = "win32-suspended-job/1"
+RUNTIME_SUSPENDED_HANDOFF = "win32-suspended-runtime/1"
 MAX_REVISIONS = 2048
 MAX_RECORD = 8192
 MAX_TREE_ENTRIES = 100_000
@@ -136,7 +138,7 @@ def _read(directory):
         "preparing", "spawn-pending", "running", "finished"}
     if (set(row) != fields or not isinstance(row.get("format"), str)
             or row.get("format") not in {FORMAT, SUSPENDED_FORMAT}
-            or (suspended and (row.get("handoff") != SUSPENDED_HANDOFF
+            or (suspended and (row.get("handoff") not in (SUSPENDED_HANDOFF, RUNTIME_SUSPENDED_HANDOFF)
                                or not _windows_identity(row.get("owner"))))
             or row.get("leaseId") != directory.name
             or any(row.get(key) != value for key, value in binding.items())
@@ -181,10 +183,13 @@ def _idle(row):
         return _probe(row["process"]) == "dead"
     if row["state"] == "preparing":
         return _probe(row["owner"]) == "dead"
-    if row["state"] == "spawn-pending" and row["format"] == SUSPENDED_FORMAT:
+    if (row["state"] == "spawn-pending" and row["format"] == SUSPENDED_FORMAT
+            and row["handoff"] == SUSPENDED_HANDOFF):
         # This exact protocol never resumes a child before durable bound. Its
         # direct spawner is the owner; no independent resume-helper can survive
-        # it. This proves non-use, not the absence of a suspended kernel object.
+        # it. This proves non-use of private JARs, not the absence of a suspended
+        # kernel object. A private runtime image may have been mapped during
+        # CreateProcessW itself; its distinct pending tag never uses this proof.
         return _probe(row["owner"]) == "dead"
     return False
 
@@ -265,15 +270,19 @@ class RevisionLease:
         """Durably record the possibility of spawn before entering Popen."""
         self._arm(revision, suspended=False)
 
-    def arm_suspended(self, revision=None):
+    def arm_suspended(self, revision=None, *, runtime_image=False):
         """Arm only the direct, never-resumed-until-bound Windows protocol.
 
         Native preparation must already have succeeded. No ordinary Popen or
-        fallback may use this record after it is published.
+        fallback may use this record after it is published. A private runtime
+        image requires a distinct tag whose unknown pending state is retained:
+        suspension does not prove that Windows has not mapped its executable.
         """
-        self._arm(revision, suspended=True)
+        if type(runtime_image) is not bool:
+            raise ValueError(_BUSY)
+        self._arm(revision, suspended=True, runtime_image=runtime_image)
 
-    def _arm(self, revision, *, suspended):
+    def _arm(self, revision, *, suspended, runtime_image=False):
         with self._lock, lifecycle.guard():
             if self._removed or self._spawned or self._row["state"] != "preparing":
                 raise ValueError(_BUSY)
@@ -291,7 +300,8 @@ class RevisionLease:
                                     "fileCount": len(files), "byteCount": sum(row["size"] for row in files)})
             row = {**self._row, "state": "spawn-pending", "revision": summary}
             if suspended:
-                row.update(format=SUSPENDED_FORMAT, handoff=SUSPENDED_HANDOFF)
+                row.update(format=SUSPENDED_FORMAT, handoff=(RUNTIME_SUSPENDED_HANDOFF
+                                                            if runtime_image else SUSPENDED_HANDOFF))
             atomic_json(self.directory / MARKER, row)
             self._row = row
             self._owned()
@@ -361,7 +371,12 @@ class RevisionLease:
                 return False
 
     def abort_before_spawn(self):
-        """Caller asserts Popen never returned a child; usable after cancellation."""
+        """Caller proves no child was created; usable after cancellation.
+
+        Merely failing to return a child is insufficient. Native startup must
+        explicitly prove no child, or use attach/discard_finished after its
+        owned process handle proves exit. Unknown creation retains the payload.
+        """
         with self._lock:
             if self._removed:
                 return True
@@ -509,7 +524,8 @@ def active_runs(root):
                          "process": row["process"], "processAlive": process_state == "alive",
                          "stage": "game" if bound else "preparing"})
             if process_state == "alive" and row["revision"] is not None:
-                base["execution"] = {"status": "isolated", "scope": "classpath", **row["revision"]}
+                scope = "classpath-java" if row.get("handoff") == RUNTIME_SUSPENDED_HANDOFF else "classpath"
+                base["execution"] = {"status": "isolated", "scope": scope, **row["revision"]}
         except (OSError, ValueError):
             pass
         runs.append(base)

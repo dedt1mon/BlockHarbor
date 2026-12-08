@@ -9,13 +9,14 @@ import tempfile
 import unittest
 import zipfile
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import minecraft_launcher_lib as mc
 
-from launcher import builtin_mods, diagnostics, execution_lifecycle, game, lifecycle, sessions
+from launcher import builtin_mods, diagnostics, execution_lifecycle, execution_revision, game, lifecycle, sessions
 
 
 class ExecutionLaunchTests(unittest.TestCase):
@@ -240,13 +241,45 @@ class ExecutionLaunchTests(unittest.TestCase):
         self.assertTrue(self.private(self.library).exists())
         self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
 
-    def test_failed_legacy_abort_also_retains_native_dlls(self):
-        self.spawn.side_effect = FileNotFoundError("missing Java")
+    def test_failed_precreate_abort_also_retains_native_dlls(self):
+        def capture(_):
+            raise OSError("precreate capture failed")
         with patch.object(execution_lifecycle.RevisionLease, "abort_before_spawn", return_value=False):
-            with self.assertRaisesRegex(RuntimeError, "Java не найден"):
-                self.launch()
+            with self.assertRaisesRegex(OSError, "precreate capture failed"):
+                self.launch(capture=capture)
+        self.spawn.assert_not_called()
         self.assertTrue(self.private(self.library).exists())
         self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
+
+    def test_legacy_exception_after_child_creation_retains_unknown_pending_and_natives(self):
+        created = []
+        def spawn(*args, **kwargs):
+            pending = execution_lifecycle._read(self.leases[0].directory)
+            self.assertEqual(pending["format"], execution_lifecycle.FORMAT)
+            self.assertEqual(pending["state"], "spawn-pending")
+            # Model the stdlib Windows boundary: CreateProcess succeeds, then
+            # closing the parent's stdio/thread handles raises before Popen
+            # returns. There is a live child but no returned owned handle.
+            created.append(self.process)
+            raise OSError("post-create handle cleanup failed")
+        self.spawn.side_effect = spawn
+        with patch.object(execution_lifecycle.RevisionLease, "abort_before_spawn") as abort:
+            with self.assertRaisesRegex(OSError, "post-create handle cleanup failed"):
+                self.launch()
+        abort.assert_not_called()
+        self.assertEqual(created, [self.process])
+        self.assertIsNone(created[0].poll())
+        self.assertTrue(self.private(self.library).exists())
+        self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
+        pending = execution_lifecycle._read(self.leases[0].directory)
+        self.assertEqual(pending["state"], "spawn-pending")
+        self.assertIsNone(pending["process"])
+        # Neither a dead parent nor absence of a returned process converts
+        # this old-format unknown outcome into a proof safe for pruning.
+        with patch.object(execution_lifecycle, "process_identity", return_value=None):
+            self.assertEqual(execution_lifecycle.prune(self.root), 0)
+            with self.assertRaises(ValueError):
+                execution_lifecycle.require_idle(self.root)
 
     def test_actual_builder_binds_classpath_and_log_but_keeps_java_world_and_assets(self):
         self.assertIs(self.launch(), self.process)
@@ -266,6 +299,42 @@ class ExecutionLaunchTests(unittest.TestCase):
         self.assertEqual(owner["state"], "running")
         self.assertEqual(owner["process"], sessions.process_identity(os.getpid()))
         self.assertGreater(owner["revision"]["fileCount"], 0)
+
+    def test_revision_preparation_holds_managed_cache_lock_and_enables_default_java(self):
+        prepare = execution_revision.prepare
+        observed = []
+        def locked(*args, **kwargs):
+            observed.append(kwargs["managed_java"])
+            with self.assertRaisesRegex(RuntimeError, "подготовка сборки"):
+                with game._install_lock(self.cache):
+                    self.fail("Managed runtime updater lock was not held")
+            return prepare(*args, **kwargs)
+        with patch.object(execution_revision, "prepare", side_effect=locked):
+            self.assertIs(self.launch(), self.process)
+        self.assertEqual(observed, [True])
+        with game._install_lock(self.cache):
+            pass
+
+    def test_explicit_java_override_cannot_opt_in_by_pointing_at_managed_path(self):
+        self.prepared = replace(self.prepared, java=self.java)
+        with patch.object(execution_revision, "prepare", wraps=execution_revision.prepare) as prepare:
+            self.assertIs(self.launch(), self.process)
+        self.assertIs(prepare.call_args.kwargs["managed_java"], False)
+
+    def test_runtime_image_decision_reaches_native_journal_before_create(self):
+        def start(bind):
+            row = execution_lifecycle._read(self.leases[0].directory)
+            self.assertEqual(row["handoff"], execution_lifecycle.RUNTIME_SUSPENDED_HANDOFF)
+            self.assertEqual(row["state"], "spawn-pending")
+            self.assertIs(bind(self.process), True)
+            return self.process
+        self.use_native(start)
+        # This test isolates forwarding the preparer's decision. Actual image
+        # copying and the resulting decision are covered by runtime tests.
+        with patch.object(execution_revision.PreparedRevision, "runtime_image", property(lambda self: True)):
+            self.assertIs(self.launch(), self.process)
+        self.assertEqual(execution_lifecycle._read(self.leases[0].directory)["state"], "running")
+        self.assertEqual(execution_lifecycle.active_runs(self.root)[0]["execution"]["scope"], "classpath-java")
 
     def test_command_metadata_stays_frozen_when_original_changes_during_build(self):
         original = game._execution_command
@@ -351,12 +420,14 @@ class ExecutionLaunchTests(unittest.TestCase):
         self.assertEqual(marker["state"], "spawn-pending")
         self.assertTrue(self.private(self.library).exists())
 
-    def test_failed_popen_cleans_armed_revision_and_natives(self):
+    def test_failed_popen_keeps_armed_revision_and_natives_without_no_child_proof(self):
         self.spawn.side_effect = FileNotFoundError("missing fixture Java")
-        with self.assertRaisesRegex(RuntimeError, "Java не найден"):
+        with self.assertRaisesRegex(RuntimeError, "Запуск Java не подтверждён.*файлы сохранены") as caught:
             self.launch()
-        self.assertFalse(self.leases[0].directory.exists())
-        self.assertEqual(list((self.instance / ".blockharbor-natives").glob("launch-*")), [])
+        self.assertNotIn(str(self.cache), str(caught.exception))
+        self.assertTrue(self.private(self.library).exists())
+        self.assertEqual(execution_lifecycle._read(self.leases[0].directory)["state"], "spawn-pending")
+        self.assertTrue(list((self.instance / ".blockharbor-natives").glob("launch-*")))
 
     def test_post_spawn_context_failure_never_deletes_live_inputs_or_loses_popen(self):
         @contextmanager

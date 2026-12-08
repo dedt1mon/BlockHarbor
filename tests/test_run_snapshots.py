@@ -154,6 +154,16 @@ class RunSnapshotTests(unittest.TestCase):
         for private in (str(self.root), '"pid"', '"birth"', "12345", '"files"'):
             self.assertNotIn(private, raw)
 
+    def test_reviewed_runtime_scope_survives_projection_without_claiming_mod_compatibility(self):
+        execution = {"status": "isolated", "scope": "classpath-java", "revisionId": "d" * 64,
+                     "fileCount": 406, "byteCount": 100497036}
+        row = self.row(self.active(execution=execution, ownerLive=False))
+        self.assertEqual(row["execution"], execution)
+        self.assertEqual(row["capture"], "unavailable")
+        self.assertFalse(row["shareable"])
+        self.assertEqual(row["compatibility"], "unconfirmed")
+        self.assertIsNot(row["execution"], execution)
+
     def test_execution_scope_requires_known_live_game_identity(self):
         execution = {"status": "isolated", "scope": "classpath", "revisionId": "d" * 64,
                      "fileCount": 4, "byteCount": 8192}

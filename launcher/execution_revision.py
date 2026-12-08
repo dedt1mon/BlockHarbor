@@ -1,8 +1,9 @@
 """Independent local inputs for narrowly supported Fabric and NeoForge launches.
 
-This is not an immutable JVM or world. Java, gameDirectory, mods, assets and
-per-run native extraction keep their existing owners. A separate lifecycle
-service owns the parent directory and preserves it while its JVM can use it.
+This is not an immutable game or world. One reviewed managed Java image can
+join the private inputs; gameDirectory, mods, assets and per-run native
+extraction keep their existing owners. A separate lifecycle service owns the
+parent directory and preserves it while its JVM can use it.
 """
 
 from __future__ import annotations
@@ -406,7 +407,8 @@ def _copy(cache, inputs, source_relative, relative, kind, maximum, *, index_exce
     source = _path(cache, source_relative)
     target = _path(inputs, relative, create=True)
     with target.open("xb") as output:
-        hashes = run_manifest._read_file(source, output=output, maximum=maximum)
+        hashes = run_manifest._read_file(source, output=output, maximum=maximum,
+                                         private=kind == "java-runtime")
         output.flush()
         os.fsync(output.fileno())
     _ordinary(target, private=True)
@@ -461,6 +463,11 @@ class PreparedRevision:
     def manifest(self):
         return json.loads(self._raw)
 
+    @property
+    def runtime_image(self):
+        """A code-owned preparation decision, never inferred from argv text."""
+        return self.manifest["coverage"].get("java") == "independent-managed-image"
+
     def verify(self):
         """Recheck our copies, never the source cache, outside the spawn guard."""
         lifecycle.check()
@@ -485,7 +492,8 @@ class PreparedRevision:
         lifecycle.check()
 
 
-def prepare(directory, cache, command_builder, *, runtime, classpath_separator=None, environment=None):
+def prepare(directory, cache, command_builder, *, runtime, classpath_separator=None, environment=None,
+            managed_java=False):
     """Freeze metadata first, then bind private copies to the command it builds.
 
     directory belongs to execution_lifecycle and may contain its owner.json.
@@ -493,6 +501,8 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
     error. After success the caller owns retention, including all spawn races.
     """
     lifecycle.check()
+    if type(managed_java) is not bool:
+        raise ValueError("Некорректный выбор управляемой Java.")
     runtime = _runtime(runtime)
     environment = os.environ if environment is None else environment
     if not isinstance(environment, Mapping):
@@ -547,6 +557,18 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
             if logging_index is not None:
                 command[logging_index] = _LOGGING + str(inputs / logging)
             command = tuple(command)
+        java_plan = None
+        if managed_java:
+            from . import execution_java
+            # Loader adapters must inspect the original executable first. A
+            # private executable is introduced only after their argv checks.
+            java_plan = execution_java.plan(cache, inputs, command, runtime, managed_java=True,
+                                             environment=environment)
+            if java_plan is not None:
+                selections = [*selections, *java_plan.selections]
+                command = java_plan.command
+                coverage["java"] = "independent-managed-image"
+                extra["javaRuntime"] = java_plan.manifest
         run_manifest._validate_paths([row["sourcePath"] for row in rows] + [source for source, _, _ in selections])
         run_manifest._validate_paths([row["path"] for row in rows] + [name for _, name, _ in selections])
         _windows_command(command)
@@ -566,14 +588,21 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
             raise _error("общий размер файлов превышает лимит.")
         if sum(sizes) + 64 * 1024 > shutil.disk_usage(directory).free:
             raise _error("недостаточно места для отдельной копии библиотек.")
+        if java_plan is not None:
+            java_plan.recheck_source()
         for (source, name, kind), size in zip(selections, sizes):
             options = {}
             if runtime["loader"] == "neoforge" and source in execution_neoforge.INDEX_EXCEPTIONS:
                 options["index_exception"] = execution_neoforge.INDEX_EXCEPTIONS[source]
             row = _copy(cache, inputs, source, name, kind, min(size, MAX_TOTAL - total), **options)
+            if java_plan is not None and kind == "java-runtime":
+                java_plan.validate_copied(row)
             rows.append(row)
             total += row["size"]
-        manifest = {"format": FORMAT, "scope": "independent-classpath", "runtime": runtime,
+        if java_plan is not None:
+            java_plan.recheck_source()
+        scope = "independent-classpath-and-java" if java_plan is not None else "independent-classpath"
+        manifest = {"format": FORMAT, "scope": scope, "runtime": runtime,
                     "shareable": False, "compatibility": "unconfirmed", "coverage": coverage,
                     "mainClass": main_class, "classpath": classpath, "logging": logging,
                     "files": sorted(rows, key=lambda row: row["path"]), **extra}

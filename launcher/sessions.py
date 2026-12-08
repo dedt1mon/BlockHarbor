@@ -721,7 +721,7 @@ class SessionCoordinator:
                              if run.get("process") == process or run.get("process") is None or process is None), None)
             execution = None
             if (isinstance(supplied, dict) and set(supplied) == {"status", "scope", "revisionId", "fileCount", "byteCount"}
-                    and supplied.get("status") == "isolated" and supplied.get("scope") == "classpath"
+                    and supplied.get("status") == "isolated" and supplied.get("scope") in ("classpath", "classpath-java")
                     and isinstance(supplied.get("revisionId"), str) and re.fullmatch(r"[a-f0-9]{64}", supplied["revisionId"])
                     and type(supplied.get("fileCount")) is int and 1 <= supplied["fileCount"] <= 4096
                     and type(supplied.get("byteCount")) is int and 0 <= supplied["byteCount"] <= 8 * 1024**3

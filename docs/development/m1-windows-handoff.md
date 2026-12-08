@@ -20,6 +20,8 @@
 
 Нативный механизм требует Windows 10 или новее; [JOB_LIST поддерживается с Windows 10 / Server 2016](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute). Если отсутствие возможности определено до попытки создания ребёнка, применяется прежний `Popen` с журналом **/1**. Обычный `Popen` никогда не выполняется под новым **/2 pending**. Ошибка после начала нативного создания не запускает второй экземпляр через fallback.
 
+Уточнение при реализации [M1f](m1-managed-java.md): после входа в этот Popen fallback любое исключение без полученного process handle оставляет `/1 pending`, private inputs и natives. Исключение конструктора может возникнуть уже после успешного `CreateProcessW`, поэтому оно не является доказательством отсутствия ребёнка и не разрешает локальный `abort_before_spawn`. Отдельный новый runtime tag M1f также не наследует описанное ниже разрешение очистки старого JAR-only pending.
+
 ## Порядок передачи владения
 
 Подготовка создаёт безымянный Job Object с временным `KILL_ON_JOB_CLOSE`. Он назначается через `PROC_THREAD_ATTRIBUTE_JOB_LIST` непосредственно при `CreateProcessW`, а главный поток создаётся с `CREATE_SUSPENDED`. [Microsoft описывает назначение job до выполнения начального потока](https://devblogs.microsoft.com/oldnewthing/20230209-00/?p=107812); [CREATE_SUSPENDED удерживает главный поток до ResumeThread](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags).

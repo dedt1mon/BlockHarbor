@@ -19,6 +19,7 @@ import (
 const executionLeaseFormat = "BlockHarborExecutionLease/1"
 const executionHandoffFormat = "BlockHarborExecutionLease/2"
 const executionHandoffProtocol = "win32-suspended-job/1"
+const executionRuntimeHandoffProtocol = "win32-suspended-runtime/1"
 const executionLeaseLimit = 2048
 const executionRecordLimit = 8192
 
@@ -117,7 +118,7 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 	if err != nil {
 		return err
 	}
-	var format, lease, profile, run, session, state string
+	var format, lease, profile, run, session, state, handoff string
 	var savedSlot int
 	if json.Unmarshal(row["format"], &format) != nil ||
 		json.Unmarshal(row["leaseId"], &lease) != nil || lease != name ||
@@ -131,9 +132,8 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 	}
 	suspended := format == executionHandoffFormat
 	if suspended {
-		var handoff string
 		if len(row) != len(fields)+1 || json.Unmarshal(row["handoff"], &handoff) != nil ||
-			handoff != executionHandoffProtocol || state == "preparing" {
+			(handoff != executionHandoffProtocol && handoff != executionRuntimeHandoffProtocol) || state == "preparing" {
 			return executionUnconfirmed()
 		}
 	} else if format != executionLeaseFormat || len(row) != len(fields) {
@@ -172,8 +172,11 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 		// whose birth could no longer be queried. No PID was guessed.
 		return nil
 	case "spawn-pending":
-		if !suspended {
-			// Old Popen journals cannot prove that the child never ran.
+		if !suspended || handoff != executionHandoffProtocol {
+			// Old Popen journals cannot prove that the child never ran. A
+			// private runtime executable can already be mapped inside
+			// CreateProcessW before bound, even though its thread is suspended.
+			// Neither pending protocol permits recovery based on owner death.
 			return executionUnconfirmed()
 		}
 		// This exact protocol never resumes before publishing bound. Once

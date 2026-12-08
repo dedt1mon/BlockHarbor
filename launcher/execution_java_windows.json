@@ -1,0 +1,3316 @@
+{
+  "component": "java-runtime-delta",
+  "directories": [
+    "bin",
+    "bin/server",
+    "conf",
+    "conf/management",
+    "conf/security",
+    "conf/security/policy",
+    "conf/security/policy/limited",
+    "conf/security/policy/unlimited",
+    "legal",
+    "legal/java.base",
+    "legal/java.compiler",
+    "legal/java.datatransfer",
+    "legal/java.desktop",
+    "legal/java.instrument",
+    "legal/java.logging",
+    "legal/java.management",
+    "legal/java.management.rmi",
+    "legal/java.naming",
+    "legal/java.net.http",
+    "legal/java.prefs",
+    "legal/java.rmi",
+    "legal/java.scripting",
+    "legal/java.se",
+    "legal/java.security.jgss",
+    "legal/java.security.sasl",
+    "legal/java.smartcardio",
+    "legal/java.sql",
+    "legal/java.sql.rowset",
+    "legal/java.transaction.xa",
+    "legal/java.xml",
+    "legal/java.xml.crypto",
+    "legal/jdk.accessibility",
+    "legal/jdk.attach",
+    "legal/jdk.charsets",
+    "legal/jdk.compiler",
+    "legal/jdk.crypto.cryptoki",
+    "legal/jdk.crypto.ec",
+    "legal/jdk.crypto.mscapi",
+    "legal/jdk.dynalink",
+    "legal/jdk.editpad",
+    "legal/jdk.hotspot.agent",
+    "legal/jdk.httpserver",
+    "legal/jdk.incubator.vector",
+    "legal/jdk.internal.ed",
+    "legal/jdk.internal.jvmstat",
+    "legal/jdk.internal.le",
+    "legal/jdk.internal.opt",
+    "legal/jdk.internal.vm.ci",
+    "legal/jdk.internal.vm.compiler",
+    "legal/jdk.internal.vm.compiler.management",
+    "legal/jdk.jartool",
+    "legal/jdk.javadoc",
+    "legal/jdk.jcmd",
+    "legal/jdk.jconsole",
+    "legal/jdk.jdeps",
+    "legal/jdk.jdi",
+    "legal/jdk.jdwp.agent",
+    "legal/jdk.jfr",
+    "legal/jdk.jlink",
+    "legal/jdk.jpackage",
+    "legal/jdk.jshell",
+    "legal/jdk.jsobject",
+    "legal/jdk.jstatd",
+    "legal/jdk.localedata",
+    "legal/jdk.management",
+    "legal/jdk.management.agent",
+    "legal/jdk.management.jfr",
+    "legal/jdk.naming.dns",
+    "legal/jdk.naming.rmi",
+    "legal/jdk.net",
+    "legal/jdk.nio.mapmode",
+    "legal/jdk.random",
+    "legal/jdk.sctp",
+    "legal/jdk.security.auth",
+    "legal/jdk.security.jgss",
+    "legal/jdk.unsupported",
+    "legal/jdk.unsupported.desktop",
+    "legal/jdk.xml.dom",
+    "legal/jdk.zipfs",
+    "lib",
+    "lib/jfr",
+    "lib/security"
+  ],
+  "executable": "bin/java.exe",
+  "files": [
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-console-l1-1-0.dll",
+      "sha1": "fc7b39ea653d61f0e04faf229404b05c0c003753",
+      "sha256": "6f7890c0e81b4b9aa878e989d3b605a23460a300699fc5728fceefa7a57ea594",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/fc7b39ea653d61f0e04faf229404b05c0c003753/api-ms-win-core-console-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-console-l1-2-0.dll",
+      "sha1": "081e87bc5b31499c88179d4c83ebcbb321d4b724",
+      "sha256": "f87af633c22cf30abc4638bfc4201cdad537c577f596e22d3a8d67d53cbc3cab",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/081e87bc5b31499c88179d4c83ebcbb321d4b724/api-ms-win-core-console-l1-2-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-datetime-l1-1-0.dll",
+      "sha1": "4b22c0b18ec15ffe24746b5fe3628fae5fe7aacb",
+      "sha256": "f3ef6683bcfe70f96b2a56a6bbaad35ab7cf07c87a9815efb05201acc48a228f",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/4b22c0b18ec15ffe24746b5fe3628fae5fe7aacb/api-ms-win-core-datetime-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-debug-l1-1-0.dll",
+      "sha1": "ace90b2c80cb9bfff85d4872d7e15c2761939dbc",
+      "sha256": "69933d5003b42aecfd12d47fcd0531554e25a088949c847d10a50791d2f38e9c",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/ace90b2c80cb9bfff85d4872d7e15c2761939dbc/api-ms-win-core-debug-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-errorhandling-l1-1-0.dll",
+      "sha1": "2392b5db4a87f87793bf3d6df5a849187bd2f9ba",
+      "sha256": "3c5d7dda90a93e4de57f29d78c6aa8c415d8036b1720c431db8a52a04b0974a7",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/2392b5db4a87f87793bf3d6df5a849187bd2f9ba/api-ms-win-core-errorhandling-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-fibers-l1-1-0.dll",
+      "sha1": "97b8bf42f400484997875e00f97d43767a91af5f",
+      "sha256": "ee1a13bbc99ce1cbb4eac1c43711268a345da28dfb8d366e4737d87aef3a3a60",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/97b8bf42f400484997875e00f97d43767a91af5f/api-ms-win-core-fibers-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-file-l1-1-0.dll",
+      "sha1": "b8b14d8341fc5ec8362b83aa241e829ebaad7b3c",
+      "sha256": "75da00bfa26bd700a5c06b514d478bc50b47b7c7ed95d46048dec794a37e2ae8",
+      "size": 26168,
+      "url": "https://piston-data.mojang.com/v1/objects/b8b14d8341fc5ec8362b83aa241e829ebaad7b3c/api-ms-win-core-file-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-file-l1-2-0.dll",
+      "sha1": "fae6e0da1c755072074d4ab81846f106fc9a7ec3",
+      "sha256": "3af8d793fdad6896eba8ca69862a84d6cf7f18a55b5966241ad2b94ea20cd2f5",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/fae6e0da1c755072074d4ab81846f106fc9a7ec3/api-ms-win-core-file-l1-2-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-file-l2-1-0.dll",
+      "sha1": "2e6d6d269a4963008250e74a4c742b99d056e1c6",
+      "sha256": "a569ce7cd3cdbb4faf17f0ddbb945dcbd627251af93657fb654914611ea40f06",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/2e6d6d269a4963008250e74a4c742b99d056e1c6/api-ms-win-core-file-l2-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-handle-l1-1-0.dll",
+      "sha1": "1ed0ed6131b2057bfd09e8ba7eecd8006656cc52",
+      "sha256": "76c42f52672d2c169f88e82c67359c0b12e134b916bc7b91281ee0473740ca06",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/1ed0ed6131b2057bfd09e8ba7eecd8006656cc52/api-ms-win-core-handle-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-heap-l1-1-0.dll",
+      "sha1": "aeeb66103012a917f7a0cc9b9e35851f493c9e8c",
+      "sha256": "c54a9aa6b9a44880d73a9aefe555b6d975fca7c3d8c735a4989d421f77282c53",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/aeeb66103012a917f7a0cc9b9e35851f493c9e8c/api-ms-win-core-heap-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-interlocked-l1-1-0.dll",
+      "sha1": "5a2ec61b297b1c8a9341090aef29245b0c03af4e",
+      "sha256": "2cb820741dc39b0ef50a1db9f512b90c18c186c298910a125ac348614ff75dec",
+      "size": 22072,
+      "url": "https://piston-data.mojang.com/v1/objects/5a2ec61b297b1c8a9341090aef29245b0c03af4e/api-ms-win-core-interlocked-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-libraryloader-l1-1-0.dll",
+      "sha1": "487d81e5d99dc5882f3814e5283d040a778c49f1",
+      "sha256": "02f4d3f2da6e8b6b06353a60088b99e25248da97f6044436e22c4179caa098a0",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/487d81e5d99dc5882f3814e5283d040a778c49f1/api-ms-win-core-libraryloader-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-localization-l1-2-0.dll",
+      "sha1": "fdccb22e138b58cfedb35695abc8e59fa7a8d300",
+      "sha256": "a46863d7ff5c2df9bc8495271fcb547ee8a2bbf2670fe65b436d335bb7eca694",
+      "size": 22080,
+      "url": "https://piston-data.mojang.com/v1/objects/fdccb22e138b58cfedb35695abc8e59fa7a8d300/api-ms-win-core-localization-l1-2-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-memory-l1-1-0.dll",
+      "sha1": "0befcc4b668d6da9979de47a82006379b25f3efc",
+      "sha256": "fa5f0481bb079131358d346a696fd81b834b06443301c6a0fff90aa7635a4cab",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/0befcc4b668d6da9979de47a82006379b25f3efc/api-ms-win-core-memory-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-namedpipe-l1-1-0.dll",
+      "sha1": "8adc066b41b2bfc7e51409beb22c7c2432ec44c0",
+      "sha256": "d469a828f3e001fe5c479eb862d0ea12ba01ed9b49e749ef5f7bcc67aecc2550",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/8adc066b41b2bfc7e51409beb22c7c2432ec44c0/api-ms-win-core-namedpipe-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-processenvironment-l1-1-0.dll",
+      "sha1": "74f674d1a837a74a1ff61ccba96b57a3dae15c80",
+      "sha256": "4a477f1c1cf983b2765c96a16f6bb69d8c876752bac7799e57612d0d59054bf8",
+      "size": 22080,
+      "url": "https://piston-data.mojang.com/v1/objects/74f674d1a837a74a1ff61ccba96b57a3dae15c80/api-ms-win-core-processenvironment-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-processthreads-l1-1-0.dll",
+      "sha1": "071217fdddf180ef7c10a0568e81ebe5388818fd",
+      "sha256": "33e8179e4faaa68c11c15aa19410fd452aabe3c1ce4bf78310b5c3406c4fce51",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/071217fdddf180ef7c10a0568e81ebe5388818fd/api-ms-win-core-processthreads-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-processthreads-l1-1-1.dll",
+      "sha1": "911a2c14667f7356c83c47ce5bce7f11aadd0876",
+      "sha256": "51a5ad5cda843ed132aedfcbe71b30480c6f06492db2c8b4d41c9d83039f41fe",
+      "size": 22072,
+      "url": "https://piston-data.mojang.com/v1/objects/911a2c14667f7356c83c47ce5bce7f11aadd0876/api-ms-win-core-processthreads-l1-1-1.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-profile-l1-1-0.dll",
+      "sha1": "fb530757ca855486de85da309231de845fbe89d3",
+      "sha256": "57b664739eaeb771ad37a9dd8d143ee02f35e87bd3418124a1c7bc734576dde0",
+      "size": 22080,
+      "url": "https://piston-data.mojang.com/v1/objects/fb530757ca855486de85da309231de845fbe89d3/api-ms-win-core-profile-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-rtlsupport-l1-1-0.dll",
+      "sha1": "59bc185478523b9a8bfae0f05289e8483edefbb1",
+      "sha256": "f2af9e03d4ae7d3554ce8c3140b3f2428c41c4ea5fb618f9a7020b1ddb10cd5a",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/59bc185478523b9a8bfae0f05289e8483edefbb1/api-ms-win-core-rtlsupport-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-string-l1-1-0.dll",
+      "sha1": "17fae7bb7e74651dc14cb8fa858ee1ba47d6a90c",
+      "sha256": "68a11f254690280d07301768b50082810d9cb634db8419481710f082f633c5c6",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/17fae7bb7e74651dc14cb8fa858ee1ba47d6a90c/api-ms-win-core-string-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-synch-l1-1-0.dll",
+      "sha1": "1106d9944acdc55662ce89c1a16f17b3cdeb83c2",
+      "sha256": "74dcbd77fb82c127ff94c9a5ccb41f5792b92fb016146526df698c06f9029f37",
+      "size": 22072,
+      "url": "https://piston-data.mojang.com/v1/objects/1106d9944acdc55662ce89c1a16f17b3cdeb83c2/api-ms-win-core-synch-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-synch-l1-2-0.dll",
+      "sha1": "3ff8cb9e5e44e2963c7faacdc3b1e6f6554994dc",
+      "sha256": "45adfc83e6f51f61938a39c8bd32b023c3117cb4c2367507323db801948be961",
+      "size": 22072,
+      "url": "https://piston-data.mojang.com/v1/objects/3ff8cb9e5e44e2963c7faacdc3b1e6f6554994dc/api-ms-win-core-synch-l1-2-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-sysinfo-l1-1-0.dll",
+      "sha1": "6b5b1d5422c120d3faffbfd1fea55034d217fda6",
+      "sha256": "e38daa4b686e7c9484861480134057d736a52561e7404d8bf702960010d5fd44",
+      "size": 22080,
+      "url": "https://piston-data.mojang.com/v1/objects/6b5b1d5422c120d3faffbfd1fea55034d217fda6/api-ms-win-core-sysinfo-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-timezone-l1-1-0.dll",
+      "sha1": "804484806642d23fce94b832524f974e688e2a85",
+      "sha256": "4cae166923fd0214aae1c182ae7bf84e20a734d371c99ef311f84dc08b86b453",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/804484806642d23fce94b832524f974e688e2a85/api-ms-win-core-timezone-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-core-util-l1-1-0.dll",
+      "sha1": "ccf4e2cbe984d5508bcdbb5bff74470a07d45e28",
+      "sha256": "a0e81d74ec1a3ac52182b7b1e4e6b8f0d281c3c199ad9170cc41e9ce215cd9d6",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/ccf4e2cbe984d5508bcdbb5bff74470a07d45e28/api-ms-win-core-util-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-conio-l1-1-0.dll",
+      "sha1": "a65e15907caf1b1c6922d702c6ccf941072ef101",
+      "sha256": "b001fcb06409364abadc7468eed0db9f34236cc2f13afcaee449c59d367c7477",
+      "size": 22080,
+      "url": "https://piston-data.mojang.com/v1/objects/a65e15907caf1b1c6922d702c6ccf941072ef101/api-ms-win-crt-conio-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-convert-l1-1-0.dll",
+      "sha1": "7a751ac05a8d3cbd0e1ecb30e0984fc269e1904a",
+      "sha256": "74d774baddae333c610329a7b48d06155ea81968c66a02cf21e70dcf035b6646",
+      "size": 26192,
+      "url": "https://piston-data.mojang.com/v1/objects/7a751ac05a8d3cbd0e1ecb30e0984fc269e1904a/api-ms-win-crt-convert-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-environment-l1-1-0.dll",
+      "sha1": "ff9121a3672df119c3c87ec0c729868444bbc462",
+      "sha256": "b4531ca15b74f9db810a2e5f8a013a4702e46f35c58d05360d012879f0d70934",
+      "size": 22048,
+      "url": "https://piston-data.mojang.com/v1/objects/ff9121a3672df119c3c87ec0c729868444bbc462/api-ms-win-crt-environment-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-filesystem-l1-1-0.dll",
+      "sha1": "236c18719e14f018078f810b6b88740bc5d62d94",
+      "sha256": "6209397239aac843334cbf9cc519b0fbebd85e4c9b1b81a9d754dbecf6170a09",
+      "size": 22080,
+      "url": "https://piston-data.mojang.com/v1/objects/236c18719e14f018078f810b6b88740bc5d62d94/api-ms-win-crt-filesystem-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-heap-l1-1-0.dll",
+      "sha1": "6a625a225df6e89eac3ec8b6f871efdc535fa3fd",
+      "sha256": "f9f20943a75cc585ef0fc944394e7c8aefff30cc0fd6332bac63d409fac5b5ad",
+      "size": 22080,
+      "url": "https://piston-data.mojang.com/v1/objects/6a625a225df6e89eac3ec8b6f871efdc535fa3fd/api-ms-win-crt-heap-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-locale-l1-1-0.dll",
+      "sha1": "f0f146055b4b2fb49f7f95af4039be50e5709bd8",
+      "sha256": "78824396dba84529eb207ebb6c65658a4c3a169ecfda88fc0d05cf8fdcab1f62",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/f0f146055b4b2fb49f7f95af4039be50e5709bd8/api-ms-win-crt-locale-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-math-l1-1-0.dll",
+      "sha1": "3088e82fac8e2b44a8709dfc5a7c0046525a4c8d",
+      "sha256": "fb53ebbb0fe0255a38b09bffb9278126cc0ef6c4a18e163ee99ec8cb8f8ddf1e",
+      "size": 30272,
+      "url": "https://piston-data.mojang.com/v1/objects/3088e82fac8e2b44a8709dfc5a7c0046525a4c8d/api-ms-win-crt-math-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-multibyte-l1-1-0.dll",
+      "sha1": "3cceac017e70263f206cd6b4b4276d0e127ea1d5",
+      "sha256": "5587061c78546ebca29e283a5f34c7837b8f4bb0ff7cc9284ef315efd481ff1a",
+      "size": 30288,
+      "url": "https://piston-data.mojang.com/v1/objects/3cceac017e70263f206cd6b4b4276d0e127ea1d5/api-ms-win-crt-multibyte-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-private-l1-1-0.dll",
+      "sha1": "9e49f2026e0b1688aca479f3c2882050f46770c2",
+      "sha256": "cad359145c6273e24fce1a731c16cd0c67b317ca133f882a347143a80d999ac7",
+      "size": 75328,
+      "url": "https://piston-data.mojang.com/v1/objects/9e49f2026e0b1688aca479f3c2882050f46770c2/api-ms-win-crt-private-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-process-l1-1-0.dll",
+      "sha1": "13d531b5a2ffe1afffab4d7a50e43ca910b2dbd0",
+      "sha256": "3991360bc2435b4efa5c5c478dd3282d13a90bb86236ee5fad9160259b2e4375",
+      "size": 22056,
+      "url": "https://piston-data.mojang.com/v1/objects/13d531b5a2ffe1afffab4d7a50e43ca910b2dbd0/api-ms-win-crt-process-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-runtime-l1-1-0.dll",
+      "sha1": "2f3c52d94d82879abc06df81189dc31a2c918194",
+      "sha256": "90cb7f11ccb1d87f6147506344e566b9b04085198b647b81c594f4d3da924923",
+      "size": 26168,
+      "url": "https://piston-data.mojang.com/v1/objects/2f3c52d94d82879abc06df81189dc31a2c918194/api-ms-win-crt-runtime-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-stdio-l1-1-0.dll",
+      "sha1": "a449d6a448ebc7d46fe1e072213ec368c69d7114",
+      "sha256": "36af1cd1db8b87582bf60b176fadd6572b615a23acf8f12c2eea862405bf494f",
+      "size": 26152,
+      "url": "https://piston-data.mojang.com/v1/objects/a449d6a448ebc7d46fe1e072213ec368c69d7114/api-ms-win-crt-stdio-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-string-l1-1-0.dll",
+      "sha1": "9ad4416f3357414b1b6e4acea51565c5e1272620",
+      "sha256": "5a545cf2e76b0eceab67fe430875730558fafaa02929d6acacad5b9d62a6a640",
+      "size": 26176,
+      "url": "https://piston-data.mojang.com/v1/objects/9ad4416f3357414b1b6e4acea51565c5e1272620/api-ms-win-crt-string-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-time-l1-1-0.dll",
+      "sha1": "d88906f20fd2feb2392897b968544a193947fa69",
+      "sha256": "32a7a6f2ad1c80bfa02719aeefabdd3595ed168cfd95877106a4d83e871f9e50",
+      "size": 22096,
+      "url": "https://piston-data.mojang.com/v1/objects/d88906f20fd2feb2392897b968544a193947fa69/api-ms-win-crt-time-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/api-ms-win-crt-utility-l1-1-0.dll",
+      "sha1": "2430c7d745758e30cef3f08a35d8db68858cc01d",
+      "sha256": "4db3bb2ff93d64bb87a26e39eab1c4a30060eb52328f8948bd4373c6f3f9b07f",
+      "size": 22072,
+      "url": "https://piston-data.mojang.com/v1/objects/2430c7d745758e30cef3f08a35d8db68858cc01d/api-ms-win-crt-utility-l1-1-0.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/attach.dll",
+      "sha1": "fe6ba349630eea4817149912853a8020d02d4693",
+      "sha256": "b3a34952369c583b91c7537b81a842b37125f8177b7e7132f89031e08bff78ad",
+      "size": 29496,
+      "url": "https://piston-data.mojang.com/v1/objects/fe6ba349630eea4817149912853a8020d02d4693/attach.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/awt.dll",
+      "sha1": "65fd47b39ff98d4a3672ee6423415f975c09f25c",
+      "sha256": "a042848d575aba009f4fa1681f2bfc75acc4fc48760d4d494497d9e395403cb7",
+      "size": 1498936,
+      "url": "https://piston-data.mojang.com/v1/objects/65fd47b39ff98d4a3672ee6423415f975c09f25c/awt.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/dt_shmem.dll",
+      "sha1": "be4169a894eeecb8962246033c6b33d11f4f0e6a",
+      "sha256": "f00d1aae7e3e878dddf7e90ef87a2ab89665b25ef51166f83ca24c5d562d5a0b",
+      "size": 37176,
+      "url": "https://piston-data.mojang.com/v1/objects/be4169a894eeecb8962246033c6b33d11f4f0e6a/dt_shmem.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/dt_socket.dll",
+      "sha1": "4f8b9bd2d22aa0e5382cf49f701a2d4ca97b8ff5",
+      "sha256": "1da0f470c4d8b600a34bd89d820eba25953518d9eaa9436728eb4d562539dd86",
+      "size": 36152,
+      "url": "https://piston-data.mojang.com/v1/objects/4f8b9bd2d22aa0e5382cf49f701a2d4ca97b8ff5/dt_socket.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/extnet.dll",
+      "sha1": "eccd4cc8ce56530b1bc803bb5023b93a60bc7418",
+      "sha256": "e55645be7680e4a0f83d6fd58597c77677a55e7a1c79b22546463e9f0a4e98f5",
+      "size": 24376,
+      "url": "https://piston-data.mojang.com/v1/objects/eccd4cc8ce56530b1bc803bb5023b93a60bc7418/extnet.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/fontmanager.dll",
+      "sha1": "85d546550ecbf6c6c70a4b855dae0da2d624345d",
+      "sha256": "c9370a1a7f7a047c2557703b32f02bea69a7601908f482002d54843b3beb0971",
+      "size": 1024824,
+      "url": "https://piston-data.mojang.com/v1/objects/85d546550ecbf6c6c70a4b855dae0da2d624345d/fontmanager.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/freetype.dll",
+      "sha1": "25bdb7f7096bd46b491d2be0b270dde0187c5de6",
+      "sha256": "ae92e7e3dcae2e6dc9763095a8d0062b050eed6500041120103e55f941623bd8",
+      "size": 574264,
+      "url": "https://piston-data.mojang.com/v1/objects/25bdb7f7096bd46b491d2be0b270dde0187c5de6/freetype.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/instrument.dll",
+      "sha1": "e62c5b670fcbb89411fbd49667951698a8050e48",
+      "sha256": "886a9d17eda2da961f00a038f5ccba5f487e8f679b9d03b6add1d8b9e7f8bee2",
+      "size": 52536,
+      "url": "https://piston-data.mojang.com/v1/objects/e62c5b670fcbb89411fbd49667951698a8050e48/instrument.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/j2gss.dll",
+      "sha1": "f4d6eee710c779df12f0dbcc12525cc2d98f2714",
+      "sha256": "3dc0417a937f7114fd77831adf8525cf31e5b3a0857f6d254e0e229f313f579e",
+      "size": 51552,
+      "url": "https://piston-data.mojang.com/v1/objects/f4d6eee710c779df12f0dbcc12525cc2d98f2714/j2gss.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/j2pcsc.dll",
+      "sha1": "ba7241aba43e543c7f22f513247f70d9ef1808fe",
+      "sha256": "f8ea4e9b9b457adca2f7216e68264b73cf803eefcc6e8d07677f731521f209dc",
+      "size": 26424,
+      "url": "https://piston-data.mojang.com/v1/objects/ba7241aba43e543c7f22f513247f70d9ef1808fe/j2pcsc.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/j2pkcs11.dll",
+      "sha1": "a035ae8e56ccb4028415b9ec795f29503e2d45d4",
+      "sha256": "0f4b36e1813619616db9a31f8102f30a90919a8742dbd1eba733f4297ee0406e",
+      "size": 83768,
+      "url": "https://piston-data.mojang.com/v1/objects/a035ae8e56ccb4028415b9ec795f29503e2d45d4/j2pkcs11.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jaas.dll",
+      "sha1": "5042f85d56b5f13bd82fb4e8ae1881df891a4be6",
+      "sha256": "31804f84c439485a74a5af4f814c6d2c3c6967ad3df293155d867a3e8b06fa6a",
+      "size": 28472,
+      "url": "https://piston-data.mojang.com/v1/objects/5042f85d56b5f13bd82fb4e8ae1881df891a4be6/jaas.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jabswitch.exe",
+      "sha1": "c3748e420107dc048a6d0e993dde320dc8a43f3a",
+      "sha256": "34fab9515b219a5d05ebe7cdfb4df17fe67d2ad4f877d9f1386c85ca45307941",
+      "size": 44880,
+      "url": "https://piston-data.mojang.com/v1/objects/c3748e420107dc048a6d0e993dde320dc8a43f3a/jabswitch.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jaccessinspector.exe",
+      "sha1": "bf8d3f8fae2b6486441ff38050a9a94b638625d0",
+      "sha256": "43b2bc6b90290c94e130e15405a38e606977bc4d099100cb9283449d7b57ad88",
+      "size": 105856,
+      "url": "https://piston-data.mojang.com/v1/objects/bf8d3f8fae2b6486441ff38050a9a94b638625d0/jaccessinspector.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jaccesswalker.exe",
+      "sha1": "fefca1f01b49717dc352f9aa2675a43739b4c340",
+      "sha256": "d071118d5ecdc029fed992ae290b2c40f40f26c41f8ea1b3179462f4404a5263",
+      "size": 71040,
+      "url": "https://piston-data.mojang.com/v1/objects/fefca1f01b49717dc352f9aa2675a43739b4c340/jaccesswalker.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jar.exe",
+      "sha1": "f2b3b3201fbbee35e45938115f6123dfe5f80716",
+      "sha256": "99d4dea384d52da8a5a2f65e97ac59638b57d51c52b44d6de59690388ef9542b",
+      "size": 23896,
+      "url": "https://piston-data.mojang.com/v1/objects/f2b3b3201fbbee35e45938115f6123dfe5f80716/jar.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jarsigner.exe",
+      "sha1": "37e8f6b54b2196c03631b8b8ee4cdae97301109b",
+      "sha256": "72420a4a1f66af583de020bc7f88beed123a1028e1749cdd5b4606b452c59572",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/37e8f6b54b2196c03631b8b8ee4cdae97301109b/jarsigner.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/java.dll",
+      "sha1": "4e6ef80899803b31af7fa2ba6991781f505bcbc7",
+      "sha256": "a679317004bc67613827820f44382496acde48c5f91ae643ccfca0fa61b4849e",
+      "size": 123704,
+      "url": "https://piston-data.mojang.com/v1/objects/4e6ef80899803b31af7fa2ba6991781f505bcbc7/java.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/java.exe",
+      "sha1": "769d71b6231ebf0ea1ce4c31e67b3cce73cd8d08",
+      "sha256": "0a3e449ccda6d2608b8adecc37bf3252a5791a6588c28897bf60fc3aa94b5410",
+      "size": 50008,
+      "url": "https://piston-data.mojang.com/v1/objects/769d71b6231ebf0ea1ce4c31e67b3cce73cd8d08/java.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/javaaccessbridge.dll",
+      "sha1": "94ae2d177fc12979f6e8feb0f767ca2ca6657a48",
+      "sha256": "9a803c8023877289c04f25004d36a9b977393d519f46616eae8b2a3249372262",
+      "size": 309048,
+      "url": "https://piston-data.mojang.com/v1/objects/94ae2d177fc12979f6e8feb0f767ca2ca6657a48/javaaccessbridge.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/javac.exe",
+      "sha1": "fc7ccf751be332a7a7cc632433c2e95fa3a1ff86",
+      "sha256": "af4a1bd9ddf35fa0de96bfb95af5d9b32ff1ac648312919b4d3d48152611d981",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/fc7ccf751be332a7a7cc632433c2e95fa3a1ff86/javac.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/javadoc.exe",
+      "sha1": "ae361b3bc4184a12b01845885a50b743cb9ebea7",
+      "sha256": "08eaa822072548f13b8676c2bcefa9eac76e746dd85e2141fc26e21083b4d3f1",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/ae361b3bc4184a12b01845885a50b743cb9ebea7/javadoc.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/javajpeg.dll",
+      "sha1": "b60b9f52d3170c43ca9ac928b9bcf69be54a1df1",
+      "sha256": "b46f9a2fffe3f454f41abf6616df04eaf52815df056fb9c7ce7ec875325dd866",
+      "size": 182072,
+      "url": "https://piston-data.mojang.com/v1/objects/b60b9f52d3170c43ca9ac928b9bcf69be54a1df1/javajpeg.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/javap.exe",
+      "sha1": "566b1460482d4e375f0758bfd45a76e9327e1dd8",
+      "sha256": "7b815120c9f6c3d117bb913d37e4989ffaa339a6db05a4de19c1eeda8b44b65c",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/566b1460482d4e375f0758bfd45a76e9327e1dd8/javap.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/javaw.exe",
+      "sha1": "485640218320df96d2d67209d36c78569ad31398",
+      "sha256": "7b1817203c64e3e8568e3690383c0012933f9f7eaf8f9b18ceb63ecc6f5558bb",
+      "size": 50048,
+      "url": "https://piston-data.mojang.com/v1/objects/485640218320df96d2d67209d36c78569ad31398/javaw.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jawt.dll",
+      "sha1": "d33ceb67542a2219a397dbb01abc3c1d24f6faf1",
+      "sha256": "093133f08d1ae77d9e36a9af482e7de16bfa8dbd7a03bbc3cb25b236539c5f57",
+      "size": 21344,
+      "url": "https://piston-data.mojang.com/v1/objects/d33ceb67542a2219a397dbb01abc3c1d24f6faf1/jawt.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jcmd.exe",
+      "sha1": "e8a51b14cec1e89db6da39ae5f50851e9202d694",
+      "sha256": "011cb1873b065078be74f2061168b0ac0311738eab83833d1dd2fdc5766afc25",
+      "size": 23896,
+      "url": "https://piston-data.mojang.com/v1/objects/e8a51b14cec1e89db6da39ae5f50851e9202d694/jcmd.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jconsole.exe",
+      "sha1": "97b228d11e295f7a0d5d1ff5d51b9a2545ba90b5",
+      "sha256": "1a0eed04b4e4ff35269874c353f69b56db02eb1866600cd97b7e50716fd21a1d",
+      "size": 24400,
+      "url": "https://piston-data.mojang.com/v1/objects/97b228d11e295f7a0d5d1ff5d51b9a2545ba90b5/jconsole.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jdb.exe",
+      "sha1": "7ce31f3cfdc88d5ba6b36710058782826228459c",
+      "sha256": "b1e6c935982bb9d473e7361a1d51c07acbcbd2dae84227f8bf803c3ac9666b9e",
+      "size": 23896,
+      "url": "https://piston-data.mojang.com/v1/objects/7ce31f3cfdc88d5ba6b36710058782826228459c/jdb.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jdeprscan.exe",
+      "sha1": "faa4d70006bb619f78942feb301f7e41b95b0d49",
+      "sha256": "8045f09cabe905a9eacd016d35d3d77bfba96bb7d5483b63e08012d4cdc660cc",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/faa4d70006bb619f78942feb301f7e41b95b0d49/jdeprscan.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jdeps.exe",
+      "sha1": "9c4997fbe0364dc3ea9b26470e3ed97a5f530f0c",
+      "sha256": "b99342537e63a60f926a33cad7a089dc1e8c7972fd44b3c10b2ecd474d980e2e",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/9c4997fbe0364dc3ea9b26470e3ed97a5f530f0c/jdeps.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jdwp.dll",
+      "sha1": "619831e2bedcbbdac1a8f0ac3c1a5a407066e04a",
+      "sha256": "3eca9b87f9df2771fc9bb69b70c51cdcff94a7ff8dbb50affaa86025fe9a62e0",
+      "size": 237920,
+      "url": "https://piston-data.mojang.com/v1/objects/619831e2bedcbbdac1a8f0ac3c1a5a407066e04a/jdwp.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jfr.exe",
+      "sha1": "95b5e1023ca3bcbc8009393dd2e0c4fa76ce3071",
+      "sha256": "e2b0b876dbc2e1d950f75213ce894e78977d5ad8f38f6f36979e665c2cea41a0",
+      "size": 23896,
+      "url": "https://piston-data.mojang.com/v1/objects/95b5e1023ca3bcbc8009393dd2e0c4fa76ce3071/jfr.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jhsdb.exe",
+      "sha1": "7cdddc264cd9fc7b3eaba079beec279f4228ca1c",
+      "sha256": "d3c65d79d2419d415608a6b2f307310a0bc6077c3887f9e4b3cc0edad4bc04ef",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/7cdddc264cd9fc7b3eaba079beec279f4228ca1c/jhsdb.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jimage.dll",
+      "sha1": "9378242f0a0973ff9fa4fce07b0d89ed1ffc5fb4",
+      "sha256": "6ac845c7186c5d4307bc5bd7bb9e29562dbef755f804e5cb639af5f68c68f9f7",
+      "size": 34104,
+      "url": "https://piston-data.mojang.com/v1/objects/9378242f0a0973ff9fa4fce07b0d89ed1ffc5fb4/jimage.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jimage.exe",
+      "sha1": "7bdd8d71f9fd3a3e36748f908c28a44a6d69027c",
+      "sha256": "ca5d8dad7e623be9db2728edd0498a0558abf67b58f17d036a3cadeafedbe9ac",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/7bdd8d71f9fd3a3e36748f908c28a44a6d69027c/jimage.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jinfo.exe",
+      "sha1": "0bcd83afe5149f8c62e8c88db17e51e7461ae1be",
+      "sha256": "2122aa003fcb3409f608cd31240c3fb48722f6a092894952a2e75b2503234492",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/0bcd83afe5149f8c62e8c88db17e51e7461ae1be/jinfo.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jli.dll",
+      "sha1": "8039845f34dda848e8525366d1805d8e474299e7",
+      "sha256": "cfbf8baa3e10675342324589505642561b51eec1c3ae705a56a762ac4a4588fa",
+      "size": 90424,
+      "url": "https://piston-data.mojang.com/v1/objects/8039845f34dda848e8525366d1805d8e474299e7/jli.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jlink.exe",
+      "sha1": "040afd0d5bada69067d7de52a83b877663341602",
+      "sha256": "256dd68560f366b9ec7ccf50f7a7556e3d60eb1ecdaccd00cd4326018352882d",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/040afd0d5bada69067d7de52a83b877663341602/jlink.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jmap.exe",
+      "sha1": "4a295c70a5843190b310c5ca71fb91cc980f24dd",
+      "sha256": "b233ea833f6b4840d529144b84e897325de04280d24284d675190179074eb574",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/4a295c70a5843190b310c5ca71fb91cc980f24dd/jmap.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jmod.exe",
+      "sha1": "1e87ec60ce00ca456db7c44191ab36a12084f51c",
+      "sha256": "cfdd24ae995b800c73c98e033af0c3fd65d0fe1f41e853835ba324e43be22ce8",
+      "size": 23896,
+      "url": "https://piston-data.mojang.com/v1/objects/1e87ec60ce00ca456db7c44191ab36a12084f51c/jmod.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jpackage.dll",
+      "sha1": "7fe0ef441fbe3cf06c41957f48bff7542e2d0c4a",
+      "sha256": "a95d698b89e2a733b5ef7a777c211ff569a08826748e2a39b9538c51518d98a4",
+      "size": 151352,
+      "url": "https://piston-data.mojang.com/v1/objects/7fe0ef441fbe3cf06c41957f48bff7542e2d0c4a/jpackage.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jpackage.exe",
+      "sha1": "6894eb86b7354785f64d49f51210134edc8712c0",
+      "sha256": "f0e6901103ce6e037cab87db9c76440737c6a808a9b98658d3775014b252d5d6",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/6894eb86b7354785f64d49f51210134edc8712c0/jpackage.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jps.exe",
+      "sha1": "2cf1df85ca5d2952c1995ff6bcb2c29c4790f400",
+      "sha256": "38a1ceb1e0c5ff001ed6baf6b1153de177c6e338e7b6b8ccdfabceb40aaeea76",
+      "size": 23896,
+      "url": "https://piston-data.mojang.com/v1/objects/2cf1df85ca5d2952c1995ff6bcb2c29c4790f400/jps.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jrunscript.exe",
+      "sha1": "87a1d6091cd83796f804064a6d1d6b3187aeaf0d",
+      "sha256": "299006fb56712ffbcac88dcfc5efdb9da26c4299952f377b3bd3c181634a0b45",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/87a1d6091cd83796f804064a6d1d6b3187aeaf0d/jrunscript.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jshell.exe",
+      "sha1": "2d70c751c3862ee5b1e7603c54da3c74f831a46d",
+      "sha256": "7ac7d2a45242921a3b6711b945462f517a0ae57bf6155bae3db5170309ca33fe",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/2d70c751c3862ee5b1e7603c54da3c74f831a46d/jshell.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jsound.dll",
+      "sha1": "87bb9f3aadf39c0687e699828573636db7af91c4",
+      "sha256": "caf4cda9ac1c6c3044f88fb62ad18d337be33f3c119533926474dbbbfa3906e8",
+      "size": 61240,
+      "url": "https://piston-data.mojang.com/v1/objects/87bb9f3aadf39c0687e699828573636db7af91c4/jsound.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jstack.exe",
+      "sha1": "27f1b078dac4dc456c7ad41cd63ce2124cb4499c",
+      "sha256": "a67bfbe34c3b21afa7abf5d24dfbdf75391117f62195e9dd7bbe6b6e24cde0cb",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/27f1b078dac4dc456c7ad41cd63ce2124cb4499c/jstack.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jstat.exe",
+      "sha1": "6ff4e3f9617fb8fd02ea782dc0b21e3e2d969315",
+      "sha256": "52b3b06bd93e3cbd1fc06a0efe583e53444624b0ae663680303e8cf7b96201a8",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/6ff4e3f9617fb8fd02ea782dc0b21e3e2d969315/jstat.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jstatd.exe",
+      "sha1": "90faac27ab766f6b176d6206fa0764ccad51e3a6",
+      "sha256": "81018352ca49a6e0ae1070336883444953cda218912b7697b2d0efa4240a26ad",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/90faac27ab766f6b176d6206fa0764ccad51e3a6/jstatd.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/jsvml.dll",
+      "sha1": "bbbea47b64654e75e8c518fdf1b566ea6da77dba",
+      "sha256": "00568ccf990fbfb8fb28a6fc37f594130035de7617e84ce4419bbd57738a8f3c",
+      "size": 869216,
+      "url": "https://piston-data.mojang.com/v1/objects/bbbea47b64654e75e8c518fdf1b566ea6da77dba/jsvml.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/jwebserver.exe",
+      "sha1": "905c5994b55206231049d1438e80918b24c7850f",
+      "sha256": "76f5fc29d24fbc2c4cf15de4ab8a39ec1663dfa8cd2f79c6118703a7c67f0d2f",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/905c5994b55206231049d1438e80918b24c7850f/jwebserver.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/keytool.exe",
+      "sha1": "959168f3ecc25006e3bf2904765f731f866abdc3",
+      "sha256": "dfc9ad2353f7cde710663e2b342cfb03ade1c81191c7524c6ad7ce212077ae0f",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/959168f3ecc25006e3bf2904765f731f866abdc3/keytool.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/kinit.exe",
+      "sha1": "804f949230466b4c5cfc45e61418b74de0f43c30",
+      "sha256": "28113e1f6bc9a6dcdd6af68fd8c062d1c404aeba7b5c2aa4e0af9b799d6336f1",
+      "size": 24448,
+      "url": "https://piston-data.mojang.com/v1/objects/804f949230466b4c5cfc45e61418b74de0f43c30/kinit.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/klist.exe",
+      "sha1": "bafca9da19be7f4f14ed74b5430c25c3e7c15aeb",
+      "sha256": "a547a97ff262632c36225208b998a310155b94128100048de9e9e45a1e188c26",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/bafca9da19be7f4f14ed74b5430c25c3e7c15aeb/klist.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/ktab.exe",
+      "sha1": "86bb1f53b307fd1f6e705da39849e61affce6b9a",
+      "sha256": "a4acddede222a404f2b6eb1c7f410cf1f6acfbec7c47bea13956932c47713dd3",
+      "size": 23936,
+      "url": "https://piston-data.mojang.com/v1/objects/86bb1f53b307fd1f6e705da39849e61affce6b9a/ktab.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/lcms.dll",
+      "sha1": "8ed4dc974c6536b190d3dabc3b9a9adfefc29404",
+      "sha256": "c3897f415a72e7e036e51f57a689730004cce6e24fb5caff810aa37440eb3dcc",
+      "size": 262968,
+      "url": "https://piston-data.mojang.com/v1/objects/8ed4dc974c6536b190d3dabc3b9a9adfefc29404/lcms.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/le.dll",
+      "sha1": "242e4f6e4804234e0366852d8b3bc772ac69b6a7",
+      "sha256": "b3cefcaa35a3ae96d2c02fd40ed3a0f74a87353ac53241a9caee6dda74d2498e",
+      "size": 36152,
+      "url": "https://piston-data.mojang.com/v1/objects/242e4f6e4804234e0366852d8b3bc772ac69b6a7/le.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/management.dll",
+      "sha1": "8d3e911c49c7cfc2f85ea0c0405095d8a57e2462",
+      "sha256": "49a29711a5bd10b5b7d13c85d58ed95db1b71bea9f90e2c9953b4ca67b478798",
+      "size": 29496,
+      "url": "https://piston-data.mojang.com/v1/objects/8d3e911c49c7cfc2f85ea0c0405095d8a57e2462/management.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/management_agent.dll",
+      "sha1": "dd682edbbc43a3c856636042cca986723b1c0258",
+      "sha256": "ff9407b59a9440e6cb7bb5041a2183fd8f5dedb4844990380e7216b3a045a16d",
+      "size": 24376,
+      "url": "https://piston-data.mojang.com/v1/objects/dd682edbbc43a3c856636042cca986723b1c0258/management_agent.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/management_ext.dll",
+      "sha1": "1bc272aa1838cb917e761d8aa25cdc6d99afca7e",
+      "sha256": "c8737d6a90447c5cbcaa10dedf48364a6936ed662072c82dd4e6bc2694c6c982",
+      "size": 36664,
+      "url": "https://piston-data.mojang.com/v1/objects/1bc272aa1838cb917e761d8aa25cdc6d99afca7e/management_ext.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/mlib_image.dll",
+      "sha1": "18ac99376c487d91bd38c03bce0edc7038e67fc8",
+      "sha256": "c7e74ad03eef66ac6d642a8e35e247bfce6387d6b904c751a13f998122c7fd4f",
+      "size": 521016,
+      "url": "https://piston-data.mojang.com/v1/objects/18ac99376c487d91bd38c03bce0edc7038e67fc8/mlib_image.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/msvcp140.dll",
+      "sha1": "fcdc3957f57a3d3dc720641ca65c2a175b9a9e18",
+      "sha256": "8f141b4454fa78db34bc1f28c571b4da0e00cd2c43f7ad0e282f313036826aae",
+      "size": 557648,
+      "url": "https://piston-data.mojang.com/v1/objects/fcdc3957f57a3d3dc720641ca65c2a175b9a9e18/msvcp140.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/net.dll",
+      "sha1": "b3ea3a09ed576dffac3acb1e46b719df7d04188f",
+      "sha256": "c768b3cf46057f02887a03d0c04446cd8078aec045577f006f1f4984f221e622",
+      "size": 60216,
+      "url": "https://piston-data.mojang.com/v1/objects/b3ea3a09ed576dffac3acb1e46b719df7d04188f/net.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/nio.dll",
+      "sha1": "ce65729ded37866ce2529ebf9107dc9b0e2d5568",
+      "sha256": "85559aa0b82d35de05fc008e61f694fd5d0ab0cb90b74d1801bf4d2ce168529a",
+      "size": 81248,
+      "url": "https://piston-data.mojang.com/v1/objects/ce65729ded37866ce2529ebf9107dc9b0e2d5568/nio.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/prefs.dll",
+      "sha1": "fd7a57e335b1d84e7fc19514099f70f501d7059c",
+      "sha256": "4dce54a0e4c1aa7f5e51ee4a7c891751ae75acadb537076902aa270ef0ad2152",
+      "size": 25400,
+      "url": "https://piston-data.mojang.com/v1/objects/fd7a57e335b1d84e7fc19514099f70f501d7059c/prefs.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/rmi.dll",
+      "sha1": "2115cc1afa940da8e61c9bc91df50bbd0a11f1cf",
+      "sha256": "b86260af3ca3652bbdddbc2ca2ae58155ac941a8e2695cc4b6e29f31e8c77a56",
+      "size": 20832,
+      "url": "https://piston-data.mojang.com/v1/objects/2115cc1afa940da8e61c9bc91df50bbd0a11f1cf/rmi.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/rmiregistry.exe",
+      "sha1": "5acb8df93b4a10b89b10e72f089521333ced6bff",
+      "sha256": "fc62d73164401d7a5aee013a399fb2f5c38040da5246118f135c312b91857f13",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/5acb8df93b4a10b89b10e72f089521333ced6bff/rmiregistry.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/saproc.dll",
+      "sha1": "1899ecb680839d779d7557096f804f2e7678935e",
+      "sha256": "0f12531a2d9d6688dfb30cfbe00cd57bcda9717266f50d51eabd818282fa7cd2",
+      "size": 39264,
+      "url": "https://piston-data.mojang.com/v1/objects/1899ecb680839d779d7557096f804f2e7678935e/saproc.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/serialver.exe",
+      "sha1": "86976946d4fd3fa9f24f8753ac464b58f5258f16",
+      "sha256": "7edcff8ed9541da32627d720becf7ef4f268b1b42d9c9c2c180ad337f4de6a60",
+      "size": 24408,
+      "url": "https://piston-data.mojang.com/v1/objects/86976946d4fd3fa9f24f8753ac464b58f5258f16/serialver.exe"
+    },
+    {
+      "executable": true,
+      "path": "bin/server/jvm.dll",
+      "sha1": "3f5ccf4e6d3868f6ae4da1832731a127e477f566",
+      "sha256": "5fdd936877321759787951f3f2c3ff2503931d2fc57b2cb1215953fdb0241d0a",
+      "size": 14056800,
+      "url": "https://piston-data.mojang.com/v1/objects/3f5ccf4e6d3868f6ae4da1832731a127e477f566/jvm.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/splashscreen.dll",
+      "sha1": "da2b3db01521f980de2322ce114e7d910730c1b1",
+      "sha256": "e42253a149187b9fa89eff5fface8315637ccbc2ece00d7148c8e3691d925be5",
+      "size": 218424,
+      "url": "https://piston-data.mojang.com/v1/objects/da2b3db01521f980de2322ce114e7d910730c1b1/splashscreen.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/sspi_bridge.dll",
+      "sha1": "d3be462cbb0d7e76e50746c217da28fe1d0620f7",
+      "sha256": "d96d6d1ee2431fe2ff109a53520569dce708d7e7acb858229ada2ba1bb6e5aae",
+      "size": 44856,
+      "url": "https://piston-data.mojang.com/v1/objects/d3be462cbb0d7e76e50746c217da28fe1d0620f7/sspi_bridge.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/sunmscapi.dll",
+      "sha1": "146b430af6049566b95e1c7adcc7fdc7b7f6a60d",
+      "sha256": "32803c933702fdb07eaa0593559733b2d955defb851cd0fc32f031a193f7724e",
+      "size": 48952,
+      "url": "https://piston-data.mojang.com/v1/objects/146b430af6049566b95e1c7adcc7fdc7b7f6a60d/sunmscapi.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/syslookup.dll",
+      "sha1": "080bfd9a52106c631e1ea8a37580cee4e1bb4270",
+      "sha256": "16a7e3651cbb5651cb81f3ffb3f5e6a4a974e8fa72b6f1b7605e09742263f05d",
+      "size": 28472,
+      "url": "https://piston-data.mojang.com/v1/objects/080bfd9a52106c631e1ea8a37580cee4e1bb4270/syslookup.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/ucrtbase.dll",
+      "sha1": "28cbd5ac2293e7140ce505618c3d99130977c987",
+      "sha256": "ff995ea3af81fa04506421831e303d3db776bdb7bbe9e6087af8859975fcbfe0",
+      "size": 1123896,
+      "url": "https://piston-data.mojang.com/v1/objects/28cbd5ac2293e7140ce505618c3d99130977c987/ucrtbase.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/vcruntime140.dll",
+      "sha1": "d54545c13445fdc86c65c733766e9a1fccf89c78",
+      "sha256": "0205071c36c17f1efbd70178c852cb7d49985c484202752b8704b7ac6b184e60",
+      "size": 124496,
+      "url": "https://piston-data.mojang.com/v1/objects/d54545c13445fdc86c65c733766e9a1fccf89c78/vcruntime140.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/vcruntime140_1.dll",
+      "sha1": "3f1630edd84df981b54a9ed2c5acf55758621b5d",
+      "sha256": "963e45edd064545962e216c12d68071ced94dc8e11862a18f07f14eb2690a57c",
+      "size": 49744,
+      "url": "https://piston-data.mojang.com/v1/objects/3f1630edd84df981b54a9ed2c5acf55758621b5d/vcruntime140_1.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/verify.dll",
+      "sha1": "d5e62b49dc8997aae3f0cb8e9cb996dba828da6a",
+      "sha256": "442bf96d301834368a8c4027ab81275c2c4bf550c25f3cd099dafe173acf031b",
+      "size": 55648,
+      "url": "https://piston-data.mojang.com/v1/objects/d5e62b49dc8997aae3f0cb8e9cb996dba828da6a/verify.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/w2k_lsa_auth.dll",
+      "sha1": "17b983efa587249321631c95d94e5f6be5658e02",
+      "sha256": "f0586f4044e4a28746afc2839bfe84c14b95d8e21e51efd17672f434b6953128",
+      "size": 31544,
+      "url": "https://piston-data.mojang.com/v1/objects/17b983efa587249321631c95d94e5f6be5658e02/w2k_lsa_auth.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/windowsaccessbridge-64.dll",
+      "sha1": "d0898d1a75cc718473774a2208c4f466e665f1ac",
+      "sha256": "63d9a8b0e7e08e7fe2e6b9709d6938973c46e0ce731336089fa63151732902fc",
+      "size": 73056,
+      "url": "https://piston-data.mojang.com/v1/objects/d0898d1a75cc718473774a2208c4f466e665f1ac/windowsaccessbridge-64.dll"
+    },
+    {
+      "executable": true,
+      "path": "bin/zip.dll",
+      "sha1": "7e78ea8408db33107e99de13183d20c643332031",
+      "sha256": "7691b6ca9d9cee783da42b7bbed363edfd76a9705b8e285650e7b5d0b9ce08d9",
+      "size": 87392,
+      "url": "https://piston-data.mojang.com/v1/objects/7e78ea8408db33107e99de13183d20c643332031/zip.dll"
+    },
+    {
+      "executable": false,
+      "path": "conf/jaxp.properties",
+      "sha1": "2d44f54a9d0f8d41d3e932c585c4e4c56ab29d0e",
+      "sha256": "7d95c49465d0c836d608d02856d3b097934dfb5dc4bd2279affaf337d045b708",
+      "size": 7302,
+      "url": "https://piston-data.mojang.com/v1/objects/2d44f54a9d0f8d41d3e932c585c4e4c56ab29d0e/jaxp.properties"
+    },
+    {
+      "executable": false,
+      "path": "conf/logging.properties",
+      "sha1": "167808418571e9209b952188ddab2f4e62920e68",
+      "sha256": "b62d2733ab99556b108a1951d894c5a8d76b1ac7a00c02c388f9eb9be046c56f",
+      "size": 2732,
+      "url": "https://piston-data.mojang.com/v1/objects/167808418571e9209b952188ddab2f4e62920e68/logging.properties"
+    },
+    {
+      "executable": false,
+      "path": "conf/management/jmxremote.access",
+      "sha1": "db484eb763831db19c089c9820a54cc875e4f624",
+      "sha256": "0c25d26ee212ca1e8c33f67c3c460d43fe849c3a1d23dbe341148517602b280c",
+      "size": 3997,
+      "url": "https://piston-data.mojang.com/v1/objects/db484eb763831db19c089c9820a54cc875e4f624/jmxremote.access"
+    },
+    {
+      "executable": false,
+      "path": "conf/management/jmxremote.password.template",
+      "sha1": "3bad5b040b6d7117df4c40609ea0f8074339ee47",
+      "sha256": "0273b6a6b9e20e6ce54c5aee70164028e0395063b2b7d39060a40b6495543dbf",
+      "size": 5690,
+      "url": "https://piston-data.mojang.com/v1/objects/3bad5b040b6d7117df4c40609ea0f8074339ee47/jmxremote.password.template"
+    },
+    {
+      "executable": false,
+      "path": "conf/management/management.properties",
+      "sha1": "81c332967eb7424827e9a570d845f7d48930b35c",
+      "sha256": "07dffdd85b01c19bf46ca320a699aba48dd6b01043eb0bd6a9528c7993312bad",
+      "size": 14988,
+      "url": "https://piston-data.mojang.com/v1/objects/81c332967eb7424827e9a570d845f7d48930b35c/management.properties"
+    },
+    {
+      "executable": false,
+      "path": "conf/net.properties",
+      "sha1": "69e86a02207c1126a0d9faf9362a8d1798b140ad",
+      "sha256": "56dd1f6095c189c1052f6baa32e457efc09de4832e19cdb82bb236dc8abfee9f",
+      "size": 7504,
+      "url": "https://piston-data.mojang.com/v1/objects/69e86a02207c1126a0d9faf9362a8d1798b140ad/net.properties"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/java.policy",
+      "sha1": "15b4d053bd3bc4d501e4c32a28c2586efed35232",
+      "sha256": "d51bcab7ed301caeff3779a5e777e6019864cecee5e2abc102ef991b0de77af2",
+      "size": 2294,
+      "url": "https://piston-data.mojang.com/v1/objects/15b4d053bd3bc4d501e4c32a28c2586efed35232/java.policy"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/java.security",
+      "sha1": "1578a06c047773eead5906f645da9cdbbe5b44c7",
+      "sha256": "96b160d0600e5ff13300e02bb305e5b7e0c46acbb5fc3a53695811f3ca474219",
+      "size": 75411,
+      "url": "https://piston-data.mojang.com/v1/objects/1578a06c047773eead5906f645da9cdbbe5b44c7/java.security"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/policy/README.txt",
+      "sha1": "a97cd312d6a2a9c8c780c15e5af51a2f4f97c2cb",
+      "sha256": "6da0747334b0fea7592fd92614b2bbc8b126535e129b1fee483774d914e98eb5",
+      "size": 2390,
+      "url": "https://piston-data.mojang.com/v1/objects/a97cd312d6a2a9c8c780c15e5af51a2f4f97c2cb/README.txt"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/policy/limited/default_US_export.policy",
+      "sha1": "f3f974d3f6245c50804dcc47173aa29d4d7f0e2c",
+      "sha256": "758b930a526fc670ab7537f8c26321527050a31f5f42149a2dda623c56a0a1a9",
+      "size": 146,
+      "url": "https://piston-data.mojang.com/v1/objects/f3f974d3f6245c50804dcc47173aa29d4d7f0e2c/default_US_export.policy"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/policy/limited/default_local.policy",
+      "sha1": "7fb67e217c53a685cb9314001592b5bd50b5fbb9",
+      "sha256": "2b2627548e61316150d47ffc3e6cad465ca05b3cccd4785eb7d21aa7baa0f441",
+      "size": 647,
+      "url": "https://piston-data.mojang.com/v1/objects/7fb67e217c53a685cb9314001592b5bd50b5fbb9/default_local.policy"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/policy/limited/exempt_local.policy",
+      "sha1": "ee67275bc119c98191a09ff72f043872b05ab7fd",
+      "sha256": "8c3d7648abcd95a272ce12db870082937f4d7f6878d730d83cb7fbb31eb8b2c9",
+      "size": 566,
+      "url": "https://piston-data.mojang.com/v1/objects/ee67275bc119c98191a09ff72f043872b05ab7fd/exempt_local.policy"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/policy/unlimited/default_US_export.policy",
+      "sha1": "f3f974d3f6245c50804dcc47173aa29d4d7f0e2c",
+      "sha256": "758b930a526fc670ab7537f8c26321527050a31f5f42149a2dda623c56a0a1a9",
+      "size": 146,
+      "url": "https://piston-data.mojang.com/v1/objects/f3f974d3f6245c50804dcc47173aa29d4d7f0e2c/default_US_export.policy"
+    },
+    {
+      "executable": false,
+      "path": "conf/security/policy/unlimited/default_local.policy",
+      "sha1": "ad2509631ed743c882999ac1200fd5fb8a593639",
+      "sha256": "8d8a318e6d90dfd7e26612d2b6385aa704f686ca6134c551f8928418d92b851a",
+      "size": 193,
+      "url": "https://piston-data.mojang.com/v1/objects/ad2509631ed743c882999ac1200fd5fb8a593639/default_local.policy"
+    },
+    {
+      "executable": false,
+      "path": "conf/sound.properties",
+      "sha1": "9afceb218059d981d0fa9f07aad3c5097cf41b0c",
+      "sha256": "299c2360b6155eb28990ec49cd21753f97e43442fe8fab03e04f3e213df43a66",
+      "size": 1210,
+      "url": "https://piston-data.mojang.com/v1/objects/9afceb218059d981d0fa9f07aad3c5097cf41b0c/sound.properties"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/ADDITIONAL_LICENSE_INFO",
+      "sha1": "1a5c553e71bdb7d94995b206bc9eaa49abd1e888",
+      "sha256": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+      "size": 2114,
+      "url": "https://piston-data.mojang.com/v1/objects/1a5c553e71bdb7d94995b206bc9eaa49abd1e888/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/ASSEMBLY_EXCEPTION",
+      "sha1": "515a539c34f00a4bd68500033ea60f5a45e3adfc",
+      "sha256": "75292f03bf23d3db7c985aecc191029b93883200721ed23ed34a2e601463df33",
+      "size": 1514,
+      "url": "https://piston-data.mojang.com/v1/objects/515a539c34f00a4bd68500033ea60f5a45e3adfc/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/LICENSE",
+      "sha1": "a4fb972c240d89131ee9e16b845cd302e0ecb05f",
+      "sha256": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+      "size": 19274,
+      "url": "https://piston-data.mojang.com/v1/objects/a4fb972c240d89131ee9e16b845cd302e0ecb05f/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/aes.md",
+      "sha1": "e64516f3fa1e72f88caa50f14b8046dd74d012b6",
+      "sha256": "45c6d4da48325edfbff3dcf71c704e504c057904435ed23c6d57046d551eb69d",
+      "size": 1444,
+      "url": "https://piston-data.mojang.com/v1/objects/e64516f3fa1e72f88caa50f14b8046dd74d012b6/aes.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/asm.md",
+      "sha1": "f0d36935f390d5276ed7fcd3ca557bd94b6a6787",
+      "sha256": "683be15695bd248272d60f5b7fbe5e126a935ea6bf231a624a9aa164733e1d1d",
+      "size": 1582,
+      "url": "https://piston-data.mojang.com/v1/objects/f0d36935f390d5276ed7fcd3ca557bd94b6a6787/asm.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/c-libutl.md",
+      "sha1": "cfc22a6f5b17cd539234d5b3160a5224abefadb9",
+      "sha256": "bef40679922d6fdfb7e4ddb223ad6722300f6054ba737bbf6188d60fcec517f9",
+      "size": 1556,
+      "url": "https://piston-data.mojang.com/v1/objects/cfc22a6f5b17cd539234d5b3160a5224abefadb9/c-libutl.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/cldr.md",
+      "sha1": "7b9093261f2ee18d438437304fa2ca450d82b93c",
+      "sha256": "19515e14a240e022640e95b61b5095127fa9690755950b4a2b0a02e783e08163",
+      "size": 9601,
+      "url": "https://piston-data.mojang.com/v1/objects/7b9093261f2ee18d438437304fa2ca450d82b93c/cldr.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/icu.md",
+      "sha1": "627f6977cc4589b2c9df37fd7a2c974b42c266d3",
+      "sha256": "1bf28459c6e0af9f3429f4f8becd1668d6544055f8df240277456bc4b3d8a752",
+      "size": 30197,
+      "url": "https://piston-data.mojang.com/v1/objects/627f6977cc4589b2c9df37fd7a2c974b42c266d3/icu.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/public_suffix.md",
+      "sha1": "d6e8dd91c44eb69c47430510b36cd9aa5b2a56ba",
+      "sha256": "861de1e4992a7d28f1de25c73cd50d26a94779ebd749c0643fecfa56442c3429",
+      "size": 17783,
+      "url": "https://piston-data.mojang.com/v1/objects/d6e8dd91c44eb69c47430510b36cd9aa5b2a56ba/public_suffix.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/siphash.md",
+      "sha1": "a666fb9d1d19d713ee9055dbaec4adc1dff03dae",
+      "sha256": "5a792b5a74ad2a5f3d6a7ad8b7a841116e58a772c18bc6e392320a365b222c76",
+      "size": 8256,
+      "url": "https://piston-data.mojang.com/v1/objects/a666fb9d1d19d713ee9055dbaec4adc1dff03dae/siphash.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/unicode.md",
+      "sha1": "5e04f38136cf55c1ea61971e0c602afe60a53b53",
+      "sha256": "6f72f10d166b2c2e8a395e03e734c5afc852b59aeca73ced124f6b9c96268d53",
+      "size": 9078,
+      "url": "https://piston-data.mojang.com/v1/objects/5e04f38136cf55c1ea61971e0c602afe60a53b53/unicode.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/wepoll.md",
+      "sha1": "6c7d15e2b8f3e99527458c8ea33420ee1d34af7b",
+      "sha256": "3ac2992770080453b98c42afa807ba4b2c1738ef756b92a55c645f55e7df48f0",
+      "size": 1454,
+      "url": "https://piston-data.mojang.com/v1/objects/6c7d15e2b8f3e99527458c8ea33420ee1d34af7b/wepoll.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.base/zlib.md",
+      "sha1": "a3d5180f20694a4986d1d0cd8a4bd5d9c66ec007",
+      "sha256": "c9c70c36a1f0325e8788771906202d42ba6ab4205caca44ec0f665707e83226b",
+      "size": 1010,
+      "url": "https://piston-data.mojang.com/v1/objects/a3d5180f20694a4986d1d0cd8a4bd5d9c66ec007/zlib.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.compiler/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.compiler/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.compiler/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.datatransfer/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.datatransfer/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.datatransfer/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/colorimaging.md",
+      "sha1": "7a7e547452ee1c72e8b0d96dccbe315f62d5b564",
+      "sha256": "04d61e3e8e71dd452ebe52008af5378d9f6640d14578aeb515dc5375973b0189",
+      "size": 167,
+      "url": "https://piston-data.mojang.com/v1/objects/7a7e547452ee1c72e8b0d96dccbe315f62d5b564/colorimaging.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/freetype.md",
+      "sha1": "3b9bdfc0535139aefcb20050385444d3ceb6dd3e",
+      "sha256": "2bd2fcac6bc28990b35561035f9e664589bc8be7ebb8a6b17739f48540d0f1eb",
+      "size": 30465,
+      "url": "https://piston-data.mojang.com/v1/objects/3b9bdfc0535139aefcb20050385444d3ceb6dd3e/freetype.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/giflib.md",
+      "sha1": "9942730bc48ce6a708e43e2a98b3886b6f5e067f",
+      "sha256": "206aab89ec75968e48a6a1ed6df7d8b9bfb7aea12cbe4c9345d93e5d97460a25",
+      "size": 1689,
+      "url": "https://piston-data.mojang.com/v1/objects/9942730bc48ce6a708e43e2a98b3886b6f5e067f/giflib.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/harfbuzz.md",
+      "sha1": "d77190d8e767b76eb2c7303a6106f8f34093fc0a",
+      "sha256": "5ec7cba7f8e7fc3a089213140aab6fa1b3bd5bf8a91bf8bddb3b8d315fc5f7d0",
+      "size": 3629,
+      "url": "https://piston-data.mojang.com/v1/objects/d77190d8e767b76eb2c7303a6106f8f34093fc0a/harfbuzz.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/jpeg.md",
+      "sha1": "a937a169636558dc52f2e9c474af269a6b254f2b",
+      "sha256": "c1dfb9719a71ad9f861f8728550542d681e25c8ef40e6393606e6e2a0c1d653a",
+      "size": 3474,
+      "url": "https://piston-data.mojang.com/v1/objects/a937a169636558dc52f2e9c474af269a6b254f2b/jpeg.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/lcms.md",
+      "sha1": "26ae3ca5818cabf0e238b8a7a1abd9c6426b339c",
+      "sha256": "843f9f6fa9c3f8109fcf4d5fe74caf7f2ae8e9bcd92238e4aff2d428c932b24b",
+      "size": 2654,
+      "url": "https://piston-data.mojang.com/v1/objects/26ae3ca5818cabf0e238b8a7a1abd9c6426b339c/lcms.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/libpng.md",
+      "sha1": "e1c00241f726d37a32e9f6a6fd3e933bc1e1dfc9",
+      "sha256": "7cfe7b6d6e6f73deec9c2e5f3a935b29b459c65f3c291359a71cce2313f3d132",
+      "size": 7556,
+      "url": "https://piston-data.mojang.com/v1/objects/e1c00241f726d37a32e9f6a6fd3e933bc1e1dfc9/libpng.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.desktop/mesa3d.md",
+      "sha1": "6a98ee2703132e181f37d162452f073fb64ced83",
+      "sha256": "63f4e6f75caebbccb95d903fb43e46ac7111b3624d0a34f146b276d7d9e7b152",
+      "size": 5732,
+      "url": "https://piston-data.mojang.com/v1/objects/6a98ee2703132e181f37d162452f073fb64ced83/mesa3d.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.instrument/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.instrument/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.instrument/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.logging/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.logging/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.logging/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.management.rmi/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.management.rmi/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.management.rmi/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.management/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.management/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.management/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.naming/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.naming/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.naming/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.net.http/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.net.http/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.net.http/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.prefs/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.prefs/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.prefs/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.rmi/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.rmi/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.rmi/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.scripting/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.scripting/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.scripting/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.se/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.se/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.se/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.security.jgss/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.security.jgss/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.security.jgss/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.security.sasl/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.security.sasl/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.security.sasl/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.smartcardio/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.smartcardio/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.smartcardio/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.sql.rowset/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.sql.rowset/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.sql.rowset/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.sql/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.sql/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.sql/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.transaction.xa/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.transaction.xa/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.transaction.xa/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml.crypto/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml.crypto/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml.crypto/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml.crypto/santuario.md",
+      "sha1": "1b291256aed6f0afe2775246fa8a91b33f492de2",
+      "sha256": "d08690d25f660f145c73365d260ed522cd0aace8a0e1396706551b7a1ae8c9a3",
+      "size": 11505,
+      "url": "https://piston-data.mojang.com/v1/objects/1b291256aed6f0afe2775246fa8a91b33f492de2/santuario.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/bcel.md",
+      "sha1": "82364f18ee8baa82944c85e9fd2f99a5e57f270f",
+      "sha256": "cd578186ad93de46cca29ec8ace2b11f9da751987f3f140e6095c528596cc8c1",
+      "size": 11196,
+      "url": "https://piston-data.mojang.com/v1/objects/82364f18ee8baa82944c85e9fd2f99a5e57f270f/bcel.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/dom.md",
+      "sha1": "4bf3f9908314b05f3b0f6e27be2c1fb7e25fffbb",
+      "sha256": "6686e8877667584a3a7c07344baadca1a03e29f677162d87c3c0811e990d1148",
+      "size": 3761,
+      "url": "https://piston-data.mojang.com/v1/objects/4bf3f9908314b05f3b0f6e27be2c1fb7e25fffbb/dom.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/jcup.md",
+      "sha1": "fbdcbe5a7e7d91d440c200f5fb00e0cf6a81976c",
+      "sha256": "8d5dcfdf50455a3c34c753a98f21e953248af200415a9084e3f102cb6c43b8bf",
+      "size": 1448,
+      "url": "https://piston-data.mojang.com/v1/objects/fbdcbe5a7e7d91d440c200f5fb00e0cf6a81976c/jcup.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/xalan.md",
+      "sha1": "e53c49067fb18b5407dc0e3f1155aae4ff85ea8c",
+      "sha256": "c27eb875da4be683d4d7422be986e5e30f636ede31958ff1d39f9cd6109e7a00",
+      "size": 13477,
+      "url": "https://piston-data.mojang.com/v1/objects/e53c49067fb18b5407dc0e3f1155aae4ff85ea8c/xalan.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/java.xml/xerces.md",
+      "sha1": "94ef9f9f4bd2345bd10d330f3052727f4cf30a92",
+      "sha256": "4a6bf6b367193ee68681cb2d9fed30ffc5d62dd2d477bd62e0271707d71b3244",
+      "size": 11848,
+      "url": "https://piston-data.mojang.com/v1/objects/94ef9f9f4bd2345bd10d330f3052727f4cf30a92/xerces.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.accessibility/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.accessibility/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.accessibility/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.attach/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.attach/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.attach/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.charsets/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.charsets/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.charsets/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.compiler/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.compiler/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.compiler/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.cryptoki/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.cryptoki/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.cryptoki/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.cryptoki/pkcs11cryptotoken.md",
+      "sha1": "b7e8e7d09414d1ed56a1ab512957eb86309ac4b8",
+      "sha256": "1f36ff1342a581142c858f90064e20633d43529ac82adb85345bd902a14e18b2",
+      "size": 4095,
+      "url": "https://piston-data.mojang.com/v1/objects/b7e8e7d09414d1ed56a1ab512957eb86309ac4b8/pkcs11cryptotoken.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.cryptoki/pkcs11wrapper.md",
+      "sha1": "e35415235ec3bbcb92beeceb03a9a8e7c13a6fce",
+      "sha256": "371974b1fca3744a3892c7ee1fcc593b8b4281fc218f4cafd2f709e9df5fd81d",
+      "size": 2131,
+      "url": "https://piston-data.mojang.com/v1/objects/e35415235ec3bbcb92beeceb03a9a8e7c13a6fce/pkcs11wrapper.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.ec/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.ec/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.ec/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.mscapi/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.mscapi/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.crypto.mscapi/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.dynalink/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.dynalink/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.dynalink/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.dynalink/dynalink.md",
+      "sha1": "bee6874bd3625623c939441c9269f9c6239a9247",
+      "sha256": "17312591cabee3ef6c34ed8897d92e4e361ba9cea41ec00dcd61a322a8fc2cdb",
+      "size": 1502,
+      "url": "https://piston-data.mojang.com/v1/objects/bee6874bd3625623c939441c9269f9c6239a9247/dynalink.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.editpad/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.editpad/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.editpad/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.hotspot.agent/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.hotspot.agent/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.hotspot.agent/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.httpserver/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.httpserver/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.httpserver/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.incubator.vector/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.incubator.vector/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.incubator.vector/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.ed/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.ed/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.ed/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.jvmstat/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.jvmstat/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.jvmstat/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.le/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.le/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.le/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.le/jline.md",
+      "sha1": "8defa2d18eb6baeeadae19c35944cb8f259094bb",
+      "sha256": "a6fb63a226b77b03cbd7559cce6cdc3e1ea8563af960b1dce2330c8e1dce1abf",
+      "size": 1579,
+      "url": "https://piston-data.mojang.com/v1/objects/8defa2d18eb6baeeadae19c35944cb8f259094bb/jline.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.opt/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.opt/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.opt/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.opt/jopt-simple.md",
+      "sha1": "d7e25adf223e68d06276ae7666bbc96590dda442",
+      "sha256": "99bc67f93cf57d6d20e6047731c93fbb267d70fbdd4115d119e0f85c6efe5c05",
+      "size": 1122,
+      "url": "https://piston-data.mojang.com/v1/objects/d7e25adf223e68d06276ae7666bbc96590dda442/jopt-simple.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.ci/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.ci/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.ci/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.compiler.management/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.compiler.management/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.compiler.management/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.compiler/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.compiler/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.internal.vm.compiler/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jartool/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jartool/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jartool/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.javadoc/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.javadoc/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.javadoc/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.javadoc/jquery.md",
+      "sha1": "c04731482fa510d5d37ce7b9e751b15dd49daa28",
+      "sha256": "b68f454c2bd58959c862d94bf0f16c3f78a2d537388ca060d354344db80ee695",
+      "size": 1157,
+      "url": "https://piston-data.mojang.com/v1/objects/c04731482fa510d5d37ce7b9e751b15dd49daa28/jquery.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.javadoc/jqueryUI.md",
+      "sha1": "1f548afcb55feb46be9fbe4683a61f9418142d0a",
+      "sha256": "7854d2d568992ae25ff65867bd9021d655f70670142f0796b29a3b0621f19530",
+      "size": 1871,
+      "url": "https://piston-data.mojang.com/v1/objects/1f548afcb55feb46be9fbe4683a61f9418142d0a/jqueryUI.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jcmd/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jcmd/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jcmd/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jconsole/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jconsole/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jconsole/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdeps/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdeps/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdeps/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdi/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdi/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdi/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdwp.agent/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdwp.agent/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jdwp.agent/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jfr/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jfr/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jfr/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jlink/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jlink/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jlink/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jpackage/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jpackage/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jpackage/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jshell/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jshell/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jshell/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jsobject/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jsobject/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jsobject/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jstatd/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jstatd/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.jstatd/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.localedata/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.localedata/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.localedata/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.localedata/cldr.md",
+      "sha1": "9e9327daec3e42181bad78152bad8e1050c8d5d9",
+      "sha256": "d967a8f405bf6c21e8d1d5908362da60d618943345f5b722be95066e6c9d77dd",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/9e9327daec3e42181bad78152bad8e1050c8d5d9/cldr.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.localedata/thaidict.md",
+      "sha1": "e5b9e88e174c797c313d6739e7e34772b723bc4b",
+      "sha256": "c326144a2351c9608fa708b5d7d3c5a3da03e82b66479b128e9db4969539824a",
+      "size": 1346,
+      "url": "https://piston-data.mojang.com/v1/objects/e5b9e88e174c797c313d6739e7e34772b723bc4b/thaidict.md"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management.agent/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management.agent/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management.agent/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management.jfr/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management.jfr/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management.jfr/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.management/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.naming.dns/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.naming.dns/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.naming.dns/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.naming.rmi/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.naming.rmi/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.naming.rmi/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.net/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.net/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.net/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.nio.mapmode/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.nio.mapmode/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.nio.mapmode/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.random/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.random/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.random/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.sctp/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.sctp/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.sctp/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.security.auth/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.security.auth/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.security.auth/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.security.jgss/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.security.jgss/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.security.jgss/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.unsupported.desktop/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.unsupported.desktop/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.unsupported.desktop/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.unsupported/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.unsupported/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.unsupported/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.xml.dom/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.xml.dom/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.xml.dom/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.zipfs/ADDITIONAL_LICENSE_INFO",
+      "sha1": "84d2102ad171863db04e7ee22a259d1f6c5de4a5",
+      "sha256": "d255311b0a181e243de326d111502a8b1dc7277b534a295a8340ab5230e74c83",
+      "size": 48,
+      "url": "https://piston-data.mojang.com/v1/objects/84d2102ad171863db04e7ee22a259d1f6c5de4a5/ADDITIONAL_LICENSE_INFO"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.zipfs/ASSEMBLY_EXCEPTION",
+      "sha1": "c80e4bab46e34d02826eab226a4441d0970f2aba",
+      "sha256": "7901499314e881a978d80a31970f0daec92d4995f3305e31fb53c38d9cc6ec3b",
+      "size": 43,
+      "url": "https://piston-data.mojang.com/v1/objects/c80e4bab46e34d02826eab226a4441d0970f2aba/ASSEMBLY_EXCEPTION"
+    },
+    {
+      "executable": false,
+      "path": "legal/jdk.zipfs/LICENSE",
+      "sha1": "12976a6c2b227cbac58969c1455444596c894656",
+      "sha256": "d60635c89c9f352ae1e66ef414344f290f5b5f7ce5c23d9633d41fde0909df80",
+      "size": 32,
+      "url": "https://piston-data.mojang.com/v1/objects/12976a6c2b227cbac58969c1455444596c894656/LICENSE"
+    },
+    {
+      "executable": false,
+      "path": "lib/classlist",
+      "sha1": "9dd436aa247274027a8ccc1248044f22d8f080a7",
+      "sha256": "bee5fb44a1db38097034c3e6f85af40c76df6da815f75d5fe782ff0d296081c0",
+      "size": 78927,
+      "url": "https://piston-data.mojang.com/v1/objects/9dd436aa247274027a8ccc1248044f22d8f080a7/classlist"
+    },
+    {
+      "executable": false,
+      "path": "lib/ct.sym",
+      "sha1": "16c78c958917e9871440fbb6567e028cd9f8f18d",
+      "sha256": "15e40650655e9746fc351c3688aa770cfeb11eec23e540d685125f9f5212d76b",
+      "size": 10715138,
+      "url": "https://piston-data.mojang.com/v1/objects/16c78c958917e9871440fbb6567e028cd9f8f18d/ct.sym"
+    },
+    {
+      "executable": false,
+      "path": "lib/fontconfig.bfc",
+      "sha1": "a297f3d435fab11aa3f0fd21eb2666a3ba1340ec",
+      "sha256": "c7e2e76b908cb6330823e698889943c162e9861a4575501cbb59c9b830158ab0",
+      "size": 4836,
+      "url": "https://piston-data.mojang.com/v1/objects/a297f3d435fab11aa3f0fd21eb2666a3ba1340ec/fontconfig.bfc"
+    },
+    {
+      "executable": false,
+      "path": "lib/fontconfig.properties.src",
+      "sha1": "bf4cd86569db3709c27c8bdac71f702b6f61e932",
+      "sha256": "74e6c464ae1e63983ada241869fdc66ef8c28cef403ee2301e0a90db9555b00c",
+      "size": 12612,
+      "url": "https://piston-data.mojang.com/v1/objects/bf4cd86569db3709c27c8bdac71f702b6f61e932/fontconfig.properties.src"
+    },
+    {
+      "executable": false,
+      "path": "lib/jawt.lib",
+      "sha1": "0197908afd6fec6335b431bc94b043c45b067a29",
+      "sha256": "d327b7f9d84e60f3ca839beefb49d0b22068517b17925431fd9e0f79d615818e",
+      "size": 1682,
+      "url": "https://piston-data.mojang.com/v1/objects/0197908afd6fec6335b431bc94b043c45b067a29/jawt.lib"
+    },
+    {
+      "executable": false,
+      "path": "lib/jfr/default.jfc",
+      "sha1": "04c6f8265c4c3ec1ea4cc4c23c89c4903423e92e",
+      "sha256": "0a08cd89d7e0af5992c9818afb5fcc8f90241fdedfc0837610a39f8ffb093917",
+      "size": 37600,
+      "url": "https://piston-data.mojang.com/v1/objects/04c6f8265c4c3ec1ea4cc4c23c89c4903423e92e/default.jfc"
+    },
+    {
+      "executable": false,
+      "path": "lib/jfr/profile.jfc",
+      "sha1": "d32b05093fa000e44a826ef861f5a38af62273b4",
+      "sha256": "486b8a0f18e14d0c58c5342739a0242dce55540d41a910288b699797c44d8a35",
+      "size": 37551,
+      "url": "https://piston-data.mojang.com/v1/objects/d32b05093fa000e44a826ef861f5a38af62273b4/profile.jfc"
+    },
+    {
+      "executable": false,
+      "path": "lib/jrt-fs.jar",
+      "sha1": "442a62037a8b4286b30cf7368cb8b23efe27c70f",
+      "sha256": "c5792826d559437a9afd3e0acbca81ec9cd5b6abffe598fa37c5b84f4bd0ce9e",
+      "size": 110120,
+      "url": "https://piston-data.mojang.com/v1/objects/442a62037a8b4286b30cf7368cb8b23efe27c70f/jrt-fs.jar"
+    },
+    {
+      "executable": false,
+      "path": "lib/jvm.cfg",
+      "sha1": "c5a940d2dee8e7bfc01a87d585ddca420d37e226",
+      "sha256": "aa9efb969444c1484e29adecab55a122458090616e766b2f1230ef05bc3867e0",
+      "size": 29,
+      "url": "https://piston-data.mojang.com/v1/objects/c5a940d2dee8e7bfc01a87d585ddca420d37e226/jvm.cfg"
+    },
+    {
+      "executable": false,
+      "path": "lib/jvm.lib",
+      "sha1": "526324c2c6b35de9e6d51e3dc1c6fefabd0fe3c9",
+      "sha256": "db5d31e0e42f187cc11cf80a481476fd6e869f7239b934598d9493f6e6592d13",
+      "size": 1191898,
+      "url": "https://piston-data.mojang.com/v1/objects/526324c2c6b35de9e6d51e3dc1c6fefabd0fe3c9/jvm.lib"
+    },
+    {
+      "executable": false,
+      "path": "lib/modules",
+      "sha1": "e66b18350272dd8d2f14ded1b489e4aa795b07b5",
+      "sha256": "175b25a103efbb15671a596d3c12e35507313f4390069804609f1441928c458d",
+      "size": 62149462,
+      "url": "https://piston-data.mojang.com/v1/objects/e66b18350272dd8d2f14ded1b489e4aa795b07b5/modules"
+    },
+    {
+      "executable": false,
+      "path": "lib/psfont.properties.ja",
+      "sha1": "67c15e05a398b4ce6409d530a058f7e1b2208c20",
+      "sha256": "5a4bd51b969bf187ff86d94f4a71fdfbfa602762975fa3c73d264b4575f7c78f",
+      "size": 3793,
+      "url": "https://piston-data.mojang.com/v1/objects/67c15e05a398b4ce6409d530a058f7e1b2208c20/psfont.properties.ja"
+    },
+    {
+      "executable": false,
+      "path": "lib/psfontj2d.properties",
+      "sha1": "4edd9e0fc3d30fbdcabcdcaab3bc0b3157fc881e",
+      "sha256": "780c565d5af3ee6f68b887b75c041cdf46a0592f67012f12eeb691283e92630a",
+      "size": 11390,
+      "url": "https://piston-data.mojang.com/v1/objects/4edd9e0fc3d30fbdcabcdcaab3bc0b3157fc881e/psfontj2d.properties"
+    },
+    {
+      "executable": false,
+      "path": "lib/security/blocked.certs",
+      "sha1": "996767e1f3631dc21a5b755036da81babe02d67d",
+      "sha256": "101200f8ff64a4375a03601cf0200d0f9fec449d1a173aaf1459a5765ae7e5ae",
+      "size": 5695,
+      "url": "https://piston-data.mojang.com/v1/objects/996767e1f3631dc21a5b755036da81babe02d67d/blocked.certs"
+    },
+    {
+      "executable": false,
+      "path": "lib/security/cacerts",
+      "sha1": "19f6399138c6f06e6d807e7054fa9bb5b207f20f",
+      "sha256": "445e55b6756aac804118695cad188f69e5c7250fab96f5cc54fced7db4515f4b",
+      "size": 124525,
+      "url": "https://piston-data.mojang.com/v1/objects/19f6399138c6f06e6d807e7054fa9bb5b207f20f/cacerts"
+    },
+    {
+      "executable": false,
+      "path": "lib/security/default.policy",
+      "sha1": "6709309b1898f39408dab678181ad0f476a2c62d",
+      "sha256": "a756516539aa2cc8911ec18725675a912c490de8313dd488837177a827da3fb9",
+      "size": 11465,
+      "url": "https://piston-data.mojang.com/v1/objects/6709309b1898f39408dab678181ad0f476a2c62d/default.policy"
+    },
+    {
+      "executable": false,
+      "path": "lib/security/public_suffix_list.dat",
+      "sha1": "6ca1cdb596c0c478101c9337bd7d8e9b524875cc",
+      "sha256": "37e71e43c8605f29b9072f152d0ea4708735cdf335a5b68b2bc2f875760806c3",
+      "size": 229254,
+      "url": "https://piston-data.mojang.com/v1/objects/6ca1cdb596c0c478101c9337bd7d8e9b524875cc/public_suffix_list.dat"
+    },
+    {
+      "executable": false,
+      "path": "lib/tzdb.dat",
+      "sha1": "04d3342c8510303db286f957b6e3afdfa02b99a5",
+      "sha256": "d520bcca7a8fc01b48cb040b5b0d605e0236750baad303459c94a8345ad987de",
+      "size": 103988,
+      "url": "https://piston-data.mojang.com/v1/objects/04d3342c8510303db286f957b6e3afdfa02b99a5/tzdb.dat"
+    },
+    {
+      "executable": false,
+      "path": "lib/tzmappings",
+      "sha1": "d0d3a72287df2e347f28f5f1b861f78945a23b1e",
+      "sha256": "e27a0cc6f1eae24f773cdb8247e9ad19659b3db726abbdfef56f80b269faf56c",
+      "size": 16309,
+      "url": "https://piston-data.mojang.com/v1/objects/d0d3a72287df2e347f28f5f1b861f78945a23b1e/tzmappings"
+    },
+    {
+      "executable": false,
+      "path": "release",
+      "sha1": "b21bc1adf9aa8b707baf3b7e6816d5c20ed0c603",
+      "sha256": "c6a7ccc8e4ca52e16c4be14dee48b6e1776454c3909e42ad58cfacf7569df21b",
+      "size": 1072,
+      "url": "https://piston-data.mojang.com/v1/objects/b21bc1adf9aa8b707baf3b7e6816d5c20ed0c603/release"
+    }
+  ],
+  "format": "BlockHarborManagedJava/1",
+  "manifest": {
+    "sha1": "24da0f69072f1c2a97918923d89e78ff75e0d6d6",
+    "sha256": "35e132734be6c965cb43019e678bf634da142fdede8a1a6e06661c5171bcb7ea",
+    "size": 148566,
+    "url": "https://piston-meta.mojang.com/v1/packages/24da0f69072f1c2a97918923d89e78ff75e0d6d6/manifest.json"
+  },
+  "platform": "windows-x64",
+  "root": "runtime/java-runtime-delta/windows-x64/java-runtime-delta",
+  "version": "21.0.13.1-1"
+}

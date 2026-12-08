@@ -681,6 +681,18 @@ def test_runtime(installed, root, version):
         print("PASS: actual public runtime includes the e4steam catalog; separate native helper remains excluded; live two-client acceptance NOT_RUN")
         restored = extract_development_sources(packaged, receipt)
         print(f"PASS: restored {restored} verified development files for packaged CI acceptance only")
+        # A checkout-only native smoke cannot prove the publisher catalog was
+        # included in the EXE. Load and hash it through this installed payload's
+        # own interpreter, while checking that imports came from its directory.
+        subprocess.run([
+            str(packaged / "runtime" / "python.exe"), "-B", "-X", "utf8", "-c",
+            "from pathlib import Path; from launcher import execution_java as java; "
+            "assert Path(java.__file__).resolve().is_relative_to(Path.cwd().resolve()); "
+            "spec=java.catalog(); assert spec['version']=='21.0.13.1-1'; "
+            "assert len(spec['files'])==402; "
+            "assert sum(row['size'] for row in spec['files'])==100488844",
+        ], check=True, timeout=30, cwd=packaged, env=environment)
+        print("PASS: actual installed runtime includes and verifies the complete managed Java catalog")
         # Exercise the actual Windows path resolver and its missing-parent race
         # in the packaged runtime before any network-dependent preparation.
         subprocess.run([

@@ -224,7 +224,7 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('[data-run-execution="isolated"]').all_inner_texts() == ["Отдельные библиотеки запуска"]
         assert page.locator('[data-run-execution="unconfirmed"]').count() == 2
         assert "Изоляция библиотек не подтверждена" in page.locator('.run-snapshots').inner_text()
-        assert "Отдельные библиотеки не закрепляют Java, моды и мир игры." in page.locator('.run-snapshots').inner_text()
+        assert "Моды, настройки и мир игры пока не закреплены." in page.locator('.run-snapshots').inner_text()
         assert "9" * 64 not in page.locator('.run-snapshots').inner_text()
         check("execution-classpath-scope")
         screenshot("panel")
@@ -245,6 +245,20 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('[data-run-execution="unconfirmed"]').count() == 3
         check("execution-unconfirmed-on-refresh")
         api.profile["name"] = "Сборка Аврора"
+        api.runs[0]["execution"] = execution
+        page.locator('[data-act="refreshRunSnapshots"]').click()
+        settle(page)
+
+        # The runtime scope comes only from the new exact-process handoff.
+        # It changes one receipt label, never the captured mod compatibility.
+        api.runs[0]["execution"] = {**execution, "scope": "classpath-java", "fileCount": 406,
+                                     "byteCount": 100497036}
+        page.locator('[data-act="refreshRunSnapshots"]').click()
+        wait_for_ui(page, "document.querySelector('[data-run-execution=isolated]')?.innerText === 'Отдельные Java и библиотеки'")
+        assert "Моды, настройки и мир игры пока не закреплены." in page.locator('.run-snapshots').inner_text()
+        assert 'classpath-java' not in page.locator('.run-snapshots').inner_text()
+        check("execution-managed-java-scope")
+        screenshot("managed-java")
         api.runs[0]["execution"] = execution
         page.locator('[data-act="refreshRunSnapshots"]').click()
         settle(page)

@@ -195,7 +195,8 @@ class ExecutionModRevisionTests(unittest.TestCase):
         revision.verify()
 
     def test_native_api_failure_before_capture_keeps_the_prior_revision(self):
-        unicode_root = self.root / "Данные space"
+        # Keep Unicode and a space within the real Windows fixture path limit.
+        unicode_root = self.root / "Д x"
         unicode_root.mkdir()
         self.fixture(unicode_root)
         with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", return_value=1251), \
@@ -210,7 +211,7 @@ class ExecutionModRevisionTests(unittest.TestCase):
         revision.verify()
 
     def test_incompatible_physical_image_keeps_library_only_without_capture_or_runtime_copies(self):
-        unicode_root = self.root / "Данные space"
+        unicode_root = self.root / "Д x"
         unicode_root.mkdir()
         self.fixture(unicode_root)
         with patch.object(java, "_WINDOWS", True), patch.object(java, "_get_acp", return_value=1252), \

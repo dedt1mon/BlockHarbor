@@ -30,7 +30,7 @@ from product_identity import make_identity, source_identity, write_go_identity, 
 TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
 RUNTIME_DIRECTORIES = frozenset({"launcher", "ui", "bundled"})
-DEVELOPMENT_DIRECTORIES = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
+DEVELOPMENT_DIRECTORIES = frozenset({"docs", "tests", "tools", "bridge", "java", "community-registry"})
 ROOT_DOCUMENTS = frozenset({
     "README.md", "CHANGELOG.md", "THIRD_PARTY.md", "SECURITY.md", "SUPPORT.md",
     "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "CODE_SIGNING.md", "PRIVACY.md", "requirements.txt",

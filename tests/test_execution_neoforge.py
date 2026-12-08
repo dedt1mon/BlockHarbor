@@ -315,6 +315,19 @@ class NeoForgeExecutionTests(unittest.TestCase):
                     self.prepare(builder)
                 self.assert_rollback()
 
+    def test_jopt_single_dash_and_abbreviated_fml_routes_do_not_escape_the_recipe(self):
+        # The real pinned jopt-simple accepts these as external FML options,
+        # including one-dash long names and the shortest unique prefixes.
+        for option in ("-fml.mavenRoots", "-fml.mavenR", "-fml.ma", "--fml.ma",
+                       "-fml.modL", "-fml.mods", "-fml.mavenRoots=/external",
+                       "--fml.mavenRoots=/external", "-fml", "--fml"):
+            with self.subTest(option=option):
+                def builder(frozen):
+                    return [*self.command(frozen), option, "/external"]
+                with self.assertRaises(revisions.UnsupportedExecutionRevision):
+                    self.prepare(builder)
+                self.assert_rollback()
+
     def test_wrong_library_directory_and_filename_filters_are_rejected(self):
         for change in ("library-outside", "library-duplicate", "ignore", "ignore-duplicate", "unhandled-cache"):
             with self.subTest(change=change):

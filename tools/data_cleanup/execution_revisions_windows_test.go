@@ -66,6 +66,7 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	runtimeCases := 0
+	modsRuntimeCases := 0
 	for _, row := range corpus.Cases {
 		if row.Name == "" || seen[row.Name] {
 			t.Fatal("missing or duplicate parity case", row.Name)
@@ -73,6 +74,9 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 		seen[row.Name] = true
 		if strings.HasPrefix(row.Name, "runtime-") {
 			runtimeCases++
+		}
+		if strings.HasPrefix(row.Name, "mods-runtime-") {
+			modsRuntimeCases++
 		}
 		t.Run(row.Name, func(t *testing.T) {
 			calls := []string{}
@@ -114,6 +118,9 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 	}
 	if runtimeCases < 32 {
 		t.Fatal("missing or truncated runtime handoff corpus")
+	}
+	if modsRuntimeCases < 32 {
+		t.Fatal("missing or truncated mod runtime handoff corpus")
 	}
 }
 

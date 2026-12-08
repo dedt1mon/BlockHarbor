@@ -20,6 +20,7 @@ const executionLeaseFormat = "BlockHarborExecutionLease/1"
 const executionHandoffFormat = "BlockHarborExecutionLease/2"
 const executionHandoffProtocol = "win32-suspended-job/1"
 const executionRuntimeHandoffProtocol = "win32-suspended-runtime/1"
+const executionModsRuntimeHandoffProtocol = "win32-suspended-runtime-mods/1"
 const executionLeaseLimit = 2048
 const executionRecordLimit = 8192
 
@@ -133,7 +134,7 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 	suspended := format == executionHandoffFormat
 	if suspended {
 		if len(row) != len(fields)+1 || json.Unmarshal(row["handoff"], &handoff) != nil ||
-			(handoff != executionHandoffProtocol && handoff != executionRuntimeHandoffProtocol) || state == "preparing" {
+			(handoff != executionHandoffProtocol && handoff != executionRuntimeHandoffProtocol && handoff != executionModsRuntimeHandoffProtocol) || state == "preparing" {
 			return executionUnconfirmed()
 		}
 	} else if format != executionLeaseFormat || len(row) != len(fields) {

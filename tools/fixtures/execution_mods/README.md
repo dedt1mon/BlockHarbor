@@ -1,0 +1,60 @@
+# Owned NeoForge mod-route acceptance fixtures
+
+Run `python -u tools/smoke_execution_mods.py`. `--java` selects a JDK 21 for
+compilation. On Windows the actual JVM comes from the full, hash-verified Mojang
+`21.0.13.1-1` image. Its object cache defaults to
+`artifacts/execution-runtime-inputs/java`, shared with the preceding managed
+runtime gate. Linux uses the supplied JDK for the native JVM proof. An optional
+`--runtime-java` can select another runtime; on Windows it must still match every
+file of the pinned Mojang image.
+
+These owned sources are compiled with `--release 21`. No copied upstream class
+source is compiled or shipped. All upstream JARs are either authenticated by
+`launcher/neoforge_bundle.json` or by the size/SHA-1 entries inside the exact
+SHA-256-pinned NeoForge installer `version.json`. Downloads remain on their exact
+official URLs. Reports include observed SHA-256 values and source provenance.
+
+## Actual upstream behavior exercised
+
+`RouteBoot` creates the genuine SecureJarHandler modular/union layer and loads
+the official FML 4.0.45 `FMLPaths` in its `fml_loader` module. The owned route
+agent must transform that exact class before initialization and write its exact
+receipt. `RouteProbe` then calls the upstream `ModDirTransformerDiscoverer` and
+`ModsFolderLocator`. Its recording `IDiscoveryPipeline` uses the genuine
+`JarModsDotTomlModFileReader` and `NestedLibraryModReader`; it rejects fake
+`IModFile` implementations.
+
+The early fixture implements the ordinary `ITransformationService` SPI. It is
+discovered from the private candidate path, then instantiated through a real
+service module layer after the original JARs have been removed. It supplies no
+additional paths. The parent fixture is a manifest-declared `LIBRARY`, with a
+delayed class/resource and an ordinary `META-INF/jarjar/metadata.json`. The real
+`JarInJarDependencyLocator` opens its child after the same read gate; the child
+retains the exact private parent and supplies a delayed class/resource through
+a real module loader. Five resource path probes verify that a regular parent
+archive remains in its union/ZipFS even for parent, absolute and backslash paths.
+
+Two JVMs hold distinct, byte-identical ordinary copies of the selected mod JARs.
+The shared original is replaced with same-size/different bytes and its timestamp
+restored, then both original mod JARs are deleted before delayed reads. A third
+JVM with an empty private selection must ignore mod JARs subsequently added to
+the original directory. Game, config, options and world sentinel locations stay
+unchanged. The report checks the actual process executable and `java.home`.
+All private inputs, agent arguments and the game working directory include an
+actual space and Cyrillic characters on each platform.
+
+The negative fixture defines exact or deliberately changed target class bytes
+under an explicit origin. A changed loader, changed target, foreign source or
+malformed configuration must exit 86 before a target-allowed marker or receipt
+can be written. Separate owned agent contracts exercise duplicate definitions,
+duplicate premain, already-loaded targets and late agentmain.
+
+## Deliberate scope
+
+This is an executable proof of those exact upstream discovery components with
+an owned recording pipeline. It does not execute Minecraft, the entire FML
+`ModDiscoverer`, a real modpack, Steam, or the launcher's production retention
+and process handoff. Those lifecycle gates remain separate. Arbitrary Java mod
+code and transformation services can access other files; this gate does not
+claim a hostile-mod sandbox or closure over every executable input. Native
+Windows success must come from CI and is not inferred from a Linux pass.

@@ -26,6 +26,28 @@
     "ja": "分離した Java とライブラリ",
     "ar": "Java ومكتبات منفصلة"
   },
+  "Отдельные Java, библиотеки и моды": {
+    "en": "Separate Java, libraries and mods",
+    "de": "Separate Java-Umgebung, Bibliotheken und Mods",
+    "es": "Java, bibliotecas y mods independientes",
+    "fr": "Java, bibliothèques et mods séparés",
+    "pt-BR": "Java, bibliotecas e mods separados",
+    "pl": "Oddzielna Java, biblioteki i mody",
+    "zh-CN": "独立的 Java、库和模组",
+    "ja": "分離した Java、ライブラリ、Mod",
+    "ar": "Java ومكتبات ومودات منفصلة"
+  },
+  "Настройки и мир игры пока не закреплены.": {
+    "en": "Settings and the game world are not frozen yet.",
+    "de": "Einstellungen und die Spielwelt sind noch nicht unveränderlich gesichert.",
+    "es": "La configuración y el mundo del juego aún no están fijados.",
+    "fr": "Les réglages et le monde du jeu ne sont pas encore figés.",
+    "pt-BR": "As configurações e o mundo do jogo ainda não estão fixados.",
+    "pl": "Ustawienia i świat gry nie są jeszcze utrwalone.",
+    "zh-CN": "设置和游戏世界尚未固定。",
+    "ja": "設定とゲームワールドはまだ固定されていません。",
+    "ar": "لم يتم تثبيت الإعدادات وعالم اللعبة بعد."
+  },
   "Запуск Java не подтверждён. Подготовленные файлы сохранены.": {
     "en": "Java startup could not be confirmed. The prepared files have been retained.",
     "de": "Der Java-Start konnte nicht bestätigt werden. Die vorbereiteten Dateien wurden aufbewahrt.",

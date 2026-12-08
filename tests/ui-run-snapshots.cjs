@@ -178,7 +178,7 @@ test("execution status distinguishes confirmed classpaths without claiming a fro
   const html = h.run("runSnapshotsPanel()");
   assert.equal((html.match(/data-run-execution="isolated"/g) || []).length, 2);
   assert.match(html, /Отдельные библиотеки запуска/);
-  assert.match(html, /Моды, настройки и мир игры пока не закреплены/);
+  assert.match(html, /Настройки и мир игры пока не закреплены/);
   assert.doesNotMatch(html, /f{64}|classpath|8192|Изоляция библиотек не подтверждена/);
   h.state.runSnapshots.runs = [row(0)];
   const legacy = h.run("runSnapshotsPanel()");
@@ -193,10 +193,21 @@ test("a confirmed runtime scope shows private Java without widening the mod capt
   const html = h.run("runSnapshotsPanel()");
   assert.match(html, /data-run-execution="isolated"/);
   assert.match(html, /Отдельные Java и библиотеки/);
-  assert.match(html, /Моды, настройки и мир игры пока не закреплены/);
+  assert.match(html, /Настройки и мир игры пока не закреплены/);
   assert.doesNotMatch(html, /classpath-java|e{64}|100497036/);
   h.state.runSnapshots.runs[0].execution = {...execution, scope: "java-only"};
   assert.doesNotMatch(h.run("runSnapshotsPanel()"), /Отдельные Java и библиотеки/);
+});
+
+test("the confirmed mod route changes only its own run receipt", () => {
+  const h = harness();
+  const execution = {status: "isolated", scope: "classpath-java-mods", revisionId: "d".repeat(64), fileCount: 410, byteCount: 123456789};
+  h.state.runSnapshots.runs = [row(0, {execution}), row(1, {execution: {...execution, scope: "classpath-java"}})];
+  const html = h.run("runSnapshotsPanel()");
+  assert.equal((html.match(/Отдельные Java, библиотеки и моды/g) || []).length, 1);
+  assert.equal((html.match(/Отдельные Java и библиотеки/g) || []).length, 1);
+  assert.match(html, /Настройки и мир игры пока не закреплены/);
+  assert.doesNotMatch(html, /classpath-java-mods|d{64}|123456789|Совместимость подтверждена/);
 });
 
 test("malformed execution metadata cannot claim isolated libraries or leak its values", () => {

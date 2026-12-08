@@ -182,7 +182,10 @@ def plan(command, inputs, cache, main_class, client, separator):
             _unsupported("unsupported-neoforge-target")
         if any(arg.startswith(flag + "=") for arg in game):
             _unsupported("unsupported-neoforge-target")
-    if any(arg.startswith("--fml.") and arg not in expected for arg in game):
+    # jopt-simple accepts single-dash long options and their abbreviations.
+    # Looking only for '--fml.' would leave '-fml.mavenRoots' able to add an
+    # external discovery root while claiming this closed production recipe.
+    if any(arg.startswith(("--fml", "-fml")) and arg not in expected for arg in game):
         _unsupported("unsupported-neoforge-target")
 
     logging_source = None

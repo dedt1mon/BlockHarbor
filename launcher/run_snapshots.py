@@ -58,7 +58,7 @@ def _execution(value):
     """Project only reviewed, bounded execution scopes, never their paths."""
     if (not isinstance(value, dict)
             or set(value) != {"status", "scope", "revisionId", "fileCount", "byteCount"}
-            or value["status"] != "isolated" or value["scope"] not in ("classpath", "classpath-java")
+            or value["status"] != "isolated" or value["scope"] not in ("classpath", "classpath-java", "classpath-java-mods")
             or not isinstance(value["revisionId"], str) or not _HASH.fullmatch(value["revisionId"])
             or type(value["fileCount"]) is not int or not 1 <= value["fileCount"] <= execution_revision.MAX_FILES
             or type(value["byteCount"]) is not int or not 0 <= value["byteCount"] <= execution_revision.MAX_TOTAL):
@@ -136,7 +136,8 @@ def _read_record(root, run_id):
 
 
 class _Attempt:
-    def __init__(self, run_id, profile_id, slot):
+    def __init__(self, root, run_id, profile_id, slot):
+        self._root = Path(root).absolute()
         self.run_id, self.profile_id, self.slot = run_id, profile_id, slot
         self.captured = None
         self.checked = False
@@ -157,6 +158,30 @@ class _Attempt:
         else:
             self.checked = True
 
+    def require_mod_inputs(self, prepared):
+        """Select mandatory inputs only for the already chosen M1g recipe.
+
+        The legacy recheck deliberately degrades optional M1a evidence. This
+        operation cannot do so: a missing/changed capture stops the selected
+        private-mod launch before any process is created.
+        """
+        from . import execution_mods
+        lifecycle.check()
+        try:
+            selected = execution_mods.select(
+                self._root, self.captured, run_id=self.run_id, profile_id=self.profile_id,
+                slot=self.slot, instance=prepared.instance, runtime=prepared.runtime_identity(),
+            )
+        except lifecycle.OperationCancelled:
+            raise
+        except (OSError, ValueError) as error:
+            self.captured = None
+            self.checked = False
+            self.reason = "inputs-unreadable" if isinstance(error, OSError) else "inputs-changed"
+            raise
+        self.checked = True
+        return selected
+
 
 class RunSnapshots:
     def __init__(self, root):
@@ -172,7 +197,7 @@ class RunSnapshots:
         an active run until attach() receives the coordinator's process identity.
         """
         _identifiers(run_id, profile_id, slot)
-        attempt = _Attempt(run_id, profile_id, slot)
+        attempt = _Attempt(self.root, run_id, profile_id, slot)
         with self._lock:
             self._pending[run_id] = attempt
         try:

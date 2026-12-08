@@ -164,6 +164,18 @@ class RunSnapshotTests(unittest.TestCase):
         self.assertEqual(row["compatibility"], "unconfirmed")
         self.assertIsNot(row["execution"], execution)
 
+    def test_reviewed_private_mod_scope_does_not_claim_configs_world_or_shareability(self):
+        execution = {"status": "isolated", "scope": "classpath-java-mods", "revisionId": "d" * 64,
+                     "fileCount": 409, "byteCount": 100499036}
+        row = self.row(self.active(execution=execution, ownerLive=False))
+        self.assertEqual(row["execution"], execution)
+        self.assertEqual(row["capture"], "unavailable")
+        self.assertEqual(row["compatibility"], "unconfirmed")
+        self.assertFalse(row["shareable"])
+        self.assertNotIn("configs", row["execution"])
+        self.assertNotIn("world", row["execution"])
+        self.assertIsNot(row["execution"], execution)
+
     def test_execution_scope_requires_known_live_game_identity(self):
         execution = {"status": "isolated", "scope": "classpath", "revisionId": "d" * 64,
                      "fileCount": 4, "byteCount": 8192}

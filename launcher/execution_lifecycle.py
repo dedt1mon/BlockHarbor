@@ -30,6 +30,7 @@ FORMAT = "BlockHarborExecutionLease/1"
 SUSPENDED_FORMAT = "BlockHarborExecutionLease/2"
 SUSPENDED_HANDOFF = "win32-suspended-job/1"
 RUNTIME_SUSPENDED_HANDOFF = "win32-suspended-runtime/1"
+MODS_RUNTIME_SUSPENDED_HANDOFF = "win32-suspended-runtime-mods/1"
 MAX_REVISIONS = 2048
 MAX_RECORD = 8192
 MAX_TREE_ENTRIES = 100_000
@@ -138,7 +139,8 @@ def _read(directory):
         "preparing", "spawn-pending", "running", "finished"}
     if (set(row) != fields or not isinstance(row.get("format"), str)
             or row.get("format") not in {FORMAT, SUSPENDED_FORMAT}
-            or (suspended and (row.get("handoff") not in (SUSPENDED_HANDOFF, RUNTIME_SUSPENDED_HANDOFF)
+            or (suspended and (row.get("handoff") not in (SUSPENDED_HANDOFF, RUNTIME_SUSPENDED_HANDOFF,
+                                                         MODS_RUNTIME_SUSPENDED_HANDOFF)
                                or not _windows_identity(row.get("owner"))))
             or row.get("leaseId") != directory.name
             or any(row.get(key) != value for key, value in binding.items())
@@ -270,7 +272,7 @@ class RevisionLease:
         """Durably record the possibility of spawn before entering Popen."""
         self._arm(revision, suspended=False)
 
-    def arm_suspended(self, revision=None, *, runtime_image=False):
+    def arm_suspended(self, revision=None, *, runtime_image=False, mod_inputs=False):
         """Arm only the direct, never-resumed-until-bound Windows protocol.
 
         Native preparation must already have succeeded. No ordinary Popen or
@@ -278,11 +280,13 @@ class RevisionLease:
         image requires a distinct tag whose unknown pending state is retained:
         suspension does not prove that Windows has not mapped its executable.
         """
-        if type(runtime_image) is not bool:
+        if (type(runtime_image) is not bool or type(mod_inputs) is not bool
+                or mod_inputs and (not runtime_image or revision is None
+                                   or getattr(revision, "mod_inputs", False) is not True)):
             raise ValueError(_BUSY)
-        self._arm(revision, suspended=True, runtime_image=runtime_image)
+        self._arm(revision, suspended=True, runtime_image=runtime_image, mod_inputs=mod_inputs)
 
-    def _arm(self, revision, *, suspended, runtime_image=False):
+    def _arm(self, revision, *, suspended, runtime_image=False, mod_inputs=False):
         with self._lock, lifecycle.guard():
             if self._removed or self._spawned or self._row["state"] != "preparing":
                 raise ValueError(_BUSY)
@@ -300,8 +304,9 @@ class RevisionLease:
                                     "fileCount": len(files), "byteCount": sum(row["size"] for row in files)})
             row = {**self._row, "state": "spawn-pending", "revision": summary}
             if suspended:
-                row.update(format=SUSPENDED_FORMAT, handoff=(RUNTIME_SUSPENDED_HANDOFF
-                                                            if runtime_image else SUSPENDED_HANDOFF))
+                handoff = (MODS_RUNTIME_SUSPENDED_HANDOFF if mod_inputs else
+                           RUNTIME_SUSPENDED_HANDOFF if runtime_image else SUSPENDED_HANDOFF)
+                row.update(format=SUSPENDED_FORMAT, handoff=handoff)
             atomic_json(self.directory / MARKER, row)
             self._row = row
             self._owned()
@@ -524,7 +529,12 @@ def active_runs(root):
                          "process": row["process"], "processAlive": process_state == "alive",
                          "stage": "game" if bound else "preparing"})
             if process_state == "alive" and row["revision"] is not None:
-                scope = "classpath-java" if row.get("handoff") == RUNTIME_SUSPENDED_HANDOFF else "classpath"
+                runtime = row.get("handoff") in (RUNTIME_SUSPENDED_HANDOFF, MODS_RUNTIME_SUSPENDED_HANDOFF)
+                scope = "classpath-java" if runtime else "classpath"
+                if row.get("handoff") == MODS_RUNTIME_SUSPENDED_HANDOFF:
+                    from . import execution_mod_route
+                    if execution_mod_route.confirmed(directory):
+                        scope = "classpath-java-mods"
                 base["execution"] = {"status": "isolated", "scope": scope, **row["revision"]}
         except (OSError, ValueError):
             pass

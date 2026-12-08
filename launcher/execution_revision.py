@@ -1,9 +1,10 @@
 """Independent local inputs for narrowly supported Fabric and NeoForge launches.
 
-This is not an immutable game or world. One reviewed managed Java image can
-join the private inputs; gameDirectory, mods, assets and per-run native
-extraction keep their existing owners. A separate lifecycle service owns the
-parent directory and preserves it while its JVM can use it.
+One reviewed managed Java image and a bounded stock NeoForge mod-folder route
+can join the private inputs. gameDirectory, configs, worlds and shared assets
+retain their existing owners. A separate lifecycle service owns the parent
+directory and preserves it while its JVM can use it. This is not a sandbox or
+a complete immutable game.
 """
 
 from __future__ import annotations
@@ -419,13 +420,13 @@ def _copy(cache, inputs, source_relative, relative, kind, maximum, *, index_exce
     return {"path": relative, "sourcePath": source_relative, "kind": kind, **hashes}
 
 
-def _inventory(inputs, rows):
+def _inventory(inputs, rows, *, directories=()):
     wanted = {row["path"] for row in rows}
-    parents = {""}
+    parents = {"", *directories}
     for name in wanted:
         parts = name.split("/")
         parents.update("/".join(parts[:i]) for i in range(1, len(parts)))
-    pending, found = [inputs], {}
+    pending, found, found_directories = [inputs], {}, set()
     while pending:
         directory = pending.pop()
         _ordinary(directory, directory=True)
@@ -439,13 +440,14 @@ def _inventory(inputs, rows):
                     if relative not in parents:
                         raise _error("в ревизии появились посторонние папки.")
                     _ordinary(path, directory=True)
+                    found_directories.add(relative)
                     pending.append(path)
                 else:
                     if relative not in wanted:
                         raise _error("в ревизии появились посторонние файлы.")
                     info = _ordinary(path, private=True)
                     found[relative] = run_manifest._stamp(info)
-    if set(found) != wanted:
+    if set(found) != wanted or not set(directories) <= found_directories:
         raise _error("состав ревизии изменился.")
     return found
 
@@ -458,6 +460,7 @@ class PreparedRevision:
     _raw: bytes = field(repr=False)
     _directory_identity: tuple = field(repr=False)
     _inputs_identity: tuple = field(repr=False)
+    _mod_plan: object = field(default=None, repr=False, compare=False)
 
     @property
     def manifest(self):
@@ -467,6 +470,18 @@ class PreparedRevision:
     def runtime_image(self):
         """A code-owned preparation decision, never inferred from argv text."""
         return self.manifest["coverage"].get("java") == "independent-managed-image"
+
+    @property
+    def mod_inputs(self):
+        return self._mod_plan is not None
+
+    def recheck_mod_sources(self):
+        if self._mod_plan is not None:
+            self._mod_plan.recheck()
+
+    def check_mod_sources_unchanged(self):
+        if self._mod_plan is not None:
+            self._mod_plan.check_unchanged()
 
     def verify(self):
         """Recheck our copies, never the source cache, outside the spawn guard."""
@@ -482,18 +497,19 @@ class PreparedRevision:
         if raw != self._raw or hashlib.sha256(raw).hexdigest() != self.revision_id:
             raise _error("описание ревизии изменилось.")
         rows = self.manifest["files"]
-        before = _inventory(inputs, rows)
+        directories = ("m",) if self.mod_inputs else ()
+        before = _inventory(inputs, rows, directories=directories)
         for row in rows:
             actual = run_manifest._read_file(_path(inputs, row["path"]), maximum=row["size"], private=True)
             if any(actual[key] != row[key] for key in ("size", "sha256", "sha512")):
                 raise _error("содержимое ревизии изменилось.")
-        if _inventory(inputs, rows) != before:
+        if _inventory(inputs, rows, directories=directories) != before:
             raise _error("состав ревизии изменился во время проверки.")
         lifecycle.check()
 
 
 def prepare(directory, cache, command_builder, *, runtime, classpath_separator=None, environment=None,
-            managed_java=False):
+            managed_java=False, mod_capture=None):
     """Freeze metadata first, then bind private copies to the command it builds.
 
     directory belongs to execution_lifecycle and may contain its owner.json.
@@ -503,6 +519,8 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
     lifecycle.check()
     if type(managed_java) is not bool:
         raise ValueError("Некорректный выбор управляемой Java.")
+    if mod_capture is not None and not callable(mod_capture):
+        raise ValueError("Некорректный источник снимка модов.")
     runtime = _runtime(runtime)
     environment = os.environ if environment is None else environment
     if not isinstance(environment, Mapping):
@@ -601,7 +619,38 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
             total += row["size"]
         if java_plan is not None:
             java_plan.recheck_source()
+        mod_plan = None
+        if mod_capture is not None and java_plan is not None:
+            from . import execution_mod_route, execution_mods
+            if (execution_mod_route.eligible(runtime, inputs, command, rows)
+                    and execution_mods.policy_for_libraries(rows, inputs)):
+                # Preserve the earlier classpath freeze. Capture selects this
+                # run's mod generation only after its libraries are retained.
+                capability = mod_capture()
+                mod_plan = execution_mods.plan(capability, runtime=runtime, inputs=inputs,
+                                               runtime_image=True)
+                if mod_plan is not None:
+                    route = execution_mod_route.plan(inputs, command, rows, instance=capability.instance)
+                    if len(rows) + mod_plan.file_count + 2 > MAX_FILES:
+                        raise _error("слишком много файлов.")
+                    if total + mod_plan.byte_count + route.byte_count > MAX_TOTAL:
+                        raise _error("общий размер файлов превышает лимит.")
+                    if mod_plan.byte_count + route.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
+                        raise _error("недостаточно места для отдельной копии модов.")
+                    _windows_path(inputs / "m", directory=True)
+                    for name in (*mod_plan.paths, execution_mod_route.AGENT, execution_mod_route.CONFIG):
+                        _windows_file(inputs / name)
+                    _windows_file(directory / execution_mod_route.RECEIPT)
+                    _windows_command(route.command)
+                    rows.extend(mod_plan.copy())
+                    rows.extend(route.copy())
+                    command = route.command
+                    coverage["mods"] = "independent-neoforge-folder"
+                    extra["modInputs"] = {**mod_plan.manifest, **route.manifest}
+        run_manifest._validate_paths([row["path"] for row in rows])
         scope = "independent-classpath-and-java" if java_plan is not None else "independent-classpath"
+        if mod_plan is not None:
+            scope = "independent-classpath-java-and-mods"
         manifest = {"format": FORMAT, "scope": scope, "runtime": runtime,
                     "shareable": False, "compatibility": "unconfirmed", "coverage": coverage,
                     "mainClass": main_class, "classpath": classpath, "logging": logging,
@@ -612,7 +661,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         record_identity = _write(record, raw)
         _ordinary(record, private=True)
         result = PreparedRevision(directory, command, hashlib.sha256(raw).hexdigest(), raw,
-                                  (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino))
+                                  (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino), mod_plan)
         result.verify()
         return result
     except BaseException:

@@ -1546,6 +1546,33 @@ def _start_java(
         options["jvmArguments"].extend(cleanroom.launch_options(record))
     lease = revision = None
     child_environment = None
+    captured = None
+    capture_done = False
+
+    def capture_inputs():
+        nonlocal captured, capture_done
+        if capture_done or capture is None:
+            return captured
+        # Libraries keep their earlier freeze boundary. For a supported mod
+        # route this callback runs inside revision preparation, after those
+        # copies and before publishing the single complete manifest.
+        if before_start is not None:
+            before_start()
+        builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
+        captured = capture(prepared)
+        if before_start is not None:
+            before_start()
+        if captured is not None:
+            captured.recheck()
+        lifecycle.check()
+        capture_done = True
+        return captured
+
+    def selected_mod_inputs():
+        attempt = capture_inputs()
+        if attempt is None or not callable(getattr(attempt, "require_mod_inputs", None)):
+            raise ValueError("Не удалось подтвердить снимок модов для отдельного запуска.")
+        return attempt.require_mod_inputs(prepared)
 
     def discard_unstarted():
         if lease is not None and not (lease.abort_before_spawn() or lease.discard_finished()):
@@ -1577,6 +1604,7 @@ def _start_java(
                         lease.directory, cache, revision_command,
                         runtime=prepared.runtime_identity(), environment=child_environment,
                         managed_java=not bool(record.get("java")),
+                        mod_capture=selected_mod_inputs if capture is not None else None,
                     )
             except execution_revision.UnsupportedExecutionRevision:
                 # Unsupported command forms retain ordinary Play. Corrupt
@@ -1597,25 +1625,10 @@ def _start_java(
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
         status("Запускается Minecraft…")
-        if capture is not None:
-            # Apply launcher-owned mutations before describing the input files.
-            # Hashing and its full recheck remain cancellable and outside the
-            # short atomic spawn guard. They do not freeze late JVM reads of a
-            # mutable instance or turn this into a shareable session.
-            if before_start is not None:
-                before_start()
-            builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
-            captured = capture(prepared)
-            # A privacy preference can change during a large capture. The hook
-            # is idempotent; any resulting input rewrite invalidates the earlier
-            # snapshot at recheck instead of publishing stale shared settings.
-            if before_start is not None:
-                before_start()
-            if captured is not None:
-                captured.recheck()
-            lifecycle.check()
+        capture_inputs()
         if revision is not None:
             revision.verify()
+            revision.recheck_mod_sources()
     except BaseException:
         discard_unstarted()
         raise
@@ -1636,12 +1649,17 @@ def _start_java(
             # must not bypass the last compatibility guard for a built-in mod
             # changed during capture/recheck, even when its snapshot is lost.
             builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
+            if revision is not None:
+                # Only membership and saved file identities are checked here;
+                # full hashing stays outside the short cancellation barrier.
+                revision.check_mod_sources_unchanged()
             starter = (_execution_spawner(command, instance, child_environment, stderr)
                        if lease is not None else None)
             with starter if starter is not None else nullcontext():
                 if starter is not None:
                     from .windows_spawn import SpawnFailure
-                    lease.arm_suspended(revision, runtime_image=revision.runtime_image)
+                    lease.arm_suspended(revision, runtime_image=revision.runtime_image,
+                                        mod_inputs=revision.mod_inputs)
                     # Any unclassified exception after this boundary retains
                     # inputs and natives. Native startup supplies explicit
                     # proof only when no child exists or its owned handle exited.

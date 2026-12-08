@@ -84,7 +84,8 @@ def contract_test(java, artifact):
         classes.mkdir()
         compile_sources(java, [HARNESS, GUARD_HARNESS], classes, Path(artifact).resolve())
         classpath = os.pathsep.join((str(classes), str(Path(artifact).resolve())))
-        subprocess.run([str(java), "-cp", classpath, "blockharbor.execution.ModRouteHarness"], check=True, timeout=30)
+        subprocess.run([str(java), "-cp", classpath, "blockharbor.execution.ModRouteHarness",
+                        str(Path(temporary).resolve())], check=True, timeout=30)
         late = subprocess.run([str(java), "-cp", classpath, "blockharbor.execution.ModRouteGuardHarness", "late"],
                               capture_output=True, text=True, timeout=30)
         _refused(late, "LATE")
@@ -108,7 +109,7 @@ def guard_contract_test(java, artifact, loader):
     if hashlib.sha256(loader.read_bytes()).hexdigest() != "8390398e67df23e72d85ed809685be2752c8ec545b7cbb6ad4b70fdc81e4dcd4":
         raise ValueError("Guard fixtures require the exact official FML 4.0.45 JAR")
     with tempfile.TemporaryDirectory(prefix="blockharbor-mod-agent-guards-") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         classes = root / "classes"
         classes.mkdir()
         compile_sources(java, [GUARD_HARNESS], classes, Path(artifact).resolve())
@@ -118,7 +119,8 @@ def guard_contract_test(java, artifact, loader):
                              "blockharbor.execution.ModRouteGuardHarness$EarlyAgent\r\n\r\n")
             for path in sorted(classes.rglob("*.class")):
                 archive.write(path, path.relative_to(classes).as_posix())
-        for case, reason in (("duplicate", "DUPLICATE"), ("already-loaded", "LATE"), ("duplicate-agent", "DUPLICATE")):
+        for case, reason in (("duplicate", "DUPLICATE"), ("already-loaded", "LATE"),
+                             ("duplicate-agent", "DUPLICATE"), ("raw-options", "CONFIG")):
             lease = root / case
             agent_dir = lease / "inputs/a"
             mods = lease / "inputs/m"
@@ -133,10 +135,12 @@ def guard_contract_test(java, artifact, loader):
             config.write_text("BlockHarborExecutionMods/1\nmods=" + encoded(mods)
                               + "\nloader=" + encoded(private_loader)
                               + "\nreceipt=" + encoded(lease / "mod-route.receipt") + "\n", encoding="ascii", newline="\n")
-            agent_option = "-javaagent:" + str(private_agent) + "=" + str(config)
+            agent_option = "-javaagent:" + str(private_agent) + "=config64/1:" + encoded(config)
+            if case == "raw-options":
+                agent_option = "-javaagent:" + str(private_agent) + "=" + str(config)
             options = [agent_option]
             if case == "already-loaded":
-                options.insert(0, "-javaagent:" + str(preload) + "=" + str(private_loader))
+                options.insert(0, "-javaagent:" + str(preload) + "=" + encoded(private_loader))
             elif case == "duplicate-agent":
                 options.append(agent_option)
             arguments = ["duplicate", str(private_loader)] if case == "duplicate" else ["must-not-run"]
@@ -146,7 +150,9 @@ def guard_contract_test(java, artifact, loader):
             _refused(result, reason)
             if case == "duplicate" and result.stdout.strip() != "FIRST_TARGET_DEFINED":
                 raise AssertionError("Duplicate guard did not follow a successful first target definition")
-        print("PASS: duplicate target, already-loaded target and duplicate premain guards")
+            if case == "raw-options" and (lease / "mod-route.receipt").exists():
+                raise AssertionError("Malformed options must not produce a route receipt")
+        print("PASS: duplicate target, already-loaded target, duplicate premain and ASCII options guards")
 
 
 def main():

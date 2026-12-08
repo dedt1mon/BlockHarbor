@@ -60,6 +60,23 @@ class PackagedDevelopmentTests(unittest.TestCase):
         self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
         self.assert_runtime_untouched(root)
 
+    def test_owned_execution_mod_agent_sources_restore_from_verified_archive(self):
+        sources = (
+            "java/execution_mod_agent/src/blockharbor/execution/ModRouteAgent.java",
+            "java/execution_mod_agent/test/blockharbor/execution/ModRouteHarness.java",
+            "java/execution_mod_agent/test/blockharbor/execution/ModRouteGuardHarness.java",
+        )
+        extra = [(name, ("// " + name + "\n").encode("utf-8"), stat.S_IFREG | 0o644)
+                 for name in sources]
+        root, receipt = self.package(extra)
+        original = (root / smoke.DEVELOPMENT_ARCHIVE).read_bytes()
+        self.assertEqual(smoke.extract_development_sources(root, receipt),
+                         len(smoke.REQUIRED_DEVELOPMENT) + len(sources))
+        for name, contents, _ in extra:
+            self.assertEqual((root / name).read_bytes(), contents)
+        self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
+        self.assert_runtime_untouched(root)
+
     def test_absent_archive_or_missing_required_script_never_skips_the_gate(self):
         root, receipt = self.package()
         (root / smoke.DEVELOPMENT_ARCHIVE).unlink()
@@ -102,13 +119,21 @@ class PackagedDevelopmentTests(unittest.TestCase):
                  "/tools/absolute.py", "tools/../main.py", "tools//script.py", "tools/./script.py",
                  r"tools\script.py", "tools/file:stream", "tools/CON.txt", "tools/trailing. ",
                  "tools/.private/token", "tools/ARTIFACTS/token", "tools/__pycache__/cache.pyc",
-                 "tools/cache.PYC", "tools/bad\x00.py", "unknown/script.py")
+                 "tools/cache.PYC", "tools/bad\x00.py", "unknown/script.py",
+                 "java/Unknown.java", "java/unknown/Source.java", "java/execution_mod_agent",
+                 "java/execution_mod_agent_other/Source.java",
+                 "java/execution_mod_agent/../../main.py",
+                 "java/execution_mod_agent/../unknown/Source.java",
+                 "java/execution_mod_agent//Source.java",
+                 r"java/execution_mod_agent\Source.java",
+                 "java/execution_mod_agent/.private/token")
         for name in names:
             with self.subTest(name=name):
                 root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])
                 with self.assertRaisesRegex(RuntimeError, "Unsafe"):
                     smoke.extract_development_sources(root, receipt)
                 self.assertFalse((root / "tools").exists())
+                self.assertFalse((root / "java").exists())
                 self.assert_runtime_untouched(root)
 
     def test_symlinks_devices_and_directory_entries_are_rejected(self):
@@ -130,15 +155,20 @@ class PackagedDevelopmentTests(unittest.TestCase):
                 self.assert_runtime_untouched(root)
 
     def test_existing_destination_is_never_overwritten(self):
-        root, receipt = self.package()
-        existing = root / "tools"
-        existing.mkdir()
-        (existing / "keep.txt").write_bytes(b"preserve")
-        with self.assertRaisesRegex(RuntimeError, "overwrite"):
-            smoke.extract_development_sources(root, receipt)
-        self.assertEqual((existing / "keep.txt").read_bytes(), b"preserve")
-        self.assertFalse((root / "tests").exists())
-        self.assert_runtime_untouched(root)
+        for destination in ("tools", "java"):
+            with self.subTest(destination=destination):
+                root, receipt = self.package([
+                    ("java/execution_mod_agent/src/blockharbor/execution/ModRouteAgent.java",
+                     b"agent source", stat.S_IFREG | 0o644),
+                ])
+                existing = root / destination
+                existing.mkdir()
+                (existing / "keep.txt").write_bytes(b"preserve")
+                with self.assertRaisesRegex(RuntimeError, "overwrite"):
+                    smoke.extract_development_sources(root, receipt)
+                self.assertEqual((existing / "keep.txt").read_bytes(), b"preserve")
+                self.assertFalse((root / "tests").exists())
+                self.assert_runtime_untouched(root)
 
 
 if __name__ == "__main__":

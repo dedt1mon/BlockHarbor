@@ -1,10 +1,12 @@
 package blockharbor.execution;
 
 import java.lang.instrument.Instrumentation;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.security.SecureClassLoader;
 import java.security.cert.Certificate;
+import java.util.Base64;
 import java.util.jar.JarFile;
 
 /** Real JVM startup/definition guards. Never included in the shipped agent. */
@@ -43,7 +45,8 @@ public final class ModRouteGuardHarness {
         private EarlyAgent() { }
 
         public static void premain(String options, Instrumentation instrumentation) throws Exception {
-            preloaded = new NamedLoader().define(Path.of(options));
+            String path = new String(Base64.getDecoder().decode(options), StandardCharsets.UTF_8);
+            preloaded = new NamedLoader().define(Path.of(path));
         }
     }
 }

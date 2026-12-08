@@ -355,6 +355,8 @@ jobs:
             artifacts/windows-release-smoke
             artifacts/windows-desktop
             artifacts/windows-development
+            artifacts/execution-mods/report.json
+            artifacts/execution-mod-agent-source.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve

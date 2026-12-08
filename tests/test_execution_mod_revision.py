@@ -4,6 +4,7 @@ These unit tests use a tiny explicitly mocked loader/runtime pin. The separate
 real-JVM acceptance checks the unpatched upstream binaries and both FML routes.
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import unittest
 from unittest.mock import patch
 
 from execution_java_fixture import mock_image, write_image
-from test_execution_neoforge import LOADER_JSON, jar, write_fixture
+from test_execution_neoforge import FIXTURE_LIBRARY, LOADER_JSON, jar, write_fixture
 from launcher import execution_java as java, execution_lifecycle as leases
 from launcher import execution_mod_route as route, execution_neoforge as neo
 from launcher import execution_revision as revisions, game, run_manifest, run_snapshots, sessions
@@ -24,7 +25,10 @@ from launcher import execution_revision as revisions, game, run_manifest, run_sn
 
 class ExecutionModRevisionTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.fixture(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve())
+
+    def fixture(self, root):
+        self.root = root
         self.profile, self.run = "a" * 32, "b" * 32
         self.cache, self.instance = self.root / "cache", self.root / "instance"
         self.instance.mkdir()
@@ -95,7 +99,15 @@ class ExecutionModRevisionTests(unittest.TestCase):
         private = self.lease.directory / "inputs/m/Example.jar"
         self.assertEqual(private.read_bytes(), original)
         self.assertFalse(os.path.samestat(private.stat(), self.mod.stat()))
-        self.assertTrue(revision.command[1].startswith("-javaagent:"))
+        expected_agent = "-javaagent:" + str(self.lease.directory / "inputs" / route.AGENT)
+        expected_config = str(self.lease.directory / "inputs" / route.CONFIG)
+        agent_path, options = revision.command[1].split("=", 1)
+        self.assertEqual(agent_path, expected_agent)
+        self.assertTrue(options.startswith("config64/1:"))
+        self.assertTrue(options.isascii())
+        encoded = options.removeprefix("config64/1:")
+        self.assertEqual(base64.b64decode(encoded, validate=True).decode("utf-8"), expected_config)
+        self.assertEqual(base64.b64encode(expected_config.encode("utf-8")).decode("ascii"), encoded)
         self.assertEqual(revision.command[revision.command.index("--gameDir") + 1], str(self.instance))
         for secret in (str(self.root), "PrivatePlayer", "PrivateToken"):
             self.assertNotIn(secret, json.dumps(body))
@@ -166,6 +178,108 @@ class ExecutionModRevisionTests(unittest.TestCase):
         revision = self.prepare(managed=False, capture=forbidden)
         self.assertFalse(revision.runtime_image)
         self.assertFalse(revision.mod_inputs)
+
+    def test_unavailable_native_alias_keeps_prior_revision_without_capture(self):
+        with patch.object(route, "native_root", return_value=None) as lookup:
+            revision = self.prepare()
+        self.assertEqual(self.capture_calls, 0)
+        self.assertEqual(lookup.call_count, 1)
+        self.assertTrue(revision.runtime_image)
+        self.assertFalse(revision.mod_inputs)
+        self.assertEqual(revision.manifest["scope"], "independent-classpath-and-java")
+        self.assertFalse(any(arg.startswith("-javaagent:") for arg in revision.command))
+        inputs = self.lease.directory / "inputs"
+        self.assertEqual(revision.command[0], str(inputs / "r/bin/java.exe"))
+        self.assertEqual(revision.command[revision.command.index("-cp") + 1].split(os.pathsep),
+                         [str(inputs / path) for path in revision.manifest["classpath"]])
+        revision.verify()
+
+    def test_native_api_failure_before_capture_keeps_the_prior_revision(self):
+        unicode_root = self.root / "Данные space"
+        unicode_root.mkdir()
+        self.fixture(unicode_root)
+        with patch.object(route, "_WINDOWS", True), \
+                patch.object(route, "_short_name", side_effect=OSError("DOS lookup unavailable")) as lookup:
+            revision = self.prepare()
+        self.assertEqual(lookup.call_count, 1)
+        self.assertEqual(self.capture_calls, 0)
+        self.assertTrue(revision.runtime_image)
+        self.assertFalse(revision.mod_inputs)
+        self.assertEqual(revision.manifest["scope"], "independent-classpath-and-java")
+        revision.verify()
+
+    def test_unicode_library_basename_is_unsupported_before_capture_without_renaming(self):
+        original = self.cache / FIXTURE_LIBRARY
+        library = original.with_name("мод-1.jar")
+        original.rename(library)
+        metadata_path = self.cache / LOADER_JSON
+        metadata = json.loads(metadata_path.read_text())
+        for row in metadata["libraries"]:
+            artifact = row["downloads"]["artifact"]
+            if artifact["path"] == FIXTURE_LIBRARY.removeprefix("libraries/"):
+                artifact["path"] = library.relative_to(self.cache / "libraries").as_posix()
+        metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+        with patch.object(route, "_WINDOWS", True):
+            revision = self.prepare()
+        self.assertEqual(self.capture_calls, 0)
+        self.assertFalse(revision.mod_inputs)
+        classpath = revision.command[revision.command.index("-cp") + 1].split(os.pathsep)
+        selected = [Path(value) for value in classpath if Path(value).name == "мод-1.jar"]
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0].read_bytes(), library.read_bytes())
+        revision.verify()
+
+    def test_alias_lost_after_strict_capture_is_fatal_and_rolls_back(self):
+        inputs = self.lease.directory / "inputs"
+        with patch.object(route, "native_root", side_effect=[inputs, None]):
+            with self.assertRaisesRegex(ValueError, "короткий путь") as caught:
+                self.prepare()
+        self.assertNotIsInstance(caught.exception, revisions.UnsupportedExecutionRevision)
+        self.assertEqual(self.capture_calls, 1)
+        self.assert_rollback()
+
+    def test_alias_identity_failure_does_not_downgrade_or_capture(self):
+        with patch.object(route, "native_root", side_effect=ValueError("foreign native directory")):
+            with self.assertRaisesRegex(ValueError, "foreign native directory"):
+                self.prepare()
+        self.assertEqual(self.capture_calls, 0)
+        self.assert_rollback()
+
+    def test_native_alias_preserves_classpath_modules_basenames_and_external_paths(self):
+        alias = self.root / "NATIVE~1"
+
+        def command(frozen):
+            selected = self.command(frozen)
+            classpath = selected[selected.index("-cp") + 1]
+            selected.insert(1, "-DlegacyClassPath=" + classpath)
+            return selected
+
+        with patch.object(route, "native_root", return_value=alias) as lookup:
+            revision = self.prepare(command=command)
+        self.assertEqual(lookup.call_count, 2)
+        self.assertEqual(self.capture_calls, 1)
+        selected, body = revision.command, revision.manifest
+        classpath = [str(alias / path) for path in body["classpath"]]
+        modules = [str(alias / path) for path in body["modulePath"]]
+        self.assertEqual(selected[0], str(alias / "r/bin/java.exe"))
+        self.assertEqual(selected[selected.index("-cp") + 1].split(os.pathsep), classpath)
+        self.assertEqual(selected[selected.index("-p") + 1].split(os.pathsep), modules)
+        self.assertTrue(set(modules) <= set(classpath))
+        self.assertIn("-DlegacyClassPath=" + os.pathsep.join(classpath), selected)
+        for source, actual in zip(neo.MODULE_SOURCES, modules):
+            self.assertEqual(Path(source).name, Path(actual).name)
+        self.assertIn("-DignoreList=client-extra,neoforge-21.1.267.jar", selected)
+        self.assertIn("-DlibraryDirectory=" + str(alias / "l"), selected)
+        self.assertIn("-Dlog4j.configurationFile=" + str(alias / "log.xml"), selected)
+        self.assertIn("-Djava.library.path=" + str(self.instance / "native-launch"), selected)
+        self.assertEqual(selected[selected.index("--gameDir") + 1], str(self.instance))
+        self.assertEqual(selected[selected.index("--assetsDir") + 1], str(self.cache / "assets"))
+        self.assertEqual(selected[selected.index("--accessToken") + 1], "PrivateToken")
+        self.assertNotIn(str(alias), json.dumps(body))
+        self.assertNotIn(str(alias).encode(), (self.lease.directory / "inputs" / route.CONFIG).read_bytes())
+        self.receipt()
+        self.assertTrue(route.confirmed(self.lease.directory))
+        revision.verify()
 
     def test_duplicate_game_directory_cannot_opt_in(self):
         def command(frozen):

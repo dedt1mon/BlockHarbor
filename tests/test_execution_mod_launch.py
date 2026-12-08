@@ -6,6 +6,7 @@ mocked, as is native process creation; these tests never execute a JVM or
 claim native Windows acceptance.
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -177,7 +178,8 @@ class ExecutionModLaunchTests(unittest.TestCase):
         self.assertFalse(os.path.samestat(private.stat(), self.mod.stat()))
         self.assertEqual(self.command[0], str(directory / "inputs/r/bin/java.exe"))
         self.assertEqual(self.command[1], "-javaagent:" + str(directory / "inputs" / route.AGENT)
-                         + "=" + str(directory / "inputs" / route.CONFIG))
+                         + "=config64/1:" + base64.b64encode(
+                             str(directory / "inputs" / route.CONFIG).encode("utf-8")).decode("ascii"))
         self.assertEqual(self.command[self.command.index("--gameDir") + 1], str(self.instance))
         self.assertEqual(self.spawn_cwd, self.instance)
         self.assertEqual(self.spawn_environment["JAVA_TOOL_OPTIONS"], "")

@@ -154,9 +154,46 @@ def _upstream(cache):
 def _compile(java, source, destination, classpath):
     destination.mkdir(parents=True)
     # Upstream bytecode contains optional compile-only JetBrains annotations.
-    _run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "--release", "21", "-proc:none",
-          "-g:none", "-encoding", "UTF-8", "-Xlint:all,-classfile", "-Werror", "-d", destination,
-          "-classpath", classpath, *sorted(source.rglob("*.java"))], timeout=60)
+    native_classpath = os.pathsep.join(_native_under(path.parent, path) for path in classpath)
+    _run([_native_java(java), "-m", "jdk.compiler/com.sun.tools.javac.Main", "--release", "21", "-proc:none",
+          "-g:none", "-encoding", "UTF-8", "-Xlint:all,-classfile", "-Werror", "-d",
+          _native_under(destination.parent, destination), "-classpath", native_classpath,
+          *(_native_under(source, path) for path in sorted(source.rglob("*.java")))], timeout=60)
+
+
+def _native_root(path):
+    from launcher.execution_mod_route import native_root
+
+    canonical = Path(path).resolve(strict=True)
+    alias = native_root(canonical)
+    if alias is None:
+        raise RuntimeError("Required checked ASCII native path alias is unavailable")
+    # Never resolve the alias back: Windows Java's native launcher consumes
+    # ACP bytes before the VM starts. The helper already proved same identity.
+    if sys.platform == "win32" and not str(alias).isascii():
+        raise ValueError("Native Windows path alias is not ASCII")
+    return Path(alias)
+
+
+def _native_under(root, path):
+    canonical = Path(root).resolve(strict=True)
+    relative = Path(path).absolute().relative_to(canonical)
+    if any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError("Native fixture path escaped its owned directory")
+    value = str(_native_root(canonical) / relative)
+    if sys.platform == "win32" and not value.isascii():
+        raise ValueError("Native fixture relative path is not ASCII")
+    return value
+
+
+def _native_java(java):
+    executable = Path(java).resolve(strict=True)
+    return _native_under(executable.parent.parent, executable)
+
+
+def _agent_option(config):
+    canonical = Path(config).resolve(strict=True)
+    return "config64/1:" + base64.b64encode(str(canonical).encode("utf-8")).decode("ascii")
 
 
 def _jar(path, classes=None, *, resources=None, module, library=False):
@@ -181,7 +218,7 @@ def _build_fixture(java, work, upstream):
     for name, source in upstream["paths"].items():
         if name.endswith(".jar") and not name.endswith("-installer.jar"):
             shutil.copyfile(source, named / Path(name).name)
-    classpath = os.pathsep.join(str(p) for p in sorted(named.glob("*.jar")))
+    classpath = sorted(named.glob("*.jar"))
     classes = {}
     for kind in ("boot", "probe", "service", "payload", "nested"):
         classes[kind] = work / (kind + "-classes")
@@ -247,19 +284,23 @@ def _prepare(root, upstream, fixture, agent_path, *, empty=False):
     layer = [libraries / Path(name).name for name in upstream["layer"]] + [test / "probe.jar"]
     layer_path = root / "layer.list"
     layer_path.write_text("".join(str(path) + "\n" for path in layer), encoding="utf-8")
-    return {"root": root, "mods": mods, "loader": loader, "config": config, "receipt": receipt,
+    return {"root": root, "inputs": inputs, "mods": mods, "loader": loader, "config": config, "receipt": receipt,
             "agent": adapters / "mod-route.jar", "layer": layer_path,
             "boot": [libraries / Path(name).name for name in upstream["boot"]]}
 
 
 def _command(java, prepared, fixture, control, game, *, empty=False):
-    return [str(java), "-javaagent:" + str(prepared["agent"]) + "=" + str(prepared["config"]),
-            "-p", os.pathsep.join(str(p) for p in prepared["boot"]), "--add-modules", "ALL-MODULE-PATH",
+    return [_native_java(java), "-javaagent:" + _native_under(prepared["inputs"], prepared["agent"])
+            + "=" + _agent_option(prepared["config"]),
+            "-p", os.pathsep.join(_native_under(prepared["inputs"], p) for p in prepared["boot"]),
+            "--add-modules", "ALL-MODULE-PATH",
             "--add-opens", "java.base/java.util.jar=cpw.mods.securejarhandler",
             "--add-opens", "java.base/java.lang.invoke=cpw.mods.securejarhandler",
             "--add-exports", "java.base/sun.security.util=cpw.mods.securejarhandler",
-            "-cp", str(fixture["boot"]), "blockharbor.modfixture.boot.RouteBoot", str(prepared["layer"]),
-            str(control), str(game), str(prepared["mods"]), "empty" if empty else "mods"]
+            "-cp", _native_under(fixture["boot"].parent, fixture["boot"]), "blockharbor.modfixture.boot.RouteBoot",
+            _native_under(prepared["root"], prepared["layer"]), _native_under(prepared["root"], control),
+            _native_under(game.parent, game), _native_under(prepared["inputs"], prepared["mods"]),
+            "empty" if empty else "mods"]
 
 
 def _await(child, path, log):
@@ -336,9 +377,11 @@ def _runtime(java, work, artifact_cache, supplied):
 
 def _negative(java, prepared, fixture, *, target, source):
     marker = prepared["root"] / "target-allowed.txt"
-    command = [java, "-javaagent:" + str(prepared["agent"]) + "=" + str(prepared["config"]),
-               "-cp", str(fixture["boot"]), "blockharbor.modfixture.boot.TargetBoot",
-               str(target), str(source), str(marker)]
+    command = [_native_java(java), "-javaagent:" + _native_under(prepared["inputs"], prepared["agent"])
+               + "=" + _agent_option(prepared["config"]),
+               "-cp", _native_under(fixture["boot"].parent, fixture["boot"]), "blockharbor.modfixture.boot.TargetBoot",
+               _native_under(target.parent, target), _native_under(source.parent, source),
+               _native_under(prepared["root"], marker)]
     result = subprocess.run(command, capture_output=True, timeout=30, check=False)
     stderr = result.stderr.decode("utf-8", errors="replace")
     if result.returncode != 86 or marker.exists() or prepared["receipt"].exists() or "BlockHarbor mod route refused (" not in stderr:
@@ -375,15 +418,19 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         if not java:
             raise RuntimeError("A JDK 21 compiler is required for owned mod fixtures")
         java = str(Path(java).resolve(strict=True))
-        report["jdk"] = _run([java, "-version"])
+        report["jdk"] = _run([_native_java(java), "-version"])
         report["sourceSha256"] = _source_hashes()
+        phase = "native-paths"
+        report["nativeTransport"] = {"kind": "checked-ascii-root-aliases" if sys.platform == "win32" else "native-unicode",
+                                     "optionsProtocol": "config64/1:", "canonicalPrivateRoot": str(work),
+                                     "nativePrivateRoot": str(_native_root(work)), "jarBasenamesPreserved": True}
         phase = "upstream"
         upstream = _upstream(artifact_cache)
         report["upstream"] = upstream["evidence"]
         passed("pinned-upstream-verified", files=len(upstream["evidence"]))
         phase = "agent-build"
         built = work / "built-agent.jar"
-        metadata = agent.build(java, built)
+        metadata = agent.build(_native_java(java), built)
         if built.read_bytes() != agent.ARTIFACT.read_bytes():
             raise ValueError("Shipped agent differs from its reproducible source build")
         report["agent"] = metadata
@@ -395,8 +442,8 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         runtime_java, runtime_proof = _runtime(java, work,
                 Path(runtime_artifact_cache or ROOT / "artifacts/execution-runtime-inputs/java"), runtime_java)
         report["javaImage"] = runtime_proof
-        report["runtimeVersion"] = _run([runtime_java, "-version"])
-        if not any(line.startswith("java.instrument@21") for line in _run([runtime_java, "--list-modules"]).splitlines()):
+        report["runtimeVersion"] = _run([_native_java(runtime_java), "-version"])
+        if not any(line.startswith("java.instrument@21") for line in _run([_native_java(runtime_java), "--list-modules"]).splitlines()):
             raise ValueError("Selected runtime has no Java 21 instrumentation module")
         if " " not in str(work) or not any(ord(character) > 127 for character in str(work)):
             raise ValueError("Actual private-path fixture lost its Unicode/space coverage")
@@ -511,8 +558,10 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
             passed(name, **refusals[case])
         report["refusals"] = refusals
         phase = "agent-guards"
-        agent.contract_test(java, built)
-        agent.guard_contract_test(java, built, upstream["paths"][neo.FML])
+        # The compiler-only helper contracts use the already byte-compared repo
+        # artifact. Unicode private agent copies are exercised by the JVMs above.
+        agent.contract_test(_native_java(java), agent.ARTIFACT)
+        agent.guard_contract_test(_native_java(java), agent.ARTIFACT, upstream["paths"][neo.FML])
         passed("duplicate-and-late-agent-refused", exitCode=86, actualPinnedTarget=True)
         phase = "complete"
         _complete(report)

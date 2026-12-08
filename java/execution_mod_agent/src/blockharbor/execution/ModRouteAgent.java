@@ -125,7 +125,10 @@ public final class ModRouteAgent implements ClassFileTransformer {
     }
 
     static Config readConfig(String options) throws Exception {
-        Path file = canonicalPath(options);
+        // Windows passes native -javaagent options through its ANSI code page.
+        // Carry the exact UTF-8 path in ASCII before the JVM creates this String.
+        if (options == null || options.length() > MAX_CONFIG) throw failure(Code.CONFIG);
+        Path file = field(options, "config64/1:");
         ordinary(file, false);
         byte[] bytes;
         try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {

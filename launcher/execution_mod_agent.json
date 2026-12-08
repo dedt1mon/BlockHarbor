@@ -2,12 +2,12 @@
   "file": "bundled/execution/blockharbor-mod-route.jar",
   "format": "BlockHarborExecutionModAgent/1",
   "javaRelease": 21,
-  "sha256": "23a890070a4deb0d6141ee4ac5b3bf3875b52ef690493596e1d695d6f1693af9",
-  "sha512": "9599f4a76fb8cb702bc9a68554769267dfcb7cb663f607efed9f79083ffb245aa342853064c4b9f62521ed0f1b8465e2a1508b1d2f71796fdcbdbbaf9a7c7f49",
-  "size": 19983,
+  "sha256": "85b2a45d6c2ebee68e0877b13e0fdf5066f396c171969ee08ecc3521e0fe6112",
+  "sha512": "a0ca21558a5aba30b999b8ef3b82c4343cdb1348ca89a4205a493d1ea7d3f12aa18a4360fb992127d9ec7b318a5fc5cc26c1d8ec349cdf875b9202a0a7dec6cc",
+  "size": 20025,
   "sourceSha256": {
     "LICENSE": "fb1d7c67a760e58e454ef74bad9e5e7e1cfe1ad396cfbcb6409229e194b9557d",
-    "java/execution_mod_agent/src/blockharbor/execution/ModRouteAgent.java": "4c143bb0ed7ae07e40d8d766f4b50ec95bc1665e1ebde2556e911a5f141a2ddd",
-    "tools/build_execution_mod_agent.py": "89ca75b2df25ddeddb8ace7d0620c587a03c3cc7d160c08f1d9b341de0e529a9"
+    "java/execution_mod_agent/src/blockharbor/execution/ModRouteAgent.java": "f21f6ba97cf0680214e717bad710bdc08c22f44ea1ace02371013c9b95a1e542",
+    "tools/build_execution_mod_agent.py": "9e85afdac1c6162f06242f795a34103164b4b7ac66b05764dfa5ae5f4910377f"
   }
 }

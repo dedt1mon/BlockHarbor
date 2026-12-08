@@ -40,8 +40,15 @@ restored, then both original mod JARs are deleted before delayed reads. A third
 JVM with an empty private selection must ignore mod JARs subsequently added to
 the original directory. Game, config, options and world sentinel locations stay
 unchanged. The report checks the actual process executable and `java.home`.
-All private inputs, agent arguments and the game working directory include an
-actual space and Cyrillic characters on each platform.
+All private inputs, descriptors and the game working directory include an
+actual space and Cyrillic characters on each platform. Windows native argument
+transport uses checked existing ASCII directory aliases and preserves every
+original relative path and JAR basename. An unavailable alias fails the gate.
+The agent receives `config64/1:` followed by canonical padded Base64 of the
+canonical UTF-8 config path; the config and receipt retain the real Unicode
+paths. Layer inputs are read from a UTF-8 descriptor, and the JVM resolves
+fixture arguments back to the same physical canonical paths. The report records
+this transport separately from the selected runtime and actual loader evidence.
 
 The negative fixture defines exact or deliberately changed target class bytes
 under an explicit origin. A changed loader, changed target, foreign source or

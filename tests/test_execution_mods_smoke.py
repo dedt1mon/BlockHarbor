@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import base64
 import hashlib
 import io
 import json
@@ -28,6 +29,50 @@ class ExecutionModsSmokeContractTests(unittest.TestCase):
         self.assertEqual(report["checks"], [])
         self.assertFalse(report["minecraftLaunched"])
         self.assertFalse(report["fullModDiscoverer"])
+        self.assertNotIn("skipped", report)
+
+    def test_agent_options_transport_canonical_unicode_config_as_ascii(self):
+        config = self.root / "Моды test" / "route.conf"
+        config.parent.mkdir()
+        config.touch()
+        options = smoke._agent_option(config)
+        self.assertTrue(options.isascii())
+        self.assertTrue(options.startswith("config64/1:"))
+        encoded = options.removeprefix("config64/1:")
+        self.assertEqual(base64.b64decode(encoded, validate=True).decode("utf-8"), str(config.resolve()))
+        self.assertEqual(base64.b64encode(str(config.resolve()).encode("utf-8")).decode("ascii"), encoded)
+
+    def test_native_transport_shortens_only_root_and_preserves_jar_names(self):
+        owned = self.root / "Моды test"
+        owned.mkdir()
+        alias = self.root / "CHECKE~1"
+        with patch("launcher.execution_mod_route.native_root", return_value=alias) as native:
+            for relative in ("l/loader-4.0.45.jar", "l/JarJarFileSystems-0.4.1.jar", "m/Selected.JAR"):
+                with self.subTest(relative=relative):
+                    self.assertEqual(smoke._native_under(owned, owned / relative), str(alias / relative))
+            self.assertEqual(native.call_args_list, [unittest.mock.call(owned)] * 3)
+            with self.assertRaises(ValueError):
+                smoke._native_under(owned, self.root / "outside.jar")
+
+    def test_missing_native_alias_fails_before_download_and_never_skips(self):
+        java = self.root / "jdk/bin/java"
+        java.parent.mkdir(parents=True)
+        java.touch()
+        output = self.root / "report.json"
+
+        def native(path):
+            return path if str(path).isascii() else None
+
+        with patch("launcher.execution_mod_route.native_root", side_effect=native), \
+                patch.object(smoke, "_run", return_value="openjdk 21"), \
+                patch.object(smoke, "_upstream") as upstream, contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(smoke.verify(str(java), output, self.root / "cache"))
+        upstream.assert_not_called()
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["failure"]["phase"], "native-paths")
+        self.assertIn("ASCII native path alias is unavailable", report["failure"]["message"])
+        self.assertEqual(report["checks"], [])
         self.assertNotIn("skipped", report)
 
     def entry(self, raw=b"installer authenticated bytes"):

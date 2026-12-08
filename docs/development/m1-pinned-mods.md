@@ -21,6 +21,7 @@
 | Собственные candidate locator, mod file reader, dependency locator или transformer discovery service | Пока unsupported |
 | Обычный `ITransformationService` | Допустим как штатный ранний service input; его произвольный исполняемый код не становится sandboxed |
 | Другая Java, версия игры/loader или неподдержанная команда | Сохраняется прежний поддержанный режим |
+| Не-ASCII корень private inputs на Windows без проверяемого ASCII short alias либо не-ASCII имя classpath JAR | M1g не выбирается до обязательного capture; сохраняется прежний режим Java/библиотек |
 | Повреждение выбранных CAS/private bytes, адаптера или проверенного FML | Ошибка; скрытого запуска из original mods нет |
 
 Запрещённые discovery service descriptors: `net.neoforged.neoforgespi.locating.IModFileCandidateLocator`, `IModFileReader`, `IDependencyLocator` и `cpw.mods.modlauncher.serviceapi.ITransformerDiscoveryService`. Проверяются ограниченная структура ZIP и целостность того же открытого файла. Именованные Java-модули исключены, потому что тот же provider может быть объявлен через `module-info`, без service-файла.
@@ -66,6 +67,12 @@ CSL privacy config, миры, options и остальные файлы instance 
 ## Подтверждение и lifetime
 
 Adapter и descriptor находятся в `inputs/a`, моды — в `inputs/m`; loader остаётся в уже закреплённых библиотеках. Приватный descriptor содержит base64-encoded абсолютные локальные пути, но не credentials. Base64 не является шифрованием. Эти пути не выдаются в manifest/UI/logs. Собственный JAR и descriptor включены в общие file/byte counts и проверку SHA-256/SHA-512.
+
+Параметр `premain` имеет точный ASCII-формат `config64/1:<canonical padded Base64 UTF-8 absolute route.conf>`. Перед чтением файла агент ограничивает длину, проверяет prefix, канонический Base64, корректный UTF-8 и прежний абсолютный путь. Raw path и неизвестные версии не принимаются. Это необходимо для Windows: [native Java launcher](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/native/launcher/main.c) использует системную кодировку командной строки, а [instrumentation](https://github.com/openjdk/jdk21u/blob/master/src/java.instrument/share/native/libinstrument/JPLISAgent.c) превращает options в Java string через `NewStringUTF`. Одного `-Dfile.encoding=UTF-8` недостаточно для восстановления уже искажённых параметров.
+
+Для не-ASCII корня private inputs Windows использует только существующий ASCII short alias, полученный через [`GetShortPathNameW`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getshortpathnamew) и проверенный на идентичность исходному обычному каталогу. Команда переосновывает известные private path slots: executable, classpath/module path, legacy classpath, library directory, logging и agent JAR. Сокращается корень; исходные относительные пути и имена JAR сохраняются, чтобы не менять Bootstrap ignoreList и module identity. Файлы, manifest, descriptor и receipt остаются по каноническим Unicode-путям. Дополнительные копии, junction и изменение системной кодировки для этого не создаются. Если подходящего alias нет или исходное имя classpath JAR оставляет не-ASCII символы в private native argv, M1g не выбирается до capture; JAR не переименовывается. Это ограничение не относится к именам модов, найденным FML внутри выбранной папки через Java Path API. Подмена alias чужим каталогом считается ошибкой.
+
+Это транспорт private paths для данного adapter. Общая обработка внешних `gameDir`, assets и natives остаётся на границе M1f; этап не объявляет исправленной любую Unicode-команду Minecraft. В отдельном JVM fixture все управляемые test paths могут передаваться через проверенный alias общего корня, после чего Java и отчёт подтверждают их канонические Unicode-пути и фактический выбранный executable.
 
 После проверки и подготовки целевой трансформации JVM создаёт `mod-route.receipt` через CREATE_NEW. Receipt находится вне `inputs`, чтобы поздняя запись не меняла замкнутую inventory. Он связывает private mods и loader с конкретным lease. Receipt доказывает подготовку проверенной трансформации, а не загрузку Minecraft, мира или всех модов.
 

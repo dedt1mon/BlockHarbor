@@ -37,6 +37,7 @@ APP_REG = r"Software\BlockHarbor"
 UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
 DEVELOPMENT_ARCHIVE = "source/BlockHarbor-development.zip"
 DEVELOPMENT_ROOTS = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
+DEVELOPMENT_SUBTREES = frozenset({("java", "execution_mod_agent")})
 REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
@@ -528,7 +529,9 @@ def extract_development_sources(packaged, receipt):
             path = PurePosixPath(member.filename)
             parts = path.parts
             if (len(parts) < 2 or member.orig_filename != member.filename
-                    or path.as_posix() != member.filename or parts[0] not in DEVELOPMENT_ROOTS
+                    or path.as_posix() != member.filename
+                    or (parts[0] not in DEVELOPMENT_ROOTS
+                        and (len(parts) < 3 or parts[:2] not in DEVELOPMENT_SUBTREES))
                     or re.search(r'[\\:<>|?*\x00-\x1f]', member.filename)
                     or any(part.startswith(".") or part.rstrip(" .") != part
                            or part.casefold() in {"artifacts", "__pycache__"}

@@ -12,6 +12,7 @@ import base64
 import hashlib
 import io
 import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,6 +30,11 @@ LOADER_SHA256 = "8390398e67df23e72d85ed809685be2752c8ec545b7cbb6ad4b70fdc81e4dcd
 CLASS_SHA256 = "a1256c2f348cccb538eb340425edbfb4d1773019567186f3916d3d17f1f985b8"
 MAX_CONFIG = 32768
 MAX_AGENT = 256 * 1024
+OPTIONS_PREFIX = "config64/1:"
+_WINDOWS = os.name == "nt"
+_PATH_LIST_FLAGS = frozenset({"-cp", "-classpath", "--class-path", "-p", "--module-path"})
+_PATH_LIST_PROPERTIES = ("-DlegacyClassPath=",)
+_PATH_PROPERTIES = ("-DlibraryDirectory=", "-Dlog4j.configurationFile=")
 
 
 def _error(message):
@@ -49,6 +55,124 @@ def _encode(path):
     return base64.b64encode(value.encode("utf-8")).decode("ascii")
 
 
+def _short_name(path):
+    import ctypes
+
+    function = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+    function.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    function.restype = ctypes.c_uint32
+    size = function(str(path), None, 0)
+    if not size:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if size > 32768:
+        raise _error("короткий путь превышает допустимый размер.")
+    buffer = ctypes.create_unicode_buffer(size)
+    written = function(str(path), buffer, size)
+    if not written:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if written >= size:
+        raise _error("короткий путь изменился во время проверки.")
+    return buffer.value
+
+
+def _alias_directory(path):
+    # A DOS name is another spelling of the same directory, never a junction
+    # or symlink. Inspect every component without following a reparse point.
+    for current in (*reversed(path.parents), path):
+        info = current.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & 0x400):
+            raise _error("короткий путь перенаправлен или заменён.")
+    return info
+
+
+def native_root(path):
+    """Return an ASCII native-argv spelling of the same canonical directory.
+
+    OpenJDK's Windows launcher converts UTF-16 argv through the active ANSI
+    code page. An existing DOS alias transports a Unicode root without moving
+    its files. Only the root is shortened: original JAR basenames are retained.
+    A volume without a usable alias is unsupported; changed identity is fatal.
+    """
+    path = Path(path)
+    before = run_manifest._ordinary(path, directory=True)
+    if not _WINDOWS or str(path).isascii():
+        return path
+    try:
+        spelling = _short_name(path)
+    except OSError:
+        # A volume or parent ACL can prevent DOS-name lookup even though the
+        # canonical directory is usable. It is optional only while unchanged.
+        if not os.path.samestat(before, run_manifest._ordinary(path, directory=True)):
+            raise _error("папка приватных входов изменилась во время проверки пути.")
+        return None
+    after = run_manifest._ordinary(path, directory=True)
+    if not os.path.samestat(before, after):
+        raise _error("папка приватных входов изменилась во время проверки пути.")
+    alias = Path(spelling)
+    if (not alias.is_absolute() or alias != Path(os.path.normpath(spelling))
+            or any(ord(char) < 32 or ord(char) == 127 for char in spelling)):
+        raise _error("недопустимый короткий путь приватных входов.")
+    alias_before = _alias_directory(alias)
+    if alias.resolve(strict=True) != path or not os.path.samestat(before, alias_before):
+        raise _error("короткий путь относится к другой папке.")
+    if (not os.path.samestat(before, run_manifest._ordinary(path, directory=True))
+            or not os.path.samestat(alias_before, _alias_directory(alias))):
+        raise _error("короткий путь изменился во время проверки.")
+    # GetShortPathNameW may succeed while returning the original long name.
+    # Keep the alias spelling here; resolve() would undo the native transport.
+    return alias if spelling.isascii() else None
+
+
+def _native_command(command, inputs, native):
+    supported = True
+
+    def path(value):
+        nonlocal supported
+        selected = Path(value)
+        try:
+            relative = selected.relative_to(inputs)
+        except ValueError as error:
+            raise _error("нативный путь вышел за приватные входы.") from error
+        if not selected.is_absolute() or ".." in relative.parts:
+            raise _error("недопустимый нативный путь приватных входов.")
+        mapped = value if native == inputs else str(native / relative)
+        if _WINDOWS and not mapped.isascii():
+            supported = False
+        return mapped
+
+    def paths(value):
+        return os.pathsep.join(path(item) for item in value.split(os.pathsep))
+
+    selected = list(command)
+    selected[0] = path(selected[0])
+    # The original command has already passed the exact NeoForge adapter.
+    # Rebase only its known private path slots, never game/auth/custom values.
+    main = selected.index(execution_neoforge.MAIN_CLASS)
+    index = 1
+    while index < main:
+        argument = selected[index]
+        if argument in _PATH_LIST_FLAGS:
+            if index + 1 >= main:
+                raise _error("неполный нативный путь команды.")
+            selected[index + 1] = paths(selected[index + 1])
+            index += 2
+            continue
+        for prefix in _PATH_LIST_PROPERTIES:
+            if argument.startswith(prefix):
+                selected[index] = prefix + paths(argument[len(prefix):])
+                break
+        else:
+            for prefix in _PATH_PROPERTIES:
+                if argument.startswith(prefix):
+                    selected[index] = prefix + path(argument[len(prefix):])
+                    break
+        index += 1
+    # A source library can have a Unicode basename even when the root is
+    # ASCII. Do not silently rename it or send it through the native ACP path.
+    return tuple(selected) if supported else None
+
+
 def eligible(runtime, inputs, command, rows):
     """Reject unsupported forms before requesting a strict capture capability."""
     if not execution_neoforge.supports_runtime(runtime):
@@ -66,7 +190,10 @@ def eligible(runtime, inputs, command, rows):
         return False
     main = command.index(execution_neoforge.MAIN_CLASS)
     game = command[main + 1:]
-    return game.count("--gameDir") == 1 and not any(arg.startswith("--gameDir=") for arg in game)
+    if game.count("--gameDir") != 1 or any(arg.startswith("--gameDir=") for arg in game):
+        return False
+    native = native_root(inputs)
+    return native is not None and _native_command(command, inputs, native) is not None
 
 
 def _owned_agent():
@@ -130,6 +257,9 @@ def plan(inputs, command, rows, *, instance):
     game = command[command.index(execution_neoforge.MAIN_CLASS) + 1:]
     if game[game.index("--gameDir") + 1] != str(instance):
         raise _error("команда относится к другой папке сборки.")
+    native = native_root(inputs)
+    if native is None:
+        raise _error("короткий путь приватных входов больше недоступен.")
     receipt = inputs.parent / RECEIPT
     if os.path.lexists(receipt):
         raise _error("подтверждение адаптера уже существует.")
@@ -138,7 +268,11 @@ def plan(inputs, command, rows, *, instance):
     if len(config) > MAX_CONFIG:
         raise _error("описание адаптера превышает допустимый размер.")
     data, source = _owned_agent()
-    selected = (command[0], "-javaagent:" + str(inputs / AGENT) + "=" + str(inputs / CONFIG), *command[1:])
+    command = _native_command(command, inputs, native)
+    if command is None:
+        raise _error("нативные пути приватных входов больше не поддерживаются.")
+    options = OPTIONS_PREFIX + _encode(inputs / CONFIG)
+    selected = (command[0], "-javaagent:" + str(native / AGENT) + "=" + options, *command[1:])
     return RoutePlan(inputs, selected, loader, source, data, config)
 
 

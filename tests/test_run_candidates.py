@@ -490,6 +490,37 @@ class LocalCandidateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 budget.consume(1)
 
+    def test_growing_mod_cannot_read_beyond_its_reserved_budget(self):
+        pid, folder = self.profile()
+        target = folder / "mods/demo.jar"
+        reader, seen = run_manifest._read_file, []
+
+        def grow_before_open(path, **kwargs):
+            if path == target:
+                seen.append(kwargs["maximum"])
+                path.write_bytes(MOD * 4)
+                with patch.object(run_manifest, "_hash_stream", side_effect=AssertionError("Do not hash unreserved growth")):
+                    return reader(path, **kwargs)
+            return reader(path, **kwargs)
+
+        with patch.object(run_manifest, "_read_file", side_effect=grow_before_open):
+            row = self.rows(self.find())[pid]
+        self.assertEqual(seen, [len(MOD)])
+        self.assertEqual(row["compositionMatch"], "unavailable")
+
+    def test_small_metadata_read_is_bounded_by_reserved_size_not_schema_ceiling(self):
+        target = self.write(self.root, "small.json", b"{}")
+        reader = run_manifest._read_file
+
+        def grow_before_open(path, **kwargs):
+            self.assertEqual(kwargs["maximum"], 2)
+            path.write_bytes(b'{"grown":true}')
+            with patch.object(run_manifest, "_hash_stream", side_effect=AssertionError("Do not hash unreserved growth")):
+                return reader(path, **kwargs)
+
+        with patch.object(run_manifest, "_read_file", side_effect=grow_before_open), self.assertRaises(ValueError):
+            candidates._read_bound(self.root, target, candidates.MAX_METADATA, candidates._Budget())
+
     def test_projected_config_counts_toward_the_profile_file_limit(self):
         runtime = dict(execution_neoforge.RUNTIME)
         required = self.capture(runtime=runtime, config=SEED)

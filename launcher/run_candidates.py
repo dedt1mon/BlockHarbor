@@ -86,7 +86,9 @@ def _read_bound(root, path, maximum, budget):
         raise ValueError("Недопустимый размер описания местной сборки.")
     budget.consume(before.st_size)
     output = io.BytesIO()
-    run_manifest._read_file(path, output=output, maximum=maximum, private=True)
+    # Bind the read limit to the bytes just reserved, not the larger schema
+    # ceiling: a growing input must fail before consuming unbudgeted bytes.
+    run_manifest._read_file(path, output=output, maximum=before.st_size, private=True)
     after = run_manifest._ordinary(path, private=True)
     if run_manifest._stamp(before) != run_manifest._stamp(after):
         raise _Changed()
@@ -223,7 +225,7 @@ def _inspect(store, root, profile, required, projected, busy, budget):
     files = []
     for name, path, info in original[1]:
         budget.consume(info.st_size)
-        hashes = run_manifest._read_file(path, private=True)
+        hashes = run_manifest._read_file(path, maximum=info.st_size, private=True)
         # Role metadata is unnecessary for strict equality, and reading a ZIP
         # again here would add a new unbound consumer. Extras are never exempt.
         files.append({"path": name, "kind": "mod", "role": "unknown", **hashes})
@@ -250,7 +252,9 @@ def _inspect(store, root, profile, required, projected, busy, budget):
         raise _Changed()
     for (_, path, info), entry in zip(original[1], files):
         budget.consume(info.st_size)
-        run_manifest._verify(path, entry, private=True)
+        actual = run_manifest._read_file(path, maximum=entry["size"], private=True)
+        if any(actual[key] != entry[key] for key in ("size", "sha256", "sha512")):
+            raise _Changed()
     for binding, maximum in bindings:
         _recheck_bound(root, binding, maximum, budget)
     if not _same_inventory(original, _inventory(folder)) or _profile(store.profile(profile["id"])) != profile:

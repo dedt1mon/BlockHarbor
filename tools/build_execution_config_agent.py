@@ -11,9 +11,11 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -22,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "java/execution_config_agent/src/blockharbor/execution/config/ConfigRouteAgent.java"
 SOURCES = tuple(sorted((ROOT / "java/execution_config_agent/src").rglob("*.java")))
 HARNESS = ROOT / "java/execution_config_agent/test/blockharbor/execution/config/ConfigRouteHarness.java"
+HARNESS_SOURCES = tuple(sorted((ROOT / "java/execution_config_agent/test").rglob("*.java")))
 ARTIFACT = ROOT / "bundled/execution/blockharbor-config-route.jar"
 METADATA = ROOT / "launcher/execution_config_agent.json"
 FORMAT = "BlockHarborExecutionConfigAgent/1"
@@ -82,10 +85,22 @@ def contract_test(java, artifact):
     with tempfile.TemporaryDirectory(prefix="blockharbor-config-agent-test-") as temporary:
         classes = Path(temporary) / "classes"
         classes.mkdir()
-        compile_sources(java, [HARNESS], classes, Path(artifact).resolve())
+        compile_sources(java, HARNESS_SOURCES, classes, Path(artifact).resolve())
         classpath = os.pathsep.join((str(classes), str(Path(artifact).resolve())))
-        subprocess.run([str(java), "-cp", classpath, "blockharbor.execution.config.ConfigRouteHarness",
-                        str(Path(temporary).resolve())], check=True, timeout=30)
+        result = subprocess.run([str(java), "-cp", classpath, "blockharbor.execution.config.ConfigRouteHarness",
+                                 str(Path(temporary).resolve())], capture_output=True, text=True, timeout=30)
+        if result.returncode != 0:
+            raise RuntimeError("Owned config-agent contract failed:\n" + (result.stdout + result.stderr)[-8000:])
+        details = _contract_result(result.stdout, windows=sys.platform == "win32")
+        print(result.stdout.strip())
+        return details
+
+
+def _contract_result(stdout, *, windows):
+    match = re.fullmatch(r"PASS: ([0-9]+) owned config-agent contracts; nativeWindowsReadGuard=(passed|not-applicable)\s*", stdout)
+    if not match or int(match[1]) != (35 if windows else 30) or match[2] != ("passed" if windows else "not-applicable"):
+        raise ValueError("Missing mandatory native config-agent read-guard evidence")
+    return {"checks": int(match[1]), "nativeWindowsReadGuard": match[2]}
 
 
 def main():

@@ -98,12 +98,12 @@ def verify(java, output, *, bundled=None, metadata=None):
         result = compare_artifacts(bundled, rebuilt)
         if read_metadata(metadata) != expected:
             raise ValueError("Execution config agent metadata differs from its source build")
-        builder.contract_test(java, bundled)
+        contract = builder.contract_test(java, bundled)
         compiler = subprocess.run([str(java), "-version"], check=True, capture_output=True, text=True, timeout=15)
         report = {"schema": 1, "status": "passed", "sourceCommit": os.environ.get("GITHUB_SHA"),
                   "jdk": (compiler.stdout + compiler.stderr).strip(), "agentSha256": expected["sha256"],
                   "agentSha512": expected["sha512"], "sourceSha256": expected["sourceSha256"],
-                  "jvmContract": "passed", **result}
+                  "jvmContract": "passed", "jvmContractDetails": contract, **result}
         output = Path(output)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")

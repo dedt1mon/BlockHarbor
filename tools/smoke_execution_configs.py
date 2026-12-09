@@ -256,7 +256,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         phase = "runtime"
         actual_java, runtime = mods._runtime(java, work, runtime_artifact_cache or artifact_cache / "java", runtime_java)
         modules = _run([mods._native_java(actual_java), "--list-modules"])
-        if any(name + "@21" not in modules for name in ("java.instrument", "java.management")):
+        if any(name + "@21" not in modules for name in ("java.instrument", "java.management", "jdk.unsupported")):
             raise ValueError("Selected runtime lacks the required Java 21 agent modules")
         report["actualRuntime"] = runtime
         instance = work / "instance"

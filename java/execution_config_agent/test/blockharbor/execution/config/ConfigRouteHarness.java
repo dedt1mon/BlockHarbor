@@ -2,6 +2,7 @@ package blockharbor.execution.config;
 
 import blockharbor.execution.config.bridge.ClassPatcher;
 import blockharbor.execution.config.bridge.ConfigBridge;
+import blockharbor.execution.config.bridge.ReadGuardHarness;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,7 +76,9 @@ public final class ConfigRouteHarness {
         Files.writeString(file, text, StandardCharsets.US_ASCII);
         Files.writeString(working, "changed", StandardCharsets.US_ASCII);
         reject(() -> ConfigBridge.readDescriptor(option));
-        System.out.println("PASS: " + checks + " owned config-agent contracts");
+        var guard = ReadGuardHarness.run(Path.of(args[0]).toRealPath());
+        checks += guard.checks();
+        System.out.println("PASS: " + checks + " owned config-agent contracts; nativeWindowsReadGuard=" + guard.nativeWindowsReadGuard());
     }
 
     private static String encode(Path path) { return Base64.getEncoder().encodeToString(path.toString().getBytes(StandardCharsets.UTF_8)); }

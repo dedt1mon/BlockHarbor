@@ -370,11 +370,12 @@ public final class ConfigBridge implements ClassFileTransformer {
     }
 
     private static void verifyFile(Path path, String expected, long maximum) throws Exception {
-        BasicFileAttributes before = ordinary(path, false);
-        if (before.size() <= 0 || before.size() > maximum) throw failure("SOURCE");
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        long count = 0;
-        try (InputStream input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+        try (GuardedRead guarded = GuardedRead.open(path)) {
+            BasicFileAttributes before = guarded.before();
+            if (before.size() <= 0 || before.size() > maximum) throw failure("SOURCE");
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long count = 0;
+            InputStream input = guarded.input();
             byte[] buffer = new byte[16384];
             int length;
             while ((length = input.read(buffer)) >= 0) {
@@ -382,26 +383,23 @@ public final class ConfigBridge implements ClassFileTransformer {
                 if (count > maximum) throw failure("SOURCE");
                 digest.update(buffer, 0, length);
             }
+            guarded.verifyUnchanged();
+            if (count != before.size() || !HexFormat.of().formatHex(digest.digest()).equals(expected)) throw failure("SOURCE");
         }
-        BasicFileAttributes after = ordinary(path, false);
-        if (count != before.size() || !same(before, after) || !HexFormat.of().formatHex(digest.digest()).equals(expected)) throw failure("SOURCE");
     }
 
     private static byte[] read(Path path, int maximum) throws Exception {
-        BasicFileAttributes before = ordinary(path, false);
-        if (before.size() <= 0 || before.size() > maximum) throw failure("CONFIG");
-        byte[] bytes;
-        try (InputStream input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) { bytes = input.readNBytes(maximum + 1); }
-        if (bytes.length != before.size() || !same(before, ordinary(path, false))) throw failure("CONFIG");
-        return bytes;
+        try (GuardedRead guarded = GuardedRead.open(path)) {
+            BasicFileAttributes before = guarded.before();
+            if (before.size() <= 0 || before.size() > maximum) throw failure("CONFIG");
+            byte[] bytes = guarded.input().readNBytes(maximum + 1);
+            guarded.verifyUnchanged();
+            if (bytes.length != before.size()) throw failure("CONFIG");
+            return bytes;
+        }
     }
 
-    private static boolean same(BasicFileAttributes a, BasicFileAttributes b) {
-        return a.size() == b.size() && a.lastModifiedTime().equals(b.lastModifiedTime())
-                && a.fileKey() != null && a.fileKey().equals(b.fileKey());
-    }
-
-    private static BasicFileAttributes ordinary(Path path, boolean directory) throws Exception {
+    static BasicFileAttributes ordinary(Path path, boolean directory) throws Exception {
         Path current = path.getRoot();
         if (current == null || path.getFileSystem() != FileSystems.getDefault() || !path.normalize().equals(path)) throw failure("OWNER");
         BasicFileAttributes result = null;

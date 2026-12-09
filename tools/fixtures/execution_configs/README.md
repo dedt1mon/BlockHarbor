@@ -38,3 +38,15 @@ aliases carry native argument paths. This does not claim arbitrary Unicode JRE
 image support. The config agent also preserves its checked ASCII own-agent argv
 path for the bootstrap append API, whose Windows conversion can use the user's
 locale code page rather than ACP.
+
+The source verifier also checks input-read stability. The pinned Windows JDK
+returns a null `BasicFileAttributes.fileKey()`. On its native Windows provider,
+the agent opens one read handle with `NOFOLLOW_LINKS`, `NOSHARE_WRITE` and
+`NOSHARE_DELETE`, and retains that handle through all attribute, size and digest
+checks. Null keys are accepted only after that guarded open succeeds, with
+matching creation time, modification time and size. Other providers still
+require a stable non-null key; unsupported sharing options fail closed.
+This uses the pinned image's `jdk.unsupported` module. A separate JVM in the
+Windows contract harness must be able to read the held file but unable to write
+or replace it; both operations must succeed once the guard closes. The source
+verifier records this native result explicitly and rejects missing evidence.

@@ -103,6 +103,24 @@ class ExecutionConfigAgentSourceTests(unittest.TestCase):
             contract.assert_not_called()
         self.assertFalse(output.exists())
 
+    def test_native_read_guard_evidence_is_platform_specific_and_complete(self):
+        self.assertEqual(builder._contract_result(
+            "PASS: 35 owned config-agent contracts; nativeWindowsReadGuard=passed\n", windows=True),
+            {"checks": 35, "nativeWindowsReadGuard": "passed"})
+        self.assertEqual(builder._contract_result(
+            "PASS: 30 owned config-agent contracts; nativeWindowsReadGuard=not-applicable\n", windows=False),
+            {"checks": 30, "nativeWindowsReadGuard": "not-applicable"})
+
+    def test_missing_native_guard_or_stale_contract_count_is_rejected(self):
+        for text, windows in (("PASS: 21 owned config-agent contracts\n", True),
+                              ("PASS: 35 owned config-agent contracts; nativeWindowsReadGuard=not-applicable\n", True),
+                              ("PASS: 30 owned config-agent contracts; nativeWindowsReadGuard=not-applicable\n", True),
+                              ("PASS: 34 owned config-agent contracts; nativeWindowsReadGuard=passed\n", True),
+                              ("PASS: 35 owned config-agent contracts; nativeWindowsReadGuard=passed\n", False)):
+            with self.subTest(text=text, windows=windows):
+                with self.assertRaisesRegex(ValueError, "native config-agent read-guard evidence"):
+                    builder._contract_result(text, windows=windows)
+
 
 if __name__ == "__main__":
     unittest.main()

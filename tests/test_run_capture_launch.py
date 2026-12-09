@@ -5,6 +5,7 @@ import io
 import json
 import os
 import platform
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -639,6 +640,14 @@ class RunCaptureLaunchTests(unittest.TestCase):
                     self.app.action("cancelRunSnapshotCopy", invalid)
             self.assertTrue(self.app.action("cancelRunSnapshotCopy", {"job": response["job"]})["cancelRequested"])
             result = self.wait_job(response)
+            copy_id = result["copyId"]
+            self.assertRegex(copy_id, r"^[a-f0-9]{32}$")
+            # The worker never entered materialization. Cancellation must still
+            # survive a restart and reject a late reservation with this ID.
+            from launcher.run_copy_recovery import SnapshotCopies
+            restarted = SnapshotCopies(self.app.store)
+            with self.assertRaises((lifecycle.OperationCancelled, ValueError)):
+                restarted.create(source["snapshotId"], name="Late cancelled copy", copy_id=copy_id)
         self.assertTrue(result["cancelled"], result)
         self.assertEqual(result["message"], "Создание отдельной сборки отменено.")
         self.assertFalse(self.app.scope.event.is_set())
@@ -649,6 +658,169 @@ class RunCaptureLaunchTests(unittest.TestCase):
         self.assertTrue(self.wait_job(other)["ok"])
         with self.assertRaises(ValueError):
             self.app.action("cancelRunSnapshotCopy", {"job": other["job"]})
+
+    def interrupted_copy(self, boundary="file-copied"):
+        from test_run_copy_recovery import EXIT_CODE, crash_copy
+
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        copy_id = secrets.token_hex(16)
+        child = crash_copy(self.app.store.root, source["snapshotId"], copy_id, boundary, popen=REAL_POPEN)
+        self.assertEqual(child.returncode, EXIT_CODE, child.stderr.decode("utf-8", errors="replace"))
+        return copy_id, source
+
+    def test_resume_copy_uses_retained_intent_after_source_exits_and_remembers_window_selection(self):
+        copy_id, source = self.interrupted_copy()
+        previous_job = self.app.job_snapshot()["id"]
+        original_profiles = self.app.store.all()
+        self.children[0].terminate()
+        self.children[0].communicate(timeout=5)
+        (self.folder / "mods/base.jar").write_bytes(b"different current source")
+        pending = self.app.state()["runSnapshotCopies"]["items"]
+        self.assertEqual([row["id"] for row in pending], [copy_id])
+        self.assertEqual(self.app.store.all(), original_profiles)
+        with patch.object(self.app.run_snapshots, "resolve_for_copy", side_effect=AssertionError("Resume has its own retained intent")), \
+                patch.object(game, "install", side_effect=AssertionError("Resume must not install Minecraft")), \
+                patch.object(game.subprocess, "Popen", side_effect=AssertionError("Resume must not launch Java")):
+            response = self.app.action("resumeRunSnapshotCopy", {"copyId": copy_id})
+            result = self.wait_job(response)
+        self.assertTrue(result["ok"], result)
+        self.assertNotEqual(response["job"], previous_job)
+        self.assertEqual(result["copyId"], copy_id)
+        self.assertEqual(result["createdProfile"], copy_id)
+        self.assertEqual(result["sourceSnapshotId"], source["snapshotId"])
+        self.assertEqual((self.app.store.folder(copy_id) / "mods/base.jar").read_bytes(), self.base_bytes)
+        self.assertEqual((self.folder / "mods/base.jar").read_bytes(), b"different current source")
+        self.assertEqual(self.app.state()["active"], copy_id)
+        self.assertEqual(self.app.ui_job_snapshot(include_activity=False)["runSnapshotCopies"]["items"], [])
+
+    def test_recovery_actions_reject_client_paths_unknown_ids_and_stale_fields(self):
+        copy_id, source = self.interrupted_copy()
+        before = self.app.store.all()
+        for action in ("resumeRunSnapshotCopy", "discardRunSnapshotCopy"):
+            for params in (None, [], {}, {"copyId": "../outside"}, {"copyId": True},
+                           {"copyId": copy_id, "path": str(self.folder)},
+                           {"copyId": copy_id, "snapshotId": source["snapshotId"]},
+                           {"copyId": copy_id, "runId": source["runId"]}):
+                with self.subTest(action=action, params=params), self.assertRaises(ValueError):
+                    self.app.action(action, params)
+            result = self.wait_job(self.app.action(action, {"copyId": "f" * 32}))
+            self.assertFalse(result["ok"], result)
+            self.assertNotIn("createdProfile", result)
+        self.assertEqual(self.app.store.all(), before)
+        self.assertEqual([row["id"] for row in self.app.state()["runSnapshotCopies"]["items"]], [copy_id])
+
+    def test_discard_interrupted_copy_preserves_source_and_reports_retained_user_file(self):
+        copy_id, _ = self.interrupted_copy()
+        before = self.app.store.all()
+        folder = self.app.store.instances / copy_id
+        manual = folder / "my-note.txt"
+        manual.write_bytes(b"user content after interruption")
+        response = self.app.action("discardRunSnapshotCopy", {"copyId": copy_id})
+        result = self.wait_job(response)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["cancelled"], result)
+        self.assertTrue(result["retained"], result)
+        self.assertEqual(result["copyOperation"], "discard")
+        self.assertFalse(result["cancellable"])
+        self.assertNotIn("createdProfile", result)
+        self.assertEqual(manual.read_bytes(), b"user content after interruption")
+        self.assertEqual((self.folder / "mods/base.jar").read_bytes(), self.base_bytes)
+        self.assertEqual(self.app.store.all(), before)
+        self.assertEqual(self.app.state()["runSnapshotCopies"]["items"], [])
+        self.assertIsNone(self.children[0].poll())
+
+    def test_resume_waits_for_shared_operation_and_can_be_cancelled_before_reading_payload(self):
+        copy_id, _ = self.interrupted_copy()
+        with self.app.coordinator.operation(), \
+                patch.object(self.app.snapshot_copies, "resume", side_effect=AssertionError("Cancelled queued resume must not read payload")):
+            response = self.app.action("resumeRunSnapshotCopy", {"copyId": copy_id})
+            self.app.action("cancelRunSnapshotCopy", {"job": response["job"]})
+            result = self.wait_job(response)
+        self.assertTrue(result["cancelled"], result)
+        self.assertFalse(self.app.scope.event.is_set())
+        with self.assertRaises((lifecycle.OperationCancelled, ValueError)):
+            self.app.snapshot_copies.resume(copy_id)
+        discarded = self.wait_job(self.app.action("discardRunSnapshotCopy", {"copyId": copy_id}))
+        self.assertTrue(discarded["ok"], discarded)
+        self.assertTrue(discarded["cancelled"])
+        self.assertFalse(discarded["retained"])
+        self.assertIsNone(self.children[0].poll())
+
+    def test_cancel_durable_write_does_not_hold_job_lock_or_cancel_replacement_job(self):
+        old_job, old_scope = self.app.job, self.app.catalog_scope
+        scope, replacement = lifecycle.CancellationScope(), lifecycle.CancellationScope()
+        copy_id, replacement_id = secrets.token_hex(16), secrets.token_hex(16)
+        self.app.job = {"id": "copy-before", "kind": "run-snapshot-copy", "copyId": copy_id, "busy": True}
+        self.app.catalog_scope = scope
+        persist = self.app.snapshot_copies.request_cancel
+        calls = []
+
+        def persist_then_replace(selected):
+            self.assertFalse(self.app.jobs_lock.locked())
+            calls.append(selected)
+            persist(selected)
+            with self.app.jobs_lock:
+                self.app.job = {"id": "copy-after", "kind": "run-snapshot-copy", "copyId": replacement_id, "busy": True}
+                self.app.catalog_scope = replacement
+
+        try:
+            with patch.object(self.app.snapshot_copies, "request_cancel", side_effect=persist_then_replace):
+                result = self.app.action("cancelRunSnapshotCopy", {"job": "copy-before"})
+            self.assertEqual(calls, [copy_id])
+            self.assertFalse(result["cancelRequested"])
+            self.assertFalse(scope.event.is_set())
+            self.assertFalse(replacement.event.is_set())
+            self.assertNotIn("cancelRequested", self.app.job)
+        finally:
+            self.app.job, self.app.catalog_scope = old_job, old_scope
+
+    def test_failed_durable_cancel_does_not_acknowledge_or_signal_worker(self):
+        old_job, old_scope = self.app.job, self.app.catalog_scope
+        scope = lifecycle.CancellationScope()
+        self.app.job = {"id": "copy-cancel", "kind": "run-snapshot-copy", "copyId": secrets.token_hex(16), "busy": True}
+        self.app.catalog_scope = scope
+        try:
+            with patch.object(self.app.snapshot_copies, "request_cancel", side_effect=OSError("intent write unavailable")), \
+                    self.assertRaises(OSError):
+                self.app.action("cancelRunSnapshotCopy", {"job": "copy-cancel"})
+            self.assertFalse(scope.event.is_set())
+            self.assertNotIn("cancelRequested", self.app.job)
+        finally:
+            self.app.job, self.app.catalog_scope = old_job, old_scope
+
+    def test_new_window_defers_copy_recovery_while_peer_has_shared_operation(self):
+        from launcher import run_copy_recovery
+
+        copy_id, _ = self.interrupted_copy()
+        with self.app.coordinator.operation():
+            with patch.object(run_copy_recovery.SnapshotCopies, "recover_pending", side_effect=AssertionError("Peer still owns the operation")):
+                second = self.new_app(self.app.store.root)
+                self.assertFalse(second.initial_recovery)
+                with patch.object(run_manifest, "_read_file", side_effect=AssertionError("Polling must not hash copy data")):
+                    pending = second.ui_job_snapshot(include_activity=False)["runSnapshotCopies"]
+                self.assertEqual([row["id"] for row in pending["items"]], [copy_id])
+                self.assertEqual(len(second.store.all()), 1)
+        resumed = self.wait_job(second.action("resumeRunSnapshotCopy", {"copyId": copy_id}), second)
+        self.assertTrue(resumed["ok"], resumed)
+        self.assertTrue(second.initial_recovery)
+        self.assertEqual(second.state()["active"], copy_id)
+
+    def test_recovery_notices_wait_until_pending_copy_worker_is_no_longer_busy(self):
+        copy_ids = [secrets.token_hex(16), secrets.token_hex(16)]
+        pending = {"format": "BlockHarborPendingCopies/1", "busy": True, "items": [
+            {"id": copy_id, "state": state}
+            for copy_id, state in zip(copy_ids, ("interrupted", "cancelling"))
+        ]}
+        with self.app.coordinator.operation(), \
+                patch.object(self.app.snapshot_copies, "recover_pending", return_value=pending), \
+                patch.object(self.app.experience, "notify") as notify:
+            self.app._recover_shared_state()
+            notify.assert_not_called()
+            pending["busy"] = False
+            self.app._recover_shared_state()
+        self.assertEqual([call.kwargs.get("event_key") for call in notify.call_args_list],
+                         ["run-snapshot-copy-recovery:" + copy_id for copy_id in copy_ids])
 
     def test_copy_can_finish_when_source_closes_after_selection(self):
         self.assertTrue(self.play()["ok"])
@@ -854,10 +1026,14 @@ class RunCaptureLaunchTests(unittest.TestCase):
             self.assertNotIn("capture", launch.call_args.kwargs)
             with self.assertRaisesRegex(ValueError, "development"):
                 stable.action("compareRunSnapshots", {"requiredRunId": "a" * 32, "candidateRunId": "b" * 32})
-            for action in ("createRunSnapshotCopy", "cancelRunSnapshotCopy", "findRunSnapshotCandidates", "cancelRunSnapshotCandidates"):
+            self.assertIsNone(stable.snapshot_copies)
+            self.assertNotIn("runSnapshotCopies", stable.state())
+            for action in ("createRunSnapshotCopy", "cancelRunSnapshotCopy", "findRunSnapshotCandidates", "cancelRunSnapshotCandidates",
+                           "resumeRunSnapshotCopy", "discardRunSnapshotCopy"):
                 with self.subTest(action=action), self.assertRaisesRegex(ValueError, "development"):
                     stable.action(action, {})
         self.assertFalse((stable.store.root / "run-snapshots").exists())
+        self.assertFalse((stable.store.root / ".snapshot-copy.lock").exists())
 
     def test_prism_is_explicitly_unavailable_and_does_not_call_capture(self):
         self.app.store.set("mode", "prism")

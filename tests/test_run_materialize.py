@@ -53,9 +53,9 @@ class RunMaterializeTests(unittest.TestCase):
     def capture(self, *, shared_paths=(), runtime=None):
         return run_manifest.capture(self.root, self.instance, runtime or RUNTIME, shared_paths=shared_paths)
 
-    def create(self, snapshot, *, name="Отдельная копия", status=lambda _message: None):
+    def create(self, snapshot, *, name="Отдельная копия", status=lambda _message: None, copy_id=None):
         snapshot_id = snapshot.snapshot_id if hasattr(snapshot, "snapshot_id") else snapshot
-        return run_materialize.create_profile(self.store, snapshot_id, name=name, status=status)
+        return run_materialize.create_profile(self.store, snapshot_id, name=name, status=status, copy_id=copy_id)
 
     def save_manifest(self, value):
         raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -75,6 +75,20 @@ class RunMaterializeTests(unittest.TestCase):
         self.assertEqual(self.store.all(), self.before_profiles)
         self.assertEqual(set(self.store.instances.iterdir()), self.before_directories)
         self.assertEqual(self.store.get("active"), self.original)
+
+    def assert_retained_unpublished(self, relative, expected):
+        from launcher.run_copy_recovery import SnapshotCopies
+
+        self.assert_original()
+        self.assertEqual(self.store.all(), self.before_profiles)
+        self.assertEqual(self.store.get("active"), self.original)
+        folder, = set(self.store.instances.iterdir()) - self.before_directories
+        self.assertEqual((folder / relative).read_bytes(), expected)
+        result = SnapshotCopies(self.store).discard(folder.name)
+        self.assertTrue(result["cancelled"], result)
+        self.assertTrue(result["retained"], result)
+        self.assertEqual((folder / relative).read_bytes(), expected)
+        return folder
 
     def require_symlink(self):
         probe = self.root / "symlink-probe"
@@ -218,7 +232,8 @@ class RunMaterializeTests(unittest.TestCase):
         cached.write_bytes(b"broken")
         with self.assertRaises(ValueError):
             self.create(snapshot)
-        self.assert_not_published()
+        self.assert_retained_unpublished("mods/b.jar", b"broken")
+        self.before_directories = set(self.store.instances.iterdir())
         cached.unlink()
         with self.assertRaises(OSError):
             self.create(snapshot)
@@ -230,7 +245,7 @@ class RunMaterializeTests(unittest.TestCase):
         value["files"][0]["sha512"] = "0" * 128
         with self.assertRaises(ValueError):
             self.create(self.save_manifest(value))
-        self.assert_not_published()
+        self.assert_retained_unpublished("mods/example.jar", b"mod")
 
     def test_modified_saved_manifest_is_reread_and_rejected(self):
         snapshot = self.capture()
@@ -259,8 +274,8 @@ class RunMaterializeTests(unittest.TestCase):
         scope = lifecycle.CancellationScope()
         original = run_manifest.copy_verified_object
 
-        def cancel_after_first(*args):
-            result = original(*args)
+        def cancel_after_first(*args, **kwargs):
+            result = original(*args, **kwargs)
             scope.cancel()
             return result
 
@@ -283,18 +298,23 @@ class RunMaterializeTests(unittest.TestCase):
         self.assert_not_published()
 
     def test_cancellation_after_store_commit_does_not_report_a_created_profile_as_failed(self):
+        from launcher import run_copy_recovery
+
         self.put("mods/example.jar", b"mod")
         snapshot = self.capture()
         scope = lifecycle.CancellationScope()
-        original = self.store.create
+        committed = []
+        original = run_copy_recovery._checkpoint
 
-        def cancel_after_commit(*args, **kwargs):
-            result = original(*args, **kwargs)
-            scope.cancel()
-            return result
+        def cancel_after_commit(name, copy_id):
+            if name == "committed":
+                committed.append(copy_id)
+                scope.cancel()
+            return original(name, copy_id)
 
-        with lifecycle.bind(scope), patch.object(self.store, "create", side_effect=cancel_after_commit):
+        with lifecycle.bind(scope), patch.object(run_copy_recovery, "_checkpoint", side_effect=cancel_after_commit):
             result = self.create(snapshot)
+        self.assertEqual(committed, [result["id"]])
         self.assertEqual((self.store.folder(result["id"]) / "mods/example.jar").read_bytes(), b"mod")
         self.assertEqual(self.store.get("active"), result["id"])
 
@@ -304,10 +324,8 @@ class RunMaterializeTests(unittest.TestCase):
         with patch.object(run_manifest.os, "fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
             self.create(snapshot)
         self.assert_not_published()
-        with patch.object(run_materialize.shutil, "disk_usage", return_value=SimpleNamespace(free=0)), \
-                patch.object(self.store, "create", wraps=self.store.create) as create, self.assertRaises(ValueError):
+        with patch.object(shutil, "disk_usage", return_value=SimpleNamespace(free=0)), self.assertRaises(ValueError):
             self.create(snapshot)
-        create.assert_not_called()
         self.assert_not_published()
 
     def test_late_corruption_of_an_earlier_copy_is_detected_before_publication(self):
@@ -316,33 +334,43 @@ class RunMaterializeTests(unittest.TestCase):
         snapshot = self.capture()
         original = run_manifest.copy_verified_object
 
-        def copy_then_corrupt(root, row, target):
-            result = original(root, row, target)
+        def copy_then_corrupt(root, row, target, **kwargs):
+            result = original(root, row, target, **kwargs)
             if row["path"] == "mods/b.jar":
                 (target.parent / "a.jar").write_bytes(b"other")
             return result
 
         with patch.object(run_manifest, "copy_verified_object", side_effect=copy_then_corrupt), self.assertRaises(ValueError):
             self.create(snapshot)
-        self.assert_not_published()
+        self.assert_original()
+        self.assertEqual(self.store.all(), self.before_profiles)
+        self.assertEqual(self.store.get("active"), self.original)
+        folder, = set(self.store.instances.iterdir()) - self.before_directories
+        self.assertEqual((folder / "mods/a.jar").read_bytes(), b"other")
 
     def test_unexpected_files_and_modified_provenance_prevent_publication(self):
         self.put("mods/example.jar", b"mod")
         snapshot = self.capture()
         for variant in ("extra", "receipt", "stamp"):
             with self.subTest(variant=variant):
+                before_directories = set(self.store.instances.iterdir())
+                changed = {}
                 def status(message):
                     if message.startswith("Проверяем"):
-                        folder, = set(self.store.instances.iterdir()) - self.before_directories
+                        folder, = set(self.store.instances.iterdir()) - before_directories
                         if variant == "extra":
-                            (folder / "unselected.txt").write_bytes(b"not selected")
+                            changed["path"], changed["bytes"] = folder / "unselected.txt", b"not selected"
                         elif variant == "receipt":
-                            (folder / run_materialize.RECEIPT).write_text('{"shareable":true}')
+                            changed["path"], changed["bytes"] = folder / run_materialize.RECEIPT, b'{"shareable":true}'
                         else:
-                            (folder / game.STAMP).write_text('{"java":"unselected-java"}')
+                            changed["path"], changed["bytes"] = folder / game.STAMP, b'{"java":"unselected-java"}'
+                        changed["path"].write_bytes(changed["bytes"])
                 with self.assertRaises(ValueError):
                     self.create(snapshot, status=status)
-                self.assert_not_published()
+                self.assert_original()
+                self.assertEqual(self.store.all(), self.before_profiles)
+                self.assertEqual(self.store.get("active"), self.original)
+                self.assertEqual(changed["path"].read_bytes(), changed["bytes"])
 
     def test_cas_symlink_and_destination_directory_symlink_are_rejected(self):
         self.require_symlink()
@@ -362,16 +390,20 @@ class RunMaterializeTests(unittest.TestCase):
         sentinel.write_bytes(b"keep outside")
         original = run_manifest.copy_verified_object
 
-        def redirected(root, row, target):
+        def redirected(root, row, target, **kwargs):
             target.parent.rmdir()
             target.parent.symlink_to(outside, target_is_directory=True)
-            return original(root, row, target)
+            return original(root, row, target, **kwargs)
 
         with patch.object(run_manifest, "copy_verified_object", side_effect=redirected), self.assertRaises(ValueError):
             self.create(snapshot)
         self.assertEqual(list(outside.iterdir()), [sentinel])
         self.assertEqual(sentinel.read_bytes(), b"keep outside")
-        self.assert_not_published()
+        self.assert_original()
+        self.assertEqual(self.store.all(), self.before_profiles)
+        self.assertEqual(self.store.get("active"), self.original)
+        folder, = set(self.store.instances.iterdir()) - self.before_directories
+        self.assertTrue((folder / "mods").is_symlink())
 
     def test_hardlinked_cas_is_rejected(self):
         source = self.put("mods/example.jar", b"mod")
@@ -386,8 +418,8 @@ class RunMaterializeTests(unittest.TestCase):
     def test_profile_id_collision_never_overwrites_existing_build(self):
         self.put("mods/example.jar", b"mod")
         snapshot = self.capture()
-        with patch("launcher.store.uuid.uuid4", return_value=SimpleNamespace(hex=self.original)), self.assertRaises(FileExistsError):
-            self.create(snapshot)
+        with self.assertRaises((FileExistsError, ValueError)):
+            self.create(snapshot, copy_id=self.original)
         self.assert_not_published()
         self.assertEqual((self.instance / "mods/example.jar").read_bytes(), b"mod")
 

@@ -43,11 +43,12 @@ function harness() {
     document: {hidden: false, querySelectorAll: () => [], querySelector: selector => nodes.get(selector) || dummy,
       addEventListener() {}, body: {}},
     window: {addEventListener() {}, scrollTo() {}, DownloadProgressUI: {
-      remember(id, action) {remembered.push({id, action});}, relocate() {},
+      remember(id, action) {remembered.push({id, action});}, relocate() {}, observe() {}, isActive() {return false;},
     }},
     location: {hash: "#test-token", pathname: "/"}, sessionStorage: {setItem() {}, getItem: () => "test-token"},
     history: {replaceState() {}}, setTimeout: () => 1, clearTimeout() {}, URLSearchParams, AbortController,
     fetch: () => new Promise(() => {}),
+    showStagedReview() {},
     recordNotice: (...args) => notices.push(args),
     recordNavigation: value => navigations.push(value),
     recordRefresh: async () => {
@@ -295,12 +296,16 @@ test("exact, different and unknown stay unconfirmed and render counts without fi
 
 test("all new UI phrases are translated in every supported locale", () => {
   const h = harness();
+  const recovery = recoveryHarness([pendingCopy(0, {message: ""}),
+    pendingCopy(1, {message: "", state: "cancelling", canResume: false}),
+    pendingCopy(2, {message: "", state: "blocked", canResume: false})]);
   try {
     for (const {code} of i18n.languages) {
       i18n.setLanguage(code);
       h.context.reply = result({compositionMatch: "unknown", reasons: ["required:unsupported-policy"]});
       h.open();
-      const html = h.run("runSnapshotsPanel() + runSnapshotComparisonMarkup(reply)") + h.modals.at(-1).html;
+      const html = h.run("runSnapshotsPanel() + runSnapshotComparisonMarkup(reply)") + h.modals.at(-1).html +
+        recovery.run("runSnapshotRecoveryMarkup()");
       if (code !== "ru") assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
     }
     const block = source.slice(source.indexOf("function hasRunSnapshots()"), source.indexOf("function friendsView()"));
@@ -604,6 +609,156 @@ test("a failed completion refresh retries on the next job poll without wedging c
   assert.equal(h.notices.filter(([text]) => text === "Created").length, 1);
   h.openCopy();
   assert.equal(h.modals.length, 2, "A successful retry releases copy controls");
+});
+
+function pendingCopy(index = 0, changes = {}) {
+  return {id: String(index + 4).repeat(32), name: "Unfinished copy " + (index + 1), snapshotId: hashes[0],
+    state: "interrupted", fileCount: 3, byteCount: 120, canResume: true, canCancel: true,
+    message: "Сохранённые файлы доступны для продолжения.", ...changes};
+}
+function recoveryHarness(items = [pendingCopy()]) {
+  const h = copyHarness();
+  h.state.runSnapshotCopies = {format: "BlockHarborPendingCopies/1", busy: false, items};
+  h.recover = (id = items[0]?.id, discard = false) => {
+    h.context.recoveryId = id;
+    h.context.discardCopy = discard;
+    return h.run("recoverRunSnapshotCopy(recoveryId, discardCopy)");
+  };
+  return h;
+}
+
+test("pending copies survive an empty run list without automatically resuming or navigating", () => {
+  const h = recoveryHarness([pendingCopy(0, {name: '<img src=x onerror="bad()">', message: "<script>bad()</script>"}),
+    pendingCopy(1, {state: "cancelling", canResume: false}),
+    pendingCopy(2, {state: "blocked", canResume: false, canCancel: false})]);
+  h.state.runSnapshots.runs = [];
+  const html = h.run("runSnapshotsPanel()");
+  assert.match(html, /Незавершённое создание сборок/);
+  assert.match(html, /Завершить отмену/);
+  assert.match(html, /Нужна проверка данных/);
+  assert.doesNotMatch(html, /<img|<script|[123]{64}/);
+  assert.match(html, /&lt;img/);
+  assert.match(html, /&lt;script/);
+  assert.equal((html.match(/data-run-copy-resume="[a-f0-9]+" disabled/g) || []).length, 2);
+  assert.equal((html.match(/data-run-copy-discard="[a-f0-9]+" disabled/g) || []).length, 1);
+  h.run("updateRunSnapshotRecoveryState(state.job)");
+  assert.equal(h.requests.length, 0);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.dialog.open, false);
+  h.state.buildProfile = "stable";
+  assert.equal(h.run("runSnapshotRecoveryMarkup()"), "");
+});
+
+test("pending copy state rejects malformed identity, permissions and size without hiding a partial list", () => {
+  const h = recoveryHarness();
+  const good = () => ({format: "BlockHarborPendingCopies/1", busy: false, items: [pendingCopy()]});
+  const invalid = [
+    {...good(), format: "Future/2"}, {...good(), busy: "false"}, {...good(), items: Array(33).fill(pendingCopy())},
+    {...good(), items: [pendingCopy(), pendingCopy()]}, {...good(), message: "x".repeat(301)},
+    ...[{id: "../copy"}, {snapshotId: "bad"}, {name: "x".repeat(49)}, {message: "bad\nmessage"},
+      {fileCount: 4001}, {byteCount: 8 * 1024 ** 3 + 1}, {canResume: "true"}, {state: "cancelling", canResume: true},
+      {privatePath: "do-not-display"}].map(changes => ({...good(), items: [pendingCopy(0, changes)]})),
+  ];
+  for (const value of invalid) {
+    h.state.runSnapshotCopies = value;
+    const html = h.run("runSnapshotRecoveryMarkup()");
+    assert.match(html, /Не удалось прочитать список незавершённых копий/);
+    assert.doesNotMatch(html, /data-run-copy-resume|data-run-copy-discard|do-not-display/);
+  }
+  h.state.runSnapshotCopies = {...good(), busy: true};
+  const busy = h.run("runSnapshotRecoveryMarkup()");
+  assert.equal((busy.match(/ disabled/g) || []).length, 2);
+  assert.match(busy, /Дождись завершения текущей операции/);
+  assert.doesNotMatch(busy, /Создание прервано|Сохранённые файлы доступны для продолжения/);
+  h.state.runSnapshotCopies = {format: "BlockHarborPendingCopies/1", busy: false, items: [], message: "<script>bad</script>"};
+  assert.doesNotMatch(h.run("runSnapshotRecoveryMarkup()"), /<script/);
+});
+
+test("resume sends only the persisted copy ID after the original game is gone", async () => {
+  const h = recoveryHarness();
+  h.state.runSnapshots.runs = [];
+  const task = h.recover();
+  h.recover();
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.requests[0].data, {action: "resumeRunSnapshotCopy", copyId: pendingCopy().id});
+  h.requests[0].resolve({job: "abc1234567"});
+  await task;
+  assert.equal(h.run("pendingRunSnapshotCopy.follow"), false);
+  h.completeCopy();
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.modals.length, 0);
+});
+
+test("recovery respects busy and capabilities, and uses a distinct discard action", async () => {
+  const h = recoveryHarness([pendingCopy(0, {state: "cancelling", canResume: false})]);
+  await h.recover();
+  h.state.runSnapshotCopies.busy = true;
+  await h.recover(pendingCopy().id, true);
+  h.state.runSnapshotCopies.busy = false;
+  await h.recover("missing", true);
+  assert.equal(h.requests.length, 0);
+  const task = h.recover(pendingCopy().id, true);
+  assert.deepEqual(h.requests[0].data, {action: "discardRunSnapshotCopy", copyId: pendingCopy().id});
+  h.requests[0].resolve({job: "abc1234567"});
+  await task;
+  assert.equal(h.run("pendingRunSnapshotCopy.follow"), false);
+  assert.deepEqual(h.remembered, [{id: "abc1234567", action: "discardRunSnapshotCopy"}]);
+});
+
+test("late recovery acceptance preserves a newer dialog and navigation", async () => {
+  for (const discard of [false, true]) {
+    const h = recoveryHarness();
+    const task = h.recover(pendingCopy().id, discard);
+    h.dialog.open = true;
+    h.run('view = "settings"; navigationRequest++;');
+    h.requests[0].resolve({job: "abc1234567"});
+    await task;
+    assert.equal(h.dialog.open, true);
+    h.completeCopy();
+    assert.equal(h.dialog.open, true);
+    assert.deepEqual(h.navigations, []);
+  }
+});
+
+test("recovery rejection stays a text notice and permits an explicit retry", async () => {
+  const h = recoveryHarness();
+  const first = h.recover();
+  h.requests[0].reject(Error("<script>recovery unavailable</script>"));
+  await first;
+  assert.equal(h.run("runSnapshotCopySubmission"), false);
+  assert.equal(h.run("pendingRunSnapshotCopy"), null);
+  assert.match(h.notices.at(-1)[0], /recovery unavailable/);
+  const next = h.recover();
+  h.requests[1].resolve({job: "bad"});
+  await next;
+  assert.equal(h.run("runSnapshotCopySubmission"), false);
+  assert.equal(h.run("pendingRunSnapshotCopy"), null);
+});
+
+test("an immediately completed recovery refreshes profiles, retries state failure and never navigates", async () => {
+  const h = recoveryHarness(), createdProfile = "f".repeat(32);
+  const completed = {id: "abc1234567", busy: false, ok: true, kind: "run-snapshot-copy", copyId: pendingCopy().id,
+    sourceSnapshotId: hashes[0], createdProfile, message: "Recovered",
+    runSnapshotCopies: {format: "BlockHarborPendingCopies/1", busy: false, items: []}};
+  h.run("tick = productionTick;");
+  h.context.refreshFailure = Error("Temporary state failure");
+  const task = h.recover();
+  h.requests[0].resolve({job: completed.id});
+  await flush();
+  h.requests[1].resolve(completed);
+  await task;
+  assert.equal(h.refreshes, 1);
+  assert.equal(h.run("pendingRunSnapshotCopy.id"), completed.id);
+  h.context.refreshFailure = null;
+  h.context.refreshEffect = () => h.state.profiles.push({...h.state.profiles[0], id: createdProfile});
+  const retry = h.run("tick()");
+  h.requests[2].resolve(completed);
+  await retry;
+  assert.equal(h.refreshes, 2);
+  assert.equal(h.run("pendingRunSnapshotCopy"), null);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.run("runSnapshotPendingCopies().items.length"), 0, JSON.stringify(h.notices));
+  assert.equal(h.notices.filter(([text]) => text === "Recovered").length, 1);
 });
 
 function candidateRow(index = 0, changes = {}) {

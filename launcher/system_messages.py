@@ -13,6 +13,138 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Незавершённая копия недоступна. Обнови список.": {
+        "en": "The unfinished copy is unavailable. Refresh the list.",
+        "de": "Die unvollständige Kopie ist nicht verfügbar. Aktualisiere die Liste.",
+        "es": "La copia sin terminar no está disponible. Actualiza la lista.",
+        "fr": "La copie inachevée est indisponible. Actualise la liste.",
+        "pt-BR": "A cópia incompleta está indisponível. Atualize a lista.",
+        "pl": "Niedokończona kopia jest niedostępna. Odśwież listę.",
+        "zh-CN": "未完成的副本不可用。请刷新列表。",
+        "ja": "未完了のコピーを利用できません。一覧を更新してください。",
+        "ar": "النسخة غير المكتملة غير متاحة. حدّث القائمة."
+    },
+    "Файлы незавершённой копии изменились или недоступны. Они сохранены.": {
+        "en": "The unfinished copy's files have changed or are unavailable. They have been preserved.",
+        "de": "Dateien der unvollständigen Kopie wurden geändert oder sind nicht verfügbar. Sie bleiben erhalten.",
+        "es": "Los archivos de la copia sin terminar han cambiado o no están disponibles. Se han conservado.",
+        "fr": "Les fichiers de la copie inachevée ont changé ou sont indisponibles. Ils sont conservés.",
+        "pt-BR": "Os arquivos da cópia incompleta foram alterados ou estão indisponíveis. Eles foram preservados.",
+        "pl": "Pliki niedokończonej kopii zmieniły się lub są niedostępne. Zostały zachowane.",
+        "zh-CN": "未完成副本的文件已更改或不可用。文件已保留。",
+        "ja": "未完了のコピーのファイルが変更されたか利用できません。ファイルは保持されています。",
+        "ar": "تغيّرت ملفات النسخة غير المكتملة أو أصبحت غير متاحة. تم الاحتفاظ بها."
+    },
+    "В другом окне BlockHarbor выполняется работа с копией сборки.": {
+        "en": "Another BlockHarbor window is working on an instance copy.",
+        "de": "Ein anderes BlockHarbor-Fenster bearbeitet eine Instanzkopie.",
+        "es": "Otra ventana de BlockHarbor está trabajando en una copia de instancia.",
+        "fr": "Une autre fenêtre BlockHarbor traite une copie d’instance.",
+        "pt-BR": "Outra janela do BlockHarbor está trabalhando em uma cópia de instância.",
+        "pl": "Inne okno BlockHarbor pracuje nad kopią instancji.",
+        "zh-CN": "另一个 BlockHarbor 窗口正在处理实例副本。",
+        "ja": "別の BlockHarbor ウィンドウがインスタンスのコピーを処理しています。",
+        "ar": "تعمل نافذة أخرى من BlockHarbor على نسخة من التجميعة."
+    },
+    "Создание сборки прервалось. Можно продолжить из сохранённых файлов.": {
+        "en": "Instance creation was interrupted. You can resume using the saved files.",
+        "de": "Die Instanzerstellung wurde unterbrochen. Du kannst sie mit den gespeicherten Dateien fortsetzen.",
+        "es": "Se interrumpió la creación de la instancia. Puedes continuar con los archivos guardados.",
+        "fr": "La création de l’instance a été interrompue. Tu peux reprendre avec les fichiers enregistrés.",
+        "pt-BR": "A criação da instância foi interrompida. Você pode continuar usando os arquivos salvos.",
+        "pl": "Tworzenie instancji zostało przerwane. Możesz je wznowić z zapisanych plików.",
+        "zh-CN": "实例创建已中断。可以使用已保存的文件继续。",
+        "ja": "インスタンスの作成が中断されました。保存されたファイルから再開できます。",
+        "ar": "توقّف إنشاء النسخة. يمكنك المتابعة باستخدام الملفات المحفوظة."
+    },
+    "Создание отменено. Осталось завершить уборку незавершённой копии.": {
+        "en": "Creation was cancelled. Cleanup of the unfinished copy still needs to finish.",
+        "de": "Die Erstellung wurde abgebrochen. Die Bereinigung der unvollständigen Kopie muss noch abgeschlossen werden.",
+        "es": "La creación se canceló. Falta terminar la limpieza de la copia incompleta.",
+        "fr": "La création a été annulée. Le nettoyage de la copie inachevée reste à terminer.",
+        "pt-BR": "A criação foi cancelada. Falta concluir a limpeza da cópia incompleta.",
+        "pl": "Tworzenie anulowano. Trzeba jeszcze dokończyć usuwanie niedokończonej kopii.",
+        "zh-CN": "创建已取消。仍需完成未完成副本的清理。",
+        "ja": "作成はキャンセルされました。未完了のコピーの後片付けを完了する必要があります。",
+        "ar": "أُلغي الإنشاء. لا يزال تنظيف النسخة غير المكتملة بحاجة إلى إكمال."
+    },
+    "Слишком много незавершённых копий. Сначала заверши или отмени предыдущие.": {
+        "en": "There are too many unfinished copies. Finish or cancel the previous ones first.",
+        "de": "Es gibt zu viele unvollständige Kopien. Schließe zuerst frühere Kopien ab oder brich sie ab.",
+        "es": "Hay demasiadas copias sin terminar. Primero completa o cancela las anteriores.",
+        "fr": "Il y a trop de copies inachevées. Termine ou annule d’abord les précédentes.",
+        "pt-BR": "Há muitas cópias incompletas. Primeiro conclua ou cancele as anteriores.",
+        "pl": "Jest zbyt wiele niedokończonych kopii. Najpierw dokończ lub anuluj poprzednie.",
+        "zh-CN": "未完成的副本过多。请先完成或取消之前的副本。",
+        "ja": "未完了のコピーが多すぎます。先に以前のコピーを完了するかキャンセルしてください。",
+        "ar": "هناك نسخ غير مكتملة كثيرة جدًا. أكمل النسخ السابقة أو ألغها أولًا."
+    },
+    "Продолжаем создание сборки из сохранённых файлов…": {
+        "en": "Resuming instance creation from saved files…",
+        "de": "Instanzerstellung aus gespeicherten Dateien wird fortgesetzt…",
+        "es": "Continuando la creación de la instancia con los archivos guardados…",
+        "fr": "Reprise de la création de l’instance avec les fichiers enregistrés…",
+        "pt-BR": "Continuando a criação da instância com os arquivos salvos…",
+        "pl": "Wznawianie tworzenia instancji z zapisanych plików…",
+        "zh-CN": "正在使用已保存的文件继续创建实例…",
+        "ja": "保存されたファイルからインスタンスの作成を再開中…",
+        "ar": "جارٍ استئناف إنشاء النسخة من الملفات المحفوظة…"
+    },
+    "Убираем незавершённую копию сборки…": {
+        "en": "Cleaning up the unfinished instance copy…",
+        "de": "Unvollständige Instanzkopie wird bereinigt…",
+        "es": "Limpiando la copia de instancia sin terminar…",
+        "fr": "Nettoyage de la copie d’instance inachevée…",
+        "pt-BR": "Limpando a cópia de instância incompleta…",
+        "pl": "Usuwanie niedokończonej kopii instancji…",
+        "zh-CN": "正在清理未完成的实例副本…",
+        "ja": "未完了のインスタンスコピーを片付け中…",
+        "ar": "جارٍ تنظيف نسخة التجميعة غير المكتملة…"
+    },
+    "Найдено незавершённое создание сборки. Доступные действия — в разделе «Друзья».": {
+        "en": "An unfinished instance creation was found. Available actions are in Friends.",
+        "de": "Eine unvollständige Instanzerstellung wurde gefunden. Verfügbare Aktionen stehen unter Freunde.",
+        "es": "Se encontró una creación de instancia sin terminar. Las acciones disponibles están en Amigos.",
+        "fr": "Une création d’instance inachevée a été trouvée. Les actions disponibles se trouvent dans Amis.",
+        "pt-BR": "Foi encontrada uma criação de instância incompleta. As ações disponíveis estão em Amigos.",
+        "pl": "Znaleziono niedokończone tworzenie instancji. Dostępne działania są w sekcji Znajomi.",
+        "zh-CN": "发现未完成的实例创建。可用操作位于“好友”页面。",
+        "ja": "未完了のインスタンス作成が見つかりました。「フレンド」で操作を選べます。",
+        "ar": "عُثر على إنشاء نسخة غير مكتمل. الإجراءات المتاحة في قسم الأصدقاء."
+    },
+    "Выбери актуальную незавершённую копию сборки.": {
+        "en": "Select a current unfinished instance copy.",
+        "de": "Wähle eine aktuelle unvollständige Instanzkopie.",
+        "es": "Selecciona una copia de instancia sin terminar que siga disponible.",
+        "fr": "Sélectionne une copie d’instance inachevée encore disponible.",
+        "pt-BR": "Selecione uma cópia de instância incompleta ainda disponível.",
+        "pl": "Wybierz aktualną niedokończoną kopię instancji.",
+        "zh-CN": "请选择当前可用的未完成实例副本。",
+        "ja": "現在利用できる未完了のインスタンスコピーを選択してください。",
+        "ar": "اختر نسخة غير مكتملة ومتاحة حاليًا."
+    },
+    "Сборка уже создана. Её файлы сохранены.": {
+        "en": "The instance has already been created. Its files have been preserved.",
+        "de": "Die Instanz wurde bereits erstellt. Ihre Dateien bleiben erhalten.",
+        "es": "La instancia ya se ha creado. Sus archivos se han conservado.",
+        "fr": "L’instance a déjà été créée. Ses fichiers sont conservés.",
+        "pt-BR": "A instância já foi criada. Seus arquivos foram preservados.",
+        "pl": "Instancja została już utworzona. Jej pliki zostały zachowane.",
+        "zh-CN": "实例已经创建。其文件已保留。",
+        "ja": "インスタンスはすでに作成されています。ファイルは保持されています。",
+        "ar": "تم إنشاء النسخة بالفعل. حُفظت ملفاتها."
+    },
+    "Создание сборки отменено. Неполные данные сохранены; исходная сборка не изменена.": {
+        "en": "Instance creation was cancelled. Incomplete data has been preserved; the original instance was not changed.",
+        "de": "Die Instanzerstellung wurde abgebrochen. Unvollständige Daten bleiben erhalten; die ursprüngliche Instanz wurde nicht geändert.",
+        "es": "Se canceló la creación de la instancia. Se conservaron los datos incompletos; la instancia original no se modificó.",
+        "fr": "La création de l’instance a été annulée. Les données incomplètes sont conservées ; l’instance d’origine n’a pas été modifiée.",
+        "pt-BR": "A criação da instância foi cancelada. Os dados incompletos foram preservados; a instância original não foi alterada.",
+        "pl": "Tworzenie instancji zostało anulowane. Niekompletne dane zachowano; instancja źródłowa nie została zmieniona.",
+        "zh-CN": "实例创建已取消。不完整的数据已保留，原始实例未被修改。",
+        "ja": "インスタンスの作成をキャンセルしました。未完了のデータは保持され、元のインスタンスは変更されていません。",
+        "ar": "أُلغي إنشاء النسخة. حُفظت البيانات غير المكتملة ولم تُغيّر النسخة الأصلية."
+    },
     "Поиск по снимку доступен в development-сборке.": {
         "en": "Snapshot search is available in the development build.",
         "de": "Die Suche anhand eines Snapshots ist in der Development-Version verfügbar.",

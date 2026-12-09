@@ -80,18 +80,23 @@ def _record_bytes(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def _write_record(path, value):
+def _write_record(path, value, *, on_open=None):
     lifecycle.check()
     _directory(path.parent)
     with path.open("xb") as output:
+        if on_open is not None:
+            on_open(path, os.fstat(output.fileno()))
+            lifecycle.check()
+            if not os.path.samestat(os.fstat(output.fileno()), run_manifest._ordinary(path, private=True)):
+                raise ValueError("Запись о подготовленной копии изменилась.")
         output.write(_record_bytes(value))
         output.flush()
         os.fsync(output.fileno())
 
 
-def _inventory(folder, wanted):
+def _inventory(folder, wanted, *, empty_directories=()):
     """Reject unexpected, redirected or linked files before profile publication."""
-    allowed_directories = {""}
+    allowed_directories = {"", *empty_directories}
     for relative in wanted:
         parts = relative.split("/")
         allowed_directories.update("/".join(parts[:i]) for i in range(1, len(parts)))
@@ -121,9 +126,9 @@ def _inventory(folder, wanted):
     return result
 
 
-def _verify_copy(folder, manifest, records):
+def _verify_copy(folder, manifest, records, *, empty_directories=()):
     wanted = {row["path"] for row in manifest["files"]} | set(records)
-    before = _inventory(folder, wanted)
+    before = _inventory(folder, wanted, empty_directories=empty_directories)
     for row in manifest["files"]:
         lifecycle.check()
         run_manifest._verify(folder.joinpath(*row["path"].split("/")), row, private=True)
@@ -134,20 +139,25 @@ def _verify_copy(folder, manifest, records):
         run_manifest._read_file(path, output=output, maximum=4096, private=True)
         if output.getvalue() != _record_bytes(expected):
             raise ValueError("Запись о подготовленной копии изменилась.")
-    if _inventory(folder, wanted) != before:
+    if _inventory(folder, wanted, empty_directories=empty_directories) != before:
         raise ValueError("Состав копии изменился во время проверки.")
     lifecycle.check()
 
 
-def create_profile(store, snapshot_id, *, name, status=lambda _message: None):
-    """Publish a new profile only after every selected saved byte is verified.
-
-    The caller authorizes the local run selection. This operation deliberately
-    does not revisit the mutable source instance and can finish from retained
-    bytes even when that original game closes after selection.
-    """
-    # Capability/state reads and stable startup must not import the launch engine.
+def _records(manifest, snapshot_id):
     from . import game
+
+    runtime = manifest["runtime"]
+    return {
+        game.STAMP: {"version": runtime["minecraft"], "loader": runtime["loader"],
+                     "loader_version": runtime["loaderVersion"]},
+        RECEIPT: {"format": FORMAT, "snapshotId": snapshot_id, "scope": "selected-inputs",
+                  "compatibility": "unconfirmed", "shareable": False},
+    }
+
+
+def _recipe(store, snapshot_id, name, *, check_space=True):
+    """Validate the selected snapshot and generate the two local records."""
 
     lifecycle.check()
     manifest = run_manifest.read_manifest(store.root, snapshot_id)
@@ -167,32 +177,13 @@ def create_profile(store, snapshot_id, *, name, status=lambda _message: None):
     if instances != root / "instances":
         raise ValueError("Папка новых сборок не принадлежит данным лаунчера.")
     byte_count = sum(row["size"] for row in manifest["files"])
-    if byte_count + 64 * 1024 > shutil.disk_usage(instances).free:
+    if check_space and byte_count + 64 * 1024 > shutil.disk_usage(instances).free:
         raise ValueError("Недостаточно места на диске для отдельной копии снимка.")
-    records = {
-        game.STAMP: {"version": version, "loader": loader, "loader_version": runtime["loaderVersion"]},
-        RECEIPT: {"format": FORMAT, "snapshotId": snapshot_id, "scope": "selected-inputs",
-                  "compatibility": "unconfirmed", "shareable": False},
-    }
+    return manifest, name, _records(manifest, snapshot_id)
 
-    def prepare(folder):
-        folder = Path(folder).absolute()
-        _directory(folder)
-        if folder.parent != instances or any(folder.iterdir()):
-            raise ValueError("Для копии нужна новая пустая папка сборки.")
-        identity = _directory(folder)
-        status("Создаём отдельную сборку из сохранённых файлов…")
-        for row in manifest["files"]:
-            lifecycle.check()
-            target = _destination(folder, row["path"])
-            run_manifest.copy_verified_object(root, row, target)
-        for filename, value in records.items():
-            _write_record(folder / filename, value)
-        status("Проверяем файлы новой сборки…")
-        _verify_copy(folder, manifest, records)
-        if not os.path.samestat(identity, _directory(folder)):
-            raise ValueError("Папка новой сборки изменилась во время подготовки.")
 
-    pid = store.create(name, version, loader, prepare=prepare)
-    return {"id": pid, "name": name, "snapshotId": snapshot_id,
-            "fileCount": len(manifest["files"]), "byteCount": byte_count}
+def create_profile(store, snapshot_id, *, name, status=lambda _message: None, copy_id=None):
+    """Create a journaled independent copy after the caller selects a live run."""
+    from .run_copy_recovery import SnapshotCopies
+
+    return SnapshotCopies(store).create(snapshot_id, name=name, status=status, copy_id=copy_id)

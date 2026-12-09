@@ -4,6 +4,94 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Не удалось прочитать список незавершённых копий.": {
+    "en": "Could not read the list of unfinished copies.",
+    "de": "Die Liste unvollständiger Kopien konnte nicht gelesen werden.",
+    "es": "No se pudo leer la lista de copias sin terminar.",
+    "fr": "Impossible de lire la liste des copies inachevées.",
+    "pt-BR": "Não foi possível ler a lista de cópias incompletas.",
+    "pl": "Nie można odczytać listy niedokończonych kopii.",
+    "zh-CN": "无法读取未完成副本列表。",
+    "ja": "未完了のコピー一覧を読み取れませんでした。",
+    "ar": "تعذّرت قراءة قائمة النسخ غير المكتملة."
+  },
+  "Незавершённое создание сборок": {
+    "en": "Unfinished instance creation",
+    "de": "Unvollständige Instanzerstellung",
+    "es": "Creación de instancias sin terminar",
+    "fr": "Création d’instances inachevée",
+    "pt-BR": "Criação de instâncias incompleta",
+    "pl": "Niedokończone tworzenie instancji",
+    "zh-CN": "未完成的实例创建",
+    "ja": "未完了のインスタンス作成",
+    "ar": "إنشاء نسخ غير مكتمل"
+  },
+  "Создание прервано": {
+    "en": "Creation interrupted",
+    "de": "Erstellung unterbrochen",
+    "es": "Creación interrumpida",
+    "fr": "Création interrompue",
+    "pt-BR": "Criação interrompida",
+    "pl": "Tworzenie przerwane",
+    "zh-CN": "创建已中断",
+    "ja": "作成が中断されました",
+    "ar": "توقّف الإنشاء"
+  },
+  "Отмена не завершена": {
+    "en": "Cancellation unfinished",
+    "de": "Abbruch noch nicht abgeschlossen",
+    "es": "Cancelación sin terminar",
+    "fr": "Annulation inachevée",
+    "pt-BR": "Cancelamento incompleto",
+    "pl": "Anulowanie niedokończone",
+    "zh-CN": "取消尚未完成",
+    "ja": "キャンセルが未完了です",
+    "ar": "الإلغاء غير مكتمل"
+  },
+  "Нужна проверка данных": {
+    "en": "Data needs checking",
+    "de": "Daten müssen geprüft werden",
+    "es": "Es necesario comprobar los datos",
+    "fr": "Les données doivent être vérifiées",
+    "pt-BR": "Os dados precisam ser verificados",
+    "pl": "Dane wymagają sprawdzenia",
+    "zh-CN": "需要检查数据",
+    "ja": "データの確認が必要です",
+    "ar": "البيانات تحتاج إلى فحص"
+  },
+  "Продолжить": {
+    "en": "Resume",
+    "de": "Fortsetzen",
+    "es": "Continuar",
+    "fr": "Reprendre",
+    "pt-BR": "Continuar",
+    "pl": "Wznów",
+    "zh-CN": "继续",
+    "ja": "再開",
+    "ar": "متابعة"
+  },
+  "Отменить создание": {
+    "en": "Cancel creation",
+    "de": "Erstellung abbrechen",
+    "es": "Cancelar creación",
+    "fr": "Annuler la création",
+    "pt-BR": "Cancelar criação",
+    "pl": "Anuluj tworzenie",
+    "zh-CN": "取消创建",
+    "ja": "作成をキャンセル",
+    "ar": "إلغاء الإنشاء"
+  },
+  "Завершить отмену": {
+    "en": "Finish cancelling",
+    "de": "Abbruch abschließen",
+    "es": "Completar cancelación",
+    "fr": "Terminer l’annulation",
+    "pt-BR": "Concluir cancelamento",
+    "pl": "Dokończ anulowanie",
+    "zh-CN": "完成取消",
+    "ja": "キャンセルを完了",
+    "ar": "إكمال الإلغاء"
+  },
   "Найти среди моих сборок": {
     "en": "Find among my instances",
     "de": "In meinen Instanzen suchen",

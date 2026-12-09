@@ -54,6 +54,10 @@ class RunSnapshotFixture(FixtureAPI):
         self.copy_name = ""
         self.new_profiles = []
         self.active_copy = None
+        self.pending_copies = []
+        self.pending_copy_busy = False
+        self.pending_copy_message = ""
+        self.recovery_error = None
         self.candidates_enabled = False
         self.candidate_error = None
         self.candidate_counter = 0
@@ -76,9 +80,30 @@ class RunSnapshotFixture(FixtureAPI):
                                    "runs": copy.deepcopy(self.runs)})
         if self.candidates_enabled:
             value["runSnapshots"]["candidates"] = "local-profiles-v1"
+        value["runSnapshotCopies"] = self.pending_copy_state()
         return value
 
+    def pending_copy_state(self):
+        return {"format": "BlockHarborPendingCopies/1",
+                "busy": self.pending_copy_busy or bool(self.job.get("busy") and self.job.get("kind") == "run-snapshot-copy"),
+                "items": copy.deepcopy(self.pending_copies), "message": self.pending_copy_message}
+
     def action(self, data):
+        if data["action"] in {"resumeRunSnapshotCopy", "discardRunSnapshotCopy"}:
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "copyId"} and not self.job["busy"]
+            item = next(row for row in self.pending_copies if row["id"] == data["copyId"])
+            discard = data["action"] == "discardRunSnapshotCopy"
+            assert item["canCancel" if discard else "canResume"] and not self.pending_copy_busy
+            self.copy_counter += 1
+            self.copy_name = item["name"]
+            self.job = {"id": f"{500 + self.copy_counter:010x}", "busy": True, "ok": True,
+                        "kind": "run-snapshot-copy", "copyId": item["id"], "cancellable": not discard,
+                        "cancelRequested": False, "sourceSnapshotId": item["snapshotId"],
+                        "message": "Убираем незавершённую копию сборки…" if discard else "Продолжаем создание сборки из сохранённых файлов…"}
+            if discard:
+                self.job["copyOperation"] = "discard"
+            return {"job": self.job["id"]}
         if data["action"] == "findRunSnapshotCandidates":
             self.actions.append(copy.deepcopy(data))
             assert set(data) == {"action", "runId", "snapshotId"}
@@ -141,6 +166,19 @@ class RunSnapshotFixture(FixtureAPI):
                         message="Создание отдельной сборки отменено." if cancelled else
                                 "Отдельная сборка создана из сохранённых файлов.")
 
+    def finish_recovery(self, *, retained=False):
+        assert self.job["kind"] == "run-snapshot-copy" and self.job["busy"] and self.job.get("copyId")
+        discard = self.job.get("copyOperation") == "discard"
+        if not discard:
+            pid = self.job["copyId"]
+            self.new_profiles.append({**self.profile, "id": pid, "name": self.copy_name})
+            self.job["createdProfile"] = pid
+        self.pending_copies = [row for row in self.pending_copies if row["id"] != self.job["copyId"]]
+        self.job.update(busy=False, cancellable=False, ok=True, cancelled=discard, retained=retained,
+                        message="Создание сборки отменено. Неполные данные сохранены; исходная сборка не изменена."
+                        if retained else "Создание отдельной сборки отменено." if discard else
+                        "Отдельная сборка создана из сохранённых файлов.")
+
     def finish_candidates(self, *, cancelled=False, empty=False):
         assert self.job["kind"] == "run-snapshot-candidates" and self.job["busy"]
         runtime = copy.deepcopy(self.runs[0]["runtime"])
@@ -179,8 +217,17 @@ class RunSnapshotFixture(FixtureAPI):
 
     def route(self, route):
         request = route.request
+        if urlsplit(request.url).path == "/api/job":
+            self.job["runSnapshotCopies"] = self.pending_copy_state()
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
+            if data.get("action") in {"resumeRunSnapshotCopy", "discardRunSnapshotCopy"} and self.recovery_error:
+                assert request.headers.get("authorization") == "Bearer " + TOKEN
+                assert set(data) == {"action", "copyId"}
+                self.actions.append(copy.deepcopy(data))
+                self.expected_errors.append(self.recovery_error)
+                route.fulfill(status=400, json={"error": self.recovery_error})
+                return
             if data.get("action") == "findRunSnapshotCandidates" and self.candidate_error:
                 assert request.headers.get("authorization") == "Bearer " + TOKEN
                 assert set(data) == {"action", "runId", "snapshotId"}
@@ -558,6 +605,92 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('[data-act="compareRunSnapshotsUI"]').is_disabled()
         check("ended-run-refresh")
 
+        # A restarted launcher offers explicit recovery even after the source
+        # game has ended. Merely rendering the records never starts a worker.
+        screenshot("before-copy-recovery")
+        api.runs = []
+        api.pending_copies = [
+            {"id": "4" * 32, "name": '<img src=x onerror="bad()">', "snapshotId": SNAPSHOT_IDS[0],
+             "state": "interrupted", "fileCount": 18, "byteCount": 123456, "canResume": True, "canCancel": True,
+             "message": "Создание прервано. Сохранённые файлы доступны для продолжения."},
+            {"id": "5" * 32, "name": "Аврора — незавершённая отмена", "snapshotId": SNAPSHOT_IDS[0],
+             "state": "cancelling", "fileCount": 18, "byteCount": 123456, "canResume": False, "canCancel": True,
+             "message": "Отмена не завершена."},
+            {"id": "6" * 32, "name": "Аврора — требуется проверка", "snapshotId": SNAPSHOT_IDS[0],
+             "state": "blocked", "fileCount": 18, "byteCount": 123456, "canResume": False, "canCancel": False,
+             "message": "Нужна проверка данных."},
+        ]
+        page.locator('[data-act="refreshRunSnapshots"]').click()
+        wait_for_ui(page, "document.querySelectorAll('.run-copy-recovery-item').length === 3 && !document.querySelector('.run-snapshot-card')")
+        assert not any(row.get("action") in {"resumeRunSnapshotCopy", "discardRunSnapshotCopy"} for row in api.actions)
+        assert page.locator('.run-copy-recovery img, .run-copy-recovery script').count() == 0
+        assert page.locator('[data-run-copy-resume]:enabled').count() == 1
+        assert page.locator('[data-run-copy-discard]:enabled').count() == 2
+        assert "Завершить отмену" in page.locator('.run-copy-recovery').inner_text()
+        page.locator('.run-copy-recovery').scroll_into_view_if_needed()
+        check("copy-recovery-panel")
+        screenshot("copy-recovery-panel")
+
+        api.pending_copy_busy = True
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelectorAll('[data-run-copy-resume]:enabled, [data-run-copy-discard]:enabled').length === 0")
+        wait_for_ui(page, "document.querySelector('[data-run-copy-recovery-root]').textContent.includes(bhAppText('Дождись завершения текущей операции.'))")
+        assert "Создание прервано" not in page.locator('[data-run-copy-recovery-root]').inner_text()
+        check("copy-recovery-busy")
+        api.pending_copy_busy = False
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelectorAll('[data-run-copy-resume]:enabled').length === 1")
+
+        resume_selector = '[data-run-copy-resume="' + "4" * 32 + '"]'
+        api.recovery_error = 'Сохранённая копия недоступна <script>bad</script>'
+        page.locator(resume_selector).click()
+        wait_for_ui(page, "!runSnapshotCopySubmission && !pendingNotices.length && !savingNotice")
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelectorAll('.notification-item').length > 0")
+        assert api.recovery_error in page.locator('.notification-history').inner_text()
+        assert page.locator('.notification-history script').count() == 0
+        check("copy-recovery-error-as-text", dialog=True)
+        page.locator('#dialogClose').click()
+        assert page.locator(resume_selector).is_enabled()
+        api.recovery_error = None
+
+        page.locator(resume_selector).click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-copy' && state.job.busy && state.job.copyId")
+        assert page.locator('[data-download-cancel]').is_visible()
+        assert page.locator('[data-run-copy-resume]:enabled, [data-run-copy-discard]:enabled').count() == 0
+        check("copy-recovery-progress")
+        screenshot("copy-recovery-progress")
+        api.finish_recovery()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && state.job.createdProfile && state.profiles.length === 5 && document.querySelectorAll('.run-copy-recovery-item').length === 2")
+        assert page.evaluate("view") == "friends"
+        assert not page.locator('#dialog').evaluate("node => node.open")
+        assert {"action": "resumeRunSnapshotCopy", "copyId": "4" * 32} in api.actions
+        check("copy-recovery-created")
+
+        page.locator('[data-run-copy-discard="' + "5" * 32 + '"]').click()
+        wait_for_ui(page, "state.job?.busy && state.job.copyOperation === 'discard'")
+        assert page.locator('[data-download-cancel]').is_hidden()
+        check("copy-recovery-discard")
+        api.finish_recovery(retained=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && state.job.retained && document.querySelectorAll('.run-copy-recovery-item').length === 1")
+        wait_for_ui(page, "!pendingNotices.length && !savingNotice")
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelectorAll('.notification-item').length > 0")
+        assert "Неполные данные сохранены" in page.locator('.notification-history').inner_text()
+        assert page.evaluate("view") == "friends"
+        check("copy-recovery-retained", dialog=True)
+        screenshot("copy-recovery-retained")
+        page.locator('#dialogClose').click()
+
+        api.pending_copies = []
+        api.pending_copy_message = "Запись о незавершённой копии недоступна."
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelector('.run-copy-recovery')?.textContent.includes('Запись о незавершённой копии недоступна.')")
+        assert page.locator('[data-run-copy-resume], [data-run-copy-discard]').count() == 0
+        check("copy-recovery-unavailable")
+
         # Even a stale diagnostic object must not expose the panel in stable.
         api.development = False
         page.locator('[data-act="refreshRunSnapshots"]').click()
@@ -569,6 +702,7 @@ def run_case(browser, output, width, height, scale):
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
                 "copyRequests": [row for row in api.actions if row.get("action") in ("createRunSnapshotCopy", "cancelRunSnapshotCopy")],
+                "copyRecoveryRequests": [row for row in api.actions if row.get("action") in ("resumeRunSnapshotCopy", "discardRunSnapshotCopy")],
                 "candidateRequests": [row for row in api.actions if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
                 "compareRequests": [row for row in api.actions if row.get("action") == "compareRunSnapshots"],
                 "expectedErrors": api.expected_errors}

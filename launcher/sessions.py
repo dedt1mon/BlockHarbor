@@ -324,8 +324,8 @@ def remove_record(path):
 class FileMutex:
     """Nonblocking advisory byte lock, compatible with the older launcher lock."""
 
-    def __init__(self, path, *, shared=False):
-        self.path, self.shared = Path(path), shared
+    def __init__(self, path, *, shared=False, create=True):
+        self.path, self.shared, self.create = Path(path), shared, create
         self.handle = None
         self._windows = None
 
@@ -370,10 +370,12 @@ class FileMutex:
     def acquire(self):
         if self.handle is not None:
             return True
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.create:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.is_symlink() or self.path.resolve().parent != self.path.parent.resolve():
             raise ValueError("Файл блокировки перенаправлен.")
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        fd = os.open(self.path, os.O_RDWR | (os.O_CREAT if self.create else 0)
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
         handle = os.fdopen(fd, "r+b", buffering=0)
         try:
             if os.name == "nt":

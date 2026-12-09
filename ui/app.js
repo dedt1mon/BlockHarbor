@@ -232,6 +232,7 @@ async function flushBackgroundNotices() {
 }
 function observeProgress(job) {
   observeBuildRequests(job);
+  updateRunSnapshotRecoveryState(job);
   if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) pendingRunSnapshotCopy = null;
   if (pendingRunSnapshotCandidates && job?.id && job.id !== pendingRunSnapshotCandidates.id) {
     const previous = pendingRunSnapshotCandidates;
@@ -810,8 +811,77 @@ function capturedRunSnapshots() {
 }
 let runSnapshotCopySubmission = false, pendingRunSnapshotCopy = null;
 let runSnapshotCandidatesSubmission = false, pendingRunSnapshotCandidates = null;
+let runSnapshotRecoverySignature = "";
 function hasRunSnapshotCopies() {
   return hasRunSnapshots() && state.runSnapshots.preparation === "local-copy-v1";
+}
+function runSnapshotPendingCopies(value = state?.runSnapshotCopies) {
+  const empty = {format: "BlockHarborPendingCopies/1", busy: false, items: [], message: ""};
+  if (!hasRunSnapshotCopies() || value === undefined) return empty;
+  const bad = () => ({...empty, busy: true, message: bhAppText("Не удалось прочитать список незавершённых копий.")});
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const text = (item, limit, minimum = 0) => typeof item === "string" && Array.from(item).length >= minimum &&
+    Array.from(item).length <= limit && !/[\u0000-\u001f\u007f]/.test(item);
+  if (!object(value) || value.format !== empty.format || typeof value.busy !== "boolean" ||
+      !Array.isArray(value.items) || value.items.length > 32 ||
+      Object.keys(value).some(key => !["format", "busy", "items", "message"].includes(key)) ||
+      (Object.hasOwn(value, "message") && !text(value.message, 300))) return bad();
+  const seen = new Set(), keys = ["id", "name", "snapshotId", "state", "fileCount", "byteCount", "canResume", "canCancel", "message"];
+  for (const item of value.items) {
+    if (!object(item) || Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key)) ||
+        typeof item.id !== "string" || !/^[a-f0-9]{32}$/.test(item.id) || seen.has(item.id) ||
+        !text(item.name, 48, 1) || !item.name.trim() || typeof item.snapshotId !== "string" || !/^[a-f0-9]{64}$/.test(item.snapshotId) ||
+        !["interrupted", "cancelling", "blocked"].includes(item.state) ||
+        !Number.isInteger(item.fileCount) || item.fileCount < 0 || item.fileCount > 4000 ||
+        !Number.isInteger(item.byteCount) || item.byteCount < 0 || item.byteCount > 8 * 1024 ** 3 ||
+        typeof item.canResume !== "boolean" || typeof item.canCancel !== "boolean" || !text(item.message, 300) ||
+        item.state === "cancelling" && item.canResume) return bad();
+    seen.add(item.id);
+  }
+  return {...value, message: value.message || ""};
+}
+function runSnapshotRecoveryMarkup(pending = runSnapshotPendingCopies()) {
+  if (!pending.items.length && !pending.message) return "";
+  const disabled = pending.busy || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+    Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
+  const states = {interrupted: "Создание прервано", cancelling: "Отмена не завершена", blocked: "Нужна проверка данных"};
+  return '<section class="run-copy-recovery" aria-labelledby="runCopyRecoveryTitle"><h4 id="runCopyRecoveryTitle">' +
+    esc(bhAppText("Незавершённое создание сборок")) + '</h4>' +
+    (pending.message ? '<p class="note" role="status">' + esc(bhAppText(pending.message)) + '</p>' : '') +
+    pending.items.map(item => '<article class="run-copy-recovery-item"><strong>' + esc(item.name) + '</strong>' +
+      '<p class="run-snapshot-meta"><span>' + esc(bhAppText(pending.busy ? "Дождись завершения текущей операции." : states[item.state])) + '</span><span>' +
+      esc(bhAppText("Выбранных файлов:")) + ' ' + item.fileCount + '</span></p>' +
+      (!pending.busy && item.message ? '<p class="note">' + esc(bhAppText(item.message)) + '</p>' : '') +
+      '<div class="actions"><button type="button" class="btn" data-run-copy-resume="' + item.id + '"' +
+      (disabled || !item.canResume ? ' disabled' : '') + '>' + ic("play") + esc(bhAppText("Продолжить")) + '</button>' +
+      '<button type="button" class="btn" data-run-copy-discard="' + item.id + '"' +
+      (disabled || !item.canCancel ? ' disabled' : '') + '>' + ic("close") +
+      esc(bhAppText(item.state === "cancelling" ? "Завершить отмену" : "Отменить создание")) + '</button></div></article>').join("") + '</section>';
+}
+function updateRunSnapshotRecoveryState(job) {
+  if (!hasRunSnapshotCopies()) return;
+  if (job && Object.hasOwn(job, "runSnapshotCopies")) state.runSnapshotCopies = job.runSnapshotCopies;
+  const pending = runSnapshotPendingCopies(), signature = JSON.stringify(pending);
+  if (signature === runSnapshotRecoverySignature) return;
+  runSnapshotRecoverySignature = signature;
+  const host = document.querySelector('[data-run-copy-recovery-root]');
+  if (view === "friends" && host) host.innerHTML = runSnapshotRecoveryMarkup(pending);
+}
+async function recoverRunSnapshotCopy(copyId, discard = false) {
+  if (!hasRunSnapshotCopies() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      pendingRunSnapshotCopy || pendingRunSnapshotCandidates || state.job?.busy) return;
+  const pending = runSnapshotPendingCopies(), item = pending.items.find(row => row.id === copyId);
+  if (pending.busy || !item || !(discard ? item.canCancel : item.canResume)) return;
+  runSnapshotCopySubmission = true;
+  updateRunSnapshotCopyButtons();
+  try {
+    await runJob(discard ? "discardRunSnapshotCopy" : "resumeRunSnapshotCopy", {copyId}, {snapshotId: item.snapshotId});
+  } catch (error) {
+    notice(error.message || bhAppText("Не удалось начать создание сборки."), true);
+  } finally {
+    runSnapshotCopySubmission = false;
+    updateRunSnapshotCopyButtons();
+  }
 }
 function runSnapshotCanCopy(row) {
   return hasRunSnapshotCopies() && row?.capture === "captured-before-start" &&
@@ -846,6 +916,13 @@ function updateRunSnapshotCopyButtons() {
       Boolean(pendingRunSnapshotCopy) || Boolean(state?.job?.busy) || !hasRunSnapshotCandidates() ||
       !runSnapshotCanCopy(row) || row.snapshotId !== button.dataset.snapshotId;
   }
+  const pending = runSnapshotPendingCopies(), copies = new Map(pending.items.map(item => [item.id, item]));
+  for (const button of document.querySelectorAll('[data-run-copy-resume], [data-run-copy-discard]')) {
+    const discard = Boolean(button.dataset.runCopyDiscard), item = copies.get(discard ? button.dataset.runCopyDiscard : button.dataset.runCopyResume);
+    button.disabled = pending.busy || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy) ||
+      !item || !(discard ? item.canCancel : item.canResume);
+  }
 }
 function runSnapshotNotice() {
   return bhAppText("Здесь показаны запуски на этом компьютере. Совпадение выбранных файлов не подтверждает совместимость мира и работающей игры или возможность подключения друзей.");
@@ -879,6 +956,7 @@ function runSnapshotsPanel() {
     '<div class="actions">' + btn("refreshRunSnapshots", esc(bhAppText("Обновить")), "refresh") +
     '<button type="button" class="btn" data-act="compareRunSnapshotsUI"' + (capturedRunSnapshots().length < 2 ? ' disabled' : '') + '>' +
     ic("layers") + esc(bhAppText("Сравнить запуски")) + '</button></div></div>' +
+    '<div data-run-copy-recovery-root>' + runSnapshotRecoveryMarkup() + '</div>' +
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
       esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
     '<p class="note">' + esc(runSnapshotNotice()) + (rows.length ? ' ' +
@@ -1713,7 +1791,8 @@ function createBox(preferredLoader = "forge") {
 async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const j = await act(action, data);
-  if (["createRunSnapshotCopy", "findRunSnapshotCandidates"].includes(action) && (!j || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job)))
+  if (["createRunSnapshotCopy", "resumeRunSnapshotCopy", "discardRunSnapshotCopy", "findRunSnapshotCandidates"].includes(action) &&
+      (!j || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job)))
     throw Error(action === "findRunSnapshotCandidates" ? bhAppText("Не удалось начать поиск сборок.") : bhAppText("Не удалось начать создание сборки."));
   acceptedJobGeneration++;
   lastJob = j.job;
@@ -1722,6 +1801,10 @@ async function runJob(action, data = {}, ui = {}) {
     const follow = Boolean(ui.isCurrent?.());
     pendingRunSnapshotCopy = {id: j.job, snapshotId: data.snapshotId, navigation: ui.navigation, follow};
     if (follow) closeDialog();
+  } else if (["resumeRunSnapshotCopy", "discardRunSnapshotCopy"].includes(action)) {
+    // Recovery comes from a persisted operation, not a live run selection.
+    // Keep the current view and any dialog opened while acceptance was pending.
+    pendingRunSnapshotCopy = {id: j.job, snapshotId: ui.snapshotId, copyId: data.copyId, follow: false};
   } else pendingRunSnapshotCopy = null;
   if (action === "findRunSnapshotCandidates") {
     pendingRunSnapshotCandidates = {id: j.job, snapshotId: data.snapshotId, follow: Boolean(ui.isCurrent?.()), finish: ui.finish};
@@ -2283,6 +2366,8 @@ document.addEventListener("click", async (e) => {
       return await navigateFresh("addons");
     }
     if (el.dataset.runSnapshotCopy) return showRunSnapshotCopy(el.dataset.runSnapshotCopy, el.dataset.snapshotId);
+    if (el.dataset.runCopyResume) return await recoverRunSnapshotCopy(el.dataset.runCopyResume);
+    if (el.dataset.runCopyDiscard) return await recoverRunSnapshotCopy(el.dataset.runCopyDiscard, true);
     if (el.dataset.runCandidates) return showRunSnapshotCandidates(el.dataset.runCandidates, el.dataset.snapshotId);
     if (el.dataset.favoriteBuild) {
       const id = el.dataset.favoriteBuild;

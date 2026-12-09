@@ -226,8 +226,11 @@ class App:
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
         self.run_snapshots = RunSnapshots(root) if product.profile().development else None
+        self.snapshot_copies = None
         if self.run_snapshots is not None:
             from launcher import execution_lifecycle
+            from launcher.run_copy_recovery import SnapshotCopies
+            self.snapshot_copies = SnapshotCopies(self.store)
             self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
         self.game_started_at = {}
         self.process_lock = threading.Lock()
@@ -353,6 +356,17 @@ class App:
         if self.run_snapshots is not None:
             from launcher import execution_lifecycle
             execution_lifecycle.prune(self.store.root, on_config_outcome=self._configuration_outcome)
+        if self.snapshot_copies is not None:
+            pending = self.snapshot_copies.recover_pending()
+            for item in pending["items"]:
+                if not pending["busy"] and item["state"] in {"interrupted", "cancelling"}:
+                    self.experience.notify(
+                        system_messages.translate(
+                            "Найдено незавершённое создание сборки. Доступные действия — в разделе «Друзья».",
+                            localization.current(self.store),
+                        ),
+                        "info", event_key="run-snapshot-copy-recovery:" + item["id"],
+                    )
 
     def _configuration_outcome(self, outcome):
         if outcome.get("status") == "conflict":
@@ -723,6 +737,7 @@ class App:
             "buildId": product.build_id(),
             **({"runSnapshots": self.run_snapshots.state(self.coordinator.active_runs())}
                if self.run_snapshots is not None else {}),
+            **({"runSnapshotCopies": job["runSnapshotCopies"]} if "runSnapshotCopies" in job else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -1113,6 +1128,12 @@ class App:
             if row.get("category") in {"content", "modpack", "community"} and row.get("state") in active
         ]}
         snapshot.update(self.experience.notification_state())
+        if self.snapshot_copies is not None:
+            copies = self.snapshot_copies.state()
+            snapshot["runSnapshotCopies"] = {
+                **system_messages.translate_field(copies, "message", language),
+                "items": [system_messages.translate_field(item, "message", language) for item in copies["items"]],
+            }
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1246,14 +1267,15 @@ class App:
                 or any(ord(char) < 32 for char in name)):
             raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
         run_id, snapshot_id, name = params["runId"], params["snapshotId"], name.strip()
+        copy_id = secrets.token_hex(16)
         service = self.run_snapshots
 
         def prepare(status):
             from launcher import run_materialize
 
             service.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
-            result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status)
-            # Store.create has committed a normal independent profile. Do not
+            result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status, copy_id=copy_id)
+            # The profile and copy receipt have committed atomically. Do not
             # turn a late cancellation into a report that it was never saved.
             return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
                     "createdProfile": result["id"], "sourceSnapshotId": snapshot_id,
@@ -1261,7 +1283,36 @@ class App:
 
         return self.start_job(prepare, cancellable=True,
                               job_data={"kind": "run-snapshot-copy", "sourceRunId": run_id,
-                                        "sourceSnapshotId": snapshot_id})
+                                        "sourceSnapshotId": snapshot_id, "copyId": copy_id})
+
+    def start_run_snapshot_recovery(self, params, *, discard=False):
+        if self.snapshot_copies is None:
+            raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"copyId"}
+                or not isinstance(params["copyId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["copyId"])):
+            raise ValueError("Выбери актуальную незавершённую копию сборки.")
+        copy_id = params["copyId"]
+
+        def recover(status):
+            if discard:
+                result = self.snapshot_copies.discard(copy_id, status=status)
+                if result.get("createdProfile"):
+                    message = "Сборка уже создана. Её файлы сохранены."
+                elif result["retained"]:
+                    message = "Создание сборки отменено. Неполные данные сохранены; исходная сборка не изменена."
+                else:
+                    message = "Создание отдельной сборки отменено."
+                return {"ok": True, "message": message, "cancelled": result["cancelled"],
+                        "retained": result["retained"], "sourceSnapshotId": result["snapshotId"],
+                        **({"createdProfile": result["createdProfile"]} if result.get("createdProfile") else {})}
+            result = self.snapshot_copies.resume(copy_id, status=status)
+            return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
+                    "createdProfile": result["id"], "sourceSnapshotId": result["snapshotId"],
+                    "fileCount": result["fileCount"], "byteCount": result["byteCount"]}
+
+        return self.start_job(recover, cancellable=not discard,
+                              job_data={"kind": "run-snapshot-copy", "copyId": copy_id,
+                                        **({"copyOperation": "discard"} if discard else {})})
 
     def start_run_snapshot_candidates(self, params):
         """Queue a read-only comparison with the source resolved in the worker."""
@@ -1581,6 +1632,10 @@ class App:
             return {"ok": True, "cancelRequested": scope is not None}
         if action == "createRunSnapshotCopy":
             return self.start_run_snapshot_copy(p)
+        if action == "resumeRunSnapshotCopy":
+            return self.start_run_snapshot_recovery(p)
+        if action == "discardRunSnapshotCopy":
+            return self.start_run_snapshot_recovery(p, discard=True)
         if action == "cancelRunSnapshotCopy":
             if self.run_snapshots is None:
                 raise ValueError("Создание сборки из снимка доступно в development-сборке.")
@@ -1591,10 +1646,22 @@ class App:
                 if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-copy":
                     raise ValueError("Это копирование уже завершено или заменено новой операцией.")
                 scope = self.catalog_scope if self.job["busy"] else None
-                if scope is not None:
-                    self.job["cancelRequested"] = True
+                copy_id = self.job.get("copyId")
             if scope is not None:
-                scope.cancel()
+                if not isinstance(copy_id, str) or not re.fullmatch(r"[a-f0-9]{32}", copy_id):
+                    raise ValueError("Это копирование уже завершено или заменено новой операцией.")
+                # Commit the cancellation intent before signalling the worker.
+                # SQLite must not be entered while jobs_lock is held.
+                self.snapshot_copies.request_cancel(copy_id)
+                with self.jobs_lock:
+                    if (self.job["id"] != p["job"] or self.job.get("kind") != "run-snapshot-copy"
+                            or self.job.get("copyId") != copy_id or not self.job["busy"]
+                            or self.catalog_scope is not scope):
+                        scope = None
+                    else:
+                        self.job["cancelRequested"] = True
+                if scope is not None:
+                    scope.cancel()
             return {"ok": True, "cancelRequested": scope is not None}
         if action == "compareRunSnapshots":
             if self.run_snapshots is None:

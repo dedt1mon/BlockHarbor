@@ -188,6 +188,17 @@ test("snapshot cancellation failures permit retry and old replies cannot target 
   ]);
 });
 
+test("discarding an interrupted snapshot copy stays visible without another cancellation control", () => {
+  const h = harness();
+  h.ui.observe(snapshot({id: "discard-a", kind: "run-snapshot-copy", copyOperation: "discard", busy: true,
+    cancellable: false, message: "Отменяем создание сборки…"}));
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-message]"].textContent, "Отменяем создание сборки…");
+  assert.equal(h.fields["[data-download-cancel]"].hidden, true);
+  assert.equal(h.fields.progress.value, undefined);
+  assert.deepEqual(h.calls, []);
+});
+
 test("transfer cancellation errors stay in notification history and allow retry", async () => {
   const h = harness();
   h.ui.observe(snapshot({contentTransfers: {tasks: [transfer()]}}));

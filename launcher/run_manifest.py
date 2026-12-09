@@ -415,7 +415,7 @@ def verified_object(root, file_entry):
     return path
 
 
-def copy_verified_object(root, file_entry, destination):
+def copy_verified_object(root, file_entry, destination, *, on_open=None, preserve_on_error=False):
     """Copy and hash the same open CAS bytes into a new independent file.
 
     A verified Path followed by a second open would admit a cache replacement
@@ -438,6 +438,13 @@ def copy_verified_object(root, file_entry, destination):
                     or not os.path.samestat(current, opened)
                     or not os.path.samestat(parent, _ordinary(destination.parent, directory=True))):
                 raise _error("папка копии изменилась во время подготовки.")
+            if on_open is not None:
+                # A recoverable writer commits ownership before the first byte.
+                on_open(destination, opened)
+                lifecycle.check()
+                if (not os.path.samestat(opened, _ordinary(destination, private=True))
+                        or not os.path.samestat(parent, _ordinary(destination.parent, directory=True))):
+                    raise _error("папка копии изменилась во время подготовки.")
             actual = _read_file(source, output=output, maximum=entry["size"], private=True)
             if any(actual[key] != entry[key] for key in ("size", "sha256", "sha512")):
                 raise _error("содержимое файла не совпадает с контрольными суммами.")
@@ -456,7 +463,7 @@ def copy_verified_object(root, file_entry, destination):
     except BaseException:
         # An existing destination was never ours. Also avoid unlinking a file
         # that another writer has put in place of our incomplete copy.
-        if opened is not None:
+        if opened is not None and not preserve_on_error:
             try:
                 if os.path.samestat(opened, destination.lstat()):
                     destination.unlink()

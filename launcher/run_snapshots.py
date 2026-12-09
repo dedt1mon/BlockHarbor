@@ -300,7 +300,8 @@ class RunSnapshots:
                 raise
             except (KeyError, TypeError, ValueError):
                 continue  # A malformed/stale external coordinator record grants nothing.
-        return {"phase": "M1a", "preparation": "local-copy-v1", "shareable": False, "compatibility": "unconfirmed",
+        return {"phase": "M1a", "preparation": "local-copy-v1", "candidates": "local-profiles-v1",
+                "shareable": False, "compatibility": "unconfirmed",
                 "runs": sorted(rows, key=lambda row: (row["profile"], row["slot"], row["runId"]))}
 
     def _copy_state(self, row):

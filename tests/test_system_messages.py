@@ -120,6 +120,32 @@ class FixedMessageTests(unittest.TestCase):
                         self.assertNotEqual(text, source)
                         self.assertTrue(text.strip())
 
+    def test_local_candidate_search_statuses_and_errors_have_all_translations(self):
+        messages = (
+            "Поиск по снимку доступен в development-сборке.",
+            "Для поиска выбери актуальный снимок игрового запуска.",
+            "Проверяем файлы местных сборок…",
+            "Проверка местных сборок завершена.",
+            "Поиск местных сборок отменён.",
+            "Некорректный запрос отмены поиска.",
+            "Этот поиск уже завершён или заменён новой операцией.",
+            "Объём проверки местных сборок превышает лимит. Поиск не завершён.",
+            "Слишком много местных сборок для одной проверки. Поиск не завершён.",
+            "Политика этого снимка пока не поддерживает поиск местных сборок.",
+            "Не удалось прочитать список местных сборок.",
+            "Не удалось подтвердить папку местных сборок.",
+            "Список сборок изменился во время проверки. Повтори поиск.",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    translated = system_messages.translate(source, locale)
+                    if locale == "ru":
+                        self.assertEqual(translated, source)
+                    else:
+                        self.assertNotEqual(translated, source)
+                        self.assertTrue(translated)
+
     def test_execution_library_statuses_have_all_translations(self):
         messages = ("Подготавливаются отдельные библиотеки запуска…",
                     "Этот способ запуска использует обычные библиотеки.")

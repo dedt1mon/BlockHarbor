@@ -3,7 +3,7 @@ function bhDownloadProgressText(literal) { return globalThis.BlockHarborI18n?.so
 function bhDownloadProgressHtml(parts, ...values) {
   return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
 }
-/* Only active file transfers and content installation belong in this panel.
+/* Active file transfers, content installation and local file inspection belong in this panel.
    Completed results and ordinary actions continue to use notification history. */
 (() => {
   "use strict";
@@ -77,6 +77,19 @@ function bhDownloadProgressHtml(parts, ...values) {
     return result;
   }
   function describe(job) {
+    if (job?.busy && job.kind === "run-snapshot-candidates") {
+      const progress = job.candidateProgress;
+      const counted = progress && Number.isInteger(progress.checked) && Number.isInteger(progress.total) &&
+        progress.total > 0 && progress.total <= 512 && progress.checked >= 0 && progress.checked <= progress.total;
+      return {
+        title: bhDownloadProgressText("Поиск местных сборок"),
+        message: job.message || bhDownloadProgressText("Проверяем местные сборки…"),
+        metric: "", summary: counted ? bhDownloadProgressText("Проверено сборок:") + " " + progress.checked + " / " + progress.total : "",
+        value: counted ? progress.checked : null, maximum: counted ? progress.total : 1, details: "",
+        cancel: job.cancellable || job.cancelRequested ? {type: "run-snapshot-candidates", id: job.id,
+          label: bhDownloadProgressText("Отменить"), requested: Boolean(job.cancelRequested)} : null,
+      };
+    }
     // A snapshot copy owns its cancellation even if an unrelated download is
     // active. It remains visible while the worker rolls back after Cancel.
     if (job?.busy && job.kind === "run-snapshot-copy") return {
@@ -202,6 +215,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     const targets = new Set(tasksFor(job).map(task => "transfer:" + task.id));
     if (job?.busy && job.kind === "catalog-install") targets.add("catalog:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-copy") targets.add("run-snapshot-copy:" + job.id);
+    if (job?.busy && job.kind === "run-snapshot-candidates") targets.add("run-snapshot-candidates:" + job.id);
     for (const key of requestedCancellations) if (!targets.has(key)) requestedCancellations.delete(key);
     if (job?.id && !job.busy) remembered.delete(job.id);
     paint();
@@ -225,7 +239,8 @@ function bhDownloadProgressHtml(parts, ...values) {
         return;
       }
       const jobAction = operation.type === "catalog" ? "cancelCatalogInstall"
-        : operation.type === "run-snapshot-copy" ? "cancelRunSnapshotCopy" : "";
+        : operation.type === "run-snapshot-copy" ? "cancelRunSnapshotCopy"
+          : operation.type === "run-snapshot-candidates" ? "cancelRunSnapshotCandidates" : "";
       await act(jobAction || "transferCancel", jobAction ? {job: operation.id} : {id: operation.id});
       requestedCancellations.add(key);
       await tick();

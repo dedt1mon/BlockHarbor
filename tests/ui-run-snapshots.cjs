@@ -65,6 +65,17 @@ function harness() {
       if (form) form.isConnected = false;
       const submit = {disabled: false, attributes: {}, setAttribute(key, value) {this.attributes[key] = value;},
         removeAttribute(key) {delete this.attributes[key];}};
+      if (html.includes('id="runSnapshotCandidatesForm"')) {
+        const output = outputNode(), status = outputNode();
+        form = {isConnected: true, listeners: {}, output, status, submit,
+          addEventListener(type, listener) {this.listeners[type] = listener;},
+          querySelector(selector) {return ({'[type="submit"]': submit,
+            '[data-run-candidates-status]': status, '[data-run-candidates-results]': output})[selector];}};
+        nodes.set("#runSnapshotCandidatesForm", form);
+        dialog.open = true;
+        modals.push({title, html, options, form});
+        return;
+      }
       if (html.includes('id="runSnapshotCopyForm"')) {
         const input = {value: html.match(/name="copyName"[^>]*value="([^"]*)"/)[1], disabled: false};
         const output = outputNode();
@@ -108,7 +119,7 @@ function harness() {
     open() {run("showRunSnapshotCompare()"); return form;},
     submit() {return form.listeners.submit({preventDefault() {}});},
     change(first, second) {if (first !== undefined) form.first.value = first; if (second !== undefined) form.second.value = second; form.listeners.change();},
-    replace() {form.isConnected = false; nodes.delete("#runSnapshotCompareForm"); nodes.delete("#runSnapshotCopyForm"); dialog.open = true;},
+    replace() {form.isConnected = false; nodes.delete("#runSnapshotCompareForm"); nodes.delete("#runSnapshotCopyForm"); nodes.delete("#runSnapshotCandidatesForm"); dialog.open = true;},
   };
 }
 
@@ -593,4 +604,211 @@ test("a failed completion refresh retries on the next job poll without wedging c
   assert.equal(h.notices.filter(([text]) => text === "Created").length, 1);
   h.openCopy();
   assert.equal(h.modals.length, 2, "A successful retry releases copy controls");
+});
+
+function candidateRow(index = 0, changes = {}) {
+  return {profileId: profiles[index], name: "Local build " + (index + 1), runtime: row(0).runtime,
+    compositionMatch: "exact", counts: {missing: 0, extra: 0, changed: 0},
+    differences: {missing: [], extra: [], changed: []}, detailsTruncated: false, runtimeDifferences: [], reasons: [], ...changes};
+}
+function candidateReport(rows = [candidateRow()]) {
+  return {format: "BlockHarborLocalCandidates/1", sourceSnapshotId: hashes[0], inspection: "current-profile",
+    scope: "selected-inputs", compatibility: "unconfirmed", shareable: false, complete: false, profileCount: rows.length, rows};
+}
+function candidatesHarness() {
+  const h = copyHarness();
+  h.state.runSnapshots.candidates = "local-profiles-v1";
+  h.openCandidates = (id = ids[0], hash = hashes[0]) => {
+    h.context.searchId = id; h.context.searchHash = hash;
+    return h.run("showRunSnapshotCandidates(searchId, searchHash)");
+  };
+  h.completeCandidates = (changes = {}) => {
+    h.context.completedCandidates = {id: "abc1234567", busy: false, ok: true, kind: "run-snapshot-candidates",
+      sourceSnapshotId: hashes[0], candidateSearch: candidateReport(), ...changes};
+    h.run("state.job = completedCandidates; finishRunSnapshotCandidates(completedCandidates)");
+  };
+  h.render = report => {h.context.report = report; return h.run("runSnapshotCandidatesMarkup(report, '" + hashes[0] + "')");};
+  return h;
+}
+
+test("candidate search requires the explicit development capability and an available capture", () => {
+  const h = candidatesHarness();
+  assert.match(h.run("runSnapshotsPanel()"), /Найти среди моих сборок/);
+  for (const value of [undefined, "future"]) {
+    h.state.runSnapshots.candidates = value;
+    assert.doesNotMatch(h.run("runSnapshotsPanel()"), /data-run-candidates/);
+    h.openCandidates();
+    assert.equal(h.requests.length, 0);
+  }
+  h.state.runSnapshots.candidates = "local-profiles-v1";
+  h.state.runSnapshots.runs[0].copy.available = false;
+  assert.match(h.run("runSnapshotsPanel()"), new RegExp('data-run-candidates="' + ids[0] + '"[^>]+disabled'));
+  h.openCandidates();
+  assert.equal(h.requests.length, 0);
+  h.state.buildProfile = "stable";
+  assert.equal(h.run("runSnapshotsPanel()"), "");
+});
+
+test("candidate report shows all matches, differences, busy and unknown states without exposing protocol fields", () => {
+  const h = candidatesHarness();
+  const report = candidateReport([
+    candidateRow(), candidateRow(1),
+    candidateRow(0, {profileId: "f".repeat(32), name: '<img src=x onerror="bad">', compositionMatch: "different",
+      counts: {missing: 2, extra: 1, changed: 1}, differences: {missing: ["mods/missing.jar"], extra: ["mods/extra.jar"], changed: ["config/neoforge-common.toml"]},
+      detailsTruncated: true, runtimeDifferences: ["loaderVersion"], reasons: ["files-missing", "files-extra", "files-changed"]}),
+    candidateRow(0, {profileId: "1".repeat(32), compositionMatch: "unknown", runtime: {...row(0).runtime, installedId: null}, reasons: ["installation-unconfirmed"]}),
+    candidateRow(0, {profileId: "2".repeat(32), compositionMatch: "unavailable", runtime: null, counts: null, reasons: ["profile-busy"]}),
+  ]);
+  const html = h.render(report);
+  assert.equal((html.match(/class="run-candidate"/g) || []).length, 5);
+  assert.equal((html.match(/data-composition="exact"/g) || []).length, 2);
+  assert.match(html, /Совпадений выбранных файлов: <strong>2/);
+  assert.match(html, /mods\/missing.jar/);
+  assert.match(html, /Показана часть имён/);
+  assert.match(html, /Точная установленная версия ещё не подтверждена/);
+  assert.match(html, /Сборка занята игрой/);
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<img|<script|installation-unconfirmed|profile-busy|BlockHarborLocalCandidates|fabric-loader|1{64}/);
+  assert.match(h.render(candidateReport([])), /Местных сборок пока нет/);
+});
+
+test("candidate reports fail closed for forged completeness, identities, paths or exact claims", () => {
+  const h = candidatesHarness();
+  const changes = [
+    r => r.complete = true,
+    r => r.shareable = true,
+    r => r.compatibility = "compatible",
+    r => r.inspection = "captured-before-start",
+    r => r.sourceSnapshotId = hashes[1],
+    r => r.profileCount = 513,
+    r => r.profileCount = 2,
+    r => r.rows.push({...r.rows[0]}),
+    r => r.rows[0].runtime.installedId = null,
+    r => r.rows[0].reasons.push("unknown"),
+    r => r.rows[0].counts.extra = 1,
+    r => r.rows[0].runtimeDifferences.push("loaderVersion"),
+    r => r.rows[0].unknown = "value",
+    r => r.rows[0].differences.extra = ["../private/token"],
+    r => r.rows[0].differences.extra = ["C:/private/file"],
+    r => r.rows[0].differences.extra = ["mods/../../private"],
+    r => r.rows[0].differences.extra = ["mods/a\\b.jar"],
+    r => r.rows[0].profileId = "invalid",
+    r => r.rows[0].name = "x".repeat(49),
+    r => r.rows[0].compositionMatch = "compatible",
+  ];
+  for (const change of changes) {
+    const report = candidateReport();
+    change(report);
+    assert.throws(() => h.render(report), /Не удалось прочитать результат поиска сборок/);
+  }
+});
+
+test("candidate search starts once from its card with only run and snapshot identifiers", async () => {
+  const h = candidatesHarness(), task = h.openCandidates(), form = h.form;
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.requests[0].data, {action: "findRunSnapshotCandidates", runId: ids[0], snapshotId: hashes[0]});
+  assert.equal(form.submit.disabled, true);
+  await h.submit(); h.openCandidates(); h.openCopy();
+  assert.equal(h.requests.length, 1);
+  h.requests[0].resolve({job: "abc1234567"});
+  await task;
+  assert.equal(h.dialog.open, true);
+  assert.equal(form.submit.disabled, true);
+  assert.deepEqual(h.remembered, [{id: "abc1234567", action: "findRunSnapshotCandidates"}]);
+  h.completeCandidates();
+  assert.equal(form.submit.disabled, false);
+  assert.equal(form.output.hidden, false);
+  assert.match(form.output.innerHTML, /Выбранные файлы совпадают/);
+  assert.equal(form.status.textContent, "Поиск сборок завершён.");
+  assert.deepEqual(h.navigations, []);
+});
+
+test("search acceptance and completion never overwrite a closed or newer dialog", async () => {
+  for (const change of ["closed", "replaced", "navigation", "stable"]) {
+    const h = candidatesHarness(), task = h.openCandidates(), form = h.form;
+    if (change === "closed") h.dialog.open = false;
+    if (change === "replaced") h.replace();
+    if (change === "navigation") h.run("navigationRequest++");
+    if (change === "stable") h.state.buildProfile = "stable";
+    h.requests[0].resolve({job: "abc1234567"}); await task;
+    h.completeCandidates();
+    assert.equal(form.output.innerHTML, "", change);
+    assert.deepEqual(h.navigations, [], change);
+  }
+  for (const change of ["closed", "replaced", "navigation", "stable"]) {
+    const h = candidatesHarness(), task = h.openCandidates(), form = h.form;
+    h.requests[0].resolve({job: "abc1234567"}); await task;
+    if (change === "closed") h.dialog.open = false;
+    if (change === "replaced") h.replace();
+    if (change === "navigation") h.run("navigationRequest++");
+    if (change === "stable") h.state.buildProfile = "stable";
+    h.completeCandidates();
+    assert.equal(form.output.innerHTML, "", change);
+  }
+});
+
+test("a selected snapshot remains usable after its source exits, but a repeat requires a current source", async () => {
+  for (const timing of ["before-ack", "after-ack", "new-snapshot-before-ack"]) {
+    const h = candidatesHarness(), task = h.openCandidates(), form = h.form;
+    if (timing === "before-ack") h.state.runSnapshots.runs = [];
+    if (timing === "new-snapshot-before-ack") h.state.runSnapshots.runs[0].snapshotId = hashes[1];
+    h.requests[0].resolve({job: "abc1234567"}); await task;
+    if (timing === "after-ack") h.state.runSnapshots.runs = [];
+    h.completeCandidates();
+    assert.match(form.output.innerHTML, /Выбранные файлы совпадают/, timing);
+    await h.submit();
+    assert.equal(h.requests.length, 1);
+    assert.equal(form.output.hidden, true);
+    assert.match(form.status.textContent, /Запуск или его снимок изменился/);
+  }
+});
+
+test("failed and cancelled candidate jobs show only a text status and permit an explicit retry", async () => {
+  for (const completion of [{ok: false, message: '<script>Failure</script>'}, {ok: false, cancelled: true, message: "Поиск сборок отменён."},
+    {sourceSnapshotId: hashes[1]}, {kind: "different-job"}, {candidateSearch: {...candidateReport(), complete: true}}]) {
+    const h = candidatesHarness(), task = h.openCandidates(), form = h.form;
+    h.requests[0].resolve({job: "abc1234567"}); await task;
+    h.completeCandidates(completion);
+    assert.equal(form.output.hidden, true);
+    assert.equal(form.output.innerHTML, "");
+    assert.equal(form.submit.disabled, false);
+    assert.notEqual(form.status.textContent, "");
+    const retry = h.submit();
+    assert.equal(h.requests.length, 2);
+    h.requests[1].reject(Error("Retry refused")); await retry;
+    assert.equal(form.status.textContent, "Retry refused");
+    assert.equal(form.submit.disabled, false);
+  }
+});
+
+test("rejected or malformed search acceptance resets the current modal without creating a pending job", async () => {
+  for (const response of [null, {}, {job: "wrong-id"}, {error: true}]) {
+    const h = candidatesHarness(), task = h.openCandidates(), form = h.form;
+    if (response?.error) h.requests[0].reject(Error('<script>Unavailable</script>'));
+    else h.requests[0].resolve(response);
+    await task;
+    assert.equal(form.submit.disabled, false);
+    assert.equal(form.output.innerHTML, "");
+    assert.equal(form.status.innerHTML, "");
+    assert.notEqual(form.status.textContent, "");
+    assert.equal(h.run("pendingRunSnapshotCandidates"), null);
+  }
+});
+
+test("the ordinary poll delivers search results after a full refresh and retries a failed refresh", async () => {
+  const h = candidatesHarness(); h.run("tick = productionTick");
+  const task = h.openCandidates(), form = h.form;
+  h.requests[0].resolve({job: "abc1234567"}); await flush();
+  const completed = {id: "abc1234567", busy: false, ok: true, kind: "run-snapshot-candidates", sourceSnapshotId: hashes[0],
+    candidateSearch: candidateReport(), message: "Поиск сборок завершён."};
+  h.context.refreshFailure = Error("Temporary state failure");
+  h.requests[1].resolve(completed); await task;
+  assert.equal(form.output.innerHTML, "");
+  assert.equal(h.run("pendingRunSnapshotCandidates.id"), completed.id);
+  h.context.refreshFailure = null;
+  const retry = h.run("tick()"); h.requests[2].resolve(completed); await retry;
+  assert.match(form.output.innerHTML, /Выбранные файлы совпадают/);
+  assert.equal(form.submit.disabled, false);
+  assert.equal(h.refreshes, 2);
+  assert.equal(h.notices.filter(([text]) => text === completed.message).length, 1);
 });

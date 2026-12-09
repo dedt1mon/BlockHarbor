@@ -437,3 +437,29 @@ test("an active backend import remains visible before its lazy controller is loa
   h.ui.observe(snapshot({kind: "build-import", busy: false, ok: true}));
   assert.equal(h.panel.hidden, true);
 });
+
+test("local candidate search owns its cancellation and never borrows a transfer percentage", async () => {
+  const h = harness();
+  const job = snapshot({id: "search-a", kind: "run-snapshot-candidates", busy: true, cancellable: true,
+    message: "Проверяем местные сборки…", contentTransfers: {tasks: [transfer()]}});
+  h.ui.observe(job);
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-title]"].textContent, "Поиск местных сборок");
+  assert.equal(h.fields.progress.value, undefined);
+  assert.equal(h.fields["[data-download-details]"].hidden, true);
+  h.ui.observe({...job, candidateProgress: {checked: 2, total: 5}});
+  assert.equal(h.fields.progress.value, 2);
+  assert.equal(h.fields.progress.max, 5);
+  assert.equal(h.fields["[data-download-summary]"].textContent, "Проверено сборок: 2 / 5");
+  h.ui.observe({...job, candidateProgress: {checked: 6, total: 5}});
+  assert.equal(h.fields.progress.value, undefined);
+  await h.click("[data-download-cancel]"); await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [{action: "cancelRunSnapshotCandidates", params: {job: "search-a"}}]);
+  h.ui.observe({...job, contentTransfers: {tasks: []}, cancelRequested: true});
+  assert.equal(h.fields["[data-download-cancel]"].disabled, true);
+  assert.equal(h.panel.hidden, false);
+  h.ui.observe({...job, id: "search-b", contentTransfers: {tasks: []}});
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  h.ui.observe({...job, busy: false, cancelled: true, contentTransfers: {tasks: []}});
+  assert.equal(h.panel.hidden, true);
+});

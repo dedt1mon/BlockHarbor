@@ -13,6 +13,149 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Поиск по снимку доступен в development-сборке.": {
+        "en": "Snapshot search is available in the development build.",
+        "de": "Die Suche anhand eines Snapshots ist in der Development-Version verfügbar.",
+        "es": "La búsqueda por captura está disponible en la versión de desarrollo.",
+        "fr": "La recherche par instantané est disponible dans la version de développement.",
+        "pt-BR": "A busca por snapshot está disponível na versão de desenvolvimento.",
+        "pl": "Wyszukiwanie według migawki jest dostępne w wersji deweloperskiej.",
+        "zh-CN": "快照搜索仅在开发版中可用。",
+        "ja": "スナップショットによる検索は開発版で利用できます。",
+        "ar": "يتوفر البحث باستخدام اللقطة في نسخة التطوير."
+    },
+    "Для поиска выбери актуальный снимок игрового запуска.": {
+        "en": "Select a current game launch snapshot to search.",
+        "de": "Wähle für die Suche einen aktuellen Snapshot eines Spielstarts.",
+        "es": "Selecciona una captura actual de inicio del juego para buscar.",
+        "fr": "Sélectionne un instantané actuel de lancement du jeu pour rechercher.",
+        "pt-BR": "Selecione um snapshot atual de uma execução do jogo para buscar.",
+        "pl": "Wybierz aktualną migawkę uruchomienia gry, aby wyszukać.",
+        "zh-CN": "请选择当前游戏启动的快照进行搜索。",
+        "ja": "検索するには現在のゲーム起動のスナップショットを選択してください。",
+        "ar": "اختر لقطة حالية لتشغيل اللعبة للبحث."
+    },
+    "Проверяем файлы местных сборок…": {
+        "en": "Checking local instance files…",
+        "de": "Dateien lokaler Instanzen werden geprüft…",
+        "es": "Comprobando los archivos de las instancias locales…",
+        "fr": "Vérification des fichiers des instances locales…",
+        "pt-BR": "Verificando os arquivos das instâncias locais…",
+        "pl": "Sprawdzanie plików lokalnych instancji…",
+        "zh-CN": "正在检查本地实例文件…",
+        "ja": "ローカルインスタンスのファイルを確認中…",
+        "ar": "جارٍ فحص ملفات النسخ المحلية…"
+    },
+    "Проверка местных сборок завершена.": {
+        "en": "Local instance check complete.",
+        "de": "Prüfung lokaler Instanzen abgeschlossen.",
+        "es": "Comprobación de instancias locales completada.",
+        "fr": "Vérification des instances locales terminée.",
+        "pt-BR": "Verificação das instâncias locais concluída.",
+        "pl": "Zakończono sprawdzanie lokalnych instancji.",
+        "zh-CN": "本地实例检查已完成。",
+        "ja": "ローカルインスタンスの確認が完了しました。",
+        "ar": "اكتمل فحص النسخ المحلية."
+    },
+    "Поиск местных сборок отменён.": {
+        "en": "Local instance search cancelled.",
+        "de": "Suche nach lokalen Instanzen abgebrochen.",
+        "es": "Búsqueda de instancias locales cancelada.",
+        "fr": "Recherche des instances locales annulée.",
+        "pt-BR": "Busca de instâncias locais cancelada.",
+        "pl": "Anulowano wyszukiwanie lokalnych instancji.",
+        "zh-CN": "已取消本地实例搜索。",
+        "ja": "ローカルインスタンスの検索をキャンセルしました。",
+        "ar": "أُلغي البحث عن النسخ المحلية."
+    },
+    "Некорректный запрос отмены поиска.": {
+        "en": "Invalid search cancellation request.",
+        "de": "Ungültige Anfrage zum Abbrechen der Suche.",
+        "es": "Solicitud de cancelación de búsqueda no válida.",
+        "fr": "Demande d’annulation de recherche invalide.",
+        "pt-BR": "Solicitação inválida de cancelamento da busca.",
+        "pl": "Nieprawidłowe żądanie anulowania wyszukiwania.",
+        "zh-CN": "取消搜索请求无效。",
+        "ja": "検索のキャンセル要求が無効です。",
+        "ar": "طلب إلغاء البحث غير صالح."
+    },
+    "Этот поиск уже завершён или заменён новой операцией.": {
+        "en": "This search has finished or been replaced by another operation.",
+        "de": "Diese Suche ist bereits beendet oder wurde durch einen anderen Vorgang ersetzt.",
+        "es": "Esta búsqueda ya ha terminado o se ha sustituido por otra operación.",
+        "fr": "Cette recherche est terminée ou a été remplacée par une autre opération.",
+        "pt-BR": "Esta busca já terminou ou foi substituída por outra operação.",
+        "pl": "To wyszukiwanie zakończyło się lub zostało zastąpione inną operacją.",
+        "zh-CN": "此搜索已完成或已被其他操作替代。",
+        "ja": "この検索は完了したか、別の操作に置き換えられました。",
+        "ar": "انتهى هذا البحث أو استُبدل بعملية أخرى."
+    },
+    "Объём проверки местных сборок превышает лимит. Поиск не завершён.": {
+        "en": "The local instance check exceeds the size limit. The search did not complete.",
+        "de": "Der Umfang der lokalen Instanzprüfung überschreitet das Limit. Die Suche wurde nicht abgeschlossen.",
+        "es": "La comprobación de instancias locales supera el límite de tamaño. La búsqueda no se ha completado.",
+        "fr": "La vérification des instances locales dépasse la limite de taille. La recherche n’est pas terminée.",
+        "pt-BR": "A verificação das instâncias locais excede o limite de tamanho. A busca não foi concluída.",
+        "pl": "Rozmiar sprawdzania lokalnych instancji przekracza limit. Wyszukiwanie nie zostało ukończone.",
+        "zh-CN": "本地实例检查的数据量超出限制。搜索未完成。",
+        "ja": "ローカルインスタンスの確認対象がサイズ制限を超えています。検索は完了していません。",
+        "ar": "يتجاوز حجم فحص النسخ المحلية الحد المسموح. لم يكتمل البحث."
+    },
+    "Слишком много местных сборок для одной проверки. Поиск не завершён.": {
+        "en": "There are too many local instances for one check. The search did not complete.",
+        "de": "Für eine Prüfung sind zu viele lokale Instanzen vorhanden. Die Suche wurde nicht abgeschlossen.",
+        "es": "Hay demasiadas instancias locales para una sola comprobación. La búsqueda no se ha completado.",
+        "fr": "Il y a trop d’instances locales pour une seule vérification. La recherche n’est pas terminée.",
+        "pt-BR": "Há instâncias locais demais para uma única verificação. A busca não foi concluída.",
+        "pl": "Zbyt wiele lokalnych instancji do jednego sprawdzenia. Wyszukiwanie nie zostało ukończone.",
+        "zh-CN": "本地实例数量超出单次检查限制。搜索未完成。",
+        "ja": "一度に確認できるローカルインスタンスの数を超えています。検索は完了していません。",
+        "ar": "عدد النسخ المحلية أكبر من حد الفحص الواحد. لم يكتمل البحث."
+    },
+    "Политика этого снимка пока не поддерживает поиск местных сборок.": {
+        "en": "This snapshot policy does not yet support local instance search.",
+        "de": "Die Richtlinie dieses Snapshots unterstützt die Suche nach lokalen Instanzen noch nicht.",
+        "es": "La política de esta captura todavía no admite la búsqueda de instancias locales.",
+        "fr": "La politique de cet instantané ne permet pas encore la recherche d’instances locales.",
+        "pt-BR": "A política deste snapshot ainda não permite buscar instâncias locais.",
+        "pl": "Zasady tej migawki nie obsługują jeszcze wyszukiwania lokalnych instancji.",
+        "zh-CN": "此快照策略尚不支持搜索本地实例。",
+        "ja": "このスナップショットの方式はまだローカルインスタンスの検索に対応していません。",
+        "ar": "لا تدعم سياسة هذه اللقطة البحث عن النسخ المحلية بعد."
+    },
+    "Не удалось прочитать список местных сборок.": {
+        "en": "Could not read the local instance list.",
+        "de": "Die Liste lokaler Instanzen konnte nicht gelesen werden.",
+        "es": "No se pudo leer la lista de instancias locales.",
+        "fr": "Impossible de lire la liste des instances locales.",
+        "pt-BR": "Não foi possível ler a lista de instâncias locais.",
+        "pl": "Nie można odczytać listy lokalnych instancji.",
+        "zh-CN": "无法读取本地实例列表。",
+        "ja": "ローカルインスタンスの一覧を読み取れませんでした。",
+        "ar": "تعذّرت قراءة قائمة النسخ المحلية."
+    },
+    "Не удалось подтвердить папку местных сборок.": {
+        "en": "Could not verify the local instance folder.",
+        "de": "Der Ordner der lokalen Instanzen konnte nicht bestätigt werden.",
+        "es": "No se pudo verificar la carpeta de las instancias locales.",
+        "fr": "Impossible de vérifier le dossier des instances locales.",
+        "pt-BR": "Não foi possível verificar a pasta das instâncias locais.",
+        "pl": "Nie można zweryfikować folderu lokalnych instancji.",
+        "zh-CN": "无法验证本地实例文件夹。",
+        "ja": "ローカルインスタンスのフォルダーを確認できませんでした。",
+        "ar": "تعذّر التحقق من مجلد النسخ المحلية."
+    },
+    "Список сборок изменился во время проверки. Повтори поиск.": {
+        "en": "The instance list changed during the check. Search again.",
+        "de": "Die Instanzliste hat sich während der Prüfung geändert. Suche erneut.",
+        "es": "La lista de instancias cambió durante la comprobación. Repite la búsqueda.",
+        "fr": "La liste des instances a changé pendant la vérification. Relance la recherche.",
+        "pt-BR": "A lista de instâncias mudou durante a verificação. Busque novamente.",
+        "pl": "Lista instancji zmieniła się podczas sprawdzania. Wyszukaj ponownie.",
+        "zh-CN": "检查期间实例列表发生了变化。请重新搜索。",
+        "ja": "確認中にインスタンスの一覧が変更されました。再検索してください。",
+        "ar": "تغيّرت قائمة النسخ أثناء الفحص. أعد البحث."
+    },
     "Подготавливаются отдельные библиотеки запуска…": {
         "en": "Preparing separate launch libraries…",
         "de": "Separate Startbibliotheken werden vorbereitet…",

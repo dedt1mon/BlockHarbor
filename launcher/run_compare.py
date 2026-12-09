@@ -52,10 +52,25 @@ def compare(required, candidate):
     required = run_manifest.validate_manifest(required)
     candidate = run_manifest.validate_manifest(candidate)
     reasons = _unknown_reasons(required, "required") | _unknown_reasons(candidate, "candidate")
+    return {
+        "requiredSnapshotId": run_manifest.manifest_id(required),
+        "candidateSnapshotId": run_manifest.manifest_id(candidate),
+        **_compare_inputs(required["runtime"], required["files"], candidate["runtime"], candidate["files"], reasons),
+    }
+
+
+def _compare_inputs(wanted_runtime, wanted_files, local_runtime, local_files, reasons):
+    """Compare already validated inputs without inventing a launch/snapshot.
+
+    The read-only profile inspector uses this core with an explicitly unknown
+    installed ID for an uninstalled profile. It has its own bounded selection
+    and validation; neither caller grants file access through this function.
+    """
+    reasons = set(reasons)
     unknown = bool(reasons)
 
-    wanted = {row["path"]: row for row in required["files"]}
-    local = {row["path"]: row for row in candidate["files"]}
+    wanted = {row["path"]: row for row in wanted_files}
+    local = {row["path"]: row for row in local_files}
     missing = [dict(wanted[path]) for path in sorted(wanted.keys() - local.keys())]
     extra = [dict(local[path]) for path in sorted(local.keys() - wanted.keys())]
     changed = []
@@ -64,14 +79,13 @@ def compare(required, candidate):
             changed.append({"path": path, "required": dict(wanted[path]), "candidate": dict(local[path])})
 
     runtime_differences = []
-    wanted_runtime, local_runtime = required["runtime"], candidate["runtime"]
     for field in _RUNTIME_FIELDS:
         wanted_value, local_value = wanted_runtime[field], local_runtime[field]
         if wanted_value == local_value:
             continue
         # No guessed upgrade/downgrade when a modded loader pin is unknown.
         # Differences of Minecraft, loader family or installed ID remain known.
-        if field == "loaderVersion" and (wanted_value is None or local_value is None):
+        if field in {"loaderVersion", "installedId"} and (wanted_value is None or local_value is None):
             continue
         runtime_differences.append({"field": field, "required": wanted_value, "candidate": local_value})
 
@@ -83,8 +97,6 @@ def compare(required, candidate):
 
     different = bool(missing or extra or changed or runtime_differences)
     return {
-        "requiredSnapshotId": run_manifest.manifest_id(required),
-        "candidateSnapshotId": run_manifest.manifest_id(candidate),
         "compositionMatch": "different" if different else "unknown" if unknown else "exact",
         "compatibility": "unconfirmed",
         "shareable": False,

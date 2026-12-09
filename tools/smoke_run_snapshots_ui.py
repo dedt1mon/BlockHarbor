@@ -54,6 +54,9 @@ class RunSnapshotFixture(FixtureAPI):
         self.copy_name = ""
         self.new_profiles = []
         self.active_copy = None
+        self.candidates_enabled = False
+        self.candidate_error = None
+        self.candidate_counter = 0
         self.runs = [captured(0, execution={"status": "isolated", "scope": "classpath", "revisionId": "9" * 64,
                                           "fileCount": 4, "byteCount": 8192}),
                      captured(1), captured(2, capture="unavailable", reason="unsupported-launch-mode",
@@ -71,9 +74,27 @@ class RunSnapshotFixture(FixtureAPI):
                      runSnapshots={"phase": "M1a", "compatibility": "unconfirmed", "shareable": False,
                                    "preparation": "local-copy-v1",
                                    "runs": copy.deepcopy(self.runs)})
+        if self.candidates_enabled:
+            value["runSnapshots"]["candidates"] = "local-profiles-v1"
         return value
 
     def action(self, data):
+        if data["action"] == "findRunSnapshotCandidates":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "runId", "snapshotId"}
+            assert data["runId"] == RUN_IDS[0] and data["snapshotId"] == SNAPSHOT_IDS[0]
+            assert not self.job["busy"]
+            self.candidate_counter += 1
+            self.job = {"id": f"{200 + self.candidate_counter:010x}", "busy": True, "ok": True,
+                        "kind": "run-snapshot-candidates", "cancellable": True, "cancelRequested": False,
+                        "sourceSnapshotId": SNAPSHOT_IDS[0], "message": "Проверяем местные сборки…"}
+            return {"job": self.job["id"]}
+        if data["action"] == "cancelRunSnapshotCandidates":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "job"} and data["job"] == self.job["id"]
+            assert self.job["kind"] == "run-snapshot-candidates" and self.job["busy"]
+            self.job.update(cancelRequested=True, message="Отменяем…")
+            return {"ok": True, "cancelRequested": True}
         if data["action"] == "createRunSnapshotCopy":
             self.actions.append(copy.deepcopy(data))
             assert set(data) == {"action", "runId", "snapshotId", "name"}
@@ -120,6 +141,36 @@ class RunSnapshotFixture(FixtureAPI):
                         message="Создание отдельной сборки отменено." if cancelled else
                                 "Отдельная сборка создана из сохранённых файлов.")
 
+    def finish_candidates(self, *, cancelled=False, empty=False):
+        assert self.job["kind"] == "run-snapshot-candidates" and self.job["busy"]
+        runtime = copy.deepcopy(self.runs[0]["runtime"])
+
+        def row(index, name, **changes):
+            return {"profileId": f"{300 + index:032x}", "name": name, "runtime": runtime,
+                    "compositionMatch": "exact", "counts": {"missing": 0, "extra": 0, "changed": 0},
+                    "differences": {"missing": [], "extra": [], "changed": []}, "detailsTruncated": False,
+                    "runtimeDifferences": [], "reasons": [], **changes}
+
+        rows = [] if empty else [
+            row(0, "Аврора — совпадают выбранные файлы"),
+            row(1, "Аврора — ещё одна подходящая копия"),
+            row(2, '<img src=x onerror="alert(1)">', compositionMatch="different",
+                counts={"missing": 2, "extra": 1, "changed": 1},
+                differences={"missing": ["mods/world-generation.jar"], "extra": ["mods/client-extras.jar"],
+                             "changed": ["config/neoforge-common.toml"]},
+                detailsTruncated=True, runtimeDifferences=["loaderVersion"], reasons=["files-missing", "files-extra", "files-changed"]),
+            row(3, "Аврора — ещё не запускалась", runtime={**runtime, "installedId": None},
+                compositionMatch="unknown", reasons=["installation-unconfirmed"]),
+            row(4, "Аврора — игра уже запущена", runtime=None, counts=None,
+                compositionMatch="unavailable", reasons=["profile-busy"]),
+        ]
+        self.job.update(busy=False, cancellable=False, ok=not cancelled, cancelled=cancelled,
+                        message="Поиск местных сборок отменён." if cancelled else "Проверка местных сборок завершена.")
+        if not cancelled:
+            self.job["candidateSearch"] = {"format": "BlockHarborLocalCandidates/1", "sourceSnapshotId": SNAPSHOT_IDS[0],
+                                          "inspection": "current-profile", "scope": "selected-inputs", "compatibility": "unconfirmed",
+                                          "shareable": False, "complete": False, "profileCount": len(rows), "rows": rows}
+
     def release_copy(self):
         route, data = self.held_copy
         self.held_copy = None
@@ -130,6 +181,13 @@ class RunSnapshotFixture(FixtureAPI):
         request = route.request
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
+            if data.get("action") == "findRunSnapshotCandidates" and self.candidate_error:
+                assert request.headers.get("authorization") == "Bearer " + TOKEN
+                assert set(data) == {"action", "runId", "snapshotId"}
+                self.actions.append(copy.deepcopy(data))
+                self.expected_errors.append(self.candidate_error)
+                route.fulfill(status=400, json={"error": self.candidate_error})
+                return
             if data.get("action") == "createRunSnapshotCopy" and (self.copy_error or self.hold_copy):
                 assert request.headers.get("authorization") == "Bearer " + TOKEN
                 assert set(data) == {"action", "runId", "snapshotId", "name"}
@@ -290,6 +348,85 @@ def run_case(browser, output, width, height, scale):
         page.locator('[data-act="refreshRunSnapshots"]').click()
         settle(page)
 
+        # M2a inspects existing profiles without a second Minecraft process.
+        # Keep a same-size before/after pair for the additional card action.
+        screenshot("before-local-search")
+        api.candidates_enabled = True
+        page.locator('[data-act="refreshRunSnapshots"]').click()
+        wait_for_ui(page, "document.querySelectorAll('[data-run-candidates]').length === 3")
+        assert page.locator('[data-run-candidates]:enabled').count() == 2
+        assert page.locator('[data-run-candidates]:disabled').count() == 1
+        check("local-search-panel")
+        screenshot("local-search-panel")
+        search_selector = '[data-run-candidates="' + RUN_IDS[0] + '"]'
+        page.locator(search_selector).click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-candidates' && state.job.busy && document.querySelector('#runSnapshotCandidatesForm')")
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert page.locator('#runSnapshotCandidatesForm [type=submit]').is_disabled()
+        assert page.locator('#downloadProgress').is_visible()
+        assert page.locator('[data-download-cancel]').is_enabled()
+        check("local-search-progress", dialog=True)
+        screenshot("local-search-progress")
+        api.finish_candidates()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelectorAll('.run-candidate').length === 5")
+        assert page.locator('.run-candidate[data-composition=exact]').count() == 2
+        assert page.locator('.run-candidate[data-composition=unknown]').count() == 1
+        assert page.locator('.run-candidate[data-composition=unavailable]').count() == 1
+        assert page.locator('#runSnapshotCandidatesForm [type=submit]').is_enabled()
+        assert "полная совместимость игры и мира не подтверждена" in page.locator('#runSnapshotCandidatesForm').inner_text()
+        assert page.locator('#runSnapshotCandidatesForm img, #runSnapshotCandidatesForm script').count() == 0
+        assert not any(action.get("action") == "play" for action in api.actions)
+        check("local-search-results", dialog=True)
+        screenshot("local-search-results")
+        page.locator('.run-candidate-details summary').click()
+        page.locator('.run-candidate-details').scroll_into_view_if_needed()
+        assert page.locator('.run-candidate-details li').all_inner_texts() == ["mods/world-generation.jar", "mods/client-extras.jar", "config/neoforge-common.toml"]
+        assert "Показана часть имён" in page.locator('.run-candidate-details').inner_text()
+        check("local-search-file-differences", dialog=True)
+        screenshot("local-search-file-differences")
+        page.locator('#runSnapshotCandidatesForm [type=submit]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-candidates' && state.job.busy")
+        api.finish_candidates(empty=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelector('[data-run-candidates-results]')?.innerText.includes('Местных сборок пока нет')")
+        assert page.locator('.run-candidate').count() == 0
+        check("local-search-empty", dialog=True)
+        screenshot("local-search-empty")
+        page.locator('#runSnapshotCandidatesForm [type=submit]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-candidates' && state.job.busy")
+        cancel_search_job = api.job["id"]
+        page.locator('[data-download-cancel]').click()
+        wait_for_ui(page, "state.job.cancelRequested && document.querySelector('[data-download-cancel]').disabled")
+        api.finish_candidates(cancelled=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelector('[data-run-candidates-status]')?.innerText === 'Поиск местных сборок отменён.'")
+        assert page.locator('[data-run-candidates-results]').is_hidden()
+        assert page.locator('#runSnapshotCandidatesForm [type=submit]').is_enabled()
+        assert {"action": "cancelRunSnapshotCandidates", "job": cancel_search_job} in api.actions
+        check("local-search-cancelled", dialog=True)
+
+        api.candidate_error = 'Источник недоступен <script>bad</script>'
+        page.locator('#runSnapshotCandidatesForm [type=submit]').click()
+        wait_for_ui(page, "message => document.querySelector('[data-run-candidates-status]')?.textContent === message", arg=api.candidate_error)
+        assert page.locator('#runSnapshotCandidatesForm script').count() == 0
+        assert page.locator('#runSnapshotCandidatesForm [type=submit]').is_enabled()
+        check("local-search-error-as-text", dialog=True)
+        api.candidate_error = None
+        page.locator('#runSnapshotCandidatesForm [type=submit]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-candidates' && state.job.busy")
+        page.locator('#dialogClose').click()
+        page.locator('[data-act="compareRunSnapshotsUI"]').click()
+        wait_for_ui(page, "document.querySelector('#runSnapshotCompareForm') && document.querySelector('#dialog').open")
+        api.finish_candidates()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy")
+        assert page.locator('#runSnapshotCompareForm').count() == 1
+        assert page.locator('#runSnapshotCandidatesForm').count() == 0
+        assert page.locator('#dialog').evaluate("node => node.open")
+        check("local-search-keeps-new-dialog", dialog=True)
+        page.locator('#dialogClose').click()
+
         page.locator('[data-act="compareRunSnapshotsUI"]').click()
         wait_for_ui(page, "document.querySelector('#runSnapshotCompareForm') && document.querySelector('#dialog').open")
         page.locator('#runSnapshotCompareForm [name="requiredRunId"]').select_option(RUN_IDS[0])
@@ -432,6 +569,7 @@ def run_case(browser, output, width, height, scale):
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
                 "copyRequests": [row for row in api.actions if row.get("action") in ("createRunSnapshotCopy", "cancelRunSnapshotCopy")],
+                "candidateRequests": [row for row in api.actions if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
                 "compareRequests": [row for row in api.actions if row.get("action") == "compareRunSnapshots"],
                 "expectedErrors": api.expected_errors}
     except Exception as error:

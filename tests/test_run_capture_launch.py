@@ -511,7 +511,7 @@ class RunCaptureLaunchTests(unittest.TestCase):
         self.assertEqual(state["phase"], "M1a")
         row = state["runs"][0]
         raw = json.dumps(state)
-        for private in (str(self.root), "private-online-token", "AccountPlayer", "birth", "files", "java.exe"):
+        for private in (str(self.root), "private-online-token", "AccountPlayer", "birth", '"files":', "java.exe"):
             self.assertNotIn(private, raw)
         self.assertNotIn("pid", row)
         self.assertNotIn("process", row)
@@ -695,6 +695,150 @@ class RunCaptureLaunchTests(unittest.TestCase):
         self.assertEqual({path.name for path in self.app.store.instances.iterdir()}, {self.pid})
         self.assertIsNone(self.children[0].poll())
 
+    def local_candidate(self, source, name="Idle local candidate"):
+        from launcher import run_materialize
+        copied = run_materialize.create_profile(self.app.store, source["snapshotId"], name=name)
+        folder = self.app.store.folder(copied["id"])
+        runtime = source["runtime"]
+        cache = self.app.store.root / "game-cache"
+        game._atomic_json(folder / game.STAMP, {
+            "version": runtime["minecraft"], "loader": runtime["loader"],
+            "loader_version": runtime["loaderVersion"], "id": runtime["installedId"], "cache": str(cache),
+        })
+        metadata = cache / "versions" / runtime["installedId"] / (runtime["installedId"] + ".json")
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        metadata.write_text(json.dumps({"id": runtime["installedId"], "inheritsFrom": runtime["minecraft"],
+                                        "mainClass": "fixture.Main", "libraries": []}), encoding="utf-8")
+        return copied["id"]
+
+    def test_candidates_find_all_idle_profiles_without_launching_or_installing(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        self.assertEqual(self.app.state()["runSnapshots"]["candidates"], "local-profiles-v1")
+        first, second = self.local_candidate(source), self.local_candidate(source, "Another candidate")
+        original = self.app.store.all()
+        with patch.object(game, "install", side_effect=AssertionError("Search must not install")), \
+                patch.object(game.subprocess, "Popen", side_effect=AssertionError("Search must not spawn")), \
+                patch.object(run_manifest, "capture", side_effect=AssertionError("Search must not capture")):
+            result = self.wait_job(self.app.action("findRunSnapshotCandidates", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"],
+            }))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["kind"], "run-snapshot-candidates")
+        report = result["candidateSearch"]
+        self.assertEqual(report["profileCount"], 3)
+        self.assertEqual(report["inspection"], "current-profile")
+        self.assertEqual({row["profileId"] for row in report["rows"] if row["compositionMatch"] == "exact"},
+                         {first, second})
+        active = next(row for row in report["rows"] if row["profileId"] == self.pid)
+        self.assertEqual(active["reasons"], ["profile-busy"])
+        self.assertEqual(self.app.store.all(), original)
+        self.assertEqual(len(self.children), 1)
+        self.assertIsNone(self.children[0].poll())
+        self.assertNotIn(str(self.app.store.root), json.dumps(report))
+
+    def test_candidate_requests_reject_paths_and_stale_source_before_scanning(self):
+        from launcher import run_candidates
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        params = {"runId": source["runId"], "snapshotId": source["snapshotId"]}
+        with patch.object(run_candidates, "find", side_effect=AssertionError("Invalid source must not scan")):
+            for invalid in (None, [], {}, {**params, "path": str(self.folder)}, {**params, "manifest": {}},
+                            {**params, "runId": "../outside"}, {**params, "snapshotId": True}):
+                with self.subTest(params=invalid), self.assertRaises(ValueError):
+                    self.app.action("findRunSnapshotCandidates", invalid)
+            result = self.wait_job(self.app.action("findRunSnapshotCandidates", {**params, "snapshotId": "0" * 64}))
+        self.assertFalse(result["ok"], result)
+        self.assertNotIn("candidateSearch", result)
+
+    def test_candidate_source_is_resolved_after_waiting_for_operation_lock(self):
+        from launcher import run_candidates
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        with patch.object(run_candidates, "find", side_effect=AssertionError("Dead source must not scan")):
+            with self.app.coordinator.operation():
+                response = self.app.action("findRunSnapshotCandidates", {
+                    "runId": source["runId"], "snapshotId": source["snapshotId"],
+                })
+                self.children[0].terminate()
+                self.children[0].communicate(timeout=5)
+            result = self.wait_job(response)
+        self.assertFalse(result["ok"], result)
+        self.assertNotIn("candidateSearch", result)
+
+    def test_candidate_cancel_waiting_targets_only_that_job(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        with self.app.coordinator.operation(), \
+                patch.object(self.app.run_snapshots, "resolve_for_copy", side_effect=AssertionError("Cancelled search must not resolve")):
+            response = self.app.action("findRunSnapshotCandidates", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"],
+            })
+            for invalid in ({"job": "stale"}, {"job": response["job"], "path": "bad"}, []):
+                with self.subTest(params=invalid), self.assertRaises(ValueError):
+                    self.app.action("cancelRunSnapshotCandidates", invalid)
+            with self.assertRaises(ValueError):
+                self.app.action("cancelRunSnapshotCopy", {"job": response["job"]})
+            self.assertTrue(self.app.action("cancelRunSnapshotCandidates", {"job": response["job"]})["cancelRequested"])
+            result = self.wait_job(response)
+        self.assertTrue(result["cancelled"], result)
+        self.assertEqual(result["message"], "Поиск местных сборок отменён.")
+        self.assertNotIn("candidateSearch", result)
+        self.assertFalse(self.app.scope.event.is_set())
+        self.assertIsNone(self.children[0].poll())
+        other = self.app.start_job(lambda status: "still usable")
+        self.assertTrue(self.wait_job(other)["ok"])
+        with self.assertRaises(ValueError):
+            self.app.action("cancelRunSnapshotCandidates", {"job": other["job"]})
+
+    def test_candidate_search_can_finish_after_selected_source_exits(self):
+        from launcher import run_candidates
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        candidate = self.local_candidate(source)
+        actual = run_candidates.find
+
+        def after_exit(*args, **kwargs):
+            self.children[0].terminate()
+            self.children[0].communicate(timeout=5)
+            return actual(*args, **kwargs)
+
+        with patch.object(run_candidates, "find", side_effect=after_exit):
+            result = self.wait_job(self.app.action("findRunSnapshotCandidates", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"],
+            }))
+        self.assertTrue(result["ok"], result)
+        report = result["candidateSearch"]
+        self.assertEqual(report["sourceSnapshotId"], source["snapshotId"])
+        self.assertEqual(next(row for row in report["rows"] if row["profileId"] == candidate)["compositionMatch"], "exact")
+
+    def test_candidate_cancel_while_hashing_publishes_no_partial_report(self):
+        self.assertTrue(self.play()["ok"])
+        source = self.rows()[0]
+        candidate = self.local_candidate(source)
+        original = self.app.store.all()
+        actual = run_manifest._read_file
+        started = threading.Event()
+
+        def wait_during_candidate(path, **kwargs):
+            if path.parent == self.app.store.folder(candidate) / "mods":
+                started.set()
+                lifecycle.wait(20)
+                self.fail("Search cancellation did not interrupt the worker")
+            return actual(path, **kwargs)
+
+        with patch.object(run_manifest, "_read_file", side_effect=wait_during_candidate):
+            response = self.app.action("findRunSnapshotCandidates", {
+                "runId": source["runId"], "snapshotId": source["snapshotId"],
+            })
+            self.assertTrue(started.wait(3))
+            self.app.action("cancelRunSnapshotCandidates", {"job": response["job"]})
+            result = self.wait_job(response)
+        self.assertTrue(result["cancelled"], result)
+        self.assertNotIn("candidateSearch", result)
+        self.assertEqual(self.app.store.all(), original)
+        self.assertIsNone(self.children[0].poll())
+
     def test_stable_launch_keeps_existing_kwargs_and_creates_no_snapshot_storage(self):
         with patch.object(product, "_identity", product.make_identity("stable")), \
                 patch.object(main, "RunSnapshots", side_effect=AssertionError("Stable must not instantiate snapshot service")), \
@@ -710,7 +854,7 @@ class RunCaptureLaunchTests(unittest.TestCase):
             self.assertNotIn("capture", launch.call_args.kwargs)
             with self.assertRaisesRegex(ValueError, "development"):
                 stable.action("compareRunSnapshots", {"requiredRunId": "a" * 32, "candidateRunId": "b" * 32})
-            for action in ("createRunSnapshotCopy", "cancelRunSnapshotCopy"):
+            for action in ("createRunSnapshotCopy", "cancelRunSnapshotCopy", "findRunSnapshotCandidates", "cancelRunSnapshotCandidates"):
                 with self.subTest(action=action), self.assertRaisesRegex(ValueError, "development"):
                     stable.action(action, {})
         self.assertFalse((stable.store.root / "run-snapshots").exists())

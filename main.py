@@ -1263,6 +1263,37 @@ class App:
                               job_data={"kind": "run-snapshot-copy", "sourceRunId": run_id,
                                         "sourceSnapshotId": snapshot_id})
 
+    def start_run_snapshot_candidates(self, params):
+        """Queue a read-only comparison with the source resolved in the worker."""
+        if self.run_snapshots is None:
+            raise ValueError("Поиск по снимку доступен в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"runId", "snapshotId"}
+                or not isinstance(params["runId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["runId"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Для поиска выбери актуальный снимок игрового запуска.")
+        run_id, snapshot_id = params["runId"], params["snapshotId"]
+
+        def busy(profile_id):
+            if self.profile_running(profile_id) or profile_id in self.care.recovery_errors:
+                return True
+            try:
+                self._require_execution_idle(profile_id)
+            except ValueError:
+                return True
+            return False
+
+        def inspect(status):
+            from launcher import run_candidates
+
+            manifest = self.run_snapshots.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
+            report = run_candidates.find(self.store, manifest, busy=busy, status=status)
+            return {"ok": True, "message": "Проверка местных сборок завершена.",
+                    "sourceSnapshotId": snapshot_id, "candidateSearch": report}
+
+        return self.start_job(inspect, cancellable=True,
+                              job_data={"kind": "run-snapshot-candidates", "sourceRunId": run_id,
+                                        "sourceSnapshotId": snapshot_id})
+
     def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
                   cancel_scope=None, on_finish=None):
         self.require_mutations_allowed()
@@ -1319,6 +1350,7 @@ class App:
             except lifecycle.OperationCancelled:
                 cancelled = ("Операция с датапаком отменена." if (job_data or {}).get("kind", "").startswith("datapack-")
                              else "Создание отдельной сборки отменено." if (job_data or {}).get("kind") == "run-snapshot-copy"
+                             else "Поиск местных сборок отменён." if (job_data or {}).get("kind") == "run-snapshot-candidates"
                              else "Установка отменена. Уже установленные группы сохранены.")
                 final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else cancelled, "ok": False, "busy": False, "cancelled": True}
             except modrinth.NeedsReview as exc:
@@ -1531,6 +1563,22 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "findRunSnapshotCandidates":
+            return self.start_run_snapshot_candidates(p)
+        if action == "cancelRunSnapshotCandidates":
+            if self.run_snapshots is None:
+                raise ValueError("Поиск по снимку доступен в development-сборке.")
+            if not isinstance(p, dict) or set(p) != {"job"} or not isinstance(p["job"], str):
+                raise ValueError("Некорректный запрос отмены поиска.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-candidates":
+                    raise ValueError("Этот поиск уже завершён или заменён новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
         if action == "createRunSnapshotCopy":
             return self.start_run_snapshot_copy(p)
         if action == "cancelRunSnapshotCopy":

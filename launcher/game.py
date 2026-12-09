@@ -1659,7 +1659,7 @@ def _start_java(
                 if starter is not None:
                     from .windows_spawn import SpawnFailure
                     lease.arm_suspended(revision, runtime_image=revision.runtime_image,
-                                        mod_inputs=revision.mod_inputs)
+                                        mod_inputs=revision.mod_inputs, config_inputs=revision.config_inputs)
                     # Any unclassified exception after this boundary retains
                     # inputs and natives. Native startup supplies explicit
                     # proof only when no child exists or its owned handle exited.

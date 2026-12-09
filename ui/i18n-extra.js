@@ -37,6 +37,50 @@
     "ja": "分離した Java、ライブラリ、Mod",
     "ar": "Java ومكتبات ومودات منفصلة"
   },
+  "Начальные общие настройки NeoForge сохранены": {
+    "en": "Initial NeoForge common settings saved",
+    "de": "Anfängliche allgemeine NeoForge-Einstellungen gespeichert",
+    "es": "Configuración común inicial de NeoForge guardada",
+    "fr": "Réglages communs initiaux de NeoForge enregistrés",
+    "pt-BR": "Configurações comuns iniciais do NeoForge salvas",
+    "pl": "Zapisano początkowe ustawienia wspólne NeoForge",
+    "zh-CN": "已保存 NeoForge 的初始通用设置",
+    "ja": "NeoForge の初期共通設定を保存済み",
+    "ar": "تم حفظ إعدادات NeoForge المشتركة الأولية"
+  },
+  "Сохранены разные варианты общих настроек NeoForge. Резервные копии находятся в папке сборки: .blockharbor-config-backups.": {
+    "en": "Different versions of the NeoForge common settings were saved. Backups are in the build folder: .blockharbor-config-backups.",
+    "de": "Verschiedene Versionen der allgemeinen NeoForge-Einstellungen wurden gespeichert. Die Sicherungen liegen im Instanzordner: .blockharbor-config-backups.",
+    "es": "Se han guardado distintas versiones de la configuración común de NeoForge. Las copias de seguridad están en la carpeta de la instancia: .blockharbor-config-backups.",
+    "fr": "Plusieurs versions des réglages communs de NeoForge ont été enregistrées. Les sauvegardes se trouvent dans le dossier de l’instance : .blockharbor-config-backups.",
+    "pt-BR": "Foram salvas versões diferentes das configurações comuns do NeoForge. Os backups estão na pasta da instância: .blockharbor-config-backups.",
+    "pl": "Zapisano różne wersje ustawień wspólnych NeoForge. Kopie zapasowe znajdują się w folderze instancji: .blockharbor-config-backups.",
+    "zh-CN": "已保存 NeoForge 通用设置的不同版本。备份位于整合包文件夹中的 .blockharbor-config-backups。",
+    "ja": "NeoForge の共通設定の異なるバージョンを保存しました。バックアップはインスタンスフォルダー内の .blockharbor-config-backups にあります。",
+    "ar": "تم حفظ نسخ مختلفة من إعدادات NeoForge المشتركة. توجد النسخ الاحتياطية في مجلد التجميعة: .blockharbor-config-backups."
+  },
+  "Настройки завершённого запуска проверены.": {
+    "en": "Settings from the completed run have been checked.",
+    "de": "Die Einstellungen des beendeten Laufs wurden geprüft.",
+    "es": "Se ha comprobado la configuración de la ejecución finalizada.",
+    "fr": "Les réglages de la session terminée ont été vérifiés.",
+    "pt-BR": "As configurações da execução encerrada foram verificadas.",
+    "pl": "Sprawdzono ustawienia zakończonego uruchomienia.",
+    "zh-CN": "已检查结束运行的设置。",
+    "ja": "終了した実行の設定を確認しました。",
+    "ar": "تم فحص إعدادات التشغيل المنتهي."
+  },
+  "Не удалось безопасно сохранить настройки завершённого запуска. Его файлы сохранены.": {
+    "en": "Settings from the completed run could not be saved safely. Its files have been retained.",
+    "de": "Die Einstellungen des beendeten Laufs konnten nicht sicher gespeichert werden. Seine Dateien wurden aufbewahrt.",
+    "es": "No se pudo guardar de forma segura la configuración de la ejecución finalizada. Se han conservado sus archivos.",
+    "fr": "Les réglages de la session terminée n’ont pas pu être enregistrés en toute sécurité. Ses fichiers ont été conservés.",
+    "pt-BR": "Não foi possível salvar com segurança as configurações da execução encerrada. Seus arquivos foram preservados.",
+    "pl": "Nie udało się bezpiecznie zapisać ustawień zakończonego uruchomienia. Jego pliki zostały zachowane.",
+    "zh-CN": "无法安全保存已结束运行的设置。已保留其文件。",
+    "ja": "終了した実行の設定を安全に保存できませんでした。そのファイルは保持されています。",
+    "ar": "تعذّر حفظ إعدادات التشغيل المنتهي بأمان. تم الاحتفاظ بملفاته."
+  },
   "Настройки и мир игры пока не закреплены.": {
     "en": "Settings and the game world are not frozen yet.",
     "de": "Einstellungen und die Spielwelt sind noch nicht unveränderlich gesichert.",

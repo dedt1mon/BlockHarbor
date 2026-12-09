@@ -461,6 +461,7 @@ class PreparedRevision:
     _directory_identity: tuple = field(repr=False)
     _inputs_identity: tuple = field(repr=False)
     _mod_plan: object = field(default=None, repr=False, compare=False)
+    _config_plan: object = field(default=None, repr=False, compare=False)
 
     @property
     def manifest(self):
@@ -474,6 +475,10 @@ class PreparedRevision:
     @property
     def mod_inputs(self):
         return self._mod_plan is not None
+
+    @property
+    def config_inputs(self):
+        return self._config_plan is not None
 
     def recheck_mod_sources(self):
         if self._mod_plan is not None:
@@ -505,6 +510,10 @@ class PreparedRevision:
                 raise _error("содержимое ревизии изменилось.")
         if _inventory(inputs, rows, directories=directories) != before:
             raise _error("состав ревизии изменился во время проверки.")
+        if self._config_plan is not None:
+            from . import execution_config_output
+            execution_config_output.verify_prepared(
+                self.directory, expected_sha256=self.manifest["configurationInputs"]["outputDescriptorSha256"])
         lifecycle.check()
 
 
@@ -619,7 +628,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
             total += row["size"]
         if java_plan is not None:
             java_plan.recheck_source()
-        mod_plan = None
+        mod_plan = config_plan = None
         if mod_capture is not None and java_plan is not None:
             from . import execution_mod_route, execution_mods
             if (execution_mod_route.eligible(runtime, inputs, command, rows)
@@ -647,6 +656,27 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
                     command = route.command
                     coverage["mods"] = "independent-neoforge-folder"
                     extra["modInputs"] = {**mod_plan.manifest, **route.manifest}
+                    from . import execution_config_route
+                    config_plan = execution_config_route.plan(capability, inputs, command, rows)
+                    if config_plan is not None:
+                        if (len(rows) + 3 > MAX_FILES or total + mod_plan.byte_count
+                                + route.byte_count + config_plan.byte_count > MAX_TOTAL):
+                            raise _error("общие настройки превышают лимит ревизии.")
+                        if config_plan.byte_count + 128 * 1024 > shutil.disk_usage(directory).free:
+                            raise _error("недостаточно места для отдельных общих настроек.")
+                        for name in (execution_config_route.AGENT, execution_config_route.CONFIG,
+                                     "q/neoforge-common.toml"):
+                            _windows_file(inputs / name)
+                        _windows_file(directory / execution_config_route.WORK)
+                        _windows_file(directory / execution_config_route.RECEIPT)
+                        _windows_file(directory / "config-output.json")
+                        _windows_command(config_plan.command)
+                        config_rows, output_hash = config_plan.copy()
+                        rows.extend(config_rows)
+                        command = config_plan.command
+                        coverage["initialConfigs"] = "projected-neoforge-common-values"
+                        extra["configurationInputs"] = {**config_plan.manifest,
+                                                         "outputDescriptorSha256": output_hash}
         run_manifest._validate_paths([row["path"] for row in rows])
         scope = "independent-classpath-and-java" if java_plan is not None else "independent-classpath"
         if mod_plan is not None:
@@ -661,7 +691,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         record_identity = _write(record, raw)
         _ordinary(record, private=True)
         result = PreparedRevision(directory, command, hashlib.sha256(raw).hexdigest(), raw,
-                                  (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino), mod_plan)
+                                  (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino), mod_plan, config_plan)
         result.verify()
         return result
     except BaseException:

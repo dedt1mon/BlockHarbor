@@ -136,6 +136,8 @@ class SelectedMods:
         directory = run_manifest._ordinary(captured._instance / "mods", directory=True, missing=True)
         rows, issues = run_manifest._collect(captured._instance, captured._shared_paths)
         stamps = tuple((name, _source_stamp(path, before)) for name, path, before in rows)
+        if captured._configuration is not None:
+            stamps += (("config/neoforge-common.toml", captured._configuration.inventory()),)
         after = run_manifest._ordinary(captured._instance / "mods", directory=True, missing=True)
         before_stamp = None if directory is None else run_manifest._stamp(directory)
         after_stamp = None if after is None else run_manifest._stamp(after)
@@ -400,9 +402,18 @@ def plan(capability, *, runtime, inputs, runtime_image=True):
     capability.check_unchanged()
     manifest = capability.manifest
     entries = manifest["files"]
-    if (manifest["policy"] != run_manifest.POLICY or manifest["coverage"] != _COVERAGE
-            or any(row["kind"] != "mod" or len(row["path"].split("/")) != 2
-                   or not row["path"].lower().endswith(".jar") for row in entries)):
+    if manifest["policy"] != run_manifest.POLICY or manifest["coverage"] != _COVERAGE:
+        from . import execution_configs
+        selection = capability._captured._configuration
+        if (not execution_configs.known_manifest(manifest) or manifest["coverage"]["issues"]
+                or not isinstance(selection, execution_configs.SelectedConfig)
+                or selection.entry not in entries):
+            return None
+        if execution_configs.verify_object(capability._root, selection.entry) != selection.data:
+            raise _error("изменились выбранные общие настройки.")
+        entries = [row for row in entries if row["kind"] == "mod"]
+    if any(row["kind"] != "mod" or len(row["path"].split("/")) != 2
+           or not row["path"].lower().endswith(".jar") for row in entries):
         return None
     objects = run_manifest._object_directory(capability._root)
     for entry in entries:

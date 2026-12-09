@@ -239,6 +239,9 @@ class App:
         self.prism_waiting = {}
         self.parked_for_game = False
         self.pending_world_backups = set()
+        self.pending_execution_recovery = False
+        self._execution_recovery_seen = frozenset()
+        self._next_execution_recovery_check = 0.0
         self.shutdown = None
         self.experience = Experience(self.store, running=self.profile_running)
         self.play_activity = PlayActivity(self.store)
@@ -349,7 +352,15 @@ class App:
         staging.prune_abandoned(self.store.root, "catalog-")
         if self.run_snapshots is not None:
             from launcher import execution_lifecycle
-            execution_lifecycle.prune(self.store.root)
+            execution_lifecycle.prune(self.store.root, on_config_outcome=self._configuration_outcome)
+
+    def _configuration_outcome(self, outcome):
+        if outcome.get("status") == "conflict":
+            self.experience.notify(
+                "Сохранены разные варианты общих настроек NeoForge. "
+                "Резервные копии находятся в папке сборки: .blockharbor-config-backups.",
+                "warning",
+            )
 
     def _signal_close(self, reason):
         with self.lifecycle_lock:
@@ -928,6 +939,9 @@ class App:
             self.coordinator.release(run_id)
             if self.run_snapshots is not None:
                 self.run_snapshots.discard(run_id)
+                # Recovery performs bounded filesystem I/O in the normal
+                # operation worker, never while process_state holds its lock.
+                self.pending_execution_recovery = True
             self.metrics.finish(pid, code, run_id=run_id)
             if slot == 0:
                 self.pending_world_backups.add(pid)
@@ -953,6 +967,32 @@ class App:
         if not self.lock.acquire(blocking=False):
             return
         try:
+            if self.run_snapshots is not None and not self.job_snapshot()["busy"]:
+                now = time.monotonic()
+                if now >= self._next_execution_recovery_check:
+                    self._next_execution_recovery_check = now + 5.0
+                    try:
+                        from launcher import execution_lifecycle
+                        ready = execution_lifecycle.recoverable_config_outputs(self.store.root)
+                    except (OSError, ValueError):
+                        pass  # Ambiguous journals retain data; no speculative worker.
+                    else:
+                        if ready - self._execution_recovery_seen:
+                            self.pending_execution_recovery = True
+                        # One automatic attempt per observed completed lease.
+                        # Persistent writeback failure waits for a normal user
+                        # operation/reopen, rather than creating a job loop.
+                        # Dropped names also bound this set to the current tree.
+                        self._execution_recovery_seen = ready
+            if getattr(self, "pending_execution_recovery", False) and not self.job_snapshot()["busy"]:
+                self.pending_execution_recovery = False
+                try:
+                    # Acquiring coordinator.operation performs shared recovery
+                    # before the callback; an ended config lease may itself
+                    # still reserve a profile until that recovery completes.
+                    self.start_job(lambda status: "Настройки завершённого запуска проверены.")
+                except (ValueError, lifecycle.OperationCancelled):
+                    self.pending_execution_recovery = True
             if self.pending_world_backups and not self.job_snapshot()["busy"] and not self.game_running():
                 pid = self.pending_world_backups.pop()
                 if any(p["id"] == pid for p in self.store.all()):

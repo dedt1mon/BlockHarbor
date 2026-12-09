@@ -265,8 +265,27 @@ def run_case(browser, output, width, height, scale):
         wait_for_ui(page, "document.querySelector('[data-run-execution=isolated]')?.innerText === 'Отдельные Java, библиотеки и моды'")
         assert "Настройки и мир игры пока не закреплены." in page.locator('.run-snapshots').inner_text()
         assert 'classpath-java-mods' not in page.locator('.run-snapshots').inner_text()
+        assert page.locator('[data-run-initial-config]').count() == 0
         check("execution-managed-mod-scope")
         screenshot("managed-mods")
+
+        # The optional first-read receipt describes only the initial common
+        # settings. It preserves the base execution scope and world warning.
+        api.runs[0]["execution"]["initialConfig"] = "neoforge-common-v1"
+        page.locator('[data-act="refreshRunSnapshots"]').click()
+        wait_for_ui(page, "document.querySelector('[data-run-initial-config]')?.innerText === 'Начальные общие настройки NeoForge сохранены'")
+        assert page.locator('[data-run-initial-config]').count() == 1
+        assert page.locator('[data-run-execution="isolated"]').all_inner_texts() == ["Отдельные Java, библиотеки и моды"]
+        assert "Настройки и мир игры пока не закреплены." in page.locator('.run-snapshots').inner_text()
+        assert 'neoforge-common.toml' not in page.locator('.run-snapshots').inner_text()
+        check("execution-initial-common-config")
+        screenshot("initial-common-config")
+        api.runs[0]["execution"]["initialConfig"] = "config/private-do-not-display.toml"
+        page.locator('[data-act="refreshRunSnapshots"]').click()
+        wait_for_ui(page, "document.querySelectorAll('[data-run-execution=unconfirmed]').length === 3")
+        assert page.locator('[data-run-initial-config]').count() == 0
+        assert "private-do-not-display" not in page.locator('.run-snapshots').inner_text()
+        check("execution-initial-config-unconfirmed")
         api.runs[0]["execution"] = execution
         page.locator('[data-act="refreshRunSnapshots"]').click()
         settle(page)

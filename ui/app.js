@@ -784,15 +784,20 @@ function runSnapshotRuntime(row) {
 function runSnapshotExecution(row) {
   if (row.capture === "preparing") return "";
   const value = row.execution;
-  const isolated = value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 5 &&
+  const object = value && typeof value === "object" && !Array.isArray(value);
+  const initialConfig = object && Object.hasOwn(value, "initialConfig");
+  const isolated = object && Object.keys(value).length === (initialConfig ? 6 : 5) &&
     value.status === "isolated" && ["classpath", "classpath-java", "classpath-java-mods"].includes(value.scope) &&
+    (!initialConfig || value.initialConfig === "neoforge-common-v1" && value.scope === "classpath-java-mods") &&
     typeof value.revisionId === "string" && /^[a-f0-9]{64}$/.test(value.revisionId) &&
     Number.isInteger(value.fileCount) && value.fileCount >= 1 && value.fileCount <= 4096 &&
     Number.isSafeInteger(value.byteCount) && value.byteCount >= 0 && value.byteCount <= 8 * 1024 ** 3;
   const label = isolated ? bhAppText(value.scope === "classpath-java-mods"
     ? "Отдельные Java, библиотеки и моды" : value.scope === "classpath-java"
       ? "Отдельные Java и библиотеки" : "Отдельные библиотеки запуска") : bhAppText("Изоляция библиотек не подтверждена");
-  return '<p class="note" data-run-execution="' + (isolated ? 'isolated' : 'unconfirmed') + '">' + esc(label) + '</p>';
+  const settings = isolated && initialConfig ? '<p class="note" data-run-initial-config="neoforge-common-v1">' +
+    esc(bhAppText("Начальные общие настройки NeoForge сохранены")) + '</p>' : '';
+  return '<p class="note" data-run-execution="' + (isolated ? 'isolated' : 'unconfirmed') + '">' + esc(label) + '</p>' + settings;
 }
 function capturedRunSnapshots() {
   return runSnapshotRows().filter(row => row.capture === "captured-before-start" &&

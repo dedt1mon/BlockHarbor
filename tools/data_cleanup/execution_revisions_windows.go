@@ -21,6 +21,7 @@ const executionHandoffFormat = "BlockHarborExecutionLease/2"
 const executionHandoffProtocol = "win32-suspended-job/1"
 const executionRuntimeHandoffProtocol = "win32-suspended-runtime/1"
 const executionModsRuntimeHandoffProtocol = "win32-suspended-runtime-mods/1"
+const executionConfigsRuntimeHandoffProtocol = "win32-suspended-runtime-mods-config/1"
 const executionLeaseLimit = 2048
 const executionRecordLimit = 8192
 
@@ -134,7 +135,7 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 	suspended := format == executionHandoffFormat
 	if suspended {
 		if len(row) != len(fields)+1 || json.Unmarshal(row["handoff"], &handoff) != nil ||
-			(handoff != executionHandoffProtocol && handoff != executionRuntimeHandoffProtocol && handoff != executionModsRuntimeHandoffProtocol) || state == "preparing" {
+			(handoff != executionHandoffProtocol && handoff != executionRuntimeHandoffProtocol && handoff != executionModsRuntimeHandoffProtocol && handoff != executionConfigsRuntimeHandoffProtocol) || state == "preparing" {
 			return executionUnconfirmed()
 		}
 	} else if format != executionLeaseFormat || len(row) != len(fields) {
@@ -153,6 +154,13 @@ func checkExecutionRevision(data []byte, name string, probe processProbe) error 
 		return err
 	}
 	if state == "preparing" && !bytes.Equal(bytes.TrimSpace(row["revision"]), []byte("null")) {
+		return executionUnconfirmed()
+	}
+	if handoff == executionConfigsRuntimeHandoffProtocol {
+		// Even an exact exited child can leave a private writable config. Python
+		// saves/merges that output under the operation lock, then atomically
+		// publishes the established mods/finished tombstone. Native uninstall
+		// never interprets TOML or discards an unreconciled result.
 		return executionUnconfirmed()
 	}
 	var observed *identity

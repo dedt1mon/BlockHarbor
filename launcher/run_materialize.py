@@ -41,9 +41,11 @@ def capability(manifest):
     except (ValueError, TypeError, RecursionError):
         return {"supported": False, "reason": "invalid-snapshot"}
     reason = None
-    if value["policy"] != run_manifest.POLICY:
+    from . import execution_configs
+    projected = execution_configs.known_manifest(value)
+    if value["policy"] != run_manifest.POLICY and not projected:
         reason = "unsupported-policy"
-    elif any(value["coverage"][key] != expected for key, expected in _COVERAGE.items()):
+    elif not projected and any(value["coverage"][key] != expected for key, expected in _COVERAGE.items()):
         reason = "unsupported-coverage"
     elif value["runtime"]["loader"] in {"bta", "cleanroom"}:
         reason = "unsupported-runtime"
@@ -150,6 +152,11 @@ def create_profile(store, snapshot_id, *, name, status=lambda _message: None):
     lifecycle.check()
     manifest = run_manifest.read_manifest(store.root, snapshot_id)
     support = capability(manifest)
+    from . import execution_configs
+    if support["supported"] and execution_configs.known_manifest(manifest):
+        for entry in manifest["files"]:
+            if entry["kind"] == "config":
+                execution_configs.verify_object(store.root, entry)
     if not support["supported"]:
         raise ValueError(_REASONS[support["reason"]])
     runtime = manifest["runtime"]

@@ -31,6 +31,7 @@ SUSPENDED_FORMAT = "BlockHarborExecutionLease/2"
 SUSPENDED_HANDOFF = "win32-suspended-job/1"
 RUNTIME_SUSPENDED_HANDOFF = "win32-suspended-runtime/1"
 MODS_RUNTIME_SUSPENDED_HANDOFF = "win32-suspended-runtime-mods/1"
+CONFIGS_RUNTIME_SUSPENDED_HANDOFF = "win32-suspended-runtime-mods-config/1"
 MAX_REVISIONS = 2048
 MAX_RECORD = 8192
 MAX_TREE_ENTRIES = 100_000
@@ -140,7 +141,8 @@ def _read(directory):
     if (set(row) != fields or not isinstance(row.get("format"), str)
             or row.get("format") not in {FORMAT, SUSPENDED_FORMAT}
             or (suspended and (row.get("handoff") not in (SUSPENDED_HANDOFF, RUNTIME_SUSPENDED_HANDOFF,
-                                                         MODS_RUNTIME_SUSPENDED_HANDOFF)
+                                                         MODS_RUNTIME_SUSPENDED_HANDOFF,
+                                                         CONFIGS_RUNTIME_SUSPENDED_HANDOFF)
                                or not _windows_identity(row.get("owner"))))
             or row.get("leaseId") != directory.name
             or any(row.get(key) != value for key, value in binding.items())
@@ -176,7 +178,18 @@ def _probe(identity):
     return "alive" if current == identity else "dead"
 
 
+def _child_exited(row):
+    """Exact exit authorizes config reconciliation, not deletion of its output."""
+    if row["state"] == "finished":
+        return True
+    return row["state"] in {"running", "bound"} and _probe(row["process"]) == "dead"
+
+
 def _idle(row):
+    if row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
+        # Old readers also retain this unknown tag. Only Python reconciliation
+        # may publish the established, disposable mods/finished tombstone.
+        return False
     if row["owner"]["birth"] == "unknown":
         return False
     if row["state"] == "finished":
@@ -272,7 +285,7 @@ class RevisionLease:
         """Durably record the possibility of spawn before entering Popen."""
         self._arm(revision, suspended=False)
 
-    def arm_suspended(self, revision=None, *, runtime_image=False, mod_inputs=False):
+    def arm_suspended(self, revision=None, *, runtime_image=False, mod_inputs=False, config_inputs=False):
         """Arm only the direct, never-resumed-until-bound Windows protocol.
 
         Native preparation must already have succeeded. No ordinary Popen or
@@ -280,13 +293,16 @@ class RevisionLease:
         image requires a distinct tag whose unknown pending state is retained:
         suspension does not prove that Windows has not mapped its executable.
         """
-        if (type(runtime_image) is not bool or type(mod_inputs) is not bool
+        if (type(runtime_image) is not bool or type(mod_inputs) is not bool or type(config_inputs) is not bool
                 or mod_inputs and (not runtime_image or revision is None
-                                   or getattr(revision, "mod_inputs", False) is not True)):
+                                   or getattr(revision, "mod_inputs", False) is not True)
+                or config_inputs and (not mod_inputs or revision is None
+                                      or getattr(revision, "config_inputs", False) is not True)):
             raise ValueError(_BUSY)
-        self._arm(revision, suspended=True, runtime_image=runtime_image, mod_inputs=mod_inputs)
+        self._arm(revision, suspended=True, runtime_image=runtime_image, mod_inputs=mod_inputs,
+                  config_inputs=config_inputs)
 
-    def _arm(self, revision, *, suspended, runtime_image=False, mod_inputs=False):
+    def _arm(self, revision, *, suspended, runtime_image=False, mod_inputs=False, config_inputs=False):
         with self._lock, lifecycle.guard():
             if self._removed or self._spawned or self._row["state"] != "preparing":
                 raise ValueError(_BUSY)
@@ -304,7 +320,8 @@ class RevisionLease:
                                     "fileCount": len(files), "byteCount": sum(row["size"] for row in files)})
             row = {**self._row, "state": "spawn-pending", "revision": summary}
             if suspended:
-                handoff = (MODS_RUNTIME_SUSPENDED_HANDOFF if mod_inputs else
+                handoff = (CONFIGS_RUNTIME_SUSPENDED_HANDOFF if config_inputs else
+                           MODS_RUNTIME_SUSPENDED_HANDOFF if mod_inputs else
                            RUNTIME_SUSPENDED_HANDOFF if runtime_image else SUSPENDED_HANDOFF)
                 row.update(format=SUSPENDED_FORMAT, handoff=handoff)
             atomic_json(self.directory / MARKER, row)
@@ -402,6 +419,10 @@ class RevisionLease:
                 return True
             if self._row["state"] != "finished":
                 return False
+            if self._row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
+                # Finalization performs bounded I/O under coordinator.operation,
+                # never in the process-handle attachment or rollback callback.
+                return False
             try:
                 self._owned()
                 _remove(self.directory, self._row, self._directory_info)
@@ -449,7 +470,58 @@ def _profile(profile_id):
         raise ValueError("Недопустимый идентификатор сборки.")
 
 
-def prune(root, profile_id=None):
+def _retire_config_output(directory, row):
+    """Publish the old terminal protocol only after the new output is durable."""
+    from . import execution_config_output
+    identity = _ordinary(directory, directory=True)
+    if not _child_exited(row) or not execution_config_output.finalize(directory, row):
+        return None
+    if (_read(directory) != row
+            or not _same_file(identity, _ordinary(directory, directory=True))):
+        raise ValueError(_BUSY)
+    terminal = {**row, "handoff": MODS_RUNTIME_SUSPENDED_HANDOFF,
+                "state": "finished", "process": None}
+    atomic_json(directory / MARKER, terminal)
+    if (_read(directory) != terminal
+            or not _same_file(identity, _ordinary(directory, directory=True))):
+        raise ValueError(_BUSY)
+    return terminal
+
+
+def recoverable_config_outputs(root):
+    """Bounded read-only hints for a reopened launcher's maintenance worker.
+
+    An exact exit can occur after startup recovery observed a surviving JVM.
+    No local Popen callback exists in that window. Only validated journal names
+    are returned; the operation-locked finalizer repeats every ownership check.
+    This function never reads working values, finalizes, or removes anything.
+    """
+    parent = _parent(root)
+    if parent is None:
+        return frozenset()
+    entries, overflow = _entries(parent)
+    if overflow:
+        raise ValueError(_BUSY)
+    ready = set()
+    for directory in entries:
+        try:
+            row = _read(directory)
+            if row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
+                if _child_exited(row):
+                    ready.add(row["leaseId"])
+            elif (row.get("handoff") == MODS_RUNTIME_SUSPENDED_HANDOFF
+                    and row["state"] == "finished"
+                    and os.path.lexists(directory / "config-output.json")):
+                # A previous finalizer can have committed the disposable marker
+                # immediately before its launcher exited. Recover its notice
+                # and cleanup through the same normal operation worker.
+                ready.add(row["leaseId"])
+        except (OSError, ValueError):
+            continue
+    return frozenset(ready)
+
+
+def prune(root, profile_id=None, *, on_config_outcome=None):
     """Best-effort recovery under coordinator.operation; ambiguity retains data."""
     _profile(profile_id)
     removed = 0
@@ -465,7 +537,21 @@ def prune(root, profile_id=None):
             row = _read(directory)
             if profile_id is not None and row["profile"] != profile_id:
                 continue
+            if row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
+                row = _retire_config_output(directory, row)
+                if row is None:
+                    continue
             if _idle(row):
+                if (on_config_outcome is not None and row["state"] == "finished"
+                        and row.get("handoff") == MODS_RUNTIME_SUSPENDED_HANDOFF
+                        and os.path.lexists(directory / "config-output.json")):
+                    try:
+                        from . import execution_config_output
+                        on_config_outcome(execution_config_output.outcome(directory, row))
+                    except Exception:
+                        # A presentation failure cannot revoke the durable
+                        # result or make safe cleanup depend on the UI service.
+                        pass
                 _remove(directory, row)
                 removed += 1
         except (OSError, ValueError):
@@ -529,13 +615,18 @@ def active_runs(root):
                          "process": row["process"], "processAlive": process_state == "alive",
                          "stage": "game" if bound else "preparing"})
             if process_state == "alive" and row["revision"] is not None:
-                runtime = row.get("handoff") in (RUNTIME_SUSPENDED_HANDOFF, MODS_RUNTIME_SUSPENDED_HANDOFF)
+                runtime = row.get("handoff") in (RUNTIME_SUSPENDED_HANDOFF, MODS_RUNTIME_SUSPENDED_HANDOFF,
+                                                CONFIGS_RUNTIME_SUSPENDED_HANDOFF)
                 scope = "classpath-java" if runtime else "classpath"
-                if row.get("handoff") == MODS_RUNTIME_SUSPENDED_HANDOFF:
+                if row.get("handoff") in (MODS_RUNTIME_SUSPENDED_HANDOFF, CONFIGS_RUNTIME_SUSPENDED_HANDOFF):
                     from . import execution_mod_route
                     if execution_mod_route.confirmed(directory):
                         scope = "classpath-java-mods"
                 base["execution"] = {"status": "isolated", "scope": scope, **row["revision"]}
+                if scope == "classpath-java-mods" and row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
+                    from . import execution_config_route
+                    if execution_config_route.confirmed(directory):
+                        base["execution"]["initialConfig"] = "neoforge-common-v1"
         except (OSError, ValueError):
             pass
         runs.append(base)

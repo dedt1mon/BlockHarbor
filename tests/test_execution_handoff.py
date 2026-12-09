@@ -179,6 +179,7 @@ class SharedHandoffCorpusTests(unittest.TestCase):
         self.assertGreaterEqual(len(corpus["cases"]), 96)
         self.assertGreaterEqual(sum(case["name"].startswith("runtime-") for case in corpus["cases"]), 32)
         self.assertGreaterEqual(sum(case["name"].startswith("mods-runtime-") for case in corpus["cases"]), 32)
+        self.assertGreaterEqual(sum(case["name"].startswith("configs-runtime-") for case in corpus["cases"]), 32)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             for index, case in enumerate(corpus["cases"]):

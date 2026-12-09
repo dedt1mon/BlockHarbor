@@ -8,6 +8,7 @@ claim native Windows acceptance.
 
 import base64
 import hashlib
+import io
 import json
 import os
 import platform
@@ -16,6 +17,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+import zipfile
 from unittest.mock import Mock, patch
 
 import minecraft_launcher_lib as mc
@@ -25,7 +27,8 @@ from test_execution_neoforge import FIXTURE_LIBRARY, LOADER_JSON, jar, write_fix
 from launcher import builtin_mods, execution_java as java, execution_lifecycle as leases
 from launcher import execution_mod_route as route, execution_neoforge as neo
 from launcher import execution_mods
-from launcher import execution_revision as revisions, game, lifecycle, run_manifest, run_snapshots, sessions
+from launcher import execution_config_route as config_route, execution_configs
+from launcher import execution_revision as revisions, game, game_runs, lifecycle, run_manifest, run_snapshots, sessions
 
 
 class ExecutionModLaunchTests(unittest.TestCase):
@@ -73,6 +76,7 @@ class ExecutionModLaunchTests(unittest.TestCase):
         self.on_capture = None
         self.skins_allowed = True
         self.command = self.spawn_cwd = self.spawn_environment = self.privacy_at_spawn = None
+        self.expected_handoff = leases.MODS_RUNTIME_SUSPENDED_HANDOFF
         identity = {"pid": 4294000000, "birth": "123456789"}
         self.process = Mock(pid=identity["pid"], identity=identity)
         self.process.poll.return_value = None
@@ -136,7 +140,7 @@ class ExecutionModLaunchTests(unittest.TestCase):
                 test.privacy_at_spawn = test.privacy.read_bytes()
                 row = leases._read(test.leases[0].directory)
                 test.assertEqual(row["state"], "spawn-pending")
-                test.assertEqual(row["handoff"], leases.MODS_RUNTIME_SUSPENDED_HANDOFF)
+                test.assertEqual(row["handoff"], test.expected_handoff)
                 test.assertIs(bind(test.process), True)
                 test.assertEqual(leases._read(test.leases[0].directory)["state"], "bound")
                 return test.process
@@ -159,6 +163,59 @@ class ExecutionModLaunchTests(unittest.TestCase):
         self.assertEqual(list((self.instance / ".blockharbor-natives").glob("launch-*")), [])
         self.assertEqual(self.world.read_bytes(), b"existing world")
         self.assertEqual(self.options.read_bytes(), b"existing player settings")
+
+    def select_common_config(self):
+        from test_execution_configs import SEED
+        game_runs._write_marker(self.instance, self.profile, self.slot, {}, complete=True)
+        source = self.instance / execution_configs.CONFIG_PATH
+        source.write_bytes(b"# Private source note\n" + SEED)
+        classes = {name: b"explicit non-executable config class fixture:" + name.encode()
+                   for name in config_route.CLASSES}
+        self.enterContext(patch.object(config_route, "CLASSES", {
+            name: hashlib.sha256(raw).hexdigest() for name, raw in classes.items()}))
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw, "w") as archive:
+            for name, content in classes.items():
+                archive.writestr(name, content)
+        (self.cache / config_route.CONSUMER).write_bytes(raw.getvalue())
+        self.enterContext(patch.object(config_route, "_owned_agent", return_value=(
+            b"non-executable config agent fixture", "bundled/execution/blockharbor-config-route.jar")))
+        self.expected_handoff = leases.CONFIGS_RUNTIME_SUSPENDED_HANDOFF
+        return source, SEED
+
+    def test_actual_launch_passes_initial_config_capability_to_native_handoff(self):
+        source, seed = self.select_common_config()
+        original = source.read_bytes()
+        self.assertIs(self.launch(), self.process)
+        self.capture.assert_called_once_with(self.prepared)
+        directory = self.leases[0].directory
+        self.assertEqual(leases._read(directory)["handoff"], leases.CONFIGS_RUNTIME_SUSPENDED_HANDOFF)
+        self.assertEqual((directory / "inputs/q/neoforge-common.toml").read_bytes(), seed)
+        self.assertEqual((directory / "config-work/neoforge-common.toml").read_bytes(), seed)
+        self.assertEqual(self.manifest()["configurationInputs"]["policy"], execution_configs.POLICY)
+        self.assertEqual(sum(arg.startswith("-javaagent:") for arg in self.command), 2)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(self.spawn_cwd, self.instance)
+        self.assertEqual(self.command[self.command.index("--gameDir") + 1], str(self.instance))
+        self.assertFalse(config_route.confirmed(directory))  # Mocked spawn is no consumer proof.
+        self.assertEqual(self.world.read_bytes(), b"existing world")
+        self.assertEqual(self.options.read_bytes(), b"existing player settings")
+        for entry in self.attempts[0].captured.manifest["files"]:
+            self.assertNotIn("skin-privacy", entry["path"])
+
+    def test_source_config_change_at_final_spawn_guard_aborts_the_selected_route(self):
+        source, seed = self.select_common_config()
+        original = revisions.PreparedRevision.recheck_mod_sources
+
+        def change_after_check(revision):
+            original(revision)
+            source.write_bytes(b"# Later private note\n" + seed)
+
+        with patch.object(revisions.PreparedRevision, "recheck_mod_sources", change_after_check), \
+                self.assertRaises(ValueError):
+            self.launch()
+        self.assert_unstarted_clean()
+        self.assertEqual(source.read_bytes(), b"# Later private note\n" + seed)
 
     def test_actual_launch_uses_one_strict_capture_and_native_mod_handoff(self):
         self.assertIs(self.launch(), self.process)

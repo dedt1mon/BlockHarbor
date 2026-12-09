@@ -67,6 +67,7 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 	seen := map[string]bool{}
 	runtimeCases := 0
 	modsRuntimeCases := 0
+	configsRuntimeCases := 0
 	for _, row := range corpus.Cases {
 		if row.Name == "" || seen[row.Name] {
 			t.Fatal("missing or duplicate parity case", row.Name)
@@ -77,6 +78,9 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 		}
 		if strings.HasPrefix(row.Name, "mods-runtime-") {
 			modsRuntimeCases++
+		}
+		if strings.HasPrefix(row.Name, "configs-runtime-") {
+			configsRuntimeCases++
 		}
 		t.Run(row.Name, func(t *testing.T) {
 			calls := []string{}
@@ -121,6 +125,28 @@ func TestExecutionHandoffSharedPythonGoDecisions(t *testing.T) {
 	}
 	if modsRuntimeCases < 32 {
 		t.Fatal("missing or truncated mod runtime handoff corpus")
+	}
+	if configsRuntimeCases < 32 {
+		t.Fatal("missing or truncated config output handoff corpus")
+	}
+}
+
+func TestConfigOutputRetainedUntilPythonPublishesDisposableTombstone(t *testing.T) {
+	name, row := executionHandoffFixtureRecord()
+	row["handoff"] = executionConfigsRuntimeHandoffProtocol
+	row["state"] = "finished"
+	probe := func(identity) (bool, error) {
+		t.Fatal("finished output does not need a process probe")
+		return false, nil
+	}
+	if err := checkExecutionRevision(executionBytes(t, row), name, probe); err == nil {
+		t.Fatal("unfinalized config result was allowed to disappear")
+	}
+	// Python publishes this existing terminal protocol only after its result is
+	// durable. The normal native data-removal flow is then unblocked.
+	row["handoff"] = executionModsRuntimeHandoffProtocol
+	if err := checkExecutionRevision(executionBytes(t, row), name, probe); err != nil {
+		t.Fatal("durable output still prevents normal uninstall", err)
 	}
 }
 

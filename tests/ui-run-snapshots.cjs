@@ -210,6 +210,42 @@ test("the confirmed mod route changes only its own run receipt", () => {
   assert.doesNotMatch(html, /classpath-java-mods|d{64}|123456789|Совместимость подтверждена/);
 });
 
+test("a confirmed initial common config adds one subline while preserving the limited base scope", () => {
+  const h = harness();
+  const execution = {status: "isolated", scope: "classpath-java-mods", revisionId: "c".repeat(64),
+    fileCount: 412, byteCount: 123457890};
+  h.state.runSnapshots.runs = [row(0, {execution: {...execution, initialConfig: "neoforge-common-v1"}}),
+    row(1, {execution})];
+  const html = h.run("runSnapshotsPanel()");
+  assert.equal((html.match(/data-run-execution="isolated"/g) || []).length, 2);
+  assert.equal((html.match(/Отдельные Java, библиотеки и моды/g) || []).length, 2);
+  assert.equal((html.match(/data-run-initial-config="neoforge-common-v1"/g) || []).length, 1);
+  assert.equal((html.match(/Начальные общие настройки NeoForge сохранены/g) || []).length, 1);
+  assert.match(html, /Настройки и мир игры пока не закреплены/);
+  assert.doesNotMatch(html, /neoforge-common\.toml|classpath-java-mods|c{64}|123457890|Совместимость подтверждена/);
+  h.state.runSnapshots.runs = [row(0, {execution: {...execution, initialConfig: "neoforge-common-v1"}, capture: "preparing"})];
+  assert.doesNotMatch(h.run("runSnapshotsPanel()"), /data-run-initial-config|Начальные общие настройки|data-run-execution/);
+});
+
+test("untrusted initial config metadata cannot widen a legacy receipt or expose config data", () => {
+  const h = harness();
+  const execution = {status: "isolated", scope: "classpath-java-mods", revisionId: "c".repeat(64),
+    fileCount: 412, byteCount: 123457890, initialConfig: "neoforge-common-v1"};
+  const invalid = [
+    ...[null, true, "", "all-settings", "../config/private-token", {path: "secret"}]
+      .map(initialConfig => ({...execution, initialConfig})),
+    ...["classpath", "classpath-java", "all-inputs"].map(scope => ({...execution, scope})),
+    {...execution, source: "C:/private/neoforge-common.toml"},
+    {...execution, status: "prepared"}, {...execution, revisionId: "invalid"}
+  ];
+  for (const value of invalid) {
+    h.state.runSnapshots.runs = [row(0, {execution: value})];
+    const html = h.run("runSnapshotsPanel()");
+    assert.match(html, /data-run-execution="unconfirmed"/);
+    assert.doesNotMatch(html, /data-run-initial-config|Начальные общие настройки|data-run-execution="isolated"|private-token|neoforge-common\.toml|all-settings/);
+  }
+});
+
 test("malformed execution metadata cannot claim isolated libraries or leak its values", () => {
   const h = harness();
   const execution = {status: "isolated", scope: "classpath", revisionId: "f".repeat(64), fileCount: 4, byteCount: 8192};
@@ -258,6 +294,9 @@ test("all new UI phrases are translated in every supported locale", () => {
     }
     const block = source.slice(source.indexOf("function hasRunSnapshots()"), source.indexOf("function friendsView()"));
     const phrases = [...block.matchAll(/bhAppText\("([^"\n]+)"\)/g)].map(match => match[1]);
+    phrases.push("Сохранены разные варианты общих настроек NeoForge. Резервные копии находятся в папке сборки: .blockharbor-config-backups.",
+      "Настройки завершённого запуска проверены.",
+      "Не удалось безопасно сохранить настройки завершённого запуска. Его файлы сохранены.");
     for (const {code} of i18n.languages.filter(row => row.code !== "ru")) {
       i18n.setLanguage(code);
       for (const phrase of phrases) assert.notEqual(i18n.text(phrase), phrase, code + ": " + phrase);

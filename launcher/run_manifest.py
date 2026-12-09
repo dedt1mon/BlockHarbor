@@ -585,6 +585,7 @@ class CapturedManifest:
     _instance_identity: tuple
     _shared_paths: tuple
     _input_issues: tuple
+    _configuration: object = None
 
     @property
     def manifest(self):
@@ -602,6 +603,15 @@ class CapturedManifest:
             raise _error("папка запуска была заменена.")
         current, issues = _collect(self._instance, self._shared_paths)
         wanted = self.manifest["files"]
+        if self._configuration is not None:
+            from . import execution_configs
+            if (not isinstance(self._configuration, execution_configs.SelectedConfig)
+                    or not execution_configs.known_manifest(self.manifest)
+                    or self._configuration.entry not in wanted):
+                raise _error("не подтверждена политика выбранных общих настроек.")
+            self._configuration.require_binding(self._instance, self.manifest["runtime"])
+            self._configuration.recheck()
+            wanted = [row for row in wanted if row["kind"] == "mod"]
         if [name for name, _, _ in current] != [row["path"] for row in wanted] or tuple(issues) != self._input_issues:
             raise _error("состав файлов изменился после фиксации.")
         for (_, path, _), entry in zip(current, wanted):
@@ -614,10 +624,12 @@ class CapturedManifest:
         for (_, _, before), (_, _, after) in zip(current, final):
             if _stamp(before) != _stamp(after):
                 raise _error("файл изменился во время проверки состава.")
+        if self._configuration is not None:
+            self._configuration.recheck()
         lifecycle.check()
 
 
-def capture(root, instance, runtime, *, shared_paths=(), status=lambda _message: None):
+def capture(root, instance, runtime, *, shared_paths=(), configuration=None, status=lambda _message: None):
     """Capture top-level mod archives and explicitly reviewed config/script files.
 
     Selection is a local caller policy, never a network-supplied file request.
@@ -628,6 +640,12 @@ def capture(root, instance, runtime, *, shared_paths=(), status=lambda _message:
     lifecycle.check()
     runtime, selected = _runtime(runtime), _selection(shared_paths)
     instance = _root(instance)
+    if configuration is not None:
+        from . import execution_configs
+        if selected or not isinstance(configuration, execution_configs.SelectedConfig):
+            raise _error("неподдерживаемое сочетание выбранных общих файлов.")
+        configuration.require_binding(instance, runtime)
+        configuration.recheck()
     identity = _ordinary(instance, directory=True)
     inputs, input_issues = _collect(instance, selected)
     issues = set(input_issues)
@@ -657,11 +675,25 @@ def capture(root, instance, runtime, *, shared_paths=(), status=lambda _message:
             row = {"path": name, "kind": kind, "role": _role(target, runtime["loader"]) if kind == "mod" else "unknown", **hashes}
             files.append(row)
             staged.append((target, row))
-        manifest = validate_manifest({"format": FORMAT, "capture": CAPTURE, "shareable": False, "policy": POLICY,
-                                      "runtime": runtime, "coverage": {**_COVERAGE, "issues": sorted(issues)}, "files": files})
+        policy, coverage = POLICY, {**_COVERAGE, "issues": sorted(issues)}
+        if configuration is not None:
+            # Retain the reviewed projection, never source comments or raw
+            # configuration bytes. The source is rechecked before publication.
+            target = temporary / "configuration.part"
+            with target.open("xb") as output:
+                output.write(configuration.data)
+                output.flush()
+                os.fsync(output.fileno())
+            files.append(configuration.entry)
+            staged.append((target, configuration.entry))
+            policy, coverage["configs"] = execution_configs.SNAPSHOT_POLICY, execution_configs.CONFIG_SCOPE
+            # Unknown mod layouts do not turn a projection into a supported
+            # mixed execution contract; the ordinary snapshot still records it.
+        manifest = validate_manifest({"format": FORMAT, "capture": CAPTURE, "shareable": False, "policy": policy,
+                                      "runtime": runtime, "coverage": coverage, "files": files})
         raw = _canonical(manifest)
         snapshot = CapturedManifest(hashlib.sha256(raw).hexdigest(), raw, instance,
-                                    (identity.st_dev, identity.st_ino), selected, tuple(input_issues))
+                                    (identity.st_dev, identity.st_ino), selected, tuple(input_issues), configuration)
         snapshot.recheck()
         _publish(root, storage, objects, manifests, staged, snapshot, temporary)
         lifecycle.check()

@@ -720,8 +720,11 @@ class SessionCoordinator:
             original = None if extra["session"] is None else next((run for run in by_binding.get(key, ())
                              if run.get("process") == process or run.get("process") is None or process is None), None)
             execution = None
-            if (isinstance(supplied, dict) and set(supplied) == {"status", "scope", "revisionId", "fileCount", "byteCount"}
+            fields = {"status", "scope", "revisionId", "fileCount", "byteCount"}
+            if (isinstance(supplied, dict) and set(supplied) in (fields, fields | {"initialConfig"})
                     and supplied.get("status") == "isolated" and supplied.get("scope") in ("classpath", "classpath-java", "classpath-java-mods")
+                    and ("initialConfig" not in supplied or
+                         (supplied["initialConfig"] == "neoforge-common-v1" and supplied["scope"] == "classpath-java-mods"))
                     and isinstance(supplied.get("revisionId"), str) and re.fullmatch(r"[a-f0-9]{64}", supplied["revisionId"])
                     and type(supplied.get("fileCount")) is int and 1 <= supplied["fileCount"] <= 4096
                     and type(supplied.get("byteCount")) is int and 0 <= supplied["byteCount"] <= 8 * 1024**3

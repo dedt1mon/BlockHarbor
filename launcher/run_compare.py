@@ -24,11 +24,13 @@ _CONTENT_FIELDS = ("size", "sha256", "sha512")
 
 def _unknown_reasons(manifest, side):
     reasons = set()
-    if manifest["policy"] != _POLICY:
+    from . import execution_configs
+    projected = execution_configs.known_manifest(manifest)
+    if manifest["policy"] != _POLICY and not projected:
         reasons.add(side + ":unsupported-policy")
     coverage = manifest["coverage"]
     for scope, expected in _SCOPES.items():
-        if coverage[scope] != expected:
+        if coverage[scope] != expected and not (projected and scope == "configs"):
             reasons.add(side + ":unsupported-" + scope + "-scope")
     for issue in coverage["issues"]:
         reasons.add(side + ":coverage:" + issue)

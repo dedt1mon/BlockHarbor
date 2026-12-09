@@ -48,6 +48,8 @@ jobs:
         run: python -u tools/verify_room_bridge_source.py --output artifacts/room-bridge-source.json
       - name: Rebuild the owned mod-route agent from source with the pinned JDK
         run: python -u tools/verify_execution_mod_agent_source.py --output artifacts/execution-mod-agent-source.json
+      - name: Rebuild the owned initial-config agent from source with the pinned JDK
+        run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
       - name: Verify the official Windows library selection and mod discovery policy
         timeout-minutes: 6
         run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
@@ -60,6 +62,9 @@ jobs:
       - name: Verify both pinned FML mod routes and delayed reads with real JVMs
         timeout-minutes: 8
         run: python -u tools/smoke_execution_mods.py --output artifacts/execution-mods/report.json
+      - name: Verify selective initial NeoForge config reads, saves and reloads with real JVMs
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_configs.py --output artifacts/execution-configs/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -146,10 +151,12 @@ jobs:
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/execution-mod-agent-source.json
+            artifacts/execution-config-agent-source.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
             artifacts/execution-mods/report.json
+            artifacts/execution-configs/report.json
             artifacts/go-*-linux.jsonl
           if-no-files-found: ignore
           retention-days: 14
@@ -186,6 +193,8 @@ jobs:
         run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Rebuild the owned mod-route agent on the pinned Windows JDK
         run: python -u tools/verify_execution_mod_agent_source.py --output artifacts/execution-mod-agent-source.json
+      - name: Rebuild the owned initial-config agent on the pinned Windows JDK
+        run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
       - name: Verify pinned stock modules and reject extra library discovery routes
         timeout-minutes: 6
         run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
@@ -204,7 +213,10 @@ jobs:
       - name: Verify both pinned FML mod routes and delayed reads on Windows
         timeout-minutes: 8
         run: python -u tools/smoke_execution_mods.py --output artifacts/execution-mods/report.json
-      - name: Save Windows mod-route evidence immediately
+      - name: Verify selective initial NeoForge config reads, saves and reloads on Windows
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_configs.py --output artifacts/execution-configs/report.json
+      - name: Save Windows mod and initial-config evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -212,6 +224,8 @@ jobs:
           path: |
             artifacts/execution-mods/report.json
             artifacts/execution-mod-agent-source.json
+            artifacts/execution-configs/report.json
+            artifacts/execution-config-agent-source.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -306,6 +320,8 @@ jobs:
           Copy-Item artifacts/execution-mods/report.json (Join-Path $devArtifact 'execution-mods.json')
           Copy-Item artifacts/execution-mod-agent-source.json (Join-Path $devArtifact 'execution-mod-agent-source.json')
           Copy-Item artifacts/execution-mod-libraries.json (Join-Path $devArtifact 'execution-mod-libraries.json')
+          Copy-Item artifacts/execution-configs/report.json (Join-Path $devArtifact 'execution-configs.json')
+          Copy-Item artifacts/execution-config-agent-source.json (Join-Path $devArtifact 'execution-config-agent-source.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -339,7 +355,11 @@ jobs:
           Для поддержанного набора модов этого NeoForge собственный ранний адаптер направляет оба штатных этапа FML к отдельным копиям JAR.
           Карточка «Отдельные Java, библиотеки и моды» появляется после подтверждения адаптера в живом процессе.
           ZIP, вложенные папки, именованные Java-модули и собственные маршруты поиска модов пока сохраняют прежний статус без закрепления модов.
-          Настройки, миры, общие игровые ресурсы и произвольные файлы, открываемые кодом модов, в эту ревизию не входят.
+          Для этого NeoForge поддержаны начальные общие настройки из существующего корректного neoforge-common.toml: только пять известных полей, без комментариев и личных данных.
+          Строка «Начальные общие настройки NeoForge сохранены» появляется после подтверждённого чтения отдельной рабочей копии самим FML.
+          Игра может менять эту копию. После подтверждённого завершения Java перед возвратом известных полей повторно проверяется исходный файл; обнаруженный конфликт сохраняет его и отдельный результат.
+          При одновременной записи после последней проверки фактически вытесненная версия сохраняется в частной резервной копии; обе версии остаются доступными, результат отмечается как конфликт.
+          Все настройки целиком, скрипты, миры, общие игровые ресурсы и произвольные файлы, открываемые кодом модов, не закрепляются.
           При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
           Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
           Поддержанные новые запуски Windows записывают точный процесс до разрешения Java выполнять код.
@@ -355,6 +375,8 @@ jobs:
           Штатные FML discovery и позднее чтение модов: execution-mods.json. Используются настоящие upstream loader classes с собственными fixtures, не Minecraft.
           Соответствие собственного адаптера исходникам: execution-mod-agent-source.json.
           Политика штатных опубликованных библиотек: execution-mod-libraries.json; generated Minecraft payload этим отчётом не проверяется.
+          Чтение, сохранение и повторная загрузка общих настроек настоящим FML: execution-configs.json. Это проверка точного consumer с собственными fixtures, не запуск Minecraft.
+          Соответствие собственного адаптера начальных настроек исходникам: execution-config-agent-source.json.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -368,6 +390,8 @@ jobs:
             artifacts/windows-development
             artifacts/execution-mods/report.json
             artifacts/execution-mod-agent-source.json
+            artifacts/execution-configs/report.json
+            artifacts/execution-config-agent-source.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -455,6 +479,8 @@ jobs:
             artifacts/execution-mods/report.json
             artifacts/execution-mod-agent-source.json
             artifacts/execution-mod-libraries.json
+            artifacts/execution-configs/report.json
+            artifacts/execution-config-agent-source.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

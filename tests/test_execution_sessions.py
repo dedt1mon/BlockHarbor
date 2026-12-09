@@ -80,15 +80,53 @@ class ExecutionSessionTests(unittest.TestCase):
         self.assertEqual(rows[0]["stage"], "game")
         self.assertEqual(coordinator.snapshot()["runningCounts"], {self.profile: 1})
 
-    def runtime_child(self, coordinator, run):
+    def runtime_child(self, coordinator, run, *, config=False):
         lease = self.lease(coordinator, run)
         lease.arm_suspended(SimpleNamespace(directory=lease.directory, revision_id="c" * 64,
-                                            manifest={"files": [{"size": 12}]}), runtime_image=True)
+                                            manifest={"files": [{"size": 12}]},
+                                            mod_inputs=config, config_inputs=config),
+                            runtime_image=True, mod_inputs=config, config_inputs=config)
         child = self.self_process()
         child.identity = dict(self.owner)
         self.assertTrue(lease.bind_suspended(child))
         self.assertTrue(lease.attach(child))
         return lease, child
+
+    def test_initial_config_marker_survives_matching_and_reopened_session_merge(self):
+        from launcher import execution_config_route, execution_mod_route
+        previous = self.coordinator()
+        with previous.operation():
+            run = previous.claim(self.profile, concurrent=True)
+            lease, child = self.runtime_child(previous, run, config=True)
+            previous.attach(run, child)
+        previous.supplemental_runs = lambda: execution.active_runs(self.root)
+        with patch.object(execution_mod_route, "confirmed", return_value=True), \
+                patch.object(execution_config_route, "confirmed", return_value=True):
+            merged = previous.active_runs()
+            self.assertEqual(len(merged), 1)
+            self.assertEqual(merged[0]["execution"]["initialConfig"], "neoforge-common-v1")
+            previous.close()
+            reopened = self.coordinator()
+            reopened.supplemental_runs = lambda: execution.active_runs(self.root)
+            self.assertNotEqual(reopened.session, execution._read(lease.directory)["session"])
+            card = run_snapshots.RunSnapshots(self.root).state(reopened.active_runs())["runs"][0]
+            self.assertEqual(card["execution"]["initialConfig"], "neoforge-common-v1")
+            self.assertEqual(card["execution"]["scope"], "classpath-java-mods")
+            self.assertFalse(card["shareable"])
+            self.assertNotIn(str(self.root), json.dumps(card))
+        with patch.object(execution_mod_route, "confirmed", return_value=False), \
+                patch.object(execution_config_route, "confirmed", return_value=True):
+            self.assertNotIn("initialConfig", reopened.active_runs()[0]["execution"])
+
+    def test_session_merge_rejects_an_unreviewed_config_marker(self):
+        coordinator = self.coordinator()
+        run = coordinator.claim(self.profile, concurrent=True)
+        coordinator.attach(run, self.self_process())
+        extra = copy.deepcopy(coordinator.active_runs()[0])
+        extra["execution"] = {"status": "isolated", "scope": "classpath-java-mods", "revisionId": "c" * 64,
+                              "fileCount": 1, "byteCount": 12, "initialConfig": "all-player-settings"}
+        coordinator.supplemental_runs = lambda: [extra]
+        self.assertNotIn("execution", coordinator.active_runs()[0])
 
     def assert_runtime_card(self, coordinator, run):
         runs = coordinator.active_runs()

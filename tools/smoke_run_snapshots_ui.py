@@ -555,8 +555,16 @@ def run_case(browser, output, width, height, scale):
         page.screenshot(path=str(target))
         screenshots.append(target.name)
 
-    def check(phase, *, dialog=False):
-        settle(page)
+    def check(phase, *, dialog=False, pending_shared_save=False):
+        if pending_shared_save:
+            # This phase deliberately withholds the save response until after
+            # a newer dialog is opened. Require exactly that outstanding
+            # request; waiting for zero here would deadlock the fixture.
+            assert api.hold_shared_input and api.held_shared_input is not None
+            wait_for_ui(page, "window.__pendingRequests === 1 && runSharedInputsSubmission")
+            page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        else:
+            settle(page)
         geometry(page, dialog)
         assert not errors, errors
         assert not csp_errors, csp_errors
@@ -1575,6 +1583,17 @@ def run_case(browser, output, width, height, scale):
                         "!document.querySelector('#runSharedInputsForm [data-shared-input-reload]').disabled")
             return page.locator('#runSharedInputsForm')
 
+        def wait_for_shared_save():
+            wait_for_ui(page, "runSharedInputsSubmission && window.__pendingRequests === 1 && "
+                        "document.querySelector('#runSharedInputsForm [type=submit]').disabled")
+            deadline = time.monotonic() + 10
+            while api.held_shared_input is None and time.monotonic() < deadline:
+                # A disabled button precedes route delivery. Pump callbacks
+                # until this particular deferred request has arrived.
+                page.wait_for_timeout(20)
+            assert api.held_shared_input is not None
+            assert api.held_shared_input[1]["action"] == "saveRunSharedInputs"
+
         form = open_shared_inputs()
         common = form.locator('input[value="config/pack & shared.toml"]')
         script = form.locator('input[value="scripts/start.zs"]')
@@ -1644,11 +1663,10 @@ def run_case(browser, output, width, height, scale):
 
         api.hold_shared_input = True
         form.locator('[type=submit]').click()
-        wait_for_ui(page, "runSharedInputsSubmission && document.querySelector('#runSharedInputsForm [type=submit]').disabled")
-        assert api.held_shared_input is not None
+        wait_for_shared_save()
         assert form.locator('[data-shared-input-path]:enabled').count() == 0
         assert "Сохраняем выбор" in form.locator('[data-shared-input-status]').inner_text()
-        check("shared-inputs-save-pending", dialog=True)
+        check("shared-inputs-save-pending", dialog=True, pending_shared_save=True)
         screenshot("shared-inputs-pending")
         page.locator('#dialogClose').click()
         page.evaluate("modal('Новый диалог', '<p id=sharedNewDialog>Новый выбор пользователя</p>')")
@@ -1664,8 +1682,7 @@ def run_case(browser, output, width, height, scale):
         form.locator('input[value="config/pack & shared.toml"]').uncheck()
         api.hold_shared_input = True
         form.locator('[type=submit]').click()
-        wait_for_ui(page, "runSharedInputsSubmission")
-        assert api.held_shared_input is not None
+        wait_for_shared_save()
         page.locator('#dialogClose').click()
         page.locator('#homeBuild').select_option(PROFILE_IDS[1])
         wait_for_ui(page, "id => state.active === id && !selectingBuild", arg=PROFILE_IDS[1])

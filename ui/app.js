@@ -235,7 +235,11 @@ function observeProgress(job) {
   observeBuildRequests(job);
   updateRunSnapshotRecoveryState(job);
   updateRunSnapshotPreparationState(job);
-  if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) pendingRunSnapshotCopy = null;
+  if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) {
+    const previous = pendingRunSnapshotCopy;
+    pendingRunSnapshotCopy = null;
+    if (previous.operation === "search") previous.finish(null, previous).catch(() => {});
+  }
   if (pendingRunSnapshotPreparation && job?.id && job.id !== pendingRunSnapshotPreparation.id) pendingRunSnapshotPreparation = null;
   if (pendingRunSnapshotCandidateRecheck && job?.id && job.id !== pendingRunSnapshotCandidateRecheck.id) {
     const previous = pendingRunSnapshotCandidateRecheck;
@@ -819,6 +823,7 @@ function capturedRunSnapshots() {
     typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId));
 }
 let runSnapshotCopySubmission = false, pendingRunSnapshotCopy = null;
+let runSnapshotSearchCopySubmission = false;
 let runSnapshotCandidatesSubmission = false, pendingRunSnapshotCandidates = null;
 let runSnapshotPreparationSubmission = false, pendingRunSnapshotPreparation = null;
 let runSnapshotCandidateRecheckSubmission = false, pendingRunSnapshotCandidateRecheck = null;
@@ -837,6 +842,10 @@ function cancelRunSnapshotCandidateRecheckIntent(jobId) {
   // Cancel is also an explicit refusal to switch builds. Record it before the
   // request finishes, including when a fast worker's acknowledgement is late.
   if (pendingRunSnapshotCandidateRecheck?.id === jobId || runSnapshotCandidateRecheckSubmission) buildSelectionIntent++;
+}
+function cancelRunSnapshotSearchCopyIntent(jobId) {
+  if (pendingRunSnapshotCopy?.operation === "search" && pendingRunSnapshotCopy.id === jobId || runSnapshotSearchCopySubmission)
+    buildSelectionIntent++;
 }
 function runSnapshotPreparationValue(value = state?.runSnapshotPreparation) {
   const empty = {format: "BlockHarborSnapshotPreparation/1", item: null};
@@ -1020,6 +1029,11 @@ function updateRunSnapshotCopyButtons() {
       runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
       Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
   }
+  for (const button of document.querySelectorAll('[data-run-search-copy]')) {
+    button.disabled = !hasRunSnapshotCandidateCopy() || selectingBuild || runSnapshotCandidateRecheckBusy() ||
+      runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
+  }
 }
 function runSnapshotNotice() {
   return bhAppText("Здесь показаны запуски на этом компьютере. Совпадение выбранных файлов не подтверждает совместимость мира и работающей игры или возможность подключения друзей.");
@@ -1124,9 +1138,27 @@ function showRunSnapshotCopy(runId, snapshotId) {
   });
 }
 
-function finishRunSnapshotCopy(job) {
+async function finishRunSnapshotCopy(job) {
   if (pendingRunSnapshotCopy?.id !== job.id) return;
   const target = pendingRunSnapshotCopy;
+  if (target.operation === "search") {
+    if (target.finishing) return;
+    target.finishing = true;
+    try {
+      if (state.job?.id === job.id && !state.job.busy) {
+        // Copy publication has finished. Its cancellation UI must disappear
+        // before the separate, ordinary profile selection request starts.
+        window.DownloadProgressUI?.observe(job);
+        await target.finish(job, target);
+      }
+      if (pendingRunSnapshotCopy === target) pendingRunSnapshotCopy = null;
+    } finally {
+      // Preserve a selected flag when only the following state refresh fails.
+      target.finishing = false;
+      updateRunSnapshotCopyButtons();
+    }
+    return;
+  }
   pendingRunSnapshotCopy = null;
   if (hasRunSnapshotCopies() && job.ok && !job.cancelled && job.kind === "run-snapshot-copy" && job.sourceSnapshotId === target.snapshotId &&
       target.follow && target.navigation === navigationRequest && view === "friends" && !$("#dialog").open &&
@@ -1142,6 +1174,112 @@ function hasRunSnapshotCandidates() {
 }
 function hasRunSnapshotCandidateSelection() {
   return hasRunSnapshotCandidates() && state.runSnapshots.candidateSelection === "rechecked-local-v1";
+}
+function hasRunSnapshotCandidateCopy() {
+  return hasRunSnapshotCandidates() && state.runSnapshots.candidateCopy === "search-bound-local-v1";
+}
+function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
+  if (!hasRunSnapshotCandidateCopy() || typeof searchJob !== "string" || typeof snapshotId !== "string" ||
+      !/^[a-f0-9]{10}$/.test(searchJob) || !/^[a-f0-9]{64}$/.test(snapshotId) ||
+      selectingBuild || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission ||
+      runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || pendingRunSnapshotCandidates || state.job?.busy) return;
+  const profile = state.profiles?.find(value => value.id === sourceRow.profile);
+  const defaultName = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
+  modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotSearchCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
+    esc(runSnapshotLabel(sourceRow)) + '<br>' + esc(runSnapshotRuntime(sourceRow)) + '</p><label>' + esc(bhAppText("Название сборки")) +
+    '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
+    esc(runSnapshotCopyNotice()) + '</p><div class="dialog-actions"><button type="submit" class="btn main">' +
+    ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-search-copy-status role="status" aria-live="polite" hidden></p></form>',
+    {contentSized: true});
+  const form = $("#runSnapshotSearchCopyForm"), dialog = $("#dialog"), navigation = navigationRequest;
+  const input = form.querySelector('[name="copyName"]'), submit = form.querySelector('[type="submit"]');
+  const output = form.querySelector('[data-run-search-copy-status]');
+  let accepted = false;
+  const current = () => hasRunSnapshotCandidateCopy() && form.isConnected && dialog.open &&
+    $("#runSnapshotSearchCopyForm") === form && navigation === navigationRequest && view === "friends";
+  const message = text => { if (current()) { output.textContent = text; output.hidden = false; } };
+  form.addEventListener("input", () => {
+    if (runSnapshotCopySubmission || accepted) return;
+    output.hidden = true;
+    output.textContent = "";
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || accepted || submit.disabled || selectingBuild || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() ||
+        runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || pendingRunSnapshotCandidates) return;
+    const name = input.value.trim(), selected = state.active, intent = ++buildSelectionIntent;
+    const followsIntent = () => current() && buildSelectionIntent === intent && state.active === selected && !selectingBuild && input.value.trim() === name;
+    const finish = async (job, pending) => {
+      if (!current()) return;
+      if (!job || job.id !== pending.id || job.kind !== "run-snapshot-copy" || job.copyOperation !== "search" || job.busy !== false ||
+          job.sourceSnapshotId !== snapshotId || job.searchJob !== searchJob || job.copyId !== pending.copyId) {
+        message(bhAppText("Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."));
+        return;
+      }
+      if (job.ok !== true || job.cancelled) {
+        message(typeof job.message === "string" && job.message.length <= 2048 ? job.message : bhAppText("Не удалось начать создание сборки."));
+        return;
+      }
+      if (job.createdProfile !== pending.copyId || !Number.isInteger(job.fileCount) || job.fileCount < 0 || job.fileCount > 4000 ||
+          !Number.isSafeInteger(job.byteCount) || job.byteCount < 0 || job.byteCount > 8 * 1024 ** 3) {
+        message(bhAppText("Не удалось прочитать результат создания сборки."));
+        return;
+      }
+      if (!pending.follow || job.cancelRequested || !hasRunSnapshotCandidateCopy() || buildSelectionIntent !== intent || selectingBuild ||
+          state.active !== selected && !(pending.selected && state.active === pending.copyId) ||
+          !state.profiles?.some(profile => profile.id === pending.copyId)) {
+        message(bhAppText("Сборка создана. Текущий выбор сборки сохранён."));
+        return;
+      }
+      selectingBuild = true;
+      updatePlayButtons();
+      updateRunSnapshotCopyButtons();
+      try {
+        if (!pending.selected) {
+          try { await act("select", {id: pending.copyId}); }
+          catch (error) { message(error.message || bhAppText("Не удалось выбрать сборку.")); return; }
+          pending.selected = true;
+        }
+        await refresh();
+        if (current() && buildSelectionIntent === intent)
+          message(bhAppText(state.active === pending.copyId ? "Сборка создана и выбрана. Запусти её кнопкой «Играть»."
+            : "Сборка создана. Текущий выбор сборки сохранён."));
+      } finally {
+        selectingBuild = false;
+        updatePlayButtons();
+      }
+    };
+    try {
+      if (state.job?.busy) throw Error(bhAppText("Дождись завершения текущей операции."));
+      if (!name || Array.from(name).length > 48 || /[\u0000-\u001f\u007f]/.test(name))
+        throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
+      runSnapshotCopySubmission = true;
+      runSnapshotSearchCopySubmission = true;
+      input.disabled = true;
+      submit.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      message(bhAppText("Создаём отдельную сборку из сохранённых файлов…"));
+      updateRunSnapshotCopyButtons();
+      await runJob("createRunSnapshotSearchCopy", {searchJob, snapshotId, name}, {
+        origin: form, navigation, isCurrent: followsIntent, finish,
+        accepted: () => { accepted = true; },
+        replayed: async () => {
+          message(bhAppText("Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."));
+          if (current()) await refresh();
+        },
+      });
+    } catch (error) { message(error.message || bhAppText("Не удалось начать создание сборки.")); }
+    finally {
+      runSnapshotCopySubmission = false;
+      runSnapshotSearchCopySubmission = false;
+      if (current()) {
+        input.disabled = accepted;
+        submit.disabled = accepted;
+        submit.removeAttribute("aria-busy");
+      }
+      updateRunSnapshotCopyButtons();
+    }
+  });
 }
 function runSnapshotCandidatesNotice() {
   return bhAppText("Проверяются текущие выбранные файлы местных сборок. Результат относится к моменту проверки; полная совместимость игры и мира не подтверждена.");
@@ -1222,6 +1360,8 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "") {
   const matches = report.rows.filter(row => row.compositionMatch === "exact").length;
   return '<div class="run-candidates-summary"><span>' + esc(bhAppText("Проверено сборок:")) + ' <strong>' + report.profileCount +
     '</strong></span><span>' + esc(bhAppText("Совпадений выбранных файлов:")) + ' <strong>' + matches + '</strong></span></div>' +
+    (!matches && searchJob && hasRunSnapshotCandidateCopy() ? '<div class="actions run-candidate-actions"><button type="button" class="btn" data-run-search-copy="1" data-search-job="' +
+      searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("copy") + esc(bhAppText("Создать отдельную сборку")) + '</button></div>' : '') +
     (rows ? '<ul class="run-candidate-list">' + rows + '</ul>' : '<p>' + esc(bhAppText("Местных сборок пока нет.")) + '</p>');
 }
 function runSnapshotCandidateRecheckValue(job, pending) {
@@ -1317,6 +1457,14 @@ function showRunSnapshotCandidates(runId, snapshotId) {
   };
   form.addEventListener("submit", search);
   form.addEventListener("click", async event => {
+    const copy = event.target.closest('[data-run-search-copy]');
+    if (copy?.dataset.runSearchCopy === "1") {
+      event.preventDefault();
+      if (!copy.disabled && current() && hasRunSnapshotCandidateCopy() && searchResult && !searchResult.exact.size &&
+          copy.dataset.searchJob === searchResult.job && copy.dataset.snapshotId === snapshotId)
+        showRunSnapshotSearchCopy(searchResult.job, snapshotId, row);
+      return;
+    }
     const button = event.target.closest('[data-run-candidate-select]');
     if (!button || button.disabled || !current() || !hasRunSnapshotCandidateSelection() || selectingBuild ||
         runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission ||
@@ -2013,6 +2161,21 @@ async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const requestGeneration = acceptedJobGeneration;
   const j = await act(action, data);
+  if (action === "createRunSnapshotSearchCopy") {
+    if (!j || Array.isArray(j) || Object.keys(j).length !== 3 ||
+        typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job) ||
+        typeof j.copyId !== "string" || !/^[a-f0-9]{32}$/.test(j.copyId) || typeof j.replayed !== "boolean")
+      throw Error(bhAppText("Не удалось начать создание сборки."));
+    ui.accepted?.(j);
+    if (requestGeneration !== acceptedJobGeneration) {
+      await ui.finish?.(null, {id: j.job, copyId: j.copyId});
+      return j.job;
+    }
+    if (j.replayed) {
+      await ui.replayed?.(j);
+      return j.job;
+    }
+  }
   if (["createRunSnapshotCopy", "resumeRunSnapshotCopy", "discardRunSnapshotCopy", "prepareRunSnapshotCopy", "findRunSnapshotCandidates", "recheckRunSnapshotCandidate"].includes(action) &&
       (!j || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job)))
     throw Error(action === "findRunSnapshotCandidates" ? bhAppText("Не удалось начать поиск сборок.")
@@ -2027,7 +2190,11 @@ async function runJob(action, data = {}, ui = {}) {
   acceptedJobGeneration++;
   lastJob = j.job;
   window.DownloadProgressUI?.remember(j.job, action);
-  if (action === "createRunSnapshotCopy") {
+  if (action === "createRunSnapshotSearchCopy") {
+    pendingRunSnapshotCopy = {id: j.job, copyId: j.copyId, snapshotId: data.snapshotId, searchJob: data.searchJob,
+      operation: "search", origin, navigation: ui.navigation, follow: Boolean(ui.isCurrent?.()),
+      finish: ui.finish, finishing: false, selected: false};
+  } else if (action === "createRunSnapshotCopy") {
     const follow = Boolean(ui.isCurrent?.());
     pendingRunSnapshotCopy = {id: j.job, snapshotId: data.snapshotId, navigation: ui.navigation, follow};
     if (follow) closeDialog();
@@ -2169,7 +2336,7 @@ async function tick(wake = false) {
         refreshAfterPlay = true;
       else await refresh();
       if (generation !== acceptedJobGeneration) return;
-      finishRunSnapshotCopy(j);
+      await finishRunSnapshotCopy(j);
       finishRunSnapshotCandidates(j);
       finishRunSnapshotPreparation(j);
       await finishRunSnapshotCandidateRecheck(j);

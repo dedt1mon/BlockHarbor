@@ -24,6 +24,7 @@ from .sessions import FileMutex
 from .store import KINDS, input_profile
 
 FORMAT = "BlockHarborCopyOperation/1"
+DEFERRED_SELECTION_FORMAT = "BlockHarborCopyOperation/2"
 MAX_PENDING = 32
 MAX_RECEIPTS = 512
 MAX_ENTRIES = run_manifest.MAX_FILES * 24 + 8
@@ -259,8 +260,11 @@ class SnapshotCopies:
             if not isinstance(row["payload"], str):
                 raise CopyConflict()
             value = json.loads(row["payload"])
-            if (not isinstance(value, dict) or set(value) != {"format", "manifest", "snapshotId", "name"}
-                    or value["format"] != FORMAT or value["name"] != row["name"]
+            fields = {"format", "manifest", "snapshotId", "name"}
+            legacy = isinstance(value, dict) and value.get("format") == FORMAT and set(value) == fields
+            deferred = (isinstance(value, dict) and value.get("format") == DEFERRED_SELECTION_FORMAT
+                        and set(value) == fields | {"selectOnCommit"} and value.get("selectOnCommit") is False)
+            if (not (legacy or deferred) or value["name"] != row["name"]
                     or value["snapshotId"] != row["snapshot_id"]):
                 raise CopyConflict()
             manifest = run_manifest.validate_manifest(value["manifest"])
@@ -276,6 +280,9 @@ class SnapshotCopies:
         except (ValueError, TypeError, KeyError, RecursionError):
             raise CopyConflict() from None
         row["manifest"] = manifest
+        # V2 intentionally fails closed in older readers. Its explicit choice
+        # survives interruption, including recovery in a different window.
+        row["select_on_commit"] = legacy
         row["records"] = run_materialize._records(manifest, row["snapshot_id"])
         row["expected"] = {x["path"]: x for x in manifest["files"]}
         for name, value in row["records"].items():
@@ -506,11 +513,13 @@ class SnapshotCopies:
         _checkpoint("cancel-requested", copy_id)
         return {"committed": False, "cancelRequested": True}
 
-    def _reserve(self, snapshot_id, name, copy_id, mutex):
+    def _reserve(self, snapshot_id, name, copy_id, mutex, *, select_on_commit=True):
         manifest, name, _records = run_materialize._recipe(self.store, snapshot_id, name)
         if any(ord(c) == 127 for c in name):
             raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
-        payload = _json({"format": FORMAT, "snapshotId": snapshot_id, "name": name, "manifest": manifest})
+        payload = _json({"format": FORMAT if select_on_commit else DEFERRED_SELECTION_FORMAT,
+                         "snapshotId": snapshot_id, "name": name, "manifest": manifest,
+                         **({} if select_on_commit else {"selectOnCommit": False})})
         lock_identity = _json(_identity(self._lock_info(mutex)))
         _decode_identity(lock_identity)
         with lifecycle.guard(), self.store.connection() as db:
@@ -546,7 +555,8 @@ class SnapshotCopies:
                 if self._taken(db, row["id"]):
                     raise CopyConflict()
                 db.execute("INSERT INTO profiles VALUES(?,?,?,?)", (row["id"], row["name"], runtime["minecraft"], runtime["loader"]))
-                db.execute("REPLACE INTO settings VALUES('active',?)", (row["id"],))
+                if row["select_on_commit"]:
+                    db.execute("REPLACE INTO settings VALUES('active',?)", (row["id"],))
                 db.execute("UPDATE snapshot_copy_operations SET phase='committed',payload=NULL,directory_identity=NULL WHERE id=?", (row["id"],))
                 db.execute("DELETE FROM snapshot_copy_entries WHERE copy_id=?", (row["id"],))
                 db.execute("DELETE FROM snapshot_copy_cancellations WHERE id=?", (row["id"],))
@@ -557,7 +567,7 @@ class SnapshotCopies:
             if self._row(row["id"])["phase"] != "committed":
                 raise
         _checkpoint("committed", row["id"])
-        if hasattr(self.store, "remember"):
+        if row["select_on_commit"] and hasattr(self.store, "remember"):
             self.store.remember({"active": row["id"]})
         return self._result(row)
 
@@ -684,12 +694,14 @@ class SnapshotCopies:
                         pass  # No slow cleanup on X; the durable intent remains.
             raise
 
-    def create(self, snapshot_id, *, name, status=lambda _message: None, copy_id=None):
+    def create(self, snapshot_id, *, name, status=lambda _message: None, copy_id=None, select_on_commit=True):
         lifecycle.check()
+        if type(select_on_commit) is not bool:
+            raise ValueError("Некорректный запрос.")
         copy_id = _identifier(copy_id if copy_id is not None else uuid.uuid4().hex)
         self._schema()
         with self._locked(create=True) as mutex:
-            row = self._reserve(snapshot_id, name, copy_id, mutex)
+            row = self._reserve(snapshot_id, name, copy_id, mutex, select_on_commit=select_on_commit)
             return self._attempt(row, mutex, status, initial=True)
 
     def resume(self, copy_id, *, status=lambda _message: None):

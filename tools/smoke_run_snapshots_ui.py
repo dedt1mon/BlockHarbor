@@ -63,12 +63,19 @@ class RunSnapshotFixture(FixtureAPI):
         self.preparation_counter = 0
         self.candidates_enabled = False
         self.candidate_selection_enabled = False
+        self.candidate_copy_enabled = False
         self.candidate_error = None
         self.candidate_counter = 0
         self.candidate_profiles = []
         self.candidate_searches = {}
+        self.latest_candidate_search = None
         self.candidate_recheck_error = None
         self.candidate_recheck_counter = 0
+        self.search_copy_counter = 0
+        self.search_copy_claims = {}
+        self.search_copy_responses = []
+        self.search_copy_error = None
+        self.search_copy_lost_ack = False
         self.runs = [captured(0, execution={"status": "isolated", "scope": "classpath", "revisionId": "9" * 64,
                                           "fileCount": 4, "byteCount": 8192}),
                      captured(1), captured(2, capture="unavailable", reason="unsupported-launch-mode",
@@ -91,6 +98,8 @@ class RunSnapshotFixture(FixtureAPI):
             value["runSnapshots"]["candidates"] = "local-profiles-v1"
             if self.candidate_selection_enabled:
                 value["runSnapshots"]["candidateSelection"] = "rechecked-local-v1"
+            if self.candidate_copy_enabled:
+                value["runSnapshots"]["candidateCopy"] = "search-bound-local-v1"
         value["runSnapshotCopies"] = self.pending_copy_state()
         value["runSnapshotPreparation"] = self.snapshot_preparation_state()
         return value
@@ -154,6 +163,7 @@ class RunSnapshotFixture(FixtureAPI):
             self.job = {"id": f"{200 + self.candidate_counter:010x}", "busy": True, "ok": True,
                         "kind": "run-snapshot-candidates", "cancellable": True, "cancelRequested": False,
                         "sourceSnapshotId": SNAPSHOT_IDS[0], "message": "Проверяем местные сборки…"}
+            self.latest_candidate_search = self.job["id"]
             return {"job": self.job["id"]}
         if data["action"] == "cancelRunSnapshotCandidates":
             self.actions.append(copy.deepcopy(data))
@@ -176,6 +186,32 @@ class RunSnapshotFixture(FixtureAPI):
             assert self.job["kind"] == "run-snapshot-candidate-recheck" and self.job["busy"]
             self.job.update(cancelRequested=True, message="Отменяем проверку выбранной сборки…")
             return {"ok": True, "cancelRequested": True}
+        if data["action"] == "createRunSnapshotSearchCopy":
+            self.actions.append(copy.deepcopy(data))
+            self.search_copy_target(data)
+            claim = self.search_copy_claims.get(data["searchJob"])
+            if claim:
+                assert claim["name"] == data["name"] and claim["job"] == self.job["id"]
+                assert self.job["kind"] == "run-snapshot-copy" and self.job["copyOperation"] == "search"
+                assert claim["copyId"] == self.job["copyId"] and data["searchJob"] == self.job["searchJob"]
+                assert data["snapshotId"] == self.job["sourceSnapshotId"]
+                ack = {"job": claim["job"], "copyId": claim["copyId"], "replayed": True}
+            else:
+                assert not self.job["busy"]
+                self.search_copy_counter += 1
+                copy_id = f"{1200 + self.search_copy_counter:032x}"
+                self.job = {"id": f"{1200 + self.search_copy_counter:010x}", "busy": True, "ok": True,
+                            "kind": "run-snapshot-copy", "copyOperation": "search", "copyId": copy_id,
+                            "searchJob": data["searchJob"], "sourceSnapshotId": data["snapshotId"],
+                            "cancellable": True, "cancelRequested": False,
+                            "message": "Создаём отдельную сборку из сохранённых файлов…"}
+                claim = {"job": self.job["id"], "copyId": copy_id, "name": data["name"],
+                         "sourceSnapshotId": data["snapshotId"]}
+                self.search_copy_claims[data["searchJob"]] = claim
+                ack = {"job": self.job["id"], "copyId": copy_id, "replayed": False}
+            self.search_copy_responses.append({"searchJob": data["searchJob"], "name": data["name"],
+                                               "ack": copy.deepcopy(ack), "delivered": True})
+            return ack
         if data["action"] == "createRunSnapshotCopy":
             self.actions.append(copy.deepcopy(data))
             assert set(data) == {"action", "runId", "snapshotId", "name"}
@@ -242,7 +278,7 @@ class RunSnapshotFixture(FixtureAPI):
         if not cancelled:
             self.job.update(preparedProfile=self.job["profileId"], installedId="neoforge-21.1.267")
 
-    def finish_candidates(self, *, cancelled=False, empty=False):
+    def finish_candidates(self, *, cancelled=False, empty=False, zero_exact=False):
         assert self.job["kind"] == "run-snapshot-candidates" and self.job["busy"]
         runtime = copy.deepcopy(self.runs[0]["runtime"])
 
@@ -265,6 +301,8 @@ class RunSnapshotFixture(FixtureAPI):
             row(4, "Аврора — игра уже запущена", runtime=None, counts=None,
                 compositionMatch="unavailable", reasons=["profile-busy"]),
         ]
+        if zero_exact:
+            rows = [item for item in rows if item["compositionMatch"] != "exact"]
         self.job.update(busy=False, cancellable=False, ok=not cancelled, cancelled=cancelled,
                         message="Поиск местных сборок отменён." if cancelled else "Проверка местных сборок завершена.")
         if not cancelled:
@@ -276,6 +314,28 @@ class RunSnapshotFixture(FixtureAPI):
                 self.candidate_profiles = [{**self.profile, "id": item["profileId"], "name": item["name"],
                                             "version": item["runtime"]["minecraft"], "loader": item["runtime"]["loader"]}
                                            for item in rows if item["compositionMatch"] == "exact"]
+
+    def search_copy_target(self, data):
+        assert set(data) == {"action", "searchJob", "snapshotId", "name"}
+        assert self.candidate_copy_enabled and data["searchJob"] == self.latest_candidate_search
+        assert isinstance(data["name"], str) and data["name"] == data["name"].strip() and 1 <= len(data["name"]) <= 48
+        assert all(ord(char) >= 32 and ord(char) != 127 for char in data["name"])
+        search = self.candidate_searches[data["searchJob"]]
+        assert data["snapshotId"] == search["sourceSnapshotId"]
+        assert not any(item["compositionMatch"] == "exact" for item in search["rows"])
+        return search
+
+    def finish_search_copy(self, *, cancelled=False, error=None):
+        assert self.job["kind"] == "run-snapshot-copy" and self.job["copyOperation"] == "search" and self.job["busy"]
+        claim = self.search_copy_claims[self.job["searchJob"]]
+        assert claim["job"] == self.job["id"] and claim["copyId"] == self.job["copyId"]
+        if not cancelled and not error:
+            assert not any(item["id"] == claim["copyId"] for item in self.new_profiles)
+            self.new_profiles.append({**self.profile, "id": claim["copyId"], "name": claim["name"]})
+            self.job.update(createdProfile=claim["copyId"], fileCount=18, byteCount=123456)
+        self.job.update(busy=False, cancellable=False, ok=not (cancelled or error), cancelled=cancelled,
+                        message=error or ("Создание отдельной сборки отменено." if cancelled else
+                                          "Отдельная сборка создана из сохранённых файлов."))
 
     def candidate_recheck_target(self, data):
         assert set(data) == {"action", "searchJob", "snapshotId", "profileId"}
@@ -315,6 +375,23 @@ class RunSnapshotFixture(FixtureAPI):
             self.job["runSnapshotPreparation"] = self.snapshot_preparation_state()
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
+            if data.get("action") == "createRunSnapshotSearchCopy" and (self.search_copy_error or self.search_copy_lost_ack):
+                assert request.headers.get("authorization") == "Bearer " + TOKEN
+                self.search_copy_target(data)
+                if self.search_copy_error:
+                    self.actions.append(copy.deepcopy(data))
+                    message = self.search_copy_error
+                    status = 400
+                else:
+                    self.search_copy_lost_ack = False
+                    self.action(data)
+                    self.search_copy_responses[-1]["delivered"] = False
+                    self.finish_search_copy()
+                    message = "Ответ создания сборки не получен. Повтори запрос."
+                    status = 503
+                self.expected_errors.append(message)
+                route.fulfill(status=status, json={"error": message})
+                return
             if data.get("action") == "recheckRunSnapshotCandidate" and self.candidate_recheck_error:
                 assert request.headers.get("authorization") == "Bearer " + TOKEN
                 self.candidate_recheck_target(data)
@@ -1065,18 +1142,289 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('.friends-panels').count() == 1
         check("stable-hidden")
         screenshot("stable-hidden")
+
+        # Preserve the previous 56 checks and their request summaries exactly.
+        # M2e adds an explicit copy after a valid search with no exact match.
+        legacy_end = len(api.actions)
+        legacy_actions = api.actions[:legacy_end]
+        legacy_expected_errors = list(api.expected_errors)
+        search_copy_start = legacy_end
+        search_copy_profiles_before = len(api.new_profiles)
+        search_copy_selector = '[data-run-search-copy="1"]'
+        search_copy_runs = [captured(0), captured(1)]
+
+        def search_for_copy(*, enabled=True, exact=False, empty=False, cancelled=False, malformed=False):
+            if page.locator('#dialog').evaluate("node => node.open"):
+                page.locator('#dialogClose').click()
+            api.development = True
+            api.candidate_copy_enabled = enabled
+            api.runs = copy.deepcopy(search_copy_runs)
+            page.evaluate("refresh()")
+            if page.evaluate("view") != "friends":
+                page.locator('aside [data-view="friends"]').click()
+            wait_for_ui(page, "state.buildProfile === 'development' && document.querySelector('[data-run-candidates]')")
+            if page.evaluate("state.active") != PROFILE_IDS[0]:
+                page.locator('#homeBuild').select_option(PROFILE_IDS[0])
+                wait_for_ui(page, "profileId => state.active === profileId && !selectingBuild", arg=PROFILE_IDS[0])
+            wait_for_ui(page, "document.querySelectorAll('[data-run-candidates]:enabled').length === 2")
+            page.locator(search_selector).click()
+            wait_for_ui(page, "state.job?.kind === 'run-snapshot-candidates' && state.job.busy && !runSnapshotCandidatesSubmission")
+            search_job = api.job["id"]
+            if cancelled:
+                page.locator('[data-download-cancel]').click()
+                wait_for_ui(page, "state.job.cancelRequested")
+            api.finish_candidates(cancelled=cancelled, empty=empty, zero_exact=not exact)
+            if malformed:
+                api.job["candidateSearch"]["complete"] = True
+            page.evaluate("tick(true)")
+            wait_for_ui(page, "job => state.job.id === job && !state.job.busy && !pendingRunSnapshotCandidates && "
+                        "document.querySelector('#runSnapshotCandidatesForm [type=submit]:enabled')", arg=search_job)
+            return search_job
+
+        def open_search_copy(name=None):
+            page.locator(search_copy_selector).click()
+            wait_for_ui(page, "document.querySelector('#dialog').open && document.querySelector('#runSnapshotSearchCopyForm')")
+            form = page.locator('#runSnapshotSearchCopyForm')
+            if name is not None:
+                form.locator('[name="copyName"]').fill(name)
+            return form
+
+        def start_search_copy(name):
+            form = open_search_copy(name)
+            form.locator('[type=submit]').click()
+            wait_for_ui(page, "state.job?.kind === 'run-snapshot-copy' && state.job.copyOperation === 'search' && "
+                        "state.job.busy && !runSnapshotCopySubmission")
+            return api.job["id"], api.job["copyId"]
+
+        search_for_copy(enabled=False)
+        assert page.locator('.run-candidate').count() == 3
+        assert page.locator(search_copy_selector).count() == 0
+        check("search-copy-capability-gated", dialog=True)
+        screenshot("before-search-copy")
+
+        search_for_copy(exact=True)
+        assert page.locator('.run-candidate[data-composition=exact]').count() == 2
+        assert page.locator(search_copy_selector).count() == 0
+        check("search-copy-exact-match-hidden", dialog=True)
+
+        search_for_copy(cancelled=True)
+        assert page.locator(search_copy_selector).count() == 0
+        assert "отменён" in page.locator('[data-run-candidates-status]').inner_text()
+        search_for_copy(malformed=True)
+        assert page.locator(search_copy_selector).count() == 0
+        assert page.locator('[data-run-candidates-status]').inner_text() == "Не удалось прочитать результат поиска сборок."
+        check("search-copy-invalid-search-hidden", dialog=True)
+
+        search_copy_job = search_for_copy()
+        assert page.locator('.run-candidate').count() == 3
+        assert page.locator('.run-candidate[data-composition=exact]').count() == 0
+        assert page.locator(search_copy_selector).inner_text() == "Создать отдельную сборку"
+        assert page.locator(search_copy_selector).get_attribute("data-search-job") == search_copy_job
+        assert page.locator(search_copy_selector).get_attribute("data-snapshot-id") == SNAPSHOT_IDS[0]
+        search_copy_height = page.locator(search_copy_selector).evaluate("node => node.getBoundingClientRect().height")
+        assert search_copy_height >= 44, search_copy_height
+        page.locator(search_copy_selector).scroll_into_view_if_needed()
+        check("search-copy-zero-exact-action", dialog=True)
+        screenshot("search-copy-action")
+
+        requests_before = len(api.actions)
+        form = open_search_copy()
+        assert form.locator('[name="copyName"]').input_value() == "Сборка Аврора · Копия снимка"
+        assert form.locator('[name="copyName"]').get_attribute("maxlength") == "48"
+        assert form.locator('[type=submit]').inner_text() == "Создать сборку"
+        assert "Миры и личные настройки не переносятся" in form.inner_text()
+        assert "Полная совместимость игры не подтверждена" in form.inner_text()
+        unsafe_copy_name = '<img src=x onerror="alert(1)">'
+        form.locator('[name="copyName"]').fill(unsafe_copy_name)
+        assert form.locator('[name="copyName"]').input_value() == unsafe_copy_name
+        assert form.locator('img, script, [onerror]').count() == 0
+        search_copy_controls = form.evaluate("node => ({inputHeight: node.querySelector('input').getBoundingClientRect().height, "
+                                            "submitHeight: node.querySelector('[type=submit]').getBoundingClientRect().height})")
+        assert min(search_copy_controls.values()) >= 44, search_copy_controls
+        assert len(api.actions) == requests_before
+        check("search-copy-name-confirmation", dialog=True)
+        screenshot("search-copy-form")
+
+        selected_before = len(selection_requests())
+        profiles_before = len(api.new_profiles)
+        api.search_copy_error = 'Сохранённые файлы недоступны <script>bad</script>'
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "message => document.querySelector('[data-run-search-copy-status]')?.textContent === message && "
+                    "!runSnapshotCopySubmission", arg=api.search_copy_error)
+        assert form.locator('img, script, [onerror]').count() == 0
+        assert form.locator('[name="copyName"]').is_enabled()
+        assert form.locator('[type=submit]').is_enabled()
+        assert len(selection_requests()) == selected_before and len(api.new_profiles) == profiles_before
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        check("search-copy-error-as-text", dialog=True)
+        screenshot("search-copy-error")
+        api.search_copy_error = None
+
+        form.locator('[name="copyName"]').fill("Отменённая копия из поиска")
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-copy' && state.job.copyOperation === 'search' && "
+                    "state.job.busy && !runSnapshotCopySubmission")
+        search_copy_cancel_job = api.job["id"]
+        assert api.job["searchJob"] == search_copy_job
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert form.locator('[name="copyName"]').is_disabled() and form.locator('[type=submit]').is_disabled()
+        assert page.locator('[data-download-title]').inner_text() == "Создание отдельной сборки"
+        assert page.locator('#downloadProgress progress').get_attribute("value") is None
+        assert page.locator('[data-download-metric]').is_hidden()
+        assert page.locator('[data-download-cancel]').is_enabled()
+        check("search-copy-progress", dialog=True)
+        screenshot("search-copy-progress")
+        page.locator('[data-download-cancel]').click()
+        wait_for_ui(page, "state.job.cancelRequested && document.querySelector('[data-download-cancel]').disabled")
+        assert api.actions[-1] == {"action": "cancelRunSnapshotCopy", "job": search_copy_cancel_job}
+        api.finish_search_copy(cancelled=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && state.job.cancelled && !pendingRunSnapshotCopy")
+        assert "отменено" in form.locator('[data-run-search-copy-status]').inner_text()
+        assert form.locator('[type=submit]').is_disabled()
+        assert len(selection_requests()) == selected_before and len(api.new_profiles) == profiles_before
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        check("search-copy-cancelled", dialog=True)
+
+        search_for_copy()
+        selected_before = len(selection_requests())
+        start_search_copy("Копия без смены нового диалога")
+        page.locator('#dialogClose').click()
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open && document.querySelector('.notification-history')")
+        api.finish_search_copy()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !pendingRunSnapshotCopy")
+        assert page.locator('.notification-history').count() == 1
+        assert page.locator('#runSnapshotSearchCopyForm').count() == 0
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        assert len(selection_requests()) == selected_before
+        check("search-copy-keeps-new-dialog", dialog=True)
+
+        search_for_copy()
+        selected_before = len(selection_requests())
+        start_search_copy("Копия без смены нового выбора")
+        page.locator('#dialogClose').click()
+        page.locator('#homeBuild').select_option(PROFILE_IDS[1])
+        wait_for_ui(page, "profileId => state.active === profileId && !selectingBuild", arg=PROFILE_IDS[1])
+        api.finish_search_copy()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !pendingRunSnapshotCopy && !selectingBuild")
+        assert page.evaluate("state.active") == PROFILE_IDS[1]
+        assert selection_requests()[selected_before:] == [{"action": "select", "id": PROFILE_IDS[1]}]
+        assert page.evaluate("view") == "friends" and not page.locator('#dialog').evaluate("node => node.open")
+        check("search-copy-keeps-selection")
+        screenshot("search-copy-keeps-selection")
+
+        search_for_copy()
+        selected_before = len(selection_requests())
+        start_search_copy("Копия без смены нового раздела")
+        page.locator('#dialogClose').click()
+        page.locator('aside [data-view="home"]').click()
+        wait_for_ui(page, "view === 'home'")
+        api.finish_search_copy()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !pendingRunSnapshotCopy")
+        assert page.evaluate("view") == "home" and page.evaluate("state.active") == PROFILE_IDS[0]
+        assert len(selection_requests()) == selected_before
+        assert not page.locator('#dialog').evaluate("node => node.open")
+        check("search-copy-keeps-navigation")
+
+        search_copy_job = search_for_copy(empty=True)
+        assert page.locator('.run-candidate').count() == 0
+        assert page.locator(search_copy_selector).is_enabled()
+        api.runs = []
+        page.evaluate("refresh()")
+        wait_for_ui(page, "!document.querySelector('.run-snapshot-card') && document.querySelector('#runSnapshotCandidatesForm')")
+        assert page.locator(search_copy_selector).is_enabled()
+        check("search-copy-source-closed", dialog=True)
+
+        selected_before = len(selection_requests())
+        profiles_before = len(api.new_profiles)
+        _, search_copy_created_id = start_search_copy(unsafe_copy_name)
+        assert api.job["searchJob"] == search_copy_job
+        assert len(api.new_profiles) == profiles_before and api.active_copy == PROFILE_IDS[0]
+        api.finish_search_copy()
+        assert len(api.new_profiles) == profiles_before + 1 and api.active_copy == PROFILE_IDS[0]
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "profileId => !state.job.busy && !pendingRunSnapshotCopy && !selectingBuild && state.active === profileId",
+                    arg=search_copy_created_id)
+        wait_for_ui(page, "document.querySelector('[data-run-search-copy-status]')?.textContent === "
+                    "'Сборка создана и выбрана. Запусти её кнопкой «Играть».'")
+        assert selection_requests()[selected_before:] == [{"action": "select", "id": search_copy_created_id}]
+        assert len(api.new_profiles) == profiles_before + 1
+        assert sum(row["id"] == search_copy_created_id for row in api.new_profiles) == 1
+        assert page.locator('#runSnapshotSearchCopyForm').count() == 1
+        assert page.locator('#runSnapshotSearchCopyForm [type=submit]').is_disabled()
+        assert page.locator('#runSnapshotSearchCopyForm img, #runSnapshotSearchCopyForm script, img[src="x"], [onerror]').count() == 0
+        assert unsafe_copy_name in page.locator('#homeBuild option[value="' + search_copy_created_id + '"]').inner_text()
+        assert page.evaluate("view") == "friends" and page.locator('#dialog').evaluate("node => node.open")
+        page.evaluate("tick(true)")
+        settle(page)
+        assert selection_requests()[selected_before:] == [{"action": "select", "id": search_copy_created_id}]
+        check("search-copy-selected-without-launch", dialog=True)
+        screenshot("search-copy-created")
+
+        replay_search_job = search_for_copy(empty=True)
+        selected_before = len(selection_requests())
+        profiles_before = len(api.new_profiles)
+        form = open_search_copy("Копия с потерянным ответом")
+        api.search_copy_lost_ack = True
+        form.locator('[type=submit]').click()
+        lost_message = "Ответ создания сборки не получен. Повтори запрос."
+        wait_for_ui(page, "message => document.querySelector('[data-run-search-copy-status]')?.textContent === message && "
+                    "!runSnapshotCopySubmission", arg=lost_message)
+        lost_claim = copy.deepcopy(api.search_copy_claims[replay_search_job])
+        assert api.search_copy_responses[-1]["delivered"] is False
+        assert api.search_copy_responses[-1]["ack"]["replayed"] is False
+        page.evaluate("tick(true)")
+        # A lost ACK may also miss the entire busy interval. The UI cannot
+        # infer publication from that failed response; replay refreshes it.
+        wait_for_ui(page, "job => state.job.id === job && !state.job.busy", arg=lost_claim["job"])
+        assert len(api.new_profiles) == profiles_before + 1
+        assert page.evaluate("state.active") == PROFILE_IDS[0] and len(selection_requests()) == selected_before
+        assert form.locator('[type=submit]').is_enabled() and form.locator('[name="copyName"]').is_enabled()
+        check("search-copy-lost-ack", dialog=True)
+
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "!runSnapshotCopySubmission && document.querySelector('#runSnapshotSearchCopyForm [type=submit]').disabled")
+        wait_for_ui(page, "profileId => state.profiles.some(profile => profile.id === profileId)", arg=lost_claim["copyId"])
+        assert api.search_copy_responses[-1]["ack"] == {"job": lost_claim["job"], "copyId": lost_claim["copyId"], "replayed": True}
+        assert page.locator('[data-run-search-copy-status]').inner_text() == "Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."
+        page.evaluate("tick(true)")
+        settle(page)
+        assert len(api.new_profiles) == profiles_before + 1
+        assert sum(row["id"] == lost_claim["copyId"] for row in api.new_profiles) == 1
+        assert page.evaluate("state.active") == PROFILE_IDS[0] and len(selection_requests()) == selected_before
+        assert page.evaluate("view") == "friends" and page.locator('#dialog').evaluate("node => node.open")
+        assert not any(row.get("action") in {"play", "createRunSnapshotCopy", "resumeRunSnapshotCopy", "prepareRunSnapshotCopy"}
+                       for row in api.actions[search_copy_start:])
+        assert len(api.new_profiles) - search_copy_profiles_before == 5
+        assert api.search_copy_counter == 6
+        assert len(api.search_copy_responses) == 7
+        check("search-copy-replayed-without-selection", dialog=True)
+        screenshot("search-copy-replayed")
+
         return {"case": label, "result": "PASS", "viewport": {"width": width, "height": height},
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
-                "copyRequests": [row for row in api.actions if row.get("action") in ("createRunSnapshotCopy", "cancelRunSnapshotCopy")],
-                "copyRecoveryRequests": [row for row in api.actions if row.get("action") in ("resumeRunSnapshotCopy", "discardRunSnapshotCopy")],
-                "preparationRequests": [row for row in api.actions if row.get("action") in ("prepareRunSnapshotCopy", "cancelRunSnapshotPreparation")],
-                "candidateRequests": [row for row in api.actions if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
-                "candidateRecheckRequests": [row for row in api.actions if row.get("action") in ("recheckRunSnapshotCandidate", "cancelRunSnapshotCandidateRecheck")],
-                "candidateRecheckSelections": [row for row in api.actions[recheck_start:] if row.get("action") == "select"],
+                "copyRequests": [row for row in legacy_actions if row.get("action") in ("createRunSnapshotCopy", "cancelRunSnapshotCopy")],
+                "copyRecoveryRequests": [row for row in legacy_actions if row.get("action") in ("resumeRunSnapshotCopy", "discardRunSnapshotCopy")],
+                "preparationRequests": [row for row in legacy_actions if row.get("action") in ("prepareRunSnapshotCopy", "cancelRunSnapshotPreparation")],
+                "candidateRequests": [row for row in legacy_actions if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
+                "candidateRecheckRequests": [row for row in legacy_actions if row.get("action") in ("recheckRunSnapshotCandidate", "cancelRunSnapshotCandidateRecheck")],
+                "candidateRecheckSelections": [row for row in api.actions[recheck_start:legacy_end] if row.get("action") == "select"],
                 "candidateRecheckButtonHeights": candidate_heights,
-                "compareRequests": [row for row in api.actions if row.get("action") == "compareRunSnapshots"],
-                "expectedErrors": api.expected_errors}
+                "compareRequests": [row for row in legacy_actions if row.get("action") == "compareRunSnapshots"],
+                "searchCopyRequests": [row for row in api.actions[search_copy_start:] if row.get("action") in ("createRunSnapshotSearchCopy", "cancelRunSnapshotCopy")],
+                "searchCopySearchRequests": [row for row in api.actions[search_copy_start:] if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
+                "searchCopySelections": [row for row in api.actions[search_copy_start:] if row.get("action") == "select"],
+                "searchCopyAcknowledgements": copy.deepcopy(api.search_copy_responses),
+                "searchCopyControls": search_copy_controls, "searchCopyButtonHeight": search_copy_height,
+                "searchCopyNewProfiles": copy.deepcopy(api.new_profiles[search_copy_profiles_before:]),
+                "searchCopyExpectedErrors": api.expected_errors[len(legacy_expected_errors):],
+                "expectedErrors": legacy_expected_errors}
     except Exception as error:
         failure = {"case": label, "result": "FAIL", "error": str(error), "traceback": traceback.format_exc(),
                    "checks": checks, "screenshots": screenshots, "apiErrors": api.errors,

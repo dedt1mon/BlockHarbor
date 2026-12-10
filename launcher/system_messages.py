@@ -13,6 +13,39 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.": {
+        "en": "The search found matching instances. Select one or search again.",
+        "de": "Die Suche hat passende Instanzen gefunden. Wähle eine aus oder suche erneut.",
+        "es": "La búsqueda encontró instancias coincidentes. Selecciona una o repite la búsqueda.",
+        "fr": "La recherche a trouvé des instances correspondantes. Choisis-en une ou relance la recherche.",
+        "pt-BR": "A busca encontrou instâncias correspondentes. Selecione uma ou busque novamente.",
+        "pl": "Wyszukiwanie znalazło pasujące instancje. Wybierz jedną lub wyszukaj ponownie.",
+        "zh-CN": "搜索找到了匹配的实例。请选择一个或重新搜索。",
+        "ja": "一致するインスタンスが見つかりました。選択するか、もう一度検索してください。",
+        "ar": "عثر البحث على تجميعات متطابقة. اختر واحدة أو أعد البحث."
+    },
+    "Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии.": {
+        "en": "Copy creation has already been requested for this search. Check your instances and unfinished copies.",
+        "de": "Für diese Suche wurde bereits eine Kopie angefordert. Prüfe deine Instanzen und unvollständigen Kopien.",
+        "es": "Ya se solicitó crear una copia para esta búsqueda. Revisa tus instancias y las copias sin terminar.",
+        "fr": "La création d’une copie a déjà été demandée pour cette recherche. Vérifie tes instances et les copies inachevées.",
+        "pt-BR": "A criação de uma cópia já foi solicitada para esta busca. Confira suas instâncias e cópias inacabadas.",
+        "pl": "Utworzenie kopii dla tego wyszukiwania zostało już zlecone. Sprawdź instancje i niedokończone kopie.",
+        "zh-CN": "已请求为此次搜索创建副本。请检查实例和未完成的副本。",
+        "ja": "この検索結果からのコピー作成はすでに要求されています。インスタンスと未完了のコピーを確認してください。",
+        "ar": "تم طلب إنشاء نسخة لنتيجة هذا البحث بالفعل. تحقق من التجميعات والنسخ غير المكتملة."
+    },
+    "Сохранённые файлы для копии недоступны. Повтори поиск.": {
+        "en": "The saved files for this copy are unavailable. Search again.",
+        "de": "Die gespeicherten Dateien für diese Kopie sind nicht verfügbar. Suche erneut.",
+        "es": "Los archivos guardados para esta copia no están disponibles. Repite la búsqueda.",
+        "fr": "Les fichiers enregistrés pour cette copie sont indisponibles. Relance la recherche.",
+        "pt-BR": "Os arquivos salvos para esta cópia estão indisponíveis. Busque novamente.",
+        "pl": "Zapisane pliki tej kopii są niedostępne. Wyszukaj ponownie.",
+        "zh-CN": "此副本的已保存文件不可用。请重新搜索。",
+        "ja": "このコピーに必要な保存済みファイルを利用できません。もう一度検索してください。",
+        "ar": "الملفات المحفوظة لهذه النسخة غير متاحة. أعد البحث."
+    },
     "Выбери сборку из актуального результата поиска.": {
         "en": "Select an instance from the current search result.",
         "de": "Wähle eine Instanz aus dem aktuellen Suchergebnis.",

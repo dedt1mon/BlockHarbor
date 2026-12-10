@@ -82,14 +82,15 @@ function harness() {
         modals.push({title, html, options, form});
         return;
       }
-      if (html.includes('id="runSnapshotCopyForm"')) {
+      if (html.includes('id="runSnapshotCopyForm"') || html.includes('id="runSnapshotSearchCopyForm"')) {
+        const searchCopy = html.includes('id="runSnapshotSearchCopyForm"');
         const input = {value: html.match(/name="copyName"[^>]*value="([^"]*)"/)[1], disabled: false};
         const output = outputNode();
         form = {isConnected: true, listeners: {}, input, output, submit,
           addEventListener(type, listener) {this.listeners[type] = listener;},
           querySelector(selector) {return ({'[name="copyName"]': input, '[type="submit"]': submit,
-            '[data-run-snapshot-copy-status]': output})[selector];}};
-        nodes.set("#runSnapshotCopyForm", form);
+            '[data-run-snapshot-copy-status]': output, '[data-run-search-copy-status]': output})[selector];}};
+        nodes.set(searchCopy ? "#runSnapshotSearchCopyForm" : "#runSnapshotCopyForm", form);
         dialog.open = true;
         modals.push({title, html, options, form});
         return;
@@ -126,7 +127,7 @@ function harness() {
     open() {run("showRunSnapshotCompare()"); return form;},
     submit() {return form.listeners.submit({preventDefault() {}});},
     change(first, second) {if (first !== undefined) form.first.value = first; if (second !== undefined) form.second.value = second; form.listeners.change();},
-    replace() {form.isConnected = false; nodes.delete("#runSnapshotCompareForm"); nodes.delete("#runSnapshotCopyForm"); nodes.delete("#runSnapshotCandidatesForm"); dialog.open = true;},
+    replace() {form.isConnected = false; nodes.delete("#runSnapshotCompareForm"); nodes.delete("#runSnapshotCopyForm"); nodes.delete("#runSnapshotSearchCopyForm"); nodes.delete("#runSnapshotCandidatesForm"); dialog.open = true;},
   };
 }
 
@@ -319,7 +320,10 @@ test("all new UI phrases are translated in every supported locale", () => {
     const phrases = [...block.matchAll(/bhAppText\("([^"\n]+)"\)/g)].map(match => match[1]);
     phrases.push("Сохранены разные варианты общих настроек NeoForge. Резервные копии находятся в папке сборки: .blockharbor-config-backups.",
       "Настройки завершённого запуска проверены.",
-      "Не удалось безопасно сохранить настройки завершённого запуска. Его файлы сохранены.");
+      "Не удалось безопасно сохранить настройки завершённого запуска. Его файлы сохранены.",
+      "Сборка создана и выбрана. Запусти её кнопкой «Играть».", "Сборка создана. Текущий выбор сборки сохранён.",
+      "В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.",
+      "Сохранённые файлы для копии недоступны. Повтори поиск.");
     for (const {code} of i18n.languages.filter(row => row.code !== "ru")) {
       i18n.setLanguage(code);
       for (const phrase of phrases) assert.notEqual(i18n.text(phrase), phrase, code + ": " + phrase);
@@ -1419,4 +1423,280 @@ test("select request failure is not retried automatically and a new dialog survi
       assert.equal(h.form.status.innerHTML, "");
     }
   }
+});
+
+const searchCopyId = "f".repeat(32);
+function searchCopyJob(changes = {}) {
+  return {id: "def1234567", busy: false, ok: true, kind: "run-snapshot-copy", copyOperation: "search",
+    sourceSnapshotId: hashes[0], searchJob: "abc1234567", copyId: searchCopyId, createdProfile: searchCopyId,
+    fileCount: 3, byteCount: 120, message: "Отдельная сборка создана из сохранённых файлов.", ...changes};
+}
+async function searchCopyHarness(rows = []) {
+  const h = candidatesHarness();
+  h.state.runSnapshots.candidateCopy = "search-bound-local-v1";
+  const search = h.openCandidates(); h.requests[0].resolve({job: "abc1234567"}); await search;
+  h.completeCandidates({candidateSearch: candidateReport(rows)});
+  h.openSearchCopy = (overrides = {}) => h.form.listeners.click({preventDefault() {}, target: {closest: () => ({disabled: false,
+    dataset: {runSearchCopy: "1", snapshotId: hashes[0], searchJob: "abc1234567", ...overrides}})}});
+  h.ack = (changes = {}) => h.requests.at(-1).resolve({job: "def1234567", copyId: searchCopyId, replayed: false, ...changes});
+  h.completeSearchCopy = (changes = {}, publish = true) => {
+    if (publish && !h.state.profiles.some(p => p.id === searchCopyId))
+      h.state.profiles.push({id: searchCopyId, name: "Created independent copy", version: "1.20.1", loader: "fabric"});
+    h.context.completedSearchCopy = searchCopyJob(changes);
+    return h.run("state.job = completedSearchCopy; finishRunSnapshotCopy(completedSearchCopy)");
+  };
+  h.selectHome = id => h.emit("change", {target: {id: "homeBuild", value: id, disabled: false, closest() {return null;}}});
+  return h;
+}
+
+test("search copy requires its explicit capability, a successful binding and zero exact matches", async () => {
+  const h = await searchCopyHarness();
+  assert.match(h.form.output.innerHTML, /data-run-search-copy="1"/);
+  assert.match(h.form.output.innerHTML, /data-search-job="abc1234567"/);
+  assert.match(h.form.output.innerHTML, /Создать отдельную сборку/);
+  assert.doesNotMatch(h.render(candidateReport([])), /data-run-search-copy/, "Unbound reports have no copy action");
+  for (const capability of [undefined, "future"]) {
+    h.state.runSnapshots.candidateCopy = capability;
+    h.context.noMatches = candidateReport([]);
+    assert.doesNotMatch(h.run("runSnapshotCandidatesMarkup(noMatches, '" + hashes[0] + "', 'abc1234567')"), /data-run-search-copy/);
+    await h.openSearchCopy(); assert.equal(h.modals.length, 1);
+  }
+  const exact = await searchCopyHarness([candidateRow()]);
+  assert.doesNotMatch(exact.form.output.innerHTML, /data-run-search-copy/);
+  await exact.openSearchCopy(); assert.equal(exact.modals.length, 1);
+  const differing = await searchCopyHarness([candidateRow(0, {compositionMatch: "different", counts: {missing: 1, extra: 0, changed: 0},
+    differences: {missing: ["mods/missing.jar"], extra: [], changed: []}})]);
+  assert.match(differing.form.output.innerHTML, /data-run-search-copy/);
+  for (const invalid of [{searchJob: "1234567890"}, {snapshotId: hashes[1]}]) await differing.openSearchCopy(invalid);
+  assert.equal(differing.modals.length, 1);
+  differing.state.buildProfile = "stable";
+  await differing.openSearchCopy(); assert.equal(differing.modals.length, 1);
+});
+
+test("search copy confirms a safe editable name and remains available after its source game closes", async () => {
+  const h = await searchCopyHarness();
+  h.state.profiles[0].name = '<img src=x onerror="bad">';
+  h.state.runSnapshots.runs = [];
+  await h.openSearchCopy();
+  assert.equal(h.modals.at(-1).title, "Создать отдельную сборку");
+  assert.match(h.modals.at(-1).html, /id="runSnapshotSearchCopyForm"/);
+  assert.match(h.modals.at(-1).html, /&lt;img/);
+  assert.doesNotMatch(h.modals.at(-1).html, /<img/);
+  assert.equal(h.requests.length, 1, "Opening confirmation does not create anything");
+  h.form.input.value = "  My independent copy  ";
+  const task = h.submit();
+  assert.deepEqual(h.requests[1].data, {action: "createRunSnapshotSearchCopy", searchJob: "abc1234567", snapshotId: hashes[0], name: "My independent copy"});
+  await h.submit(); h.openCopy();
+  assert.equal(h.requests.length, 2);
+  h.ack(); await task;
+  assert.equal(h.run("pendingRunSnapshotCopy.operation"), "search");
+  assert.equal(h.run("pendingRunSnapshotCopy.follow"), true);
+  assert.equal(h.dialog.open, true);
+  assert.equal(h.form.input.disabled, true); assert.equal(h.form.submit.disabled, true);
+  await h.submit(); assert.equal(h.requests.length, 2, "One accepted operation consumes this name confirmation");
+});
+
+test("search copy rejects invalid names before submitting a job", async () => {
+  const h = await searchCopyHarness(); await h.openSearchCopy();
+  for (const name of ["", " ", "x".repeat(49), "unsafe\nname", "unsafe\x7fname"]) {
+    h.form.input.value = name; await h.submit();
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.form.submit.disabled, false);
+    assert.match(h.form.output.textContent, /от 1 до 48/);
+  }
+  h.form.input.value = "😀".repeat(48);
+  const task = h.submit(); assert.equal(h.requests[1].data.name, "😀".repeat(48));
+  h.ack(); await task;
+});
+
+test("search-copy acknowledgement is strict and an HTTP error remains safe text", async () => {
+  for (const ack of [null, [], {}, {job: "def1234567"}, {job: "def1234567", copyId: searchCopyId, replayed: "false"},
+    {job: "wrong", copyId: searchCopyId, replayed: false}, {job: "def1234567", copyId: "wrong", replayed: false},
+    {job: "def1234567", copyId: searchCopyId, replayed: false, extra: true}]) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit();
+    h.requests[1].resolve(ack); await task;
+    assert.equal(h.run("pendingRunSnapshotCopy"), null);
+    assert.equal(h.form.submit.disabled, false);
+    assert.match(h.form.output.textContent, /Не удалось начать создание/);
+  }
+  const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit();
+  h.requests[1].reject(Error('<script>copy unavailable</script>')); await task;
+  assert.equal(h.form.output.textContent, '<script>copy unavailable</script>');
+  assert.equal(h.form.output.innerHTML, ""); assert.equal(h.form.submit.disabled, false);
+});
+
+test("fresh search-copy success selects the created profile once and keeps its confirmation and Friends", async () => {
+  const h = await searchCopyHarness(); await h.openSearchCopy(); const form = h.form, task = h.submit();
+  h.ack(); await task;
+  const completion = h.completeSearchCopy();
+  assert.deepEqual(h.requests[2].data, {action: "select", id: searchCopyId});
+  assert.equal(h.observed.at(-1).id, "def1234567"); assert.equal(h.observed.at(-1).busy, false);
+  assert.equal(h.run("selectingBuild"), true);
+  await h.completeSearchCopy(); assert.equal(h.requests.length, 3);
+  h.context.refreshEffect = () => {h.state.active = searchCopyId;};
+  h.requests[2].resolve({ok: true}); await completion;
+  assert.equal(h.run("pendingRunSnapshotCopy"), null);
+  assert.equal(h.run("selectingBuild"), false);
+  assert.equal(h.state.active, searchCopyId); assert.equal(h.state.profiles.length, 3);
+  assert.equal(h.form, form); assert.equal(h.dialog.open, true); assert.equal(h.run("view"), "friends");
+  assert.match(form.output.textContent, /Сборка создана и выбрана/);
+  assert.equal(form.submit.disabled, true);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.requests.map(r => r.data?.action), ["findRunSnapshotCandidates", "createRunSnapshotSearchCopy", "select"]);
+});
+
+test("search-copy result cannot select a foreign profile or trust malformed job counts and bindings", async () => {
+  const changes = [{kind: "run-snapshot-prepare"}, {copyOperation: "resume"}, {searchJob: "1234567890"}, {sourceSnapshotId: hashes[1]},
+    {copyId: profiles[1]}, {createdProfile: profiles[1]}, {fileCount: -1}, {fileCount: 4001}, {byteCount: -1}, {byteCount: 8 * 1024 ** 3 + 1},
+    {fileCount: 1.5}, {byteCount: null}];
+  for (const change of changes) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+    await h.completeSearchCopy(change);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.state.active, profiles[0]);
+    assert.match(h.form.output.textContent, /уже запрошено|Не удалось прочитать/);
+  }
+  const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+  await h.completeSearchCopy({}, false);
+  assert.equal(h.requests.length, 2, "A deleted or absent created profile is not selected");
+});
+
+test("failed and cancelled search copies leave the selection and display only text", async () => {
+  for (const change of [{ok: false}, {ok: false, cancelled: true}, {cancelled: true}]) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+    await h.completeSearchCopy({...change, message: '<img src=x onerror="bad">'}, false);
+    assert.equal(h.requests.length, 2); assert.equal(h.state.active, profiles[0]);
+    assert.equal(h.form.output.innerHTML, ""); assert.equal(h.form.output.textContent, '<img src=x onerror="bad">');
+    assert.equal(h.form.submit.disabled, true, "An accepted search cannot allocate another copy after failure");
+  }
+});
+
+test("search-copy cancellation before its acknowledgement or after publication prevents selection", async () => {
+  for (const timing of ["before-ack", "after-ack", "terminal-cancel-requested"]) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit();
+    if (timing === "before-ack") h.run("cancelRunSnapshotSearchCopyIntent('def1234567')");
+    h.ack(); await task;
+    if (timing === "after-ack") h.run("cancelRunSnapshotSearchCopyIntent('def1234567')");
+    await h.completeSearchCopy(timing === "terminal-cancel-requested" ? {cancelRequested: true} : {});
+    assert.equal(h.requests.length, 2); assert.equal(h.state.active, profiles[0]);
+    assert.match(h.form.output.textContent, /Текущий выбор сборки сохранён/);
+  }
+  const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+  const intent = h.run("buildSelectionIntent"); h.run("cancelRunSnapshotSearchCopyIntent('1234567890')");
+  assert.equal(h.run("buildSelectionIntent"), intent, "Cancelling a different copy cannot invalidate this selection");
+});
+
+test("search-copy completion preserves newer dialog, navigation, profile and selection intent", async () => {
+  for (const timing of ["before-ack", "after-ack"]) for (const change of ["closed", "replaced", "navigation", "active", "aba", "capability"]) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit();
+    const alter = () => {
+      if (change === "closed") h.dialog.open = false;
+      if (change === "replaced") h.replace();
+      if (change === "navigation") h.run("navigationRequest++; view = 'settings'");
+      if (change === "active") h.state.active = profiles[1];
+      if (change === "aba") h.run("buildSelectionIntent += 2");
+      if (change === "capability") h.state.runSnapshots.candidateCopy = "future";
+    };
+    if (timing === "before-ack") alter(); h.ack(); await task;
+    if (timing === "after-ack") alter(); await h.completeSearchCopy();
+    assert.equal(h.requests.length, 2, timing + " / " + change);
+    assert.deepEqual(h.navigations, []);
+  }
+});
+
+test("a newer ordinary selection still awaiting its reply prevents selection of the search copy", async () => {
+  const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+  const selection = h.selectHome(profiles[1]); await flush();
+  await h.completeSearchCopy();
+  assert.equal(h.requests.length, 3);
+  h.context.refreshEffect = () => {h.state.active = profiles[1];}; h.requests[2].resolve({ok: true}); await selection;
+  assert.equal(h.state.active, profiles[1]); assert.equal(h.run("selectingBuild"), false);
+});
+
+test("a lost acknowledgement can replay the same copy without selecting, navigating or replacing a job", async () => {
+  const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit();
+  h.requests[1].reject(Error("Lost acknowledgement")); await task;
+  assert.equal(h.form.submit.disabled, false);
+  h.state.profiles.push({id: searchCopyId, name: "Already created", version: "1.20.1", loader: "fabric"});
+  const generation = h.run("acceptedJobGeneration"), previousJob = h.run("lastJob");
+  const retry = h.submit(); h.ack({replayed: true}); await retry;
+  assert.equal(h.run("acceptedJobGeneration"), generation); assert.equal(h.run("lastJob"), previousJob);
+  assert.equal(h.run("pendingRunSnapshotCopy"), null);
+  assert.equal(h.requests.length, 3); assert.equal(h.state.profiles.length, 3);
+  assert.deepEqual(h.requests[1].data, h.requests[2].data);
+  assert.equal(h.state.active, profiles[0]); assert.deepEqual(h.navigations, []);
+  assert.equal(h.form.submit.disabled, true); assert.match(h.form.output.textContent, /уже запрошено/);
+});
+
+test("a superseded fresh or replayed copy acknowledgement cannot reclaim a newer job", async () => {
+  for (const replayed of [false, true]) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit();
+    h.run("acceptedJobGeneration++; lastJob = 'fed1234567'; state.job = {id: 'fed1234567', busy: true, kind: 'other'}");
+    const generation = h.run("acceptedJobGeneration"); h.ack({replayed}); await task;
+    assert.equal(h.run("acceptedJobGeneration"), generation); assert.equal(h.run("lastJob"), "fed1234567");
+    assert.equal(h.run("pendingRunSnapshotCopy"), null);
+    assert.equal(h.requests.length, 2); assert.equal(h.form.submit.disabled, true);
+    assert.match(h.form.output.textContent, /уже запрошено/);
+  }
+});
+
+test("observing a different job releases a search-copy follow-up without changing another dialog", async () => {
+  for (const replace of [false, true]) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const form = h.form, task = h.submit(); h.ack(); await task;
+    if (replace) h.replace();
+    h.run("observeProgress({id: 'fed1234567', busy: true, kind: 'other'})"); await flush();
+    assert.equal(h.run("pendingRunSnapshotCopy"), null); assert.equal(h.requests.length, 2);
+    if (!replace) assert.match(form.output.textContent, /уже запрошено/);
+    assert.deepEqual(h.navigations, []);
+  }
+});
+
+test("search-copy selection refresh retries never resend the accepted ordinary select", async () => {
+  const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+  const completion = h.completeSearchCopy();
+  h.context.refreshFailure = Error("State unavailable"); h.requests[2].resolve({ok: true});
+  await assert.rejects(completion, /State unavailable/);
+  assert.equal(h.run("pendingRunSnapshotCopy.selected"), true);
+  assert.equal(h.run("pendingRunSnapshotCopy.finishing"), false);
+  h.context.refreshFailure = null; h.context.refreshEffect = () => {h.state.active = searchCopyId;};
+  await h.completeSearchCopy();
+  assert.equal(h.requests.length, 3); assert.equal(h.state.active, searchCopyId);
+  assert.equal(h.run("pendingRunSnapshotCopy"), null); assert.equal(h.refreshes, 2);
+});
+
+test("search-copy select failure is not retried and a replacement dialog survives an accepted choice", async () => {
+  for (const fails of [false, true]) {
+    const h = await searchCopyHarness(); await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+    const completion = h.completeSearchCopy();
+    if (fails) h.requests[2].reject(Error("Select failed"));
+    else { h.replace(); h.context.refreshEffect = () => {h.state.active = searchCopyId;}; h.requests[2].resolve({ok: true}); }
+    await completion; await h.completeSearchCopy();
+    assert.equal(h.requests.length, 3); assert.equal(h.run("selectingBuild"), false);
+    assert.equal(h.run("pendingRunSnapshotCopy"), null); assert.deepEqual(h.navigations, []);
+    if (fails) assert.equal(h.form.output.textContent, "Select failed"); else assert.equal(h.dialog.open, true);
+  }
+});
+
+test("an instantly completed search copy survives the real poll refresh retry and selects only once", async () => {
+  const h = await searchCopyHarness(); await h.openSearchCopy();
+  h.run("tick = productionTick"); h.context.refreshFailure = Error("Full state unavailable");
+  const submission = h.submit(); h.ack(); await flush();
+  assert.equal(h.requests[2].url, "/api/job");
+  h.requests[2].resolve(searchCopyJob()); await submission;
+  assert.equal(h.run("pendingRunSnapshotCopy.copyId"), searchCopyId);
+  assert.equal(h.form.submit.disabled, true);
+  assert.equal(h.requests.length, 3);
+  h.context.refreshFailure = null;
+  h.context.refreshEffect = () => {
+    if (!h.state.profiles.some(p => p.id === searchCopyId))
+      h.state.profiles.push({id: searchCopyId, name: "Created copy", version: "1.20.1", loader: "fabric"});
+  };
+  const retry = h.run("tick()"); h.requests[3].resolve(searchCopyJob()); await flush();
+  assert.deepEqual(h.requests[4].data, {action: "select", id: searchCopyId});
+  h.context.refreshEffect = () => {h.state.active = searchCopyId;}; h.requests[4].resolve({ok: true}); await retry;
+  assert.equal(h.run("pendingRunSnapshotCopy"), null); assert.equal(h.state.active, searchCopyId);
+  assert.match(h.form.output.textContent, /Сборка создана и выбрана/);
+  const again = h.run("tick()"); h.requests[5].resolve(searchCopyJob()); await again;
+  assert.equal(h.requests.filter(r => r.data?.action === "select").length, 1);
+  assert.equal(h.form.submit.disabled, true); assert.equal(h.dialog.open, true);
 });

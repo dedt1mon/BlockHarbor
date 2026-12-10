@@ -302,6 +302,7 @@ class RunSnapshots:
                 continue  # A malformed/stale external coordinator record grants nothing.
         return {"phase": "M1a", "preparation": "local-copy-v1", "candidates": "local-profiles-v1",
                 "candidateSelection": "rechecked-local-v1",
+                "candidateCopy": "search-bound-local-v1",
                 "shareable": False, "compatibility": "unconfirmed",
                 "runs": sorted(rows, key=lambda row: (row["profile"], row["slot"], row["runId"]))}
 

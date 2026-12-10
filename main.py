@@ -1301,6 +1301,89 @@ class App:
                               job_data={"kind": "run-snapshot-copy", "sourceRunId": run_id,
                                         "sourceSnapshotId": snapshot_id, "copyId": copy_id})
 
+    def start_run_snapshot_search_copy(self, params):
+        """Authorize one separate copy from this window's successful search.
+
+        The accepted job/copy ID is retained with the search, so retrying an
+        uncertain acknowledgement cannot allocate a second profile. Recovery
+        remains an explicit journal action; replay never starts another worker.
+        """
+        if self.run_snapshots is None or self.snapshot_copies is None:
+            raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"searchJob", "snapshotId", "name"}
+                or not isinstance(params["searchJob"], str) or not re.fullmatch(r"[a-f0-9]{10}", params["searchJob"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Результат поиска устарел. Повтори поиск.")
+        name = params["name"]
+        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 48
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+            raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
+        search_job, snapshot_id, name = params["searchJob"], params["snapshotId"], name.strip()
+        already = "Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."
+
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                binding = self.run_candidate_search
+                if (not binding or not binding["ready"] or binding["searchJob"] != search_job
+                        or binding["snapshotId"] != snapshot_id):
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+                if binding["profiles"]:
+                    raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
+                claim = binding.get("copy")
+                if claim is not None:
+                    if (claim["name"] == name and self.job["id"] == claim["job"]
+                            and self.job.get("kind") == "run-snapshot-copy"
+                            and self.job.get("copyOperation") == "search"
+                            and self.job.get("copyId") == claim["id"]
+                            and self.job.get("searchJob") == search_job
+                            and self.job.get("sourceSnapshotId") == snapshot_id):
+                        return {"job": claim["job"], "copyId": claim["id"], "replayed": True}
+                    raise ValueError(already)
+            copy_id = secrets.token_hex(16)
+
+            def current():
+                # Called with jobs_lock held; it performs no disk work.
+                if self.run_candidate_search is not binding or not binding["ready"]:
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+
+            def accept(job_id):
+                current()
+                if binding.get("copy") is not None:
+                    raise ValueError(already)
+                binding["copy"] = {"id": copy_id, "name": name, "job": job_id}
+
+            def prepare(status):
+                from launcher import run_manifest, run_materialize
+
+                with self.jobs_lock:
+                    current()
+                try:
+                    # No live source lookup and no browser-supplied manifest.
+                    # The materializer verifies these retained objects again
+                    # before publishing through the ordinary recovery journal.
+                    manifest = run_manifest.read_manifest(self.store.root, snapshot_id)
+                    if manifest != binding["manifest"]:
+                        raise ValueError("Сохранённые файлы для копии недоступны. Повтори поиск.")
+                    lifecycle.check()
+                    with self.jobs_lock:
+                        current()
+                    result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status,
+                                                            copy_id=copy_id, select_on_commit=False)
+                except OSError:
+                    raise ValueError("Сохранённые файлы для копии недоступны. Повтори поиск.") from None
+                # A committed copy is retained even if cancellation arrives
+                # afterwards. Only the UI can make a separate current selection.
+                return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
+                        "createdProfile": result["id"], "sourceSnapshotId": snapshot_id,
+                        "fileCount": result["fileCount"], "byteCount": result["byteCount"]}
+
+            response = self.start_job(prepare, cancellable=True, on_accept=accept,
+                                      job_data={"kind": "run-snapshot-copy", "copyOperation": "search",
+                                                "searchJob": search_job, "sourceSnapshotId": snapshot_id,
+                                                "copyId": copy_id})
+            return {**response, "copyId": copy_id, "replayed": False}
+
     def start_run_snapshot_recovery(self, params, *, discard=False):
         if self.snapshot_copies is None:
             raise ValueError("Создание сборки из снимка доступно в development-сборке.")
@@ -1446,7 +1529,7 @@ class App:
                                         "sourceSnapshotId": snapshot_id, "searchJob": search_job})
 
     def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
-                  cancel_scope=None, on_finish=None):
+                  cancel_scope=None, on_finish=None, on_accept=None):
         self.require_mutations_allowed()
         with self.jobs_lock:
             if self.job["busy"]:
@@ -1454,6 +1537,10 @@ class App:
             if (job_data or {}).get("kind") == "run-snapshot-candidates":
                 self.run_candidate_search = None
             jid = secrets.token_hex(5)
+            if on_accept is not None:
+                # Memory-only acceptance under the same lock as job publication.
+                # The callback must not acquire jobs_lock or perform disk I/O.
+                on_accept(jid)
             self.job = {**(job_data or {}), "id": jid, "busy": True, "ok": True, "message": "Подготовка…"}
             operation_scope = (cancel_scope or lifecycle.CancellationScope()) if cancellable else self.scope
             self.catalog_scope = operation_scope if cancellable else None
@@ -1780,6 +1867,8 @@ class App:
             return {"ok": True, "cancelRequested": scope is not None}
         if action == "createRunSnapshotCopy":
             return self.start_run_snapshot_copy(p)
+        if action == "createRunSnapshotSearchCopy":
+            return self.start_run_snapshot_search_copy(p)
         if action == "resumeRunSnapshotCopy":
             return self.start_run_snapshot_recovery(p)
         if action == "discardRunSnapshotCopy":

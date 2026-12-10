@@ -247,6 +247,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     const operation = {...model.cancel}, key = cancelKey(operation);
     if (cancelling || requestedCancellations.has(key)) return;
     if (operation.type === "run-snapshot-candidate-recheck") globalThis.cancelRunSnapshotCandidateRecheckIntent?.(operation.id);
+    if (operation.type === "run-snapshot-copy") globalThis.cancelRunSnapshotSearchCopyIntent?.(operation.id);
     cancelling = key;
     paint();
     try {

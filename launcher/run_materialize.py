@@ -182,8 +182,9 @@ def _recipe(store, snapshot_id, name, *, check_space=True):
     return manifest, name, _records(manifest, snapshot_id)
 
 
-def create_profile(store, snapshot_id, *, name, status=lambda _message: None, copy_id=None):
-    """Create a journaled independent copy after the caller selects a live run."""
+def create_profile(store, snapshot_id, *, name, status=lambda _message: None, copy_id=None, select_on_commit=True):
+    """Copy retained inputs after the caller authorizes a run or bound search."""
     from .run_copy_recovery import SnapshotCopies
 
-    return SnapshotCopies(store).create(snapshot_id, name=name, status=status, copy_id=copy_id)
+    return SnapshotCopies(store).create(snapshot_id, name=name, status=status, copy_id=copy_id,
+                                        select_on_commit=select_on_commit)

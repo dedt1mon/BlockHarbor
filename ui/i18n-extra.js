@@ -4,6 +4,72 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.": {
+    "en": "The search found matching instances. Choose one or search again.",
+    "de": "Die Suche hat passende Instanzen gefunden. Wähle eine aus oder suche erneut.",
+    "es": "La búsqueda encontró instancias coincidentes. Elige una o vuelve a buscar.",
+    "fr": "La recherche a trouvé des instances correspondantes. Choisis-en une ou relance la recherche.",
+    "pt-BR": "A busca encontrou instâncias correspondentes. Escolha uma ou pesquise novamente.",
+    "pl": "Wyszukiwanie znalazło pasujące instancje. Wybierz jedną lub wyszukaj ponownie.",
+    "zh-CN": "搜索找到了匹配的实例。请选择一个或重新搜索。",
+    "ja": "一致するインスタンスが見つかりました。選択するか、もう一度検索してください。",
+    "ar": "عثر البحث على نسخ متطابقة. اختر إحداها أو ابحث مجدداً."
+  },
+  "Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии.": {
+    "en": "Creation from this search has already been requested. Check your instances and unfinished copies.",
+    "de": "Die Erstellung aus dieser Suche wurde bereits angefordert. Prüfe deine Instanzen und unvollständigen Kopien.",
+    "es": "Ya se solicitó la creación desde esta búsqueda. Revisa tus instancias y las copias sin terminar.",
+    "fr": "La création depuis cette recherche a déjà été demandée. Vérifie tes instances et les copies inachevées.",
+    "pt-BR": "A criação a partir desta busca já foi solicitada. Confira suas instâncias e cópias inacabadas.",
+    "pl": "Poproszono już o utworzenie instancji z tego wyszukiwania. Sprawdź instancje i niedokończone kopie.",
+    "zh-CN": "已请求根据此次搜索创建实例。请检查实例和未完成的副本。",
+    "ja": "この検索結果からの作成は既に要求されています。インスタンスと未完了のコピーを確認してください。",
+    "ar": "طُلب الإنشاء من هذا البحث بالفعل. تحقّق من النسخ والنسخ غير المكتملة."
+  },
+  "Сохранённые файлы для копии недоступны. Повтори поиск.": {
+    "en": "The saved files for this copy are unavailable. Search again.",
+    "de": "Die gespeicherten Dateien für diese Kopie sind nicht verfügbar. Suche erneut.",
+    "es": "Los archivos guardados para esta copia no están disponibles. Vuelve a buscar.",
+    "fr": "Les fichiers enregistrés pour cette copie sont indisponibles. Relance la recherche.",
+    "pt-BR": "Os arquivos salvos para esta cópia estão indisponíveis. Pesquise novamente.",
+    "pl": "Zapisane pliki tej kopii są niedostępne. Wyszukaj ponownie.",
+    "zh-CN": "此副本所需的已保存文件不可用。请重新搜索。",
+    "ja": "このコピーに必要な保存済みファイルを利用できません。もう一度検索してください。",
+    "ar": "الملفات المحفوظة لهذه النسخة غير متاحة. ابحث مجدداً."
+  },
+  "Не удалось прочитать результат создания сборки.": {
+    "en": "Could not read the instance creation result.",
+    "de": "Das Ergebnis der Instanzerstellung konnte nicht gelesen werden.",
+    "es": "No se pudo leer el resultado de la creación de la instancia.",
+    "fr": "Impossible de lire le résultat de la création de l’instance.",
+    "pt-BR": "Não foi possível ler o resultado da criação da instância.",
+    "pl": "Nie udało się odczytać wyniku tworzenia instancji.",
+    "zh-CN": "无法读取实例创建结果。",
+    "ja": "インスタンスの作成結果を読み取れませんでした。",
+    "ar": "تعذّرت قراءة نتيجة إنشاء النسخة."
+  },
+  "Сборка создана. Текущий выбор сборки сохранён.": {
+    "en": "The instance was created. Your current instance selection was kept.",
+    "de": "Die Instanz wurde erstellt. Deine aktuelle Instanzauswahl wurde beibehalten.",
+    "es": "La instancia se creó. Se conservó la selección actual de instancia.",
+    "fr": "L’instance a été créée. Ton choix d’instance actuel a été conservé.",
+    "pt-BR": "A instância foi criada. Sua seleção atual de instância foi mantida.",
+    "pl": "Utworzono instancję. Zachowano bieżący wybór instancji.",
+    "zh-CN": "实例已创建。已保留当前选择的实例。",
+    "ja": "インスタンスを作成しました。現在選択しているインスタンスは維持されます。",
+    "ar": "أُنشئت النسخة. احتُفظ باختيار النسخة الحالي."
+  },
+  "Сборка создана и выбрана. Запусти её кнопкой «Играть».": {
+    "en": "The instance was created and selected. Start it with Play.",
+    "de": "Die Instanz wurde erstellt und ausgewählt. Starte sie mit Spielen.",
+    "es": "La instancia se creó y seleccionó. Iníciala con Jugar.",
+    "fr": "L’instance a été créée et sélectionnée. Lance-la avec Jouer.",
+    "pt-BR": "A instância foi criada e selecionada. Inicie-a com Jogar.",
+    "pl": "Utworzono i wybrano instancję. Uruchom ją przyciskiem Graj.",
+    "zh-CN": "实例已创建并选中。请点击“开始游戏”启动。",
+    "ja": "インスタンスを作成して選択しました。「プレイ」で起動してください。",
+    "ar": "أُنشئت النسخة وحُدّدت. شغّلها بزر اللعب."
+  },
   "Проверить и выбрать": {
     "en": "Check and select",
     "de": "Prüfen und auswählen",

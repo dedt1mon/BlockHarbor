@@ -233,7 +233,9 @@ async function flushBackgroundNotices() {
 function observeProgress(job) {
   observeBuildRequests(job);
   updateRunSnapshotRecoveryState(job);
+  updateRunSnapshotPreparationState(job);
   if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) pendingRunSnapshotCopy = null;
+  if (pendingRunSnapshotPreparation && job?.id && job.id !== pendingRunSnapshotPreparation.id) pendingRunSnapshotPreparation = null;
   if (pendingRunSnapshotCandidates && job?.id && job.id !== pendingRunSnapshotCandidates.id) {
     const previous = pendingRunSnapshotCandidates;
     pendingRunSnapshotCandidates = null;
@@ -811,9 +813,77 @@ function capturedRunSnapshots() {
 }
 let runSnapshotCopySubmission = false, pendingRunSnapshotCopy = null;
 let runSnapshotCandidatesSubmission = false, pendingRunSnapshotCandidates = null;
+let runSnapshotPreparationSubmission = false, pendingRunSnapshotPreparation = null;
 let runSnapshotRecoverySignature = "";
+let runSnapshotPreparationSignature = "";
 function hasRunSnapshotCopies() {
   return hasRunSnapshots() && state.runSnapshots.preparation === "local-copy-v1";
+}
+function runSnapshotPreparationBusy() {
+  return runSnapshotPreparationSubmission || Boolean(pendingRunSnapshotPreparation);
+}
+function runSnapshotPreparationValue(value = state?.runSnapshotPreparation) {
+  const empty = {format: "BlockHarborSnapshotPreparation/1", item: null};
+  if (!hasRunSnapshotCopies() || value === undefined) return empty;
+  const bad = () => ({...empty, error: true});
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const keys = (item, names) => object(item) && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key));
+  const text = (item, limit, minimum = 0) => typeof item === "string" && Array.from(item).length >= minimum &&
+    Array.from(item).length <= limit && !/[\u0000-\u001f\u007f]/.test(item);
+  if (!keys(value, ["format", "item"]) || value.format !== empty.format) return bad();
+  if (value.item === null) return empty;
+  const item = value.item;
+  if (!keys(item, ["profileId", "name", "snapshotId", "runtime", "canPrepare", "message"]) ||
+      typeof item.profileId !== "string" || !/^[a-f0-9]{32}$/.test(item.profileId) ||
+      typeof item.snapshotId !== "string" || !/^[a-f0-9]{64}$/.test(item.snapshotId) ||
+      !text(item.name, 48, 1) || !item.name.trim() || typeof item.canPrepare !== "boolean" || !text(item.message, 300) ||
+      !keys(item.runtime, ["minecraft", "loader", "loaderVersion"]) || !text(item.runtime.minecraft, 150, 1) ||
+      !["vanilla", "fabric", "quilt", "forge", "neoforge", "bta", "cleanroom"].includes(item.runtime.loader) ||
+      !(text(item.runtime.loaderVersion, 150, 1) || item.runtime.loader === "vanilla" && item.runtime.loaderVersion === null)) return bad();
+  // A job poll may still describe the former selection while a user changes
+  // the profile selector. It must never put its action onto the new profile.
+  return item.profileId === state.active ? value : empty;
+}
+function runSnapshotPreparationMarkup(preparation = runSnapshotPreparationValue()) {
+  if (preparation.error) return '<p class="note" role="status">' + esc(bhAppText("Не удалось прочитать состояние подготовки Minecraft.")) + '</p>';
+  const item = preparation.item;
+  if (!item) return "";
+  const disabled = !item.canPrepare || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+    Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
+  return '<section class="run-snapshot-preparation" aria-labelledby="runSnapshotPreparationTitle"><h4 id="runSnapshotPreparationTitle">' +
+    esc(bhAppText("Подготовка выбранной копии")) + '</h4><strong>' + esc(item.name) + '</strong><p class="run-snapshot-meta">' +
+    esc(runSnapshotRuntime(item)) + '</p>' + (item.message ? '<p class="note">' + esc(bhAppText(item.message)) + '</p>' : '') +
+    '<div class="actions"><button type="button" class="btn" data-run-snapshot-prepare="' + item.profileId +
+    '" data-snapshot-id="' + item.snapshotId + '"' + (disabled ? ' disabled' : '') + '>' +
+    ic("download") + esc(bhAppText("Подготовить Minecraft")) + '</button></div></section>';
+}
+function updateRunSnapshotPreparationState(job) {
+  if (!hasRunSnapshotCopies()) return;
+  if (job && Object.hasOwn(job, "runSnapshotPreparation")) state.runSnapshotPreparation = job.runSnapshotPreparation;
+  const preparation = runSnapshotPreparationValue(), signature = JSON.stringify(preparation);
+  if (signature === runSnapshotPreparationSignature) return;
+  runSnapshotPreparationSignature = signature;
+  const host = document.querySelector('[data-run-snapshot-preparation-root]');
+  if (view === "friends" && host) host.innerHTML = runSnapshotPreparationMarkup(preparation);
+}
+async function prepareRunSnapshotCopy(profileId, snapshotId) {
+  const item = runSnapshotPreparationValue().item;
+  if (!item || !item.canPrepare || item.profileId !== profileId || item.snapshotId !== snapshotId ||
+      runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      pendingRunSnapshotCopy || pendingRunSnapshotCandidates || state.job?.busy) return;
+  runSnapshotPreparationSubmission = true;
+  updateRunSnapshotCopyButtons();
+  try {
+    await runJob("prepareRunSnapshotCopy", {profileId, snapshotId});
+  } catch (error) {
+    notice(error.message || bhAppText("Не удалось начать подготовку Minecraft."), true);
+  } finally {
+    runSnapshotPreparationSubmission = false;
+    updateRunSnapshotCopyButtons();
+  }
+}
+function finishRunSnapshotPreparation(job) {
+  if (pendingRunSnapshotPreparation?.id === job.id) pendingRunSnapshotPreparation = null;
 }
 function runSnapshotPendingCopies(value = state?.runSnapshotCopies) {
   const empty = {format: "BlockHarborPendingCopies/1", busy: false, items: [], message: ""};
@@ -842,7 +912,7 @@ function runSnapshotPendingCopies(value = state?.runSnapshotCopies) {
 }
 function runSnapshotRecoveryMarkup(pending = runSnapshotPendingCopies()) {
   if (!pending.items.length && !pending.message) return "";
-  const disabled = pending.busy || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+  const disabled = pending.busy || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
     Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
   const states = {interrupted: "Создание прервано", cancelling: "Отмена не завершена", blocked: "Нужна проверка данных"};
   return '<section class="run-copy-recovery" aria-labelledby="runCopyRecoveryTitle"><h4 id="runCopyRecoveryTitle">' +
@@ -868,7 +938,7 @@ function updateRunSnapshotRecoveryState(job) {
   if (view === "friends" && host) host.innerHTML = runSnapshotRecoveryMarkup(pending);
 }
 async function recoverRunSnapshotCopy(copyId, discard = false) {
-  if (!hasRunSnapshotCopies() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+  if (!hasRunSnapshotCopies() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
       pendingRunSnapshotCopy || pendingRunSnapshotCandidates || state.job?.busy) return;
   const pending = runSnapshotPendingCopies(), item = pending.items.find(row => row.id === copyId);
   if (pending.busy || !item || !(discard ? item.canCancel : item.canResume)) return;
@@ -907,21 +977,27 @@ function updateRunSnapshotCopyButtons() {
   const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
   for (const button of document.querySelectorAll('[data-run-snapshot-copy]')) {
     const row = rows.get(button.dataset.runSnapshotCopy);
-    button.disabled = runSnapshotCopySubmission || runSnapshotCandidatesSubmission || Boolean(pendingRunSnapshotCopy) || Boolean(state?.job?.busy) ||
+    button.disabled = runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || Boolean(pendingRunSnapshotCopy) || Boolean(state?.job?.busy) ||
       !runSnapshotCanCopy(row) || row.snapshotId !== button.dataset.snapshotId;
   }
   for (const button of document.querySelectorAll('[data-run-candidates]')) {
     const row = rows.get(button.dataset.runCandidates);
-    button.disabled = runSnapshotCandidatesSubmission || runSnapshotCopySubmission || Boolean(pendingRunSnapshotCandidates) ||
+    button.disabled = runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || runSnapshotCopySubmission || Boolean(pendingRunSnapshotCandidates) ||
       Boolean(pendingRunSnapshotCopy) || Boolean(state?.job?.busy) || !hasRunSnapshotCandidates() ||
       !runSnapshotCanCopy(row) || row.snapshotId !== button.dataset.snapshotId;
   }
   const pending = runSnapshotPendingCopies(), copies = new Map(pending.items.map(item => [item.id, item]));
   for (const button of document.querySelectorAll('[data-run-copy-resume], [data-run-copy-discard]')) {
     const discard = Boolean(button.dataset.runCopyDiscard), item = copies.get(discard ? button.dataset.runCopyDiscard : button.dataset.runCopyResume);
-    button.disabled = pending.busy || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+    button.disabled = pending.busy || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
       Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy) ||
       !item || !(discard ? item.canCancel : item.canResume);
+  }
+  const preparation = runSnapshotPreparationValue().item;
+  for (const button of document.querySelectorAll('[data-run-snapshot-prepare]')) {
+    button.disabled = runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy) ||
+      !preparation?.canPrepare || preparation.profileId !== button.dataset.runSnapshotPrepare || preparation.snapshotId !== button.dataset.snapshotId;
   }
 }
 function runSnapshotNotice() {
@@ -939,11 +1015,11 @@ function runSnapshotsPanel() {
     const copy = hasRunSnapshotCopies() ? '<div class="run-snapshot-copy-actions"><button type="button" class="btn" data-run-snapshot-copy="' +
       row.runId + '" data-snapshot-id="' + (canCopy ? row.snapshotId : '') + '"' +
       (canCopy ? '' : ' aria-describedby="' + reasonId + '"') +
-      (!canCopy || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || state.job?.busy ? ' disabled' : '') + '>' +
+      (!canCopy || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || state.job?.busy ? ' disabled' : '') + '>' +
       ic("copy") + esc(bhAppText("Создать отдельную сборку")) + '</button>' +
       (hasRunSnapshotCandidates() ? '<button type="button" class="btn" data-run-candidates="' + row.runId +
         '" data-snapshot-id="' + (canCopy ? row.snapshotId : '') + '"' +
-        (!canCopy || runSnapshotCandidatesSubmission || runSnapshotCopySubmission || pendingRunSnapshotCandidates ||
+        (!canCopy || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || runSnapshotCopySubmission || pendingRunSnapshotCandidates ||
           pendingRunSnapshotCopy || state.job?.busy ? ' disabled' : '') + '>' + ic("search") +
         esc(bhAppText("Найти среди моих сборок")) + '</button>' : '') +
       (canCopy ? '' : '<p class="note" id="' + reasonId + '">' + esc(runSnapshotCopyReason(row)) + '</p>') + '</div>' : '';
@@ -956,6 +1032,7 @@ function runSnapshotsPanel() {
     '<div class="actions">' + btn("refreshRunSnapshots", esc(bhAppText("Обновить")), "refresh") +
     '<button type="button" class="btn" data-act="compareRunSnapshotsUI"' + (capturedRunSnapshots().length < 2 ? ' disabled' : '') + '>' +
     ic("layers") + esc(bhAppText("Сравнить запуски")) + '</button></div></div>' +
+    '<div data-run-snapshot-preparation-root>' + runSnapshotPreparationMarkup() + '</div>' +
     '<div data-run-copy-recovery-root>' + runSnapshotRecoveryMarkup() + '</div>' +
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
       esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
@@ -964,7 +1041,7 @@ function runSnapshotsPanel() {
 }
 
 function showRunSnapshotCopy(runId, snapshotId) {
-  if (!hasRunSnapshotCopies() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy) return;
+  if (!hasRunSnapshotCopies() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy) return;
   const row = runSnapshotRows().find(value => value.runId === runId);
   if (!runSnapshotCanCopy(row) || row.snapshotId !== snapshotId)
     return notice(bhAppText("Запуск или его снимок изменился. Обнови список запусков."), true);
@@ -992,7 +1069,7 @@ function showRunSnapshotCopy(runId, snapshotId) {
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (runSnapshotCopySubmission || pendingRunSnapshotCopy || submit.disabled || !current()) return;
+    if (runSnapshotPreparationBusy() || runSnapshotCopySubmission || pendingRunSnapshotCopy || submit.disabled || !current()) return;
     output.hidden = true;
     output.textContent = "";
     const name = input.value.trim(), navigation = navigationRequest;
@@ -1119,7 +1196,7 @@ function runSnapshotCandidatesMarkup(report, snapshotId) {
     (rows ? '<ul class="run-candidate-list">' + rows + '</ul>' : '<p>' + esc(bhAppText("Местных сборок пока нет.")) + '</p>');
 }
 function showRunSnapshotCandidates(runId, snapshotId) {
-  if (!hasRunSnapshotCandidates() || runSnapshotCandidatesSubmission || pendingRunSnapshotCandidates || runSnapshotCopySubmission || pendingRunSnapshotCopy) return;
+  if (!hasRunSnapshotCandidates() || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || pendingRunSnapshotCandidates || runSnapshotCopySubmission || pendingRunSnapshotCopy) return;
   const row = runSnapshotRows().find(value => value.runId === runId);
   if (!runSnapshotCanCopy(row) || row.snapshotId !== snapshotId)
     return notice(bhAppText("Запуск или его снимок изменился. Обнови список запусков."), true);
@@ -1159,7 +1236,7 @@ function showRunSnapshotCandidates(runId, snapshotId) {
   };
   const search = async event => {
     event?.preventDefault();
-    if (!current() || submit.disabled || runSnapshotCandidatesSubmission || pendingRunSnapshotCandidates) return;
+    if (!current() || submit.disabled || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || pendingRunSnapshotCandidates) return;
     status.hidden = false;
     output.hidden = true;
     output.textContent = "";
@@ -1791,9 +1868,10 @@ function createBox(preferredLoader = "forge") {
 async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const j = await act(action, data);
-  if (["createRunSnapshotCopy", "resumeRunSnapshotCopy", "discardRunSnapshotCopy", "findRunSnapshotCandidates"].includes(action) &&
+  if (["createRunSnapshotCopy", "resumeRunSnapshotCopy", "discardRunSnapshotCopy", "prepareRunSnapshotCopy", "findRunSnapshotCandidates"].includes(action) &&
       (!j || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job)))
-    throw Error(action === "findRunSnapshotCandidates" ? bhAppText("Не удалось начать поиск сборок.") : bhAppText("Не удалось начать создание сборки."));
+    throw Error(action === "findRunSnapshotCandidates" ? bhAppText("Не удалось начать поиск сборок.")
+      : action === "prepareRunSnapshotCopy" ? bhAppText("Не удалось начать подготовку Minecraft.") : bhAppText("Не удалось начать создание сборки."));
   acceptedJobGeneration++;
   lastJob = j.job;
   window.DownloadProgressUI?.remember(j.job, action);
@@ -1806,6 +1884,8 @@ async function runJob(action, data = {}, ui = {}) {
     // Keep the current view and any dialog opened while acceptance was pending.
     pendingRunSnapshotCopy = {id: j.job, snapshotId: ui.snapshotId, copyId: data.copyId, follow: false};
   } else pendingRunSnapshotCopy = null;
+  pendingRunSnapshotPreparation = action === "prepareRunSnapshotCopy"
+    ? {id: j.job, profileId: data.profileId, snapshotId: data.snapshotId} : null;
   if (action === "findRunSnapshotCandidates") {
     pendingRunSnapshotCandidates = {id: j.job, snapshotId: data.snapshotId, follow: Boolean(ui.isCurrent?.()), finish: ui.finish};
   } else pendingRunSnapshotCandidates = null;
@@ -1903,7 +1983,7 @@ async function tick(wake = false) {
     if (j.busy) {
       lastJob = j.id;
       notice(j.message, false, true);
-    } else if (j.id && (lastJob === j.id || pendingRunSnapshotCopy?.id === j.id || pendingRunSnapshotCandidates?.id === j.id)) {
+    } else if (j.id && (lastJob === j.id || pendingRunSnapshotCopy?.id === j.id || pendingRunSnapshotCandidates?.id === j.id || pendingRunSnapshotPreparation?.id === j.id)) {
       // Keep a completed copy pending until its full profile refresh succeeds.
       // A transient /api/state failure must be retryable on the next job poll.
       const firstCompletion = lastJob === j.id;
@@ -1936,6 +2016,7 @@ async function tick(wake = false) {
       if (generation !== acceptedJobGeneration) return;
       finishRunSnapshotCopy(j);
       finishRunSnapshotCandidates(j);
+      finishRunSnapshotPreparation(j);
       if (pendingBuild && j.id === pendingBuild.id) {
         const { form, destination } = pendingBuild;
         pendingBuild = null;
@@ -2366,6 +2447,7 @@ document.addEventListener("click", async (e) => {
       return await navigateFresh("addons");
     }
     if (el.dataset.runSnapshotCopy) return showRunSnapshotCopy(el.dataset.runSnapshotCopy, el.dataset.snapshotId);
+    if (el.dataset.runSnapshotPrepare) return await prepareRunSnapshotCopy(el.dataset.runSnapshotPrepare, el.dataset.snapshotId);
     if (el.dataset.runCopyResume) return await recoverRunSnapshotCopy(el.dataset.runCopyResume);
     if (el.dataset.runCopyDiscard) return await recoverRunSnapshotCopy(el.dataset.runCopyDiscard, true);
     if (el.dataset.runCandidates) return showRunSnapshotCandidates(el.dataset.runCandidates, el.dataset.snapshotId);

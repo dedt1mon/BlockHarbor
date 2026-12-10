@@ -227,10 +227,13 @@ class App:
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
         self.run_snapshots = RunSnapshots(root) if product.profile().development else None
         self.snapshot_copies = None
+        self.snapshot_preparation = None
         if self.run_snapshots is not None:
             from launcher import execution_lifecycle
             from launcher.run_copy_recovery import SnapshotCopies
+            from launcher.run_preparation import SnapshotPreparation
             self.snapshot_copies = SnapshotCopies(self.store)
+            self.snapshot_preparation = SnapshotPreparation(self.store)
             self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
         self.game_started_at = {}
         self.process_lock = threading.Lock()
@@ -738,6 +741,7 @@ class App:
             **({"runSnapshots": self.run_snapshots.state(self.coordinator.active_runs())}
                if self.run_snapshots is not None else {}),
             **({"runSnapshotCopies": job["runSnapshotCopies"]} if "runSnapshotCopies" in job else {}),
+            **({"runSnapshotPreparation": job["runSnapshotPreparation"]} if "runSnapshotPreparation" in job else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -1134,6 +1138,17 @@ class App:
                 **system_messages.translate_field(copies, "message", language),
                 "items": [system_messages.translate_field(item, "message", language) for item in copies["items"]],
             }
+        if self.snapshot_preparation is not None:
+            profile_id = self.store.get("active")
+            preparation = self.snapshot_preparation.state(
+                profile_id, busy=self._snapshot_preparation_busy(profile_id) if profile_id else False,
+                mode=self.store.get("mode", "local"),
+            )
+            snapshot["runSnapshotPreparation"] = {
+                **preparation,
+                "item": system_messages.translate_field(preparation["item"], "message", language)
+                if preparation["item"] is not None else None,
+            }
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1314,6 +1329,37 @@ class App:
                               job_data={"kind": "run-snapshot-copy", "copyId": copy_id,
                                         **({"copyOperation": "discard"} if discard else {})})
 
+    def _snapshot_preparation_busy(self, profile_id):
+        if self.profile_running(profile_id) or profile_id in self.care.recovery_errors:
+            return True
+        try:
+            self._require_execution_idle(profile_id)
+        except ValueError:
+            return True
+        return False
+
+    def start_run_snapshot_preparation(self, params):
+        if self.snapshot_preparation is None:
+            raise ValueError("Подготовка Minecraft для копии доступна в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"profileId", "snapshotId"}
+                or not isinstance(params["profileId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["profileId"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Для подготовки выбери актуальную копию сборки из снимка.")
+        profile_id, snapshot_id = params["profileId"], params["snapshotId"]
+
+        def busy(pid):
+            if pid in self.care.recovery_errors:
+                raise ValueError(self.care.recovery_errors[pid])
+            return self._snapshot_preparation_busy(pid)
+
+        def prepare(status):
+            result = self.snapshot_preparation.prepare(profile_id, snapshot_id, status=status, busy=busy)
+            return {"ok": True, "message": "Minecraft подготовлен. Сборку можно запустить кнопкой «Играть».", **result}
+
+        return self.start_job(prepare, profile=profile_id, cancellable=True,
+                              job_data={"kind": "run-snapshot-prepare", "profileId": profile_id,
+                                        "sourceSnapshotId": snapshot_id})
+
     def start_run_snapshot_candidates(self, params):
         """Queue a read-only comparison with the source resolved in the worker."""
         if self.run_snapshots is None:
@@ -1401,6 +1447,7 @@ class App:
             except lifecycle.OperationCancelled:
                 cancelled = ("Операция с датапаком отменена." if (job_data or {}).get("kind", "").startswith("datapack-")
                              else "Создание отдельной сборки отменено." if (job_data or {}).get("kind") == "run-snapshot-copy"
+                             else "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены." if (job_data or {}).get("kind") == "run-snapshot-prepare"
                              else "Поиск местных сборок отменён." if (job_data or {}).get("kind") == "run-snapshot-candidates"
                              else "Установка отменена. Уже установленные группы сохранены.")
                 final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else cancelled, "ok": False, "busy": False, "cancelled": True}
@@ -1636,6 +1683,23 @@ class App:
             return self.start_run_snapshot_recovery(p)
         if action == "discardRunSnapshotCopy":
             return self.start_run_snapshot_recovery(p, discard=True)
+        if action == "prepareRunSnapshotCopy":
+            return self.start_run_snapshot_preparation(p)
+        if action == "cancelRunSnapshotPreparation":
+            if self.snapshot_preparation is None:
+                raise ValueError("Подготовка Minecraft для копии доступна в development-сборке.")
+            if (not isinstance(p, dict) or set(p) != {"job"}
+                    or not isinstance(p["job"], str) or not re.fullmatch(r"[a-f0-9]{10}", p["job"])):
+                raise ValueError("Укажи точную операцию подготовки Minecraft.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-prepare":
+                    raise ValueError("Эта подготовка уже завершена или заменена новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
         if action == "cancelRunSnapshotCopy":
             if self.run_snapshots is None:
                 raise ValueError("Создание сборки из снимка доступно в development-сборке.")

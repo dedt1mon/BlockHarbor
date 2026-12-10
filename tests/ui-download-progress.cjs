@@ -199,6 +199,60 @@ test("discarding an interrupted snapshot copy stays visible without another canc
   assert.deepEqual(h.calls, []);
 });
 
+test("Minecraft preparation owns progress and cancellation instead of an unrelated transfer", async () => {
+  const h = harness();
+  const job = snapshot({id: "prepare-a", kind: "run-snapshot-prepare", busy: true, cancellable: true,
+    message: "Проверяем выбранные файлы…", contentTransfers: {tasks: [transfer()]}});
+  h.ui.observe(job);
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-title]"].textContent, "Подготовка Minecraft");
+  assert.equal(h.fields["[data-download-message]"].textContent, job.message);
+  assert.equal(h.fields.progress.value, undefined);
+  assert.equal(h.fields["[data-download-details]"].hidden, true);
+  await h.click("[data-download-cancel]");
+  await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [{action: "cancelRunSnapshotPreparation", params: {job: "prepare-a"}}]);
+  h.ui.observe({...job, cancelRequested: true, message: "Отменяем…"});
+  assert.equal(h.panel.hidden, false);
+  assert.equal(h.fields["[data-download-cancel]"].disabled, true);
+  h.ui.observe({...job, busy: false, cancelled: true, contentTransfers: {tasks: []}});
+  assert.equal(h.panel.hidden, true);
+  assert.deepEqual(h.navigations, []);
+});
+
+test("Minecraft preparation uses only explicit own stage counters", () => {
+  const h = harness(), job = snapshot({id: "prepare-a", kind: "run-snapshot-prepare", busy: true, cancellable: true});
+  h.ui.observe({...job, message: "Подготовка файлов Minecraft и Java · 3 МБ / 12 МБ · client.jar"});
+  assert.equal(h.fields.progress.value, 3 * 1024 ** 2);
+  assert.equal(h.fields.progress.max, 12 * 1024 ** 2);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "25%");
+  h.ui.observe({...job, message: "Проверяем папку 1/4 и NeoForge 21.1.267"});
+  assert.equal(h.fields.progress.value, undefined);
+  assert.equal(h.fields["[data-download-percent]"].textContent, "Подготовка…");
+});
+
+test("failed preparation cancellation permits retry and a late reply cannot cancel another job", async () => {
+  const h = harness(), job = snapshot({id: "prepare-a", kind: "run-snapshot-prepare", busy: true, cancellable: true});
+  h.ui.observe(job);
+  h.act = async () => {throw Error("Cancel failed");};
+  await h.click("[data-download-cancel]");
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  let resolve;
+  h.act = () => new Promise(done => {resolve = done;});
+  const pending = h.click("[data-download-cancel]");
+  h.ui.observe({...job, id: "prepare-b"});
+  resolve({ok: true});
+  await pending;
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  h.act = async () => ({ok: true});
+  await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [
+    {action: "cancelRunSnapshotPreparation", params: {job: "prepare-a"}},
+    {action: "cancelRunSnapshotPreparation", params: {job: "prepare-a"}},
+    {action: "cancelRunSnapshotPreparation", params: {job: "prepare-b"}},
+  ]);
+});
+
 test("transfer cancellation errors stay in notification history and allow retry", async () => {
   const h = harness();
   h.ui.observe(snapshot({contentTransfers: {tasks: [transfer()]}}));

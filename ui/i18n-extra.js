@@ -4,6 +4,61 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Не удалось прочитать состояние подготовки Minecraft.": {
+    "en": "Could not read Minecraft preparation status.",
+    "de": "Der Status der Minecraft-Vorbereitung konnte nicht gelesen werden.",
+    "es": "No se pudo leer el estado de preparación de Minecraft.",
+    "fr": "Impossible de lire l’état de préparation de Minecraft.",
+    "pt-BR": "Não foi possível ler o estado de preparação do Minecraft.",
+    "pl": "Nie można odczytać stanu przygotowania Minecrafta.",
+    "zh-CN": "无法读取 Minecraft 准备状态。",
+    "ja": "Minecraft の準備状況を読み取れませんでした。",
+    "ar": "تعذّرت قراءة حالة تجهيز Minecraft."
+  },
+  "Подготовка выбранной копии": {
+    "en": "Prepare the selected copy",
+    "de": "Ausgewählte Kopie vorbereiten",
+    "es": "Preparar la copia seleccionada",
+    "fr": "Préparer la copie sélectionnée",
+    "pt-BR": "Preparar a cópia selecionada",
+    "pl": "Przygotuj wybraną kopię",
+    "zh-CN": "准备所选副本",
+    "ja": "選択したコピーの準備",
+    "ar": "تجهيز النسخة المحددة"
+  },
+  "Подготовить Minecraft": {
+    "en": "Prepare Minecraft",
+    "de": "Minecraft vorbereiten",
+    "es": "Preparar Minecraft",
+    "fr": "Préparer Minecraft",
+    "pt-BR": "Preparar o Minecraft",
+    "pl": "Przygotuj Minecraft",
+    "zh-CN": "准备 Minecraft",
+    "ja": "Minecraft を準備",
+    "ar": "تجهيز Minecraft"
+  },
+  "Подготовка Minecraft": {
+    "en": "Minecraft preparation",
+    "de": "Minecraft-Vorbereitung",
+    "es": "Preparación de Minecraft",
+    "fr": "Préparation de Minecraft",
+    "pt-BR": "Preparação do Minecraft",
+    "pl": "Przygotowanie Minecrafta",
+    "zh-CN": "Minecraft 准备",
+    "ja": "Minecraft の準備",
+    "ar": "تجهيز Minecraft"
+  },
+  "Не удалось начать подготовку Minecraft.": {
+    "en": "Could not start Minecraft preparation.",
+    "de": "Die Minecraft-Vorbereitung konnte nicht gestartet werden.",
+    "es": "No se pudo iniciar la preparación de Minecraft.",
+    "fr": "Impossible de démarrer la préparation de Minecraft.",
+    "pt-BR": "Não foi possível iniciar a preparação do Minecraft.",
+    "pl": "Nie można rozpocząć przygotowania Minecrafta.",
+    "zh-CN": "无法开始准备 Minecraft。",
+    "ja": "Minecraft の準備を開始できませんでした。",
+    "ar": "تعذّر بدء تجهيز Minecraft."
+  },
   "Не удалось прочитать список незавершённых копий.": {
     "en": "Could not read the list of unfinished copies.",
     "de": "Die Liste unvollständiger Kopien konnte nicht gelesen werden.",

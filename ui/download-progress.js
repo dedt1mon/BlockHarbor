@@ -30,7 +30,7 @@ function bhDownloadProgressHtml(parts, ...values) {
   function actionFor(job) { return job?.action || remembered.get(job?.id) || ""; }
   function isContentJob(job) {
     if (!job?.busy) return false;
-    if (["catalog-install", "build-import"].includes(job.kind) || installActions.has(actionFor(job))) return true;
+    if (["catalog-install", "build-import", "run-snapshot-prepare"].includes(job.kind) || installActions.has(actionFor(job))) return true;
     // The game downloader reports its real stage and byte/file counts in this
     // message. Do not turn the complete play/login/game session into progress.
     return preparationActions.has(actionFor(job)) && /^(Скачиваем |Загружаем |Повторяем загрузку |Повтор загрузки |Резервный источник |Устанавливаем Java |Восстанавливаем недостающий файл |Проверяем локальные файлы игры|Подготовка файлов (?:Minecraft и Java|NeoForge)|Подготовка зависимостей NeoForge|Подготовка mappings Minecraft|Готовим гардероб в игре:|Библиотеки(?:[ ·…]|$)|Ресурсы игры(?:[ ·…]|$)|Установка Java(?:[ ·…]|$)|Настраиваем (?:загрузчик|Fabric|Quilt|NeoForge))/.test(job.message || "");
@@ -99,9 +99,12 @@ function bhDownloadProgressHtml(parts, ...values) {
       cancel: job.cancellable || job.cancelRequested ? {type: "run-snapshot-copy", id: job.id,
         label: bhDownloadProgressText("Отменить"), requested: Boolean(job.cancelRequested)} : null,
     };
-    const importing = describeImport(job);
+    const snapshotPreparation = job?.busy && job.kind === "run-snapshot-prepare";
+    const importing = snapshotPreparation ? null : describeImport(job);
     if (importing) return importing;
-    const tasks = tasksFor(job), contentJob = isContentJob(job);
+    // Game preparation reports its own counters in status. An unrelated
+    // transfer must not lend progress or a different cancellation target.
+    const tasks = snapshotPreparation ? [] : tasksFor(job), contentJob = isContentJob(job);
     const task = tasks.find(row => row.category !== "launcher-update" && row.state === "downloading")
       || tasks.find(row => row.category !== "launcher-update")
       || tasks.find(row => row.state === "downloading") || tasks[0];
@@ -111,7 +114,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (!task && !contentJob && !pending && !installingUpdate) return null;
     const catalog = contentJob && job.kind === "catalog-install";
     const result = {
-      title: catalog ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
+      title: snapshotPreparation ? bhDownloadProgressText("Подготовка Minecraft") : catalog ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
       message: contentJob ? job.message || (bhDownloadProgressText("Установка файлов…")) : pending?.message || "",
       metric: "", summary: "", value: null, maximum: 1,
       details: catalog ? "batch" : "",
@@ -145,6 +148,9 @@ function bhDownloadProgressHtml(parts, ...values) {
         type: "catalog", id: job.id, label: (bhDownloadProgressText("Отменить установку")), requested: Boolean(job.cancelRequested),
       };
     }
+    if (snapshotPreparation && (job.cancellable || job.cancelRequested)) result.cancel = {
+      type: "run-snapshot-prepare", id: job.id, label: bhDownloadProgressText("Отменить"), requested: Boolean(job.cancelRequested),
+    };
     if (result.value === null && contentJob) {
       // Preparation emits counters as their own " · value / total" segment.
       // A fraction inside a filename, version or prose is not progress.
@@ -216,6 +222,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (job?.busy && job.kind === "catalog-install") targets.add("catalog:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-copy") targets.add("run-snapshot-copy:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-candidates") targets.add("run-snapshot-candidates:" + job.id);
+    if (job?.busy && job.kind === "run-snapshot-prepare") targets.add("run-snapshot-prepare:" + job.id);
     for (const key of requestedCancellations) if (!targets.has(key)) requestedCancellations.delete(key);
     if (job?.id && !job.busy) remembered.delete(job.id);
     paint();
@@ -240,7 +247,8 @@ function bhDownloadProgressHtml(parts, ...values) {
       }
       const jobAction = operation.type === "catalog" ? "cancelCatalogInstall"
         : operation.type === "run-snapshot-copy" ? "cancelRunSnapshotCopy"
-          : operation.type === "run-snapshot-candidates" ? "cancelRunSnapshotCandidates" : "";
+          : operation.type === "run-snapshot-candidates" ? "cancelRunSnapshotCandidates"
+            : operation.type === "run-snapshot-prepare" ? "cancelRunSnapshotPreparation" : "";
       await act(jobAction || "transferCancel", jobAction ? {job: operation.id} : {id: operation.id});
       requestedCancellations.add(key);
       await tick();

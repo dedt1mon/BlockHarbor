@@ -299,13 +299,14 @@ test("all new UI phrases are translated in every supported locale", () => {
   const recovery = recoveryHarness([pendingCopy(0, {message: ""}),
     pendingCopy(1, {message: "", state: "cancelling", canResume: false}),
     pendingCopy(2, {message: "", state: "blocked", canResume: false})]);
+  const preparation = preparationHarness(preparationItem({message: ""}));
   try {
     for (const {code} of i18n.languages) {
       i18n.setLanguage(code);
       h.context.reply = result({compositionMatch: "unknown", reasons: ["required:unsupported-policy"]});
       h.open();
       const html = h.run("runSnapshotsPanel() + runSnapshotComparisonMarkup(reply)") + h.modals.at(-1).html +
-        recovery.run("runSnapshotRecoveryMarkup()");
+        recovery.run("runSnapshotRecoveryMarkup()") + preparation.run("runSnapshotPreparationMarkup()");
       if (code !== "ru") assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
     }
     const block = source.slice(source.indexOf("function hasRunSnapshots()"), source.indexOf("function friendsView()"));
@@ -759,6 +760,186 @@ test("an immediately completed recovery refreshes profiles, retries state failur
   assert.deepEqual(h.navigations, []);
   assert.equal(h.run("runSnapshotPendingCopies().items.length"), 0, JSON.stringify(h.notices));
   assert.equal(h.notices.filter(([text]) => text === "Recovered").length, 1);
+});
+
+function preparationItem(changes = {}) {
+  return {profileId: profiles[0], name: "Saved copy", snapshotId: hashes[0],
+    runtime: {minecraft: "1.21.1", loader: "neoforge", loaderVersion: "21.1.267"},
+    canPrepare: true, message: "Prepare the game without starting it.", ...changes};
+}
+function preparationHarness(item = preparationItem()) {
+  const h = copyHarness();
+  h.state.runSnapshots.runs = [];
+  h.state.runSnapshotPreparation = {format: "BlockHarborSnapshotPreparation/1", item};
+  h.preparationHost = outputNode();
+  const query = h.context.document.querySelector;
+  h.context.document.querySelector = selector => selector === '[data-run-snapshot-preparation-root]' ? h.preparationHost : query(selector);
+  h.prepare = (profileId = profiles[0], snapshotId = hashes[0]) => {
+    h.context.preparationProfileId = profileId;
+    h.context.preparationSnapshotId = snapshotId;
+    return h.run("prepareRunSnapshotCopy(preparationProfileId, preparationSnapshotId)");
+  };
+  return h;
+}
+
+test("Minecraft preparation belongs to the selected saved copy and needs no live game", () => {
+  const h = preparationHarness(preparationItem({name: '<img src=x onerror="bad()">', message: "<script>bad</script>"}));
+  const html = h.run("runSnapshotsPanel()");
+  assert.match(html, /Подготовка выбранной копии/);
+  assert.match(html, /Подготовить Minecraft/);
+  assert.match(html, /Minecraft 1.21.1 · NeoForge 21.1.267/);
+  assert.match(html, /&lt;img/);
+  assert.match(html, /&lt;script/);
+  assert.doesNotMatch(html, /<img|<script|data-run-snapshot-prepare="[^"]+"[^>]* disabled/);
+  assert.equal(h.requests.length, 0);
+  assert.deepEqual(h.navigations, []);
+  h.state.active = profiles[1];
+  assert.equal(h.run("runSnapshotPreparationMarkup()"), "", "A stale poll must not put the old action on another profile");
+  h.state.active = profiles[0];
+  h.state.runSnapshotPreparation.item = null;
+  assert.equal(h.run("runSnapshotPreparationMarkup()"), "");
+  h.state.runSnapshotPreparation.item = preparationItem();
+  h.state.buildProfile = "stable";
+  assert.equal(h.run("runSnapshotPreparationMarkup()"), "");
+});
+
+test("Minecraft preparation rejects malformed readiness and renders unsupported recipes as disabled text", () => {
+  const h = preparationHarness(), good = () => ({format: "BlockHarborSnapshotPreparation/1", item: preparationItem()});
+  const invalid = [null, {...good(), format: "Future/2"}, {...good(), extra: true},
+    ...[{profileId: "../copy"}, {snapshotId: "bad"}, {name: "x".repeat(49)}, {name: "bad\u007fname"},
+      {message: "x".repeat(301)}, {canPrepare: "yes"}, {path: "private-path"},
+      {runtime: {minecraft: "1.21.1", loader: "neoforge", loaderVersion: null}},
+      {runtime: {minecraft: "x".repeat(151), loader: "neoforge", loaderVersion: "21.1.267"}},
+      {runtime: {minecraft: "1.21.1", loader: "future", loaderVersion: "pin"}},
+    ].map(changes => ({...good(), item: preparationItem(changes)}))];
+  for (const value of invalid) {
+    h.state.runSnapshotPreparation = value;
+    const html = h.run("runSnapshotPreparationMarkup()");
+    assert.match(html, /Не удалось прочитать состояние подготовки Minecraft/);
+    assert.doesNotMatch(html, /data-run-snapshot-prepare|private-path/);
+  }
+  h.state.runSnapshotPreparation = {format: "BlockHarborSnapshotPreparation/1", item: preparationItem({canPrepare: false,
+    runtime: {minecraft: "1.21.1", loader: "vanilla", loaderVersion: null}, message: "Unsupported <script>recipe</script>"})};
+  const html = h.run("runSnapshotPreparationMarkup()");
+  assert.match(html, / disabled/);
+  assert.match(html, /Unsupported &lt;script/);
+  assert.doesNotMatch(html, /<script/);
+});
+
+test("Minecraft preparation sends only the chosen profile and snapshot and prevents duplicate submission", async () => {
+  const h = preparationHarness();
+  const task = h.prepare();
+  await h.prepare();
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.requests[0].data, {action: "prepareRunSnapshotCopy", profileId: profiles[0], snapshotId: hashes[0]});
+  assert.equal(h.run("runSnapshotPreparationSubmission"), true);
+  h.requests[0].resolve({job: "abc1234567"});
+  await task;
+  assert.equal(h.run("pendingRunSnapshotPreparation.profileId"), profiles[0]);
+  assert.equal(h.run("pendingRunSnapshotPreparation.snapshotId"), hashes[0]);
+  assert.equal(h.state.active, profiles[0]);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.dialog.open, false);
+  await h.prepare();
+  assert.equal(h.requests.length, 1);
+});
+
+test("Minecraft preparation refuses stale selection, unavailable capability and other active snapshot work", async () => {
+  const h = preparationHarness();
+  await h.prepare(profiles[1]);
+  await h.prepare(profiles[0], hashes[1]);
+  h.state.runSnapshotPreparation.item.canPrepare = false;
+  await h.prepare();
+  h.state.runSnapshotPreparation.item.canPrepare = true;
+  h.state.job.busy = true;
+  await h.prepare();
+  h.state.job.busy = false;
+  for (const flag of ["runSnapshotCopySubmission", "runSnapshotCandidatesSubmission"]) {
+    h.run(flag + " = true;");
+    await h.prepare();
+    h.run(flag + " = false;");
+  }
+  h.state.buildProfile = "stable";
+  await h.prepare();
+  assert.equal(h.requests.length, 0);
+});
+
+test("a late preparation acceptance preserves a newer selection, view and modal", async () => {
+  const h = preparationHarness(), task = h.prepare();
+  h.state.active = profiles[1];
+  h.dialog.open = true;
+  h.run('view = "settings"; navigationRequest++;');
+  h.requests[0].resolve({job: "abc1234567"});
+  await task;
+  assert.equal(h.state.active, profiles[1]);
+  assert.equal(h.run("view"), "settings");
+  assert.equal(h.dialog.open, true);
+  assert.equal(h.run("pendingRunSnapshotPreparation.profileId"), profiles[0]);
+  assert.deepEqual(h.navigations, []);
+});
+
+test("preparation rejection and malformed acceptance stay text notices and permit explicit retry", async () => {
+  for (const reply of [null, {job: "wrong"}, Error("Preparation unavailable <script>bad</script>")]) {
+    const h = preparationHarness(), task = h.prepare();
+    if (reply instanceof Error) h.requests[0].reject(reply); else h.requests[0].resolve(reply);
+    await task;
+    assert.equal(h.run("runSnapshotPreparationSubmission"), false);
+    assert.equal(h.run("pendingRunSnapshotPreparation"), null);
+    assert.equal(h.notices.length, 1);
+    assert.equal(h.notices[0][1], true);
+    assert.equal(h.state.active, profiles[0]);
+    const retry = h.prepare();
+    assert.equal(h.requests.length, 2);
+    h.requests[1].resolve({job: "abc1234567"});
+    await retry;
+  }
+});
+
+test("an immediately completed preparation retries its full refresh without selecting or launching the old copy", async () => {
+  const h = preparationHarness();
+  const completed = {id: "abc1234567", busy: false, ok: true, kind: "run-snapshot-prepare", preparedProfile: profiles[0],
+    sourceSnapshotId: hashes[0], installedId: "neoforge-21.1.267", message: "Prepared",
+    runSnapshotPreparation: {format: "BlockHarborSnapshotPreparation/1", item: null}};
+  h.run("tick = productionTick;");
+  h.context.refreshFailure = Error("Temporary state failure");
+  const task = h.prepare();
+  h.state.active = profiles[1];
+  h.dialog.open = true;
+  h.run('view = "settings"; navigationRequest++;');
+  h.requests[0].resolve({job: completed.id});
+  await flush();
+  h.requests[1].resolve(completed);
+  await task;
+  assert.equal(h.refreshes, 1);
+  assert.equal(h.run("pendingRunSnapshotPreparation.id"), completed.id);
+  h.context.refreshFailure = null;
+  const retry = h.run("tick()");
+  h.requests[2].resolve(completed);
+  await retry;
+  assert.equal(h.refreshes, 2);
+  assert.equal(h.run("pendingRunSnapshotPreparation"), null);
+  assert.equal(h.state.active, profiles[1]);
+  assert.equal(h.run("view"), "settings");
+  assert.equal(h.dialog.open, true);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.requests.filter(row => row.data?.action === "play").length, 0);
+  assert.equal(h.notices.filter(([message]) => message === "Prepared").length, 1);
+});
+
+test("preparation polling updates only the current copy and never navigates or starts a job", () => {
+  const h = preparationHarness();
+  h.run("updateRunSnapshotPreparationState(state.job)");
+  assert.match(h.preparationHost.innerHTML, /Подготовить Minecraft/);
+  h.context.updatedPreparation = {runSnapshotPreparation: {format: "BlockHarborSnapshotPreparation/1",
+    item: preparationItem({canPrepare: false, message: "Busy elsewhere"})}};
+  h.run("updateRunSnapshotPreparationState(updatedPreparation)");
+  assert.match(h.preparationHost.innerHTML, /Busy elsewhere/);
+  assert.match(h.preparationHost.innerHTML, / disabled/);
+  h.state.active = profiles[1];
+  h.run("updateRunSnapshotPreparationState(updatedPreparation)");
+  assert.equal(h.preparationHost.innerHTML, "");
+  assert.equal(h.requests.length, 0);
+  assert.deepEqual(h.navigations, []);
 });
 
 function candidateRow(index = 0, changes = {}) {

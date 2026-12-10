@@ -843,6 +843,20 @@ def _install_forge(provider, version, coordinate, cache, java, callbacks, metada
     raise AssertionError("unreachable")
 
 
+def _required_install_pin(loader: str, value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = _version_id(value)
+    if loader not in {*META, "forge", "neoforge"}:
+        raise ValueError("Закреплённая версия поддерживается только для Fabric, Quilt, Forge и NeoForge.")
+    return value
+
+
+def _require_install_identity(required, pin, installed, expected) -> None:
+    if required is not None and (pin != required or installed != expected):
+        raise ValueError("Метаданные загрузчика не совпали с выбранной версией.")
+
+
 def _install(
     version: str,
     loader: str,
@@ -850,16 +864,24 @@ def _install(
     instance: Path,
     status: Status,
     official: bool,
+    *,
+    required_loader_version: str | None = None,
 ) -> str:
+    required = _required_install_pin(loader, required_loader_version)
     preparation.cleanup_interrupted_downloads(cache)
     previous = _record(instance)
     same = previous.get("version") == version and previous.get("loader") == loader
+    # An explicitly selected recipe is independent of a missing or modified
+    # instance stamp. Only the legacy path may choose a planned/catalogue pin.
     pin = previous.get("loader_version") if same else None
+    if required is not None:
+        pin = required
     if not pin:
         pin = builtin_mods.planned_pin(instance, version, loader)
     pinned = bool(pin)
     callbacks = _callback(status)
     installed = version
+    required_installed = None
     shared_verified = False
     status(f"Подготовка Minecraft {version} · {loader}")
     if loader == "vanilla" and official:
@@ -872,13 +894,18 @@ def _install(
                 f"Версия {version} отсутствует в официальном списке релизов Minecraft."
             )
     elif loader in META:
+        if required is not None:
+            required_installed = _version_id(f"{loader}-loader-{required}-{version}")
         installed, pin = _meta_profile(cache, version, loader, pin)
+        _require_install_identity(required, pin, installed, required_installed)
     elif loader != "vanilla":
         import minecraft_launcher_lib as mc
 
         provider = mc.mod_loader.get_mod_loader(loader)
         # Keep installed pins usable offline, including imported loader builds.
         pinned_id = _version_id(provider.get_installed_version(version, pin)) if pin else None
+        if required is not None:
+            required_installed = pinned_id
         pinned_ready = bool(
             same and previous.get("cache") == str(cache)
             and previous.get("id") == pinned_id and pinned_id
@@ -908,8 +935,13 @@ def _install(
                 pin = loader_catalog.latest_neoforge(cache, version)
             elif not pinned_ready and loader_catalog._neo_minecraft(pin) != version:
                 raise ValueError(f"NeoForge {pin} несовместим с Minecraft {version}.")
+        # A catalogue/coordinate resolver must not replace the requested pin,
+        # even before any installer or version-specific file is prepared.
+        if required is not None and pin != required:
+            raise ValueError("Метаданные загрузчика не совпали с выбранной версией.")
         pin = _version_id(pin)
         installed = _version_id(provider.get_installed_version(version, pin))
+        _require_install_identity(required, pin, installed, required_installed)
         if not pinned_ready:
             # ZIPs can carry publisher-verified installer inputs. Recheck their
             # authority locally before seeding the shared download cache; never
@@ -956,6 +988,7 @@ def _install(
                     else:
                         provider._base.install(version, str(cache), loader_version=pin, java=str(java), callback=callbacks)
                     lifecycle.check()
+                    _require_install_identity(required, pin, installed, required_installed)
                 except subprocess.CalledProcessError as exc:
                     task = ""
                     if isinstance(exc.cmd, (tuple, list)) and "--task" in exc.cmd:
@@ -1005,6 +1038,11 @@ def _install(
                     f"Загрузка не завершена. Не найден или повреждён файл {missing}. "
                     "Проверь интернет и снова нажми «Играть»."
                 )
+    _require_install_identity(required, pin, installed, required_installed)
+    if required is not None and _cached_loader_profile(cache, installed, version) is None:
+        # A returned ID alone is insufficient: the local profile must describe
+        # that exact installation before a full instance stamp is published.
+        raise ValueError("Метаданные загрузчика не совпали с выбранной версией.")
     java_override = None
     if not official:
         metadata = json.loads(
@@ -1031,10 +1069,17 @@ def _install(
 
 
 def install(
-    version: str, loader: str, cache: Path, instance: Path, status: Status = _quiet
+    version: str, loader: str, cache: Path, instance: Path, status: Status = _quiet,
+    *, required_loader_version: str | None = None,
 ) -> str:
+    """Prepare a local installation, optionally requiring one exact loader pin.
+
+    An explicit pin authorizes no fallback to instance, built-in or catalogue
+    choices. The default retains the existing launch preparation behaviour.
+    """
     lifecycle.check()
     loader = _check(version, loader)
+    required = _required_install_pin(loader, required_loader_version)
     cache = Path(cache).resolve()
     # Reviewed special profiles provide their own complete, pinned recipe.
     # They are never passed to a generic Forge or MultiMC interpreter.
@@ -1045,6 +1090,13 @@ def install(
         from . import cleanroom
         return cleanroom.prepare(cache, Path(instance).resolve(), status)["id"]
     with _install_lock(cache), preparation.job(status, cache=cache) as progress:
+        if required is not None:
+            return _install(
+                version, loader, cache, Path(instance).resolve(), progress, official=False,
+                required_loader_version=required,
+            )
+        # Preserve the exact legacy call shape for existing integrations and
+        # official-launcher callers when no required pin was requested.
         return _install(
             version, loader, cache, Path(instance).resolve(), progress, official=False
         )

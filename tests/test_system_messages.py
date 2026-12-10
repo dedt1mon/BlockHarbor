@@ -132,6 +132,42 @@ class FixedMessageTests(unittest.TestCase):
                         self.assertNotEqual(text, source)
                         self.assertTrue(text.strip())
 
+    def test_snapshot_preparation_status_and_results_have_all_translations(self):
+        messages = (
+            "Закреплённая версия поддерживается только для Fabric, Quilt, Forge и NeoForge.",
+            "Для подготовки нужна отдельная сборка с сохранённым составом запуска.",
+            "Сведения о копии изменились. Обнови список сборок и повтори подготовку.",
+            "Выбранные файлы копии отличаются от сохранённого состава. Подготовка остановлена; файлы сохранены.",
+            "Сохранённый состав или файлы копии недоступны для проверки.",
+            "Подготовка копии пока поддерживает Minecraft 1.21.1 и NeoForge 21.1.267.",
+            "Подготовка копии пока доступна на Windows x64.",
+            "Эта подготовка предназначена для встроенного запуска. Выбери локальный или прямой режим.",
+            "Сборка занята игрой или другой операцией. Дождись её завершения.",
+            "Можно подготовить Minecraft и точную версию загрузчика без запуска игры.",
+            "Установщик не подтвердил требуемую версию Minecraft и загрузчика. Копия сохранена.",
+            "Во время сохранения изменились сведения о сборке. Обе версии сохранены; подготовка не подтверждена.",
+            "Объём проверки копии превышает лимит. Подготовка не завершена.",
+            "Проверяем выбранные файлы копии…",
+            "Подготавливаем Minecraft без запуска игры…",
+            "Повторно проверяем выбранные файлы копии…",
+            "Подготовка Minecraft для копии доступна в development-сборке.",
+            "Для подготовки выбери актуальную копию сборки из снимка.",
+            "Minecraft подготовлен. Сборку можно запустить кнопкой «Играть».",
+            "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены.",
+            "Укажи точную операцию подготовки Minecraft.",
+            "Эта подготовка уже завершена или заменена новой операцией.",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    text = system_messages.translate(source, locale)
+                    self.assertLessEqual(len(text), 300)
+                    if locale == "ru":
+                        self.assertEqual(text, source)
+                    else:
+                        self.assertNotEqual(text, source)
+                        self.assertTrue(text.strip())
+
     def test_local_candidate_search_statuses_and_errors_have_all_translations(self):
         messages = (
             "Поиск по снимку доступен в development-сборке.",

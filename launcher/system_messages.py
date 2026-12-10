@@ -13,6 +13,248 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Закреплённая версия поддерживается только для Fabric, Quilt, Forge и NeoForge.": {
+        "en": "A pinned version is supported only for Fabric, Quilt, Forge and NeoForge.",
+        "de": "Eine festgelegte Version wird nur für Fabric, Quilt, Forge und NeoForge unterstützt.",
+        "es": "Solo Fabric, Quilt, Forge y NeoForge admiten una versión fijada.",
+        "fr": "Une version fixée est prise en charge uniquement pour Fabric, Quilt, Forge et NeoForge.",
+        "pt-BR": "Uma versão fixada é compatível apenas com Fabric, Quilt, Forge e NeoForge.",
+        "pl": "Przypięta wersja jest obsługiwana tylko dla Fabric, Quilt, Forge i NeoForge.",
+        "zh-CN": "仅 Fabric、Quilt、Forge 和 NeoForge 支持固定版本。",
+        "ja": "バージョンの固定に対応しているのは Fabric、Quilt、Forge、NeoForge のみです。",
+        "ar": "يُدعم الإصدار المثبّت فقط مع Fabric وQuilt وForge وNeoForge."
+    },
+    "Для подготовки нужна отдельная сборка с сохранённым составом запуска.": {
+        "en": "Preparation requires a separate instance with a saved launch composition.",
+        "de": "Zur Vorbereitung ist eine eigene Instanz mit gespeicherter Startzusammenstellung erforderlich.",
+        "es": "La preparación requiere una instancia independiente con la composición de inicio guardada.",
+        "fr": "La préparation nécessite une instance séparée dont la composition de lancement est enregistrée.",
+        "pt-BR": "A preparação exige uma instância separada com a composição de inicialização salva.",
+        "pl": "Przygotowanie wymaga osobnej instancji z zapisanym składem uruchomienia.",
+        "zh-CN": "准备需要具有已保存启动组成的独立实例。",
+        "ja": "準備には、起動構成が保存された独立したインスタンスが必要です。",
+        "ar": "يتطلب التجهيز تجميعة منفصلة ذات مكونات تشغيل محفوظة."
+    },
+    "Сведения о копии изменились. Обнови список сборок и повтори подготовку.": {
+        "en": "The copy's details have changed. Refresh the instance list and retry preparation.",
+        "de": "Die Angaben zur Kopie haben sich geändert. Aktualisiere die Instanzliste und wiederhole die Vorbereitung.",
+        "es": "Los datos de la copia han cambiado. Actualiza la lista de instancias y vuelve a intentar la preparación.",
+        "fr": "Les informations de la copie ont changé. Actualise la liste des instances et relance la préparation.",
+        "pt-BR": "Os dados da cópia mudaram. Atualize a lista de instâncias e tente preparar novamente.",
+        "pl": "Dane kopii się zmieniły. Odśwież listę instancji i ponów przygotowanie.",
+        "zh-CN": "副本信息已更改。请刷新实例列表并重新准备。",
+        "ja": "コピーの情報が変更されました。インスタンス一覧を更新して準備をやり直してください。",
+        "ar": "تغيّرت معلومات النسخة. حدّث قائمة التجميعات وأعد التجهيز."
+    },
+    "Выбранные файлы копии отличаются от сохранённого состава. Подготовка остановлена; файлы сохранены.": {
+        "en": "The copy's selected files differ from the saved composition. Preparation stopped; the files have been preserved.",
+        "de": "Die ausgewählten Dateien der Kopie weichen von der gespeicherten Zusammenstellung ab. Die Vorbereitung wurde gestoppt; die Dateien bleiben erhalten.",
+        "es": "Los archivos seleccionados de la copia difieren de la composición guardada. La preparación se detuvo; los archivos se conservaron.",
+        "fr": "Les fichiers sélectionnés de la copie diffèrent de la composition enregistrée. La préparation s’est arrêtée ; les fichiers sont conservés.",
+        "pt-BR": "Os arquivos selecionados da cópia diferem da composição salva. A preparação foi interrompida; os arquivos foram preservados.",
+        "pl": "Wybrane pliki kopii różnią się od zapisanego składu. Przygotowanie zatrzymano; pliki zostały zachowane.",
+        "zh-CN": "副本的所选文件与已保存的组成不同。准备已停止；文件已保留。",
+        "ja": "コピーの選択対象ファイルが保存された構成と異なります。準備を停止しました。ファイルは保持されています。",
+        "ar": "تختلف ملفات النسخة المحددة عن المكونات المحفوظة. توقف التجهيز؛ وتم الاحتفاظ بالملفات."
+    },
+    "Сохранённый состав или файлы копии недоступны для проверки.": {
+        "en": "The saved composition or the copy's files are unavailable for verification.",
+        "de": "Die gespeicherte Zusammenstellung oder die Dateien der Kopie sind für die Prüfung nicht verfügbar.",
+        "es": "La composición guardada o los archivos de la copia no están disponibles para verificar.",
+        "fr": "La composition enregistrée ou les fichiers de la copie sont indisponibles pour la vérification.",
+        "pt-BR": "A composição salva ou os arquivos da cópia estão indisponíveis para verificação.",
+        "pl": "Zapisany skład lub pliki kopii są niedostępne do sprawdzenia.",
+        "zh-CN": "无法验证已保存的组成或副本文件。",
+        "ja": "保存された構成またはコピーのファイルを検証できません。",
+        "ar": "المكونات المحفوظة أو ملفات النسخة غير متاحة للتحقق."
+    },
+    "Подготовка копии пока поддерживает Minecraft 1.21.1 и NeoForge 21.1.267.": {
+        "en": "Copy preparation currently supports Minecraft 1.21.1 with NeoForge 21.1.267.",
+        "de": "Die Vorbereitung von Kopien unterstützt derzeit Minecraft 1.21.1 mit NeoForge 21.1.267.",
+        "es": "La preparación de copias admite por ahora Minecraft 1.21.1 con NeoForge 21.1.267.",
+        "fr": "La préparation de copies prend actuellement en charge Minecraft 1.21.1 avec NeoForge 21.1.267.",
+        "pt-BR": "A preparação de cópias é compatível atualmente com Minecraft 1.21.1 e NeoForge 21.1.267.",
+        "pl": "Przygotowanie kopii obsługuje obecnie Minecraft 1.21.1 z NeoForge 21.1.267.",
+        "zh-CN": "副本准备目前支持 Minecraft 1.21.1 和 NeoForge 21.1.267。",
+        "ja": "コピーの準備は現在 Minecraft 1.21.1 と NeoForge 21.1.267 に対応しています。",
+        "ar": "يدعم تجهيز النسخة حاليًا Minecraft 1.21.1 مع NeoForge 21.1.267."
+    },
+    "Подготовка копии пока доступна на Windows x64.": {
+        "en": "Copy preparation is currently available on Windows x64.",
+        "de": "Die Vorbereitung von Kopien ist derzeit unter Windows x64 verfügbar.",
+        "es": "La preparación de copias está disponible por ahora en Windows x64.",
+        "fr": "La préparation de copies est actuellement disponible sous Windows x64.",
+        "pt-BR": "A preparação de cópias está disponível atualmente no Windows x64.",
+        "pl": "Przygotowanie kopii jest obecnie dostępne na Windows x64.",
+        "zh-CN": "副本准备目前可用于 Windows x64。",
+        "ja": "コピーの準備は現在 Windows x64 で利用できます。",
+        "ar": "يتوفر تجهيز النسخة حاليًا على Windows x64."
+    },
+    "Эта подготовка предназначена для встроенного запуска. Выбери локальный или прямой режим.": {
+        "en": "This preparation is for the built-in launcher. Select local or direct mode.",
+        "de": "Diese Vorbereitung ist für die integrierte Startfunktion vorgesehen. Wähle den lokalen oder direkten Modus.",
+        "es": "Esta preparación es para el inicio integrado. Selecciona el modo local o directo.",
+        "fr": "Cette préparation concerne le lancement intégré. Choisis le mode local ou direct.",
+        "pt-BR": "Esta preparação é para a inicialização integrada. Selecione o modo local ou direto.",
+        "pl": "To przygotowanie dotyczy wbudowanego uruchamiania. Wybierz tryb lokalny lub bezpośredni.",
+        "zh-CN": "此准备功能用于内置启动方式。请选择本地或直接模式。",
+        "ja": "この準備は内蔵ランチャー用です。ローカルまたは直接モードを選択してください。",
+        "ar": "هذا التجهيز مخصص للتشغيل المدمج. اختر الوضع المحلي أو المباشر."
+    },
+    "Сборка занята игрой или другой операцией. Дождись её завершения.": {
+        "en": "The instance is in use by a game or another operation. Wait for it to finish.",
+        "de": "Die Instanz wird von einem Spiel oder einem anderen Vorgang verwendet. Warte, bis dieser beendet ist.",
+        "es": "La instancia está siendo usada por un juego u otra operación. Espera a que termine.",
+        "fr": "L’instance est utilisée par un jeu ou une autre opération. Attends sa fin.",
+        "pt-BR": "A instância está sendo usada por um jogo ou outra operação. Aguarde a conclusão.",
+        "pl": "Instancja jest używana przez grę lub inną operację. Poczekaj na jej zakończenie.",
+        "zh-CN": "实例正被游戏或其他任务使用。请等待其结束。",
+        "ja": "インスタンスはゲームまたは別の処理で使用中です。終了するまでお待ちください。",
+        "ar": "التجميعة قيد الاستخدام بواسطة لعبة أو عملية أخرى. انتظر انتهاءها."
+    },
+    "Можно подготовить Minecraft и точную версию загрузчика без запуска игры.": {
+        "en": "You can prepare Minecraft and the exact loader version without starting the game.",
+        "de": "Du kannst Minecraft und die genaue Loader-Version vorbereiten, ohne das Spiel zu starten.",
+        "es": "Puedes preparar Minecraft y la versión exacta del cargador sin iniciar el juego.",
+        "fr": "Tu peux préparer Minecraft et la version exacte du chargeur sans démarrer le jeu.",
+        "pt-BR": "Você pode preparar o Minecraft e a versão exata do carregador sem iniciar o jogo.",
+        "pl": "Możesz przygotować Minecrafta i dokładną wersję programu ładującego bez uruchamiania gry.",
+        "zh-CN": "可以准备 Minecraft 和确切的加载器版本，而无需启动游戏。",
+        "ja": "ゲームを起動せずに Minecraft と指定のローダーバージョンを準備できます。",
+        "ar": "يمكنك تجهيز Minecraft وإصدار المحمّل المحدد دون تشغيل اللعبة."
+    },
+    "Установщик не подтвердил требуемую версию Minecraft и загрузчика. Копия сохранена.": {
+        "en": "The installer did not confirm the required Minecraft and loader versions. The copy has been preserved.",
+        "de": "Der Installer hat die erforderlichen Minecraft- und Loader-Versionen nicht bestätigt. Die Kopie bleibt erhalten.",
+        "es": "El instalador no confirmó las versiones requeridas de Minecraft y del cargador. La copia se conservó.",
+        "fr": "L’installateur n’a pas confirmé les versions requises de Minecraft et du chargeur. La copie est conservée.",
+        "pt-BR": "O instalador não confirmou as versões exigidas do Minecraft e do carregador. A cópia foi preservada.",
+        "pl": "Instalator nie potwierdził wymaganych wersji Minecrafta i programu ładującego. Kopia została zachowana.",
+        "zh-CN": "安装程序未确认所需的 Minecraft 和加载器版本。副本已保留。",
+        "ja": "インストーラーが必要な Minecraft とローダーのバージョンを確認できませんでした。コピーは保持されています。",
+        "ar": "لم يؤكد المثبّت إصداري Minecraft والمحمّل المطلوبين. تم الاحتفاظ بالنسخة."
+    },
+    "Во время сохранения изменились сведения о сборке. Обе версии сохранены; подготовка не подтверждена.": {
+        "en": "The instance details changed while saving. Both versions have been preserved; preparation is unconfirmed.",
+        "de": "Die Instanzangaben haben sich beim Speichern geändert. Beide Versionen bleiben erhalten; die Vorbereitung ist nicht bestätigt.",
+        "es": "Los datos de la instancia cambiaron al guardar. Se conservaron ambas versiones; la preparación no está confirmada.",
+        "fr": "Les informations de l’instance ont changé pendant l’enregistrement. Les deux versions sont conservées ; la préparation n’est pas confirmée.",
+        "pt-BR": "Os dados da instância mudaram durante o salvamento. Ambas as versões foram preservadas; a preparação não foi confirmada.",
+        "pl": "Dane instancji zmieniły się podczas zapisu. Zachowano obie wersje; przygotowanie nie jest potwierdzone.",
+        "zh-CN": "保存时实例信息发生变化。两个版本均已保留；准备尚未确认。",
+        "ja": "保存中にインスタンス情報が変更されました。両方のバージョンを保持しました。準備の完了は確認されていません。",
+        "ar": "تغيّرت معلومات التجميعة أثناء الحفظ. تم الاحتفاظ بالإصدارين؛ ولم يتم تأكيد التجهيز."
+    },
+    "Объём проверки копии превышает лимит. Подготовка не завершена.": {
+        "en": "The copy verification exceeds its limit. Preparation is incomplete.",
+        "de": "Die Prüfung der Kopie überschreitet das Limit. Die Vorbereitung ist unvollständig.",
+        "es": "La verificación de la copia supera el límite. La preparación está incompleta.",
+        "fr": "La vérification de la copie dépasse la limite. La préparation est inachevée.",
+        "pt-BR": "A verificação da cópia excede o limite. A preparação está incompleta.",
+        "pl": "Sprawdzanie kopii przekracza limit. Przygotowanie nie zostało ukończone.",
+        "zh-CN": "副本验证量超出限制。准备未完成。",
+        "ja": "コピーの検証量が上限を超えています。準備は完了していません。",
+        "ar": "يتجاوز التحقق من النسخة الحد المسموح. لم يكتمل التجهيز."
+    },
+    "Проверяем выбранные файлы копии…": {
+        "en": "Checking the copy's selected files…",
+        "de": "Ausgewählte Dateien der Kopie werden geprüft…",
+        "es": "Comprobando los archivos seleccionados de la copia…",
+        "fr": "Vérification des fichiers sélectionnés de la copie…",
+        "pt-BR": "Verificando os arquivos selecionados da cópia…",
+        "pl": "Sprawdzanie wybranych plików kopii…",
+        "zh-CN": "正在检查副本的所选文件…",
+        "ja": "コピーの選択対象ファイルを確認中…",
+        "ar": "جارٍ التحقق من ملفات النسخة المحددة…"
+    },
+    "Подготавливаем Minecraft без запуска игры…": {
+        "en": "Preparing Minecraft without starting the game…",
+        "de": "Minecraft wird vorbereitet, ohne das Spiel zu starten…",
+        "es": "Preparando Minecraft sin iniciar el juego…",
+        "fr": "Préparation de Minecraft sans démarrer le jeu…",
+        "pt-BR": "Preparando o Minecraft sem iniciar o jogo…",
+        "pl": "Przygotowywanie Minecrafta bez uruchamiania gry…",
+        "zh-CN": "正在准备 Minecraft，不启动游戏…",
+        "ja": "ゲームを起動せずに Minecraft を準備中…",
+        "ar": "جارٍ تجهيز Minecraft دون تشغيل اللعبة…"
+    },
+    "Повторно проверяем выбранные файлы копии…": {
+        "en": "Rechecking the copy's selected files…",
+        "de": "Ausgewählte Dateien der Kopie werden erneut geprüft…",
+        "es": "Volviendo a comprobar los archivos seleccionados de la copia…",
+        "fr": "Nouvelle vérification des fichiers sélectionnés de la copie…",
+        "pt-BR": "Verificando novamente os arquivos selecionados da cópia…",
+        "pl": "Ponowne sprawdzanie wybranych plików kopii…",
+        "zh-CN": "正在重新检查副本的所选文件…",
+        "ja": "コピーの選択対象ファイルを再確認中…",
+        "ar": "جارٍ إعادة التحقق من ملفات النسخة المحددة…"
+    },
+    "Подготовка Minecraft для копии доступна в development-сборке.": {
+        "en": "Minecraft preparation for a copy is available in the development build.",
+        "de": "Die Minecraft-Vorbereitung für eine Kopie ist im Development-Build verfügbar.",
+        "es": "La preparación de Minecraft para una copia está disponible en la versión de desarrollo.",
+        "fr": "La préparation de Minecraft pour une copie est disponible dans la version de développement.",
+        "pt-BR": "A preparação do Minecraft para uma cópia está disponível na versão de desenvolvimento.",
+        "pl": "Przygotowanie Minecrafta dla kopii jest dostępne w wersji rozwojowej.",
+        "zh-CN": "副本的 Minecraft 准备功能仅在开发版中提供。",
+        "ja": "コピーの Minecraft 準備機能は開発版で利用できます。",
+        "ar": "يتوفر تجهيز Minecraft لنسخة في إصدار التطوير."
+    },
+    "Для подготовки выбери актуальную копию сборки из снимка.": {
+        "en": "Select a current instance copy made from a snapshot to prepare it.",
+        "de": "Wähle zur Vorbereitung eine aktuelle, aus einem Snapshot erstellte Instanzkopie.",
+        "es": "Para preparar, selecciona una copia actual de instancia creada a partir de una captura.",
+        "fr": "Pour la préparation, sélectionne une copie actuelle d’instance créée à partir d’un instantané.",
+        "pt-BR": "Para preparar, selecione uma cópia atual de instância criada a partir de um snapshot.",
+        "pl": "Aby przygotować grę, wybierz aktualną kopię instancji utworzoną z migawki.",
+        "zh-CN": "请选择从快照创建的有效实例副本进行准备。",
+        "ja": "準備するには、スナップショットから作成した現在のインスタンスコピーを選択してください。",
+        "ar": "اختر نسخة حالية من التجميعة أُنشئت من لقطة لتجهيزها."
+    },
+    "Minecraft подготовлен. Сборку можно запустить кнопкой «Играть».": {
+        "en": "Minecraft is prepared. You can start this instance with the Play button.",
+        "de": "Minecraft ist vorbereitet. Du kannst die Instanz über „Spielen“ starten.",
+        "es": "Minecraft está preparado. Puedes iniciar la instancia con el botón Jugar.",
+        "fr": "Minecraft est prêt. Tu peux démarrer l’instance avec le bouton Jouer.",
+        "pt-BR": "O Minecraft está preparado. Você pode iniciar a instância pelo botão Jogar.",
+        "pl": "Minecraft jest przygotowany. Możesz uruchomić instancję przyciskiem Graj.",
+        "zh-CN": "Minecraft 已准备好。可使用“开始游戏”按钮启动此实例。",
+        "ja": "Minecraft の準備ができました。「プレイ」ボタンでインスタンスを起動できます。",
+        "ar": "تم تجهيز Minecraft. يمكنك تشغيل التجميعة بزر «العب»."
+    },
+    "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены.": {
+        "en": "Minecraft preparation was cancelled. The instance and verified cache have been preserved.",
+        "de": "Die Minecraft-Vorbereitung wurde abgebrochen. Instanz und geprüfter Cache bleiben erhalten.",
+        "es": "Se canceló la preparación de Minecraft. La instancia y la caché verificada se han conservado.",
+        "fr": "La préparation de Minecraft a été annulée. L’instance et le cache vérifié sont conservés.",
+        "pt-BR": "A preparação do Minecraft foi cancelada. A instância e o cache verificado foram preservados.",
+        "pl": "Anulowano przygotowanie Minecrafta. Instancja i zweryfikowana pamięć podręczna zostały zachowane.",
+        "zh-CN": "Minecraft 准备已取消。实例和已验证的缓存已保留。",
+        "ja": "Minecraft の準備をキャンセルしました。インスタンスと検証済みキャッシュは保持されています。",
+        "ar": "أُلغي تجهيز Minecraft. تم الاحتفاظ بالتجميعة والذاكرة المؤقتة التي تم التحقق منها."
+    },
+    "Укажи точную операцию подготовки Minecraft.": {
+        "en": "Specify the exact Minecraft preparation operation.",
+        "de": "Gib den genauen Vorgang der Minecraft-Vorbereitung an.",
+        "es": "Indica la operación exacta de preparación de Minecraft.",
+        "fr": "Indique l’opération exacte de préparation de Minecraft.",
+        "pt-BR": "Informe a operação exata de preparação do Minecraft.",
+        "pl": "Wskaż dokładną operację przygotowania Minecrafta.",
+        "zh-CN": "请指定确切的 Minecraft 准备任务。",
+        "ja": "対象の Minecraft 準備処理を正確に指定してください。",
+        "ar": "حدّد عملية تجهيز Minecraft المعنية بدقة."
+    },
+    "Эта подготовка уже завершена или заменена новой операцией.": {
+        "en": "This preparation has already finished or been replaced by another operation.",
+        "de": "Diese Vorbereitung ist bereits beendet oder wurde durch einen anderen Vorgang ersetzt.",
+        "es": "Esta preparación ya ha terminado o ha sido reemplazada por otra operación.",
+        "fr": "Cette préparation est déjà terminée ou a été remplacée par une autre opération.",
+        "pt-BR": "Esta preparação já terminou ou foi substituída por outra operação.",
+        "pl": "To przygotowanie już się zakończyło lub zostało zastąpione inną operacją.",
+        "zh-CN": "此准备任务已完成或已被另一任务替代。",
+        "ja": "この準備処理は完了したか、別の処理に置き換えられました。",
+        "ar": "انتهى هذا التجهيز بالفعل أو استُبدل بعملية أخرى."
+    },
     "Незавершённая копия недоступна. Обнови список.": {
         "en": "The unfinished copy is unavailable. Refresh the list.",
         "de": "Die unvollständige Kopie ist nicht verfügbar. Aktualisiere die Liste.",

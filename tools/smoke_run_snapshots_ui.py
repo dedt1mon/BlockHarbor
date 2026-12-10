@@ -58,6 +58,9 @@ class RunSnapshotFixture(FixtureAPI):
         self.pending_copy_busy = False
         self.pending_copy_message = ""
         self.recovery_error = None
+        self.preparation_item = None
+        self.preparation_error = None
+        self.preparation_counter = 0
         self.candidates_enabled = False
         self.candidate_error = None
         self.candidate_counter = 0
@@ -81,6 +84,7 @@ class RunSnapshotFixture(FixtureAPI):
         if self.candidates_enabled:
             value["runSnapshots"]["candidates"] = "local-profiles-v1"
         value["runSnapshotCopies"] = self.pending_copy_state()
+        value["runSnapshotPreparation"] = self.snapshot_preparation_state()
         return value
 
     def pending_copy_state(self):
@@ -88,7 +92,35 @@ class RunSnapshotFixture(FixtureAPI):
                 "busy": self.pending_copy_busy or bool(self.job.get("busy") and self.job.get("kind") == "run-snapshot-copy"),
                 "items": copy.deepcopy(self.pending_copies), "message": self.pending_copy_message}
 
+    def snapshot_preparation_state(self):
+        item = copy.deepcopy(self.preparation_item)
+        if item and item["profileId"] != (self.active_copy or self.profile["id"]):
+            item = None
+        return {"format": "BlockHarborSnapshotPreparation/1", "item": item}
+
     def action(self, data):
+        if data["action"] == "select":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "id"}
+            assert data["id"] in {*PROFILE_IDS, *(row["id"] for row in self.new_profiles)}
+            self.active_copy = data["id"]
+            return {"ok": True}
+        if data["action"] == "prepareRunSnapshotCopy":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "profileId", "snapshotId"} and not self.job["busy"]
+            item = self.preparation_item
+            assert item and item["canPrepare"] and data["profileId"] == item["profileId"] and data["snapshotId"] == item["snapshotId"]
+            self.preparation_counter += 1
+            self.job = {"id": f"{700 + self.preparation_counter:010x}", "busy": True, "ok": True,
+                        "kind": "run-snapshot-prepare", "profileId": item["profileId"], "sourceSnapshotId": item["snapshotId"],
+                        "cancellable": True, "cancelRequested": False,
+                        "message": "Подготовка файлов Minecraft и Java · 3 МБ / 12 МБ"}
+            return {"job": self.job["id"]}
+        if data["action"] == "cancelRunSnapshotPreparation":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "job"} and data["job"] == self.job["id"] and self.job["kind"] == "run-snapshot-prepare"
+            self.job.update(cancelRequested=True, message="Отменяем подготовку Minecraft…")
+            return {"ok": True, "cancelRequested": True}
         if data["action"] in {"resumeRunSnapshotCopy", "discardRunSnapshotCopy"}:
             self.actions.append(copy.deepcopy(data))
             assert set(data) == {"action", "copyId"} and not self.job["busy"]
@@ -179,6 +211,13 @@ class RunSnapshotFixture(FixtureAPI):
                         if retained else "Создание отдельной сборки отменено." if discard else
                         "Отдельная сборка создана из сохранённых файлов.")
 
+    def finish_preparation(self, *, cancelled=False):
+        assert self.job["kind"] == "run-snapshot-prepare" and self.job["busy"]
+        message = "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены." if cancelled else "Minecraft подготовлен. Сборку можно запустить кнопкой «Играть»."
+        self.job.update(busy=False, cancellable=False, ok=not cancelled, cancelled=cancelled, message=message)
+        if not cancelled:
+            self.job.update(preparedProfile=self.job["profileId"], installedId="neoforge-21.1.267")
+
     def finish_candidates(self, *, cancelled=False, empty=False):
         assert self.job["kind"] == "run-snapshot-candidates" and self.job["busy"]
         runtime = copy.deepcopy(self.runs[0]["runtime"])
@@ -219,8 +258,16 @@ class RunSnapshotFixture(FixtureAPI):
         request = route.request
         if urlsplit(request.url).path == "/api/job":
             self.job["runSnapshotCopies"] = self.pending_copy_state()
+            self.job["runSnapshotPreparation"] = self.snapshot_preparation_state()
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
+            if data.get("action") == "prepareRunSnapshotCopy" and self.preparation_error:
+                assert request.headers.get("authorization") == "Bearer " + TOKEN
+                assert set(data) == {"action", "profileId", "snapshotId"}
+                self.actions.append(copy.deepcopy(data))
+                self.expected_errors.append(self.preparation_error)
+                route.fulfill(status=400, json={"error": self.preparation_error})
+                return
             if data.get("action") in {"resumeRunSnapshotCopy", "discardRunSnapshotCopy"} and self.recovery_error:
                 assert request.headers.get("authorization") == "Bearer " + TOKEN
                 assert set(data) == {"action", "copyId"}
@@ -691,6 +738,93 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('[data-run-copy-resume], [data-run-copy-discard]').count() == 0
         check("copy-recovery-unavailable")
 
+        # Prepare the selected saved copy without restoring a live run or
+        # changing the user's later profile selection when preparation ends.
+        screenshot("before-snapshot-preparation")
+        api.pending_copy_message = ""
+        preparation_profile = api.new_profiles[0]
+        preparation_profile.update(version="1.21.1", loader="neoforge")
+        preparation_id = preparation_profile["id"]
+        api.preparation_item = {"profileId": preparation_id, "name": preparation_profile["name"],
+                                "snapshotId": SNAPSHOT_IDS[0],
+                                "runtime": {"minecraft": "1.21.1", "loader": "neoforge", "loaderVersion": "21.1.267"},
+                                "canPrepare": True, "message": "Можно подготовить Minecraft и точную версию загрузчика без запуска игры."}
+        page.locator('#homeBuild').select_option(preparation_id)
+        wait_for_ui(page, "document.querySelector('[data-run-snapshot-prepare]:enabled') && !selectingBuild")
+        assert page.locator('.run-snapshot-card').count() == 0
+        assert not any(row.get("action") == "prepareRunSnapshotCopy" for row in api.actions)
+        assert "Minecraft 1.21.1 · NeoForge 21.1.267" in page.locator('.run-snapshot-preparation').inner_text()
+        assert page.locator('[data-run-snapshot-prepare]').evaluate("node => node.getBoundingClientRect().height") >= 44
+        page.locator('.run-snapshot-preparation').scroll_into_view_if_needed()
+        check("snapshot-preparation-panel")
+        screenshot("snapshot-preparation-panel")
+
+        api.preparation_item.update(canPrepare=False, message="Для подготовки выбери встроенный режим запуска.")
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelector('[data-run-snapshot-prepare]')?.disabled")
+        assert "Для подготовки выбери встроенный режим запуска." in page.locator('.run-snapshot-preparation').inner_text()
+        check("snapshot-preparation-unavailable")
+        api.preparation_item.update(canPrepare=True, message="Можно подготовить Minecraft и точную версию загрузчика без запуска игры.")
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "document.querySelector('[data-run-snapshot-prepare]:enabled')")
+
+        api.preparation_error = "Не удалось подготовить копию <script>bad</script>"
+        page.locator('[data-run-snapshot-prepare]').click()
+        wait_for_ui(page, "!runSnapshotPreparationSubmission && !pendingNotices.length && !savingNotice")
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelectorAll('.notification-item').length > 0")
+        assert api.preparation_error in page.locator('.notification-history').inner_text()
+        assert page.locator('.notification-history script').count() == 0
+        check("snapshot-preparation-error-as-text", dialog=True)
+        page.locator('#dialogClose').click()
+        api.preparation_error = None
+
+        page.locator('[data-run-snapshot-prepare]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-prepare' && state.job.busy")
+        assert page.locator('[data-run-snapshot-prepare]').is_disabled()
+        assert page.locator('[data-download-title]').inner_text() == "Подготовка Minecraft"
+        assert page.locator('[data-download-percent]').inner_text() == "25%"
+        assert page.locator('[data-download-cancel]').is_visible()
+        check("snapshot-preparation-progress")
+        screenshot("snapshot-preparation-progress")
+        preparation_job = api.job["id"]
+        page.locator('[data-download-cancel]').click()
+        wait_for_ui(page, "state.job.cancelRequested === true")
+        assert {"action": "cancelRunSnapshotPreparation", "job": preparation_job} in api.actions
+        assert page.locator('[data-download-cancel]').is_disabled()
+        api.finish_preparation(cancelled=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && state.job.cancelled && !pendingRunSnapshotPreparation")
+        assert page.evaluate("state.active") == preparation_id
+        assert page.locator('[data-run-snapshot-prepare]').is_enabled()
+        check("snapshot-preparation-cancelled")
+
+        page.locator('[data-run-snapshot-prepare]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-prepare' && state.job.busy")
+        page.locator('#homeBuild').select_option(PROFILE_IDS[1])
+        wait_for_ui(page, "!selectingBuild && !document.querySelector('[data-run-snapshot-prepare]')")
+        assert page.evaluate("state.active") == PROFILE_IDS[1]
+        check("snapshot-preparation-ordinary-hidden")
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open")
+        api.finish_preparation()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && state.job.preparedProfile && !pendingRunSnapshotPreparation")
+        assert page.evaluate("state.active") == PROFILE_IDS[1]
+        assert page.evaluate("view") == "friends"
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert not any(row.get("action") == "play" for row in api.actions)
+        assert len(api.new_profiles) == 3
+        check("snapshot-preparation-keeps-selection", dialog=True)
+        screenshot("snapshot-preparation-keeps-selection")
+        page.locator('#dialogClose').click()
+        page.locator('#homeBuild').select_option(preparation_id)
+        wait_for_ui(page, "!selectingBuild && document.querySelector('[data-run-snapshot-prepare]:enabled')")
+        assert page.evaluate("profileId => state.job.ok && state.job.preparedProfile === profileId", preparation_id)
+        assert "Можно подготовить Minecraft и точную версию загрузчика без запуска игры." in page.locator('.run-snapshot-preparation').inner_text()
+        check("snapshot-preparation-complete")
+        screenshot("snapshot-preparation-complete")
+
         # Even a stale diagnostic object must not expose the panel in stable.
         api.development = False
         page.locator('[data-act="refreshRunSnapshots"]').click()
@@ -703,6 +837,7 @@ def run_case(browser, output, width, height, scale):
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
                 "copyRequests": [row for row in api.actions if row.get("action") in ("createRunSnapshotCopy", "cancelRunSnapshotCopy")],
                 "copyRecoveryRequests": [row for row in api.actions if row.get("action") in ("resumeRunSnapshotCopy", "discardRunSnapshotCopy")],
+                "preparationRequests": [row for row in api.actions if row.get("action") in ("prepareRunSnapshotCopy", "cancelRunSnapshotPreparation")],
                 "candidateRequests": [row for row in api.actions if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
                 "compareRequests": [row for row in api.actions if row.get("action") == "compareRunSnapshots"],
                 "expectedErrors": api.expected_errors}

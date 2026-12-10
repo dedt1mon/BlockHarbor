@@ -645,6 +645,17 @@ small,
 .run-snapshot-catalog-choice small { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .run-snapshot-catalog-choice:has(input:disabled) { cursor: default; }
 .run-snapshot-copy [data-run-snapshot-copy-status] { margin: 0; overflow-wrap: anywhere; }
+.run-shared-inputs { min-width: 0; }
+.run-shared-inputs > strong, .run-shared-inputs [role="status"] { overflow-wrap: anywhere; }
+.run-shared-input-choices { display: grid; gap: 8px; max-height: min(42vh, 360px); overflow: auto; overscroll-behavior: contain; padding: 3px; }
+.run-shared-input-choice { display: flex; align-items: flex-start; gap: 10px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.run-shared-input-choice input { flex: 0 0 var(--checkbox-size); margin-top: 2px; accent-color: var(--lime); }
+.run-shared-input-choice span { min-width: 0; overflow-wrap: anywhere; }
+.run-shared-input-choice strong { display: block; font-size: 13px; font-weight: 500; }
+.run-shared-input-choice small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.run-shared-input-choice:has(input:disabled) { cursor: default; }
+.run-shared-inputs .dialog-actions { flex-wrap: wrap; }
+.run-shared-inputs .dialog-actions .btn { min-height: 44px; max-width: 100%; white-space: normal; }
 .run-snapshot-empty { margin-bottom: 0; }
 .run-copy-recovery { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .run-copy-recovery h4 { margin: 0 0 12px; font-size: 15px; }

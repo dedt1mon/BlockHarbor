@@ -13,7 +13,7 @@ import io
 import os
 from pathlib import Path
 
-from . import execution_configs, lifecycle, run_candidates, run_catalog_sources, run_manifest
+from . import execution_configs, lifecycle, run_candidates, run_catalog_sources, run_manifest, run_shared_inputs
 
 
 FORMAT = "BlockHarborCopyInputs/1"
@@ -43,7 +43,8 @@ def _identity(info):
 
 
 def _key(entry):
-    return entry["kind"], entry["size"], entry["sha256"], entry["sha512"]
+    return (entry["kind"], entry["size"], entry["sha256"], entry["sha512"],
+            entry["path"] if entry["kind"] != "mod" else "")
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class _Donor:
     parents: tuple
     stamp: tuple
     projected: bool = False
+    shared: bool = False
 
 
 class InputSources:
@@ -67,6 +69,7 @@ class InputSources:
         self.manifest = None
         self.entries = {}
         self.projected = False
+        self.shared_paths = ()
         self.reads = self.read_bytes = self.visited = 0
         self.cache_files = self.local_files = self.catalog_files = self.existing_files = 0
         self._donors = None
@@ -80,7 +83,8 @@ class InputSources:
             raise ValueError(CHANGED)
         self.manifest = value
         self.entries = {entry["path"]: entry for entry in value["files"]}
-        self.projected = execution_configs.known_manifest(value)
+        self.projected = execution_configs.projected_manifest(value)
+        self.shared_paths = run_shared_inputs.manifest_paths(value)
 
     def _entry(self, entry):
         value = run_manifest._file(entry)
@@ -143,7 +147,7 @@ class InputSources:
     def _can_reuse(self, entry):
         parts = entry["path"].split("/")
         return (entry["kind"] == "mod" and len(parts) == 2 and parts[0] == "mods"
-                and Path(parts[1]).suffix.lower() in {".jar", ".zip"}) or self.is_config(entry)
+                and Path(parts[1]).suffix.lower() in {".jar", ".zip"}) or self.is_config(entry) or entry["path"] in self.shared_paths
 
     def _profile_bound(self, donor):
         if self.busy(donor.profile["id"]):
@@ -161,6 +165,8 @@ class InputSources:
         info = self._profile_bound(donor)
         if donor.projected and info.st_size > execution_configs.MAX_SOURCE_BYTES:
             raise ValueError(CHANGED)
+        if donor.shared and info.st_size > run_shared_inputs.MAX_FILE_BYTES:
+            raise ValueError(CHANGED)
         self.reserve_read(info.st_size)
         retained = io.BytesIO() if donor.projected else None
         hashes = run_manifest._read_file(donor.path, maximum=info.st_size, private=True,
@@ -175,10 +181,10 @@ class InputSources:
                 output.write(data)
         return hashes
 
-    def _donor(self, profile, path, *, projected=False):
+    def _donor(self, profile, path, *, projected=False, shared=False):
         parents = self._parents(path)
         info = run_manifest._ordinary(path, private=True)
-        return _Donor(profile, path, parents, run_manifest._stamp(info), projected)
+        return _Donor(profile, path, parents, run_manifest._stamp(info), projected, shared)
 
     def _scan(self):
         if self._donors is not None:
@@ -218,7 +224,7 @@ class InputSources:
                             if donor.stamp[2] not in sizes:
                                 continue
                             hashes = self._read_donor(donor)
-                            key = ("mod", hashes["size"], hashes["sha256"], hashes["sha512"])
+                            key = _key({"path": "mods/" + name, "kind": "mod", **hashes})
                             if key in wanted:
                                 donors.setdefault(key, donor)
                         except (lifecycle.OperationCancelled, InputSourceLimit):
@@ -230,13 +236,30 @@ class InputSources:
                     try:
                         donor = self._donor(profile, folder / execution_configs.CONFIG_PATH, projected=True)
                         hashes = self._read_donor(donor)
-                        key = ("config", hashes["size"], hashes["sha256"], hashes["sha512"])
+                        key = _key({"path": execution_configs.CONFIG_PATH, "kind": "config", **hashes})
                         if key in wanted:
                             donors.setdefault(key, donor)
                     except (lifecycle.OperationCancelled, InputSourceLimit):
                         raise
                     except (OSError, ValueError, TypeError):
                         pass
+                for relative in self.shared_paths:
+                    self._visit()
+                    entry = self.entries[relative]
+                    if _key(entry) in donors:
+                        continue
+                    try:
+                        donor = self._donor(profile, folder.joinpath(*relative.split("/")), shared=True)
+                        if donor.stamp[2] != entry["size"]:
+                            continue
+                        hashes = self._read_donor(donor)
+                        key = _key({"path": relative, "kind": entry["kind"], **hashes})
+                        if key == _key(entry):
+                            donors.setdefault(key, donor)
+                    except (lifecycle.OperationCancelled, InputSourceLimit):
+                        raise
+                    except (OSError, ValueError, TypeError):
+                        continue
             except (lifecycle.OperationCancelled, InputSourceLimit):
                 raise
             except (OSError, ValueError, TypeError):

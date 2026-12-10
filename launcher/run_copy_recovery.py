@@ -573,6 +573,8 @@ class SnapshotCopies:
                 if self._taken(db, row["id"]):
                     raise CopyConflict()
                 db.execute("INSERT INTO profiles VALUES(?,?,?,?)", (row["id"], row["name"], runtime["minecraft"], runtime["loader"]))
+                from . import run_shared_inputs
+                run_shared_inputs.inherit(db, row["id"], row["manifest"])
                 if row["select_on_commit"]:
                     db.execute("REPLACE INTO settings VALUES('active',?)", (row["id"],))
                 db.execute("UPDATE snapshot_copy_operations SET phase='committed',payload=NULL,directory_identity=NULL WHERE id=?", (row["id"],))

@@ -143,7 +143,7 @@ def plan(capability, inputs, command, rows):
     selection = capability._captured._configuration
     if selection is None:
         return None
-    if not isinstance(selection, policy.SelectedConfig) or not policy.known_manifest(capability.manifest):
+    if not isinstance(selection, policy.SelectedConfig) or not policy.projected_manifest(capability.manifest):
         raise _error("не подтверждена политика снимка.")
     inputs = Path(inputs).absolute()
     consumer = _consumer(rows, inputs)

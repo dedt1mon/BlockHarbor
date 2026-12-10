@@ -71,6 +71,29 @@ function harness() {
       if (form) form.isConnected = false;
       const submit = {disabled: false, attributes: {}, setAttribute(key, value) {this.attributes[key] = value;},
         removeAttribute(key) {delete this.attributes[key];}};
+      if (html.includes('id="runSharedInputsForm"')) {
+        const output = outputNode(), count = outputNode();
+        const reload = {disabled: false, listeners: {}, addEventListener(type, listener) {this.listeners[type] = listener;}};
+        let markup = "", choices = [];
+        const list = {get innerHTML() {return markup;}, set innerHTML(value) {
+          markup = String(value);
+          choices = [...markup.matchAll(/<input type="checkbox" data-shared-input-path value="([^"]*)"( checked)?>/g)].map(match => ({
+            value: match[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"),
+            checked: Boolean(match[2]), disabled: false,
+          }));
+        }};
+        form = {isConnected: true, listeners: {}, output, count, reload, list, submit,
+          addEventListener(type, listener) {this.listeners[type] = listener;},
+          querySelectorAll(selector) {return selector === '[data-shared-input-path]' ? choices : [];},
+          querySelector(selector) {return ({'[type="submit"]': submit, '[data-shared-input-list]': list,
+            '[data-shared-input-status]': output, '[data-shared-input-count]': count, '[data-shared-input-reload]': reload})[selector];},
+          get choices() {return choices;},
+        };
+        nodes.set("#runSharedInputsForm", form);
+        dialog.open = true;
+        modals.push({title, html, options, form});
+        return;
+      }
       if (html.includes('id="runSnapshotCandidatesForm"')) {
         const output = outputNode(), status = outputNode();
         form = {isConnected: true, listeners: {}, output, status, submit,
@@ -464,7 +487,7 @@ test("copy modal escapes its source and explains its scope in all supported lang
       assert.match(html, /&lt;img src=x onerror=&quot;bad&quot;&gt;/);
       assert.doesNotMatch(html, /<img|<script/);
       assert.match(html, /maxlength="48" required/);
-      if (code === "ru") assert.match(html, /Миры и личные настройки не переносятся.*совместимость игры не подтверждена/);
+      if (code === "ru") assert.match(html, /Миры не переносятся.*совместимость игры не подтверждена/);
       else assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
     }
   } finally {i18n.setLanguage("ru");}
@@ -1852,4 +1875,190 @@ test("lost catalog acknowledgement retries the identical explicit mode", async (
   assert.deepEqual(h.requests[1].data, h.requests[2].data);
   assert.equal(h.form.catalog.disabled, true); assert.equal(h.state.active, profiles[0]);
   assert.deepEqual(h.navigations, []);
+});
+function sharedValue(changes = {}) {
+  return {format: "BlockHarborSharedInputs/1", profileId: profiles[0], name: "Build A", revision: hashes[0],
+    selected: [], files: [{path: "config/example.toml", kind: "config", size: 37},
+      {path: "kubejs/server_scripts/recipes.js", kind: "script", size: 84}], truncated: false, ...changes};
+}
+async function sharedHarness(value = sharedValue()) {
+  const h = copyHarness();
+  h.state.runSnapshots.sharedInputs = "explicit-shared-inputs-v1";
+  const opening = h.run("showRunSharedInputs()");
+  assert.deepEqual(h.requests[0].data, {action: "getRunSharedInputs", profileId: profiles[0]});
+  h.requests[0].resolve(value);
+  await opening;
+  return h;
+}
+function sharedChoose(h, paths) {
+  for (const input of h.form.choices) input.checked = paths.includes(input.value);
+  h.form.listeners.change();
+}
+
+test("shared input editor is Development-only, capability gated and never scans during rendering", () => {
+  const h = copyHarness();
+  assert.doesNotMatch(h.run("runSnapshotsPanel()"), /runSharedInputsUI/);
+  h.state.runSnapshots.sharedInputs = "explicit-shared-inputs-v1";
+  assert.match(h.run("runSnapshotsPanel()"), /runSharedInputsUI/);
+  assert.equal(h.requests.length, 0);
+  h.state.buildProfile = "stable";
+  assert.equal(h.run("runSnapshotsPanel()"), "");
+  h.run("showRunSharedInputs()");
+  assert.equal(h.requests.length, 0);
+});
+
+test("shared input save binds exact profile, revision and explicit paths without navigation or game", async () => {
+  const h = await sharedHarness(), form = h.form;
+  assert.equal(form.choices.every(input => !input.checked), true);
+  assert.match(h.modals[0].html, /со следующего запуска; текущие снимки не меняются/);
+  sharedChoose(h, ["kubejs/server_scripts/recipes.js"]);
+  const saving = h.submit();
+  await h.submit();
+  assert.equal(h.requests.length, 2);
+  assert.deepEqual(h.requests[1].data, {action: "saveRunSharedInputs", profileId: profiles[0],
+    revision: hashes[0], paths: ["kubejs/server_scripts/recipes.js"]});
+  assert.equal(form.choices.every(input => input.disabled), true);
+  assert.equal(form.reload.disabled, true);
+  h.requests[1].resolve(sharedValue({selected: ["kubejs/server_scripts/recipes.js"], revision: hashes[1]}));
+  await saving;
+  assert.match(form.output.textContent, /Выбор сохранён/);
+  assert.equal(form.choices.find(input => input.checked).value, "kubejs/server_scripts/recipes.js");
+  assert.equal(form.submit.disabled, false);
+  assert.equal(h.state.active, profiles[0]);
+  assert.equal(h.refreshes, 0);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.remembered, []);
+  assert.equal(h.dialog.open, true);
+});
+
+test("missing selected file stays visible and selected until explicitly removed", async () => {
+  const missing = "scripts/missing.zs", h = await sharedHarness(sharedValue({selected: [missing], truncated: true}));
+  assert.match(h.form.list.innerHTML, /Файл сейчас недоступен/);
+  assert.match(h.form.list.innerHTML, /доступная часть списка/);
+  assert.equal(h.form.choices.find(input => input.value === missing).checked, true);
+  assert.equal(h.form.submit.disabled, true);
+  await h.submit(); assert.equal(h.requests.length, 1);
+  sharedChoose(h, []);
+  assert.equal(h.form.submit.disabled, false);
+  const saving = h.submit();
+  assert.deepEqual(h.requests[1].data.paths, []);
+  h.requests[1].resolve(sharedValue({revision: hashes[1]})); await saving;
+});
+
+test("stale selection save leaves local choices and requires an explicit reload", async () => {
+  const h = await sharedHarness();
+  sharedChoose(h, ["config/example.toml"]);
+  const saving = h.submit();
+  h.requests[1].reject(Error("Список изменился. Обнови список.")); await saving;
+  assert.equal(h.form.choices.find(input => input.checked).value, "config/example.toml");
+  assert.match(h.form.output.textContent, /Список изменился/);
+  assert.equal(h.requests.length, 2);
+  const reloading = h.form.reload.listeners.click();
+  assert.deepEqual(h.requests[2].data, {action: "getRunSharedInputs", profileId: profiles[0]});
+  h.requests[2].resolve(sharedValue({selected: ["kubejs/server_scripts/recipes.js"], revision: hashes[2]}));
+  await reloading;
+  assert.equal(h.form.choices.find(input => input.checked).value, "kubejs/server_scripts/recipes.js");
+});
+
+test("closing the shared file editor without saving never writes a selection", async () => {
+  const h = await sharedHarness();
+  sharedChoose(h, ["config/example.toml"]);
+  h.dialog.close();
+  await h.submit();
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.state.active, profiles[0]);
+});
+
+test("late inventory never populates a replaced dialog or a changed profile", async () => {
+  for (const change of ["replace", "profile", "navigation", "capability", "selection"]) {
+    const h = copyHarness(); h.state.runSnapshots.sharedInputs = "explicit-shared-inputs-v1";
+    const opening = h.run("showRunSharedInputs()"), form = h.form;
+    if (change === "replace") h.replace();
+    if (change === "profile") h.state.active = profiles[1];
+    if (change === "navigation") h.run("navigationRequest++");
+    if (change === "selection") h.run("buildSelectionIntent++");
+    if (change === "capability") h.state.runSnapshots.sharedInputs = "future";
+    h.requests[0].resolve(sharedValue()); await opening;
+    assert.equal(form.list.innerHTML, "", change);
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("late successful save preserves newer dialogs, selection and navigation", async () => {
+  for (const change of ["replace", "profile", "navigation", "close", "selection"]) {
+    const h = await sharedHarness(), form = h.form;
+    sharedChoose(h, ["config/example.toml"]);
+    const saving = h.submit();
+    if (change === "replace") h.replace();
+    if (change === "profile") h.state.active = profiles[1];
+    if (change === "navigation") h.run("navigationRequest++");
+    if (change === "selection") h.run("buildSelectionIntent++");
+    if (change === "close") h.dialog.close();
+    h.requests[1].resolve(sharedValue({selected: ["config/example.toml"], revision: hashes[1]}));
+    await saving;
+    assert.doesNotMatch(form.output.textContent, /Выбор сохранён/, change);
+    assert.equal(h.refreshes, 0);
+    assert.deepEqual(h.navigations, []);
+    assert.equal(h.run("runSharedInputsSubmission"), false);
+  }
+});
+
+test("malformed inventory and mismatched acknowledgement grant no positive state", async () => {
+  for (const changes of [
+    {profileId: profiles[1]}, {revision: "x"}, {files: [{path: "config/../secret", kind: "config", size: 1}]},
+    {files: [{path: "config/x", kind: "script", size: 1}]}, {files: [{path: "config/x", kind: "config", size: 4194305}]},
+    {files: [{path: "config/x", kind: "config", size: 1, url: "https://invalid"}]},
+    {selected: ["config/x", "config/x"]}, {selected: ["saves/world/level.dat"]}, {truncated: 1}, {unexpected: true},
+  ]) {
+    const h = await sharedHarness(sharedValue(changes));
+    assert.match(h.form.output.textContent, /Не удалось прочитать список/);
+    assert.equal(h.form.submit.disabled, true);
+  }
+  const h = await sharedHarness();
+  sharedChoose(h, ["config/example.toml"]);
+  const saving = h.submit();
+  h.requests[1].resolve(sharedValue({selected: ["kubejs/server_scripts/recipes.js"], revision: hashes[1]})); await saving;
+  assert.match(h.form.output.textContent, /Не удалось подтвердить/);
+  assert.equal(h.form.choices.find(input => input.checked).value, "config/example.toml");
+});
+
+test("shared input form escapes file labels and rejects selection count and byte overflow", async () => {
+  const malicious = "config/<img src=x onerror=bad>.toml";
+  const h = await sharedHarness(sharedValue({files: [{path: malicious, kind: "config", size: 0}]}));
+  assert.match(h.form.list.innerHTML, /&lt;img/);
+  assert.doesNotMatch(h.form.list.innerHTML, /<img|<script/);
+  const files = Array.from({length: 129}, (_, index) => ({path: "scripts/file" + index + ".js", kind: "script", size: 1}));
+  const many = await sharedHarness(sharedValue({files}));
+  sharedChoose(many, files.map(file => file.path));
+  assert.equal(many.form.submit.disabled, true);
+  await many.submit(); assert.equal(many.requests.length, 1);
+  const large = files.slice(0, 9).map(file => ({...file, size: 4 * 1024 ** 2}));
+  const huge = await sharedHarness(sharedValue({files: large}));
+  sharedChoose(huge, large.map(file => file.path));
+  assert.equal(huge.form.submit.disabled, true);
+  await huge.submit(); assert.equal(huge.requests.length, 1);
+});
+
+test("shared choice save stops when another operation becomes busy", async () => {
+  const h = await sharedHarness();
+  sharedChoose(h, ["config/example.toml"]);
+  h.state.job.busy = true;
+  await h.submit();
+  assert.equal(h.requests.length, 1);
+});
+
+test("shared input dialog and selection outcome are translated in all supported locales", async () => {
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      const h = await sharedHarness(sharedValue({truncated: true}));
+      const content = h.modals[0].html + h.form.list.innerHTML + h.form.count.textContent;
+      if (code !== "ru") assert.doesNotMatch(content, /[А-Яа-яЁё]/, code);
+      sharedChoose(h, ["config/example.toml"]);
+      const saving = h.submit();
+      h.requests[1].resolve(sharedValue({selected: ["config/example.toml"], revision: hashes[1]}));
+      await saving;
+      if (code !== "ru") assert.doesNotMatch(h.form.output.textContent, /[А-Яа-яЁё]/, code);
+    }
+  } finally { i18n.setLanguage("ru"); }
 });

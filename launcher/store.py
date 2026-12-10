@@ -385,6 +385,9 @@ class Store:
             ) from exc
         with self.connection() as db:
             db.execute("DELETE FROM build_errors WHERE pid=?", (pid,))
+            # Local capture choices survive trash/restore, but not a completed
+            # permanent purge of their owning profile.
+            db.execute("DELETE FROM settings WHERE key=?", ("runSharedInputs:" + pid,))
             db.execute("DELETE FROM deleted_profiles WHERE id=?", (pid,))
             db.execute("UPDATE build_purges SET completed=1 WHERE id=?", (pid,))
 

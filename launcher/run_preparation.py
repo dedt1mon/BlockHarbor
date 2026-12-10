@@ -17,7 +17,7 @@ import secrets
 import sys
 import time
 
-from . import execution_configs, lifecycle, run_candidates, run_manifest, run_materialize, version_ids
+from . import execution_configs, lifecycle, run_candidates, run_manifest, run_materialize, run_shared_inputs, version_ids
 
 FORMAT = "BlockHarborSnapshotPreparation/1"
 RUNTIME = {"minecraft": "1.21.1", "loader": "neoforge", "loaderVersion": "21.1.267",
@@ -226,22 +226,36 @@ class SnapshotPreparation:
         inventory = run_candidates._inventory(target.folder)
         config = (run_candidates._read_bound(self.root, target.folder / execution_configs.CONFIG_PATH,
                                             execution_configs.MAX_SOURCE_BYTES, budget) if projected else None)
+        shared_selection, shared_paths = run_candidates._shared_selection(self.store, target.profile["id"], manifest)
+        shared, shared_bytes = [], 0
+        for relative in shared_paths:
+            remaining = 2 * run_shared_inputs.MAX_TOTAL_BYTES - shared_bytes
+            binding = run_candidates._read_bound(self.root, target.folder.joinpath(*relative.split("/")),
+                                                min(run_shared_inputs.MAX_FILE_BYTES, remaining), budget)
+            shared_bytes += len(binding.data or b"")
+            shared.append(binding)
+        shared = tuple(shared)
         row, compared = run_candidates._inspect(self.store, self.root, target.profile, manifest, projected, busy, budget)
         if compared is None:
             raise ValueError(BUSY if "profile-busy" in row["reasons"] else UNAVAILABLE)
         if (any(compared[key] for key in ("missing", "extra", "changed", "runtimeDifferences"))
                 or set(compared["reasons"]) - {"installation-unconfirmed"}):
             raise ValueError(INPUTS)
-        selection = (inventory, config)
+        selection = (inventory, config, shared_selection, shared)
         self._selected_unchanged(target, selection, budget)
         return selection
 
     def _selected_unchanged(self, target, selection, budget):
-        inventory, config = selection
+        inventory, config, shared_selection, shared = selection
         if not run_candidates._same_inventory(inventory, run_candidates._inventory(target.folder)):
             raise ValueError(INPUTS)
         if config is not None and config != run_candidates._read_bound(
                 self.root, config.path, execution_configs.MAX_SOURCE_BYTES, budget):
+            raise ValueError(INPUTS)
+        for binding in shared:
+            if binding != run_candidates._read_bound(self.root, binding.path, run_shared_inputs.MAX_FILE_BYTES, budget):
+                raise ValueError(INPUTS)
+        if run_shared_inputs.selection_binding(self.store, target.profile["id"]) != shared_selection:
             raise ValueError(INPUTS)
 
     def _stage(self, target):
@@ -308,7 +322,7 @@ class SnapshotPreparation:
             manifest, projected = self._manifest(target)
             budget = _Budget()
             status("Проверяем выбранные файлы копии…")
-            self._selected(target, manifest, projected, busy, budget)
+            initial_selection = self._selected(target, manifest, projected, busy, budget)
             self._same_target(target)
             folder, parent_id, identity = self._stage(target)
         except run_candidates._Changed as error:
@@ -354,6 +368,8 @@ class SnapshotPreparation:
             status("Повторно проверяем выбранные файлы копии…")
             self._same_target(target)
             final_selection = self._selected(target, manifest, projected, busy, budget)
+            if final_selection[2] != initial_selection[2]:
+                raise ValueError(INPUTS)
             self._same_target(target)
             _checkpoint("verified", context)
             self._stage_bound(folder, parent_id, identity)

@@ -309,6 +309,10 @@ class LocalCandidateTests(unittest.TestCase):
         unknown = copy.deepcopy(self.required)
         unknown["policy"] = "future-policy-v2"
         shared = self.capture(files={"mods/demo.jar": MOD, "scripts/local.zs": b"private script"}, shared_paths=("scripts/local.zs",))
+        # M1i capture now grants a reviewed explicit-file policy. A legacy
+        # generic manifest must not acquire those new read permissions merely
+        # because it happens to contain a config/script-shaped path.
+        shared["policy"] = run_manifest.POLICY
         for manifest in (unknown, shared):
             with self.subTest(policy=manifest["policy"]), \
                     patch.object(run_manifest, "_read_file", side_effect=AssertionError("No policy-granted reads")), \

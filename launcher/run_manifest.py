@@ -326,15 +326,8 @@ def _read_file(path, *, output=None, maximum=None, private=False):
 
 
 def _selection(shared_paths):
-    if not isinstance(shared_paths, (tuple, list)) or len(shared_paths) > MAX_FILES:
-        raise _error("недопустимый список общих файлов.")
-    paths = []
-    for name in shared_paths:
-        if _kind(name) == "mod":
-            raise _error("моды выбираются по отдельной политике.")
-        paths.append(name)
-    _validate_paths(paths)
-    return tuple(sorted(paths))
+    from . import run_shared_inputs
+    return run_shared_inputs.validate_paths(shared_paths)
 
 
 def _collect(instance, shared_paths):
@@ -369,7 +362,15 @@ def _collect(instance, shared_paths):
     for name in shared_paths:
         lifecycle.check()
         path = _inside(instance, name)
-        rows.append((name, path, _ordinary(path)))
+        from . import run_shared_inputs
+        info = _ordinary(path, private=True)
+        if info.st_size > run_shared_inputs.MAX_FILE_BYTES:
+            raise ValueError(run_shared_inputs.LIMIT)
+        rows.append((name, path, info))
+    if shared_paths:
+        selected = set(shared_paths)
+        if sum(info.st_size for name, _, info in rows if name in selected) > run_shared_inputs.MAX_TOTAL_BYTES:
+            raise ValueError(run_shared_inputs.LIMIT)
     if len(rows) > MAX_FILES or sum(info.st_size for _, _, info in rows) > MAX_BYTES:
         raise _error("общий состав превышает допустимый размер.")
     _validate_paths(name for name, _, _ in rows)
@@ -609,6 +610,7 @@ class CapturedManifest:
     _shared_paths: tuple
     _input_issues: tuple
     _configuration: object = None
+    _shared_parents: tuple = ()
 
     @property
     def manifest(self):
@@ -624,22 +626,24 @@ class CapturedManifest:
         info = _ordinary(self._instance, directory=True)
         if (info.st_dev, info.st_ino) != self._instance_identity:
             raise _error("папка запуска была заменена.")
+        from . import run_shared_inputs
+        run_shared_inputs.check_parents(self._shared_parents)
         current, issues = _collect(self._instance, self._shared_paths)
         wanted = self.manifest["files"]
         if self._configuration is not None:
             from . import execution_configs
             if (not isinstance(self._configuration, execution_configs.SelectedConfig)
-                    or not execution_configs.known_manifest(self.manifest)
+                    or not execution_configs.projected_manifest(self.manifest)
                     or self._configuration.entry not in wanted):
                 raise _error("не подтверждена политика выбранных общих настроек.")
             self._configuration.require_binding(self._instance, self.manifest["runtime"])
             self._configuration.recheck()
-            wanted = [row for row in wanted if row["kind"] == "mod"]
+            wanted = [row for row in wanted if row["path"] != execution_configs.CONFIG_PATH]
         if [name for name, _, _ in current] != [row["path"] for row in wanted] or tuple(issues) != self._input_issues:
             raise _error("состав файлов изменился после фиксации.")
         for (_, path, _), entry in zip(current, wanted):
             lifecycle.check()
-            _verify(path, entry)
+            _verify(path, entry, private=entry["kind"] != "mod")
         # An added/removed input must not be missed while another file is read.
         final, final_issues = _collect(self._instance, self._shared_paths)
         if [name for name, _, _ in final] != [name for name, _, _ in current] or final_issues != issues:
@@ -649,6 +653,7 @@ class CapturedManifest:
                 raise _error("файл изменился во время проверки состава.")
         if self._configuration is not None:
             self._configuration.recheck()
+        run_shared_inputs.check_parents(self._shared_parents)
         lifecycle.check()
 
 
@@ -662,14 +667,16 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
     """
     lifecycle.check()
     runtime, selected = _runtime(runtime), _selection(shared_paths)
+    from . import run_shared_inputs
     instance = _root(instance)
     if configuration is not None:
         from . import execution_configs
-        if selected or not isinstance(configuration, execution_configs.SelectedConfig):
+        if not isinstance(configuration, execution_configs.SelectedConfig):
             raise _error("неподдерживаемое сочетание выбранных общих файлов.")
         configuration.require_binding(instance, runtime)
         configuration.recheck()
     identity = _ordinary(instance, directory=True)
+    shared_parents = run_shared_inputs.parent_bindings(instance, selected)
     inputs, input_issues = _collect(instance, selected)
     issues = set(input_issues)
     if runtime["loader"] != "vanilla" and runtime["loaderVersion"] is None:
@@ -684,21 +691,25 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
     with staging.owned_directory(storage, "run-snapshot-") as temporary:
         files, staged = [], []
         total = 0
-        for index, (name, path, _) in enumerate(inputs):
+        for index, (name, path, source_info) in enumerate(inputs):
             lifecycle.check()
             target = temporary / (str(index) + ".part")
+            kind = _kind(name)
             with target.open("xb") as output:
-                hashes = _read_file(path, output=output)
+                hashes = _read_file(path, output=output,
+                                    maximum=source_info.st_size if kind != "mod" else MAX_FILE,
+                                    private=kind != "mod")
                 output.flush()
                 os.fsync(output.fileno())
             total += hashes["size"]
             if total > MAX_BYTES:
                 raise _error("общий размер файлов превышает лимит.")
-            kind = _kind(name)
             row = {"path": name, "kind": kind, "role": _role(target, runtime["loader"]) if kind == "mod" else "unknown", **hashes}
             files.append(row)
             staged.append((target, row))
         policy, coverage = POLICY, {**_COVERAGE, "issues": sorted(issues)}
+        if selected:
+            policy = run_shared_inputs.POLICY
         if configuration is not None:
             # Retain the reviewed projection, never source comments or raw
             # configuration bytes. The source is rechecked before publication.
@@ -710,13 +721,16 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
             files.append(configuration.entry)
             staged.append((target, configuration.entry))
             policy, coverage["configs"] = execution_configs.SNAPSHOT_POLICY, execution_configs.CONFIG_SCOPE
+            if selected:
+                policy, coverage["configs"] = run_shared_inputs.PROJECTED_POLICY, run_shared_inputs.PROJECTED_SCOPE
             # Unknown mod layouts do not turn a projection into a supported
             # mixed execution contract; the ordinary snapshot still records it.
         manifest = validate_manifest({"format": FORMAT, "capture": CAPTURE, "shareable": False, "policy": policy,
                                       "runtime": runtime, "coverage": coverage, "files": files})
         raw = _canonical(manifest)
         snapshot = CapturedManifest(hashlib.sha256(raw).hexdigest(), raw, instance,
-                                    (identity.st_dev, identity.st_ino), selected, tuple(input_issues), configuration)
+                                    (identity.st_dev, identity.st_ino), selected, tuple(input_issues), configuration,
+                                    shared_parents)
         snapshot.recheck()
         _publish(root, storage, objects, manifests, staged, snapshot, temporary)
         lifecycle.check()

@@ -203,6 +203,18 @@ def known_manifest(value):
             and 0 < others[0]["size"] <= MAX_PROJECTED_BYTES)
 
 
+def projected_manifest(value):
+    """Qualify only the canonical seed within a separately reviewed policy.
+
+    Raw selected companions do not become private configuration consumers.
+    The old single-consumer recognizer deliberately remains unchanged.
+    """
+    if known_manifest(value):
+        return True
+    from . import run_shared_inputs
+    return value.get("policy") == run_shared_inputs.PROJECTED_POLICY and run_shared_inputs.known_manifest(value)
+
+
 def verify_object(root, entry):
     """Read only an existing verified safe seed from the product CAS."""
     if entry["path"] != CONFIG_PATH or entry["kind"] != "config" or entry["role"] != "unknown":

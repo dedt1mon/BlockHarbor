@@ -1847,6 +1847,29 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action in {"getRunSharedInputs", "saveRunSharedInputs"}:
+            if self.run_snapshots is None:
+                raise ValueError("Выбор общих файлов доступен в development-сборке.")
+            saving = action == "saveRunSharedInputs"
+            keys = {"profileId", "revision", "paths"} if saving else {"profileId"}
+            if (not isinstance(p, dict) or set(p) != keys
+                    or not isinstance(p.get("profileId"), str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", p["profileId"])
+                    or saving and (not isinstance(p.get("revision"), str)
+                                   or not re.fullmatch(r"[a-f0-9]{64}", p["revision"])
+                                   or not isinstance(p.get("paths"), list))):
+                raise ValueError("Выбери общие файлы из актуального списка сборки.")
+            from launcher import run_shared_inputs
+            if not saving:
+                # Only bounded names and metadata, never file bodies or a
+                # caller-selected directory. No inventory is read at startup.
+                return run_shared_inputs.describe(self.store, p["profileId"])
+            self.require_mutations_allowed()
+            with self.coordinator.operation():
+                if self.job_snapshot()["busy"]:
+                    raise ValueError("Дождись завершения текущей операции.")
+                self.require_profile_idle(p["profileId"])
+                return run_shared_inputs.save(self.store, p["profileId"], p["paths"], p["revision"])
         if action == "recheckRunSnapshotCandidate":
             return self.start_run_snapshot_candidate_recheck(p)
         if action == "cancelRunSnapshotCandidateRecheck":
@@ -2464,6 +2487,7 @@ class App:
                 installed = game.install(pro["version"], pro["loader"], cache, folder, status)
                 launch_options = {}
                 if self.run_snapshots is not None:
+                    from launcher import run_shared_inputs
                     # One completed install choice feeds cosmetics, command
                     # construction and the capture of this actual slot folder.
                     prepared = game.prepare_launch(
@@ -2474,7 +2498,8 @@ class App:
                     launch_options = {
                         "prepared": prepared,
                         "capture": lambda value: self.run_snapshots.capture(
-                            run_id, pro["id"], slot, value, status=status,
+                            run_id, pro["id"], slot, value,
+                            shared_paths=run_shared_inputs.selected(self.store, pro["id"]), status=status,
                         ),
                     }
                     execution_factory = self._execution_factory(prepared, run_id, pro["id"], slot)

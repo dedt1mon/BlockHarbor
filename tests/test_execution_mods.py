@@ -176,10 +176,16 @@ class ExecutionModTests(unittest.TestCase):
                 self.assertIsNone(self.plan(selected, inputs=inputs))
                 self.assertEqual(list(inputs.iterdir()), [])
 
-    def test_unknown_policy_and_explicit_config_capture_are_unsupported(self):
+    def test_unknown_policy_and_legacy_generic_config_capture_are_unsupported(self):
         self.put()
         self.put("config/game.toml", b"mutable = true")
         captured = run_manifest.capture(self.root, self.instance, self.runtime, shared_paths=("config/game.toml",))
+        # Only the new reviewed M1i policy can coexist with private mods.
+        # An older generic document containing a non-mod path stays unknown.
+        manifest = captured.manifest
+        manifest["policy"] = run_manifest.POLICY
+        raw = run_manifest._canonical(manifest)
+        captured = replace(captured, _raw=raw, snapshot_id=hashlib.sha256(raw).hexdigest())
         selected = mods.select(self.root, captured, run_id=self.run, profile_id=self.profile,
                                slot=0, instance=self.instance, runtime=self.runtime)
         self.assertIsNone(self.plan(selected))

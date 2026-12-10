@@ -336,12 +336,16 @@ class LocalInputSourceTests(unittest.TestCase):
         self.assert_rejected(snapshot)
         self.assertEqual(self.fixture.tree(donor), before)
 
-    def test_general_config_and_scripts_do_not_expand_local_source_scope(self):
+    def test_legacy_general_config_and_scripts_do_not_expand_local_source_scope(self):
         for relative in ("config/shared.toml", "scripts/recipe.zs", "kubejs/server_scripts/recipe.js"):
             with self.subTest(relative=relative):
                 fixture = InputFixture(self)
                 snapshot = fixture.capture({relative: b"selected shared input"}, shared_paths=(relative,))
                 fixture.missing(snapshot)
+                legacy = copy.deepcopy(snapshot.manifest)
+                legacy["policy"] = run_manifest.POLICY
+                legacy_id = run_manifest.manifest_id(legacy)
+                (fixture.root / "run-snapshots/manifests" / (legacy_id + ".json")).write_bytes(run_manifest._canonical(legacy))
                 _pid, donor = fixture.donor({relative: b"selected shared input"})
                 profiles = fixture.store.all()
                 read = run_manifest._read_file
@@ -352,7 +356,7 @@ class LocalInputSourceTests(unittest.TestCase):
 
                 with patch.object(run_manifest, "_read_file", side_effect=no_unapproved_read), \
                         self.assertRaises((OSError, ValueError)):
-                    fixture.create(snapshot)
+                    fixture.create(legacy_id)
                 self.assertEqual(fixture.store.all(), profiles)
 
     def test_cancellation_after_local_match_never_publishes_or_changes_donor(self):

@@ -840,6 +840,133 @@ function runSnapshotCatalogChoice() {
     esc(bhAppText("Скачать недостающие моды с Modrinth")) + '<small>' +
     esc(bhAppText("Сначала используются местные файлы. В каталог отправляются только контрольные суммы недостающих модов.")) + '</small></span></label>' : '';
 }
+let runSharedInputsSubmission = false;
+function hasRunSharedInputs() {
+  return hasRunSnapshots() && state.runSnapshots.sharedInputs === "explicit-shared-inputs-v1";
+}
+function runSharedInputsValue(value, profileId) {
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const keys = (item, names) => object(item) && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key));
+  const path = item => typeof item === "string" && Array.from(item).length <= 512 &&
+    /^(config|defaultconfigs|scripts|kubejs)\//.test(item) && !/[\\\u0000-\u001f\u007f]/.test(item) &&
+    item.split("/").every(part => part && part !== "." && part !== "..");
+  if (!keys(value, ["format", "profileId", "name", "revision", "selected", "files", "truncated"]) ||
+      value.format !== "BlockHarborSharedInputs/1" || value.profileId !== profileId ||
+      !/^[a-f0-9]{32}$/.test(value.profileId) || typeof value.revision !== "string" || !/^[a-f0-9]{64}$/.test(value.revision) ||
+      typeof value.name !== "string" || !value.name.trim() || Array.from(value.name).length > 48 || /[\u0000-\u001f\u007f]/.test(value.name) ||
+      typeof value.truncated !== "boolean" || !Array.isArray(value.selected) || value.selected.length > 128 ||
+      !value.selected.every(path) || new Set(value.selected).size !== value.selected.length ||
+      !Array.isArray(value.files) || value.files.length > 512 || value.files.some(file =>
+        !keys(file, ["path", "kind", "size"]) || !path(file.path) ||
+        file.kind !== (/^(config|defaultconfigs)\//.test(file.path) ? "config" : "script") ||
+        !Number.isInteger(file.size) || file.size < 0 || file.size > 4 * 1024 ** 2) ||
+      new Set(value.files.map(file => file.path)).size !== value.files.length) return null;
+  return value;
+}
+function runSharedInputsMarkup(value) {
+  const files = new Map(value.files.map(file => [file.path, file]));
+  const selected = new Set(value.selected);
+  const paths = [...new Set([...value.selected, ...files.keys()])].sort();
+  return (value.truncated ? '<p class="note">' + esc(bhAppText("Показана доступная часть списка. Скрытые и недоступные файлы не выбираются автоматически.")) + '</p>' : '') +
+    (paths.length ? '<div class="run-shared-input-choices">' + paths.map(path => {
+      const file = files.get(path);
+      return '<label class="run-shared-input-choice"><input type="checkbox" data-shared-input-path value="' + esc(path) + '"' +
+        (selected.has(path) ? ' checked' : '') + '><span><strong>' + esc(path) + '</strong><small>' +
+        esc(file ? bhAppText(file.kind === "config" ? "Настройки" : "Скрипт") + ' · ' + fmt(file.size)
+          : bhAppText("Файл сейчас недоступен. Сними отметку, чтобы убрать его из выбора.")) + '</small></span></label>';
+    }).join("") + '</div>' : '<p class="note">' + esc(bhAppText("В этой сборке пока нет доступных общих настроек или скриптов.")) + '</p>');
+}
+async function showRunSharedInputs() {
+  const profileId = state?.active;
+  const profile = state?.profiles?.find(item => item.id === profileId);
+  if (!hasRunSharedInputs() || !profile || !/^[a-f0-9]{32}$/.test(profileId) || runSharedInputsSubmission) return;
+  if (state.job?.busy) return notice(bhAppText("Дождись завершения текущей операции."), true);
+  const navigation = navigationRequest, selection = buildSelectionIntent;
+  modal(bhAppText("Общие файлы сборки"), '<form id="runSharedInputsForm" class="stack run-shared-inputs"><strong>' +
+    esc(profile.name) + '</strong><p class="note">' +
+    esc(bhAppText("Выбери нужные настройки и скрипты. Они попадут в снимки и отдельные копии сборки. Проверь, что в них нет личных данных.")) + '</p><p class="note">' +
+    esc(bhAppText("Моды добавляются автоматически. Выбор общих файлов применяется со следующего запуска; текущие снимки не меняются.")) +
+    '</p><p class="note">' + esc(bhAppText("До 128 файлов, не более 4 МиБ каждый и 32 МиБ всего.")) +
+    '</p><div data-shared-input-list></div><p data-shared-input-count role="status"></p><p data-shared-input-status role="status" aria-live="polite"></p>' +
+    '<div class="dialog-actions"><button type="button" class="btn" data-shared-input-reload>' + ic("refresh") +
+    esc(bhAppText("Обновить список")) + '</button><button type="submit" class="btn main" disabled>' +
+    ic("check") + esc(bhAppText("Сохранить выбор")) + '</button></div></form>', {contentSized: true});
+  const form = $("#runSharedInputsForm"), dialog = $("#dialog");
+  const list = form.querySelector('[data-shared-input-list]'), output = form.querySelector('[data-shared-input-status]');
+  const count = form.querySelector('[data-shared-input-count]'), submit = form.querySelector('[type="submit"]');
+  const reload = form.querySelector('[data-shared-input-reload]');
+  let value = null, pending = false;
+  const current = () => hasRunSharedInputs() && form.isConnected && dialog.open && $("#runSharedInputsForm") === form &&
+    state.active === profileId && state.profiles?.some(item => item.id === profileId) &&
+    navigationRequest === navigation && buildSelectionIntent === selection;
+  const choices = () => [...form.querySelectorAll('[data-shared-input-path]')];
+  const paths = () => choices().filter(input => input.checked).map(input => input.value).sort();
+  const controls = () => {
+    const chosen = paths(), available = new Map((value?.files || []).map(file => [file.path, file]));
+    const bytes = chosen.reduce((sum, path) => sum + (available.get(path)?.size || 0), 0);
+    count.textContent = value ? bhAppText("Выбрано файлов: {count} из 128. Общий объём: {size}.")
+      .replace("{count}", String(chosen.length)).replace("{size}", fmt(bytes)) : "";
+    const valid = chosen.length <= 128 && bytes <= 32 * 1024 ** 2 && chosen.every(path => available.has(path));
+    submit.disabled = pending || !value || !valid || !current() || Boolean(state.job?.busy);
+    reload.disabled = pending;
+    for (const input of choices()) input.disabled = pending;
+    if (pending) submit.setAttribute("aria-busy", "true");
+    else submit.removeAttribute("aria-busy");
+  };
+  const load = async () => {
+    if (pending || !current()) return;
+    pending = true;
+    output.textContent = bhAppText("Читаем список общих файлов…");
+    controls();
+    try {
+      const result = await act("getRunSharedInputs", {profileId});
+      if (!current()) return;
+      const checked = runSharedInputsValue(result, profileId);
+      if (!checked) throw Error(bhAppText("Не удалось прочитать список общих файлов."));
+      value = checked;
+      list.innerHTML = runSharedInputsMarkup(value);
+      output.textContent = "";
+    } catch (error) {
+      if (current()) {
+        value = null;
+        output.textContent = error.message || bhAppText("Не удалось прочитать список общих файлов.");
+      }
+    } finally {
+      pending = false;
+      if (current()) controls();
+    }
+  };
+  reload.addEventListener("click", load);
+  form.addEventListener("change", () => { if (!pending && current()) { output.textContent = ""; controls(); } });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || pending || runSharedInputsSubmission || !value || submit.disabled || state.job?.busy) return;
+    const selected = paths(), revision = value.revision;
+    if (selected.length > 128 || selected.some(path => !value.files.some(file => file.path === path)) ||
+        selected.reduce((sum, path) => sum + value.files.find(file => file.path === path).size, 0) > 32 * 1024 ** 2) return;
+    pending = true;
+    runSharedInputsSubmission = true;
+    output.textContent = bhAppText("Сохраняем выбор общих файлов…");
+    controls();
+    try {
+      const result = await act("saveRunSharedInputs", {profileId, revision, paths: selected});
+      if (!current()) return;
+      const checked = runSharedInputsValue(result, profileId);
+      if (!checked || JSON.stringify([...checked.selected].sort()) !== JSON.stringify(selected))
+        throw Error(bhAppText("Не удалось подтвердить сохранение выбора. Обнови список."));
+      value = checked;
+      list.innerHTML = runSharedInputsMarkup(value);
+      output.textContent = bhAppText("Выбор сохранён. Он будет использован при следующем запуске этой сборки.");
+    } catch (error) {
+      if (current()) output.textContent = error.message || bhAppText("Не удалось подтвердить сохранение выбора. Обнови список.");
+    } finally {
+      pending = false;
+      runSharedInputsSubmission = false;
+      if (current()) controls();
+    }
+  });
+  await load();
+}
 function runSnapshotPreparationBusy() {
   return runSnapshotPreparationSubmission || Boolean(pendingRunSnapshotPreparation);
 }
@@ -1026,7 +1153,7 @@ function runSnapshotCopyMessage(job, message) {
   return summary ? message + " " + summary : message;
 }
 function runSnapshotCopyNotice() {
-  return bhAppText("Сохранённые выбранные файлы будут скопированы в новую сборку. Миры и личные настройки не переносятся. Полная совместимость игры не подтверждена.");
+  return bhAppText("В новую сборку попадут моды и явно выбранные общие файлы. Миры не переносятся. Полная совместимость игры не подтверждена.");
 }
 function updateRunSnapshotCopyButtons() {
   const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
@@ -1096,7 +1223,10 @@ function runSnapshotsPanel() {
     '<h3 id="runSnapshotsTitle">' + esc(bhAppText("Проверка состава запуска")) + '</h3><span class="run-snapshot-badge">Development</span></div>' +
     '<div class="actions">' + btn("refreshRunSnapshots", esc(bhAppText("Обновить")), "refresh") +
     '<button type="button" class="btn" data-act="compareRunSnapshotsUI"' + (capturedRunSnapshots().length < 2 ? ' disabled' : '') + '>' +
-    ic("layers") + esc(bhAppText("Сравнить запуски")) + '</button></div></div>' +
+    ic("layers") + esc(bhAppText("Сравнить запуски")) + '</button>' +
+    (hasRunSharedInputs() && state.profiles?.some(profile => profile.id === state.active) ?
+      '<button type="button" class="btn" data-act="runSharedInputsUI"' + (state.job?.busy ? ' disabled' : '') + '>' +
+      ic("folder") + esc(bhAppText("Общие файлы сборки")) + '</button>' : '') + '</div></div>' +
     '<div data-run-snapshot-preparation-root>' + runSnapshotPreparationMarkup() + '</div>' +
     '<div data-run-copy-recovery-root>' + runSnapshotRecoveryMarkup() + '</div>' +
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
@@ -1348,6 +1478,7 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "") {
   const reasonText = row => {
     if (row.reasons.includes("profile-busy")) return bhAppText("Сборка занята игрой или подготовкой. Повтори поиск после их завершения.");
     if (row.reasons.includes("inputs-changed")) return bhAppText("Файлы сборки изменились во время проверки. Повтори поиск.");
+    if (row.reasons.includes("selected-input-unavailable")) return bhAppText("Выбранные общие файлы недоступны для проверки.");
     if (row.reasons.includes("installation-unconfirmed")) return bhAppText("Точная установленная версия ещё не подтверждена.");
     if (row.reasons.includes("config-unavailable")) return bhAppText("Выбранные общие настройки недоступны для проверки.");
     return bhAppText("Не все файлы или сведения о версии загрузчика доступны для проверки.");
@@ -1391,7 +1522,7 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "") {
       (row.runtimeDifferences.length ? '<p>' + esc(bhAppText("Отличаются сведения о версии:")) + ' ' +
         row.runtimeDifferences.map(field => esc(runtimeLabels[field])).join(", ") + '</p>' : '') +
       (row.reasons.some(reason => reason.includes(":")) || ["unknown", "unavailable"].includes(row.compositionMatch) ||
-        row.reasons.some(reason => ["installation-unconfirmed", "config-unavailable", "inputs-changed"].includes(reason))
+        row.reasons.some(reason => ["installation-unconfirmed", "config-unavailable", "selected-input-unavailable", "inputs-changed"].includes(reason))
         ? '<p class="note">' + esc(reasonText(row)) + '</p>' : '') +
       (details ? '<details class="run-candidate-details"><summary>' + esc(bhAppText("Показать различия файлов")) +
         '</summary>' + details + (row.detailsTruncated ? '<p class="note">' + esc(bhAppText("Показана часть имён. Числа учитывают все найденные различия.")) + '</p>' : '') + '</details>'
@@ -2437,6 +2568,8 @@ async function dispatch(action) {
       return;
     case "compareRunSnapshotsUI":
       return showRunSnapshotCompare();
+    case "runSharedInputsUI":
+      return showRunSharedInputs();
     case "openDownloads":
       return act("openDownloads");
     case "reconnect":

@@ -65,6 +65,18 @@ class RunSnapshotFixture(FixtureAPI):
         self.candidate_selection_enabled = False
         self.candidate_copy_enabled = False
         self.catalog_copy_enabled = False
+        self.shared_inputs_enabled = False
+        self.shared_input_choices = {}
+        self.shared_input_revision = 40
+        self.shared_input_files = [
+            {"path": "config/pack & shared.toml", "kind": "config", "size": 3072},
+            {"path": "defaultconfigs/recipes.toml", "kind": "config", "size": 1024},
+            {"path": "kubejs/server_scripts/start.js", "kind": "script", "size": 512},
+            {"path": "scripts/start.zs", "kind": "script", "size": 2048},
+        ]
+        self.shared_input_error = None
+        self.hold_shared_input = False
+        self.held_shared_input = None
         self.candidate_error = None
         self.candidate_counter = 0
         self.candidate_profiles = []
@@ -103,6 +115,8 @@ class RunSnapshotFixture(FixtureAPI):
                 value["runSnapshots"]["candidateCopy"] = "search-bound-local-v1"
         if self.catalog_copy_enabled:
             value["runSnapshots"]["catalogCopy"] = "modrinth-selected-inputs-v1"
+        if self.shared_inputs_enabled:
+            value["runSnapshots"]["sharedInputs"] = "explicit-shared-inputs-v1"
         value["runSnapshotCopies"] = self.pending_copy_state()
         value["runSnapshotPreparation"] = self.snapshot_preparation_state()
         return value
@@ -119,6 +133,20 @@ class RunSnapshotFixture(FixtureAPI):
         return {"format": "BlockHarborSnapshotPreparation/1", "item": item}
 
     def action(self, data):
+        if data["action"] in {"getRunSharedInputs", "saveRunSharedInputs"}:
+            self.actions.append(copy.deepcopy(data))
+            assert self.shared_inputs_enabled and self.development
+            saving = data["action"] == "saveRunSharedInputs"
+            assert set(data) == ({"action", "profileId", "revision", "paths"} if saving else {"action", "profileId"})
+            result = self.shared_input_state(data["profileId"])
+            if saving:
+                assert data["revision"] == result["revision"] and not self.job["busy"]
+                assert data["paths"] == sorted(set(data["paths"]))
+                assert all(path in {row["path"] for row in self.shared_input_files} for path in data["paths"])
+                self.shared_input_choices[data["profileId"]] = list(data["paths"])
+                self.shared_input_revision += 1
+                result = self.shared_input_state(data["profileId"])
+            return result
         if data["action"] == "select":
             self.actions.append(copy.deepcopy(data))
             assert set(data) == {"action", "id"}
@@ -385,6 +413,19 @@ class RunSnapshotFixture(FixtureAPI):
         self.hold_copy = False
         route.fulfill(status=200, json=self.action(data))
 
+    def shared_input_state(self, profile_id):
+        profile = next(row for row in self.state()["profiles"] if row["id"] == profile_id)
+        return {"format": "BlockHarborSharedInputs/1", "profileId": profile_id, "name": profile["name"],
+                "revision": f"{self.shared_input_revision:064x}",
+                "selected": list(self.shared_input_choices.get(profile_id, [])),
+                "files": copy.deepcopy(self.shared_input_files), "truncated": False}
+
+    def release_shared_input(self):
+        route, data = self.held_shared_input
+        self.held_shared_input = None
+        self.hold_shared_input = False
+        route.fulfill(status=200, json=self.action(data))
+
     def route(self, route):
         request = route.request
         if urlsplit(request.url).path == "/api/job":
@@ -392,6 +433,17 @@ class RunSnapshotFixture(FixtureAPI):
             self.job["runSnapshotPreparation"] = self.snapshot_preparation_state()
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
+            if data.get("action") == "saveRunSharedInputs" and (self.shared_input_error or self.hold_shared_input):
+                assert request.headers.get("authorization") == "Bearer " + TOKEN
+                assert set(data) == {"action", "profileId", "revision", "paths"}
+                if self.shared_input_error:
+                    self.actions.append(copy.deepcopy(data))
+                    self.expected_errors.append(self.shared_input_error)
+                    route.fulfill(status=400, json={"error": self.shared_input_error})
+                else:
+                    assert self.held_shared_input is None
+                    self.held_shared_input = (route, data)
+                return
             if data.get("action") == "createRunSnapshotSearchCopy" and (self.search_copy_error or self.search_copy_lost_ack):
                 assert request.headers.get("authorization") == "Bearer " + TOKEN
                 self.search_copy_target(data)
@@ -716,7 +768,7 @@ def run_case(browser, output, width, height, scale):
         page.locator(copy_selector).click()
         wait_for_ui(page, "document.querySelector('#runSnapshotCopyForm') && document.querySelector('#dialog').open")
         form = page.locator('#runSnapshotCopyForm')
-        assert "Миры и личные настройки не переносятся" in form.inner_text()
+        assert "Миры не переносятся" in form.inner_text()
         assert "Полная совместимость игры не подтверждена" in form.inner_text()
         copy_controls = form.evaluate("node => ({inputHeight: node.querySelector('input').getBoundingClientRect().height, "
                                       "submitHeight: node.querySelector('[type=submit]').getBoundingClientRect().height})")
@@ -1249,7 +1301,7 @@ def run_case(browser, output, width, height, scale):
         assert form.locator('[name="copyName"]').input_value() == "Сборка Аврора · Копия снимка"
         assert form.locator('[name="copyName"]').get_attribute("maxlength") == "48"
         assert form.locator('[type=submit]').inner_text() == "Создать сборку"
-        assert "Миры и личные настройки не переносятся" in form.inner_text()
+        assert "Миры не переносятся" in form.inner_text()
         assert "Полная совместимость игры не подтверждена" in form.inner_text()
         unsafe_copy_name = '<img src=x onerror="alert(1)">'
         form.locator('[name="copyName"]').fill(unsafe_copy_name)
@@ -1498,6 +1550,142 @@ def run_case(browser, output, width, height, scale):
         check("catalog-direct-copy-choice", dialog=True)
         assert not any(row.get("action") in {"play", "prepareRunSnapshotCopy"} for row in api.actions[catalog_start:])
 
+        # M1i uses production controls for future-run file selection. API
+        # fixtures expose bounded names/metadata only; no file body is served.
+        shared_start = len(api.actions)
+        earlier_expected_errors = list(api.expected_errors)
+        page.locator('#dialogClose').click()
+        assert page.locator('[data-act="runSharedInputsUI"]').count() == 0
+        api.shared_inputs_enabled = True
+        page.evaluate("refresh()")
+        wait_for_ui(page, "document.querySelector('[data-act=runSharedInputsUI]')")
+        if page.evaluate("state.active") != PROFILE_IDS[0]:
+            page.locator('#homeBuild').select_option(PROFILE_IDS[0])
+            wait_for_ui(page, "id => state.active === id && !selectingBuild", arg=PROFILE_IDS[0])
+        entry = page.locator('[data-act="runSharedInputsUI"]')
+        entry.scroll_into_view_if_needed()
+        assert entry.evaluate("node => node.getBoundingClientRect().height") >= 44
+        assert not any(row.get("action") == "getRunSharedInputs" for row in api.actions[shared_start:])
+        check("shared-inputs-explicit-entry")
+        screenshot("shared-inputs-entry")
+
+        def open_shared_inputs():
+            page.locator('[data-act="runSharedInputsUI"]').click()
+            wait_for_ui(page, "document.querySelectorAll('#runSharedInputsForm [data-shared-input-path]').length >= 4 && "
+                        "!document.querySelector('#runSharedInputsForm [data-shared-input-reload]').disabled")
+            return page.locator('#runSharedInputsForm')
+
+        form = open_shared_inputs()
+        common = form.locator('input[value="config/pack & shared.toml"]')
+        script = form.locator('input[value="scripts/start.zs"]')
+        assert form.locator('[data-shared-input-path]:checked').count() == 0
+        assert "config/pack & shared.toml" in form.inner_text()
+        assert "со следующего запуска; текущие снимки не меняются" in form.inner_text()
+        assert "До 128 файлов" in form.inner_text()
+        assert "Выбрано файлов: 0 из 128" in form.locator('[data-shared-input-count]').inner_text()
+        assert api.actions[-1] == {"action": "getRunSharedInputs", "profileId": PROFILE_IDS[0]}
+        check("shared-inputs-reviewed-list", dialog=True)
+        screenshot("shared-inputs-list")
+
+        common.check()
+        script.check()
+        assert "Выбрано файлов: 2 из 128" in form.locator('[data-shared-input-count]').inner_text()
+        assert form.locator('[type=submit]').is_enabled()
+        page.locator('#dialogClose').click()
+        assert not any(row.get("action") == "saveRunSharedInputs" for row in api.actions[shared_start:])
+        assert api.shared_input_choices == {}
+        check("shared-inputs-close-without-save")
+
+        form = open_shared_inputs()
+        form.locator('input[value="scripts/start.zs"]').check()
+        error = 'Список изменился <img src=x onerror="window.fixtureInjected=true">'
+        api.shared_input_error = error
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "message => document.querySelector('[data-shared-input-status]')?.textContent === message && "
+                    "!runSharedInputsSubmission", arg=error)
+        assert form.locator('input[value="scripts/start.zs"]').is_checked()
+        assert form.locator('[data-shared-input-status] img').count() == 0
+        assert page.evaluate("window.fixtureInjected") is None
+        assert api.shared_input_choices == {}
+        check("shared-inputs-stale-error-as-text", dialog=True)
+        screenshot("shared-inputs-stale")
+
+        api.shared_input_error = None
+        api.shared_input_choices[PROFILE_IDS[0]] = ["config/pack & shared.toml"]
+        api.shared_input_revision += 1
+        form.locator('[data-shared-input-reload]').click()
+        wait_for_ui(page, "document.querySelector('#runSharedInputsForm input[value=\"config/pack & shared.toml\"]')?.checked && "
+                    "!document.querySelector('[data-shared-input-reload]').disabled")
+        assert not form.locator('input[value="scripts/start.zs"]').is_checked()
+        form.locator('input[value="scripts/start.zs"]').check()
+        expected_revision = f"{api.shared_input_revision:064x}"
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "document.querySelector('[data-shared-input-status]')?.textContent.includes('Выбор сохранён.') && "
+                    "!runSharedInputsSubmission")
+        assert api.actions[-1] == {"action": "saveRunSharedInputs", "profileId": PROFILE_IDS[0],
+                                  "revision": expected_revision,
+                                  "paths": ["config/pack & shared.toml", "scripts/start.zs"]}
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        assert form.locator('[data-shared-input-path]:checked').count() == 2
+        check("shared-inputs-saved-future-launch", dialog=True)
+        screenshot("shared-inputs-saved")
+
+        api.shared_input_choices[PROFILE_IDS[0]].append("scripts/removed.zs")
+        api.shared_input_revision += 1
+        form.locator('[data-shared-input-reload]').click()
+        wait_for_ui(page, "document.querySelector('#runSharedInputsForm input[value=\"scripts/removed.zs\"]')?.checked && "
+                    "!document.querySelector('[data-shared-input-reload]').disabled")
+        assert form.locator('[type=submit]').is_disabled()
+        assert "Файл сейчас недоступен" in form.inner_text()
+        check("shared-inputs-missing-choice-retained", dialog=True)
+        screenshot("shared-inputs-missing")
+        form.locator('input[value="scripts/removed.zs"]').uncheck()
+        assert form.locator('[type=submit]').is_enabled()
+
+        api.hold_shared_input = True
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "runSharedInputsSubmission && document.querySelector('#runSharedInputsForm [type=submit]').disabled")
+        assert api.held_shared_input is not None
+        assert form.locator('[data-shared-input-path]:enabled').count() == 0
+        assert "Сохраняем выбор" in form.locator('[data-shared-input-status]').inner_text()
+        check("shared-inputs-save-pending", dialog=True)
+        screenshot("shared-inputs-pending")
+        page.locator('#dialogClose').click()
+        page.evaluate("modal('Новый диалог', '<p id=sharedNewDialog>Новый выбор пользователя</p>')")
+        api.release_shared_input()
+        wait_for_ui(page, "!runSharedInputsSubmission && window.__pendingRequests === 0")
+        assert page.locator('#sharedNewDialog').inner_text() == "Новый выбор пользователя"
+        assert page.locator('#dialog').evaluate("node => node.open")
+        check("shared-inputs-late-ack-keeps-new-dialog", dialog=True)
+        screenshot("shared-inputs-keeps-dialog")
+        page.locator('#dialogClose').click()
+
+        form = open_shared_inputs()
+        form.locator('input[value="config/pack & shared.toml"]').uncheck()
+        api.hold_shared_input = True
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "runSharedInputsSubmission")
+        assert api.held_shared_input is not None
+        page.locator('#dialogClose').click()
+        page.locator('#homeBuild').select_option(PROFILE_IDS[1])
+        wait_for_ui(page, "id => state.active === id && !selectingBuild", arg=PROFILE_IDS[1])
+        api.release_shared_input()
+        wait_for_ui(page, "!runSharedInputsSubmission && window.__pendingRequests === 0")
+        assert page.evaluate("state.active") == PROFILE_IDS[1]
+        assert not page.locator('#dialog').evaluate("node => node.open")
+        assert api.shared_input_choices[PROFILE_IDS[0]] == ["scripts/start.zs"]
+        assert PROFILE_IDS[1] not in api.shared_input_choices
+        assert not any(row.get("action") in {"play", "prepareRunSnapshotCopy", "createRunSnapshotCopy", "createRunSnapshotSearchCopy"}
+                       for row in api.actions[shared_start:])
+        check("shared-inputs-late-ack-keeps-selection")
+        screenshot("shared-inputs-keeps-selection")
+
+        api.development = False
+        page.evaluate("refresh()")
+        wait_for_ui(page, "state.buildProfile === 'stable'")
+        assert page.locator('[data-act="runSharedInputsUI"]').count() == 0
+        check("shared-inputs-stable-hidden")
+
         return {"case": label, "result": "PASS", "viewport": {"width": width, "height": height},
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
@@ -1509,14 +1697,17 @@ def run_case(browser, output, width, height, scale):
                 "candidateRecheckSelections": [row for row in api.actions[recheck_start:legacy_end] if row.get("action") == "select"],
                 "candidateRecheckButtonHeights": candidate_heights,
                 "compareRequests": [row for row in legacy_actions if row.get("action") == "compareRunSnapshots"],
-                "catalogCopyRequests": [row for row in api.actions[catalog_start:] if row.get("action") in ("createRunSnapshotSearchCopy", "cancelRunSnapshotCopy")],
-                "searchCopyRequests": [row for row in api.actions[search_copy_start:] if row.get("action") in ("createRunSnapshotSearchCopy", "cancelRunSnapshotCopy")],
-                "searchCopySearchRequests": [row for row in api.actions[search_copy_start:] if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
-                "searchCopySelections": [row for row in api.actions[search_copy_start:] if row.get("action") == "select"],
+                "catalogCopyRequests": [row for row in api.actions[catalog_start:shared_start] if row.get("action") in ("createRunSnapshotSearchCopy", "cancelRunSnapshotCopy")],
+                "searchCopyRequests": [row for row in api.actions[search_copy_start:shared_start] if row.get("action") in ("createRunSnapshotSearchCopy", "cancelRunSnapshotCopy")],
+                "searchCopySearchRequests": [row for row in api.actions[search_copy_start:shared_start] if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
+                "searchCopySelections": [row for row in api.actions[search_copy_start:shared_start] if row.get("action") == "select"],
                 "searchCopyAcknowledgements": copy.deepcopy(api.search_copy_responses),
                 "searchCopyControls": search_copy_controls, "searchCopyButtonHeight": search_copy_height,
                 "searchCopyNewProfiles": copy.deepcopy(api.new_profiles[search_copy_profiles_before:]),
-                "searchCopyExpectedErrors": api.expected_errors[len(legacy_expected_errors):],
+                "searchCopyExpectedErrors": earlier_expected_errors[len(legacy_expected_errors):],
+                "sharedInputRequests": [row for row in api.actions[shared_start:] if row.get("action") in ("getRunSharedInputs", "saveRunSharedInputs")],
+                "sharedInputSelections": copy.deepcopy(api.shared_input_choices),
+                "sharedInputExpectedErrors": api.expected_errors[len(earlier_expected_errors):],
                 "expectedErrors": legacy_expected_errors}
     except Exception as error:
         failure = {"case": label, "result": "FAIL", "error": str(error), "traceback": traceback.format_exc(),

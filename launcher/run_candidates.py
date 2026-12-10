@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 import re
 
-from . import execution_configs, lifecycle, run_compare, run_manifest, run_materialize, version_ids
+from . import execution_configs, lifecycle, run_compare, run_manifest, run_materialize, run_shared_inputs, version_ids
 from .store import LOADERS
 
 FORMAT = "BlockHarborLocalCandidates/1"
@@ -119,11 +119,17 @@ def _json(binding):
 
 def _required(manifest):
     value = run_manifest.validate_manifest(manifest)
-    projected = execution_configs.known_manifest(value)
-    if (not run_materialize.capability(value)["supported"] or not projected and
+    projected = execution_configs.projected_manifest(value)
+    shared = run_shared_inputs.known_manifest(value)
+    if (not run_materialize.capability(value)["supported"] or not projected and not shared and
             (value["policy"] != run_manifest.POLICY or any(row["kind"] != "mod" for row in value["files"]))):
         raise ValueError("Политика этого снимка пока не поддерживает поиск местных сборок.")
     return value, projected
+
+
+def _shared_selection(store, profile_id, required):
+    binding = run_shared_inputs.selection_binding(store, profile_id)
+    return binding, tuple(sorted(set(run_shared_inputs.manifest_paths(required)) | set(binding[1])))
 
 
 def _profile(value):
@@ -219,6 +225,7 @@ def _inspect(store, root, profile, required, projected, busy, budget):
     folder = root / "instances" / profile["id"]
     _identity(root / "instances")
     original = _inventory(folder)
+    selection, shared_paths = _shared_selection(store, profile["id"], required)
     runtime, reasons, bindings = _runtime(root, folder, profile, budget)
     reasons.update("candidate:coverage:" + issue for issue in original[2])
     if runtime["loader"] != "vanilla" and runtime["loaderVersion"] is None:
@@ -240,10 +247,25 @@ def _inspect(store, root, profile, required, projected, busy, budget):
             except ValueError:
                 reasons.add("config-unavailable")
                 # An unreadable projection is not evidence of a missing file.
-                wanted = [row for row in wanted if row["kind"] == "mod"]
+                wanted = [row for row in wanted if row["path"] != execution_configs.CONFIG_PATH]
             else:
                 hashes = run_manifest._hash_stream(io.BytesIO(data), len(data), execution_configs.MAX_PROJECTED_BYTES)
                 files.append({"path": execution_configs.CONFIG_PATH, "kind": "config", "role": "unknown", **hashes})
+    shared_bytes = 0
+    for relative in shared_paths:
+        remaining = 2 * run_shared_inputs.MAX_TOTAL_BYTES - shared_bytes
+        binding = _read_bound(root, folder.joinpath(*relative.split("/")),
+                              min(run_shared_inputs.MAX_FILE_BYTES, remaining), budget)
+        bindings.append((binding, run_shared_inputs.MAX_FILE_BYTES))
+        if binding.data is None:
+            if relative in selection[1]:
+                reasons.add("selected-input-unavailable")
+            continue
+        shared_bytes += len(binding.data)
+        if shared_bytes > 2 * run_shared_inputs.MAX_TOTAL_BYTES:
+            raise ValueError(run_shared_inputs.LIMIT)
+        hashes = run_manifest._hash_stream(io.BytesIO(binding.data), len(binding.data), run_shared_inputs.MAX_FILE_BYTES)
+        files.append({"path": relative, "kind": run_shared_inputs.allowed_path(relative), "role": "unknown", **hashes})
     if len(files) > run_manifest.MAX_FILES or sum(row["size"] for row in files) > run_manifest.MAX_BYTES:
         raise ValueError("Недопустимый размер состава местной сборки.")
     # A second content pass detects edits to an earlier file during the first
@@ -259,6 +281,8 @@ def _inspect(store, root, profile, required, projected, busy, budget):
     for binding, maximum in bindings:
         _recheck_bound(root, binding, maximum, budget)
     if not _same_inventory(original, _inventory(folder)) or _profile(store.profile(profile["id"])) != profile:
+        raise _Changed()
+    if run_shared_inputs.selection_binding(store, profile["id"]) != selection:
         raise _Changed()
     if busy(profile["id"]):
         return _unavailable(profile, "profile-busy"), None

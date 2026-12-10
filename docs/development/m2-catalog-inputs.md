@@ -14,7 +14,15 @@
 
 **10 декабря 2026 года, Москва — USER_REPORTED для M2f.** Владелец подтвердил работу `2.7.14 · Development · 250d58b77ee7` и поручил продолжение. Source — `3310ceb2d54af749744012f3546a4d0b423506a7`, PR merge/build — `250d58b77ee798c2216b4fade99973a3d195863d`. [Validation #95](https://github.com/dedt1mon/BlockHarbor/actions/runs/48570823616), [Security #106](https://github.com/dedt1mon/BlockHarbor/actions/runs/48570823437) и [Focused #55](https://github.com/dedt1mon/BlockHarbor/actions/runs/48570823337) завершились успешно. Общий отзыв не подтверждает каждый ручной сценарий отдельно и не является приёмкой M2g.
 
-M2g разрабатывается в `develop/3.0.0`; [PR #24](https://github.com/dedt1mon/BlockHarbor/pull/24) остаётся Draft. Точные source/build нового пакета, результаты CI, установщик и его контрольные суммы фиксируются после их получения. Ручная приёмка нового M2g — **NOT_RUN**.
+M2g выдан как `2.7.14 · Development 367fc7094834`: source `fdac54fd8d9ca30e5b3fccb933255db596843a43`, PR merge/build `367fc7094834a947a239a28e0e324c71834b399c`, общее дерево `8716f754c439ced810c64b3d86512efc044ee0d6`. Ветка `develop/3.0.0`, [PR #24](https://github.com/dedt1mon/BlockHarbor/pull/24) остаётся Draft.
+
+**10 декабря 2026 года, Москва — USER_REPORTED для M2g.** После выдачи установщика владелец сообщил: «Всё отлично, всё работает» и поручил продолжить план. Общий отзыв не подтверждает отдельно живую загрузку Modrinth, аварийные сценарии, Minecraft или подключение двух ПК. Эти ручные пункты остаются **NOT_RUN** до отдельных результатов. Следующий инкремент — [M1i: явно выбранные общие файлы](m1-shared-inputs.md).
+
+[Validation #96](https://github.com/dedt1mon/BlockHarbor/actions/runs/48589731591) — PASS после одного повтора Windows на том же commit. В первой попытке браузер не получил локальный `appearance.js`: `net::ERR_NO_BUFFER_SPACE`, затем ошибка отсутствующего модуля и timeout общего UI-smoke. Код этих компонентов не менялся; все M2g tests и 78×2 Development UI checks уже были PASS. Причина более низкого уровня не установлена. Повтор не менял код/проверки; Linux перенесён из успешной первой попытки. [Security #107](https://github.com/dedt1mon/BlockHarbor/actions/runs/48589731768) и [Focused #56](https://github.com/dedt1mon/BlockHarbor/actions/runs/48589731804) — PASS с первой попытки.
+
+Итоговые результаты: Linux Python **3012 / 2990 PASS / 22 skips**, Windows Python **3012 / 2992 PASS / 20 skips**, без failures/errors; новые M2g **38/38 PASS** на обеих платформах. Development UI **78×2 PASS** на каждой платформе, полный Chromium Windows — **24 cases PASS**. Проверены 8 стадий независимости Development/stable и native installer fresh/reinstall/upgrade. В native font evidence есть **34 `measurementUnavailable`** для installer-owned полей; PASS всего сценария не означает измеренную высоту каждого такого текста.
+
+Установщик Windows x64: **83 941 282 bytes**, SHA-256 `68a81ff3861874a723bb3ceaf1038e1588325f836ee046ab02b0bc226fd235bb`. ZIP артефакта **16432650262**: **84 083 137 bytes**, SHA-256 `c3b6641583b0b96d763cf5dd754864f0fe6867f0b33d8864f46fb5727dfec5a4`. Это установщик с README, контрольными суммами и 10 проверенными JSON-отчётами, а не portable-приложение.
 
 ## Разрешение и строгий порядок источников
 
@@ -80,7 +88,7 @@ Deadline относится к обращениям каталога этой п
 
 Локальный прогон 10 декабря 2026 года: полный Python — **3012 cases / 2982 PASS / 30 platform/runtime skips / 0 failures / 0 errors**. Все **38/38 новых M2g tests PASS, 0 skips** — 17 sources, 10 API и 11 recovery. Node UI — **386/386 PASS**, server contracts — **29/29 PASS**, window lifecycle — **PASS**. Отдельная регрессия прежних M2f sources/recovery — **27/27 PASS**; Python compile и `git diff --check` — **PASS**.
 
-Независимый backend/security review не оставил блокирующих замечаний. Уточнённый общий metadata budget проверен отдельным regression: второй ответ без Content-Length читает не больше оставшегося лимита и одного байта для обнаружения превышения. Локальный реальный Chromium smoke — **NOT_RUN**, browser binary в окружении отсутствует. Обновлённый production fixture содержит **78 проверок на каждую из двух CSS/DPR-конфигураций**: на 6 больше M2f. Его фактические Linux/Windows CI-прогоны по новому source/build ещё ожидаются. Новый CI и ручная приёмка M2g пока **NOT_RUN**.
+Независимый backend/security review не оставил блокирующих замечаний. Уточнённый общий metadata budget проверен отдельным regression: второй ответ без Content-Length читает не больше оставшегося лимита и одного байта для обнаружения превышения. Локальный реальный Chromium smoke — **NOT_RUN**, browser binary в окружении отсутствует. Обновлённый production fixture содержит **78 проверок на каждую из двух CSS/DPR-конфигураций**: на 6 больше M2f. Фактические Linux/Windows CI-прогоны завершились успешно на указанном выше build. Границы первой Windows-ошибки, повтора и общего пользовательского отзыва приведены в разделе приёмки. Отдельные ручные сценарии этим CI не заменяются.
 
 Все ручные пункты нового M2g — **NOT_RUN** до отдельных результатов по точному build:
 

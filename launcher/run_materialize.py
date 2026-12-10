@@ -41,11 +41,12 @@ def capability(manifest):
     except (ValueError, TypeError, RecursionError):
         return {"supported": False, "reason": "invalid-snapshot"}
     reason = None
-    from . import execution_configs
-    projected = execution_configs.known_manifest(value)
-    if value["policy"] != run_manifest.POLICY and not projected:
+    from . import execution_configs, run_shared_inputs
+    projected = execution_configs.projected_manifest(value)
+    shared = run_shared_inputs.known_manifest(value)
+    if value["policy"] != run_manifest.POLICY and not projected and not shared:
         reason = "unsupported-policy"
-    elif not projected and any(value["coverage"][key] != expected for key, expected in _COVERAGE.items()):
+    elif not projected and not shared and any(value["coverage"][key] != expected for key, expected in _COVERAGE.items()):
         reason = "unsupported-coverage"
     elif value["runtime"]["loader"] in {"bta", "cleanroom"}:
         reason = "unsupported-runtime"
@@ -165,9 +166,9 @@ def _recipe(store, snapshot_id, name, *, check_space=True, input_sources=None, v
     from . import execution_configs
     if input_sources is not None:
         input_sources.bind(manifest)
-    if verify_config and support["supported"] and execution_configs.known_manifest(manifest):
+    if verify_config and support["supported"] and execution_configs.projected_manifest(manifest):
         for entry in manifest["files"]:
-            if entry["kind"] == "config":
+            if entry["path"] == execution_configs.CONFIG_PATH:
                 if input_sources is None:
                     execution_configs.verify_object(store.root, entry)
                 else:

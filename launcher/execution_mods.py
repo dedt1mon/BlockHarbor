@@ -133,6 +133,8 @@ class SelectedMods:
         info = run_manifest._ordinary(captured._instance, directory=True)
         if _identity(info) != captured._instance_identity:
             raise _error("папка запуска была заменена.")
+        from . import run_shared_inputs
+        run_shared_inputs.check_parents(captured._shared_parents)
         directory = run_manifest._ordinary(captured._instance / "mods", directory=True, missing=True)
         rows, issues = run_manifest._collect(captured._instance, captured._shared_paths)
         stamps = tuple((name, _source_stamp(path, before)) for name, path, before in rows)
@@ -143,6 +145,7 @@ class SelectedMods:
         after_stamp = None if after is None else run_manifest._stamp(after)
         if before_stamp != after_stamp:
             raise _error("папка модов изменилась при проверке.")
+        run_shared_inputs.check_parents(captured._shared_parents)
         return after_stamp, tuple(issues), stamps
 
     def recheck(self):
@@ -403,14 +406,18 @@ def plan(capability, *, runtime, inputs, runtime_image=True):
     manifest = capability.manifest
     entries = manifest["files"]
     if manifest["policy"] != run_manifest.POLICY or manifest["coverage"] != _COVERAGE:
-        from . import execution_configs
+        from . import execution_configs, run_shared_inputs
         selection = capability._captured._configuration
-        if (not execution_configs.known_manifest(manifest) or manifest["coverage"]["issues"]
-                or not isinstance(selection, execution_configs.SelectedConfig)
-                or selection.entry not in entries):
+        projected = execution_configs.projected_manifest(manifest)
+        if (not (projected or run_shared_inputs.known_manifest(manifest)) or manifest["coverage"]["issues"]):
             return None
-        if execution_configs.verify_object(capability._root, selection.entry) != selection.data:
-            raise _error("изменились выбранные общие настройки.")
+        if projected:
+            if not isinstance(selection, execution_configs.SelectedConfig) or selection.entry not in entries:
+                return None
+            if execution_configs.verify_object(capability._root, selection.entry) != selection.data:
+                raise _error("изменились выбранные общие настройки.")
+        elif selection is not None:
+            return None
         entries = [row for row in entries if row["kind"] == "mod"]
     if any(row["kind"] != "mod" or len(row["path"].split("/")) != 2
            or not row["path"].lower().endswith(".jar") for row in entries):

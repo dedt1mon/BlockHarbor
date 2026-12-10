@@ -139,16 +139,20 @@ def _read_record(root, run_id):
 
 
 class _Attempt:
-    def __init__(self, root, run_id, profile_id, slot):
+    def __init__(self, root, run_id, profile_id, slot, *, shared_required=False):
         self._root = Path(root).absolute()
         self.run_id, self.profile_id, self.slot = run_id, profile_id, slot
         self.captured = None
         self.checked = False
         self.reason = "capture-unavailable"
+        self.shared_required = shared_required
 
     def recheck(self):
         lifecycle.check()
         if self.captured is None:
+            if self.shared_required:
+                from .run_shared_inputs import CAPTURE
+                raise ValueError(CAPTURE)
             return
         try:
             self.captured.recheck()
@@ -158,6 +162,9 @@ class _Attempt:
             self.captured = None
             self.checked = False
             self.reason = "inputs-unreadable" if isinstance(error, OSError) else "inputs-changed"
+            if self.shared_required:
+                from .run_shared_inputs import CAPTURE
+                raise ValueError(CAPTURE) from error
         else:
             self.checked = True
 
@@ -193,14 +200,16 @@ class RunSnapshots:
         self._copy_capabilities = OrderedDict()
         self._lock = threading.Lock()
 
-    def capture(self, run_id, profile_id, slot, prepared, *, status=lambda _message: None):
+    def capture(self, run_id, profile_id, slot, prepared, *, shared_paths=(), status=lambda _message: None):
         """Capture the actual prepared directory; optional capture errors allow play.
 
         Cancellation always propagates before spawning Java. No record becomes
         an active run until attach() receives the coordinator's process identity.
         """
         _identifiers(run_id, profile_id, slot)
-        attempt = _Attempt(self.root, run_id, profile_id, slot)
+        from . import run_shared_inputs
+        shared_paths = run_shared_inputs.validate_paths(shared_paths)
+        attempt = _Attempt(self.root, run_id, profile_id, slot, shared_required=bool(shared_paths))
         with self._lock:
             self._pending[run_id] = attempt
         try:
@@ -208,10 +217,13 @@ class RunSnapshots:
             configuration = execution_configs.select(prepared.instance, prepared.runtime_identity())
             attempt.captured = run_manifest.capture(
                 self.root, prepared.instance, prepared.runtime_identity(), configuration=configuration, status=status,
+                shared_paths=shared_paths,
             )
         except lifecycle.OperationCancelled:
             raise
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            if shared_paths:
+                raise ValueError(run_shared_inputs.CAPTURE) from error
             status("Снимок состава недоступен. Продолжаем обычный запуск Minecraft…")
         return attempt
 
@@ -304,6 +316,7 @@ class RunSnapshots:
                 "candidateSelection": "rechecked-local-v1",
                 "candidateCopy": "search-bound-local-v1",
                 "catalogCopy": "modrinth-selected-inputs-v1",
+                "sharedInputs": "explicit-shared-inputs-v1",
                 "shareable": False, "compatibility": "unconfirmed",
                 "runs": sorted(rows, key=lambda row: (row["profile"], row["slot"], row["runId"]))}
 

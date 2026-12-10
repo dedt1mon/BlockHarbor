@@ -369,6 +369,10 @@ class WorldObservations:
             self._bindings.clear()
             self._progress.clear()
             return result
+        if not directories:
+            self._bindings.clear()
+            self._progress.clear()
+            return result
         budget = _Budget()
         try:
             owned_agent = self._owned_agent(budget)

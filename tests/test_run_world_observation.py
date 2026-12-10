@@ -218,6 +218,38 @@ class WorldObservationTests(fixture.WorldFixture):
         self.live()
         self.assertEqual(self.state([self.active, copy.deepcopy(self.active)])["items"], [])
 
+    def test_active_run_without_matching_lease_does_not_open_observer_inputs(self):
+        unrelated_slot = {**self.active, "slot": 1}
+        with patch.object(self.service, "_owned_agent", side_effect=AssertionError("No matching lease needs an observer")) as agent, \
+                patch.object(run_manifest, "_read_file", side_effect=AssertionError("Polling must not hash inputs")) as inputs, \
+                patch.object(worlds, "_report_bytes", side_effect=AssertionError("No matching lease has a report")) as report:
+            self.assertEqual(self.state([unrelated_slot]), {"format": worlds.FORMAT, "items": []})
+        agent.assert_not_called()
+        inputs.assert_not_called()
+        report.assert_not_called()
+
+    def test_missing_lease_clears_warm_proof_and_return_requires_new_progress(self):
+        self.live()
+        directory = self.revision.directory
+        detached = self.root / "detached-world-revision"
+        directory.rename(detached)
+        try:
+            with patch.object(self.service, "_owned_agent", side_effect=AssertionError("A missing lease needs no observer")) as agent, \
+                    patch.object(run_manifest, "_read_file", side_effect=AssertionError("Polling must not hash inputs")) as inputs, \
+                    patch.object(worlds, "_report_bytes", side_effect=AssertionError("A missing lease has no report")) as report:
+                self.assertEqual(self.state(), {"format": worlds.FORMAT, "items": []})
+            agent.assert_not_called()
+            inputs.assert_not_called()
+            report.assert_not_called()
+            self.assertFalse(self.service._bindings)
+            self.assertFalse(self.service._progress)
+        finally:
+            detached.rename(directory)
+        self.assertUnavailable(self.state())
+        self.assertUnavailable(self.state())
+        self.report(self.revision, sequence=3, state="open", world="d" * 32)
+        self.assertEqual(self.state()["items"][0]["state"], "open")
+
     def test_mutated_revision_descriptor_invalidates_cached_binding(self):
         self.live()
         path = self.revision.directory / revisions.MANIFEST

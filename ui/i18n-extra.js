@@ -4,6 +4,127 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Скачать недостающие моды с Modrinth": {
+    "en": "Download missing mods from Modrinth",
+    "de": "Fehlende Mods von Modrinth herunterladen",
+    "es": "Descargar los mods que faltan desde Modrinth",
+    "fr": "Télécharger les mods manquants depuis Modrinth",
+    "pt-BR": "Baixar mods ausentes do Modrinth",
+    "pl": "Pobierz brakujące mody z Modrinth",
+    "zh-CN": "从 Modrinth 下载缺失的模组",
+    "ja": "不足しているMODをModrinthからダウンロード",
+    "ar": "تنزيل التعديلات الناقصة من Modrinth"
+  },
+  "Сначала используются местные файлы. В каталог отправляются только контрольные суммы недостающих модов.": {
+    "en": "Local files are used first. Only the checksums of missing mods are sent to the catalog.",
+    "de": "Zuerst werden lokale Dateien verwendet. Nur die Prüfsummen fehlender Mods werden an den Katalog gesendet.",
+    "es": "Primero se usan los archivos locales. Solo se envían al catálogo las sumas de comprobación de los mods que faltan.",
+    "fr": "Les fichiers locaux sont utilisés en premier. Seules les sommes de contrôle des mods manquants sont envoyées au catalogue.",
+    "pt-BR": "Os arquivos locais são usados primeiro. Apenas as somas de verificação dos mods ausentes são enviadas ao catálogo.",
+    "pl": "Najpierw używane są pliki lokalne. Do katalogu wysyłane są tylko sumy kontrolne brakujących modów.",
+    "zh-CN": "优先使用本地文件。仅向目录发送缺失模组的校验和。",
+    "ja": "最初にローカルファイルを使用します。カタログに送信するのは不足しているMODのチェックサムのみです。",
+    "ar": "تُستخدم الملفات المحلية أولاً. لا تُرسل إلى الكتالوج إلا قيم التحقق الخاصة بالتعديلات الناقصة."
+  },
+  "Продолжение сохраняет выбранный при создании режим загрузки с Modrinth.": {
+    "en": "Resuming keeps the Modrinth download choice made when the copy was created.",
+    "de": "Beim Fortsetzen bleibt die beim Erstellen gewählte Modrinth-Downloadoption erhalten.",
+    "es": "Al continuar se conserva la opción de descarga de Modrinth elegida al crear la copia.",
+    "fr": "La reprise conserve le choix de téléchargement depuis Modrinth effectué à la création de la copie.",
+    "pt-BR": "Ao continuar, a opção de download do Modrinth escolhida na criação da cópia é mantida.",
+    "pl": "Wznowienie zachowuje opcję pobierania z Modrinth wybraną podczas tworzenia kopii.",
+    "zh-CN": "继续操作将保留创建副本时选择的 Modrinth 下载设置。",
+    "ja": "再開時も、コピー作成時に選択したModrinthからのダウンロード設定が維持されます。",
+    "ar": "تحتفظ المتابعة بخيار التنزيل من Modrinth المحدد عند إنشاء النسخة."
+  },
+  "Загрузка с Modrinth недоступна. Обнови список запусков.": {
+    "en": "Modrinth downloads are unavailable. Refresh the run list.",
+    "de": "Downloads von Modrinth sind nicht verfügbar. Aktualisiere die Liste der Starts.",
+    "es": "Las descargas de Modrinth no están disponibles. Actualiza la lista de ejecuciones.",
+    "fr": "Les téléchargements depuis Modrinth sont indisponibles. Actualise la liste des lancements.",
+    "pt-BR": "Os downloads do Modrinth estão indisponíveis. Atualize a lista de execuções.",
+    "pl": "Pobieranie z Modrinth jest niedostępne. Odśwież listę uruchomień.",
+    "zh-CN": "无法从 Modrinth 下载。请刷新运行列表。",
+    "ja": "Modrinthからダウンロードできません。起動一覧を更新してください。",
+    "ar": "التنزيل من Modrinth غير متاح. حدّث قائمة التشغيلات."
+  },
+  "Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; из Modrinth — {catalog}; уже готовые — {existing}.": {
+    "en": "Files in this attempt: cache — {cache}; local instances — {local}; Modrinth — {catalog}; already complete — {existing}.",
+    "de": "Dateien in diesem Versuch: aus dem Cache — {cache}; aus lokalen Instanzen — {local}; von Modrinth — {catalog}; bereits vollständig — {existing}.",
+    "es": "Archivos en este intento: de la caché — {cache}; de instancias locales — {local}; de Modrinth — {catalog}; ya completos — {existing}.",
+    "fr": "Fichiers pour cette tentative : cache — {cache} ; instances locales — {local} ; Modrinth — {catalog} ; déjà complets — {existing}.",
+    "pt-BR": "Arquivos nesta tentativa: do cache — {cache}; de instâncias locais — {local}; do Modrinth — {catalog}; já completos — {existing}.",
+    "pl": "Pliki w tej próbie: z pamięci podręcznej — {cache}; z lokalnych instancji — {local}; z Modrinth — {catalog}; już kompletne — {existing}.",
+    "zh-CN": "本次处理的文件：来自缓存 — {cache}；来自本地实例 — {local}；来自 Modrinth — {catalog}；已完成 — {existing}。",
+    "ja": "今回のファイル：キャッシュから — {cache}、ローカルインスタンスから — {local}、Modrinthから — {catalog}、既に完了 — {existing}。",
+    "ar": "الملفات في هذه المحاولة: من التخزين المؤقت — {cache}؛ من النسخ المحلية — {local}؛ من Modrinth — {catalog}؛ مكتملة مسبقاً — {existing}."
+  },
+  "Ищем точный файл в каталоге Modrinth…": {
+    "en": "Looking for the exact file in the Modrinth catalog…",
+    "de": "Suche nach der exakten Datei im Modrinth-Katalog…",
+    "es": "Buscando el archivo exacto en el catálogo de Modrinth…",
+    "fr": "Recherche du fichier exact dans le catalogue Modrinth…",
+    "pt-BR": "Procurando o arquivo exato no catálogo do Modrinth…",
+    "pl": "Wyszukiwanie dokładnego pliku w katalogu Modrinth…",
+    "zh-CN": "正在 Modrinth 目录中查找完全匹配的文件…",
+    "ja": "Modrinthのカタログで一致するファイルを検索中…",
+    "ar": "جارٍ البحث عن الملف المطابق تماماً في كتالوج Modrinth…"
+  },
+  "Получаем недостающий файл из Modrinth…": {
+    "en": "Downloading the missing file from Modrinth…",
+    "de": "Die fehlende Datei wird von Modrinth heruntergeladen…",
+    "es": "Descargando el archivo que falta desde Modrinth…",
+    "fr": "Téléchargement du fichier manquant depuis Modrinth…",
+    "pt-BR": "Baixando o arquivo ausente do Modrinth…",
+    "pl": "Pobieranie brakującego pliku z Modrinth…",
+    "zh-CN": "正在从 Modrinth 下载缺失的文件…",
+    "ja": "不足しているファイルをModrinthからダウンロード中…",
+    "ar": "جارٍ تنزيل الملف الناقص من Modrinth…"
+  },
+  "Нужный файл не найден в Modrinth. Для продолжения нужны исходные файлы.": {
+    "en": "The required file was not found on Modrinth. The original files are needed to continue.",
+    "de": "Die benötigte Datei wurde auf Modrinth nicht gefunden. Zum Fortsetzen werden die Originaldateien benötigt.",
+    "es": "No se encontró el archivo necesario en Modrinth. Se necesitan los archivos originales para continuar.",
+    "fr": "Le fichier requis est introuvable sur Modrinth. Les fichiers d’origine sont nécessaires pour continuer.",
+    "pt-BR": "O arquivo necessário não foi encontrado no Modrinth. Os arquivos originais são necessários para continuar.",
+    "pl": "Nie znaleziono wymaganego pliku w Modrinth. Aby kontynuować, potrzebne są oryginalne pliki.",
+    "zh-CN": "Modrinth 上未找到所需文件。需要原始文件才能继续。",
+    "ja": "必要なファイルがModrinthに見つかりません。続行するには元のファイルが必要です。",
+    "ar": "لم يُعثر على الملف المطلوب في Modrinth. تلزم الملفات الأصلية للمتابعة."
+  },
+  "Файл Modrinth не совпадает с сохранённым составом сборки.": {
+    "en": "The Modrinth file does not match the saved instance contents.",
+    "de": "Die Modrinth-Datei stimmt nicht mit dem gespeicherten Inhalt der Instanz überein.",
+    "es": "El archivo de Modrinth no coincide con el contenido guardado de la instancia.",
+    "fr": "Le fichier Modrinth ne correspond pas au contenu enregistré de l’instance.",
+    "pt-BR": "O arquivo do Modrinth não corresponde ao conteúdo salvo da instância.",
+    "pl": "Plik z Modrinth nie odpowiada zapisanej zawartości instancji.",
+    "zh-CN": "Modrinth 文件与已保存的实例内容不匹配。",
+    "ja": "Modrinthのファイルが保存されたインスタンスの構成と一致しません。",
+    "ar": "ملف Modrinth لا يطابق محتويات النسخة المحفوظة."
+  },
+  "Не удалось получить файл из Modrinth. Проверь подключение и продолжи создание.": {
+    "en": "Could not download the file from Modrinth. Check your connection and resume creation.",
+    "de": "Die Datei konnte nicht von Modrinth heruntergeladen werden. Prüfe deine Verbindung und setze die Erstellung fort.",
+    "es": "No se pudo descargar el archivo de Modrinth. Comprueba la conexión y reanuda la creación.",
+    "fr": "Impossible de télécharger le fichier depuis Modrinth. Vérifie ta connexion et reprends la création.",
+    "pt-BR": "Não foi possível baixar o arquivo do Modrinth. Verifique a conexão e retome a criação.",
+    "pl": "Nie udało się pobrać pliku z Modrinth. Sprawdź połączenie i wznów tworzenie.",
+    "zh-CN": "无法从 Modrinth 下载文件。请检查网络连接并继续创建。",
+    "ja": "Modrinthからファイルをダウンロードできませんでした。接続を確認して作成を再開してください。",
+    "ar": "تعذّر تنزيل الملف من Modrinth. تحقّق من الاتصال واستأنف الإنشاء."
+  },
+  "Получение файлов из Modrinth превысило лимит. Продолжи создание.": {
+    "en": "Modrinth retrieval reached its limit. Resume creation to continue.",
+    "de": "Das Limit für den Abruf von Modrinth wurde erreicht. Setze die Erstellung fort.",
+    "es": "Se alcanzó el límite de descarga desde Modrinth. Reanuda la creación para continuar.",
+    "fr": "La limite de récupération depuis Modrinth a été atteinte. Reprends la création pour continuer.",
+    "pt-BR": "A obtenção de arquivos do Modrinth atingiu o limite. Retome a criação para continuar.",
+    "pl": "Osiągnięto limit pobierania z Modrinth. Wznów tworzenie, aby kontynuować.",
+    "zh-CN": "从 Modrinth 获取文件已达到限制。请继续创建。",
+    "ja": "Modrinthからの取得が上限に達しました。作成を再開してください。",
+    "ar": "بلغ جلب الملفات من Modrinth الحد المسموح. استأنف الإنشاء للمتابعة."
+  },
   "Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; уже готовые — {existing}.": {
     "en": "Files in this attempt: cache — {cache}; local instances — {local}; already complete — {existing}.",
     "de": "Dateien in diesem Versuch: aus dem Cache — {cache}; aus lokalen Instanzen — {local}; bereits vollständig — {existing}.",

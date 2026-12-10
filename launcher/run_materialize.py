@@ -188,9 +188,9 @@ def _recipe(store, snapshot_id, name, *, check_space=True, input_sources=None, v
 
 
 def create_profile(store, snapshot_id, *, name, status=lambda _message: None, copy_id=None,
-                   select_on_commit=True, busy=lambda _profile_id: False):
+                   select_on_commit=True, busy=lambda _profile_id: False, allow_catalog=False):
     """Copy retained inputs after the caller authorizes a run or bound search."""
     from .run_copy_recovery import SnapshotCopies
 
     return SnapshotCopies(store, busy=busy).create(snapshot_id, name=name, status=status, copy_id=copy_id,
-                                                  select_on_commit=select_on_commit)
+                                                  select_on_commit=select_on_commit, allow_catalog=allow_catalog)

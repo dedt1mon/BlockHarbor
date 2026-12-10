@@ -85,10 +85,11 @@ function harness() {
       if (html.includes('id="runSnapshotCopyForm"') || html.includes('id="runSnapshotSearchCopyForm"')) {
         const searchCopy = html.includes('id="runSnapshotSearchCopyForm"');
         const input = {value: html.match(/name="copyName"[^>]*value="([^"]*)"/)[1], disabled: false};
+        const catalog = html.includes('name="allowCatalog"') ? {checked: false, disabled: false} : null;
         const output = outputNode();
-        form = {isConnected: true, listeners: {}, input, output, submit,
+        form = {isConnected: true, listeners: {}, input, output, submit, catalog,
           addEventListener(type, listener) {this.listeners[type] = listener;},
-          querySelector(selector) {return ({'[name="copyName"]': input, '[type="submit"]': submit,
+          querySelector(selector) {return ({'[name="copyName"]': input, '[name="allowCatalog"]': catalog, '[type="submit"]': submit,
             '[data-run-snapshot-copy-status]': output, '[data-run-search-copy-status]': output})[selector];}};
         nodes.set(searchCopy ? "#runSnapshotSearchCopyForm" : "#runSnapshotCopyForm", form);
         dialog.open = true;
@@ -1744,4 +1745,111 @@ test("an instantly completed search copy survives the real poll refresh retry an
   const again = h.run("tick()"); h.requests[5].resolve(searchCopyJob()); await again;
   assert.equal(h.requests.filter(r => r.data?.action === "select").length, 1);
   assert.equal(h.form.submit.disabled, true); assert.equal(h.dialog.open, true);
+});
+
+// M2g consent is a per-operation choice, never an implicit global setting.
+test("catalog choice is capability gated and unchecked in both copy forms", async () => {
+  for (const search of [false, true]) for (const capability of [undefined, "future", "modrinth-selected-inputs-v1"]) {
+    const h = search ? await searchCopyHarness() : copyHarness();
+    h.state.runSnapshots.catalogCopy = capability;
+    if (search) await h.openSearchCopy(); else h.openCopy();
+    assert.equal(Boolean(h.form.catalog), capability === "modrinth-selected-inputs-v1");
+    if (h.form.catalog) {
+      assert.equal(h.form.catalog.checked, false);
+      assert.match(h.modals.at(-1).html, /Скачать недостающие моды с Modrinth/);
+      assert.match(h.modals.at(-1).html, /только контрольные суммы недостающих модов/);
+      assert.doesNotMatch(h.modals.at(-1).html, /type="checkbox" checked/);
+    }
+    h.state.buildProfile = "stable";
+    assert.equal(h.run("runSnapshotCatalogChoice()"), "");
+  }
+});
+
+test("copy requests include true catalog consent only after a checked choice", async () => {
+  for (const search of [false, true]) for (const checked of [false, true]) {
+    const h = search ? await searchCopyHarness() : copyHarness();
+    h.state.runSnapshots.catalogCopy = "modrinth-selected-inputs-v1";
+    if (search) await h.openSearchCopy(); else h.openCopy();
+    h.form.catalog.checked = checked;
+    const task = h.submit(), request = h.requests.at(-1);
+    assert.equal(h.form.catalog.disabled, true);
+    assert.equal(Object.hasOwn(request.data, "allowCatalog"), checked);
+    if (checked) assert.equal(request.data.allowCatalog, true);
+    request.reject(Error("Temporarily unavailable")); await task;
+    assert.equal(h.form.catalog.disabled, false);
+    assert.equal(h.form.catalog.checked, checked);
+    assert.equal(h.form.output.textContent, "Temporarily unavailable");
+  }
+});
+
+test("a revoked catalog capability rejects checked intent before any copy request", async () => {
+  for (const search of [false, true]) {
+    const h = search ? await searchCopyHarness() : copyHarness();
+    h.state.runSnapshots.catalogCopy = "modrinth-selected-inputs-v1";
+    if (search) await h.openSearchCopy(); else h.openCopy();
+    h.form.catalog.checked = true;
+    h.state.runSnapshots.catalogCopy = "future";
+    const before = h.requests.length; await h.submit();
+    assert.equal(h.requests.length, before);
+    assert.match(h.form.output.textContent, /Modrinth недоступна/);
+  }
+});
+
+test("accepted catalog search freezes consent and presents all four verified source counts", async () => {
+  const h = await searchCopyHarness(); h.state.runSnapshots.catalogCopy = "modrinth-selected-inputs-v1";
+  await h.openSearchCopy(); h.form.catalog.checked = true;
+  const task = h.submit(); h.ack(); await task;
+  assert.equal(h.form.catalog.disabled, true);
+  const completion = h.completeSearchCopy({fileCount: 4, inputSources: {
+    format: "BlockHarborCopyInputs/2", cacheFiles: 1, localFiles: 1, catalogFiles: 1, existingFiles: 1}});
+  h.context.refreshEffect = () => {h.state.active = searchCopyId;};
+  h.requests[2].resolve({ok: true}); await completion;
+  assert.match(h.form.output.textContent, /из Modrinth — 1/);
+  assert.match(h.form.output.textContent, /уже готовые — 1/);
+  assert.equal(h.form.output.innerHTML, "");
+  assert.equal(h.form.catalog.disabled, true);
+  assert.deepEqual(h.requests.map(r => r.data?.action), ["findRunSnapshotCandidates", "createRunSnapshotSearchCopy", "select"]);
+});
+
+test("late catalog consent or capability changes cannot select a search copy", async () => {
+  for (const timing of ["before-ack", "after-ack"]) for (const change of ["consent", "capability"]) {
+    const h = await searchCopyHarness(); h.state.runSnapshots.catalogCopy = "modrinth-selected-inputs-v1";
+    await h.openSearchCopy(); h.form.catalog.checked = true;
+    const task = h.submit();
+    const alter = () => {
+      if (change === "consent") h.form.catalog.checked = false;
+      else h.state.runSnapshots.catalogCopy = "future";
+    };
+    if (timing === "before-ack") alter(); h.ack(); await task;
+    if (timing === "after-ack") alter(); await h.completeSearchCopy();
+    assert.equal(h.requests.length, 2, timing + "/" + change);
+    assert.equal(h.state.active, profiles[0]); assert.deepEqual(h.navigations, []);
+  }
+});
+
+test("catalog counts require strict v2 schema, capability and matching total", () => {
+  const h = copyHarness(); h.state.runSnapshots.catalogCopy = "modrinth-selected-inputs-v1";
+  const original = {format: "BlockHarborCopyInputs/2", cacheFiles: 1, localFiles: 1, catalogFiles: 1, existingFiles: 0};
+  h.context.counted = searchCopyJob({inputSources: original});
+  assert.match(h.run("runSnapshotCopySourcesText(counted)"), /из Modrinth — 1/);
+  for (const change of [{catalogFiles: "1"}, {catalogFiles: true}, {catalogFiles: -1}, {catalogFiles: 0.5},
+    {catalogFiles: 4001}, {catalogFiles: 0}, {url: "https://private.invalid"}, {format: "BlockHarborCopyInputs/1"}]) {
+    h.context.counted.inputSources = {...original, ...change};
+    assert.equal(h.run("runSnapshotCopySourcesText(counted)"), "");
+  }
+  h.context.counted.inputSources = {...original}; delete h.context.counted.inputSources.catalogFiles;
+  assert.equal(h.run("runSnapshotCopySourcesText(counted)"), "");
+  h.context.counted.inputSources = original; h.state.runSnapshots.catalogCopy = "future";
+  assert.equal(h.run("runSnapshotCopySourcesText(counted)"), "");
+});
+
+test("lost catalog acknowledgement retries the identical explicit mode", async () => {
+  const h = await searchCopyHarness(); h.state.runSnapshots.catalogCopy = "modrinth-selected-inputs-v1";
+  await h.openSearchCopy(); h.form.catalog.checked = true;
+  const task = h.submit(); h.requests[1].reject(Error("Lost acknowledgement")); await task;
+  assert.equal(h.form.catalog.checked, true); assert.equal(h.form.catalog.disabled, false);
+  const retry = h.submit(); h.ack({replayed: true}); await retry;
+  assert.deepEqual(h.requests[1].data, h.requests[2].data);
+  assert.equal(h.form.catalog.disabled, true); assert.equal(h.state.active, profiles[0]);
+  assert.deepEqual(h.navigations, []);
 });

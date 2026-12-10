@@ -1,8 +1,9 @@
-"""Bounded local sources for an already authorized selected-input manifest.
+"""Bounded sources for an already authorized selected-input manifest.
 
 CAS remains authoritative when an object exists. Only confirmed absence allows
-content reuse from an ordinary managed profile. Donors and CAS are never written;
-the copy journal owns every destination and decides publication and cleanup.
+content reuse from an ordinary managed profile, then explicitly permitted exact
+Modrinth bytes. Donors and CAS are never written; the copy journal owns every
+destination and decides publication and cleanup.
 """
 
 from __future__ import annotations
@@ -12,10 +13,11 @@ import io
 import os
 from pathlib import Path
 
-from . import execution_configs, lifecycle, run_candidates, run_manifest
+from . import execution_configs, lifecycle, run_candidates, run_catalog_sources, run_manifest
 
 
 FORMAT = "BlockHarborCopyInputs/1"
+CATALOG_FORMAT = "BlockHarborCopyInputs/2"
 MAX_PROFILES = 512
 MAX_ENTRIES = 64_000
 MAX_READS = 64_000
@@ -55,16 +57,20 @@ class _Donor:
 
 class InputSources:
     def __init__(self, store, manifest=None, *, busy=lambda _profile_id: False,
-                 status=lambda _message: None):
+                 status=lambda _message: None, allow_catalog=False):
+        if type(allow_catalog) is not bool:
+            raise ValueError("Некорректный запрос.")
         self.store, self.busy, self.status = store, busy, status
+        self.allow_catalog = allow_catalog
         self.root = Path(store.root).absolute()
         self.instances = Path(store.instances).absolute()
         self.manifest = None
         self.entries = {}
         self.projected = False
         self.reads = self.read_bytes = self.visited = 0
-        self.cache_files = self.local_files = self.existing_files = 0
+        self.cache_files = self.local_files = self.catalog_files = self.existing_files = 0
         self._donors = None
+        self._catalog = None
         if manifest is not None:
             self.bind(manifest)
 
@@ -244,10 +250,34 @@ class InputSources:
             raise ValueError(UNAVAILABLE)
         self._scan()
         donor = self._donors.get(_key(entry))
-        if donor is None:
-            raise ValueError(UNAVAILABLE)
-        _checkpoint("local-source-selected", {"profileId": donor.profile["id"], "path": donor.path, "entry": entry})
+        if donor is not None:
+            _checkpoint("local-source-selected", {"profileId": donor.profile["id"], "path": donor.path, "entry": entry})
         return donor
+
+    def _source(self, entry):
+        cached = self._cas(entry)
+        if cached is not None:
+            return "cache", cached
+        donor = self._select(entry)
+        # Only this explicit no-donor result may lead to network retrieval.
+        # Unsafe CAS, a changing selected donor, limits and cancellation are
+        # errors, never alternative-source signals.
+        cached = self._cas(entry)
+        if cached is not None:
+            return "cache", cached
+        if donor is not None:
+            return "local", donor
+        if not self.allow_catalog or not run_catalog_sources.supported(entry):
+            raise ValueError(UNAVAILABLE)
+        if self._catalog is None:
+            self._catalog = run_catalog_sources.CatalogSources(reserve_read=self.reserve_read, status=self.status)
+        selected = self._catalog.select(entry)
+        # Lookup may have waited on the network. An object that appeared in the
+        # meantime still has priority and must pass the original CAS checks.
+        cached = self._cas(entry)
+        if cached is not None:
+            return "cache", cached
+        return "catalog", selected
 
     @staticmethod
     def _matches(hashes, entry):
@@ -280,19 +310,14 @@ class InputSources:
 
     def read(self, entry, *, output=None):
         entry = self._entry(entry)
-        cached = self._cas(entry)
-        if cached is not None:
-            self._read_cache(entry, cached, output)
-            return "cache"
-        donor = self._select(entry)
-        # A new CAS occupant must pass the usual checks; local fallback never
-        # masks corruption that appeared while the donor scan was running.
-        cached = self._cas(entry)
-        if cached is not None:
-            self._read_cache(entry, cached, output)
-            return "cache"
-        self._read_local(entry, donor, output)
-        return "local"
+        kind, source = self._source(entry)
+        if kind == "cache":
+            self._read_cache(entry, source, output)
+        elif kind == "local":
+            self._read_local(entry, source, output)
+        else:
+            self._catalog.read(entry, source, output=output)
+        return kind
 
     def verify_config(self, entry):
         if not self.is_config(entry):
@@ -301,13 +326,9 @@ class InputSources:
 
     def copy(self, entry, destination, *, on_open=None, preserve_on_error=False):
         entry = self._entry(entry)
-        cached = self._cas(entry)
-        donor = None
-        if cached is None:
-            donor = self._select(entry)
-            cached = self._cas(entry)
-        if cached is not None:
-            _path, parents = cached
+        kind, source = self._source(entry)
+        if kind == "cache":
+            _path, parents = source
             self._same_parents(parents)
             self.reserve_read(entry["size"])
             run_manifest.copy_verified_object(self.root, entry, destination,
@@ -323,15 +344,20 @@ class InputSources:
             self.cache_files += 1
             return "cache"
         run_manifest._copy_verified_entry(entry, destination,
-            lambda output: self._read_local(entry, donor, output),
+            (lambda output: self._read_local(entry, source, output)) if kind == "local" else
+            (lambda output: self._catalog.read(entry, source, output=output)),
             on_open=on_open, preserve_on_error=preserve_on_error)
-        self.local_files += 1
-        return "local"
+        if kind == "local":
+            self.local_files += 1
+        else:
+            self.catalog_files += 1
+        return kind
 
     def count_existing(self, entry):
         self._entry(entry)
         self.existing_files += 1
 
     def summary(self):
-        return {"format": FORMAT, "cacheFiles": self.cache_files,
-                "localFiles": self.local_files, "existingFiles": self.existing_files}
+        return {"format": CATALOG_FORMAT if self.allow_catalog else FORMAT, "cacheFiles": self.cache_files,
+                "localFiles": self.local_files, "existingFiles": self.existing_files,
+                **({"catalogFiles": self.catalog_files} if self.allow_catalog else {})}

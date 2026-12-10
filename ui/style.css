@@ -639,6 +639,11 @@ small,
 .run-snapshot-copy-source { overflow-wrap: anywhere; }
 .run-snapshot-copy label { min-width: 0; }
 .run-snapshot-copy .field { width: 100%; min-width: 0; min-height: 44px; }
+.run-snapshot-copy .run-snapshot-catalog-choice { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 13px; line-height: 1.5; cursor: pointer; }
+.run-snapshot-catalog-choice input { flex: 0 0 var(--checkbox-size); margin-top: 2px; accent-color: var(--lime); }
+.run-snapshot-catalog-choice span { min-width: 0; overflow-wrap: anywhere; }
+.run-snapshot-catalog-choice small { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.run-snapshot-catalog-choice:has(input:disabled) { cursor: default; }
 .run-snapshot-copy [data-run-snapshot-copy-status] { margin: 0; overflow-wrap: anywhere; }
 .run-snapshot-empty { margin-bottom: 0; }
 .run-copy-recovery { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }

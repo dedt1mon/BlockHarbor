@@ -26,6 +26,7 @@ from .store import KINDS, input_profile
 
 FORMAT = "BlockHarborCopyOperation/1"
 DEFERRED_SELECTION_FORMAT = "BlockHarborCopyOperation/2"
+CATALOG_FORMAT = "BlockHarborCopyOperation/3"
 MAX_PENDING = 32
 MAX_RECEIPTS = 512
 MAX_ENTRIES = run_manifest.MAX_FILES * 24 + 8
@@ -266,7 +267,10 @@ class SnapshotCopies:
             legacy = isinstance(value, dict) and value.get("format") == FORMAT and set(value) == fields
             deferred = (isinstance(value, dict) and value.get("format") == DEFERRED_SELECTION_FORMAT
                         and set(value) == fields | {"selectOnCommit"} and value.get("selectOnCommit") is False)
-            if (not (legacy or deferred) or value["name"] != row["name"]
+            catalog = (isinstance(value, dict) and value.get("format") == CATALOG_FORMAT
+                       and set(value) == fields | {"selectOnCommit", "allowCatalog"}
+                       and type(value.get("selectOnCommit")) is bool and value.get("allowCatalog") is True)
+            if (not (legacy or deferred or catalog) or value["name"] != row["name"]
                     or value["snapshotId"] != row["snapshot_id"]):
                 raise CopyConflict()
             manifest = run_manifest.validate_manifest(value["manifest"])
@@ -282,9 +286,10 @@ class SnapshotCopies:
         except (ValueError, TypeError, KeyError, RecursionError):
             raise CopyConflict() from None
         row["manifest"] = manifest
-        # V2 intentionally fails closed in older readers. Its explicit choice
-        # survives interruption, including recovery in a different window.
-        row["select_on_commit"] = legacy
+        # V2/V3 intentionally fail closed in older readers. Selection and V3's
+        # explicit catalogue permission survive recovery in a different window.
+        row["select_on_commit"] = value["selectOnCommit"] if catalog else legacy
+        row["allow_catalog"] = catalog
         row["records"] = run_materialize._records(manifest, row["snapshot_id"])
         row["expected"] = {x["path"]: x for x in manifest["files"]}
         for name, value in row["records"].items():
@@ -452,7 +457,8 @@ class SnapshotCopies:
         elif info.st_size:
             if sources is not None:
                 # Explicit resume may recover a missing CAS object from a
-                # bounded donor read. Cleanup never receives this resolver.
+                # bounded donor or an explicitly allowed full catalogue read.
+                # Cleanup never receives this resolver or network permission.
                 sources.read(expected, output=prefix)
             else:
                 source = run_manifest._object_directory(self.root) / expected["sha256"]
@@ -524,13 +530,14 @@ class SnapshotCopies:
         _checkpoint("cancel-requested", copy_id)
         return {"committed": False, "cancelRequested": True}
 
-    def _reserve(self, snapshot_id, name, copy_id, mutex, *, select_on_commit=True, sources):
+    def _reserve(self, snapshot_id, name, copy_id, mutex, *, select_on_commit=True, allow_catalog=False, sources):
         manifest, name, _records = run_materialize._recipe(self.store, snapshot_id, name, input_sources=sources)
         if any(ord(c) == 127 for c in name):
             raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
-        payload = _json({"format": FORMAT if select_on_commit else DEFERRED_SELECTION_FORMAT,
+        payload = _json({"format": CATALOG_FORMAT if allow_catalog else FORMAT if select_on_commit else DEFERRED_SELECTION_FORMAT,
                          "snapshotId": snapshot_id, "name": name, "manifest": manifest,
-                         **({} if select_on_commit else {"selectOnCommit": False})})
+                         **({"selectOnCommit": select_on_commit, "allowCatalog": True} if allow_catalog else
+                            {} if select_on_commit else {"selectOnCommit": False})})
         lock_identity = _json(_identity(self._lock_info(mutex)))
         _decode_identity(lock_identity)
         with lifecycle.guard(), self.store.connection() as db:
@@ -696,7 +703,8 @@ class SnapshotCopies:
         return self._finish_cancel(row["id"], retained)
 
     def _attempt(self, row, mutex, status, *, initial=False, sources=None):
-        sources = sources or run_input_sources.InputSources(self.store, busy=self.busy, status=status)
+        sources = sources or run_input_sources.InputSources(self.store, busy=self.busy, status=status,
+                                                           allow_catalog=row["allow_catalog"])
         try:
             return self._execute(row, mutex, status, sources=sources)
         except Exception as error:
@@ -706,7 +714,10 @@ class SnapshotCopies:
                 current = self._row(row["id"])
                 if current["phase"] == "committed":
                     return self._result(current)
-                if initial or isinstance(error, lifecycle.OperationCancelled):
+                # A catalogue operation can fail temporarily after receiving a
+                # prefix. Its durable permission remains available for explicit
+                # resume; cancellation still takes the offline cleanup path.
+                if (initial and not row["allow_catalog"]) or isinstance(error, lifecycle.OperationCancelled):
                     self.request_cancel(row["id"])
                     try:
                         with lifecycle.bind(_CleanupScope()):
@@ -715,15 +726,17 @@ class SnapshotCopies:
                         pass  # No slow cleanup on X; the durable intent remains.
             raise
 
-    def create(self, snapshot_id, *, name, status=lambda _message: None, copy_id=None, select_on_commit=True):
+    def create(self, snapshot_id, *, name, status=lambda _message: None, copy_id=None, select_on_commit=True,
+               allow_catalog=False):
         lifecycle.check()
-        if type(select_on_commit) is not bool:
+        if type(select_on_commit) is not bool or type(allow_catalog) is not bool:
             raise ValueError("Некорректный запрос.")
         copy_id = _identifier(copy_id if copy_id is not None else uuid.uuid4().hex)
         self._schema()
         with self._locked(create=True) as mutex:
-            sources = run_input_sources.InputSources(self.store, busy=self.busy, status=status)
-            row = self._reserve(snapshot_id, name, copy_id, mutex, select_on_commit=select_on_commit, sources=sources)
+            sources = run_input_sources.InputSources(self.store, busy=self.busy, status=status, allow_catalog=allow_catalog)
+            row = self._reserve(snapshot_id, name, copy_id, mutex, select_on_commit=select_on_commit,
+                                allow_catalog=allow_catalog, sources=sources)
             return self._attempt(row, mutex, status, initial=True, sources=sources)
 
     def resume(self, copy_id, *, status=lambda _message: None):

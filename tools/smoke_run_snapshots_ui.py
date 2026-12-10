@@ -64,6 +64,7 @@ class RunSnapshotFixture(FixtureAPI):
         self.candidates_enabled = False
         self.candidate_selection_enabled = False
         self.candidate_copy_enabled = False
+        self.catalog_copy_enabled = False
         self.candidate_error = None
         self.candidate_counter = 0
         self.candidate_profiles = []
@@ -100,6 +101,8 @@ class RunSnapshotFixture(FixtureAPI):
                 value["runSnapshots"]["candidateSelection"] = "rechecked-local-v1"
             if self.candidate_copy_enabled:
                 value["runSnapshots"]["candidateCopy"] = "search-bound-local-v1"
+        if self.catalog_copy_enabled:
+            value["runSnapshots"]["catalogCopy"] = "modrinth-selected-inputs-v1"
         value["runSnapshotCopies"] = self.pending_copy_state()
         value["runSnapshotPreparation"] = self.snapshot_preparation_state()
         return value
@@ -192,6 +195,7 @@ class RunSnapshotFixture(FixtureAPI):
             claim = self.search_copy_claims.get(data["searchJob"])
             if claim:
                 assert claim["name"] == data["name"] and claim["job"] == self.job["id"]
+                assert claim["allowCatalog"] is data.get("allowCatalog", False)
                 assert self.job["kind"] == "run-snapshot-copy" and self.job["copyOperation"] == "search"
                 assert claim["copyId"] == self.job["copyId"] and data["searchJob"] == self.job["searchJob"]
                 assert data["snapshotId"] == self.job["sourceSnapshotId"]
@@ -206,7 +210,7 @@ class RunSnapshotFixture(FixtureAPI):
                             "cancellable": True, "cancelRequested": False,
                             "message": "Создаём отдельную сборку из сохранённых файлов…"}
                 claim = {"job": self.job["id"], "copyId": copy_id, "name": data["name"],
-                         "sourceSnapshotId": data["snapshotId"]}
+                         "sourceSnapshotId": data["snapshotId"], "allowCatalog": data.get("allowCatalog", False)}
                 self.search_copy_claims[data["searchJob"]] = claim
                 ack = {"job": self.job["id"], "copyId": copy_id, "replayed": False}
             self.search_copy_responses.append({"searchJob": data["searchJob"], "name": data["name"],
@@ -214,7 +218,10 @@ class RunSnapshotFixture(FixtureAPI):
             return ack
         if data["action"] == "createRunSnapshotCopy":
             self.actions.append(copy.deepcopy(data))
-            assert set(data) == {"action", "runId", "snapshotId", "name"}
+            assert set(data) in ({"action", "runId", "snapshotId", "name"},
+                                 {"action", "runId", "snapshotId", "name", "allowCatalog"})
+            assert type(data.get("allowCatalog", False)) is bool
+            assert not data.get("allowCatalog", False) or self.catalog_copy_enabled
             assert data["runId"] == RUN_IDS[0] and data["snapshotId"] == SNAPSHOT_IDS[0]
             assert isinstance(data["name"], str) and 1 <= len(data["name"]) <= 48
             assert not self.job["busy"]
@@ -316,7 +323,10 @@ class RunSnapshotFixture(FixtureAPI):
                                            for item in rows if item["compositionMatch"] == "exact"]
 
     def search_copy_target(self, data):
-        assert set(data) == {"action", "searchJob", "snapshotId", "name"}
+        assert set(data) in ({"action", "searchJob", "snapshotId", "name"},
+                             {"action", "searchJob", "snapshotId", "name", "allowCatalog"})
+        assert type(data.get("allowCatalog", False)) is bool
+        assert not data.get("allowCatalog", False) or self.catalog_copy_enabled
         assert self.candidate_copy_enabled and data["searchJob"] == self.latest_candidate_search
         assert isinstance(data["name"], str) and data["name"] == data["name"].strip() and 1 <= len(data["name"]) <= 48
         assert all(ord(char) >= 32 and ord(char) != 127 for char in data["name"])
@@ -334,10 +344,12 @@ class RunSnapshotFixture(FixtureAPI):
             self.new_profiles.append({**self.profile, "id": claim["copyId"], "name": claim["name"]})
             self.job.update(createdProfile=claim["copyId"], fileCount=18, byteCount=123456)
             if source_counts is not None:
-                assert set(source_counts) == {"cacheFiles", "localFiles", "existingFiles"}
+                catalog = claim["allowCatalog"]
+                assert set(source_counts) == ({"cacheFiles", "localFiles", "catalogFiles", "existingFiles"}
+                                               if catalog else {"cacheFiles", "localFiles", "existingFiles"})
                 assert all(type(count) is int and count >= 0 for count in source_counts.values())
                 assert sum(source_counts.values()) == self.job["fileCount"]
-                self.job["inputSources"] = {"format": "BlockHarborCopyInputs/1", **source_counts}
+                self.job["inputSources"] = {"format": "BlockHarborCopyInputs/2" if catalog else "BlockHarborCopyInputs/1", **source_counts}
         self.job.update(busy=False, cancellable=False, ok=not (cancelled or error), cancelled=cancelled,
                         message=error or ("Создание отдельной сборки отменено." if cancelled else
                                           "Отдельная сборка создана из сохранённых файлов."))
@@ -1419,6 +1431,73 @@ def run_case(browser, output, width, height, scale):
         check("search-copy-replayed-without-selection", dialog=True)
         screenshot("search-copy-replayed")
 
+        # M2g keeps all previous checks. This fixture exercises the production
+        # UI contract, not a live Modrinth transfer or a two-PC join.
+        catalog_start = len(api.actions)
+        api.catalog_copy_enabled = True
+        search_for_copy(empty=True)
+        selected_before = len(selection_requests())
+        form = open_search_copy("Копия с точными файлами Modrinth")
+        choice = form.locator('[name="allowCatalog"]')
+        assert choice.count() == 1 and not choice.is_checked() and choice.is_enabled()
+        assert "только контрольные суммы недостающих модов" in form.inner_text()
+        assert not any(row.get("allowCatalog") for row in api.actions[:catalog_start])
+        choice.check()
+        assert choice.is_checked()
+        choice.scroll_into_view_if_needed()
+        check("catalog-copy-explicit-consent", dialog=True)
+        screenshot("catalog-copy-consent")
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-copy' && state.job.busy && !runSnapshotCopySubmission")
+        assert choice.is_disabled() and choice.is_checked()
+        catalog_copy_id = api.job["copyId"]
+        assert api.actions[-1]["allowCatalog"] is True
+        assert api.search_copy_claims[api.job["searchJob"]]["allowCatalog"] is True
+        check("catalog-copy-consent-locked", dialog=True)
+        api.finish_search_copy(source_counts={"cacheFiles": 8, "localFiles": 3, "catalogFiles": 7, "existingFiles": 0})
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "profileId => !state.job.busy && !pendingRunSnapshotCopy && !selectingBuild && state.active === profileId",
+                    arg=catalog_copy_id)
+        summary = form.locator('[data-run-search-copy-status]')
+        assert "из кэша — 8" in summary.inner_text()
+        assert "из местных сборок — 3" in summary.inner_text()
+        assert "из Modrinth — 7" in summary.inner_text()
+        assert "уже готовые — 0" in summary.inner_text()
+        assert summary.locator('img, script').count() == 0
+        assert choice.is_disabled() and form.locator('[type=submit]').is_disabled()
+        assert selection_requests()[selected_before:] == [{"action": "select", "id": catalog_copy_id}]
+        summary.scroll_into_view_if_needed()
+        check("catalog-copy-mixed-inputs", dialog=True)
+        screenshot("catalog-copy-created")
+
+        search_for_copy(empty=True)
+        form = open_search_copy("Отмена загрузки из каталога")
+        choice = form.locator('[name="allowCatalog"]')
+        assert not choice.is_checked(), "Consent must not leak into the next operation"
+        check("catalog-copy-consent-reset", dialog=True)
+        choice.check()
+        selected_before = len(selection_requests())
+        profiles_before = len(api.new_profiles)
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "state.job?.kind === 'run-snapshot-copy' && state.job.busy && !runSnapshotCopySubmission")
+        page.locator('[data-download-cancel]').click()
+        wait_for_ui(page, "state.job.cancelRequested")
+        api.finish_search_copy(cancelled=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !pendingRunSnapshotCopy")
+        assert choice.is_disabled() and choice.is_checked()
+        assert len(api.new_profiles) == profiles_before
+        assert len(selection_requests()) == selected_before
+        assert "отменено" in form.locator('[data-run-search-copy-status]').inner_text()
+        check("catalog-copy-cancelled-without-selection", dialog=True)
+        screenshot("catalog-copy-cancelled")
+        page.locator('#dialogClose').click()
+        page.locator('[data-run-snapshot-copy]').first.click()
+        wait_for_ui(page, "document.querySelector('#runSnapshotCopyForm')")
+        assert not page.locator('#runSnapshotCopyForm [name="allowCatalog"]').is_checked()
+        check("catalog-direct-copy-choice", dialog=True)
+        assert not any(row.get("action") in {"play", "prepareRunSnapshotCopy"} for row in api.actions[catalog_start:])
+
         return {"case": label, "result": "PASS", "viewport": {"width": width, "height": height},
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
@@ -1430,6 +1509,7 @@ def run_case(browser, output, width, height, scale):
                 "candidateRecheckSelections": [row for row in api.actions[recheck_start:legacy_end] if row.get("action") == "select"],
                 "candidateRecheckButtonHeights": candidate_heights,
                 "compareRequests": [row for row in legacy_actions if row.get("action") == "compareRunSnapshots"],
+                "catalogCopyRequests": [row for row in api.actions[catalog_start:] if row.get("action") in ("createRunSnapshotSearchCopy", "cancelRunSnapshotCopy")],
                 "searchCopyRequests": [row for row in api.actions[search_copy_start:] if row.get("action") in ("createRunSnapshotSearchCopy", "cancelRunSnapshotCopy")],
                 "searchCopySearchRequests": [row for row in api.actions[search_copy_start:] if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
                 "searchCopySelections": [row for row in api.actions[search_copy_start:] if row.get("action") == "select"],

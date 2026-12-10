@@ -832,6 +832,14 @@ let runSnapshotPreparationSignature = "";
 function hasRunSnapshotCopies() {
   return hasRunSnapshots() && state.runSnapshots.preparation === "local-copy-v1";
 }
+function hasRunSnapshotCatalogCopy() {
+  return hasRunSnapshotCopies() && state.runSnapshots.catalogCopy === "modrinth-selected-inputs-v1";
+}
+function runSnapshotCatalogChoice() {
+  return hasRunSnapshotCatalogCopy() ? '<label class="run-snapshot-catalog-choice"><input name="allowCatalog" type="checkbox"><span>' +
+    esc(bhAppText("Скачать недостающие моды с Modrinth")) + '<small>' +
+    esc(bhAppText("Сначала используются местные файлы. В каталог отправляются только контрольные суммы недостающих модов.")) + '</small></span></label>' : '';
+}
 function runSnapshotPreparationBusy() {
   return runSnapshotPreparationSubmission || Boolean(pendingRunSnapshotPreparation);
 }
@@ -942,6 +950,7 @@ function runSnapshotRecoveryMarkup(pending = runSnapshotPendingCopies()) {
   const states = {interrupted: "Создание прервано", cancelling: "Отмена не завершена", blocked: "Нужна проверка данных"};
   return '<section class="run-copy-recovery" aria-labelledby="runCopyRecoveryTitle"><h4 id="runCopyRecoveryTitle">' +
     esc(bhAppText("Незавершённое создание сборок")) + '</h4>' +
+    (hasRunSnapshotCatalogCopy() ? '<p class="note">' + esc(bhAppText("Продолжение сохраняет выбранный при создании режим загрузки с Modrinth.")) + '</p>' : '') +
     (pending.message ? '<p class="note" role="status">' + esc(bhAppText(pending.message)) + '</p>' : '') +
     pending.items.map(item => '<article class="run-copy-recovery-item"><strong>' + esc(item.name) + '</strong>' +
       '<p class="run-snapshot-meta"><span>' + esc(bhAppText(pending.busy ? "Дождись завершения текущей операции." : states[item.state])) + '</span><span>' +
@@ -997,16 +1006,20 @@ function runSnapshotCopyReason(row) {
 }
 function runSnapshotCopySourcesText(job) {
   const value = job?.inputSources;
+  const catalog = value?.format === "BlockHarborCopyInputs/2";
+  const keys = catalog ? ["cacheFiles", "localFiles", "catalogFiles", "existingFiles"] : ["cacheFiles", "localFiles", "existingFiles"];
   if (!hasRunSnapshotCopies() || job?.kind !== "run-snapshot-copy" || job.ok !== true || job.busy !== false || job.cancelled ||
       typeof job.createdProfile !== "string" || !/^[a-f0-9]{32}$/.test(job.createdProfile) ||
       !Number.isInteger(job.fileCount) || job.fileCount < 0 || job.fileCount > 4000 ||
-      !value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 4 ||
-      value.format !== "BlockHarborCopyInputs/1" ||
-      !["cacheFiles", "localFiles", "existingFiles"].every(key => Object.hasOwn(value, key) &&
+      !value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== keys.length + 1 ||
+      (catalog ? !hasRunSnapshotCatalogCopy() : value.format !== "BlockHarborCopyInputs/1") ||
+      !keys.every(key => Object.hasOwn(value, key) &&
         Number.isInteger(value[key]) && value[key] >= 0 && value[key] <= 4000) ||
-      value.cacheFiles + value.localFiles + value.existingFiles !== job.fileCount) return "";
-  return bhAppText("Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; уже готовые — {existing}.")
-    .replace("{cache}", String(value.cacheFiles)).replace("{local}", String(value.localFiles)).replace("{existing}", String(value.existingFiles));
+      keys.reduce((sum, key) => sum + value[key], 0) !== job.fileCount) return "";
+  return bhAppText(catalog ? "Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; из Modrinth — {catalog}; уже готовые — {existing}."
+    : "Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; уже готовые — {existing}.")
+    .replace("{cache}", String(value.cacheFiles)).replace("{local}", String(value.localFiles))
+    .replace("{catalog}", String(value.catalogFiles)).replace("{existing}", String(value.existingFiles));
 }
 function runSnapshotCopyMessage(job, message) {
   const summary = runSnapshotCopySourcesText(job);
@@ -1103,11 +1116,12 @@ function showRunSnapshotCopy(runId, snapshotId) {
   modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
     esc(runSnapshotLabel(row)) + '<br>' + esc(runSnapshotRuntime(row)) + '</p><label>' + esc(bhAppText("Название сборки")) +
     '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
-    esc(runSnapshotCopyNotice()) + '</p><div class="dialog-actions"><button type="submit" class="btn main">' +
+    esc(runSnapshotCopyNotice()) + '</p>' + runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' +
     ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-snapshot-copy-status role="status" aria-live="polite" hidden></p></form>',
     {contentSized: true});
   const form = $("#runSnapshotCopyForm"), dialog = $("#dialog");
   const input = form.querySelector('[name="copyName"]'), submit = form.querySelector('[type="submit"]');
+  const catalogChoice = form.querySelector('[name="allowCatalog"]');
   const output = form.querySelector('[data-run-snapshot-copy-status]');
   const current = () => hasRunSnapshotCopies() && form.isConnected && dialog.open && $("#runSnapshotCopyForm") === form;
   const sameCapture = () => {
@@ -1125,18 +1139,22 @@ function showRunSnapshotCopy(runId, snapshotId) {
     output.hidden = true;
     output.textContent = "";
     const name = input.value.trim(), navigation = navigationRequest;
+    const allowCatalog = catalogChoice?.checked === true;
     try {
       if (!sameCapture()) throw Error(bhAppText("Запуск или его снимок изменился. Обнови список запусков."));
       if (state.job?.busy) throw Error(bhAppText("Дождись завершения текущей операции."));
+      if (allowCatalog && !hasRunSnapshotCatalogCopy()) throw Error(bhAppText("Загрузка с Modrinth недоступна. Обнови список запусков."));
       if (!name || Array.from(name).length > 48 || /[\u0000-\u001f\u007f]/.test(name))
         throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
       runSnapshotCopySubmission = true;
       input.disabled = true;
+      if (catalogChoice) catalogChoice.disabled = true;
       submit.disabled = true;
       submit.setAttribute("aria-busy", "true");
       updateRunSnapshotCopyButtons();
-      await runJob("createRunSnapshotCopy", {runId, snapshotId, name}, {
-        origin: form, navigation, isCurrent: () => current() && sameCapture() && navigation === navigationRequest && input.value.trim() === name,
+      await runJob("createRunSnapshotCopy", {runId, snapshotId, name, ...(allowCatalog ? {allowCatalog: true} : {})}, {
+        origin: form, navigation, isCurrent: () => current() && sameCapture() && navigation === navigationRequest && input.value.trim() === name &&
+          (catalogChoice?.checked === true) === allowCatalog && (!allowCatalog || hasRunSnapshotCatalogCopy()),
       });
     } catch (error) {
       if (current()) {
@@ -1148,6 +1166,7 @@ function showRunSnapshotCopy(runId, snapshotId) {
       updateRunSnapshotCopyButtons();
       if (current()) {
         input.disabled = false;
+        if (catalogChoice) catalogChoice.disabled = false;
         submit.disabled = false;
         submit.removeAttribute("aria-busy");
       }
@@ -1205,11 +1224,12 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
   modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotSearchCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
     esc(runSnapshotLabel(sourceRow)) + '<br>' + esc(runSnapshotRuntime(sourceRow)) + '</p><label>' + esc(bhAppText("Название сборки")) +
     '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
-    esc(runSnapshotCopyNotice()) + '</p><div class="dialog-actions"><button type="submit" class="btn main">' +
+    esc(runSnapshotCopyNotice()) + '</p>' + runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' +
     ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-search-copy-status role="status" aria-live="polite" hidden></p></form>',
     {contentSized: true});
   const form = $("#runSnapshotSearchCopyForm"), dialog = $("#dialog"), navigation = navigationRequest;
   const input = form.querySelector('[name="copyName"]'), submit = form.querySelector('[type="submit"]');
+  const catalogChoice = form.querySelector('[name="allowCatalog"]');
   const output = form.querySelector('[data-run-search-copy-status]');
   let accepted = false;
   const current = () => hasRunSnapshotCandidateCopy() && form.isConnected && dialog.open &&
@@ -1225,7 +1245,10 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
     if (!current() || accepted || submit.disabled || selectingBuild || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() ||
         runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || pendingRunSnapshotCandidates) return;
     const name = input.value.trim(), selected = state.active, intent = ++buildSelectionIntent;
-    const followsIntent = () => current() && buildSelectionIntent === intent && state.active === selected && !selectingBuild && input.value.trim() === name;
+    const allowCatalog = catalogChoice?.checked === true;
+    const sameCatalogIntent = () => (catalogChoice?.checked === true) === allowCatalog && (!allowCatalog || hasRunSnapshotCatalogCopy());
+    const followsIntent = () => current() && buildSelectionIntent === intent && state.active === selected && !selectingBuild &&
+      input.value.trim() === name && sameCatalogIntent();
     const finish = async (job, pending) => {
       if (!current()) return;
       if (!job || job.id !== pending.id || job.kind !== "run-snapshot-copy" || job.copyOperation !== "search" || job.busy !== false ||
@@ -1242,7 +1265,7 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
         message(bhAppText("Не удалось прочитать результат создания сборки."));
         return;
       }
-      if (!pending.follow || job.cancelRequested || !hasRunSnapshotCandidateCopy() || buildSelectionIntent !== intent || selectingBuild ||
+      if (!pending.follow || job.cancelRequested || !hasRunSnapshotCandidateCopy() || !sameCatalogIntent() || buildSelectionIntent !== intent || selectingBuild ||
           state.active !== selected && !(pending.selected && state.active === pending.copyId) ||
           !state.profiles?.some(profile => profile.id === pending.copyId)) {
         message(runSnapshotCopyMessage(job, bhAppText("Сборка создана. Текущий выбор сборки сохранён.")));
@@ -1268,16 +1291,18 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
     };
     try {
       if (state.job?.busy) throw Error(bhAppText("Дождись завершения текущей операции."));
+      if (allowCatalog && !hasRunSnapshotCatalogCopy()) throw Error(bhAppText("Загрузка с Modrinth недоступна. Обнови список запусков."));
       if (!name || Array.from(name).length > 48 || /[\u0000-\u001f\u007f]/.test(name))
         throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
       runSnapshotCopySubmission = true;
       runSnapshotSearchCopySubmission = true;
       input.disabled = true;
+      if (catalogChoice) catalogChoice.disabled = true;
       submit.disabled = true;
       submit.setAttribute("aria-busy", "true");
       message(bhAppText("Создаём отдельную сборку из сохранённых файлов…"));
       updateRunSnapshotCopyButtons();
-      await runJob("createRunSnapshotSearchCopy", {searchJob, snapshotId, name}, {
+      await runJob("createRunSnapshotSearchCopy", {searchJob, snapshotId, name, ...(allowCatalog ? {allowCatalog: true} : {})}, {
         origin: form, navigation, isCurrent: followsIntent, finish,
         accepted: () => { accepted = true; },
         replayed: async () => {
@@ -1291,6 +1316,7 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
       runSnapshotSearchCopySubmission = false;
       if (current()) {
         input.disabled = accepted;
+        if (catalogChoice) catalogChoice.disabled = accepted;
         submit.disabled = accepted;
         submit.removeAttribute("aria-busy");
       }

@@ -1272,7 +1272,9 @@ class App:
         """
         if self.run_snapshots is None:
             raise ValueError("Создание сборки из снимка доступно в development-сборке.")
-        if (not isinstance(params, dict) or set(params) != {"runId", "snapshotId", "name"}
+        if (not isinstance(params, dict) or set(params) not in (
+                {"runId", "snapshotId", "name"}, {"runId", "snapshotId", "name", "allowCatalog"})
+                or type(params.get("allowCatalog", False)) is not bool
                 or not isinstance(params["runId"], str)
                 or not re.fullmatch(r"[a-f0-9]{32}", params["runId"])
                 or not isinstance(params["snapshotId"], str)
@@ -1283,6 +1285,7 @@ class App:
                 or any(ord(char) < 32 for char in name)):
             raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
         run_id, snapshot_id, name = params["runId"], params["snapshotId"], name.strip()
+        allow_catalog = params.get("allowCatalog", False)
         copy_id = secrets.token_hex(16)
         service = self.run_snapshots
 
@@ -1291,7 +1294,8 @@ class App:
 
             service.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
             result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status, copy_id=copy_id,
-                                                    busy=self._snapshot_preparation_busy)
+                                                    busy=self._snapshot_preparation_busy,
+                                                    **({"allow_catalog": True} if allow_catalog else {}))
             # The profile and copy receipt have committed atomically. Do not
             # turn a late cancellation into a report that it was never saved.
             return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
@@ -1312,7 +1316,9 @@ class App:
         """
         if self.run_snapshots is None or self.snapshot_copies is None:
             raise ValueError("Создание сборки из снимка доступно в development-сборке.")
-        if (not isinstance(params, dict) or set(params) != {"searchJob", "snapshotId", "name"}
+        if (not isinstance(params, dict) or set(params) not in (
+                {"searchJob", "snapshotId", "name"}, {"searchJob", "snapshotId", "name", "allowCatalog"})
+                or type(params.get("allowCatalog", False)) is not bool
                 or not isinstance(params["searchJob"], str) or not re.fullmatch(r"[a-f0-9]{10}", params["searchJob"])
                 or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
             raise ValueError("Результат поиска устарел. Повтори поиск.")
@@ -1321,6 +1327,7 @@ class App:
                 or any(ord(char) < 32 or ord(char) == 127 for char in name)):
             raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
         search_job, snapshot_id, name = params["searchJob"], params["snapshotId"], name.strip()
+        allow_catalog = params.get("allowCatalog", False)
         already = "Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."
 
         with self.lock:
@@ -1334,7 +1341,8 @@ class App:
                     raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
                 claim = binding.get("copy")
                 if claim is not None:
-                    if (claim["name"] == name and self.job["id"] == claim["job"]
+                    if (claim["name"] == name and claim.get("allowCatalog", False) is allow_catalog
+                            and self.job["id"] == claim["job"]
                             and self.job.get("kind") == "run-snapshot-copy"
                             and self.job.get("copyOperation") == "search"
                             and self.job.get("copyId") == claim["id"]
@@ -1353,7 +1361,8 @@ class App:
                 current()
                 if binding.get("copy") is not None:
                     raise ValueError(already)
-                binding["copy"] = {"id": copy_id, "name": name, "job": job_id}
+                binding["copy"] = {"id": copy_id, "name": name, "job": job_id,
+                                   "allowCatalog": allow_catalog}
 
             def prepare(status):
                 from launcher import run_manifest, run_materialize
@@ -1372,7 +1381,8 @@ class App:
                         current()
                     result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status,
                                                             copy_id=copy_id, select_on_commit=False,
-                                                            busy=self._snapshot_preparation_busy)
+                                                            busy=self._snapshot_preparation_busy,
+                                                            **({"allow_catalog": True} if allow_catalog else {}))
                 except OSError:
                     raise ValueError("Сохранённые файлы для копии недоступны. Повтори поиск.") from None
                 # A committed copy is retained even if cancellation arrives

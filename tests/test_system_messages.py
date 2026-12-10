@@ -224,7 +224,11 @@ class FixedMessageTests(unittest.TestCase):
 
     def test_execution_library_statuses_have_all_translations(self):
         messages = ("Подготавливаются отдельные библиотеки запуска…",
-                    "Этот способ запуска использует обычные библиотеки.")
+                    "Этот способ запуска использует обычные библиотеки.",
+                    "Не удалось подтвердить наблюдатель мира этого запуска.",
+                    "Некорректный выбор наблюдения локального мира.",
+                    "Ревизия библиотек запуска: наблюдатель мира превышает лимит ревизии.",
+                    "Ревизия библиотек запуска: недостаточно места для наблюдателя мира.")
         for source in messages:
             for locale in localization.LANGUAGES:
                 with self.subTest(source=source, locale=locale):

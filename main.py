@@ -85,6 +85,7 @@ from launcher.pack_hub import PackHub
 from launcher.community_catalog import CommunityCatalog, CatalogError as CommunityCatalogError
 from launcher.shared_builds import SharedBuilds
 from launcher.run_snapshots import RunSnapshots
+from launcher.run_world_observation import WorldObservations
 
 HERE = Path(__file__).resolve().parent
 STATIC = {
@@ -226,6 +227,7 @@ class App:
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
         self.run_snapshots = RunSnapshots(root) if product.profile().development else None
+        self.world_observations = WorldObservations(root) if self.run_snapshots is not None else None
         self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
         self.snapshot_copies = None
         self.snapshot_preparation = None
@@ -744,6 +746,7 @@ class App:
             "buildId": product.build_id(),
             **({"runSnapshots": self.run_snapshots.state(self.coordinator.active_runs())}
                if self.run_snapshots is not None else {}),
+            **({"worldObservations": job["worldObservations"]} if "worldObservations" in job else {}),
             **({"runSnapshotCopies": job["runSnapshotCopies"]} if "runSnapshotCopies" in job else {}),
             **({"runSnapshotPreparation": job["runSnapshotPreparation"]} if "runSnapshotPreparation" in job else {}),
             **({"runGuestPreparations": job["runGuestPreparations"]} if "runGuestPreparations" in job else {}),
@@ -1139,6 +1142,10 @@ class App:
             if row.get("category") in {"content", "modpack", "community"} and row.get("state") in active
         ]}
         snapshot.update(self.experience.notification_state())
+        if getattr(self, "world_observations", None) is not None:
+            # File/process observation stays outside the job/process locks. It
+            # grants no copy, launch, sharing or profile-selection authority.
+            snapshot["worldObservations"] = self.world_observations.state(self.coordinator.active_runs())
         if self.snapshot_copies is not None:
             copies = self.snapshot_copies.state()
             if self.guest_preparations is not None:
@@ -2713,6 +2720,7 @@ class App:
                     execution_factory = self._execution_factory(prepared, run_id, pro["id"], slot)
                     if execution_factory is not None:
                         launch_options["execution_factory"] = execution_factory
+                        launch_options["observe_world"] = prepared.loader == "neoforge"
                 else:
                     # Stable retains its existing launch/stand-in contract.
                     record = game._record(folder)

@@ -340,6 +340,7 @@ class RunSnapshots:
                 "catalogCopy": "modrinth-selected-inputs-v1",
                 "sharedInputs": "explicit-shared-inputs-v1",
                 "guestPreparation": "durable-local-v1",
+                "worldObservation": "neoforge-local-world-v1",
                 "shareable": False, "compatibility": "unconfirmed",
                 "runs": sorted(rows, key=lambda row: (row["profile"], row["slot"], row["runId"]))}
 

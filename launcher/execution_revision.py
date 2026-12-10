@@ -462,6 +462,7 @@ class PreparedRevision:
     _inputs_identity: tuple = field(repr=False)
     _mod_plan: object = field(default=None, repr=False, compare=False)
     _config_plan: object = field(default=None, repr=False, compare=False)
+    _world_plan: object = field(default=None, repr=False, compare=False)
 
     @property
     def manifest(self):
@@ -514,11 +515,13 @@ class PreparedRevision:
             from . import execution_config_output
             execution_config_output.verify_prepared(
                 self.directory, expected_sha256=self.manifest["configurationInputs"]["outputDescriptorSha256"])
+        if self._world_plan is not None:
+            self._world_plan.verify()
         lifecycle.check()
 
 
 def prepare(directory, cache, command_builder, *, runtime, classpath_separator=None, environment=None,
-            managed_java=False, mod_capture=None):
+            managed_java=False, mod_capture=None, observe_world=False):
     """Freeze metadata first, then bind private copies to the command it builds.
 
     directory belongs to execution_lifecycle and may contain its owner.json.
@@ -528,6 +531,8 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
     lifecycle.check()
     if type(managed_java) is not bool:
         raise ValueError("Некорректный выбор управляемой Java.")
+    if type(observe_world) is not bool:
+        raise ValueError("Некорректный выбор наблюдения локального мира.")
     if mod_capture is not None and not callable(mod_capture):
         raise ValueError("Некорректный источник снимка модов.")
     runtime = _runtime(runtime)
@@ -628,7 +633,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
             total += row["size"]
         if java_plan is not None:
             java_plan.recheck_source()
-        mod_plan = config_plan = None
+        mod_plan = config_plan = world_plan = None
         if mod_capture is not None and java_plan is not None:
             from . import execution_mod_route, execution_mods
             if (execution_mod_route.eligible(runtime, inputs, command, rows)
@@ -677,6 +682,21 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
                         coverage["initialConfigs"] = "projected-neoforge-common-values"
                         extra["configurationInputs"] = {**config_plan.manifest,
                                                          "outputDescriptorSha256": output_hash}
+                    if observe_world:
+                        from . import execution_world_route
+                        world_plan = execution_world_route.plan(capability, inputs, command, rows)
+                        if world_plan is not None:
+                            if (len(rows) + 2 > MAX_FILES or sum(row["size"] for row in rows)
+                                    + world_plan.byte_count > MAX_TOTAL):
+                                raise _error("наблюдатель мира превышает лимит ревизии.")
+                            if world_plan.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
+                                raise _error("недостаточно места для наблюдателя мира.")
+                            for name in (execution_world_route.AGENT, execution_world_route.CONFIG):
+                                _windows_file(inputs / name)
+                            _windows_command(world_plan.command)
+                            rows.extend(world_plan.copy())
+                            command = world_plan.command
+                            extra["worldObservation"] = world_plan.manifest
         run_manifest._validate_paths([row["path"] for row in rows])
         scope = "independent-classpath-and-java" if java_plan is not None else "independent-classpath"
         if mod_plan is not None:
@@ -691,7 +711,8 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         record_identity = _write(record, raw)
         _ordinary(record, private=True)
         result = PreparedRevision(directory, command, hashlib.sha256(raw).hexdigest(), raw,
-                                  (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino), mod_plan, config_plan)
+                                  (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino),
+                                  mod_plan, config_plan, world_plan)
         result.verify()
         return result
     except BaseException:

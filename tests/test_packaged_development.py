@@ -67,6 +67,8 @@ class PackagedDevelopmentTests(unittest.TestCase):
             "java/execution_mod_agent/test/blockharbor/execution/ModRouteGuardHarness.java",
             "java/execution_config_agent/src/blockharbor/execution/config/ConfigRouteAgent.java",
             "java/execution_config_agent/src/blockharbor/execution/config/bridge/ConfigBridge.java",
+            "java/execution_world_agent/src/blockharbor/execution/world/WorldObservationAgent.java",
+            "java/execution_world_agent/test/blockharbor/execution/world/WorldObserverHarness.java",
         )
         extra = [(name, ("// " + name + "\n").encode("utf-8"), stat.S_IFREG | 0o644)
                  for name in sources]
@@ -132,7 +134,12 @@ class PackagedDevelopmentTests(unittest.TestCase):
                  "java/execution_config_agent", "java/execution_config_agent_other/Source.java",
                  "java/execution_config_agent/../../main.py",
                  "java/execution_config_agent/../unknown/Source.java",
-                 "java/execution_config_agent/.private/token")
+                 "java/execution_config_agent/.private/token",
+                 "java/execution_world_agent", "java/execution_world_agent_other/Source.java",
+                 "java/execution_world_agent/../../main.py",
+                 "java/execution_world_agent/../unknown/Source.java",
+                 "java/execution_world_agent//Source.java",
+                 "java/execution_world_agent/.private/token")
         for name in names:
             with self.subTest(name=name):
                 root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])

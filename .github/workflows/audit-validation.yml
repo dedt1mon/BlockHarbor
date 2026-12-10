@@ -50,6 +50,8 @@ jobs:
         run: python -u tools/verify_execution_mod_agent_source.py --output artifacts/execution-mod-agent-source.json
       - name: Rebuild the owned initial-config agent from source with the pinned JDK
         run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
+      - name: Rebuild the owned local-world observer from source with the pinned JDK
+        run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
       - name: Verify the official Windows library selection and mod discovery policy
         timeout-minutes: 6
         run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
@@ -65,6 +67,9 @@ jobs:
       - name: Verify selective initial NeoForge config reads, saves and reloads with real JVMs
         timeout-minutes: 8
         run: python -u tools/smoke_execution_configs.py --output artifacts/execution-configs/report.json
+      - name: Verify the pinned world-observer producer and synthetic lifecycle with real JVMs
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_world.py --output artifacts/execution-world/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -152,6 +157,8 @@ jobs:
             artifacts/room-bridge-source.json
             artifacts/execution-mod-agent-source.json
             artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -195,6 +202,8 @@ jobs:
         run: python -u tools/verify_execution_mod_agent_source.py --output artifacts/execution-mod-agent-source.json
       - name: Rebuild the owned initial-config agent on the pinned Windows JDK
         run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
+      - name: Rebuild the owned local-world observer on the pinned Windows JDK
+        run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
       - name: Verify pinned stock modules and reject extra library discovery routes
         timeout-minutes: 6
         run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
@@ -216,6 +225,9 @@ jobs:
       - name: Verify selective initial NeoForge config reads, saves and reloads on Windows
         timeout-minutes: 8
         run: python -u tools/smoke_execution_configs.py --output artifacts/execution-configs/report.json
+      - name: Verify the pinned world-observer producer and synthetic lifecycle on Windows
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_world.py --output artifacts/execution-world/report.json
       - name: Save Windows mod and initial-config evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -226,6 +238,8 @@ jobs:
             artifacts/execution-mod-agent-source.json
             artifacts/execution-configs/report.json
             artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -322,6 +336,8 @@ jobs:
           Copy-Item artifacts/execution-mod-libraries.json (Join-Path $devArtifact 'execution-mod-libraries.json')
           Copy-Item artifacts/execution-configs/report.json (Join-Path $devArtifact 'execution-configs.json')
           Copy-Item artifacts/execution-config-agent-source.json (Join-Path $devArtifact 'execution-config-agent-source.json')
+          Copy-Item artifacts/execution-world/report.json (Join-Path $devArtifact 'execution-world.json')
+          Copy-Item artifacts/execution-world-agent-source.json (Join-Path $devArtifact 'execution-world-agent-source.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -343,6 +359,8 @@ jobs:
 
           Это тестовый CI-артефакт разработки 3.0.0, не финальный выпуск и не обновление stable.
           Во вкладке Друзья Development доступна проверка состава местных запусков.
+          Для поддержанного Minecraft 1.21.1 / NeoForge 21.1.267 карточка каждого окна также показывает состояние локального мира.
+          Без свежего подтверждения состояние мира становится недоступным; наблюдение не копирует сохранение и не открывает комнату друзей.
           Из поддержанного снимка можно создать отдельную локальную сборку с сохранёнными файлами.
           Миры и личные настройки исходной сборки не копируются; новая сборка запускается обычной кнопкой Играть.
           Совпадение выбранных файлов пока не подтверждает совместимость работающего мира.
@@ -377,6 +395,8 @@ jobs:
           Политика штатных опубликованных библиотек: execution-mod-libraries.json; generated Minecraft payload этим отчётом не проверяется.
           Чтение, сохранение и повторная загрузка общих настроек настоящим FML: execution-configs.json. Это проверка точного consumer с собственными fixtures, не запуск Minecraft.
           Соответствие собственного адаптера начальных настроек исходникам: execution-config-agent-source.json.
+          Наблюдение локального мира: execution-world.json. Проверены точный producer NeoForge и собственные lifecycle fixtures; это не запуск настоящего мира Minecraft.
+          Соответствие собственного наблюдателя исходникам: execution-world-agent-source.json.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -392,6 +412,8 @@ jobs:
             artifacts/execution-mod-agent-source.json
             artifacts/execution-configs/report.json
             artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -481,6 +503,8 @@ jobs:
             artifacts/execution-mod-libraries.json
             artifacts/execution-configs/report.json
             artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

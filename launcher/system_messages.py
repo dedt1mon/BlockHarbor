@@ -13,6 +13,50 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Не удалось подтвердить наблюдатель мира этого запуска.": {
+        "en": "Could not verify the world observer for this launch.",
+        "de": "Die Weltbeobachtung für diesen Start konnte nicht bestätigt werden.",
+        "es": "No se pudo verificar el observador del mundo de este inicio.",
+        "fr": "Impossible de vérifier l’observateur du monde pour ce lancement.",
+        "pt-BR": "Não foi possível verificar o observador do mundo desta execução.",
+        "pl": "Nie udało się zweryfikować obserwatora świata dla tego uruchomienia.",
+        "zh-CN": "无法验证此次启动的世界观测组件。",
+        "ja": "この起動のワールド監視機能を検証できませんでした。",
+        "ar": "تعذّر التحقق من مراقب العالم لهذا التشغيل."
+    },
+    "Некорректный выбор наблюдения локального мира.": {
+        "en": "Invalid local world observation setting.",
+        "de": "Ungültige Einstellung für die Beobachtung der lokalen Welt.",
+        "es": "La opción de observación del mundo local no es válida.",
+        "fr": "Le paramètre d’observation du monde local est invalide.",
+        "pt-BR": "A opção de observação do mundo local é inválida.",
+        "pl": "Nieprawidłowe ustawienie obserwacji świata lokalnego.",
+        "zh-CN": "本地世界观测设置无效。",
+        "ja": "ローカルワールドの監視設定が無効です。",
+        "ar": "إعداد مراقبة العالم المحلي غير صالح."
+    },
+    "Ревизия библиотек запуска: наблюдатель мира превышает лимит ревизии.": {
+        "en": "Launch library revision: the world observer exceeds the revision limit.",
+        "de": "Startbibliotheksrevision: Die Weltbeobachtung überschreitet das Limit der Revision.",
+        "es": "Revisión de las bibliotecas de inicio: el observador del mundo supera el límite de la revisión.",
+        "fr": "Révision des bibliothèques de lancement : l’observateur du monde dépasse la limite de la révision.",
+        "pt-BR": "Revisão das bibliotecas de inicialização: o observador do mundo excede o limite da revisão.",
+        "pl": "Rewizja bibliotek uruchomienia: obserwator świata przekracza limit rewizji.",
+        "zh-CN": "启动库修订：世界观测组件超出了修订限制。",
+        "ja": "起動ライブラリのリビジョン：ワールド監視機能がリビジョンの上限を超えています。",
+        "ar": "مراجعة مكتبات التشغيل: يتجاوز مراقب العالم حدّ المراجعة."
+    },
+    "Ревизия библиотек запуска: недостаточно места для наблюдателя мира.": {
+        "en": "Launch library revision: not enough space for the world observer.",
+        "de": "Startbibliotheksrevision: Nicht genügend Speicherplatz für die Weltbeobachtung.",
+        "es": "Revisión de las bibliotecas de inicio: no hay espacio suficiente para el observador del mundo.",
+        "fr": "Révision des bibliothèques de lancement : espace insuffisant pour l’observateur du monde.",
+        "pt-BR": "Revisão das bibliotecas de inicialização: não há espaço suficiente para o observador do mundo.",
+        "pl": "Rewizja bibliotek uruchomienia: za mało miejsca dla obserwatora świata.",
+        "zh-CN": "启动库修订：没有足够空间容纳世界观测组件。",
+        "ja": "起動ライブラリのリビジョン：ワールド監視機能に必要な空き容量がありません。",
+        "ar": "مراجعة مكتبات التشغيل: لا توجد مساحة كافية لمراقب العالم."
+    },
     "Выбери действие из актуального результата поиска сборок.": {
         "en": "Choose an action from the current instance search.",
         "de": "Wähle eine Aktion aus der aktuellen Instanzsuche.",

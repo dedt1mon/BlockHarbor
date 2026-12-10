@@ -4,6 +4,50 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Локальный мир: меню игры": {
+    "en": "Local world: game menu",
+    "de": "Lokale Welt: Spielmenü",
+    "es": "Mundo local: menú del juego",
+    "fr": "Monde local : menu du jeu",
+    "pt-BR": "Mundo local: menu do jogo",
+    "pl": "Świat lokalny: menu gry",
+    "zh-CN": "本地世界：游戏菜单",
+    "ja": "ローカルワールド：ゲームメニュー",
+    "ar": "العالم المحلي: قائمة اللعبة"
+  },
+  "Локальный мир открыт": {
+    "en": "Local world is open",
+    "de": "Lokale Welt ist geöffnet",
+    "es": "El mundo local está abierto",
+    "fr": "Le monde local est ouvert",
+    "pt-BR": "O mundo local está aberto",
+    "pl": "Świat lokalny jest otwarty",
+    "zh-CN": "本地世界已打开",
+    "ja": "ローカルワールドを開いています",
+    "ar": "العالم المحلي مفتوح"
+  },
+  "Локальный мир закрыт": {
+    "en": "Local world is closed",
+    "de": "Lokale Welt ist geschlossen",
+    "es": "El mundo local está cerrado",
+    "fr": "Le monde local est fermé",
+    "pt-BR": "O mundo local está fechado",
+    "pl": "Świat lokalny jest zamknięty",
+    "zh-CN": "本地世界已关闭",
+    "ja": "ローカルワールドは閉じられています",
+    "ar": "العالم المحلي مغلق"
+  },
+  "Наблюдение локального мира недоступно": {
+    "en": "Local world observation is unavailable",
+    "de": "Die Beobachtung der lokalen Welt ist nicht verfügbar",
+    "es": "La observación del mundo local no está disponible",
+    "fr": "L’observation du monde local est indisponible",
+    "pt-BR": "A observação do mundo local está indisponível",
+    "pl": "Obserwacja świata lokalnego jest niedostępna",
+    "zh-CN": "本地世界状态观测不可用",
+    "ja": "ローカルワールドの状態を確認できません",
+    "ar": "مراقبة العالم المحلي غير متاحة"
+  },
   "Не удалось прочитать состояние подготовки гостевых сборок.": {
     "en": "Could not read guest instance preparation status.",
     "de": "Der Vorbereitungsstatus der Gastinstanzen konnte nicht gelesen werden.",

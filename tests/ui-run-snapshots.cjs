@@ -34,7 +34,7 @@ function outputNode() {
 }
 function harness() {
   const requests = [], notices = [], modals = [], nodes = new Map(), navigations = [], remembered = [], observed = [];
-  const documentListeners = new Map();
+  const documentListeners = new Map(), windowListeners = new Map();
   let form = null, refreshes = 0;
   const dialog = {open: false, close() {this.open = false;}, addEventListener() {}, removeEventListener() {}};
   const dummy = {addEventListener() {}, classList: {toggle() {}}, setAttribute() {}, replaceChildren() {},
@@ -46,7 +46,10 @@ function harness() {
         if (!documentListeners.has(type)) documentListeners.set(type, []);
         documentListeners.get(type).push(listener);
       }, body: {}},
-    window: {addEventListener() {}, scrollTo() {}, DownloadProgressUI: {
+    window: {addEventListener(type, listener) {
+      if (!windowListeners.has(type)) windowListeners.set(type, []);
+      windowListeners.get(type).push(listener);
+    }, scrollTo() {}, DownloadProgressUI: {
       remember(id, action) {remembered.push({id, action});}, relocate() {}, observe(job) {observed.push(job);}, isActive() {return false;},
     }},
     location: {hash: "#test-token", pathname: "/"}, sessionStorage: {setItem() {}, getItem: () => "test-token"},
@@ -148,6 +151,7 @@ function harness() {
   run("state = fixture; api = recordApi; modal = recordModal; notice = recordNotice; refresh = recordRefresh; globalThis.productionTick = tick;");
   return {run, state, context, requests, notices, modals, dialog, navigations, remembered, observed,
     async emit(type, event) {for (const listener of documentListeners.get(type) || []) await listener(event);},
+    async emitWindow(type, event) {for (const listener of windowListeners.get(type) || []) await listener(event);},
     get form() {return form;}, get refreshes() {return refreshes;},
     open() {run("showRunSnapshotCompare()"); return form;},
     submit() {return form.listeners.submit({preventDefault() {}});},
@@ -2338,4 +2342,328 @@ test('guest cancel handles the main API ok envelope and an already-terminal race
   h.state.runGuestPreparations.items[0].canResume = false;
   assert.match(h.run('runGuestPreparationsMarkup()'), /data-run-guest-cancel="[^"]+" disabled/);
   await h.cancel(); assert.equal(h.requests.length, 1);
+});
+
+const worldRuntime = {minecraft: '1.21.1', loader: 'neoforge', loaderVersion: '21.1.267', installedId: 'neoforge-21.1.267'};
+function worldItem(index = 0, changes = {}) {
+  return {runId: ids[index], profileId: profiles[index % 2], slot: index, snapshotId: hashes[index],
+    state: 'open', worldSessionId: 'f'.repeat(32), ...changes};
+}
+function worldEnvelope(items = [worldItem()]) {
+  return {format: 'BlockHarborWorldObservations/1', items};
+}
+function worldHarness() {
+  const h = harness(), timers = new Map();
+  let now = 1000, timerId = 0;
+  h.context.performance = {now: () => now};
+  h.context.setTimeout = (callback, delay) => {
+    timers.set(++timerId, {callback, at: now + delay});
+    return timerId;
+  };
+  h.context.clearTimeout = id => timers.delete(id);
+  h.state.runSnapshots.worldObservation = 'neoforge-local-world-v1';
+  h.state.runSnapshots.runs.forEach(item => {item.runtime = {...worldRuntime};});
+  h.state.gameRunning = true;
+  h.run('view = "friends"; schedulePoll = () => {};');
+  h.worldNodes = h.state.runSnapshots.runs.map(item => ({...outputNode(), hidden: false,
+    dataset: {runWorld: item.runId, runWorldBinding: `${item.profile}:${item.slot}:${item.snapshotId}`, worldState: 'unavailable'}}));
+  const previousQueryAll = h.context.document.querySelectorAll;
+  h.context.document.querySelectorAll = selector => selector === '[data-run-world]' ? h.worldNodes : previousQueryAll(selector);
+  h.current = () => h.run('state');
+  h.value = (index = 0) => h.run(`runWorldObservationState(runSnapshotRows()[${index}])`);
+  h.full = (value = worldEnvelope(), changes = {}) => ({...h.current(), job: {busy: false}, worldObservations: value, ...changes});
+  h.startState = () => {
+    const task = h.run('updateAppState()');
+    return {task, request: h.requests.at(-1)};
+  };
+  h.read = async (value = worldEnvelope(), changes = {}) => {
+    const {task, request} = h.startState();
+    request.resolve(h.full(value, changes));
+    await task;
+  };
+  h.startPoll = () => {
+    const task = h.run('productionTick()');
+    return {task, request: h.requests.at(-1)};
+  };
+  h.poll = async value => {
+    const {task, request} = h.startPoll();
+    request.resolve({busy: false, ...(value === undefined ? {} : {worldObservations: value})});
+    await task;
+  };
+  h.advance = (milliseconds, fire = true) => {
+    now += milliseconds;
+    if (fire) {
+      let due;
+      while ((due = [...timers].find(([, timer]) => timer.at <= now))) {
+        timers.delete(due[0]);
+        due[1].callback();
+      }
+    }
+  };
+  h.timers = timers;
+  return h;
+}
+
+test('world observation requires Development and the exact capability without changing snapshot actions', async () => {
+  const h = worldHarness();
+  await h.read();
+  assert.equal(h.value(), 'open');
+  assert.match(h.run('runSnapshotsPanel()'), /Локальный мир открыт/);
+  for (const capability of [undefined, true, 'fabric-world-v1']) {
+    h.current().runSnapshots.worldObservation = capability;
+    assert.doesNotMatch(h.run('runSnapshotsPanel()'), /data-run-world=/);
+    assert.equal(h.value(), 'unavailable');
+  }
+  h.current().runSnapshots.worldObservation = 'neoforge-local-world-v1';
+  h.current().buildProfile = 'stable';
+  assert.equal(h.run('runSnapshotsPanel()'), '');
+  assert.equal(h.requests.filter(item => item.data).length, 0);
+});
+
+test('world state and job responses use the same strict schema and show only fixed translated text', async () => {
+  const h = worldHarness();
+  for (const state of ['menu', 'open', 'closed', 'unavailable']) {
+    const value = worldEnvelope([worldItem(0, {state, worldSessionId: state === 'open' ? 'f'.repeat(32) : null})]);
+    await h.read(value);
+    assert.equal(h.value(), state);
+    await h.poll(value);
+    assert.equal(h.value(), state);
+    assert.equal(h.worldNodes[0].dataset.worldState, state);
+    assert.doesNotMatch(h.run('runWorldObservationMarkup(runSnapshotRows()[0])'), /f{32}|ACTIVE|worldName|seed|address|player|C:\\/);
+  }
+});
+
+test('world schema rejects extra private fields, coercions, invalid state combinations and oversized or duplicate inventories', () => {
+  const h = worldHarness(), valid = worldItem();
+  const badRows = [null, [], {...valid, worldName: '<img src=x onerror=bad>'}, {...valid, path: 'C:/private/world'},
+    {...valid, pid: 123}, {...valid, runId: valid.runId.toUpperCase()}, {...valid, runId: [valid.runId]},
+    {...valid, profileId: null}, {...valid, snapshotId: '1'.repeat(63)}, {...valid, snapshotId: '1'.repeat(65)},
+    {...valid, slot: '0'}, {...valid, slot: -1}, {...valid, slot: 128}, {...valid, slot: 0.5},
+    {...valid, state: 'ACTIVE'}, {...valid, state: '<svg onload=bad>'}, {...valid, worldSessionId: null},
+    {...valid, worldSessionId: 'G'.repeat(32)}, {...valid, state: 'menu'}, {...valid, state: 'closed'},
+    {...valid, state: 'unavailable'}, {...valid, worldSessionId: undefined}];
+  const missing = {...valid}; delete missing.snapshotId; badRows.push(missing);
+  for (const item of badRows) {
+    h.context.badWorld = worldEnvelope([item]);
+    assert.equal(h.run('decodeRunWorldObservations(badWorld)'), null, JSON.stringify(item));
+  }
+  for (const value of [undefined, null, [], {format: 'BlockHarborWorldObservations/2', items: []},
+    {...worldEnvelope(), pid: 1}, worldEnvelope([valid, valid]), worldEnvelope(Array(129).fill(valid)),
+    {format: 'BlockHarborWorldObservations/1', items: {}}]) {
+    h.context.badWorld = value;
+    assert.equal(h.run('decodeRunWorldObservations(badWorld)'), null);
+  }
+  h.context.badWorld = worldEnvelope([{...valid, placeholder: true}]);
+  delete h.context.badWorld.items[0].worldSessionId;
+  Object.setPrototypeOf(h.context.badWorld.items[0], {worldSessionId: valid.worldSessionId});
+  assert.equal(h.run('decodeRunWorldObservations(badWorld)'), null, 'Inherited keys are not protocol fields');
+});
+
+test('world proof binds the current run, profile, slot and captured snapshot with the exact supported runtime', async () => {
+  for (const changes of [{runId: ids[2]}, {profileId: profiles[1]}, {slot: 1}, {snapshotId: hashes[1]}]) {
+    const h = worldHarness(); await h.read(worldEnvelope([worldItem(0, changes)]));
+    assert.equal(h.value(), 'unavailable', JSON.stringify(changes));
+  }
+  for (const changes of [{capture: 'preparing'}, {capture: 'unavailable'}, {snapshotId: null}, {runtime: null},
+    {runtime: {...worldRuntime, minecraft: '1.21.2'}}, {runtime: {...worldRuntime, loader: 'fabric'}},
+    {runtime: {...worldRuntime, loaderVersion: '21.1.268'}}]) {
+    const h = worldHarness(); Object.assign(h.state.runSnapshots.runs[0], changes); await h.read();
+    assert.equal(h.value(), 'unavailable', JSON.stringify(changes));
+  }
+});
+
+test('two world observations remain independent across slots and never borrow Fabric bridge state', async () => {
+  const h = worldHarness();
+  h.state.runSnapshots.runs[1].profile = profiles[0];
+  await h.read(worldEnvelope([worldItem(1, {profileId: profiles[0], state: 'menu', worldSessionId: null}), worldItem()]));
+  assert.equal(h.value(0), 'open'); assert.equal(h.value(1), 'menu');
+  await h.poll(worldEnvelope([worldItem(1, {profileId: profiles[0]})]));
+  assert.equal(h.value(0), 'unavailable'); assert.equal(h.value(1), 'open');
+  h.current().roomBridge = {state: 'ACTIVE', status: 'ACTIVE', world: true};
+  h.current().gameRunning = true;
+  await h.poll(worldEnvelope([]));
+  assert.equal(h.value(0), 'unavailable'); assert.equal(h.value(1), 'unavailable');
+});
+
+test('world freshness expires five seconds after request start and a render cannot renew it', async () => {
+  const h = worldHarness(), pending = h.startState();
+  h.advance(4900);
+  pending.request.resolve(h.full()); await pending.task;
+  assert.equal(h.value(), 'open');
+  assert.match(h.run('runSnapshotsPanel()'), /Локальный мир открыт/);
+  h.advance(99); assert.equal(h.value(), 'open');
+  h.advance(1);
+  assert.equal(h.value(), 'unavailable');
+  assert.equal(h.worldNodes[0].dataset.worldState, 'unavailable');
+  assert.match(h.run('runSnapshotsPanel()'), /Наблюдение локального мира недоступно/);
+});
+
+test('a response arriving at or after its freshness deadline cannot briefly resurrect an open world', async () => {
+  for (const elapsed of [5000, 60000]) {
+    const h = worldHarness(), pending = h.startState();
+    h.advance(elapsed); pending.request.resolve(h.full()); await pending.task;
+    assert.equal(h.value(), 'unavailable'); assert.equal(h.run('runWorldObservationLease'), null);
+  }
+});
+
+test('an unanswered job request cannot keep the previous open world alive', async () => {
+  const h = worldHarness(); await h.read(); h.advance(1000);
+  const pending = h.startPoll();
+  h.advance(4000);
+  assert.equal(h.worldNodes[0].dataset.worldState, 'unavailable');
+  h.advance(1001);
+  pending.request.resolve({busy: false, worldObservations: worldEnvelope()}); await pending.task;
+  assert.equal(h.value(), 'unavailable');
+});
+
+test('world freshness fails closed without a monotonic clock or after a clock rollback', async () => {
+  const h = worldHarness(); h.context.performance = undefined;
+  await h.read(); assert.equal(h.value(), 'unavailable');
+  h.context.performance = {now: () => 100};
+  const pending = h.startState(); h.context.performance.now = () => 99;
+  pending.request.resolve(h.full()); await pending.task;
+  assert.equal(h.value(), 'unavailable');
+});
+
+test('late job success cannot overwrite a newer full-state world observation', async () => {
+  const h = worldHarness(), old = h.startPoll();
+  await h.read(worldEnvelope([worldItem(0, {state: 'closed', worldSessionId: null})]));
+  old.request.resolve({busy: false, worldObservations: worldEnvelope()}); await old.task;
+  assert.equal(h.value(), 'closed'); assert.equal(h.worldNodes[0].dataset.worldState, 'closed');
+});
+
+test('late full-state success cannot overwrite a newer job world observation', async () => {
+  const h = worldHarness(), old = h.startState(), oldState = h.full();
+  await h.poll(worldEnvelope([worldItem(0, {state: 'menu', worldSessionId: null})]));
+  old.request.resolve(oldState); await old.task;
+  assert.equal(h.value(), 'menu');
+});
+
+test('late failures from either endpoint cannot invalidate newer world evidence or replace its notice', async () => {
+  for (const first of ['state', 'job']) {
+    const h = worldHarness(), old = first === 'state' ? h.startState() : h.startPoll();
+    if (first === 'state') await h.poll(worldEnvelope()); else await h.read();
+    old.request.reject(Error('old failure')); await old.task;
+    assert.equal(h.value(), 'open'); assert.equal(h.notices.length, 0);
+  }
+});
+
+test('a current failed refresh clears world proof and fences an older still-pending success', async () => {
+  const h = worldHarness(); await h.read();
+  const old = h.startPoll(), current = h.startState();
+  current.request.reject(Error('current failure'));
+  await assert.rejects(current.task, /current failure/);
+  assert.equal(h.value(), 'unavailable');
+  old.request.resolve({busy: false, worldObservations: worldEnvelope()}); await old.task;
+  assert.equal(h.value(), 'unavailable');
+});
+
+test('missing or malformed current payloads clear open without destroying valid capture data or copy actions', async () => {
+  const h = worldHarness(); h.state.runSnapshots.preparation = 'local-copy-v1';
+  for (const value of [undefined, null, worldEnvelope([{...worldItem(), player: '<img src=x>'}])]) {
+    await h.read(); assert.equal(h.value(), 'open');
+    await h.poll(value); assert.equal(h.value(), 'unavailable');
+    const markup = h.run('runSnapshotsPanel()');
+    assert.match(markup, /Зафиксировано перед запуском/);
+    assert.match(markup, /data-run-snapshot-copy=/);
+    assert.doesNotMatch(markup, /<img|player|Локальный мир открыт/);
+  }
+  await h.read();
+  const pending = h.startState(), current = h.full(); delete current.worldObservations;
+  pending.request.resolve(current); await pending.task;
+  assert.equal(h.value(), 'unavailable');
+});
+
+test('job generation fencing rejects earlier world success and earlier failure', async () => {
+  for (const failure of [false, true]) {
+    const h = worldHarness(), old = h.startState();
+    h.run('acceptedJobGeneration++;');
+    await h.poll(worldEnvelope([worldItem(0, {state: 'menu', worldSessionId: null})]));
+    if (failure) old.request.reject(Error('obsolete generation'));
+    else old.request.resolve(h.full());
+    await old.task;
+    assert.equal(h.value(), 'menu'); assert.equal(h.notices.length, 0);
+  }
+});
+
+test('focus clears world evidence and fences requests that started before focus returned', async () => {
+  const h = worldHarness(); await h.read();
+  const old = h.startPoll();
+  await h.emitWindow('focus');
+  assert.equal(h.value(), 'unavailable');
+  old.request.resolve({busy: false, worldObservations: worldEnvelope()}); await old.task;
+  assert.equal(h.value(), 'unavailable');
+  await h.poll(worldEnvelope()); assert.equal(h.value(), 'open');
+});
+
+test('hidden and visible transitions require new world proof even when the old request eventually succeeds', async () => {
+  const h = worldHarness(); await h.read();
+  const old = h.startPoll();
+  h.context.document.hidden = true; await h.emit('visibilitychange');
+  assert.equal(h.value(), 'unavailable');
+  h.context.document.hidden = false; await h.emit('visibilitychange');
+  old.request.resolve({busy: false, worldObservations: worldEnvelope()}); await old.task;
+  assert.equal(h.value(), 'unavailable');
+  await h.poll(worldEnvelope([worldItem(0, {state: 'menu', worldSessionId: null})]));
+  assert.equal(h.value(), 'menu');
+});
+
+test('a reopened world uses the newly supplied session without displaying session identity', async () => {
+  const h = worldHarness(); await h.read();
+  assert.equal(h.run('runWorldObservationLease.items.get(runSnapshotRows()[0].runId).worldSessionId'), 'f'.repeat(32));
+  await h.poll(worldEnvelope([worldItem(0, {state: 'closed', worldSessionId: null})]));
+  assert.equal(h.value(), 'closed');
+  await h.poll(worldEnvelope([worldItem(0, {worldSessionId: 'e'.repeat(32)})]));
+  assert.equal(h.run('runWorldObservationLease.items.get(runSnapshotRows()[0].runId).worldSessionId'), 'e'.repeat(32));
+  assert.equal(h.value(), 'open');
+  assert.doesNotMatch(h.worldNodes[0].textContent, /[a-f0-9]{32}/);
+});
+
+test('a replaced or removed card cannot display another snapshot observation in its old DOM node', async () => {
+  const h = worldHarness(); await h.read();
+  h.current().runSnapshots.runs[0].snapshotId = hashes[2];
+  await h.poll(worldEnvelope([worldItem(0, {snapshotId: hashes[2]})]));
+  assert.equal(h.value(), 'open');
+  assert.equal(h.worldNodes[0].dataset.worldState, 'unavailable', 'The old card binding must not acquire new proof');
+  h.current().runSnapshots.runs.splice(0, 1);
+  h.run('updateRunWorldObservationLines()');
+  assert.equal(h.worldNodes[0].dataset.worldState, 'unavailable');
+});
+
+test('world updates preserve open dialogs, focus, selected build and navigation and trigger no action requests', async () => {
+  const h = worldHarness(), focused = {id: 'existing-control'};
+  h.dialog.open = true; h.context.document.activeElement = focused;
+  h.context.renderCalls = 0; h.run('render = () => { renderCalls++; };');
+  await h.read(); await h.poll(worldEnvelope([worldItem(0, {state: 'closed', worldSessionId: null})]));
+  h.advance(5000);
+  assert.equal(h.context.renderCalls, 0);
+  assert.equal(h.context.document.activeElement, focused); assert.equal(h.dialog.open, true);
+  assert.equal(h.current().active, profiles[0]); assert.equal(h.run('view'), 'friends');
+  assert.deepEqual(h.navigations, []); assert.equal(h.requests.filter(item => item.data).length, 0);
+});
+
+test('an expired old timer cannot clear a later accepted world observation', async () => {
+  const h = worldHarness(); await h.read();
+  const oldTimer = [...h.timers.values()][0].callback;
+  h.advance(1000); await h.poll(worldEnvelope([worldItem(0, {state: 'menu', worldSessionId: null})]));
+  oldTimer(); assert.equal(h.value(), 'menu');
+  h.advance(4000); assert.equal(h.value(), 'menu');
+  h.advance(1000); assert.equal(h.value(), 'unavailable');
+});
+
+test('all four world labels translate in every supported locale while no world content reaches the UI', async () => {
+  const h = worldHarness(); await h.read();
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      for (const state of ['menu', 'open', 'closed', 'unavailable']) {
+        h.context.worldState = state;
+        const text = h.run('runWorldObservationText(worldState)');
+        assert.ok(text.length > 0);
+        if (code !== 'ru') assert.doesNotMatch(text, /[А-Яа-яЁё]/, code);
+      }
+      h.run('updateRunWorldObservationLines()');
+      if (code !== 'ru') assert.doesNotMatch(h.worldNodes[0].textContent, /[А-Яа-яЁё]/, code);
+    }
+  } finally {i18n.setLanguage('ru');}
 });

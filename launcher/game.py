@@ -1430,6 +1430,7 @@ def launch(
     memory_mb: int = 4096,
     status: Status = _quiet,
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
+    observe_world=False,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1443,7 +1444,7 @@ def launch(
     if nickname and nickname != session["name"]:
         return launch_local(cache, instance, nickname, memory_mb, status,
                             before_start=before_start, prepared=prepared, capture=capture,
-                            execution_factory=execution_factory)
+                            execution_factory=execution_factory, observe_world=observe_world)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1468,6 +1469,7 @@ def launch(
         prepared=prepared,
         capture=capture,
         execution_factory=execution_factory,
+        observe_world=observe_world,
     )
 
 
@@ -1478,6 +1480,7 @@ def launch_local(
     memory_mb: int = 4096,
     status: Status = _quiet,
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
+    observe_world=False,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1500,6 +1503,7 @@ def launch_local(
         prepared=prepared,
         capture=capture,
         execution_factory=execution_factory,
+        observe_world=observe_world,
     )
 
 
@@ -1545,10 +1549,13 @@ def _start_java(
     memory_mb: int,
     status: Status,
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
+    observe_world=False,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
     lifecycle.check()
+    if type(observe_world) is not bool:
+        raise ValueError("Некорректный выбор наблюдения локального мира.")
 
     cache, instance = Path(cache).resolve(), Path(instance).resolve()
     if prepared is not None:
@@ -1561,7 +1568,7 @@ def _start_java(
             "cleanroomRecipe": prepared.cleanroom_recipe, "javaVersion": prepared.java_version,
         }
     else:
-        if capture is not None or execution_factory is not None:
+        if capture is not None or execution_factory is not None or observe_world:
             raise ValueError("Для снимка запуска нужна запись завершённой подготовки сборки.")
         record = _record(instance)
     if record.get("cache") != str(cache) or not record.get("id"):
@@ -1657,6 +1664,7 @@ def _start_java(
                         runtime=prepared.runtime_identity(), environment=child_environment,
                         managed_java=not bool(record.get("java")),
                         mod_capture=selected_mod_inputs if capture is not None else None,
+                        observe_world=observe_world,
                     )
             except execution_revision.UnsupportedExecutionRevision:
                 # Unsupported command forms retain ordinary Play. Corrupt

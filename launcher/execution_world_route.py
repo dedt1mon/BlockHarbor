@@ -1,0 +1,281 @@
+"""Owned, narrowly pinned observer for one NeoForge client recipe.
+
+The descriptor and startup agent are immutable revision inputs. The small
+mutable report is a sibling of those inputs, owned by the existing process
+lease. No world directory, account value or network endpoint enters this
+protocol. Observation never changes snapshot coverage or launch authority.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import hashlib
+import io
+import os
+from pathlib import Path
+import re
+import secrets
+import zipfile
+
+from . import execution_mod_route as mods, execution_neoforge, lifecycle, run_manifest
+
+FORMAT = "BlockHarborExecutionWorld/1"
+REPORT_FORMAT = "BlockHarborWorldObservation/1"
+POLICY = "neoforge-local-world-v1"
+AGENT = "a/world-observer.jar"
+CONFIG = "a/world-observer.conf"
+REPORT = "world-observation.json"
+AGENT_SOURCE = "bundled/execution/blockharbor-world-observer.jar"
+CONFIG_SOURCE = "generated/world-observer.conf"
+PRODUCER = "libraries/net/neoforged/neoforge/21.1.267/neoforge-21.1.267-universal.jar"
+PRODUCER_SHA256 = "db3e0033ba1375f15f322b7a386a41f414441567e593d03e917080a427410121"
+PRODUCER_SIZE = 3565541
+PRODUCER_CLASS = "net/neoforged/neoforge/client/ClientHooks.class"
+PRODUCER_CLASS_SHA256 = "a4f8d6145b6e98628a7ccccde23d9e09deb8ad785b627e4c68aa5f05e2bfab46"
+CLIENT = "libraries/net/neoforged/neoforge/21.1.267/neoforge-21.1.267-client.jar"
+CLIENT_SRG = "libraries/net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-srg.jar"
+CLIENT_EXTRA = "libraries/net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-extra.jar"
+MAX_AGENT = 512 * 1024
+MAX_CONFIG = 32768
+MAX_REPORT = 4096
+MAX_CLIENT = 128 * 1024**2
+MAX_CLASS = 512 * 1024
+_ID = re.compile(r"[a-f0-9]{32}\Z")
+_HASH = re.compile(r"[a-f0-9]{64}\Z")
+_HASH512 = re.compile(r"[a-f0-9]{128}\Z")
+_INFO_FIELDS = {"policy", "agent", "configuration", "report", "producer", "producerSha256",
+                "producerClassSha256", "client", "clientSha256", "clientSrg", "clientSrgSha256",
+                "clientExtra", "clientExtraSha256", "runId", "profileId",
+                "slot", "snapshotId"}
+_CLIENTS = (("client", "clientSha256", CLIENT), ("clientSrg", "clientSrgSha256", CLIENT_SRG),
+            ("clientExtra", "clientExtraSha256", CLIENT_EXTRA))
+_ROW_FIELDS = {"path", "sourcePath", "kind", "size", "sha256", "sha512"}
+ERROR = "Не удалось подтвердить наблюдатель мира этого запуска."
+
+
+def _error():
+    return ValueError(ERROR)
+
+
+def _parents(path):
+    result = []
+    for parent in reversed(Path(path).parents):
+        info = run_manifest._ordinary(parent, directory=True)
+        result.append((parent, (info.st_dev, info.st_ino)))
+    return tuple(result)
+
+
+def _check_parents(parents):
+    for path, expected in parents:
+        info = run_manifest._ordinary(path, directory=True)
+        if (info.st_dev, info.st_ino) != expected:
+            raise _error()
+
+
+def _bytes(path, maximum, *, budget=None):
+    path = Path(path)
+    parents = _parents(path)
+    info = run_manifest._ordinary(path, private=True)
+    if info.st_size > maximum:
+        raise _error()
+    if budget is not None:
+        # _read_file may repeat the same bounded read on Windows without USN.
+        budget.take((2 if run_manifest._WINDOWS else 1) * (info.st_size + 1))
+    # The size used for the budget reservation also bounds the actual open.
+    # A growth between these two lstat calls must fail before reading it.
+    raw, hashes = mods._bytes(path, info.st_size)
+    _check_parents(parents)
+    return raw, hashes
+
+
+def _hash_matches(hashes, row):
+    return all(hashes[key] == row[key] for key in ("size", "sha256", "sha512"))
+
+
+def _owned_agent():
+    from .execution_revision import _json
+    root = Path(__file__).absolute().parent.parent
+    raw, _ = _bytes(root / "launcher/execution_world_agent.json", 64 * 1024)
+    value = _json(raw)
+    if (set(value) != {"format", "javaRelease", "file", "size", "sha256", "sha512", "sourceSha256"}
+            or value["format"] != "BlockHarborExecutionWorldAgent/1"
+            or type(value["javaRelease"]) is not int or value["javaRelease"] != 21
+            or value["file"] != AGENT_SOURCE
+            or type(value["size"]) is not int or not 0 < value["size"] <= MAX_AGENT
+            or not isinstance(value["sha256"], str) or not _HASH.fullmatch(value["sha256"])
+            or not isinstance(value["sha512"], str) or not _HASH512.fullmatch(value["sha512"])
+            or not isinstance(value["sourceSha256"], dict) or not value["sourceSha256"]
+            or len(value["sourceSha256"]) > 32
+            or any(not isinstance(name, str) or len(name) > 240
+                   or not isinstance(digest, str) or not _HASH.fullmatch(digest)
+                   for name, digest in value["sourceSha256"].items())):
+        raise _error()
+    data, hashes = _bytes(root / AGENT_SOURCE, MAX_AGENT)
+    if not _hash_matches(hashes, value):
+        raise _error()
+    return data, AGENT_SOURCE
+
+
+def _class(data):
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+            if len(names) > 32768 or names.count(PRODUCER_CLASS) != 1:
+                return False
+            entry = archive.getinfo(PRODUCER_CLASS)
+            if entry.flag_bits & 1 or not 0 < entry.file_size <= MAX_CLASS:
+                return False
+            return hashlib.sha256(archive.read(entry)).hexdigest() == PRODUCER_CLASS_SHA256
+    except (OSError, ValueError, zipfile.BadZipFile, KeyError, RuntimeError):
+        return False
+
+
+def _selected(rows, source):
+    matches = [row for row in rows if row.get("sourcePath") == source]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _config(directory, info, nonce):
+    inputs = directory / "inputs"
+    return (FORMAT + "\nrun=" + info["runId"] + "\nprofile=" + info["profileId"]
+            + "\nslot=" + str(info["slot"]) + "\nsnapshot=" + info["snapshotId"]
+            + "\nnonce=" + nonce + "\nproducer=" + mods._encode(inputs / info["producer"])
+            + "\nproducerSHA=" + info["producerSha256"]
+            + "\nclient=" + mods._encode(inputs / info["client"])
+            + "\nclientSHA=" + info["clientSha256"]
+            + "\nclientSrg=" + mods._encode(inputs / info["clientSrg"])
+            + "\nclientSrgSHA=" + info["clientSrgSha256"]
+            + "\nclientExtra=" + mods._encode(inputs / info["clientExtra"])
+            + "\nclientExtraSHA=" + info["clientExtraSha256"]
+            + "\nreport=" + mods._encode(directory / REPORT) + "\n").encode("ascii")
+
+
+def _info(info):
+    if (not isinstance(info, dict) or set(info) != _INFO_FIELDS
+            or info["policy"] != POLICY or info["agent"] != AGENT or info["configuration"] != CONFIG
+            or info["report"] != REPORT or info["producerSha256"] != PRODUCER_SHA256
+            or info["producerClassSha256"] != PRODUCER_CLASS_SHA256
+            or any(not isinstance(info[key], str) or not _ID.fullmatch(info[key]) for key in ("runId", "profileId"))
+            or type(info["slot"]) is not int or not 0 <= info["slot"] < 128
+            or not isinstance(info["snapshotId"], str) or not _HASH.fullmatch(info["snapshotId"])
+            or info["producer"] != "l/" + PRODUCER.removeprefix("libraries/")
+            or any(not isinstance(info[digest], str) or not _HASH.fullmatch(info[digest])
+                   or info[path] != "l/" + source.removeprefix("libraries/")
+                   for path, digest, source in _CLIENTS)):
+        raise _error()
+    return info
+
+
+def decode_config(directory, raw, info):
+    _info(info)
+    try:
+        lines = raw.decode("ascii").split("\n")
+        if len(lines) != 16 or not lines[5].startswith("nonce="):
+            raise _error()
+        nonce = lines[5][len("nonce="):]
+        if not _HASH.fullmatch(nonce) or raw != _config(directory, info, nonce):
+            raise _error()
+    except (UnicodeError, TypeError, KeyError):
+        raise _error() from None
+    return nonce
+
+
+@dataclass(frozen=True)
+class WorldPlan:
+    inputs: Path = field(repr=False)
+    capability: object = field(repr=False)
+    command: tuple = field(repr=False)
+    _manifest: dict = field(repr=False)
+    agent: bytes = field(repr=False)
+    config: bytes = field(repr=False)
+    _parents: tuple = field(repr=False)
+
+    @property
+    def byte_count(self):
+        return len(self.agent) + len(self.config)
+
+    @property
+    def manifest(self):
+        return dict(self._manifest)
+
+    def copy(self):
+        from .execution_revision import _path, _write
+        self.capability.check_unchanged()
+        _check_parents(self._parents)
+        rows = []
+        for name, source, kind, raw in (
+                (AGENT, AGENT_SOURCE, "world-observer-agent", self.agent),
+                (CONFIG, CONFIG_SOURCE, "world-observer-config", self.config)):
+            lifecycle.check()
+            _write(_path(self.inputs, name, create=True), raw)
+            rows.append({"path": name, "sourcePath": source, "kind": kind, "size": len(raw),
+                         "sha256": hashlib.sha256(raw).hexdigest(), "sha512": hashlib.sha512(raw).hexdigest()})
+        return rows
+
+    def verify(self):
+        from . import execution_lifecycle
+        _check_parents(self._parents)
+        owner = execution_lifecycle._read(self.inputs.parent)
+        if (owner["runId"] != self._manifest["runId"] or owner["profile"] != self._manifest["profileId"]
+                or owner["slot"] != self._manifest["slot"] or owner["state"] != "preparing"
+                or os.path.lexists(self.inputs.parent / REPORT)
+                or os.path.lexists(self.inputs.parent / (REPORT + ".tmp"))):
+            raise _error()
+        config, _ = _bytes(self.inputs / CONFIG, MAX_CONFIG)
+        if config != self.config:
+            raise _error()
+        decode_config(self.inputs.parent, config, self._manifest)
+
+
+def plan(capability, inputs, command, rows):
+    """Select only the exact private recipe after its required mod capability."""
+    from . import execution_lifecycle, execution_mods
+    from .execution_revision import UnsupportedExecutionRevision, _windows_file
+    if (not isinstance(capability, execution_mods.SelectedMods)
+            or not execution_neoforge.supports_runtime(capability.manifest["runtime"])):
+        return None
+    inputs = Path(inputs).absolute()
+    producer = _selected(rows, PRODUCER)
+    clients = [(name, digest, _selected(rows, source)) for name, digest, source in _CLIENTS]
+    if (producer is None or producer["sha256"] != PRODUCER_SHA256 or producer["size"] != PRODUCER_SIZE
+            or any(row is None or not 0 < row["size"] <= MAX_CLIENT for _, _, row in clients)
+            or sum(row["size"] for _, _, row in clients) > MAX_CLIENT):
+        return None
+    for row, maximum in ((producer, PRODUCER_SIZE), *((row, MAX_CLIENT) for _, _, row in clients)):
+        raw, hashes = _bytes(run_manifest._inside(inputs, row["path"]), min(maximum, row["size"]))
+        if not _hash_matches(hashes, row):
+            raise _error()
+        if row is producer and not _class(raw):
+            return None
+    owner = execution_lifecycle._read(inputs.parent)
+    capability.require_binding(run_id=owner["runId"], profile_id=owner["profile"], slot=owner["slot"],
+                               instance=capability.instance, runtime=capability.manifest["runtime"])
+    capability.check_unchanged()
+    if owner["state"] != "preparing":
+        raise _error()
+    native = mods.native_root(inputs)
+    if native is None or "=" in str(native / AGENT):
+        return None
+    try:
+        for path in (inputs / AGENT, inputs / CONFIG, inputs.parent / REPORT,
+                     inputs.parent / (REPORT + ".tmp")):
+            _windows_file(path)
+    except UnsupportedExecutionRevision:
+        return None
+    if os.path.lexists(inputs.parent / REPORT) or os.path.lexists(inputs.parent / (REPORT + ".tmp")):
+        raise _error()
+    info = {"policy": POLICY, "agent": AGENT, "configuration": CONFIG, "report": REPORT,
+            "producer": producer["path"], "producerSha256": PRODUCER_SHA256,
+            "producerClassSha256": PRODUCER_CLASS_SHA256,
+            "runId": capability.run_id, "profileId": capability.profile_id,
+            "slot": capability.slot, "snapshotId": capability.snapshot_id}
+    for name, digest, row in clients:
+        info.update({name: row["path"], digest: row["sha256"]})
+    _info(info)
+    config = _config(inputs.parent, info, secrets.token_hex(32))
+    if len(config) > MAX_CONFIG:
+        raise _error()
+    agent, _ = _owned_agent()
+    selected = (command[0], "-javaagent:" + str(native / AGENT) + "="
+                + mods.OPTIONS_PREFIX + mods._encode(inputs / CONFIG), *command[1:])
+    return WorldPlan(inputs, capability, selected, info, agent, config, _parents(inputs / CONFIG))

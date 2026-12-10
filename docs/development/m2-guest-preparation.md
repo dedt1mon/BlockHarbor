@@ -10,6 +10,12 @@ M2h объединяет уже существующие сравнение, к�
 
 Работа остаётся в `develop/3.0.0`, [PR #24](https://github.com/dedt1mon/BlockHarbor/pull/24) — Draft. Точный новый source, PR merge/build, CI и хэши установщика фиксируются в PR и отчёте выдачи после проверки. Изменение не публикует Release, Latest или стабильную 3.0.0.
 
+## Состояние выдачи и приёмки
+
+Выдан `2.7.14 · Development f0923578d9d1`: source `ead9e3cddb037a8008da4f34ad23508d7ac6c871`, PR merge/build `f0923578d9d13f64d97f3e92ef020910ee2a8662`. [Validation #100](https://github.com/dedt1mon/BlockHarbor/actions/runs/48639555254), [Security #111](https://github.com/dedt1mon/BlockHarbor/actions/runs/48639555299) и [Focused #60](https://github.com/dedt1mon/BlockHarbor/actions/runs/48639555240) завершились успешно. EXE/ZIP и Windows evidence проверены перед выдачей.
+
+**11 декабря 2026 года, Москва** владелец подтвердил общую работоспособность и поручил следующий этап. Это **USER_REPORTED** для M2h. Отдельные сценарии прерывания, реального Minecraft, Modrinth и двух ПК остаются **NOT_RUN**, если их результаты не переданы отдельно. Следующий инкремент — [M1j: наблюдение локального мира](m1-local-world-observation.md).
+
 ## Пользовательский путь
 
 1. Открыть **Друзья**, выбрать сохранённый состав доступного игрового запуска и выполнить поиск среди своих сборок.

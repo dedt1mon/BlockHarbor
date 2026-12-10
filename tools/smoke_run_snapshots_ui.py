@@ -71,6 +71,14 @@ class RunSnapshotFixture(FixtureAPI):
         self.guest_items = []
         self.guest_claims = {}
         self.guest_counter = 0
+        self.world_enabled = False
+        self.world_include = True
+        self.world_payload = {"format": "BlockHarborWorldObservations/1", "items": []}
+        self.world_language = "ru"
+        self.world_job_error = False
+        self.hold_world_job = False
+        self.held_world_job = None
+        self.world_job_reads = 0
         self.shared_input_choices = {}
         self.shared_input_revision = 40
         self.shared_input_files = [
@@ -124,6 +132,13 @@ class RunSnapshotFixture(FixtureAPI):
             value["runSnapshots"]["sharedInputs"] = "explicit-shared-inputs-v1"
         if self.guest_enabled:
             value["runSnapshots"]["guestPreparation"] = "durable-local-v1"
+        if self.world_enabled:
+            value["runSnapshots"]["worldObservation"] = "neoforge-local-world-v1"
+            value["language"] = self.world_language
+            value["gameRunning"] = bool(self.job.get("gameRunning"))
+            value["runningProfiles"] = copy.deepcopy(self.job.get("runningProfiles", []))
+            if self.world_include:
+                value["worldObservations"] = copy.deepcopy(self.world_payload)
         value["runGuestPreparations"] = self.guest_state()
         value["runSnapshotCopies"] = self.pending_copy_state()
         value["runSnapshotPreparation"] = self.snapshot_preparation_state()
@@ -537,6 +552,23 @@ class RunSnapshotFixture(FixtureAPI):
             self.job["runGuestPreparations"] = self.guest_state()
             self.job["runSnapshotCopies"] = self.pending_copy_state()
             self.job["runSnapshotPreparation"] = self.snapshot_preparation_state()
+            if self.world_enabled:
+                self.world_job_reads += 1
+                if self.world_include:
+                    self.job["worldObservations"] = copy.deepcopy(self.world_payload)
+                else:
+                    self.job.pop("worldObservations", None)
+                if self.hold_world_job or self.world_job_error:
+                    assert request.method == "GET"
+                    assert request.headers.get("authorization") == "Bearer " + TOKEN
+                    self.requests.append({"path": "/api/job", "query": {}})
+                    if self.world_job_error:
+                        route.fulfill(status=503, json={"error": "Наблюдение временно недоступно."})
+                    else:
+                        assert self.held_world_job is None
+                        self.held_world_job = (route, {**copy.deepcopy(self.job), "notificationUnread": self.unread,
+                                                       "notificationLatest": copy.deepcopy(self.latest)})
+                    return
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
             if data.get("action") == "saveRunSharedInputs" and (self.shared_input_error or self.hold_shared_input):
@@ -661,13 +693,21 @@ def run_case(browser, output, width, height, scale):
         page.screenshot(path=str(target))
         screenshots.append(target.name)
 
-    def check(phase, *, dialog=False, pending_shared_save=False):
+    def check(phase, *, dialog=False, pending_shared_save=False, pending_world_job=False):
+        assert not (pending_shared_save and pending_world_job)
         if pending_shared_save:
             # This phase deliberately withholds the save response until after
             # a newer dialog is opened. Require exactly that outstanding
             # request; waiting for zero here would deadlock the fixture.
             assert api.hold_shared_input and api.held_shared_input is not None
             wait_for_ui(page, "window.__pendingRequests === 1 && runSharedInputsSubmission")
+            page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        elif pending_world_job:
+            # A deliberately held heartbeat must expire its proof without
+            # waiting for that request to finish. Every ordinary phase still
+            # requires zero pending requests.
+            assert api.hold_world_job and api.held_world_job is not None
+            wait_for_ui(page, "window.__pendingRequests === 1 && activePoll")
             page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         else:
             settle(page)
@@ -1952,6 +1992,185 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('.run-guest-preparations').count() == 0
         check("guest-stable-hidden")
 
+        # M1j is read-only observation in the existing run cards. The fixture
+        # proves UI composition and freshness; it never launches Minecraft.
+        world_start = len(api.actions)
+        api.development = True
+        api.world_enabled = True
+        api.runs = [captured(0, runtime=guest_runtime),
+                    captured(1, profile=PROFILE_IDS[0], runtime=guest_runtime)]
+        api.job.update(id="", kind="", busy=False, ok=True, message="", cancelRequested=False,
+                       gameRunning=True, localGameRunning=True, runningProfiles=[PROFILE_IDS[0]])
+
+        def world_item(index, state="open", session=None):
+            row = api.runs[index]
+            return {"runId": row["runId"], "profileId": row["profile"], "slot": row["slot"],
+                    "snapshotId": row["snapshotId"], "state": state,
+                    "worldSessionId": (session or str(index + 8) * 32) if state == "open" else None}
+
+        def world_states(first="open", second="menu", session=None):
+            api.world_payload = {"format": "BlockHarborWorldObservations/1",
+                                 "items": [world_item(0, first, session), world_item(1, second)]}
+
+        def world_state(index=0):
+            return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').get_attribute("data-world-state")
+
+        def hold_world_poll():
+            settle(page)
+            wait_for_ui(page, "!activePoll")
+            api.hold_world_job = True
+            page.evaluate("window.__worldHeldStarted = performance.now(); void tick(true)")
+            deadline = time.monotonic() + 10
+            while api.held_world_job is None and time.monotonic() < deadline:
+                page.wait_for_timeout(20)
+            assert api.held_world_job is not None
+            wait_for_ui(page, "window.__pendingRequests === 1 && activePoll")
+
+        def release_world_poll(*, failure=False):
+            route, payload = api.held_world_job
+            api.held_world_job = None
+            api.hold_world_job = False
+            if failure:
+                route.fulfill(status=503, json={"error": "Устаревший ответ наблюдения."})
+            else:
+                route.fulfill(json=payload)
+            wait_for_ui(page, "window.__pendingRequests === 0 && !activePoll")
+
+        world_states("menu", "open")
+        page.evaluate("refresh()")
+        wait_for_ui(page, "document.querySelectorAll('[data-run-world]').length === 2")
+        assert world_state(0) == "menu" and world_state(1) == "open"
+        assert page.locator('[data-run-world]').all_inner_texts() == ["Локальный мир: меню игры", "Локальный мир открыт"]
+        assert not any(value in page.locator('.run-snapshots').inner_text() for value in ("8" * 32, "9" * 32))
+        assert page.locator('[data-run-snapshot-copy]').count() == 2
+        page.locator('.run-snapshot-card').first.scroll_into_view_if_needed()
+        check("world-menu-and-independent-slots")
+        screenshot("world-slots")
+
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open")
+        settle(page)
+        page.locator('#dialogClose').focus()
+        page.evaluate("window.__worldCardBefore = document.querySelector('.run-snapshot-card'); "
+                      "window.__worldFocusBefore = document.activeElement; window.__worldActiveBefore = state.active")
+        world_states("open", "closed")
+        reads_before = api.world_job_reads
+        page.evaluate("tick(true)")
+        assert api.world_job_reads > reads_before
+        assert world_state(0) == "open" and world_state(1) == "closed"
+        assert page.evaluate("document.querySelector('.run-snapshot-card') === window.__worldCardBefore && "
+                             "document.activeElement === window.__worldFocusBefore && state.active === window.__worldActiveBefore")
+        assert page.evaluate("view") == "friends"
+        check("world-job-poll-preserves-card-dialog-focus", dialog=True)
+        page.locator('#dialogClose').click()
+
+        world_states("closed", "unavailable")
+        page.evaluate("tick(true)")
+        assert world_state(0) == "closed" and world_state(1) == "unavailable"
+        check("world-explicit-close-and-unavailable")
+        world_states("open", "menu", session="7" * 32)
+        page.evaluate("tick(true)")
+        assert world_state(0) == "open"
+        assert page.evaluate("runWorldObservationLease.items.get('" + RUN_IDS[0] + "').worldSessionId") == "7" * 32
+        assert "7" * 32 not in page.locator('[data-run-world]').first.inner_text()
+        check("world-reopened-session")
+
+        api.world_payload["items"][0]["snapshotId"] = "0" * 64
+        page.evaluate("tick(true)")
+        assert world_state(0) == "unavailable" and world_state(1) == "menu"
+        check("world-mismatched-snapshot-is-unavailable")
+        world_states()
+        api.runs[1]["runtime"] = captured(1)["runtime"]
+        api.world_payload["items"][1] = world_item(1)
+        page.evaluate("refresh()")
+        assert world_state(1) == "unavailable"
+        check("world-fabric-cannot-confirm-neoforge")
+        api.runs[1]["runtime"] = guest_runtime
+        world_states()
+        api.world_payload["items"][0]["worldName"] = 'WORLD_SECRET_<img src=x onerror="alert(1)">'
+        page.evaluate("refresh()")
+        assert page.locator('[data-world-state="unavailable"]').count() == 2
+        assert "WORLD_SECRET_" not in page.locator('.run-snapshots').inner_text()
+        assert page.locator('[data-run-world] img, [data-run-world] script').count() == 0
+        assert page.locator('[data-run-snapshot-copy]:enabled').count() == 2
+        check("world-extra-private-field-is-rejected")
+
+        world_states()
+        page.evaluate("tick(true)")
+        assert world_state() == "open"
+        api.world_include = False
+        page.evaluate("tick(true)")
+        assert page.locator('[data-world-state="unavailable"]').count() == 2
+        check("world-missing-current-payload-clears-proof")
+        api.world_include = True
+        page.evaluate("tick(true)")
+        assert world_state() == "open"
+        api.world_include = False
+        page.evaluate("refresh()")
+        assert page.locator('[data-world-state="unavailable"]').count() == 2
+        check("world-missing-full-state-clears-proof")
+        api.world_include = True
+        page.evaluate("tick(true)")
+        assert world_state() == "open"
+        api.world_job_error = True
+        page.evaluate("tick(true)")
+        assert world_state() == "unavailable"
+        check("world-current-request-failure-clears-proof")
+        api.world_job_error = False
+
+        page.evaluate("tick(true)")
+        assert world_state() == "open"
+        hold_world_poll()
+        wait_for_ui(page, "performance.now() - window.__worldHeldStarted >= 5050 && "
+                    "document.querySelector('[data-run-world]').dataset.worldState === 'unavailable'", timeout=10000)
+        check("world-stalled-heartbeat-expires", pending_world_job=True)
+        release_world_poll()
+        assert world_state() == "unavailable"
+        check("world-late-response-does-not-renew-proof")
+
+        page.evaluate("tick(true)")
+        assert world_state() == "open"
+        hold_world_poll()
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        assert world_state() == "unavailable"
+        check("world-focus-invalidates-in-flight-proof", pending_world_job=True)
+        world_states("closed", "menu")
+        page.evaluate("refresh()")
+        assert world_state() == "closed"
+        check("world-fresh-state-overtakes-held-job", pending_world_job=True)
+        release_world_poll()
+        assert world_state() == "closed"
+        check("world-old-job-cannot-reopen-world")
+
+        world_states()
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        page.evaluate("refresh()")
+        assert world_state() == "open"
+        release_world_poll(failure=True)
+        assert world_state() == "open"
+        assert "Устаревший ответ наблюдения." not in page.locator('#notice').inner_text()
+        check("world-late-failure-preserves-fresh-proof")
+
+        for language, direction in (("en", "ltr"), ("ar", "rtl"), ("ru", "ltr")):
+            api.world_language = language
+            page.evaluate("refresh()")
+            assert page.locator('html').get_attribute('lang') == language
+            assert page.locator('html').get_attribute('dir') == direction
+            assert world_state() == "open"
+            expected = {"en": "Local world is open", "ar": "العالم المحلي مفتوح", "ru": "Локальный мир открыт"}[language]
+            assert page.locator('[data-run-world]').first.inner_text() == expected
+            check("world-live-language-" + language)
+        screenshot("world-observation")
+        world_mutations = [row for row in api.actions[world_start:] if row.get("action") in
+                           {"play", "select", "startRunGuestPreparation", "resumeRunGuestPreparation",
+                            "createRunSnapshotCopy", "createRunSnapshotSearchCopy", "prepareRunSnapshotCopy"}]
+        assert world_mutations == []
+        api.development = False
+        page.evaluate("refresh()")
+        assert page.locator('[data-run-world]').count() == 0
+        check("world-stable-hidden")
+
         return {"case": label, "result": "PASS", "viewport": {"width": width, "height": height},
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
@@ -1977,6 +2196,9 @@ def run_case(browser, output, width, height, scale):
                 "guestPreparationRequests": [row for row in api.actions[guest_start:] if row.get("action") in
                     {"startRunGuestPreparation", "resumeRunGuestPreparation", "cancelRunGuestPreparation", "select", "play"}],
                 "guestPreparations": copy.deepcopy(api.guest_items),
+                "worldObservationChecks": [phase for phase in checks if phase.startswith("world-")],
+                "worldObservationJobReads": api.world_job_reads,
+                "worldObservationMutations": world_mutations,
                 "expectedErrors": legacy_expected_errors}
     except Exception as error:
         failure = {"case": label, "result": "FAIL", "error": str(error), "traceback": traceback.format_exc(),

@@ -117,6 +117,11 @@ let state,
   pendingPlayJob = "",
   navigationRequest = 0,
   loadedSkin = 0;
+const runWorldObservationLifetime = 5000;
+let runWorldObservationEpoch = 0,
+  runWorldObservationRequest = 0,
+  runWorldObservationLease = null,
+  runWorldObservationTimer = 0;
 const active = () => state.profiles.find((p) => p.id === state.active);
 // A confirmed file mutation supersedes any full snapshot requested before it.
 // Keep the other rows (and their decoded artwork) in place while toggling mods.
@@ -310,6 +315,7 @@ const act = (action, data = {}) =>
 async function updateAppState(isCurrent = () => true) {
   const request = ++appRequestSequence;
   const generation = acceptedJobGeneration;
+  const worldRequest = beginRunWorldObservationRequest();
   const mayApply = () => generation === acceptedJobGeneration && request >= appliedAppSequence && isCurrent();
   try {
     const current = await api("/api/state");
@@ -322,11 +328,13 @@ async function updateAppState(isCurrent = () => true) {
           ...(Object.hasOwn(current, "notificationLatest") ? {notificationLatest: current.notificationLatest} : {})}}
       : current;
     globalThis.BlockHarborI18n?.setLanguage(state.language || "ru");
+    acceptRunWorldObservations(current, request, generation, worldRequest);
     return true;
   } catch (error) {
     // An obsolete full-state request must not replace a newer operation's
     // notice. Current failures still reach the caller's ordinary error UI.
     if (!mayApply()) return false;
+    failRunWorldObservations(request, generation, worldRequest);
     throw error;
   }
 }
@@ -788,6 +796,117 @@ function runSnapshotRows() {
     ids.add(row.runId);
     return true;
   });
+}
+function hasRunWorldObservations() {
+  return hasRunSnapshots() && state.runSnapshots.worldObservation === "neoforge-local-world-v1";
+}
+function runWorldObservationNow() {
+  // An unavailable monotonic clock cannot establish a fresh observation.
+  return globalThis.performance?.now?.() ?? NaN;
+}
+function beginRunWorldObservationRequest() {
+  return {epoch: runWorldObservationEpoch, started: runWorldObservationNow()};
+}
+function decodeRunWorldObservations(value) {
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const hex = (item, size) => typeof item === "string" && new RegExp("^[a-f0-9]{" + size + "}$").test(item);
+  if (!object(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value, "format") || !Object.hasOwn(value, "items") ||
+      value.format !== "BlockHarborWorldObservations/1" ||
+      !Array.isArray(value.items) || value.items.length > 128) return null;
+  const items = new Map();
+  for (const item of value.items) {
+    if (!object(item) || Object.keys(item).length !== 6 ||
+        !["runId", "profileId", "slot", "snapshotId", "state", "worldSessionId"].every(key => Object.hasOwn(item, key)) ||
+        !hex(item.runId, 32) || !hex(item.profileId, 32) ||
+        !hex(item.snapshotId, 64) || !Number.isInteger(item.slot) || item.slot < 0 || item.slot > 127 ||
+        !["menu", "open", "closed", "unavailable"].includes(item.state) || items.has(item.runId) ||
+        (item.state === "open" ? !hex(item.worldSessionId, 32) : item.worldSessionId !== null)) return null;
+    items.set(item.runId, {...item});
+  }
+  return items;
+}
+function clearRunWorldObservationLease() {
+  clearTimeout(runWorldObservationTimer);
+  runWorldObservationTimer = 0;
+  runWorldObservationLease = null;
+}
+function invalidateRunWorldObservations() {
+  // Focus/visibility changes fence requests that began in the previous view.
+  runWorldObservationEpoch++;
+  clearRunWorldObservationLease();
+  updateRunWorldObservationLines();
+}
+function currentRunWorldObservationRequest(request, generation, proof) {
+  return proof.epoch === runWorldObservationEpoch && generation === acceptedJobGeneration &&
+    request >= appliedAppSequence && request >= runWorldObservationRequest;
+}
+function acceptRunWorldObservations(payload, request, generation, proof) {
+  if (!currentRunWorldObservationRequest(request, generation, proof)) return;
+  runWorldObservationRequest = request;
+  clearRunWorldObservationLease();
+  const now = runWorldObservationNow(), expires = proof.started + runWorldObservationLifetime;
+  const items = decodeRunWorldObservations(payload?.worldObservations);
+  if (hasRunWorldObservations() && !document.hidden && items && Number.isFinite(proof.started) &&
+      Number.isFinite(now) && now >= proof.started && now < expires) {
+    // The lease belongs to this request's start, never to response arrival or
+    // a later render of the same state/job. Raw cached payloads cannot renew it.
+    const lease = {items, started: proof.started, expires};
+    runWorldObservationLease = lease;
+    const expire = () => {
+      if (runWorldObservationLease !== lease) return;
+      const current = runWorldObservationNow(), remaining = lease.expires - current;
+      if (!Number.isFinite(current) || current < lease.started || remaining <= 0) {
+        clearRunWorldObservationLease();
+        updateRunWorldObservationLines();
+      } else runWorldObservationTimer = setTimeout(expire, remaining);
+    };
+    expire();
+  }
+  updateRunWorldObservationLines();
+}
+function failRunWorldObservations(request, generation, proof) {
+  if (!currentRunWorldObservationRequest(request, generation, proof)) return;
+  runWorldObservationRequest = request;
+  clearRunWorldObservationLease();
+  updateRunWorldObservationLines();
+}
+function runWorldObservationBinding(row) {
+  return row.profile + ":" + row.slot + ":" +
+    (typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId) ? row.snapshotId : "");
+}
+function runWorldObservationState(row) {
+  const lease = runWorldObservationLease, now = runWorldObservationNow();
+  if (!hasRunWorldObservations() || document.hidden || !row || !lease || !Number.isFinite(now) ||
+      now < lease.started || now >= lease.expires || row.capture !== "captured-before-start" ||
+      row.runtime?.minecraft !== "1.21.1" || row.runtime?.loader !== "neoforge" || row.runtime?.loaderVersion !== "21.1.267")
+    return "unavailable";
+  const item = lease.items.get(row.runId);
+  return item && item.profileId === row.profile && item.slot === row.slot && item.snapshotId === row.snapshotId
+    ? item.state : "unavailable";
+}
+function runWorldObservationText(value) {
+  if (value === "menu") return bhAppText("Локальный мир: меню игры");
+  if (value === "open") return bhAppText("Локальный мир открыт");
+  if (value === "closed") return bhAppText("Локальный мир закрыт");
+  return bhAppText("Наблюдение локального мира недоступно");
+}
+function runWorldObservationMarkup(row) {
+  if (!hasRunWorldObservations()) return "";
+  const value = runWorldObservationState(row);
+  return '<p data-run-world="' + row.runId + '" data-run-world-binding="' + runWorldObservationBinding(row) +
+    '" data-world-state="' + value + '" role="status">' + esc(runWorldObservationText(value)) + '</p>';
+}
+function updateRunWorldObservationLines() {
+  const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
+  for (const node of document.querySelectorAll('[data-run-world]')) {
+    const row = rows.get(node.dataset.runWorld);
+    const value = row && node.dataset.runWorldBinding === runWorldObservationBinding(row)
+      ? runWorldObservationState(row) : "unavailable";
+    const text = runWorldObservationText(value);
+    node.hidden = !hasRunWorldObservations();
+    if (node.dataset.worldState !== value) node.dataset.worldState = value;
+    if (node.textContent !== text) node.textContent = text;
+  }
 }
 function runSnapshotLabel(row) {
   const profile = state.profiles?.find(value => value.id === row.profile);
@@ -1409,7 +1528,7 @@ function runSnapshotsPanel() {
       (canCopy ? '' : '<p class="note" id="' + reasonId + '">' + esc(runSnapshotCopyReason(row)) + '</p>') + '</div>' : '';
     return '<li class="run-snapshot-card"><strong>' + esc(runSnapshotLabel(row)) + '</strong><p>' +
       esc(runSnapshotRuntime(row)) + '</p><div class="run-snapshot-meta"><span>' + esc(label) + '</span>' + count + '</div>' +
-      runSnapshotExecution(row) + copy + '</li>';
+      runSnapshotExecution(row) + runWorldObservationMarkup(row) + copy + '</li>';
   }).join("");
   return '<section class="panel run-snapshots" aria-labelledby="runSnapshotsTitle"><div class="run-snapshot-heading"><div>' +
     '<h3 id="runSnapshotsTitle">' + esc(bhAppText("Проверка состава запуска")) + '</h3><span class="run-snapshot-badge">Development</span></div>' +
@@ -2701,6 +2820,7 @@ async function tick(wake = false) {
   activePoll = true;
   const generation = acceptedJobGeneration;
   const request = ++appRequestSequence;
+  const worldRequest = beginRunWorldObservationRequest();
   let pollApplied = false;
   try {
     const j = await api("/api/job");
@@ -2710,6 +2830,7 @@ async function tick(wake = false) {
     appliedAppSequence = request;
     pollApplied = true;
     pollError = "";
+    acceptRunWorldObservations(j, request, generation, worldRequest);
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
     if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
@@ -2788,6 +2909,7 @@ async function tick(wake = false) {
     observeProgress(current);
   } catch (e) {
     if (generation !== acceptedJobGeneration || (!pollApplied && request < appliedAppSequence)) return;
+    failRunWorldObservations(request, generation, worldRequest);
     if (!e.connection && !window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
     pollError = e.message;
   } finally {
@@ -3482,11 +3604,15 @@ async function connect() {
 }
 connect();
 document.addEventListener("visibilitychange", () => {
+  invalidateRunWorldObservations();
   if (document.hidden) schedulePoll();
   else if (state) tick(true);
 });
 window.addEventListener("focus", () => {
-  if (state && !document.hidden) tick(true);
+  if (state && !document.hidden) {
+    invalidateRunWorldObservations();
+    tick(true);
+  }
 });
 
 window.addEventListener("load", () => { if (state) render(); });

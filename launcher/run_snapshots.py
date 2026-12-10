@@ -138,18 +138,30 @@ def _read_record(root, run_id):
     return value
 
 
+GUEST_INPUTS_CHANGED = "Состав игрового запуска не совпадает с сохранённой подготовкой. Java не запущена. Повтори подготовку или используй обычный запуск сборки."
+
+
 class _Attempt:
-    def __init__(self, root, run_id, profile_id, slot, *, shared_required=False):
+    def __init__(self, root, run_id, profile_id, slot, *, shared_required=False, required_manifest=None):
         self._root = Path(root).absolute()
         self.run_id, self.profile_id, self.slot = run_id, profile_id, slot
         self.captured = None
         self.checked = False
         self.reason = "capture-unavailable"
         self.shared_required = shared_required
+        self.required_manifest = required_manifest
+
+    def _require_composition(self):
+        if self.required_manifest is not None:
+            from . import run_compare
+            if (self.captured is None
+                    or run_compare.compare(self.required_manifest, self.captured.manifest)["compositionMatch"] != "exact"):
+                raise ValueError(GUEST_INPUTS_CHANGED)
 
     def recheck(self):
         lifecycle.check()
         if self.captured is None:
+            self._require_composition()
             if self.shared_required:
                 from .run_shared_inputs import CAPTURE
                 raise ValueError(CAPTURE)
@@ -162,11 +174,14 @@ class _Attempt:
             self.captured = None
             self.checked = False
             self.reason = "inputs-unreadable" if isinstance(error, OSError) else "inputs-changed"
+            if self.required_manifest is not None:
+                raise ValueError(GUEST_INPUTS_CHANGED) from error
             if self.shared_required:
                 from .run_shared_inputs import CAPTURE
                 raise ValueError(CAPTURE) from error
         else:
             self.checked = True
+            self._require_composition()
 
     def require_mod_inputs(self, prepared):
         """Select mandatory inputs only for the already chosen M1g recipe.
@@ -200,7 +215,8 @@ class RunSnapshots:
         self._copy_capabilities = OrderedDict()
         self._lock = threading.Lock()
 
-    def capture(self, run_id, profile_id, slot, prepared, *, shared_paths=(), status=lambda _message: None):
+    def capture(self, run_id, profile_id, slot, prepared, *, shared_paths=(), status=lambda _message: None,
+                required_manifest=None):
         """Capture the actual prepared directory; optional capture errors allow play.
 
         Cancellation always propagates before spawning Java. No record becomes
@@ -209,7 +225,10 @@ class RunSnapshots:
         _identifiers(run_id, profile_id, slot)
         from . import run_shared_inputs
         shared_paths = run_shared_inputs.validate_paths(shared_paths)
-        attempt = _Attempt(self.root, run_id, profile_id, slot, shared_required=bool(shared_paths))
+        if required_manifest is not None:
+            required_manifest = run_manifest.validate_manifest(required_manifest)
+        attempt = _Attempt(self.root, run_id, profile_id, slot, shared_required=bool(shared_paths),
+                           required_manifest=required_manifest)
         with self._lock:
             self._pending[run_id] = attempt
         try:
@@ -222,9 +241,12 @@ class RunSnapshots:
         except lifecycle.OperationCancelled:
             raise
         except (OSError, ValueError) as error:
+            if required_manifest is not None:
+                raise ValueError(GUEST_INPUTS_CHANGED) from error
             if shared_paths:
                 raise ValueError(run_shared_inputs.CAPTURE) from error
             status("Снимок состава недоступен. Продолжаем обычный запуск Minecraft…")
+        attempt._require_composition()
         return attempt
 
     def discard(self, run_id):
@@ -317,6 +339,7 @@ class RunSnapshots:
                 "candidateCopy": "search-bound-local-v1",
                 "catalogCopy": "modrinth-selected-inputs-v1",
                 "sharedInputs": "explicit-shared-inputs-v1",
+                "guestPreparation": "durable-local-v1",
                 "shareable": False, "compatibility": "unconfirmed",
                 "runs": sorted(rows, key=lambda row: (row["profile"], row["slot"], row["runId"]))}
 

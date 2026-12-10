@@ -15,7 +15,7 @@ import shutil
 import sys
 import time
 import traceback
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
 
@@ -66,6 +66,11 @@ class RunSnapshotFixture(FixtureAPI):
         self.candidate_copy_enabled = False
         self.catalog_copy_enabled = False
         self.shared_inputs_enabled = False
+        self.guest_enabled = False
+        self.guest_available = True
+        self.guest_items = []
+        self.guest_claims = {}
+        self.guest_counter = 0
         self.shared_input_choices = {}
         self.shared_input_revision = 40
         self.shared_input_files = [
@@ -117,6 +122,9 @@ class RunSnapshotFixture(FixtureAPI):
             value["runSnapshots"]["catalogCopy"] = "modrinth-selected-inputs-v1"
         if self.shared_inputs_enabled:
             value["runSnapshots"]["sharedInputs"] = "explicit-shared-inputs-v1"
+        if self.guest_enabled:
+            value["runSnapshots"]["guestPreparation"] = "durable-local-v1"
+        value["runGuestPreparations"] = self.guest_state()
         value["runSnapshotCopies"] = self.pending_copy_state()
         value["runSnapshotPreparation"] = self.snapshot_preparation_state()
         return value
@@ -133,6 +141,63 @@ class RunSnapshotFixture(FixtureAPI):
         return {"format": "BlockHarborSnapshotPreparation/1", "item": item}
 
     def action(self, data):
+        if data["action"] == "startRunGuestPreparation":
+            self.actions.append(copy.deepcopy(data))
+            assert self.guest_enabled and self.guest_available and self.development
+            mode = data["mode"]
+            assert set(data) == ({"action", "searchJob", "snapshotId", "mode", "profileId"} if mode == "existing" else
+                                 {"action", "searchJob", "snapshotId", "mode", "name", "allowCatalog"})
+            assert data["searchJob"] == self.latest_candidate_search
+            search = self.candidate_searches[data["searchJob"]]
+            assert data["snapshotId"] == search["sourceSnapshotId"]
+            if data["searchJob"] in self.guest_claims:
+                claim = self.guest_claims[data["searchJob"]]
+                assert claim["request"] == data
+                return {"operationId": claim["operationId"], "job": None, "replayed": True}
+            assert not self.job["busy"] and mode in {"copy", "existing"}
+            exact = [row for row in search["rows"] if row["compositionMatch"] == "exact"]
+            self.guest_counter += 1
+            operation_id = f"{1800 + self.guest_counter:032x}"
+            if mode == "existing":
+                target = next(row for row in exact if row["profileId"] == data["profileId"])
+                profile_id, name, allow_catalog = target["profileId"], target["name"], False
+            else:
+                assert not exact and type(data["allowCatalog"]) is bool
+                assert not data["allowCatalog"] or self.catalog_copy_enabled
+                assert 1 <= len(data["name"]) <= 48 and data["name"] == data["name"].strip()
+                profile_id, name, allow_catalog = operation_id, data["name"], data["allowCatalog"]
+            item = {"operationId": operation_id, "profileId": profile_id, "name": name, "sourceSnapshotId": data["snapshotId"],
+                    "runtime": {"minecraft": "1.21.1", "loader": "neoforge", "loaderVersion": "21.1.267", "installedId": "neoforge-21.1.267"},
+                    "mode": mode, "stage": "copying" if mode == "copy" else "verifying", "status": "busy", "canResume": False,
+                    "canCancel": True, "canLaunch": False, "allowCatalog": allow_catalog, "message": ""}
+            self.guest_items.append(item)
+            self.guest_claims[data["searchJob"]] = {"request": copy.deepcopy(data), "operationId": operation_id}
+            self.guest_job(item, "start")
+            return {"operationId": operation_id, "job": self.job["id"], "replayed": False}
+        if data["action"] == "resumeRunGuestPreparation":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "operationId"} and not self.job["busy"]
+            item = next(row for row in self.guest_items if row["operationId"] == data["operationId"])
+            assert item["canResume"]
+            item.update(status="busy", canResume=False)
+            self.guest_job(item, "resume")
+            return {"operationId": item["operationId"], "job": self.job["id"], "replayed": False}
+        if data["action"] == "cancelRunGuestPreparation":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "operationId"}
+            item = next(row for row in self.guest_items if row["operationId"] == data["operationId"])
+            assert item["canCancel"] and self.job["operationId"] == item["operationId"]
+            item.update(status="cancelling", canResume=False, canCancel=False)
+            self.job.update(cancelRequested=True, message="Подготовка отменяется…")
+            return {"ok": True, "operationId": item["operationId"], "cancelRequested": True}
+        if data["action"] == "play" and "guestPreparationId" in data:
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "id", "allowWithoutSteam", "guestPreparationId"}
+            item = next(row for row in self.guest_items if row["operationId"] == data["guestPreparationId"])
+            assert item["canLaunch"] and item["profileId"] == data["id"] and not self.job["busy"]
+            self.job = {"id": f"{2100 + len(self.actions):010x}", "kind": "play", "busy": False, "ok": True,
+                        "message": "Проверенный запуск принят."}
+            return {"job": self.job["id"]}
         if data["action"] in {"getRunSharedInputs", "saveRunSharedInputs"}:
             self.actions.append(copy.deepcopy(data))
             assert self.shared_inputs_enabled and self.development
@@ -341,6 +406,8 @@ class RunSnapshotFixture(FixtureAPI):
         self.job.update(busy=False, cancellable=False, ok=not cancelled, cancelled=cancelled,
                         message="Поиск местных сборок отменён." if cancelled else "Проверка местных сборок завершена.")
         if not cancelled:
+            if self.guest_enabled:
+                self.job["guestPreparation"] = {"available": self.guest_available, "message": ""}
             self.job["candidateSearch"] = {"format": "BlockHarborLocalCandidates/1", "sourceSnapshotId": SNAPSHOT_IDS[0],
                                           "inspection": "current-profile", "scope": "selected-inputs", "compatibility": "unconfirmed",
                                           "shareable": False, "complete": False, "profileCount": len(rows), "rows": rows}
@@ -349,6 +416,38 @@ class RunSnapshotFixture(FixtureAPI):
                 self.candidate_profiles = [{**self.profile, "id": item["profileId"], "name": item["name"],
                                             "version": item["runtime"]["minecraft"], "loader": item["runtime"]["loader"]}
                                            for item in rows if item["compositionMatch"] == "exact"]
+
+    def guest_state(self):
+        return {"format": "BlockHarborGuestPreparations/1", "busy": bool(self.job.get("busy")),
+                "items": copy.deepcopy(self.guest_items)}
+
+    def guest_job(self, item, action):
+        self.job = {"id": f"{1900 + len(self.actions):010x}", "kind": "run-guest-preparation", "busy": True, "ok": True,
+                    "operationId": item["operationId"], "sourceSnapshotId": item["sourceSnapshotId"],
+                    "guestPreparationOperation": action, "cancellable": True, "cancelRequested": False,
+                    "message": "Подготавливаем гостевую сборку…"}
+
+    def publish_guest(self):
+        item = next(row for row in self.guest_items if row["operationId"] == self.job["operationId"])
+        if item["mode"] == "copy" and not any(row["id"] == item["profileId"] for row in self.new_profiles):
+            self.new_profiles.append({**self.profile, "id": item["profileId"], "name": item["name"], "version": "1.21.1", "loader": "neoforge"})
+        item.update(stage="preparing", message="Файлы созданы. Подготовка Minecraft не завершена.")
+        return item
+
+    def finish_guest(self, *, pending=False, cancelled=False):
+        assert self.job["kind"] == "run-guest-preparation" and self.job["busy"]
+        item = next(row for row in self.guest_items if row["operationId"] == self.job["operationId"])
+        self.job.update(busy=False, cancellable=False, ok=not (pending or cancelled), cancelled=cancelled,
+                        message="Подготовка прервана." if pending else "Подготовка отменена." if cancelled else "Подготовка завершена.")
+        if pending:
+            item.update(status="pending", canResume=True, canCancel=True, canLaunch=False)
+        elif cancelled:
+            item.update(stage="cancelled", status="cancelled", canResume=False, canCancel=False, canLaunch=False,
+                        message="Подготовка отменена. Созданная сборка сохранена.")
+        else:
+            item.update(stage="ready", status="ready", canResume=False, canCancel=False, canLaunch=True, message="")
+            self.job["guestPreparationResult"] = {key: copy.deepcopy(item[key]) for key in ["operationId", "profileId", "sourceSnapshotId", "runtime"]}
+            self.job["guestPreparationResult"].update(compositionMatch="exact", scope="selected-inputs", compatibility="unconfirmed", shareable=False, complete=False)
 
     def search_copy_target(self, data):
         assert set(data) in ({"action", "searchJob", "snapshotId", "name"},
@@ -428,7 +527,14 @@ class RunSnapshotFixture(FixtureAPI):
 
     def route(self, route):
         request = route.request
+        if self.guest_enabled and urlsplit(request.url).path == "/api/steam/compatibility":
+            profile_id = parse_qs(urlsplit(request.url).query)["id"][0]
+            assert any(row["profileId"] == profile_id and row["canLaunch"] for row in self.guest_items)
+            assert request.headers.get("authorization") == "Bearer " + TOKEN
+            route.fulfill(json={"supported": True, "version": "1.21.1", "loader": "neoforge"})
+            return
         if urlsplit(request.url).path == "/api/job":
+            self.job["runGuestPreparations"] = self.guest_state()
             self.job["runSnapshotCopies"] = self.pending_copy_state()
             self.job["runSnapshotPreparation"] = self.snapshot_preparation_state()
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
@@ -1703,6 +1809,149 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('[data-act="runSharedInputsUI"]').count() == 0
         check("shared-inputs-stable-hidden")
 
+        # M2h retains the operation independently of this page, its selected
+        # profile and its source game. The API fixture owns every stage.
+        guest_start = len(api.actions)
+        api.development = True
+        api.guest_enabled = True
+        api.preparation_item = None
+        api.pending_copies = []
+        guest_runtime = {"minecraft": "1.21.1", "loader": "neoforge", "loaderVersion": "21.1.267", "installedId": "neoforge-21.1.267"}
+
+        def guest_search(*, empty=False):
+            if page.locator('#dialog').evaluate("node => node.open"):
+                page.locator('#dialogClose').click()
+            api.active_copy = PROFILE_IDS[0]
+            api.runs = [captured(0, runtime=guest_runtime)]
+            page.evaluate("refresh()")
+            wait_for_ui(page, "!state.job.busy && document.querySelector('[data-run-candidates]:enabled')")
+            page.locator('[data-run-candidates]').click()
+            wait_for_ui(page, "state.job.kind === 'run-snapshot-candidates' && state.job.busy")
+            api.finish_candidates(empty=empty)
+            page.evaluate("tick(true)")
+            wait_for_ui(page, "!state.job.busy && !pendingRunSnapshotCandidates && document.querySelector('[data-run-candidates-results]:not([hidden])')")
+            return api.job["id"]
+
+        guest_search()
+        existing_guest = page.locator('[data-run-guest-existing]').first
+        assert existing_guest.inner_text() == "Подготовить к запуску"
+        assert page.locator('[data-run-candidate-select]').count() == 0
+        check("guest-existing-search-action", dialog=True)
+        existing_guest.click()
+        wait_for_ui(page, "state.job.kind === 'run-guest-preparation' && state.job.busy && !runGuestPreparationSubmission")
+        existing_operation = api.guest_items[-1]["operationId"]
+        existing_target = api.guest_items[-1]["profileId"]
+        assert api.actions[-1].get("action") != "play"
+        assert page.locator('[data-download-title]').inner_text() == "Подготовка гостевой сборки"
+        check("guest-existing-verification-progress", dialog=True)
+        page.locator('#dialogClose').click()
+        page.locator('#homeBuild').select_option(PROFILE_IDS[1])
+        wait_for_ui(page, "!selectingBuild && state.active === '" + PROFILE_IDS[1] + "'")
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open")
+        api.finish_guest()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !pendingRunGuestPreparation")
+        assert page.evaluate("state.active") == PROFILE_IDS[1]
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert not any(row.get("action") == "play" for row in api.actions[guest_start:])
+        check("guest-ready-keeps-new-context", dialog=True)
+        page.locator('#dialogClose').click()
+        page.locator('[data-run-guest-select="' + existing_operation + '"]').click()
+        wait_for_ui(page, "id => !selectingBuild && state.active === id", arg=existing_target)
+        assert page.locator('[data-run-guest-play="' + existing_operation + '"]').is_enabled()
+        check("guest-explicit-selection")
+
+        guest_search(empty=True)
+        page.locator('[data-run-guest-copy]').click()
+        form = page.locator('#runGuestCopyForm')
+        assert not form.locator('[name="allowCatalog"]').is_checked()
+        form.locator('[name="copyName"]').fill('<img src=x> · Гостевая копия')
+        form.locator('[name="allowCatalog"]').check()
+        assert form.locator('[type="submit"]').evaluate("node => node.getBoundingClientRect().height") >= 44
+        check("guest-copy-explicit-confirmation", dialog=True)
+        form.locator('[type="submit"]').click()
+        wait_for_ui(page, "state.job.kind === 'run-guest-preparation' && state.job.busy && !runGuestPreparationSubmission")
+        assert form.locator('[name="allowCatalog"]').is_disabled()
+        assert api.guest_items[-1]["allowCatalog"] is True
+        interrupted_operation = api.guest_items[-1]["operationId"]
+        interrupted_target = api.guest_items[-1]["profileId"]
+        page.locator('#dialogClose').click()
+        api.publish_guest()
+        api.finish_guest(pending=True)
+        api.runs = []
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!pendingRunGuestPreparation && document.querySelector('[data-run-guest-resume]:enabled')")
+        card = page.locator('[data-run-guest-operation="' + interrupted_operation + '"]')
+        assert "Файлы созданы. Подготовка Minecraft не завершена." in card.inner_text()
+        assert card.locator('[data-run-guest-play]').count() == 0
+        assert card.locator('img,script').count() == 0
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        card.scroll_into_view_if_needed()
+        check("guest-published-copy-not-ready")
+        screenshot("guest-interrupted")
+
+        mutations_before_reload = [row for row in api.actions if row.get("action") in {"startRunGuestPreparation", "resumeRunGuestPreparation", "play"}]
+        page.reload()
+        wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
+        page.locator('aside [data-view="friends"]').click()
+        wait_for_ui(page, "document.querySelector('[data-run-guest-resume]:enabled')")
+        assert page.locator('.run-snapshot-card').count() == 0
+        assert [row for row in api.actions if row.get("action") in {"startRunGuestPreparation", "resumeRunGuestPreparation", "play"}] == mutations_before_reload
+        check("guest-reload-does-not-resume")
+        page.locator('[data-run-guest-resume="' + interrupted_operation + '"]').click()
+        wait_for_ui(page, "state.job.busy && state.job.kind === 'run-guest-preparation' && !runGuestPreparationSubmission")
+        assert {"action": "resumeRunGuestPreparation", "operationId": interrupted_operation} in api.actions
+        assert api.guest_items[-1]["allowCatalog"] is True
+        check("guest-explicit-resume")
+        page.locator('[data-download-cancel]').click()
+        wait_for_ui(page, "state.job.cancelRequested === true")
+        assert {"action": "cancelRunGuestPreparation", "operationId": interrupted_operation} in api.actions
+        api.finish_guest(cancelled=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !pendingRunGuestPreparation")
+        assert any(row["id"] == interrupted_target for row in api.new_profiles)
+        assert page.locator('[data-run-guest-play="' + interrupted_operation + '"]').count() == 0
+        check("guest-cancel-preserves-published-copy")
+
+        guest_search(empty=True)
+        page.locator('[data-run-guest-copy]').click()
+        form = page.locator('#runGuestCopyForm')
+        assert not form.locator('[name="allowCatalog"]').is_checked()
+        form.locator('[name="copyName"]').fill("Готовая гостевая сборка")
+        form.locator('[type="submit"]').click()
+        wait_for_ui(page, "state.job.busy && state.job.kind === 'run-guest-preparation' && !runGuestPreparationSubmission")
+        ready_item = api.publish_guest()
+        ready_operation, ready_target = ready_item["operationId"], ready_item["profileId"]
+        page.locator('#dialogClose').click()
+        api.finish_guest()
+        api.runs = []
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "id => !pendingRunGuestPreparation && document.querySelector('[data-run-guest-play=\"' + id + '\"]:enabled')", arg=ready_operation)
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        assert not any(row.get("action") == "play" for row in api.actions[guest_start:])
+        check("guest-prepared-without-auto-launch")
+        screenshot("guest-ready")
+        page.locator('[data-run-guest-play="' + ready_operation + '"]').click()
+        wait_for_ui(page, "!playSubmission && !state.job.busy && !pendingPlayJob")
+        guarded_plays = [row for row in api.actions[guest_start:] if row.get("action") == "play"]
+        assert guarded_plays == [{"action": "play", "id": ready_target, "allowWithoutSteam": False, "guestPreparationId": ready_operation}]
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        assert page.evaluate("view") == "friends"
+        check("guest-explicit-guarded-play")
+
+        api.guest_available = False
+        guest_search(empty=True)
+        assert page.locator('[data-run-guest-copy]').count() == 0
+        assert page.locator('[data-run-search-copy]').count() == 1
+        check("guest-unsupported-keeps-legacy-copy", dialog=True)
+        page.locator('#dialogClose').click()
+        api.development = False
+        page.evaluate("refresh()")
+        wait_for_ui(page, "state.buildProfile === 'stable'")
+        assert page.locator('.run-guest-preparations').count() == 0
+        check("guest-stable-hidden")
+
         return {"case": label, "result": "PASS", "viewport": {"width": width, "height": height},
                 "deviceScaleFactor": scale, "checks": checks, "controls": measured, "screenshots": screenshots,
                 "copyControls": copy_controls, "copyButtonHeights": copy_button_heights,
@@ -1725,6 +1974,9 @@ def run_case(browser, output, width, height, scale):
                 "sharedInputRequests": [row for row in api.actions[shared_start:] if row.get("action") in ("getRunSharedInputs", "saveRunSharedInputs")],
                 "sharedInputSelections": copy.deepcopy(api.shared_input_choices),
                 "sharedInputExpectedErrors": api.expected_errors[len(earlier_expected_errors):],
+                "guestPreparationRequests": [row for row in api.actions[guest_start:] if row.get("action") in
+                    {"startRunGuestPreparation", "resumeRunGuestPreparation", "cancelRunGuestPreparation", "select", "play"}],
+                "guestPreparations": copy.deepcopy(api.guest_items),
                 "expectedErrors": legacy_expected_errors}
     except Exception as error:
         failure = {"case": label, "result": "FAIL", "error": str(error), "traceback": traceback.format_exc(),

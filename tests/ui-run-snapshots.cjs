@@ -105,16 +105,17 @@ function harness() {
         modals.push({title, html, options, form});
         return;
       }
-      if (html.includes('id="runSnapshotCopyForm"') || html.includes('id="runSnapshotSearchCopyForm"')) {
+      if (html.includes('id="runSnapshotCopyForm"') || html.includes('id="runSnapshotSearchCopyForm"') || html.includes('id="runGuestCopyForm"')) {
         const searchCopy = html.includes('id="runSnapshotSearchCopyForm"');
+        const guestCopy = html.includes('id="runGuestCopyForm"');
         const input = {value: html.match(/name="copyName"[^>]*value="([^"]*)"/)[1], disabled: false};
         const catalog = html.includes('name="allowCatalog"') ? {checked: false, disabled: false} : null;
         const output = outputNode();
         form = {isConnected: true, listeners: {}, input, output, submit, catalog,
           addEventListener(type, listener) {this.listeners[type] = listener;},
           querySelector(selector) {return ({'[name="copyName"]': input, '[name="allowCatalog"]': catalog, '[type="submit"]': submit,
-            '[data-run-snapshot-copy-status]': output, '[data-run-search-copy-status]': output})[selector];}};
-        nodes.set(searchCopy ? "#runSnapshotSearchCopyForm" : "#runSnapshotCopyForm", form);
+            '[data-run-snapshot-copy-status]': output, '[data-run-search-copy-status]': output, '[data-run-guest-status]': output})[selector];}};
+        nodes.set(guestCopy ? "#runGuestCopyForm" : searchCopy ? "#runSnapshotSearchCopyForm" : "#runSnapshotCopyForm", form);
         dialog.open = true;
         modals.push({title, html, options, form});
         return;
@@ -2061,4 +2062,280 @@ test("shared input dialog and selection outcome are translated in all supported 
       if (code !== "ru") assert.doesNotMatch(h.form.output.textContent, /[А-Яа-яЁё]/, code);
     }
   } finally { i18n.setLanguage("ru"); }
+});
+
+const guestId = '7'.repeat(32);
+function guestItem(changes = {}) {
+  return {operationId: guestId, profileId: profiles[1], name: 'Guest instance', sourceSnapshotId: hashes[0],
+    runtime: {minecraft: '1.21.1', loader: 'neoforge', loaderVersion: '21.1.267', installedId: 'neoforge-21.1.267'},
+    mode: 'copy', stage: 'preparing', status: 'pending', canResume: true, canCancel: true, canLaunch: false,
+    allowCatalog: false, message: '', ...changes};
+}
+function guestHarness(items = [guestItem()]) {
+  const h = copyHarness();
+  h.state.runSnapshots.guestPreparation = 'durable-local-v1';
+  h.state.runSnapshots.candidates = 'local-profiles-v1';
+  h.state.runSnapshots.candidateCopy = 'search-bound-local-v1';
+  h.state.runSnapshots.candidateSelection = 'rechecked-local-v1';
+  h.state.runGuestPreparations = {format: 'BlockHarborGuestPreparations/1', busy: false, items};
+  h.guestHost = outputNode();
+  const query = h.context.document.querySelector;
+  h.context.document.querySelector = selector => selector === '[data-run-guest-preparations-root]' ? h.guestHost : query(selector);
+  h.context.fixtureGuestId = guestId;
+  h.resume = () => h.run('resumeRunGuestPreparation(fixtureGuestId)');
+  h.cancel = () => h.run('cancelRunGuestPreparation(fixtureGuestId)');
+  h.use = play => h.run('useRunGuestPreparation(fixtureGuestId, ' + Boolean(play) + ')');
+  h.openGuestCopy = () => h.run("showRunGuestCopy('abc1234567', '" + hashes[0] + "', state.runSnapshots.runs[0])");
+  return h;
+}
+function readyGuest(changes = {}) {return guestItem({stage: 'ready', status: 'ready', canResume: false, canCancel: false, canLaunch: true, ...changes});}
+
+test('guest preparation cards survive reload, an absent source and another active profile without work', () => {
+  for (let reload = 0; reload < 2; reload++) {
+    const h = guestHarness(); h.state.runSnapshots.runs = [];
+    const html = h.run('runSnapshotsPanel()');
+    assert.match(html, /Подготовка гостевых сборок/); assert.match(html, /Подготавливаем Minecraft/);
+    assert.match(html, /data-run-guest-resume/); assert.doesNotMatch(html, /data-run-guest-play/);
+    assert.equal(h.state.active, profiles[0]); assert.equal(h.requests.length, 0);
+    h.run('updateRunGuestPreparationsState()'); assert.match(h.guestHost.innerHTML, /Guest instance/);
+    h.state.buildProfile = 'stable'; assert.equal(h.run('runGuestPreparationsMarkup()'), '');
+  }
+});
+
+test('guest state rejects malformed identities, permission claims, runtime and oversized lists', () => {
+  const h = guestHarness(), good = () => ({format: 'BlockHarborGuestPreparations/1', busy: false, items: [guestItem()]});
+  const bad = [null, {...good(), extra: true}, {...good(), busy: 'false'}, {...good(), items: Array(33).fill(guestItem())},
+    {...good(), items: [guestItem(), guestItem()]}, ...[{operationId: '../x'}, {profileId: 'bad'}, {sourceSnapshotId: 'bad'},
+      {name: 'x'.repeat(49)}, {message: 'x'.repeat(301)}, {status: 'done'}, {stage: 'done'}, {allowCatalog: 1},
+      {mode: 'existing', allowCatalog: true}, {canLaunch: true}, {canCancel: 'yes'}, {path: '/private'},
+      {runtime: {...guestItem().runtime, installedId: null}}, {runtime: {...guestItem().runtime, path: '/private'}},
+    ].map(change => ({...good(), items: [guestItem(change)]}))];
+  for (const value of bad) {
+    h.state.runGuestPreparations = value;
+    const html = h.run('runGuestPreparationsMarkup()');
+    assert.match(html, /Не удалось прочитать состояние/); assert.doesNotMatch(html, /data-run-guest-(resume|cancel|play|select)|private/);
+  }
+});
+
+test('guest cards escape user text and show the saved catalog mode only from strict state', () => {
+  const h = guestHarness([guestItem({name: '<script>bad</script>', message: '<img src=x>', allowCatalog: true})]);
+  const html = h.run('runGuestPreparationsMarkup()');
+  assert.match(html, /&lt;script/); assert.match(html, /&lt;img/); assert.doesNotMatch(html, /<script|<img/);
+  assert.match(html, /Продолжение может получить недостающие моды с Modrinth/);
+  h.state.runGuestPreparations.items[0].allowCatalog = false;
+  assert.match(h.run('runGuestPreparationsMarkup()'), /местные файлы модов/);
+});
+
+test('eligible search uses unified actions while unavailable recipes retain legacy actions', () => {
+  const h = guestHarness(); h.context.report = candidateReport([]);
+  h.context.cap = {available: true, message: ''};
+  let html = h.run("runSnapshotCandidatesMarkup(report, '" + hashes[0] + "', 'abc1234567', cap)");
+  assert.match(html, /data-run-guest-copy/); assert.doesNotMatch(html, /data-run-search-copy/);
+  h.context.report = candidateReport([candidateRow(1)]);
+  html = h.run("runSnapshotCandidatesMarkup(report, '" + hashes[0] + "', 'abc1234567', cap)");
+  assert.match(html, /data-run-guest-existing/); assert.doesNotMatch(html, /data-run-candidate-select/);
+  h.context.cap = {available: false, message: 'Unsupported <script>recipe</script>'};
+  html = h.run("runSnapshotCandidatesMarkup(report, '" + hashes[0] + "', 'abc1234567', cap)");
+  assert.match(html, /data-run-candidate-select/); assert.match(html, /&lt;script/);
+  h.context.cap = {available: true, message: '', extra: true};
+  assert.doesNotMatch(h.run("runSnapshotCandidatesMarkup(report, '" + hashes[0] + "', 'abc1234567', cap)"), /data-run-guest-existing/);
+});
+
+test('guest copy confirms exact name and strict false consent, freezes accepted intent and does not chain stages', async () => {
+  const h = guestHarness(); h.openGuestCopy(); h.form.input.value = '  Guest  ';
+  const task = h.submit(); await h.submit();
+  assert.equal(h.requests.length, 1);
+  assert.deepEqual(h.requests[0].data, {action: 'startRunGuestPreparation', searchJob: 'abc1234567', snapshotId: hashes[0], mode: 'copy', name: 'Guest', allowCatalog: false});
+  h.requests[0].resolve({operationId: guestId, job: 'abc1234567', replayed: false}); await task;
+  assert.equal(h.form.submit.disabled, true); assert.equal(h.dialog.open, true);
+  assert.equal(h.state.active, profiles[0]); assert.equal(h.run('pendingRunGuestPreparation.operationId'), guestId);
+  assert.equal(h.requests.length, 1); assert.deepEqual(h.navigations, []);
+});
+
+test('guest copy sends only explicitly checked catalog consent and rejects revoked capability', async () => {
+  const h = guestHarness(); h.state.runSnapshots.catalogCopy = 'modrinth-selected-inputs-v1'; h.openGuestCopy();
+  h.form.catalog.checked = true;
+  delete h.state.runSnapshots.catalogCopy;
+  await h.submit(); assert.equal(h.requests.length, 0); assert.match(h.form.output.textContent, /Modrinth/);
+  h.state.runSnapshots.catalogCopy = 'modrinth-selected-inputs-v1';
+  const task = h.submit(); assert.equal(h.requests[0].data.allowCatalog, true);
+  h.requests[0].resolve({operationId: guestId, job: null, replayed: false}); await task;
+  assert.equal(h.form.catalog.disabled, true); assert.equal(h.run('pendingRunGuestPreparation'), null);
+});
+
+test('guest durable acceptance with null job and replay only refreshes cards without claiming another job', async () => {
+  for (const replayed of [false, true]) {
+    const h = guestHarness(); h.openGuestCopy(); const task = h.submit();
+    h.requests[0].resolve({operationId: guestId, job: null, replayed}); await task;
+    assert.equal(h.form.submit.disabled, true); assert.equal(h.refreshes, 1);
+    assert.equal(h.run('pendingRunGuestPreparation'), null); assert.equal(h.run('lastJob'), '');
+    assert.equal(h.requests.length, 1); assert.deepEqual(h.navigations, []);
+  }
+});
+
+test('guest start rejects malformed acknowledgements and safely retries the identical lost request', async () => {
+  for (const ack of [null, {}, {operationId: guestId, job: 'bad', replayed: false}, {operationId: guestId, job: null, replayed: false, extra: true}]) {
+    const h = guestHarness(); h.openGuestCopy(); const task = h.submit(); h.requests[0].resolve(ack); await task;
+    assert.equal(h.form.submit.disabled, false); assert.match(h.form.output.textContent, /Не удалось начать/);
+  }
+  const h = guestHarness(); h.openGuestCopy(); const task = h.submit();
+  h.requests[0].reject(Error('<script>lost ACK</script>')); await task;
+  assert.equal(h.form.output.textContent, '<script>lost ACK</script>'); assert.equal(h.form.output.innerHTML, '');
+  const retry = h.submit(); assert.deepEqual(h.requests[1].data, h.requests[0].data);
+  h.requests[1].resolve({operationId: guestId, job: null, replayed: true}); await retry;
+  assert.equal(h.form.submit.disabled, true); assert.equal(h.requests.length, 2);
+});
+
+test('guest late acceptance preserves changed navigation and dialog and never reclaims a newer job', async () => {
+  const h = guestHarness(); h.openGuestCopy(); const form = h.form, task = h.submit();
+  h.replace(); h.run("view='settings'; navigationRequest++; acceptedJobGeneration++; lastJob='fed1234567';");
+  h.requests[0].resolve({operationId: guestId, job: 'abc1234567', replayed: false}); await task;
+  assert.equal(h.run('lastJob'), 'fed1234567'); assert.equal(h.run('pendingRunGuestPreparation'), null);
+  assert.equal(h.run('view'), 'settings'); assert.equal(h.dialog.open, true); assert.equal(form.output.textContent, '');
+  assert.equal(h.requests.length, 1);
+});
+
+test('guest resume sends only the durable operation and refuses a mismatched ACK', async () => {
+  const h = guestHarness(); h.state.runSnapshots.runs = [];
+  const task = h.resume(); await h.resume();
+  assert.deepEqual(h.requests[0].data, {action: 'resumeRunGuestPreparation', operationId: guestId});
+  h.requests[0].resolve({operationId: '8'.repeat(32), job: 'abc1234567', replayed: false}); await task;
+  assert.equal(h.run('pendingRunGuestPreparation'), null); assert.equal(h.notices.length, 1);
+  const retry = h.resume(); h.requests[1].resolve({operationId: guestId, job: 'abc1234567', replayed: false}); await retry;
+  assert.equal(h.run('pendingRunGuestPreparation.operationId'), guestId);
+});
+
+test('guest cancellation owns only its operation and accepts active and cleanup ACK shapes', async () => {
+  for (const withJob of [false, true]) {
+    const h = guestHarness(); h.state.job = {id: 'abc1234567', busy: true, kind: 'run-guest-preparation', operationId: guestId};
+    const task = h.cancel(); await h.cancel();
+    assert.deepEqual(h.requests[0].data, {action: 'cancelRunGuestPreparation', operationId: guestId});
+    h.requests[0].resolve({operationId: guestId, cancelRequested: true, ...(withJob ? {job: 'def1234567'} : {})}); await task;
+    assert.equal(h.refreshes, 1); assert.equal(h.requests.length, 1);
+    assert.equal(h.run('pendingRunGuestPreparation?.id'), withJob ? 'def1234567' : undefined);
+  }
+  const h = guestHarness(); h.state.job = {id: 'abc1234567', busy: true, operationId: '8'.repeat(32)};
+  await h.cancel(); assert.equal(h.requests.length, 0);
+});
+
+test('guest terminal poll retries a failed full refresh without copying, installing, selecting or playing', async () => {
+  const h = guestHarness(); h.run('tick = productionTick'); h.context.refreshFailure = Error('state unavailable');
+  const task = h.resume(); h.requests[0].resolve({operationId: guestId, job: 'abc1234567', replayed: false}); await flush();
+  const completed = {id: 'abc1234567', kind: 'run-guest-preparation', operationId: guestId, busy: false, ok: true, message: 'Ready'};
+  h.requests[1].resolve(completed); await task;
+  assert.equal(h.run('pendingRunGuestPreparation.id'), completed.id);
+  h.context.refreshFailure = null; const retry = h.run('tick()'); h.requests[2].resolve(completed); await retry;
+  assert.equal(h.refreshes, 2); assert.equal(h.run('pendingRunGuestPreparation'), null);
+  assert.equal(h.requests.filter(x => x.data).length, 1); assert.deepEqual(h.navigations, []);
+});
+
+test('guest ready card offers explicit select and guarded Play, but no action on deleted targets', async () => {
+  const h = guestHarness([readyGuest()]);
+  assert.match(h.run('runGuestPreparationsMarkup()'), /Запустить с проверкой/);
+  assert.equal(h.requests.length, 0);
+  const choose = h.use(false); assert.deepEqual(h.requests[0].data, {action: 'select', id: profiles[1]});
+  h.requests[0].resolve({ok: true}); await choose;
+  assert.equal(h.requests.length, 1); assert.deepEqual(h.navigations, []);
+  h.state.profiles = h.state.profiles.filter(row => row.id !== profiles[1]);
+  assert.doesNotMatch(h.run('runGuestPreparationsMarkup()'), /data-run-guest-play|data-run-guest-select/);
+  await h.use(true); assert.equal(h.requests.length, 1);
+});
+
+test('manual guarded Play uses the ordinary flush and confirmation flow with only the exact extra operation ID', async () => {
+  const h = guestHarness([readyGuest()]), calls = [];
+  h.context.window.LanguageUI = {flushPending: async () => calls.push('language')};
+  h.context.window.SettingsUI = {flushSettings: async () => calls.push('settings')};
+  h.context.window.ProfileUI = {flushProfile: async () => calls.push('profile')};
+  h.context.confirmSteamCompatibility = async (data, options) => {calls.push(data.id); assert.equal(options.isCurrent(), true); return {allowWithoutSteam: false};};
+  const task = h.use(true); await flush();
+  assert.deepEqual(calls, ['language', 'settings', 'profile', profiles[1]]);
+  assert.deepEqual(h.requests[0].data, {action: 'play', id: profiles[1], allowWithoutSteam: false, guestPreparationId: guestId});
+  h.requests[0].resolve({job: 'abc1234567'}); await task;
+  assert.equal(h.state.active, profiles[0]); assert.deepEqual(h.navigations, []);
+});
+
+test('guest guarded Play abandons a newer selection intent or revoked readiness while flushing settings', async () => {
+  for (const change of ['intent', 'readiness', 'navigation']) {
+    const h = guestHarness([readyGuest()]), wait = deferred();
+    h.context.window.SettingsUI = {flushSettings: () => wait.promise};
+    h.context.confirmSteamCompatibility = async () => {throw Error('stale flow reached confirmation');};
+    const task = h.use(true); await flush();
+    if (change === 'intent') h.run('buildSelectionIntent++');
+    else if (change === 'navigation') h.run("view='settings'; navigationRequest++");
+    else h.state.runGuestPreparations.items[0].canLaunch = false;
+    wait.resolve(); await task;
+    assert.equal(h.requests.length, 0); assert.equal(h.run('playSubmission'), false);
+  }
+});
+
+test('a guest existing choice starts the bound read-only operation once without an installer or selection request', async () => {
+  const h = candidatesHarness(); h.state.runSnapshots.guestPreparation = 'durable-local-v1';
+  const search = h.openCandidates(); h.requests[0].resolve({job: 'abc1234567'}); await search;
+  h.completeCandidates({candidateSearch: candidateReport([candidateRow(1)]), guestPreparation: {available: true, message: ''}});
+  const button = {disabled: false, dataset: {runGuestExisting: profiles[1], snapshotId: hashes[0], searchJob: 'abc1234567'}};
+  const choose = () => h.form.listeners.click({preventDefault() {}, target: {closest: () => button}});
+  const task = choose(); await choose();
+  assert.deepEqual(h.requests[1].data, {action: 'startRunGuestPreparation', searchJob: 'abc1234567', snapshotId: hashes[0], mode: 'existing', profileId: profiles[1]});
+  h.requests[1].resolve({operationId: guestId, job: null, replayed: false}); await task; await choose();
+  assert.equal(h.requests.length, 2); assert.equal(button.disabled, true);
+  assert.equal(h.state.active, profiles[0]); assert.deepEqual(h.navigations, []);
+});
+
+test('guest guarded Play preserves a newer modal and refuses another job accepted while settings flush', async () => {
+  for (const change of ['dialog', 'job']) {
+    const h = guestHarness([readyGuest()]), wait = deferred();
+    h.context.window.SettingsUI = {flushSettings: () => wait.promise};
+    h.context.confirmSteamCompatibility = async () => {throw Error('new context reached confirmation');};
+    const task = h.use(true); await flush();
+    if (change === 'dialog') h.dialog.open = true;
+    else h.state.job = {id: 'fed1234567', busy: true};
+    wait.resolve(); await task;
+    assert.equal(h.requests.length, 0); assert.equal(h.run('playSubmission'), false);
+  }
+});
+
+test('guest ready permissions fail closed for forged terminal flags, and a blocked old ready remains nonlaunchable', () => {
+  const h = guestHarness([readyGuest({status: 'blocked', canResume: true, canLaunch: false})]);
+  assert.doesNotMatch(h.run('runGuestPreparationsMarkup()'), /data-run-guest-play/);
+  assert.match(h.run('runGuestPreparationsMarkup()'), /data-run-guest-resume/);
+  for (const changes of [{canCancel: true}, {canResume: true}, {profileId: null}, {stage: 'copying'}, {status: 'cancelled'}]) {
+    h.state.runGuestPreparations.items = [readyGuest(changes)];
+    assert.match(h.run('runGuestPreparationsMarkup()'), /Не удалось прочитать состояние/);
+  }
+});
+
+test('guest card and confirmation phrases are translated in all supported locales', () => {
+  const h = guestHarness();
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      for (const changes of [{}, {stage: 'reserved'}, {stage: 'copying', allowCatalog: true}, {stage: 'verifying'},
+        {status: 'busy'}, {status: 'cancelling', canResume: false}, {status: 'blocked'},
+        {stage: 'cancelled', status: 'cancelled', canResume: false, canCancel: false},
+        {stage: 'ready', status: 'ready', canResume: false, canCancel: false, canLaunch: true}]) {
+        h.state.runGuestPreparations.items = [guestItem(changes)];
+        const html = h.run('runGuestPreparationsMarkup()');
+        if (code !== 'ru') assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
+      }
+      h.openGuestCopy();
+      if (code !== 'ru') assert.doesNotMatch(h.modals.at(-1).html, /[А-Яа-яЁё]/, code);
+    }
+  } finally {i18n.setLanguage('ru');}
+});
+
+test('guest cancel handles the main API ok envelope and an already-terminal race without inventing a cancelled job', async () => {
+  for (const cancelRequested of [false, true]) {
+    const h = guestHarness(); const task = h.cancel();
+    h.requests[0].resolve({ok: true, operationId: guestId, cancelRequested}); await task;
+    assert.equal(h.notices.length, 0); assert.equal(h.refreshes, 1);
+    assert.equal(h.run('pendingRunGuestPreparation'), null);
+  }
+  const h = guestHarness(); const task = h.cancel();
+  h.requests[0].resolve({ok: true, operationId: guestId, cancelRequested: true, job: 'abc1234567'}); await task;
+  assert.equal(h.run('pendingRunGuestPreparation.id'), 'abc1234567');
+  h.state.job = {id: 'abc1234567', kind: 'run-guest-preparation', operationId: guestId, busy: true, cancelRequested: true};
+  h.state.runGuestPreparations.items[0].status = 'cancelling';
+  h.state.runGuestPreparations.items[0].canResume = false;
+  assert.match(h.run('runGuestPreparationsMarkup()'), /data-run-guest-cancel="[^"]+" disabled/);
+  await h.cancel(); assert.equal(h.requests.length, 1);
 });

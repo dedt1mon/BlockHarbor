@@ -9,11 +9,14 @@ published, using Windows replacement that preserves the displaced record.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
+import json
 import os
 from pathlib import Path
 import platform
 import re
 import secrets
+import sqlite3
 import sys
 import time
 
@@ -31,6 +34,11 @@ _ROOT = ".snapshot-preparations"
 _RECORD_KEYS = {"version", "loader", "loader_version", "id", "cache", "java"}
 _MINIMAL_KEYS = {"version", "loader", "loader_version"}
 _RECEIPT_KEYS = {"format", "snapshotId", "scope", "compatibility", "shareable"}
+_ATTEMPT_FORMAT = "BlockHarborPreparationAttempt/1"
+_ATTEMPT_LIMIT = 1024 * 1024
+_ATTEMPT_MAX = 512
+_ATTEMPT_PHASES = {"reserved", "staged", "installing", "installed", "publishing", "published", "discarded"}
+_BACKUP = "previous-install.json"
 
 INVALID = "Для подготовки нужна отдельная сборка с сохранённым составом запуска."
 CHANGED = "Сведения о копии изменились. Обнови список сборок и повтори подготовку."
@@ -124,6 +132,216 @@ class _Cleanup(lifecycle.CancellationScope):
         super().check()
         if time.monotonic() > self.deadline:
             raise lifecycle.OperationCancelled()
+
+
+def _encoded(data):
+    return None if data is None else base64.b64encode(data).decode("ascii")
+
+
+def _decoded(data, maximum=MAX_RECORD):
+    if not isinstance(data, str) or len(data) > 4 * ((maximum + 2) // 3):
+        raise ValueError(CONFLICT)
+    try:
+        result = base64.b64decode(data, validate=True)
+    except (ValueError, UnicodeError):
+        raise ValueError(CONFLICT) from None
+    if len(result) > maximum:
+        raise ValueError(CONFLICT)
+    return result
+
+
+def _bound_value(binding):
+    # Paths are implied by the fixed target/record name, never persisted as
+    # authority. Parent identities include the product root and every ancestor.
+    return {"data": _encoded(binding.data), "stamp": list(binding.stamp) if binding.stamp else None,
+            "parents": [list(identity) if identity is not None else None for _, identity in binding.parents]}
+
+
+def _proof(binding):
+    if binding.data is None or binding.stamp is None:
+        raise ValueError(CONFLICT)
+    return {"data": _encoded(binding.data), "identity": [binding.stamp[0], binding.stamp[1], binding.stamp[4]]}
+
+
+def _canonical(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _valid_identity(value):
+    return (isinstance(value, list) and len(value) == 3
+            and all(type(number) is int and number >= 0 for number in value[:2])
+            and (value[2] is None or type(value[2]) is int and value[2] >= 0))
+
+
+class _Attempt:
+    """One bounded journal for a fixed staging directory, not an installer job.
+
+    The caller owns coordinator.operation. SQLite transactions remain short,
+    except the deliberately serialized native stamp publication. Unknown files
+    and unbound mkdir results are never adopted or removed on a later attempt.
+    """
+
+    def __init__(self, service, operation_id, value, saved):
+        self.service, self.operation_id, self.value, self.saved = service, operation_id, value, saved
+        self.folder = service.root / _ROOT / operation_id
+
+    @staticmethod
+    def _exists(db):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot_preparation_attempts'").fetchone() is not None
+
+    @classmethod
+    def read(cls, service, operation_id):
+        _identifiers(operation_id)
+        with service.store.connection() as db:
+            if not cls._exists(db):
+                return None
+            row = db.execute("""SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END AS payload
+                FROM snapshot_preparation_attempts WHERE id=?""", (_ATTEMPT_LIMIT, operation_id)).fetchone()
+        if row is None:
+            return None
+        raw = row["payload"]
+        try:
+            value = json.loads(raw, object_pairs_hook=run_candidates._pairs)
+            fields = {"format", "operationId", "profile", "snapshotId", "target", "selection",
+                      "parentIdentity", "directoryIdentity", "cacheIdentity", "phase", "files", "candidate", "cleaned", "retained"}
+            if (not isinstance(value, dict) or set(value) != fields or value["format"] != _ATTEMPT_FORMAT
+                    or value["operationId"] != operation_id or value["phase"] not in _ATTEMPT_PHASES
+                    or type(value["cleaned"]) is not bool or type(value["retained"]) is not bool
+                    or set(value["profile"]) != {"id", "name", "version", "loader"}
+                    or run_candidates._profile(value["profile"]) != value["profile"]
+                    or not isinstance(value["snapshotId"], str) or not _HASH.fullmatch(value["snapshotId"])
+                    or not isinstance(value["parentIdentity"], list) or len(value["parentIdentity"]) != 2
+                    or not all(_valid_identity(item) for item in value["parentIdentity"])
+                    or value["directoryIdentity"] is not None and not _valid_identity(value["directoryIdentity"])
+                    or value["cacheIdentity"] is not None and not _valid_identity(value["cacheIdentity"])
+                    or not isinstance(value["files"], dict) or set(value["files"]) - {_STAMP, _BACKUP}
+                    or not isinstance(value["target"], dict) or set(value["target"]) != {"identities", "receipt", "stamp"}
+                    or not isinstance(value["selection"], list) or len(value["selection"]) != 2):
+                raise ValueError(CONFLICT)
+            identities = value["target"]["identities"]
+            if not isinstance(identities, list) or len(identities) != 3 or not all(_valid_identity(item) for item in identities):
+                raise ValueError(CONFLICT)
+            for name, maximum in (("receipt", MAX_RECEIPT), ("stamp", MAX_RECORD)):
+                binding = value["target"][name]
+                if (not isinstance(binding, dict) or set(binding) != {"data", "stamp", "parents"}
+                        or not isinstance(binding["stamp"], list) or len(binding["stamp"]) not in (5, 6)
+                        or not isinstance(binding["parents"], list) or len(binding["parents"]) != 3):
+                    raise ValueError(CONFLICT)
+                _decoded(binding["data"], maximum)
+                if (any(type(item) is not int or item < 0 for index, item in enumerate(binding["stamp"]) if index != 4)
+                        or binding["stamp"][4] is not None and (type(binding["stamp"][4]) is not int or binding["stamp"][4] < 0)
+                        or any(not isinstance(item, list) or len(item) != 2
+                               or any(type(number) is not int or number < 0 for number in item)
+                               for item in binding["parents"])):
+                    raise ValueError(CONFLICT)
+            for proof in [*value["files"].values(), *([value["candidate"]] if value["candidate"] is not None else [])]:
+                if (not isinstance(proof, dict) or set(proof) != {"data", "identity"}
+                        or not _valid_identity(proof["identity"])):
+                    raise ValueError(CONFLICT)
+                _decoded(proof["data"])
+            if value["phase"] in {"installed", "publishing", "published"} and value["candidate"] is None:
+                raise ValueError(CONFLICT)
+            if value["cleaned"] and value["phase"] not in {"published", "discarded"}:
+                raise ValueError(CONFLICT)
+            if len(_canonical(value).encode("ascii")) > _ATTEMPT_LIMIT:
+                raise ValueError(CONFLICT)
+        except (ValueError, TypeError, KeyError, RecursionError, UnicodeError):
+            raise ValueError(CONFLICT) from None
+        return cls(service, operation_id, value, raw)
+
+    @classmethod
+    def reserve(cls, service, operation_id, target, selection):
+        parent = service.root / _ROOT
+        try:
+            parent.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        parent_identity = [_identity(_ordinary(path, directory=True)) for path in (service.root, parent)]
+        folder = parent / operation_id
+        if os.path.lexists(folder):
+            raise ValueError(CONFLICT)
+        value = {"format": _ATTEMPT_FORMAT, "operationId": operation_id, "profile": target.profile,
+                 "snapshotId": target.snapshot_id,
+                 "target": {"identities": target.identities, "receipt": _bound_value(target.receipt),
+                            "stamp": _bound_value(target.stamp)},
+                 "selection": selection, "parentIdentity": parent_identity, "directoryIdentity": None, "cacheIdentity": None,
+                 "phase": "reserved", "files": {}, "candidate": None, "cleaned": False, "retained": False}
+        raw = _canonical(value)
+        if len(raw.encode("ascii")) > _ATTEMPT_LIMIT:
+            raise ValueError(LIMIT)
+        with lifecycle.guard(), service.store.connection() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS snapshot_preparation_attempts(
+                id TEXT PRIMARY KEY, payload TEXT NOT NULL, created REAL NOT NULL, terminal INTEGER NOT NULL DEFAULT 0)""")
+            db.execute("BEGIN IMMEDIATE")
+            # Keep every retained/uncertain directory tracked. Only fully cleaned
+            # terminal records can leave the bounded receipt history.
+            db.execute("""DELETE FROM snapshot_preparation_attempts WHERE terminal=1 AND id NOT IN
+                (SELECT id FROM snapshot_preparation_attempts WHERE terminal=1 ORDER BY created DESC,id DESC LIMIT 256)""")
+            if db.execute("SELECT COUNT(*) FROM snapshot_preparation_attempts").fetchone()[0] >= _ATTEMPT_MAX:
+                raise ValueError(LIMIT)
+            db.execute("INSERT INTO snapshot_preparation_attempts(id,payload,created) VALUES(?,?,?)",
+                       (operation_id, raw, time.time()))
+        return cls(service, operation_id, json.loads(raw), raw)
+
+    def save(self, *, db=None):
+        raw = _canonical(self.value)
+        if len(raw.encode("ascii")) > _ATTEMPT_LIMIT:
+            raise ValueError(LIMIT)
+        terminal = int(self.value["cleaned"] and self.value["phase"] in {"published", "discarded"})
+
+        def write(connection):
+            if connection.execute("UPDATE snapshot_preparation_attempts SET payload=?,terminal=? WHERE id=? AND payload=?",
+                                  (raw, terminal, self.operation_id, self.saved)).rowcount != 1:
+                raise ValueError(CONFLICT)
+        if db is None:
+            with self.service.store.connection() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                write(connection)
+        else:
+            write(db)
+        self.saved = raw
+
+    def bound(self, *, missing=False):
+        expected = self.value["parentIdentity"]
+        for path, identity in zip((self.service.root, self.folder.parent), expected):
+            if list(_identity(_ordinary(path, directory=True))) != identity:
+                raise ValueError(CONFLICT)
+        info = _ordinary(self.folder, directory=True, missing=missing)
+        identity = self.value["directoryIdentity"]
+        if info is None:
+            return None
+        if identity is None or list(_identity(info)) != identity:
+            raise ValueError(CONFLICT)
+        return info
+
+    def record(self, name):
+        self.bound()
+        result = run_candidates._read_bound(self.service.root, self.folder / name, MAX_RECORD, run_candidates._Budget())
+        self.bound()
+        return result
+
+    def owned(self, name, *, partial=False):
+        proof = self.value["files"].get(name)
+        result = self.record(name)
+        if result.data is None:
+            return result
+        if proof is None or [result.stamp[0], result.stamp[1], result.stamp[4]] != proof["identity"]:
+            raise ValueError(CONFLICT)
+        expected = _decoded(proof["data"])
+        if result.data != expected and (not partial or not expected.startswith(result.data)):
+            raise ValueError(CONFLICT)
+        return result
+
+    def contents(self):
+        self.bound()
+        with os.scandir(self.folder) as entries:
+            names = []
+            for entry in entries:
+                if entry.name not in self.value["files"] or len(names) >= 2:
+                    raise ValueError(CONFLICT)
+                names.append(entry.name)
+        self.bound()
+        return names
 
 
 def _replace_stamp_with_backup(source, candidate, backup):
@@ -308,8 +526,290 @@ class SnapshotPreparation:
         except (OSError, ValueError, lifecycle.OperationCancelled):
             pass
 
-    def prepare(self, profile_id, snapshot_id, *, status=lambda _message: None, busy=lambda _profile_id: False):
+    def _attempt_target(self, attempt, *, stamp=True):
+        value = attempt.value
+        target = self._header(value["profile"]["id"], value["snapshotId"])
+        if (target.profile != value["profile"]
+                or [list(item) for item in target.identities] != value["target"]["identities"]
+                or _bound_value(target.receipt) != value["target"]["receipt"]
+                or stamp and _bound_value(target.stamp) != value["target"]["stamp"]):
+            raise ValueError(CHANGED)
+        return target
+
+    def _attempt_selection(self, attempt, target, manifest, projected, busy, budget):
+        selected = self._selected(target, manifest, projected, busy, budget)
+        if _canonical(selected[2]) != _canonical(attempt.value["selection"]):
+            raise ValueError(INPUTS)
+        return selected
+
+    def _attempt_cleanup(self, attempt):
+        if attempt.value["cleaned"]:
+            return False
+        try:
+            with lifecycle.bind(_Cleanup()):
+                if attempt.bound(missing=True) is None:
+                    attempt.value["cleaned"] = True
+                    return False
+                names = attempt.contents()
+                proofs = {name: attempt.owned(name, partial=attempt.value["phase"] in {"staged", "installing", "discarded"})
+                          for name in names}
+                for name, binding in proofs.items():
+                    lifecycle.check()
+                    attempt.bound()
+                    current = attempt.record(name)
+                    if current != binding:
+                        raise ValueError(CONFLICT)
+                    (attempt.folder / name).unlink()
+                attempt.bound()
+                attempt.folder.rmdir()
+                attempt.value["cleaned"] = True
+                return False
+        except (OSError, ValueError, lifecycle.OperationCancelled):
+            return True
+
+    def _attempt_reconcile(self, attempt):
+        """Observe a possibly completed ReplaceFileW; never roll a stamp back."""
+        if attempt.value["phase"] != "publishing":
+            return attempt.value["phase"] == "published"
+        target = self._attempt_target(attempt, stamp=False)
+        attempt.contents()
+        candidate = attempt.owned(_STAMP)
+        backup = attempt.owned(_BACKUP)
+        original = attempt.value["target"]["stamp"]
+        if candidate.data is not None and backup.data is None and _bound_value(target.stamp) == original:
+            # The durable boundary preceded the native call. Its exact candidate
+            # is still staged, so another explicit attempt may publish it.
+            attempt.value["files"].pop(_BACKUP, None)
+            attempt.value["phase"] = "installed"
+            attempt.save()
+            return False
+        if (candidate.data is None and backup.data is not None
+                and backup.data == _decoded(original["data"])
+                and list(backup.stamp[:2]) == original["stamp"][:2]
+                and target.stamp.data == _decoded(attempt.value["candidate"]["data"])):
+            attempt.value["files"] = {_BACKUP: _proof(backup)}
+            attempt.value["phase"] = "published"
+            attempt.save()
+            return True
+        raise ValueError(CONFLICT)
+
+    def discard_attempt(self, operation_id):
+        """Offline, conservative staging cleanup; never remove a profile/stamp.
+
+        The caller holds coordinator.operation and persists its cancellation
+        before this call. Unknown rows/directories are retained, not adopted.
+        """
+        _identifiers(operation_id)
+        try:
+            attempt = _Attempt.read(self, operation_id)
+            if attempt is None:
+                return {"retained": False, "published": False}
+            published = self._attempt_reconcile(attempt)
+            retained = self._attempt_cleanup(attempt)
+            attempt.value["retained"] = retained
+            if not published:
+                attempt.value["phase"] = "discarded"
+            attempt.save()
+            return {"retained": retained, "published": published}
+        except (OSError, ValueError, sqlite3.Error, TypeError):
+            return {"retained": True, "published": False}
+
+    def _prepare_durable(self, profile_id, snapshot_id, operation_id, status, busy, publication_check):
+        _identifiers(operation_id)
+        lifecycle.check()
+        if not _windows_x64():
+            raise ValueError(PLATFORM)
+        if self.store.get("mode", "local") not in {"local", "direct"}:
+            raise ValueError(ENGINE)
+        if busy(profile_id):
+            raise ValueError(BUSY)
+        try:
+            attempt = _Attempt.read(self, operation_id)
+            budget = _Budget()
+            if attempt is None:
+                target = self._header(profile_id, snapshot_id)
+                manifest, projected = self._manifest(target)
+                initial = self._selected(target, manifest, projected, busy, budget)
+                self._same_target(target)
+                attempt = _Attempt.reserve(self, operation_id, target, initial[2])
+                _checkpoint("attempt-reserved", {"operationId": operation_id, "profileId": profile_id,
+                                                 "snapshotId": snapshot_id, "staging": attempt.folder})
+            else:
+                if attempt.value["profile"]["id"] != profile_id or attempt.value["snapshotId"] != snapshot_id:
+                    raise ValueError(CHANGED)
+                if attempt.value["phase"] == "discarded":
+                    raise ValueError(CONFLICT)
+                self._attempt_reconcile(attempt)
+                target = self._attempt_target(attempt, stamp=attempt.value["phase"] != "published")
+                manifest, projected = self._manifest(target)
+                initial = self._attempt_selection(attempt, target, manifest, projected, busy, budget)
+            context = {"operationId": operation_id, "profileId": profile_id, "snapshotId": snapshot_id,
+                       "staging": attempt.folder}
+            value = attempt.value
+            if value["phase"] == "reserved":
+                if os.path.lexists(attempt.folder):
+                    raise ValueError(CONFLICT)  # mkdir without a durable identity is not adoptable.
+                for path, identity in zip((self.root, attempt.folder.parent), value["parentIdentity"]):
+                    if list(_identity(_ordinary(path, directory=True))) != identity:
+                        raise ValueError(CONFLICT)
+                attempt.folder.mkdir(mode=0o700)
+                _checkpoint("attempt-directory-created", context)
+                value["directoryIdentity"] = list(_identity(_ordinary(attempt.folder, directory=True)))
+                value["phase"] = "staged"
+                attempt.save()
+                _checkpoint("attempt-directory-bound", context)
+            cache = self.root / "game-cache"
+            if value["cacheIdentity"] is None:
+                cache.mkdir(exist_ok=True)
+                value["cacheIdentity"] = list(_identity(_ordinary(cache, directory=True)))
+                attempt.save()
+            if list(_identity(_ordinary(cache, directory=True))) != value["cacheIdentity"]:
+                raise ValueError(INSTALLATION)
+            from . import game
+            if value["phase"] == "published":
+                # A prior terminal fact is not fresh readiness. Recheck the
+                # actual profile and selected bytes; never resurrect a target.
+                if target.stamp.data != _decoded(value["candidate"]["data"]):
+                    raise ValueError(CONFLICT)
+                self._stage_record(target.folder)
+                prepared = game.prepare_launch(cache, target.folder, expected_installed=RUNTIME["installedId"],
+                                               expected_version=RUNTIME["minecraft"], expected_loader=RUNTIME["loader"])
+                if prepared.runtime_identity() != RUNTIME:
+                    raise ValueError(INSTALLATION)
+                self._selected_unchanged(target, initial, budget)
+                self._same_target(target)
+                if busy(profile_id):
+                    raise ValueError(BUSY)
+                value["retained"] = self._attempt_cleanup(attempt)
+                attempt.save()
+                return {"preparedProfile": profile_id, "sourceSnapshotId": snapshot_id, "installedId": RUNTIME["installedId"]}
+
+            attempt.contents()
+            minimal = {"version": RUNTIME["minecraft"], "loader": RUNTIME["loader"], "loader_version": RUNTIME["loaderVersion"]}
+            minimal_bytes = run_materialize._record_bytes(minimal)
+            if value["phase"] == "staged":
+                existing = attempt.owned(_STAMP, partial=True)
+                if existing.data is not None and existing.data != minimal_bytes:
+                    if attempt.record(_STAMP) != existing:
+                        raise ValueError(CONFLICT)
+                    (attempt.folder / _STAMP).unlink()
+                    value["files"].pop(_STAMP, None)
+                    attempt.save()
+                if not os.path.lexists(attempt.folder / _STAMP):
+                    def opened(_path, info):
+                        attempt.bound()
+                        value["files"][_STAMP] = {"data": _encoded(minimal_bytes), "identity": list(_identity(info))}
+                        attempt.save()
+                        _checkpoint("attempt-record-opened", context)
+                    run_materialize._write_record(attempt.folder / _STAMP, minimal, on_open=opened)
+                if attempt.owned(_STAMP).data != minimal_bytes:
+                    raise ValueError(CONFLICT)
+            if value["phase"] in {"staged", "installing"}:
+                # A changed/unbound output from an interrupted installer remains
+                # uncertain. Only the still-owned original recipe may be retried.
+                if attempt.owned(_STAMP).data != minimal_bytes:
+                    raise ValueError(CONFLICT)
+                self._attempt_target(attempt)
+                self._selected_unchanged(target, initial, budget)
+                attempt.contents()
+                value["phase"] = "installing"
+                attempt.save()
+                _checkpoint("before-install", context)
+                lifecycle.check()
+                self._attempt_target(attempt)
+                attempt.bound()
+                if list(_identity(_ordinary(cache, directory=True))) != value["cacheIdentity"] or busy(profile_id):
+                    raise ValueError(BUSY if busy(profile_id) else INSTALLATION)
+                status("Подготавливаем Minecraft без запуска игры…")
+                installed = game.install(RUNTIME["minecraft"], RUNTIME["loader"], cache, attempt.folder, status,
+                                         required_loader_version=RUNTIME["loaderVersion"])
+                attempt.bound()
+                if installed != RUNTIME["installedId"]:
+                    raise ValueError(INSTALLATION)
+                candidate = self._stage_record(attempt.folder)
+                attempt.bound()
+                value["files"][_STAMP] = _proof(candidate)
+                value["candidate"] = _proof(candidate)
+                value["phase"] = "installed"
+                attempt.save()
+                _checkpoint("installed", context)
+            if value["phase"] != "installed":
+                raise ValueError(CONFLICT)
+            attempt.contents()
+            candidate = attempt.owned(_STAMP)
+            if candidate.data is None or _proof(candidate) != value["candidate"] or candidate != self._stage_record(attempt.folder):
+                raise ValueError(INSTALLATION)
+            prepared = game.prepare_launch(cache, attempt.folder, expected_installed=RUNTIME["installedId"],
+                                           expected_version=RUNTIME["minecraft"], expected_loader=RUNTIME["loader"])
+            if prepared.runtime_identity() != RUNTIME:
+                raise ValueError(INSTALLATION)
+            status("Повторно проверяем выбранные файлы копии…")
+            self._attempt_target(attempt)
+            final = self._attempt_selection(attempt, target, manifest, projected, busy, budget)
+            self._same_target(target)
+            _checkpoint("verified", context)
+            if candidate != attempt.owned(_STAMP) or candidate != self._stage_record(attempt.folder):
+                raise ValueError(INSTALLATION)
+            self._selected_unchanged(target, final, budget)
+            if os.path.lexists(attempt.folder / _BACKUP):
+                raise ValueError(CONFLICT)
+            # Both sides of a possible native replacement are described before
+            # it runs. An exception/exit cannot erase this reconciliation proof.
+            value["files"][_BACKUP] = _proof(target.stamp)
+            value["phase"] = "publishing"
+            attempt.save()
+            _checkpoint("attempt-publishing", context)
+            with lifecycle.guard():
+                self._attempt_target(attempt)
+                attempt.contents()
+                self._selected_unchanged(target, final, budget)
+                if busy(profile_id):
+                    raise ValueError(BUSY)
+                _checkpoint("before-publish", context)
+                lifecycle.check()
+                self._publication_target(target)
+                if candidate != attempt.owned(_STAMP) or candidate != self._stage_record(attempt.folder):
+                    raise ValueError(INSTALLATION)
+                if list(_identity(_ordinary(cache, directory=True))) != value["cacheIdentity"]:
+                    raise ValueError(INSTALLATION)
+                self._selected_unchanged(target, final, budget)
+                if busy(profile_id) or os.path.lexists(attempt.folder / _BACKUP):
+                    raise ValueError(CONFLICT)
+                with self.store.connection() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if publication_check is not None:
+                        publication_check(db)
+                    lifecycle.check()
+                    _replace_stamp_with_backup(target.folder / _STAMP, attempt.folder / _STAMP, attempt.folder / _BACKUP)
+                    # Cancellation after the native write cannot hide that write.
+                    with lifecycle.bind(None):
+                        _checkpoint("published", context)
+                        attempt.bound()
+                        previous = attempt.owned(_BACKUP)
+                        current = self._attempt_target(attempt, stamp=False)
+                        if (previous.data != target.stamp.data or previous.stamp[:2] != target.stamp.stamp[:2]
+                                or current.stamp.data != candidate.data):
+                            raise ValueError(CONFLICT)
+                        value["files"] = {_BACKUP: _proof(previous)}
+                        value["phase"] = "published"
+                        attempt.save(db=db)
+                with lifecycle.bind(None):
+                    _checkpoint("attempt-publication-recorded", context)
+                    value["retained"] = self._attempt_cleanup(attempt)
+                    attempt.save()
+            return {"preparedProfile": profile_id, "sourceSnapshotId": snapshot_id, "installedId": RUNTIME["installedId"]}
+        except run_candidates._Changed:
+            raise ValueError(CHANGED) from None
+        except (OSError, KeyError, sqlite3.Error):
+            raise ValueError(UNAVAILABLE) from None
+
+    def prepare(self, profile_id, snapshot_id, *, status=lambda _message: None, busy=lambda _profile_id: False,
+                operation_id=None, publication_check=None):
         _identifiers(profile_id, snapshot_id)
+        if operation_id is not None:
+            return self._prepare_durable(profile_id, snapshot_id, operation_id, status, busy, publication_check)
+        if publication_check is not None:
+            raise ValueError(INVALID)
         lifecycle.check()
         if not _windows_x64():
             raise ValueError(PLATFORM)

@@ -229,12 +229,15 @@ class App:
         self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
         self.snapshot_copies = None
         self.snapshot_preparation = None
+        self.guest_preparations = None
         if self.run_snapshots is not None:
             from launcher import execution_lifecycle
             from launcher.run_copy_recovery import SnapshotCopies
             from launcher.run_preparation import SnapshotPreparation
+            from launcher.run_guest_preparation import GuestPreparations
             self.snapshot_copies = SnapshotCopies(self.store, busy=self._snapshot_preparation_busy)
             self.snapshot_preparation = SnapshotPreparation(self.store)
+            self.guest_preparations = GuestPreparations(self.store)
             self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
         self.game_started_at = {}
         self.process_lock = threading.Lock()
@@ -743,6 +746,7 @@ class App:
                if self.run_snapshots is not None else {}),
             **({"runSnapshotCopies": job["runSnapshotCopies"]} if "runSnapshotCopies" in job else {}),
             **({"runSnapshotPreparation": job["runSnapshotPreparation"]} if "runSnapshotPreparation" in job else {}),
+            **({"runGuestPreparations": job["runGuestPreparations"]} if "runGuestPreparations" in job else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -1111,6 +1115,8 @@ class App:
         # remain untouched, and a running operation follows language changes.
         if "message" in snapshot:
             snapshot["message"] = system_messages.translate(snapshot["message"], language)
+        if "guestPreparation" in snapshot:
+            snapshot["guestPreparation"] = system_messages.translate_field(snapshot["guestPreparation"], "message", language)
         updates = self.updates.state()
         keys = (
             "current", "channel", "autoEnabled", "autoChecking", "checkedAt",
@@ -1135,6 +1141,9 @@ class App:
         snapshot.update(self.experience.notification_state())
         if self.snapshot_copies is not None:
             copies = self.snapshot_copies.state()
+            if self.guest_preparations is not None:
+                copies = {**copies, "items": [item for item in copies["items"]
+                          if not self.guest_preparations.owns_copy(item["id"])]}
             snapshot["runSnapshotCopies"] = {
                 **system_messages.translate_field(copies, "message", language),
                 "items": [system_messages.translate_field(item, "message", language) for item in copies["items"]],
@@ -1145,10 +1154,20 @@ class App:
                 profile_id, busy=self._snapshot_preparation_busy(profile_id) if profile_id else False,
                 mode=self.store.get("mode", "local"),
             )
+            if (preparation["item"] is not None and self.guest_preparations is not None
+                    and self.guest_preparations.owns_copy(preparation["item"]["profileId"])):
+                preparation = {**preparation, "item": None}
             snapshot["runSnapshotPreparation"] = {
                 **preparation,
                 "item": system_messages.translate_field(preparation["item"], "message", language)
                 if preparation["item"] is not None else None,
+            }
+        if self.guest_preparations is not None:
+            preparations = self.guest_preparations.state()
+            snapshot["runGuestPreparations"] = {
+                **preparations,
+                "items": [system_messages.translate_field(item, "message", language)
+                          for item in preparations["items"]],
             }
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
@@ -1339,6 +1358,8 @@ class App:
                     raise ValueError("Результат поиска устарел. Повтори поиск.")
                 if binding["profiles"]:
                     raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
+                if binding.get("guest") is not None:
+                    raise ValueError("По этому поиску уже принята подготовка. Проверь её карточку в разделе «Друзья».")
                 claim = binding.get("copy")
                 if claim is not None:
                     if (claim["name"] == name and claim.get("allowCatalog", False) is allow_catalog
@@ -1405,6 +1426,8 @@ class App:
                 or not isinstance(params["copyId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["copyId"])):
             raise ValueError("Выбери актуальную незавершённую копию сборки.")
         copy_id = params["copyId"]
+        if self.guest_preparations is not None and self.guest_preparations.owns_copy(copy_id):
+            raise ValueError("Эта копия относится к подготовке гостевой сборки. Используй её карточку в разделе «Друзья».")
 
         def recover(status):
             if discard:
@@ -1445,6 +1468,8 @@ class App:
                 or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
             raise ValueError("Для подготовки выбери актуальную копию сборки из снимка.")
         profile_id, snapshot_id = params["profileId"], params["snapshotId"]
+        if self.guest_preparations is not None and self.guest_preparations.owns_copy(profile_id):
+            raise ValueError("Эта копия относится к подготовке гостевой сборки. Используй её карточку в разделе «Друзья».")
 
         def busy(pid):
             if pid in self.care.recovery_errors:
@@ -1479,7 +1504,7 @@ class App:
             return False
 
         def inspect(status):
-            from launcher import run_candidates, run_manifest
+            from launcher import run_candidates, run_guest_preparation, run_manifest
 
             manifest = self.run_snapshots.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
             report = run_candidates.find(self.store, manifest, busy=busy, status=status)
@@ -1499,7 +1524,8 @@ class App:
                     "ready": False,
                 }
             return {"ok": True, "message": "Проверка местных сборок завершена.",
-                    "sourceSnapshotId": snapshot_id, "candidateSearch": report}
+                    "sourceSnapshotId": snapshot_id, "candidateSearch": report,
+                    "guestPreparation": run_guest_preparation.capability(retained, mode=self.store.get("mode", "local"))}
 
         return self.start_job(inspect, cancellable=True,
                               job_data={"kind": "run-snapshot-candidates", "sourceRunId": run_id,
@@ -1542,6 +1568,144 @@ class App:
         return self.start_job(inspect, cancellable=True,
                               job_data={"kind": "run-snapshot-candidate-recheck", "profileId": profile_id,
                                         "sourceSnapshotId": snapshot_id, "searchJob": search_job})
+
+    def _guest_preparation_job(self, operation_id, *, operation="resume", snapshot_id=None, on_accept=None):
+        def prepare(status):
+            if operation == "cancel":
+                result = self.guest_preparations.cancel(operation_id)
+                return {"ok": True, "message": "Подготовка гостевой сборки отменена. Сохранённые сборки не удалены.",
+                        "guestPreparationResult": result}
+            result = self.guest_preparations.run(
+                operation_id, status=status, busy=self._snapshot_preparation_busy,
+                require_idle=self.require_profile_idle,
+            )
+            return {"ok": True, "message": "Подготовка завершена. Выбранные файлы повторно проверены.",
+                    "guestPreparationResult": result}
+
+        # The existing branch is read-only. Do not attach profile= here, which
+        # would write an operation error into a personal candidate's history.
+        # The service calls require_idle before every copy/install write.
+        return self.start_job(prepare, cancellable=operation != "cancel", on_accept=on_accept,
+                              job_data={"kind": "run-guest-preparation", "operationId": operation_id,
+                                        "guestPreparationOperation": operation,
+                                        **({"sourceSnapshotId": snapshot_id} if snapshot_id else {})})
+
+    def start_run_guest_preparation(self, params):
+        if self.guest_preparations is None:
+            raise ValueError("Подготовка гостевой сборки доступна в development-сборке.")
+        if (not isinstance(params, dict) or not isinstance(params.get("mode"), str)
+                or params["mode"] not in {"existing", "copy"}
+                or set(params) != ({"searchJob", "snapshotId", "mode", "profileId"}
+                                   if params.get("mode") == "existing" else
+                                   {"searchJob", "snapshotId", "mode", "name", "allowCatalog"})
+                or not isinstance(params.get("searchJob"), str)
+                or not re.fullmatch(r"[a-f0-9]{10}", params["searchJob"])
+                or not isinstance(params.get("snapshotId"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])
+                or params["mode"] == "existing" and (not isinstance(params.get("profileId"), str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", params["profileId"]))
+                or params["mode"] == "copy" and (type(params.get("allowCatalog")) is not bool
+                    or not isinstance(params.get("name"), str) or not 1 <= len(params["name"].strip()) <= 48
+                    or any(ord(char) < 32 or ord(char) == 127 for char in params["name"]))):
+            raise ValueError("Выбери действие из актуального результата поиска сборок.")
+        search_job, snapshot_id = params["searchJob"], params["snapshotId"]
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                binding = self.run_candidate_search
+                if (not binding or not binding["ready"] or binding["searchJob"] != search_job
+                        or binding["snapshotId"] != snapshot_id):
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+                if binding.get("copy") is not None:
+                    raise ValueError("По этому поиску уже создаётся отдельная копия. Проверь сборки и незавершённые копии.")
+                if params["mode"] == "existing" and params["profileId"] not in binding["profiles"]:
+                    raise ValueError("Выбери совпадающую сборку из актуального результата поиска.")
+                if params["mode"] == "copy" and binding["profiles"]:
+                    raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
+                if self.job["busy"] and binding.get("guest") is None:
+                    raise ValueError("Дождись завершения текущей операции.")
+            # Commit the complete intent before acknowledging it. This is
+            # deliberately outside jobs_lock: start_job.on_accept is memory-only.
+            accepted = self.guest_preparations.reserve(
+                search_job, snapshot_id, binding["manifest"], mode=params["mode"],
+                profile_id=params.get("profileId"), name=params.get("name"),
+                allow_catalog=params.get("allowCatalog", False),
+            )
+            operation_id = accepted["operationId"]
+            with self.jobs_lock:
+                prior = binding.get("guest")
+                if prior is not None and prior["operationId"] != operation_id:
+                    raise ValueError("По этому поиску уже принята другая подготовка.")
+                claim = prior or {"operationId": operation_id, "job": None}
+                binding["guest"] = claim
+                if accepted["replayed"] or prior is not None:
+                    current_job = claim["job"] if (self.job.get("id") == claim["job"]
+                        and self.job.get("kind") == "run-guest-preparation"
+                        and self.job.get("operationId") == operation_id) else None
+                    return {"operationId": operation_id, "job": current_job, "replayed": True}
+
+            def accept(job_id):
+                claim["job"] = job_id
+
+            try:
+                started = self._guest_preparation_job(operation_id, operation="start",
+                                                      snapshot_id=snapshot_id, on_accept=accept)
+            except (ValueError, RuntimeError):
+                # Another job can win the scheduler after the durable commit.
+                # A refused thread creation likewise leaves the accepted
+                # operation visible for an explicit resume.
+                return {"operationId": operation_id, "job": None, "replayed": False}
+            return {**started, "operationId": operation_id, "replayed": False}
+
+    def _guest_operation_id(self, params):
+        if self.guest_preparations is None:
+            raise ValueError("Подготовка гостевой сборки доступна в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"operationId"}
+                or not isinstance(params["operationId"], str)
+                or not re.fullmatch(r"[a-f0-9]{32}", params["operationId"])):
+            raise ValueError("Выбери сохранённую подготовку гостевой сборки.")
+        return params["operationId"]
+
+    def resume_run_guest_preparation(self, params):
+        operation_id = self._guest_operation_id(params)
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                if self.job["busy"]:
+                    if (self.job.get("kind") == "run-guest-preparation"
+                            and self.job.get("operationId") == operation_id
+                            and self.job.get("guestPreparationOperation") != "cancel"):
+                        return {"operationId": operation_id, "job": self.job["id"], "replayed": True}
+                    raise ValueError("Дождись завершения текущей операции.")
+            item = next((row for row in self.guest_preparations.state()["items"]
+                         if row["operationId"] == operation_id), None)
+            if item is None or not item["canResume"]:
+                raise ValueError(item["message"] if item else "Эта подготовка больше недоступна.")
+            response = self._guest_preparation_job(operation_id, snapshot_id=item["sourceSnapshotId"])
+            return {**response, "operationId": operation_id, "replayed": False}
+
+    def cancel_run_guest_preparation(self, params):
+        operation_id = self._guest_operation_id(params)
+        self.require_mutations_allowed()
+        accepted = self.guest_preparations.request_cancel(operation_id)
+        if not accepted["accepted"]:
+            return {"ok": True, "operationId": operation_id, "cancelRequested": False}
+        with self.jobs_lock:
+            scope = self.catalog_scope if (self.job["busy"]
+                and self.job.get("kind") == "run-guest-preparation"
+                and self.job.get("operationId") == operation_id) else None
+            running = self.job["busy"]
+            if scope is not None:
+                self.job["cancelRequested"] = True
+        if scope is not None:
+            scope.cancel()
+        elif not running:
+            try:
+                response = self._guest_preparation_job(operation_id, operation="cancel")
+            except ValueError:
+                response = {}  # The durable intent remains visible if another job wins.
+            return {**response, "ok": True, "operationId": operation_id, "cancelRequested": True}
+        return {"ok": True, "operationId": operation_id, "cancelRequested": True}
 
     def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
                   cancel_scope=None, on_finish=None, on_accept=None):
@@ -1622,6 +1786,7 @@ class App:
                 cancelled = ("Операция с датапаком отменена." if (job_data or {}).get("kind", "").startswith("datapack-")
                              else "Создание отдельной сборки отменено." if (job_data or {}).get("kind") == "run-snapshot-copy"
                              else "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены." if (job_data or {}).get("kind") == "run-snapshot-prepare"
+                             else "Подготовка гостевой сборки остановлена. Её состояние сохранено в разделе «Друзья»." if (job_data or {}).get("kind") == "run-guest-preparation"
                              else "Поиск местных сборок отменён." if (job_data or {}).get("kind") == "run-snapshot-candidates"
                              else "Проверка выбранной сборки отменена. Текущий выбор сохранён." if (job_data or {}).get("kind") == "run-snapshot-candidate-recheck"
                              else "Установка отменена. Уже установленные группы сохранены.")
@@ -1680,10 +1845,24 @@ class App:
             finally:
                 remove_cancel()
 
-        with self.lifecycle_lock:
-            self.scope.check()
-            thread = threading.Thread(target=owned_worker, daemon=True, name="blockharbor-operation")
-            thread.start()
+        thread = None
+        try:
+            with self.lifecycle_lock:
+                self.scope.check()
+                thread = threading.Thread(target=owned_worker, daemon=True, name="blockharbor-operation")
+                thread.start()
+        except BaseException:
+            # A failed thread creation has no worker to publish completion or
+            # unregister its parent callback. Do not leave this window busy.
+            # If a child actually started, its owned lifetime remains in charge.
+            if thread is None or thread.ident is None:
+                with self.jobs_lock:
+                    if self.job["id"] == jid:
+                        self.job.update(ok=False, busy=False, cancellable=False, message="Операция не удалась.")
+                        if self.catalog_scope is operation_scope:
+                            self.catalog_scope = None
+                remove_cancel()
+            raise
         return {"job": jid}
 
     def save_appearance(self, params, uploaded):
@@ -1847,6 +2026,12 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "startRunGuestPreparation":
+            return self.start_run_guest_preparation(p)
+        if action == "resumeRunGuestPreparation":
+            return self.resume_run_guest_preparation(p)
+        if action == "cancelRunGuestPreparation":
+            return self.cancel_run_guest_preparation(p)
         if action in {"getRunSharedInputs", "saveRunSharedInputs"}:
             if self.run_snapshots is None:
                 raise ValueError("Выбор общих файлов доступен в development-сборке.")
@@ -2376,10 +2561,20 @@ class App:
                 raise ValueError("Запланировано обновление лаунчера. Отмени его в «Настройки → Загрузки и обновления» перед новым запуском игры.")
 
             pro = s.profile(p["id"])
+            guest_id = p.get("guestPreparationId")
+            if "guestPreparationId" in p:
+                if (self.guest_preparations is None or not isinstance(guest_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{32}", guest_id)):
+                    raise ValueError("Выбери завершённую подготовку для запуска с проверкой.")
+                # Validate authority before queuing any launch work. The worker
+                # reads it again after waiting for the common operation lock.
+                self.guest_preparations.for_launch(guest_id, pro["id"])
             allow_without_steam = e4steam.notice_permission(p)
             if pro["id"] in self.care.recovery_errors:
                 raise ValueError(self.care.recovery_errors[pro["id"]])
             mode = s.get("mode", "local")
+            if guest_id is not None and mode not in {"local", "direct"}:
+                raise ValueError("Запуск гостевой сборки с проверкой предназначен для встроенного режима.")
             if pro["loader"] in ("bta", "cleanroom") and mode == "prism":
                 raise ValueError("Этот профиль запускается встроенным движком BlockHarbor. Выбери локальный или прямой режим запуска в настройках; Prism для него не нужен.")
             session = self.account
@@ -2392,12 +2587,22 @@ class App:
             # A queued launch keeps one identity even if another window logs
             # out, renames the account or changes the launch mode meanwhile.
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
+            guest_manifest = None
 
             def play(status):
+                nonlocal guest_manifest
                 # Re-read after waiting for another launcher's file operation.
                 pro.update(s.profile(pro["id"]))
                 if pro["id"] in self.care.recovery_errors:
                     raise ValueError(self.care.recovery_errors[pro["id"]])
+                if guest_id is not None:
+                    from launcher import run_candidates
+                    selected = self.guest_preparations.for_launch(guest_id, pro["id"])
+                    guest_manifest = selected["manifest"]
+                    status("Проверяем сохранённый состав перед игровым запуском…")
+                    run_candidates.recheck(s, guest_manifest, pro["id"],
+                                           busy=self._snapshot_preparation_busy, status=status)
+                    lifecycle.check()
                 source = s.folder(pro["id"]).resolve()
                 run_id = self.coordinator.claim(pro["id"], concurrent=True)
                 try:
@@ -2484,7 +2689,9 @@ class App:
                                 self._finish_prism_wait(run_id)
                     return "Запуск передан Prism. При первом входе заверши настройку аккаунта."
                 cache = s.root / "game-cache"
-                installed = game.install(pro["version"], pro["loader"], cache, folder, status)
+                installed = game.install(pro["version"], pro["loader"], cache, folder, status,
+                                         **({"required_loader_version": guest_manifest["runtime"]["loaderVersion"]}
+                                            if guest_manifest is not None else {}))
                 launch_options = {}
                 if self.run_snapshots is not None:
                     from launcher import run_shared_inputs
@@ -2500,6 +2707,7 @@ class App:
                         "capture": lambda value: self.run_snapshots.capture(
                             run_id, pro["id"], slot, value,
                             shared_paths=run_shared_inputs.selected(self.store, pro["id"]), status=status,
+                            **({"required_manifest": guest_manifest} if guest_manifest is not None else {}),
                         ),
                     }
                     execution_factory = self._execution_factory(prepared, run_id, pro["id"], slot)
@@ -2531,7 +2739,10 @@ class App:
                 self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
                 return f"Запущен Minecraft {pro['version']} · {pro['name']} · окно {slot + 1}."
 
-            return self.start_job(play, profile=pro["id"], job_data={"action": "play", "profileId": pro["id"]}, allow_running=True)
+            return self.start_job(play, profile=pro["id"],
+                                  job_data={"action": "play", "profileId": pro["id"],
+                                            **({"guestPreparationId": guest_id} if guest_id is not None else {})},
+                                  allow_running=True)
         elif action in {"folder", "gameRunsFolder"}:
             s.profile(p["id"])
             folder = s.folder(p["id"]) if action == "folder" else game_runs.profile_directory(s.root, p["id"])

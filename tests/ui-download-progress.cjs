@@ -615,3 +615,28 @@ test("search-copy cancellation failure and late replies never cancel a replaceme
   ]);
   assert.deepEqual(h.searchCopyCancellationIntents, ["search-copy-a", "search-copy-a", "search-copy-b"]);
 });
+
+test('guest preparation progress follows its durable operation and ignores unrelated transfer counters', async () => {
+  const h = harness(), operationId = '7'.repeat(32);
+  const job = snapshot({id: 'guest-a', kind: 'run-guest-preparation', operationId, busy: true, cancellable: true,
+    message: 'Подготавливаем Minecraft', contentTransfers: {tasks: [transfer()]}});
+  h.ui.observe(job);
+  assert.equal(h.fields['[data-download-title]'].textContent, 'Подготовка гостевой сборки');
+  assert.equal(h.fields['[data-download-message]'].textContent, job.message);
+  assert.equal(h.fields.progress.value, undefined);
+  await h.click('[data-download-cancel]'); await h.click('[data-download-cancel]');
+  assert.deepEqual(h.calls, [{action: 'cancelRunGuestPreparation', params: {operationId}}]);
+  h.ui.observe({...job, busy: false, contentTransfers: {tasks: []}});
+  assert.equal(h.panel.hidden, true); assert.deepEqual(h.navigations, []);
+});
+
+test('guest progress rejects a malformed operation and a failed cancel remains explicitly retryable', async () => {
+  const h = harness(), operationId = '8'.repeat(32);
+  const job = snapshot({id: 'guest-a', kind: 'run-guest-preparation', operationId, busy: true, cancellable: true});
+  h.ui.observe({...job, operationId: '../foreign'});
+  assert.equal(h.fields['[data-download-cancel]'].hidden, true);
+  h.ui.observe(job); h.act = async () => {throw Error('Unavailable');};
+  await h.click('[data-download-cancel]'); assert.equal(h.fields['[data-download-cancel]'].disabled, false);
+  h.act = async () => ({operationId, cancelRequested: true}); await h.click('[data-download-cancel]');
+  assert.equal(h.calls.length, 2); assert.equal(h.notices.length, 1);
+});

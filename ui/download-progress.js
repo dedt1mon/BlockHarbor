@@ -77,6 +77,14 @@ function bhDownloadProgressHtml(parts, ...values) {
     return result;
   }
   function describe(job) {
+    if (job?.busy && job.kind === "run-guest-preparation") return {
+      title: bhDownloadProgressText("Подготовка гостевой сборки"),
+      message: job.message || bhDownloadProgressText("Подготовка…"),
+      metric: "", summary: "", value: null, maximum: 1, details: "",
+      cancel: (job.cancellable || job.cancelRequested) && typeof job.operationId === "string" && /^[a-f0-9]{32}$/.test(job.operationId)
+        ? {type: "run-guest-preparation", id: job.id, operationId: job.operationId,
+          label: bhDownloadProgressText("Отменить подготовку"), requested: Boolean(job.cancelRequested)} : null,
+    };
     if (job?.busy && job.kind === "run-snapshot-candidate-recheck") return {
       title: bhDownloadProgressText("Проверка выбранной сборки"),
       message: job.message || bhDownloadProgressText("Проверяем выбранную сборку…"),
@@ -231,6 +239,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (job?.busy && job.kind === "run-snapshot-candidates") targets.add("run-snapshot-candidates:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-candidate-recheck") targets.add("run-snapshot-candidate-recheck:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-prepare") targets.add("run-snapshot-prepare:" + job.id);
+    if (job?.busy && job.kind === "run-guest-preparation") targets.add("run-guest-preparation:" + job.id);
     for (const key of requestedCancellations) if (!targets.has(key)) requestedCancellations.delete(key);
     if (job?.id && !job.busy) remembered.delete(job.id);
     paint();
@@ -253,6 +262,12 @@ function bhDownloadProgressHtml(parts, ...values) {
     try {
       if (operation.type === "import") {
         if (importTask?.id === operation.id) await importTask.cancel?.();
+        return;
+      }
+      if (operation.type === "run-guest-preparation") {
+        await act("cancelRunGuestPreparation", {operationId: operation.operationId});
+        requestedCancellations.add(key);
+        await tick();
         return;
       }
       const jobAction = operation.type === "catalog" ? "cancelCatalogInstall"

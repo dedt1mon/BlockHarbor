@@ -235,6 +235,8 @@ function observeProgress(job) {
   observeBuildRequests(job);
   updateRunSnapshotRecoveryState(job);
   updateRunSnapshotPreparationState(job);
+  updateRunGuestPreparationsState(job);
+  if (pendingRunGuestPreparation && job?.id && job.id !== pendingRunGuestPreparation.id) pendingRunGuestPreparation = null;
   if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) {
     const previous = pendingRunSnapshotCopy;
     pendingRunSnapshotCopy = null;
@@ -829,6 +831,190 @@ let runSnapshotPreparationSubmission = false, pendingRunSnapshotPreparation = nu
 let runSnapshotCandidateRecheckSubmission = false, pendingRunSnapshotCandidateRecheck = null;
 let runSnapshotRecoverySignature = "";
 let runSnapshotPreparationSignature = "";
+let runGuestPreparationSubmission = false, pendingRunGuestPreparation = null;
+let runGuestPreparationSignature = "";
+function hasRunGuestPreparations() {
+  return hasRunSnapshots() && state.runSnapshots.guestPreparation === "durable-local-v1";
+}
+function runGuestPreparationCapability(value) {
+  return hasRunGuestPreparations() && value && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length === 2 && typeof value.available === "boolean" &&
+    typeof value.message === "string" && Array.from(value.message).length <= 300 &&
+    !/[\u0000-\u001f\u007f]/.test(value.message) ? value : null;
+}
+function runGuestPreparationsValue(value = state?.runGuestPreparations) {
+  const empty = {format: "BlockHarborGuestPreparations/1", busy: false, items: []};
+  if (!hasRunGuestPreparations() || value === undefined) return empty;
+  const bad = () => ({...empty, busy: true, error: true});
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const keys = (item, names) => object(item) && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key));
+  const text = (item, limit, minimum = 0) => typeof item === "string" && Array.from(item).length >= minimum &&
+    Array.from(item).length <= limit && !/[\u0000-\u001f\u007f]/.test(item);
+  const id = item => typeof item === "string" && /^[a-f0-9]{32}$/.test(item);
+  if (!keys(value, ["format", "busy", "items"]) || value.format !== empty.format || typeof value.busy !== "boolean" ||
+      !Array.isArray(value.items) || value.items.length > 32) return bad();
+  const seen = new Set();
+  for (const item of value.items) {
+    if (!keys(item, ["operationId", "profileId", "name", "sourceSnapshotId", "runtime", "mode", "stage", "status",
+      "canResume", "canCancel", "canLaunch", "allowCatalog", "message"]) || !id(item.operationId) || seen.has(item.operationId) ||
+      !id(item.profileId) || !text(item.name, 48, 1) || !item.name.trim() ||
+      typeof item.sourceSnapshotId !== "string" || !/^[a-f0-9]{64}$/.test(item.sourceSnapshotId) ||
+      !["existing", "copy"].includes(item.mode) || !["reserved", "copying", "preparing", "verifying", "ready", "cancelled"].includes(item.stage) ||
+      !["pending", "busy", "cancelling", "blocked", "ready", "cancelled"].includes(item.status) ||
+      ![item.canResume, item.canCancel, item.canLaunch, item.allowCatalog].every(flag => typeof flag === "boolean") ||
+      item.mode === "existing" && item.allowCatalog || !text(item.message, 300) ||
+      !keys(item.runtime, ["minecraft", "loader", "loaderVersion", "installedId"]) || !text(item.runtime.minecraft, 150, 1) ||
+      !["vanilla", "fabric", "quilt", "forge", "neoforge"].includes(item.runtime.loader) || !text(item.runtime.installedId, 150, 1) ||
+      !(text(item.runtime.loaderVersion, 150, 1) || item.runtime.loader === "vanilla" && item.runtime.loaderVersion === null) ||
+      item.canLaunch && (item.status !== "ready" || item.stage !== "ready" || !id(item.profileId)) ||
+      item.status === "ready" && (item.stage !== "ready" || item.canResume || item.canCancel) ||
+      item.status === "cancelled" && (item.stage !== "cancelled" || item.canResume || item.canCancel || item.canLaunch) ||
+      item.status === "cancelling" && item.canResume) return bad();
+    seen.add(item.operationId);
+  }
+  return value;
+}
+function runGuestPreparationBusy() {
+  return runGuestPreparationSubmission || Boolean(pendingRunGuestPreparation);
+}
+function runGuestPreparationsMarkup(preparations = runGuestPreparationsValue()) {
+  if (preparations.error) return '<p class="note" role="status">' + esc(bhAppText("Не удалось прочитать состояние подготовки гостевых сборок.")) + '</p>';
+  if (!preparations.items.length) return "";
+  const stageLabels = {reserved: "Подготовка ожидает продолжения", copying: "Подготавливаем выбранные файлы", preparing: "Подготавливаем Minecraft",
+    verifying: "Проверяем готовую сборку", ready: "Подготовка завершена", cancelled: "Подготовка отменена"};
+  const statusLabels = {pending: "Можно продолжить подготовку", busy: "Подготовка выполняется", cancelling: "Отмена не завершена",
+    blocked: "Нужна проверка данных", ready: "Выбранные файлы проверены", cancelled: "Подготовка отменена"};
+  return '<section class="run-guest-preparations" aria-labelledby="runGuestPreparationsTitle"><h4 id="runGuestPreparationsTitle">' +
+    esc(bhAppText("Подготовка гостевых сборок")) + '</h4>' + preparations.items.map(item => {
+      const waiting = runGuestPreparationSubmission || Boolean(state.job?.busy && state.job.operationId !== item.operationId);
+      const cancelling = state.job?.busy && state.job.operationId === item.operationId && state.job.cancelRequested;
+      const ready = item.canLaunch && state.profiles?.some(profile => profile.id === item.profileId);
+      const launchDisabled = waiting || preparations.busy || state.job?.busy || selectingBuild || playSubmission || pendingPlayJob ||
+        state.preparingProfiles?.includes(item.profileId) || runGuestPreparationBusy();
+      return '<article class="run-copy-recovery-item run-guest-preparation" data-run-guest-operation="' + item.operationId + '"><strong>' +
+        esc(item.name) + '</strong><p class="run-snapshot-meta">' + esc(runSnapshotRuntime(item)) + '</p><p><strong>' +
+        esc(bhAppText(stageLabels[item.stage])) + '</strong> · ' + esc(bhAppText(statusLabels[item.status])) + '</p>' +
+        (item.message ? '<p class="note" role="status">' + esc(bhAppText(item.message)) + '</p>' : '') +
+        (item.mode === "copy" ? '<p class="note">' + esc(bhAppText(item.allowCatalog ? "Продолжение может получить недостающие моды с Modrinth."
+          : "Подготовка использует местные файлы модов.")) + '</p>' : '') +
+        (ready ? '<p class="note">' + esc(bhAppText("«Запустить с проверкой» ещё раз сверит выбранный состав перед запуском Minecraft. Обычная кнопка «Играть» сохраняет прежний режим.")) + '</p>' : '') +
+        '<div class="actions">' + (item.canResume ? '<button type="button" class="btn" data-run-guest-resume="' + item.operationId + '"' +
+          (waiting || preparations.busy || state.job?.busy || runGuestPreparationBusy() ? ' disabled' : '') + '>' + ic("play") + esc(bhAppText("Продолжить")) + '</button>' : '') +
+        (item.canCancel ? '<button type="button" class="btn" data-run-guest-cancel="' + item.operationId + '"' + (waiting || cancelling ? ' disabled' : '') + '>' +
+          ic("close") + esc(bhAppText(item.status === "cancelling" ? "Завершить отмену" : "Отменить подготовку")) + '</button>' : '') +
+        (ready ? '<button type="button" class="btn" data-run-guest-select="' + item.operationId + '"' +
+          (launchDisabled || state.active === item.profileId ? ' disabled' : '') + '>' + ic("check") + esc(bhAppText(state.active === item.profileId ? "Сборка выбрана" : "Выбрать сборку")) +
+          '</button><button type="button" class="btn main" data-run-guest-play="' + item.operationId + '"' + (launchDisabled ? ' disabled' : '') + '>' +
+          ic("play") + esc(bhAppText("Запустить с проверкой")) + '</button>' : '') + '</div></article>';
+    }).join("") + '</section>';
+}
+function updateRunGuestPreparationsState(job) {
+  if (!hasRunGuestPreparations()) return;
+  if (job && Object.hasOwn(job, "runGuestPreparations")) state.runGuestPreparations = job.runGuestPreparations;
+  const preparations = runGuestPreparationsValue();
+  const signature = JSON.stringify([preparations, state.active, state.job?.id, state.job?.busy, state.job?.operationId, state.job?.cancelRequested,
+    selectingBuild, playSubmission, pendingPlayJob, runGuestPreparationSubmission, pendingRunGuestPreparation?.id,
+    state.profiles?.map(profile => profile.id), state.preparingProfiles]);
+  if (signature === runGuestPreparationSignature) return;
+  runGuestPreparationSignature = signature;
+  const host = document.querySelector('[data-run-guest-preparations-root]');
+  if (view === "friends" && host) host.innerHTML = runGuestPreparationsMarkup(preparations);
+}
+async function requestRunGuestPreparation(action, data, ui = {}) {
+  if (!hasRunGuestPreparations() || runGuestPreparationBusy() || state.job?.busy || selectingBuild ||
+      runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      pendingRunSnapshotCopy || pendingRunSnapshotCandidates) return;
+  runGuestPreparationSubmission = true;
+  updateRunSnapshotCopyButtons();
+  try { return await runJob(action, data, ui); }
+  finally { runGuestPreparationSubmission = false; updateRunSnapshotCopyButtons(); }
+}
+async function resumeRunGuestPreparation(operationId) {
+  const value = runGuestPreparationsValue(), item = value.items.find(row => row.operationId === operationId);
+  if (value.busy || !item?.canResume) return;
+  try { await requestRunGuestPreparation("resumeRunGuestPreparation", {operationId}); }
+  catch (error) { notice(error.message || bhAppText("Не удалось продолжить подготовку гостевой сборки."), true); }
+}
+async function cancelRunGuestPreparation(operationId) {
+  const item = runGuestPreparationsValue().items.find(row => row.operationId === operationId);
+  if (!hasRunGuestPreparations() || !item?.canCancel || runGuestPreparationSubmission ||
+      state.job?.busy && (state.job.operationId !== operationId || state.job.cancelRequested)) return;
+  runGuestPreparationSubmission = true;
+  updateRunSnapshotCopyButtons();
+  const generation = acceptedJobGeneration;
+  try {
+    const reply = await act("cancelRunGuestPreparation", {operationId});
+    if (!reply || Array.isArray(reply) || reply.operationId !== operationId || typeof reply.cancelRequested !== "boolean" ||
+        Object.keys(reply).length !== 2 + Number(Object.hasOwn(reply, "job")) + Number(Object.hasOwn(reply, "ok")) ||
+        Object.keys(reply).some(key => !["operationId", "job", "cancelRequested", "ok"].includes(key)) ||
+        Object.hasOwn(reply, "ok") && reply.ok !== true ||
+        Object.hasOwn(reply, "job") && (!reply.cancelRequested || typeof reply.job !== "string" || !/^[a-f0-9]{10}$/.test(reply.job)))
+      throw Error(bhAppText("Не удалось отменить подготовку гостевой сборки."));
+    if (generation !== acceptedJobGeneration) return;
+    if (reply.job) {
+      acceptedJobGeneration++;
+      lastJob = reply.job;
+      pendingRunGuestPreparation = {id: reply.job, operationId};
+      window.DownloadProgressUI?.remember(reply.job, "cancelRunGuestPreparation");
+    }
+    await refresh();
+    await tick();
+  } catch (error) { notice(error.message || bhAppText("Не удалось отменить подготовку гостевой сборки."), true); }
+  finally { runGuestPreparationSubmission = false; updateRunSnapshotCopyButtons(); }
+}
+async function useRunGuestPreparation(operationId, play = false) {
+  const preparations = runGuestPreparationsValue(), item = preparations.items.find(row => row.operationId === operationId);
+  if (!item?.canLaunch || preparations.busy || state.job?.busy || runGuestPreparationBusy() || selectingBuild || playSubmission || pendingPlayJob ||
+      !state.profiles?.some(profile => profile.id === item.profileId)) return;
+  const profileId = item.profileId, snapshotId = item.sourceSnapshotId, navigation = navigationRequest, selected = state.active;
+  const intent = ++buildSelectionIntent;
+  const current = () => hasRunGuestPreparations() && view === "friends" && navigationRequest === navigation && buildSelectionIntent === intent &&
+    !$("#dialog").open && !state.job?.busy && !selectingBuild && !runGuestPreparationsValue().busy &&
+    state.active === selected && runGuestPreparationsValue().items.some(row => row.operationId === operationId && row.profileId === profileId &&
+      row.sourceSnapshotId === snapshotId && row.canLaunch);
+  if (play) return startPlayRequest(profileId, {guestPreparationId: operationId, isCurrent: current});
+  selectingBuild = true;
+  updatePlayButtons();
+  updateRunSnapshotCopyButtons();
+  try { await act("select", {id: profileId}); await refresh(); }
+  catch (error) { notice(error.message || bhAppText("Не удалось выбрать сборку."), true); }
+  finally { selectingBuild = false; updatePlayButtons(); updateRunSnapshotCopyButtons(); }
+}
+function showRunGuestCopy(searchJob, snapshotId, sourceRow) {
+  if (!hasRunGuestPreparations() || state.job?.busy || runGuestPreparationBusy()) return;
+  const profile = state.profiles?.find(value => value.id === sourceRow.profile);
+  const name = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
+  modal(bhAppText("Подготовка гостевой сборки"), '<form id="runGuestCopyForm" class="stack run-snapshot-copy"><p>' +
+    esc(runSnapshotLabel(sourceRow)) + '<br>' + esc(runSnapshotRuntime(sourceRow)) + '</p><label>' + esc(bhAppText("Название сборки")) +
+    '<input name="copyName" class="field" maxlength="48" required value="' + esc(name) + '"></label><p class="note">' + esc(runSnapshotCopyNotice()) +
+    '</p><p class="note">' + esc(bhAppText("Будут созданы отдельная сборка и файлы Minecraft. Игра сама не запустится.")) + '</p>' +
+    runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' + ic("download") +
+    esc(bhAppText("Создать и подготовить")) + '</button></div><p data-run-guest-status role="status" aria-live="polite"></p></form>', {contentSized: true});
+  const form = $("#runGuestCopyForm"), dialog = $("#dialog"), navigation = navigationRequest;
+  const input = form.querySelector('[name="copyName"]'), consent = form.querySelector('[name="allowCatalog"]');
+  const submit = form.querySelector('[type="submit"]'), output = form.querySelector('[data-run-guest-status]');
+  let accepted = false;
+  const current = () => hasRunGuestPreparations() && form.isConnected && dialog.open && $("#runGuestCopyForm") === form &&
+    navigationRequest === navigation && view === "friends";
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || accepted || submit.disabled || runGuestPreparationBusy()) return;
+    const chosenName = input.value.trim(), allowCatalog = consent?.checked === true;
+    try {
+      if (!chosenName || Array.from(chosenName).length > 48 || /[\u0000-\u001f\u007f]/.test(chosenName))
+        throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
+      if (allowCatalog && !hasRunSnapshotCatalogCopy()) throw Error(bhAppText("Загрузка с Modrinth недоступна. Обнови список запусков."));
+      submit.disabled = true; input.disabled = true; if (consent) consent.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      await requestRunGuestPreparation("startRunGuestPreparation", {searchJob, snapshotId, mode: "copy", name: chosenName, allowCatalog}, {
+        accepted: () => { accepted = true; if (current()) output.textContent = bhAppText("Подготовка сохранена. Её состояние показано во «Друзьях»."); },
+      });
+    } catch (error) { if (current()) output.textContent = error.message || bhAppText("Не удалось начать подготовку гостевой сборки."); }
+    finally {
+      if (current()) { submit.disabled = accepted; input.disabled = accepted; if (consent) consent.disabled = accepted; submit.removeAttribute("aria-busy"); }
+    }
+  });
+}
 function hasRunSnapshotCopies() {
   return hasRunSnapshots() && state.runSnapshots.preparation === "local-copy-v1";
 }
@@ -968,7 +1154,7 @@ async function showRunSharedInputs() {
   await load();
 }
 function runSnapshotPreparationBusy() {
-  return runSnapshotPreparationSubmission || Boolean(pendingRunSnapshotPreparation);
+  return runSnapshotPreparationSubmission || Boolean(pendingRunSnapshotPreparation) || runGuestPreparationBusy();
 }
 function runSnapshotCandidateRecheckBusy() {
   return runSnapshotCandidateRecheckSubmission || Boolean(pendingRunSnapshotCandidateRecheck);
@@ -1156,6 +1342,12 @@ function runSnapshotCopyNotice() {
   return bhAppText("В новую сборку попадут моды и явно выбранные общие файлы. Миры не переносятся. Полная совместимость игры не подтверждена.");
 }
 function updateRunSnapshotCopyButtons() {
+  updateRunGuestPreparationsState();
+  for (const button of document.querySelectorAll('[data-run-guest-copy], [data-run-guest-existing]')) {
+    button.disabled = button.dataset.runGuestAccepted === "1" || !hasRunGuestPreparations() || selectingBuild ||
+      runSnapshotPreparationBusy() || runSnapshotCandidateRecheckBusy() || runSnapshotCopySubmission ||
+      runSnapshotCandidatesSubmission || Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state.job?.busy);
+  }
   const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
   for (const button of document.querySelectorAll('[data-run-snapshot-copy]')) {
     const row = rows.get(button.dataset.runSnapshotCopy);
@@ -1228,6 +1420,7 @@ function runSnapshotsPanel() {
       '<button type="button" class="btn" data-act="runSharedInputsUI"' + (state.job?.busy ? ' disabled' : '') + '>' +
       ic("folder") + esc(bhAppText("Общие файлы сборки")) + '</button>' : '') + '</div></div>' +
     '<div data-run-snapshot-preparation-root>' + runSnapshotPreparationMarkup() + '</div>' +
+    '<div data-run-guest-preparations-root>' + runGuestPreparationsMarkup() + '</div>' +
     '<div data-run-copy-recovery-root>' + runSnapshotRecoveryMarkup() + '</div>' +
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
       esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
@@ -1457,7 +1650,7 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
 function runSnapshotCandidatesNotice() {
   return bhAppText("Проверяются текущие выбранные файлы местных сборок. Результат относится к моменту проверки; полная совместимость игры и мира не подтверждена.");
 }
-function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "") {
+function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "", guestPreparation = null) {
   const bad = () => { throw Error(bhAppText("Не удалось прочитать результат поиска сборок.")); };
   const object = value => value && typeof value === "object" && !Array.isArray(value);
   const keys = (value, names) => object(value) && Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value, name));
@@ -1471,6 +1664,7 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "") {
       !Array.isArray(report.rows) || report.rows.length !== report.profileCount) bad();
   if (searchJob !== "" && (typeof searchJob !== "string" || !/^[a-f0-9]{10}$/.test(searchJob))) bad();
   const canSelect = hasRunSnapshotCandidateSelection() && searchJob !== "";
+  const canGuest = Boolean(searchJob && runGuestPreparationCapability(guestPreparation)?.available);
   const ids = new Set(), categories = ["missing", "extra", "changed"];
   const captions = {missing: bhAppText("Недостающих файлов"), extra: bhAppText("Лишних файлов"), changed: bhAppText("Изменённых файлов")};
   const runtimeLabels = {minecraft: "Minecraft", loader: bhAppText("Загрузчик"),
@@ -1527,15 +1721,18 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "") {
       (details ? '<details class="run-candidate-details"><summary>' + esc(bhAppText("Показать различия файлов")) +
         '</summary>' + details + (row.detailsTruncated ? '<p class="note">' + esc(bhAppText("Показана часть имён. Числа учитывают все найденные различия.")) + '</p>' : '') + '</details>'
         : row.detailsTruncated ? '<p class="note">' + esc(bhAppText("Показана часть имён. Числа учитывают все найденные различия.")) + '</p>' : '') +
-      (canSelect && row.compositionMatch === "exact" ? '<div class="actions run-candidate-actions"><button type="button" class="btn" data-run-candidate-select="' +
+      ((canSelect || canGuest) && row.compositionMatch === "exact" ? '<div class="actions run-candidate-actions"><button type="button" class="btn" ' +
+        (canGuest ? 'data-run-guest-existing' : 'data-run-candidate-select') + '="' +
         row.profileId + '" data-search-job="' + searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("check") +
-        esc(bhAppText("Проверить и выбрать")) + '</button></div>' : '') + '</li>';
+        esc(bhAppText(canGuest ? "Подготовить к запуску" : "Проверить и выбрать")) + '</button></div>' : '') + '</li>';
   }).join("");
   const matches = report.rows.filter(row => row.compositionMatch === "exact").length;
   return '<div class="run-candidates-summary"><span>' + esc(bhAppText("Проверено сборок:")) + ' <strong>' + report.profileCount +
     '</strong></span><span>' + esc(bhAppText("Совпадений выбранных файлов:")) + ' <strong>' + matches + '</strong></span></div>' +
-    (!matches && searchJob && hasRunSnapshotCandidateCopy() ? '<div class="actions run-candidate-actions"><button type="button" class="btn" data-run-search-copy="1" data-search-job="' +
-      searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("copy") + esc(bhAppText("Создать отдельную сборку")) + '</button></div>' : '') +
+    (!matches && searchJob && (hasRunSnapshotCandidateCopy() || canGuest) ? '<div class="actions run-candidate-actions"><button type="button" class="btn" ' +
+      (canGuest ? 'data-run-guest-copy' : 'data-run-search-copy') + '="1" data-search-job="' +
+      searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("copy") + esc(bhAppText(canGuest ? "Создать и подготовить" : "Создать отдельную сборку")) + '</button></div>' : '') +
+    (runGuestPreparationCapability(guestPreparation)?.message ? '<p class="note">' + esc(bhAppText(guestPreparation.message)) + '</p>' : '') +
     (rows ? '<ul class="run-candidate-list">' + rows + '</ul>' : '<p>' + esc(bhAppText("Местных сборок пока нет.")) + '</p>');
 }
 function runSnapshotCandidateRecheckValue(job, pending) {
@@ -1593,8 +1790,9 @@ function showRunSnapshotCandidates(runId, snapshotId) {
         status.textContent = job.message || bhAppText("Поиск сборок отменён.");
         return;
       }
-      output.innerHTML = runSnapshotCandidatesMarkup(job.candidateSearch, snapshotId, job.id);
-      searchResult = {job: job.id, exact: new Set(job.candidateSearch.rows.filter(value => value.compositionMatch === "exact").map(value => value.profileId))};
+      output.innerHTML = runSnapshotCandidatesMarkup(job.candidateSearch, snapshotId, job.id, job.guestPreparation);
+      searchResult = {job: job.id, exact: new Set(job.candidateSearch.rows.filter(value => value.compositionMatch === "exact").map(value => value.profileId)),
+        guest: runGuestPreparationCapability(job.guestPreparation)?.available === true, accepted: false};
       output.hidden = false;
       status.textContent = bhAppText("Поиск сборок завершён.");
     } catch (error) { status.textContent = error.message; }
@@ -1631,6 +1829,30 @@ function showRunSnapshotCandidates(runId, snapshotId) {
   };
   form.addEventListener("submit", search);
   form.addEventListener("click", async event => {
+    const guest = event.target.closest('[data-run-guest-copy], [data-run-guest-existing]');
+    if (guest && (guest.dataset.runGuestCopy || guest.dataset.runGuestExisting)) {
+      event.preventDefault();
+      if (guest.disabled || !current() || !searchResult?.guest || searchResult.accepted || runSnapshotPreparationBusy() ||
+          state.job?.busy || selectingBuild || guest.dataset.searchJob !== searchResult.job || guest.dataset.snapshotId !== snapshotId) return;
+      if (guest.dataset.runGuestCopy === "1") {
+        if (!searchResult.exact.size) showRunGuestCopy(searchResult.job, snapshotId, row);
+        return;
+      }
+      const profileId = guest.dataset.runGuestExisting;
+      if (!searchResult.exact.has(profileId)) return;
+      const boundSearch = searchResult;
+      guest.disabled = true;
+      try {
+        await requestRunGuestPreparation("startRunGuestPreparation", {searchJob: boundSearch.job, snapshotId, mode: "existing", profileId}, {
+          accepted: () => { boundSearch.accepted = true; if (current() && searchResult === boundSearch) {
+            guest.dataset.runGuestAccepted = "1";
+            status.textContent = bhAppText("Подготовка сохранена. Её состояние показано во «Друзьях».");
+          } },
+        });
+      } catch (error) { if (current()) status.textContent = error.message || bhAppText("Не удалось начать подготовку гостевой сборки."); }
+      finally { if (current() && searchResult === boundSearch) guest.disabled = boundSearch.accepted; }
+      return;
+    }
     const copy = event.target.closest('[data-run-search-copy]');
     if (copy?.dataset.runSearchCopy === "1") {
       event.preventDefault();
@@ -2331,10 +2553,40 @@ function createBox(preferredLoader = "forge") {
   loadBuildSteamNote(form);
   loadReleases();
 }
+async function startPlayRequest(id, {guestPreparationId = null, isCurrent = () => state.active === id && view === "home"} = {}) {
+  if (playSubmission || pendingPlayJob || selectingBuild || state.job?.busy || state.preparingProfiles?.includes(id) ||
+      !state.profiles?.some(profile => profile.id === id) || !isCurrent()) return;
+  playSubmission = true;
+  updatePlayButtons();
+  updateRunSnapshotCopyButtons();
+  try {
+    await window.LanguageUI?.flushPending();
+    await window.SettingsUI?.flushSettings();
+    await window.ProfileUI?.flushProfile();
+    if (!isCurrent()) return;
+    const confirmation = await confirmSteamCompatibility({id}, {isCurrent});
+    if (!confirmation || !isCurrent()) return;
+    return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam,
+      ...(guestPreparationId ? {guestPreparationId} : {})});
+  } finally { playSubmission = false; updatePlayButtons(); updateRunSnapshotCopyButtons(); }
+}
 async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const requestGeneration = acceptedJobGeneration;
   const j = await act(action, data);
+  const guestPreparation = ["startRunGuestPreparation", "resumeRunGuestPreparation"].includes(action);
+  if (guestPreparation) {
+    if (!j || Array.isArray(j) || Object.keys(j).length !== 3 ||
+        typeof j.operationId !== "string" || !/^[a-f0-9]{32}$/.test(j.operationId) ||
+        !(j.job === null || typeof j.job === "string" && /^[a-f0-9]{10}$/.test(j.job)) || typeof j.replayed !== "boolean" ||
+        action === "resumeRunGuestPreparation" && j.operationId !== data.operationId)
+      throw Error(bhAppText("Не удалось начать подготовку гостевой сборки."));
+    ui.accepted?.(j);
+    if (requestGeneration !== acceptedJobGeneration) return j.job;
+    // The intent survives even when its worker was not accepted. Replay and
+    // a null job only refresh durable cards; they never resume the work.
+    if (j.replayed || j.job === null) { await refresh(); return j.job; }
+  }
   if (action === "createRunSnapshotSearchCopy") {
     if (!j || Array.isArray(j) || Object.keys(j).length !== 3 ||
         typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job) ||
@@ -2363,6 +2615,7 @@ async function runJob(action, data = {}, ui = {}) {
   }
   acceptedJobGeneration++;
   lastJob = j.job;
+  pendingRunGuestPreparation = guestPreparation ? {id: j.job, operationId: j.operationId} : null;
   window.DownloadProgressUI?.remember(j.job, action);
   if (action === "createRunSnapshotSearchCopy") {
     pendingRunSnapshotCopy = {id: j.job, copyId: j.copyId, snapshotId: data.snapshotId, searchJob: data.searchJob,
@@ -2479,7 +2732,7 @@ async function tick(wake = false) {
     if (j.busy) {
       lastJob = j.id;
       notice(j.message, false, true);
-    } else if (j.id && (lastJob === j.id || pendingRunSnapshotCopy?.id === j.id || pendingRunSnapshotCandidates?.id === j.id || pendingRunSnapshotPreparation?.id === j.id || pendingRunSnapshotCandidateRecheck?.id === j.id)) {
+    } else if (j.id && (lastJob === j.id || pendingRunSnapshotCopy?.id === j.id || pendingRunSnapshotCandidates?.id === j.id || pendingRunSnapshotPreparation?.id === j.id || pendingRunSnapshotCandidateRecheck?.id === j.id || pendingRunGuestPreparation?.id === j.id)) {
       // Keep a completed copy pending until its full profile refresh succeeds.
       // A transient /api/state failure must be retryable on the next job poll.
       const firstCompletion = lastJob === j.id;
@@ -2514,6 +2767,7 @@ async function tick(wake = false) {
       finishRunSnapshotCandidates(j);
       finishRunSnapshotPreparation(j);
       await finishRunSnapshotCandidateRecheck(j);
+      if (pendingRunGuestPreparation?.id === j.id) pendingRunGuestPreparation = null;
       if (pendingBuild && j.id === pendingBuild.id) {
         const { form, destination } = pendingBuild;
         pendingBuild = null;
@@ -2597,24 +2851,7 @@ async function dispatch(action) {
     case "openMods":
       kind = "mods";
       return navigateFresh("addons");
-    case "play": {
-      if (playSubmission || pendingPlayJob || selectingBuild || state.job?.busy ||
-          state.preparingProfiles?.includes(state.active)) return;
-      const id = state.active;
-      playSubmission = true;
-      updatePlayButtons();
-      try {
-        await window.LanguageUI?.flushPending();
-        await window.SettingsUI?.flushSettings();
-        await window.ProfileUI?.flushProfile();
-        const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
-        if (!confirmation) return;
-        return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});
-      } finally {
-        playSubmission = false;
-        updatePlayButtons();
-      }
-    }
+    case "play": return startPlayRequest(state.active);
     case "versions":
       return loadReleases(true);
     case "useVanilla": {
@@ -2947,6 +3184,10 @@ document.addEventListener("click", async (e) => {
       return await navigateFresh("addons");
     }
     if (el.dataset.runSnapshotCopy) return showRunSnapshotCopy(el.dataset.runSnapshotCopy, el.dataset.snapshotId);
+    if (el.dataset.runGuestResume) return await resumeRunGuestPreparation(el.dataset.runGuestResume);
+    if (el.dataset.runGuestCancel) return await cancelRunGuestPreparation(el.dataset.runGuestCancel);
+    if (el.dataset.runGuestSelect) return await useRunGuestPreparation(el.dataset.runGuestSelect);
+    if (el.dataset.runGuestPlay) return await useRunGuestPreparation(el.dataset.runGuestPlay, true);
     if (el.dataset.runSnapshotPrepare) return await prepareRunSnapshotCopy(el.dataset.runSnapshotPrepare, el.dataset.snapshotId);
     if (el.dataset.runCopyResume) return await recoverRunSnapshotCopy(el.dataset.runCopyResume);
     if (el.dataset.runCopyDiscard) return await recoverRunSnapshotCopy(el.dataset.runCopyDiscard, true);

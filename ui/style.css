@@ -661,6 +661,9 @@ small,
 .run-copy-recovery h4 { margin: 0 0 12px; font-size: 15px; }
 .run-copy-recovery-item { min-width: 0; padding: 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .run-copy-recovery-item > strong { display: block; }
+.run-guest-preparations { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.run-guest-preparations h4 { margin: 0 0 12px; font-size: 15px; }
+.run-guest-preparation .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: start; }
 .run-copy-recovery-item .run-snapshot-meta { margin: 8px 0; }
 .run-copy-recovery-item .actions { flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 .run-copy-recovery-item .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: start; }

@@ -27,6 +27,7 @@ from .store import KINDS, input_profile
 FORMAT = "BlockHarborCopyOperation/1"
 DEFERRED_SELECTION_FORMAT = "BlockHarborCopyOperation/2"
 CATALOG_FORMAT = "BlockHarborCopyOperation/3"
+WORKFLOW_FORMAT = "BlockHarborCopyOperation/4"
 MAX_PENDING = 32
 MAX_RECEIPTS = 512
 MAX_ENTRIES = run_manifest.MAX_FILES * 24 + 8
@@ -126,7 +127,16 @@ class SnapshotCopies:
                 identity TEXT NOT NULL, PRIMARY KEY(copy_id,path));
             CREATE TABLE IF NOT EXISTS snapshot_copy_cancellations(
                 id TEXT PRIMARY KEY, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS snapshot_copy_workflows(
+                copy_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE,
+                snapshot_id TEXT NOT NULL, name TEXT NOT NULL, allow_catalog INTEGER NOT NULL,
+                phase TEXT NOT NULL, directory_identity TEXT, lock_identity TEXT NOT NULL,
+                retained INTEGER NOT NULL DEFAULT 0);
             """)
+            if "retained" not in {row[1] for row in db.execute("PRAGMA table_info(snapshot_copy_workflows)")}:
+                # A development attempt made by an earlier local build cannot
+                # prove complete cleanup; preserve that uncertainty on upgrade.
+                db.execute("ALTER TABLE snapshot_copy_workflows ADD COLUMN retained INTEGER NOT NULL DEFAULT 1")
 
     @staticmethod
     def _has_schema(db):
@@ -270,7 +280,11 @@ class SnapshotCopies:
             catalog = (isinstance(value, dict) and value.get("format") == CATALOG_FORMAT
                        and set(value) == fields | {"selectOnCommit", "allowCatalog"}
                        and type(value.get("selectOnCommit")) is bool and value.get("allowCatalog") is True)
-            if (not (legacy or deferred or catalog) or value["name"] != row["name"]
+            workflow = (isinstance(value, dict) and value.get("format") == WORKFLOW_FORMAT
+                        and set(value) == fields | {"selectOnCommit", "allowCatalog", "ownerId"}
+                        and value.get("selectOnCommit") is False and type(value.get("allowCatalog")) is bool
+                        and isinstance(value.get("ownerId"), str) and _ID.fullmatch(value["ownerId"]))
+            if (not (legacy or deferred or catalog or workflow) or value["name"] != row["name"]
                     or value["snapshotId"] != row["snapshot_id"]):
                 raise CopyConflict()
             manifest = run_manifest.validate_manifest(value["manifest"])
@@ -288,8 +302,15 @@ class SnapshotCopies:
         row["manifest"] = manifest
         # V2/V3 intentionally fail closed in older readers. Selection and V3's
         # explicit catalogue permission survive recovery in a different window.
-        row["select_on_commit"] = value["selectOnCommit"] if catalog else legacy
-        row["allow_catalog"] = catalog
+        row["select_on_commit"] = value["selectOnCommit"] if catalog or workflow else legacy
+        row["allow_catalog"] = value["allowCatalog"] if workflow else catalog
+        row["workflow_owner"] = value["ownerId"] if workflow else None
+        if workflow:
+            owner = self._workflow(row["id"])
+            if (owner["operation_id"] != row["workflow_owner"] or owner["snapshot_id"] != row["snapshot_id"]
+                    or owner["name"] != row["name"] or bool(owner["allow_catalog"]) != row["allow_catalog"]
+                    or owner["phase"] != "reserved" or owner["lock_identity"] != row["lock_identity"]):
+                raise CopyConflict()
         row["records"] = run_materialize._records(manifest, row["snapshot_id"])
         row["expected"] = {x["path"]: x for x in manifest["files"]}
         for name, value in row["records"].items():
@@ -530,18 +551,22 @@ class SnapshotCopies:
         _checkpoint("cancel-requested", copy_id)
         return {"committed": False, "cancelRequested": True}
 
-    def _reserve(self, snapshot_id, name, copy_id, mutex, *, select_on_commit=True, allow_catalog=False, sources):
+    def _reserve(self, snapshot_id, name, copy_id, mutex, *, select_on_commit=True, allow_catalog=False, sources,
+                 workflow_owner=None):
         manifest, name, _records = run_materialize._recipe(self.store, snapshot_id, name, input_sources=sources)
         if any(ord(c) == 127 for c in name):
             raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
-        payload = _json({"format": CATALOG_FORMAT if allow_catalog else FORMAT if select_on_commit else DEFERRED_SELECTION_FORMAT,
+        payload = _json({"format": WORKFLOW_FORMAT if workflow_owner else CATALOG_FORMAT if allow_catalog else FORMAT if select_on_commit else DEFERRED_SELECTION_FORMAT,
                          "snapshotId": snapshot_id, "name": name, "manifest": manifest,
-                         **({"selectOnCommit": select_on_commit, "allowCatalog": True} if allow_catalog else
+                         **({"selectOnCommit": False, "allowCatalog": allow_catalog, "ownerId": workflow_owner} if workflow_owner else
+                            {"selectOnCommit": select_on_commit, "allowCatalog": True} if allow_catalog else
                             {} if select_on_commit else {"selectOnCommit": False})})
         lock_identity = _json(_identity(self._lock_info(mutex)))
         _decode_identity(lock_identity)
         with lifecycle.guard(), self.store.connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if workflow_owner:
+                self._workflow_parent(db, workflow_owner, copy_id, snapshot_id, name, allow_catalog)
             if db.execute("SELECT 1 FROM snapshot_copy_cancellations WHERE id=?", (copy_id,)).fetchone():
                 raise lifecycle.OperationCancelled(_CANCELLING)
             if (self._taken(db, copy_id) or (self.instances / copy_id).exists()
@@ -549,6 +574,13 @@ class SnapshotCopies:
                 raise FileExistsError("Для копии нужна новая пустая папка сборки.")
             if db.execute("SELECT COUNT(*) FROM snapshot_copy_operations WHERE phase NOT IN ('committed','cancelled')").fetchone()[0] >= MAX_PENDING:
                 raise ValueError("Слишком много незавершённых копий. Сначала заверши или отмени предыдущие.")
+            if workflow_owner:
+                if db.execute("SELECT COUNT(*) FROM snapshot_copy_workflows").fetchone()[0] >= MAX_RECEIPTS:
+                    raise ValueError("Слишком много сохранённых операций подготовки.")
+                db.execute("""INSERT INTO snapshot_copy_workflows
+                    (copy_id,operation_id,snapshot_id,name,allow_catalog,phase,directory_identity,lock_identity)
+                    VALUES(?,?,?,?,?,'reserved',NULL,?)""",
+                           (copy_id, workflow_owner, snapshot_id, name, int(allow_catalog), lock_identity))
             db.execute("""INSERT INTO snapshot_copy_operations
                 (id,name,snapshot_id,file_count,byte_count,payload,phase,lock_identity,created)
                 VALUES(?,?,?,?,?,?,'reserved',?,?)""", (copy_id, name, snapshot_id, len(manifest["files"]),
@@ -578,6 +610,12 @@ class SnapshotCopies:
                 if row["select_on_commit"]:
                     db.execute("REPLACE INTO settings VALUES('active',?)", (row["id"],))
                 db.execute("UPDATE snapshot_copy_operations SET phase='committed',payload=NULL,directory_identity=NULL WHERE id=?", (row["id"],))
+                if row.get("workflow_owner"):
+                    changed = db.execute("""UPDATE snapshot_copy_workflows SET phase='committed',directory_identity=?
+                        WHERE copy_id=? AND operation_id=? AND phase='reserved'""",
+                        (row["directory_identity"], row["id"], row["workflow_owner"]))
+                    if changed.rowcount != 1:
+                        raise CopyConflict()
                 db.execute("DELETE FROM snapshot_copy_entries WHERE copy_id=?", (row["id"],))
                 db.execute("DELETE FROM snapshot_copy_cancellations WHERE id=?", (row["id"],))
                 _checkpoint("before-commit", row["id"])
@@ -656,6 +694,8 @@ class SnapshotCopies:
                 retained=?,payload=NULL,directory_identity=NULL WHERE id=? AND phase!='committed'""", (int(retained), copy_id))
             db.execute("DELETE FROM snapshot_copy_entries WHERE copy_id=?", (copy_id,))
             db.execute("DELETE FROM snapshot_copy_cancellations WHERE id=?", (copy_id,))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot_copy_workflows'").fetchone():
+                db.execute("UPDATE snapshot_copy_workflows SET phase='cancelled',retained=? WHERE copy_id=? AND phase!='committed'", (int(retained), copy_id))
         _checkpoint("cancelled", copy_id)
         return self._cancel_result(self._row(copy_id))
 
@@ -719,7 +759,8 @@ class SnapshotCopies:
                 # A catalogue operation can fail temporarily after receiving a
                 # prefix. Its durable permission remains available for explicit
                 # resume; cancellation still takes the offline cleanup path.
-                if (initial and not row["allow_catalog"]) or isinstance(error, lifecycle.OperationCancelled):
+                if (not row.get("workflow_owner") and
+                        ((initial and not row["allow_catalog"]) or isinstance(error, lifecycle.OperationCancelled))):
                     self.request_cancel(row["id"])
                     try:
                         with lifecycle.bind(_CleanupScope()):
@@ -740,6 +781,113 @@ class SnapshotCopies:
             row = self._reserve(snapshot_id, name, copy_id, mutex, select_on_commit=select_on_commit,
                                 allow_catalog=allow_catalog, sources=sources)
             return self._attempt(row, mutex, status, initial=True, sources=sources)
+
+    def _workflow(self, copy_id, *, missing=False):
+        """A separate receipt survives pruning of the ordinary copy journal."""
+        _identifier(copy_id)
+        with self.store.connection() as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot_copy_workflows'").fetchone() is None:
+                value = None
+            else:
+                value = db.execute("""SELECT substr(copy_id,1,33) AS copy_id,
+                    substr(operation_id,1,33) AS operation_id,substr(snapshot_id,1,65) AS snapshot_id,
+                    substr(name,1,49) AS name,allow_catalog,substr(phase,1,17) AS phase,
+                    substr(directory_identity,1,257) AS directory_identity,
+                    substr(lock_identity,1,257) AS lock_identity,retained
+                    FROM snapshot_copy_workflows WHERE copy_id=?""", (copy_id,)).fetchone()
+        if value is None:
+            if missing:
+                return None
+            raise CopyConflict()
+        value = dict(value)
+        if (value["copy_id"] != copy_id or not isinstance(value["operation_id"], str)
+                or not _ID.fullmatch(value["operation_id"]) or not isinstance(value["snapshot_id"], str)
+                or not _HASH.fullmatch(value["snapshot_id"]) or not isinstance(value["name"], str)
+                or not 1 <= len(value["name"]) <= 48 or value["name"] != value["name"].strip()
+                or any(ord(c) < 32 or ord(c) == 127 for c in value["name"])
+                or value["allow_catalog"] not in (0, 1) or value["retained"] not in (0, 1)
+                or value["phase"] not in {"reserved", "committed", "cancelled"}):
+            raise CopyConflict()
+        _decode_identity(value["lock_identity"])
+        if value["directory_identity"] is not None:
+            _decode_identity(value["directory_identity"])
+        if value["phase"] == "committed" and value["directory_identity"] is None:
+            raise CopyConflict()
+        return value
+
+    def _workflow_result(self, owner, mutex):
+        """Reconcile a committed child without allocating or adopting a folder."""
+        if owner["lock_identity"] != _json(_identity(self._lock_info(mutex))):
+            raise CopyConflict()
+        folder = self.instances / owner["copy_id"]
+        info = run_manifest._ordinary(folder, directory=True)
+        if _identity(info) != _decode_identity(owner["directory_identity"]):
+            raise CopyConflict()
+        manifest = run_manifest.read_manifest(self.root, owner["snapshot_id"])
+        profile = self.store.profile(owner["copy_id"])
+        if profile != {"id": owner["copy_id"], "name": owner["name"],
+                       "version": manifest["runtime"]["minecraft"], "loader": manifest["runtime"]["loader"]}:
+            raise CopyConflict()
+        expected = run_materialize._records(manifest, owner["snapshot_id"])[run_materialize.RECEIPT]
+        output = io.BytesIO()
+        run_manifest._read_file(folder / run_materialize.RECEIPT, output=output, maximum=4096, private=True)
+        if output.getvalue() != run_materialize._record_bytes(expected):
+            raise CopyConflict()
+        return {"id": owner["copy_id"], "name": owner["name"], "snapshotId": owner["snapshot_id"],
+                "fileCount": len(manifest["files"]), "byteCount": sum(x["size"] for x in manifest["files"])}
+
+    def ensure_workflow(self, owner_id, snapshot_id, *, copy_id, name, allow_catalog=False,
+                        status=lambda _message: None):
+        """One durable parent owns one child, including its terminal receipt.
+
+        V4 interruption is never implicit cancellation. A missing journal after
+        ownership was recorded fails closed; it cannot create a second copy.
+        """
+        _identifier(owner_id)
+        _identifier(copy_id)
+        if owner_id == copy_id or type(allow_catalog) is not bool:
+            raise CopyConflict()
+        self._schema()
+        with self._locked(create=True) as mutex:
+            with self.store.connection() as db:
+                self._workflow_parent(db, owner_id, copy_id, snapshot_id, name, allow_catalog)
+            owner = self._workflow(copy_id, missing=True)
+            if owner is not None:
+                if (owner["operation_id"] != owner_id or owner["snapshot_id"] != snapshot_id
+                        or owner["name"] != name or bool(owner["allow_catalog"]) is not allow_catalog):
+                    raise CopyConflict()
+                if owner["phase"] == "committed":
+                    return self._workflow_result(owner, mutex)
+                if owner["phase"] == "cancelled":
+                    raise lifecycle.OperationCancelled(_CANCELLING)
+                row = self._decode(self._row(copy_id))
+                return self._attempt(row, mutex, status)
+            with self.store.connection() as db:
+                if db.execute("SELECT 1 FROM snapshot_copy_operations WHERE id=?", (copy_id,)).fetchone():
+                    raise CopyConflict()
+            sources = run_input_sources.InputSources(self.store, busy=self.busy, status=status,
+                                                     allow_catalog=allow_catalog)
+            row = self._reserve(snapshot_id, name, copy_id, mutex, select_on_commit=False,
+                                allow_catalog=allow_catalog, sources=sources, workflow_owner=owner_id)
+            return self._attempt(row, mutex, status, initial=True, sources=sources)
+
+    @staticmethod
+    def _workflow_parent(db, owner_id, copy_id, snapshot_id, name, allow_catalog):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot_guest_preparations'").fetchone() is None:
+            raise CopyConflict()
+        parent = db.execute("""SELECT substr(mode,1,17) AS mode,substr(profile_id,1,33) AS profile_id,
+            substr(snapshot_id,1,65) AS snapshot_id,substr(name,1,49) AS name,allow_catalog,
+            substr(phase,1,17) AS phase,cancel_requested
+            FROM snapshot_guest_preparations WHERE id=?""", (owner_id,)).fetchone()
+        if (parent is None or parent["mode"] != "copy" or parent["profile_id"] != copy_id
+                or parent["snapshot_id"] != snapshot_id or parent["name"] != name
+                or parent["allow_catalog"] not in (0, 1) or bool(parent["allow_catalog"]) is not allow_catalog
+                or parent["phase"] not in {"copying", "preparing", "verifying"}):
+            raise CopyConflict()
+        if parent["cancel_requested"] not in (0, 1):
+            raise CopyConflict()
+        if parent["cancel_requested"]:
+            raise lifecycle.OperationCancelled(_CANCELLING)
 
     def resume(self, copy_id, *, status=lambda _message: None):
         row = self._row(copy_id)

@@ -1,5 +1,6 @@
 """Durable staging and native-publication recovery with real process exits."""
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -272,7 +273,8 @@ class SnapshotPreparationRecoveryTests(unittest.TestCase):
 
         def replacing(source, prepared, backup):
             self.assertEqual(observed, ["check"])
-            with sqlite3.connect(database[0], timeout=0) as other:
+            # The SQLite context ends the transaction; closing owns the handle.
+            with closing(sqlite3.connect(database[0], timeout=0)) as other, other:
                 with self.assertRaises(sqlite3.OperationalError):
                     other.execute("BEGIN IMMEDIATE")
             observed.append("replace")
@@ -280,7 +282,7 @@ class SnapshotPreparationRecoveryTests(unittest.TestCase):
         with patch.object(run_preparation, "_replace_stamp_with_backup", side_effect=replacing):
             self.assert_prepared(self.prepare(publication_check=publication_check))
         self.assertEqual(observed, ["check", "replace"])
-        with sqlite3.connect(database[0], timeout=0) as other:
+        with closing(sqlite3.connect(database[0], timeout=0)) as other, other:
             other.execute("BEGIN IMMEDIATE")
 
     def test_publication_callback_cancellation_prevents_replace(self):

@@ -325,7 +325,7 @@ class RunSnapshotFixture(FixtureAPI):
         assert not any(item["compositionMatch"] == "exact" for item in search["rows"])
         return search
 
-    def finish_search_copy(self, *, cancelled=False, error=None):
+    def finish_search_copy(self, *, cancelled=False, error=None, source_counts=None):
         assert self.job["kind"] == "run-snapshot-copy" and self.job["copyOperation"] == "search" and self.job["busy"]
         claim = self.search_copy_claims[self.job["searchJob"]]
         assert claim["job"] == self.job["id"] and claim["copyId"] == self.job["copyId"]
@@ -333,6 +333,11 @@ class RunSnapshotFixture(FixtureAPI):
             assert not any(item["id"] == claim["copyId"] for item in self.new_profiles)
             self.new_profiles.append({**self.profile, "id": claim["copyId"], "name": claim["name"]})
             self.job.update(createdProfile=claim["copyId"], fileCount=18, byteCount=123456)
+            if source_counts is not None:
+                assert set(source_counts) == {"cacheFiles", "localFiles", "existingFiles"}
+                assert all(type(count) is int and count >= 0 for count in source_counts.values())
+                assert sum(source_counts.values()) == self.job["fileCount"]
+                self.job["inputSources"] = {"format": "BlockHarborCopyInputs/1", **source_counts}
         self.job.update(busy=False, cancellable=False, ok=not (cancelled or error), cancelled=cancelled,
                         message=error or ("Создание отдельной сборки отменено." if cancelled else
                                           "Отдельная сборка создана из сохранённых файлов."))
@@ -1345,13 +1350,14 @@ def run_case(browser, output, width, height, scale):
         _, search_copy_created_id = start_search_copy(unsafe_copy_name)
         assert api.job["searchJob"] == search_copy_job
         assert len(api.new_profiles) == profiles_before and api.active_copy == PROFILE_IDS[0]
-        api.finish_search_copy()
+        api.finish_search_copy(source_counts={"cacheFiles": 11, "localFiles": 7, "existingFiles": 0})
         assert len(api.new_profiles) == profiles_before + 1 and api.active_copy == PROFILE_IDS[0]
         page.evaluate("tick(true)")
         wait_for_ui(page, "profileId => !state.job.busy && !pendingRunSnapshotCopy && !selectingBuild && state.active === profileId",
                     arg=search_copy_created_id)
         wait_for_ui(page, "document.querySelector('[data-run-search-copy-status]')?.textContent === "
-                    "'Сборка создана и выбрана. Запусти её кнопкой «Играть».'")
+                    "'Сборка создана и выбрана. Запусти её кнопкой «Играть». "
+                    "Файлы в этой попытке: из кэша — 11; из местных сборок — 7; уже готовые — 0.'")
         assert selection_requests()[selected_before:] == [{"action": "select", "id": search_copy_created_id}]
         assert len(api.new_profiles) == profiles_before + 1
         assert sum(row["id"] == search_copy_created_id for row in api.new_profiles) == 1
@@ -1365,6 +1371,13 @@ def run_case(browser, output, width, height, scale):
         assert selection_requests()[selected_before:] == [{"action": "select", "id": search_copy_created_id}]
         check("search-copy-selected-without-launch", dialog=True)
         screenshot("search-copy-created")
+        copy_summary = page.locator('[data-run-search-copy-status]')
+        copy_summary.scroll_into_view_if_needed()
+        assert "из местных сборок — 7" in copy_summary.inner_text()
+        assert "из кэша — 11" in copy_summary.inner_text()
+        assert copy_summary.locator('img, script').count() == 0
+        check("search-copy-reused-inputs", dialog=True)
+        screenshot("search-copy-reused-inputs")
 
         replay_search_job = search_for_copy(empty=True)
         selected_before = len(selection_requests())

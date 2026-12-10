@@ -576,13 +576,13 @@ class SnapshotCopyRecoveryTests(unittest.TestCase):
         self.assertEqual(partial.read_bytes(), changed)
         self.assert_unpublished()
 
-    def test_missing_remaining_cas_never_publishes_partial_profile(self):
+    def test_missing_remaining_cas_without_idle_donors_never_publishes_partial_profile(self):
         copy_id = self.crash("file-copied")
         cached = run_manifest.verified_object(self.root, self.snapshot.manifest["files"][1])
         cached.unlink()
         self.fresh()
         with self.assertRaises((OSError, ValueError)):
-            self.service.resume(copy_id)
+            recovery.SnapshotCopies(self.store, busy=lambda _profile_id: True).resume(copy_id)
         self.assert_unpublished()
         self.assertEqual((self.copy_folder() / "mods/a.jar").read_bytes(), self.payloads["mods/a.jar"])
 

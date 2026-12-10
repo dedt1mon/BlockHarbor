@@ -1449,6 +1449,51 @@ async function searchCopyHarness(rows = []) {
   return h;
 }
 
+test("copy input counts describe only a validated completed attempt without paths", () => {
+  const h = copyHarness();
+  h.context.counted = searchCopyJob({inputSources: {format: "BlockHarborCopyInputs/1", cacheFiles: 1, localFiles: 1, existingFiles: 1}});
+  const text = h.run("runSnapshotCopySourcesText(counted)");
+  assert.match(text, /из кэша — 1/);
+  assert.match(text, /из местных сборок — 1/);
+  assert.match(text, /уже готовые — 1/);
+  const original = h.context.counted.inputSources;
+  for (const inputSources of [undefined, null, [], {}, {...original, format: "future"},
+    {...original, cacheFiles: "1"}, {...original, localFiles: -1}, {...original, localFiles: 1.5},
+    {...original, existingFiles: true}, {...original, cacheFiles: 4001}, {...original, cacheFiles: 2},
+    {...original, localFiles: '<img src=x>'}, {...original, path: "C:/private/donor"}]) {
+    h.context.counted.inputSources = inputSources;
+    assert.equal(h.run("runSnapshotCopySourcesText(counted)"), "");
+    assert.equal(h.run("runSnapshotCopyMessage(counted, 'Created')"), "Created");
+  }
+});
+
+test("copy counters are hidden for incomplete or unsuccessful jobs and stable builds", () => {
+  const h = copyHarness();
+  const inputSources = {format: "BlockHarborCopyInputs/1", cacheFiles: 1, localFiles: 2, existingFiles: 0};
+  for (const changes of [{busy: true}, {ok: false}, {cancelled: true}, {kind: "play"}, {createdProfile: "../outside"},
+    {fileCount: 2}, {fileCount: true}, {fileCount: 4001}]) {
+    h.context.counted = searchCopyJob({inputSources, ...changes});
+    assert.equal(h.run("runSnapshotCopySourcesText(counted)"), "");
+  }
+  h.context.counted = searchCopyJob({inputSources});
+  h.state.buildProfile = "stable";
+  assert.equal(h.run("runSnapshotCopySourcesText(counted)"), "");
+});
+
+test("a completed search copy presents local reuse counts without changing its selection contract", async () => {
+  const h = await searchCopyHarness();
+  await h.openSearchCopy(); const task = h.submit(); h.ack(); await task;
+  const completion = h.completeSearchCopy({inputSources: {format: "BlockHarborCopyInputs/1", cacheFiles: 1, localFiles: 2, existingFiles: 0}});
+  h.context.refreshEffect = () => {h.state.active = searchCopyId;};
+  h.requests[2].resolve({ok: true}); await completion;
+  assert.match(h.form.output.textContent, /Сборка создана и выбрана/);
+  assert.match(h.form.output.textContent, /из местных сборок — 2/);
+  assert.match(h.form.output.textContent, /из кэша — 1/);
+  assert.equal(h.form.output.innerHTML, "");
+  assert.equal(h.state.active, searchCopyId);
+  assert.deepEqual(h.requests.map(r => r.data?.action), ["findRunSnapshotCandidates", "createRunSnapshotSearchCopy", "select"]);
+});
+
 test("search copy requires its explicit capability, a successful binding and zero exact matches", async () => {
   const h = await searchCopyHarness();
   assert.match(h.form.output.innerHTML, /data-run-search-copy="1"/);

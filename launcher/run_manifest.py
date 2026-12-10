@@ -402,7 +402,9 @@ def _role(path, loader):
 
 
 def _verify(path, entry, *, private=False):
-    actual = _read_file(path, private=private)
+    # Bind this read to the declared bytes, including when a caller has already
+    # reserved a finite source/output verification budget for the entry.
+    actual = _read_file(path, maximum=entry["size"], private=private)
     if any(actual[key] != entry[key] for key in ("size", "sha256", "sha512")):
         raise _error("содержимое файла не совпадает с контрольными суммами.")
 
@@ -427,6 +429,20 @@ def copy_verified_object(root, file_entry, destination, *, on_open=None, preserv
     lifecycle.check()
     entry = _file(file_entry)
     source = _object_directory(root) / entry["sha256"]
+    return _copy_verified_entry(entry, destination,
+        lambda output: _read_file(source, output=output, maximum=entry["size"], private=True),
+        on_open=on_open, preserve_on_error=preserve_on_error)
+
+
+def _copy_verified_entry(file_entry, destination, read, *, on_open=None, preserve_on_error=False):
+    """Write only checked reader bytes into a new, independently owned file.
+
+    The reader binds its allowed source and returns the hashes of exactly the
+    bytes it wrote. Destination ownership/error rules remain identical for CAS
+    and explicit local reuse; this function never chooses a source itself.
+    """
+    lifecycle.check()
+    entry = _file(file_entry)
     destination = Path(destination).absolute()
     parent = _ordinary(destination.parent, directory=True)
     opened = None
@@ -445,7 +461,7 @@ def copy_verified_object(root, file_entry, destination, *, on_open=None, preserv
                 if (not os.path.samestat(opened, _ordinary(destination, private=True))
                         or not os.path.samestat(parent, _ordinary(destination.parent, directory=True))):
                     raise _error("папка копии изменилась во время подготовки.")
-            actual = _read_file(source, output=output, maximum=entry["size"], private=True)
+            actual = read(output)
             if any(actual[key] != entry[key] for key in ("size", "sha256", "sha512")):
                 raise _error("содержимое файла не совпадает с контрольными суммами.")
             output.flush()

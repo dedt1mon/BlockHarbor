@@ -146,6 +146,44 @@ class SearchCopyApiTests(unittest.TestCase):
         self.assertEqual(self.resolve.call_count, source_calls)
         self.assert_active(self.fixture.original)
 
+    def test_missing_cached_mod_reuses_an_idle_managed_profile_and_reports_sources(self):
+        search = self.search()
+        mod = next(entry for entry in self.captured_manifest["files"] if entry["kind"] == "mod")
+        cached = run_manifest.verified_object(self.app.store.root, mod)
+        cached.unlink()
+        self.source_open = False
+        before = self.fixture.payload_inventory()
+        response = self.start(search)
+        result = self.wait_job(response)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["createdProfile"], response["copyId"])
+        folder = self.app.store.folder(response["copyId"])
+        self.assertEqual((folder / mod["path"]).read_bytes(), fixtures.MOD)
+        self.assertFalse(os.path.samestat((folder / mod["path"]).stat(), (self.fixture.source / mod["path"]).stat()))
+        self.assertFalse(cached.exists(), "Fallback does not repair or replace CAS")
+        self.assertEqual(result["inputSources"], {"format": "BlockHarborCopyInputs/1",
+            "cacheFiles": len(self.captured_manifest["files"]) - 1, "localFiles": 1, "existingFiles": 0})
+        public = self.app.ui_job_snapshot(include_activity=False)
+        self.assertEqual(public["inputSources"], result["inputSources"])
+        self.assertNotIn(str(self.root), json.dumps(public["inputSources"]))
+        after = self.fixture.payload_inventory()
+        self.assertEqual({name: after[name] for name in before}, before)
+        self.assert_active(self.fixture.original)
+        self.assertEqual(self.resolve.call_count, 1)
+
+    def test_missing_cached_mod_does_not_read_a_profile_known_to_be_running(self):
+        search = self.search()
+        mod = next(entry for entry in self.captured_manifest["files"] if entry["kind"] == "mod")
+        run_manifest.verified_object(self.app.store.root, mod).unlink()
+        before = len(self.app.store.all())
+        with patch.object(self.app, "profile_running", side_effect=lambda pid: pid == self.fixture.original):
+            result = self.wait_job(self.start(search))
+        self.assertFalse(result["ok"], result)
+        self.assertNotIn("createdProfile", result)
+        self.assertEqual(len(self.app.store.all()), before)
+        self.assertEqual((self.fixture.source / mod["path"]).read_bytes(), fixtures.MOD)
+        self.assert_active(self.fixture.original)
+
     def test_schema_and_forged_requests_fail_before_allocating_a_copy(self):
         search = self.search()
         good = self.params(search)

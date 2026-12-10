@@ -181,7 +181,15 @@ class SearchCopyRecoveryTests(unittest.TestCase):
                     result = self.service.resume(copy_id)
                     again = self.service.resume(copy_id)
                 remember.assert_not_called()
-                self.assertEqual(result, again)
+                self.assertEqual({key: value for key, value in result.items() if key != "inputSources"}, again)
+                self.assertNotIn("inputSources", again)
+                if boundary == "committed":
+                    self.assertNotIn("inputSources", result)
+                else:
+                    existing = int(boundary == "file-copied")
+                    self.assertEqual(result["inputSources"], {
+                        "format": "BlockHarborCopyInputs/1", "cacheFiles": len(self.payloads) - existing,
+                        "localFiles": 0, "existingFiles": existing})
                 self.assertEqual(result["id"], copy_id)
                 self.assertEqual(len(self.store.all()), before_count + (boundary != "committed"))
                 self.assert_copy(copy_id)

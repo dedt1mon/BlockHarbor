@@ -4,6 +4,17 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; уже готовые — {existing}.": {
+    "en": "Files in this attempt: cache — {cache}; local instances — {local}; already complete — {existing}.",
+    "de": "Dateien in diesem Versuch: aus dem Cache — {cache}; aus lokalen Instanzen — {local}; bereits vollständig — {existing}.",
+    "es": "Archivos en este intento: de la caché — {cache}; de instancias locales — {local}; ya completos — {existing}.",
+    "fr": "Fichiers pour cette tentative : cache — {cache} ; instances locales — {local} ; déjà complets — {existing}.",
+    "pt-BR": "Arquivos nesta tentativa: do cache — {cache}; de instâncias locais — {local}; já completos — {existing}.",
+    "pl": "Pliki w tej próbie: z pamięci podręcznej — {cache}; z lokalnych instancji — {local}; już kompletne — {existing}.",
+    "zh-CN": "本次处理的文件：来自缓存 — {cache}；来自本地实例 — {local}；已完成 — {existing}。",
+    "ja": "今回のファイル：キャッシュから — {cache}、ローカルインスタンスから — {local}、既に完了 — {existing}。",
+    "ar": "الملفات في هذه المحاولة: من التخزين المؤقت — {cache}؛ من النسخ المحلية — {local}؛ مكتملة مسبقاً — {existing}."
+  },
   "В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.": {
     "en": "The search found matching instances. Choose one or search again.",
     "de": "Die Suche hat passende Instanzen gefunden. Wähle eine aus oder suche erneut.",

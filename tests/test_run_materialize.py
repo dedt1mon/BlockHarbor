@@ -112,7 +112,9 @@ class RunMaterializeTests(unittest.TestCase):
         folder = self.store.folder(result["id"])
         self.assertNotEqual(result["id"], self.original)
         self.assertEqual(result, {"id": result["id"], "name": "Моя сборка", "snapshotId": snapshot.snapshot_id,
-                                  "fileCount": 2, "byteCount": sum(map(len, contents.values()))})
+                                  "fileCount": 2, "byteCount": sum(map(len, contents.values())),
+                                  "inputSources": {"format": "BlockHarborCopyInputs/1", "cacheFiles": 2,
+                                                   "localFiles": 0, "existingFiles": 0}})
         self.assertEqual(self.store.profile(result["id"])["name"], "Моя сборка")
         for name, data in contents.items():
             self.assertEqual((folder / name).read_bytes(), data)
@@ -223,7 +225,7 @@ class RunMaterializeTests(unittest.TestCase):
             with self.subTest(invalid=value):
                 self.assertEqual(run_materialize.capability(value), {"supported": False, "reason": "invalid-snapshot"})
 
-    def test_missing_and_corrupt_cas_do_not_publish_a_partial_profile(self):
+    def test_missing_without_idle_donors_and_corrupt_cas_do_not_publish_a_partial_profile(self):
         self.put("mods/a.jar", b"first")
         self.put("mods/b.jar", b"second")
         snapshot = self.capture()
@@ -235,8 +237,9 @@ class RunMaterializeTests(unittest.TestCase):
         self.assert_retained_unpublished("mods/b.jar", b"broken")
         self.before_directories = set(self.store.instances.iterdir())
         cached.unlink()
-        with self.assertRaises(OSError):
-            self.create(snapshot)
+        with self.assertRaises(ValueError):
+            run_materialize.create_profile(self.store, snapshot.snapshot_id, name="Нет доступного источника",
+                                           busy=lambda _profile_id: True)
         self.assert_not_published()
 
     def test_sha512_mismatch_cannot_be_hidden_by_matching_sha256(self):

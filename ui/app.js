@@ -995,6 +995,23 @@ function runSnapshotCopyReason(row) {
     return bhAppText("Состав снимка неполный или не поддерживается для копирования.");
   return bhAppText("Снимок недоступен. Обнови список запусков.");
 }
+function runSnapshotCopySourcesText(job) {
+  const value = job?.inputSources;
+  if (!hasRunSnapshotCopies() || job?.kind !== "run-snapshot-copy" || job.ok !== true || job.busy !== false || job.cancelled ||
+      typeof job.createdProfile !== "string" || !/^[a-f0-9]{32}$/.test(job.createdProfile) ||
+      !Number.isInteger(job.fileCount) || job.fileCount < 0 || job.fileCount > 4000 ||
+      !value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 4 ||
+      value.format !== "BlockHarborCopyInputs/1" ||
+      !["cacheFiles", "localFiles", "existingFiles"].every(key => Object.hasOwn(value, key) &&
+        Number.isInteger(value[key]) && value[key] >= 0 && value[key] <= 4000) ||
+      value.cacheFiles + value.localFiles + value.existingFiles !== job.fileCount) return "";
+  return bhAppText("Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; уже готовые — {existing}.")
+    .replace("{cache}", String(value.cacheFiles)).replace("{local}", String(value.localFiles)).replace("{existing}", String(value.existingFiles));
+}
+function runSnapshotCopyMessage(job, message) {
+  const summary = runSnapshotCopySourcesText(job);
+  return summary ? message + " " + summary : message;
+}
 function runSnapshotCopyNotice() {
   return bhAppText("Сохранённые выбранные файлы будут скопированы в новую сборку. Миры и личные настройки не переносятся. Полная совместимость игры не подтверждена.");
 }
@@ -1228,7 +1245,7 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
       if (!pending.follow || job.cancelRequested || !hasRunSnapshotCandidateCopy() || buildSelectionIntent !== intent || selectingBuild ||
           state.active !== selected && !(pending.selected && state.active === pending.copyId) ||
           !state.profiles?.some(profile => profile.id === pending.copyId)) {
-        message(bhAppText("Сборка создана. Текущий выбор сборки сохранён."));
+        message(runSnapshotCopyMessage(job, bhAppText("Сборка создана. Текущий выбор сборки сохранён.")));
         return;
       }
       selectingBuild = true;
@@ -1242,8 +1259,8 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
         }
         await refresh();
         if (current() && buildSelectionIntent === intent)
-          message(bhAppText(state.active === pending.copyId ? "Сборка создана и выбрана. Запусти её кнопкой «Играть»."
-            : "Сборка создана. Текущий выбор сборки сохранён."));
+          message(runSnapshotCopyMessage(job, bhAppText(state.active === pending.copyId ? "Сборка создана и выбрана. Запусти её кнопкой «Играть»."
+            : "Сборка создана. Текущий выбор сборки сохранён.")));
       } finally {
         selectingBuild = false;
         updatePlayButtons();
@@ -2331,7 +2348,7 @@ async function tick(wake = false) {
         j.id === lastPlayJob &&
         !j.gameRunning &&
         j.message.startsWith("Запущен Minecraft");
-      if (firstCompletion) notice(ended ? (bhAppText("Игра завершена.")) : j.message, !j.ok);
+      if (firstCompletion) notice(ended ? (bhAppText("Игра завершена.")) : runSnapshotCopyMessage(j, j.message), !j.ok);
       if (j.id === lastPlayJob && j.ok && j.gameRunning)
         refreshAfterPlay = true;
       else await refresh();

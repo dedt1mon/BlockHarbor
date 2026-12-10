@@ -9,6 +9,7 @@ The journal covers process interruption, not a transactional power-loss model.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -19,7 +20,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import lifecycle, run_manifest, run_materialize
+from . import lifecycle, run_input_sources, run_manifest, run_materialize
 from .sessions import FileMutex
 from .store import KINDS, input_profile
 
@@ -101,8 +102,9 @@ class _Prefix:
 
 
 class SnapshotCopies:
-    def __init__(self, store):
+    def __init__(self, store, *, busy=lambda _profile_id: False):
         self.store = store
+        self.busy = busy
         self.root = Path(store.root).absolute()
         self.instances = Path(store.instances).absolute()
         self.lock_path = self.root / ".snapshot-copy.lock"
@@ -419,7 +421,7 @@ class SnapshotCopies:
             elif proofs.get(relative) != ("directory", _identity(info)):
                 raise CopyConflict()
 
-    def _recoverable_file(self, row, mutex, relative, info, *, budget=None):
+    def _recoverable_file(self, row, mutex, relative, info, *, budget=None, sources=None):
         """Verify an owned full file or an exact prefix of its checked source."""
         expected = row["expected"][relative]
         if info.st_size > expected["size"]:
@@ -431,22 +433,32 @@ class SnapshotCopies:
                 raise lifecycle.OperationCancelled(_CANCELLING)
         path = self._parent_chain(row, mutex, relative)
         before = run_manifest._stamp(info)
-        actual = run_manifest._read_file(path, maximum=info.st_size, private=True)
+        retained = io.BytesIO() if sources is not None and sources.is_config(expected) else None
+        if sources is not None and relative not in row["records"]:
+            sources.reserve_read(info.st_size)
+        actual = run_manifest._read_file(path, maximum=info.st_size, private=True, output=retained)
         self._parent_chain(row, mutex, relative)
         if actual["size"] != info.st_size or run_manifest._stamp(run_manifest._ordinary(path, private=True)) != before:
             raise CopyConflict()
         if info.st_size == expected["size"]:
             if any(actual[key] != expected[key] for key in ("size", "sha256", "sha512")):
                 raise CopyConflict()
+            if retained is not None:
+                sources.check_canonical(expected, retained.getvalue())
             return True
         prefix = _Prefix(info.st_size)
         if relative in row["records"]:
             prefix.write(run_materialize._record_bytes(row["records"][relative]))
         elif info.st_size:
-            source = run_manifest._object_directory(self.root) / expected["sha256"]
-            complete = run_manifest._read_file(source, output=prefix, maximum=expected["size"], private=True)
-            if any(complete[key] != expected[key] for key in ("size", "sha256", "sha512")):
-                raise CopyConflict()
+            if sources is not None:
+                # Explicit resume may recover a missing CAS object from a
+                # bounded donor read. Cleanup never receives this resolver.
+                sources.read(expected, output=prefix)
+            else:
+                source = run_manifest._object_directory(self.root) / expected["sha256"]
+                complete = run_manifest._read_file(source, output=prefix, maximum=expected["size"], private=True)
+                if any(complete[key] != expected[key] for key in ("size", "sha256", "sha512")):
+                    raise CopyConflict()
         if (prefix.remaining or prefix.sha256.hexdigest() != actual["sha256"]
                 or prefix.sha512.hexdigest() != actual["sha512"]):
             raise CopyConflict()
@@ -463,7 +475,7 @@ class SnapshotCopies:
             db.execute("DELETE FROM snapshot_copy_entries WHERE copy_id=? AND path=?", (row["id"], relative))
         row.get("_proofs", {}).pop(relative, None)
 
-    def _write_file(self, row, mutex, relative):
+    def _write_file(self, row, mutex, relative, *, sources):
         path = self._parent_chain(row, mutex, relative)
         parent = run_manifest._ordinary(path.parent, directory=True)
 
@@ -478,8 +490,7 @@ class SnapshotCopies:
         if relative in row["records"]:
             run_materialize._write_record(path, row["records"][relative], on_open=opened)
         else:
-            run_manifest.copy_verified_object(self.root, row["expected"][relative], path,
-                                             on_open=opened, preserve_on_error=True)
+            sources.copy(row["expected"][relative], path, on_open=opened, preserve_on_error=True)
         _checkpoint("file-copied", row["id"])
 
     @staticmethod
@@ -513,8 +524,8 @@ class SnapshotCopies:
         _checkpoint("cancel-requested", copy_id)
         return {"committed": False, "cancelRequested": True}
 
-    def _reserve(self, snapshot_id, name, copy_id, mutex, *, select_on_commit=True):
-        manifest, name, _records = run_materialize._recipe(self.store, snapshot_id, name)
+    def _reserve(self, snapshot_id, name, copy_id, mutex, *, select_on_commit=True, sources):
+        manifest, name, _records = run_materialize._recipe(self.store, snapshot_id, name, input_sources=sources)
         if any(ord(c) == 127 for c in name):
             raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
         payload = _json({"format": FORMAT if select_on_commit else DEFERRED_SELECTION_FORMAT,
@@ -571,7 +582,7 @@ class SnapshotCopies:
             self.store.remember({"active": row["id"]})
         return self._result(row)
 
-    def _execute(self, row, mutex, status):
+    def _execute(self, row, mutex, status, *, sources):
         self._owned_lock(row, mutex)
         self._check(row["id"])
         with self.store.connection() as db:
@@ -579,7 +590,9 @@ class SnapshotCopies:
                 raise CopyConflict()
         # The durable intent was authorized once. A live source game is no
         # longer needed, but its canonical retained description must still agree.
-        manifest, _name, _records = run_materialize._recipe(self.store, row["snapshot_id"], row["name"], check_space=False)
+        manifest, _name, _records = run_materialize._recipe(
+            self.store, row["snapshot_id"], row["name"], check_space=False,
+            input_sources=sources, verify_config=False)
         if manifest != row["manifest"]:
             raise CopyConflict()
         status("Продолжаем создание сборки из сохранённых файлов…" if row["directory_identity"] else "Создаём отдельную сборку из сохранённых файлов…")
@@ -591,17 +604,23 @@ class SnapshotCopies:
         for relative, expected in row["expected"].items():
             self._check(row["id"])
             if relative in seen:
-                complete = self._recoverable_file(row, mutex, relative, seen[relative])
+                complete = self._recoverable_file(row, mutex, relative, seen[relative], sources=sources)
                 if complete:
+                    if relative not in row["records"]:
+                        sources.count_existing(expected)
                     continue
                 self._remove_file(row, mutex, relative, seen[relative])
             if expected["size"] + 64 * 1024 > shutil.disk_usage(self.instances).free:
                 raise ValueError("Недостаточно места на диске для отдельной копии снимка.")
-            self._write_file(row, mutex, relative)
+            self._write_file(row, mutex, relative, sources=sources)
+            if progress:
+                progress({"inputSources": sources.summary()})
         self._check(row["id"])
         status("Проверяем файлы новой сборки…")
         folder = self._folder(row, mutex)
         before, _proofs = self._scan(row, mutex)
+        for entry in row["manifest"]["files"]:
+            sources.reserve_read(entry["size"])
         run_materialize._verify_copy(folder, row["manifest"], row["records"], empty_directories=KINDS)
         after, _proofs = self._scan(row, mutex)
         if {p: run_manifest._stamp(v) for p, v in before.items()} != {p: run_manifest._stamp(v) for p, v in after.items()}:
@@ -611,7 +630,8 @@ class SnapshotCopies:
         with self.store.connection() as db:
             db.execute("UPDATE snapshot_copy_operations SET phase='ready' WHERE id=? AND phase NOT IN ('committed','cancelled')", (row["id"],))
         _checkpoint("verified", row["id"])
-        return self._publish(row, mutex)
+        result = self._publish(row, mutex)
+        return {**result, "inputSources": sources.summary()}
 
     def _cancel_result(self, row):
         result = {"cancelled": row["phase"] != "committed", "retained": bool(row["retained"]),
@@ -675,9 +695,10 @@ class SnapshotCopies:
             retained = True
         return self._finish_cancel(row["id"], retained)
 
-    def _attempt(self, row, mutex, status, *, initial=False):
+    def _attempt(self, row, mutex, status, *, initial=False, sources=None):
+        sources = sources or run_input_sources.InputSources(self.store, busy=self.busy, status=status)
         try:
-            return self._execute(row, mutex, status)
+            return self._execute(row, mutex, status, sources=sources)
         except Exception as error:
             # Do not clean up if the commit outcome cannot be read. Receipt has
             # priority over cancellation, old names, moved/purged profiles, etc.
@@ -701,8 +722,9 @@ class SnapshotCopies:
         copy_id = _identifier(copy_id if copy_id is not None else uuid.uuid4().hex)
         self._schema()
         with self._locked(create=True) as mutex:
-            row = self._reserve(snapshot_id, name, copy_id, mutex, select_on_commit=select_on_commit)
-            return self._attempt(row, mutex, status, initial=True)
+            sources = run_input_sources.InputSources(self.store, busy=self.busy, status=status)
+            row = self._reserve(snapshot_id, name, copy_id, mutex, select_on_commit=select_on_commit, sources=sources)
+            return self._attempt(row, mutex, status, initial=True, sources=sources)
 
     def resume(self, copy_id, *, status=lambda _message: None):
         row = self._row(copy_id)

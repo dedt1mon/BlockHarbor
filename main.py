@@ -233,7 +233,7 @@ class App:
             from launcher import execution_lifecycle
             from launcher.run_copy_recovery import SnapshotCopies
             from launcher.run_preparation import SnapshotPreparation
-            self.snapshot_copies = SnapshotCopies(self.store)
+            self.snapshot_copies = SnapshotCopies(self.store, busy=self._snapshot_preparation_busy)
             self.snapshot_preparation = SnapshotPreparation(self.store)
             self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
         self.game_started_at = {}
@@ -1290,12 +1290,14 @@ class App:
             from launcher import run_materialize
 
             service.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
-            result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status, copy_id=copy_id)
+            result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status, copy_id=copy_id,
+                                                    busy=self._snapshot_preparation_busy)
             # The profile and copy receipt have committed atomically. Do not
             # turn a late cancellation into a report that it was never saved.
             return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
                     "createdProfile": result["id"], "sourceSnapshotId": snapshot_id,
-                    "fileCount": result["fileCount"], "byteCount": result["byteCount"]}
+                    "fileCount": result["fileCount"], "byteCount": result["byteCount"],
+                    **({"inputSources": result["inputSources"]} if "inputSources" in result else {})}
 
         return self.start_job(prepare, cancellable=True,
                               job_data={"kind": "run-snapshot-copy", "sourceRunId": run_id,
@@ -1369,14 +1371,16 @@ class App:
                     with self.jobs_lock:
                         current()
                     result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status,
-                                                            copy_id=copy_id, select_on_commit=False)
+                                                            copy_id=copy_id, select_on_commit=False,
+                                                            busy=self._snapshot_preparation_busy)
                 except OSError:
                     raise ValueError("Сохранённые файлы для копии недоступны. Повтори поиск.") from None
                 # A committed copy is retained even if cancellation arrives
                 # afterwards. Only the UI can make a separate current selection.
                 return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
                         "createdProfile": result["id"], "sourceSnapshotId": snapshot_id,
-                        "fileCount": result["fileCount"], "byteCount": result["byteCount"]}
+                        "fileCount": result["fileCount"], "byteCount": result["byteCount"],
+                        **({"inputSources": result["inputSources"]} if "inputSources" in result else {})}
 
             response = self.start_job(prepare, cancellable=True, on_accept=accept,
                                       job_data={"kind": "run-snapshot-copy", "copyOperation": "search",
@@ -1407,7 +1411,8 @@ class App:
             result = self.snapshot_copies.resume(copy_id, status=status)
             return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
                     "createdProfile": result["id"], "sourceSnapshotId": result["snapshotId"],
-                    "fileCount": result["fileCount"], "byteCount": result["byteCount"]}
+                    "fileCount": result["fileCount"], "byteCount": result["byteCount"],
+                    **({"inputSources": result["inputSources"]} if "inputSources" in result else {})}
 
         return self.start_job(recover, cancellable=not discard,
                               job_data={"kind": "run-snapshot-copy", "copyId": copy_id,

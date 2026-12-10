@@ -156,17 +156,22 @@ def _records(manifest, snapshot_id):
     }
 
 
-def _recipe(store, snapshot_id, name, *, check_space=True):
+def _recipe(store, snapshot_id, name, *, check_space=True, input_sources=None, verify_config=True):
     """Validate the selected snapshot and generate the two local records."""
 
     lifecycle.check()
     manifest = run_manifest.read_manifest(store.root, snapshot_id)
     support = capability(manifest)
     from . import execution_configs
-    if support["supported"] and execution_configs.known_manifest(manifest):
+    if input_sources is not None:
+        input_sources.bind(manifest)
+    if verify_config and support["supported"] and execution_configs.known_manifest(manifest):
         for entry in manifest["files"]:
             if entry["kind"] == "config":
-                execution_configs.verify_object(store.root, entry)
+                if input_sources is None:
+                    execution_configs.verify_object(store.root, entry)
+                else:
+                    input_sources.verify_config(entry)
     if not support["supported"]:
         raise ValueError(_REASONS[support["reason"]])
     runtime = manifest["runtime"]
@@ -182,9 +187,10 @@ def _recipe(store, snapshot_id, name, *, check_space=True):
     return manifest, name, _records(manifest, snapshot_id)
 
 
-def create_profile(store, snapshot_id, *, name, status=lambda _message: None, copy_id=None, select_on_commit=True):
+def create_profile(store, snapshot_id, *, name, status=lambda _message: None, copy_id=None,
+                   select_on_commit=True, busy=lambda _profile_id: False):
     """Copy retained inputs after the caller authorizes a run or bound search."""
     from .run_copy_recovery import SnapshotCopies
 
-    return SnapshotCopies(store).create(snapshot_id, name=name, status=status, copy_id=copy_id,
-                                        select_on_commit=select_on_commit)
+    return SnapshotCopies(store, busy=busy).create(snapshot_id, name=name, status=status, copy_id=copy_id,
+                                                  select_on_commit=select_on_commit)

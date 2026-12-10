@@ -13,6 +13,50 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Источник файлов копии изменился или недоступен. Повтори создание.": {
+        "en": "The copy source changed or is unavailable. Try creating the copy again.",
+        "de": "Die Kopierquelle hat sich geändert oder ist nicht verfügbar. Erstelle die Kopie erneut.",
+        "es": "La fuente de la copia cambió o no está disponible. Vuelve a crear la copia.",
+        "fr": "La source de la copie a changé ou est indisponible. Réessaie de créer la copie.",
+        "pt-BR": "A fonte da cópia mudou ou está indisponível. Tente criar a cópia novamente.",
+        "pl": "Źródło kopii zmieniło się lub jest niedostępne. Spróbuj utworzyć kopię ponownie.",
+        "zh-CN": "副本来源已更改或不可用。请重新创建副本。",
+        "ja": "コピー元が変更されたか、利用できません。コピーをもう一度作成してください。",
+        "ar": "تغير مصدر النسخة أو أصبح غير متاح. حاول إنشاء النسخة مرة أخرى."
+    },
+    "Ищем сохранённые файлы в местных сборках…": {
+        "en": "Searching local instances for saved files…",
+        "de": "Gespeicherte Dateien werden in lokalen Instanzen gesucht…",
+        "es": "Buscando archivos guardados en las instancias locales…",
+        "fr": "Recherche des fichiers enregistrés dans les instances locales…",
+        "pt-BR": "Procurando arquivos salvos nas instâncias locais…",
+        "pl": "Szukanie zapisanych plików w lokalnych instancjach…",
+        "zh-CN": "正在本地实例中查找已保存的文件…",
+        "ja": "ローカルインスタンスで保存済みファイルを探しています…",
+        "ar": "جارٍ البحث عن الملفات المحفوظة في النسخ المحلية…"
+    },
+    "Нужные сохранённые файлы не найдены в кэше и местных сборках.": {
+        "en": "The required saved files were not found in the cache or local instances.",
+        "de": "Die benötigten gespeicherten Dateien wurden weder im Cache noch in lokalen Instanzen gefunden.",
+        "es": "No se encontraron los archivos guardados necesarios en la caché ni en las instancias locales.",
+        "fr": "Les fichiers enregistrés nécessaires sont introuvables dans le cache et les instances locales.",
+        "pt-BR": "Os arquivos salvos necessários não foram encontrados no cache nem nas instâncias locais.",
+        "pl": "Nie znaleziono wymaganych zapisanych plików w pamięci podręcznej ani lokalnych instancjach.",
+        "zh-CN": "在缓存和本地实例中均未找到所需的已保存文件。",
+        "ja": "必要な保存済みファイルがキャッシュにもローカルインスタンスにも見つかりませんでした。",
+        "ar": "لم يُعثر على الملفات المحفوظة المطلوبة في ذاكرة التخزين المؤقت أو النسخ المحلية."
+    },
+    "Объём проверки источников копии превышает лимит.": {
+        "en": "The copy source check exceeds its limit.",
+        "de": "Die Prüfung der Kopierquellen überschreitet ihr Limit.",
+        "es": "La comprobación de las fuentes de la copia supera su límite.",
+        "fr": "La vérification des sources de la copie dépasse sa limite.",
+        "pt-BR": "A verificação das fontes da cópia excede o limite.",
+        "pl": "Sprawdzanie źródeł kopii przekracza limit.",
+        "zh-CN": "副本来源检查超出限制。",
+        "ja": "コピー元の確認が上限を超えています。",
+        "ar": "يتجاوز فحص مصادر النسخة الحد المسموح به."
+    },
     "В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.": {
         "en": "The search found matching instances. Select one or search again.",
         "de": "Die Suche hat passende Instanzen gefunden. Wähle eine aus oder suche erneut.",

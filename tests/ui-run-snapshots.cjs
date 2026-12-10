@@ -33,7 +33,8 @@ function outputNode() {
     get innerHTML() {return html;}, set innerHTML(value) {html = String(value); text = "";}};
 }
 function harness() {
-  const requests = [], notices = [], modals = [], nodes = new Map(), navigations = [], remembered = [];
+  const requests = [], notices = [], modals = [], nodes = new Map(), navigations = [], remembered = [], observed = [];
+  const documentListeners = new Map();
   let form = null, refreshes = 0;
   const dialog = {open: false, close() {this.open = false;}, addEventListener() {}, removeEventListener() {}};
   const dummy = {addEventListener() {}, classList: {toggle() {}}, setAttribute() {}, replaceChildren() {},
@@ -41,12 +42,16 @@ function harness() {
   const context = {
     BlockHarborI18n: i18n,
     document: {hidden: false, querySelectorAll: () => [], querySelector: selector => nodes.get(selector) || dummy,
-      addEventListener() {}, body: {}},
+      addEventListener(type, listener) {
+        if (!documentListeners.has(type)) documentListeners.set(type, []);
+        documentListeners.get(type).push(listener);
+      }, body: {}},
     window: {addEventListener() {}, scrollTo() {}, DownloadProgressUI: {
-      remember(id, action) {remembered.push({id, action});}, relocate() {}, observe() {}, isActive() {return false;},
+      remember(id, action) {remembered.push({id, action});}, relocate() {}, observe(job) {observed.push(job);}, isActive() {return false;},
     }},
     location: {hash: "#test-token", pathname: "/"}, sessionStorage: {setItem() {}, getItem: () => "test-token"},
     history: {replaceState() {}}, setTimeout: () => 1, clearTimeout() {}, URLSearchParams, AbortController,
+    CSS: {escape: value => String(value)},
     fetch: () => new Promise(() => {}),
     showStagedReview() {},
     recordNotice: (...args) => notices.push(args),
@@ -115,7 +120,8 @@ function harness() {
     runSnapshots: {phase: "M1a", compatibility: "unconfirmed", shareable: false, runs: [row(0), row(1)]}};
   context.fixture = state;
   run("state = fixture; api = recordApi; modal = recordModal; notice = recordNotice; refresh = recordRefresh; globalThis.productionTick = tick;");
-  return {run, state, context, requests, notices, modals, dialog, navigations, remembered,
+  return {run, state, context, requests, notices, modals, dialog, navigations, remembered, observed,
+    async emit(type, event) {for (const listener of documentListeners.get(type) || []) await listener(event);},
     get form() {return form;}, get refreshes() {return refreshes;},
     open() {run("showRunSnapshotCompare()"); return form;},
     submit() {return form.listeners.submit({preventDefault() {}});},
@@ -1147,4 +1153,270 @@ test("the ordinary poll delivers search results after a full refresh and retries
   assert.equal(form.submit.disabled, false);
   assert.equal(h.refreshes, 2);
   assert.equal(h.notices.filter(([text]) => text === completed.message).length, 1);
+});
+
+function recheckResult(changes = {}) {
+  return {format: "BlockHarborCandidateRecheck/1", sourceSnapshotId: hashes[0], profileId: profiles[1],
+    name: "Local build 2", runtime: {...row(0).runtime}, compositionMatch: "exact", scope: "selected-inputs",
+    compatibility: "unconfirmed", shareable: false, complete: false, ...changes};
+}
+function recheckJob(changes = {}) {
+  return {id: "def1234567", busy: false, ok: true, kind: "run-snapshot-candidate-recheck", profileId: profiles[1],
+    sourceSnapshotId: hashes[0], searchJob: "abc1234567", candidateRecheck: recheckResult(),
+    message: "Выбранные файлы сборки повторно проверены.", ...changes};
+}
+async function recheckHarness() {
+  const h = candidatesHarness();
+  h.state.runSnapshots.candidateSelection = "rechecked-local-v1";
+  const search = h.openCandidates(); h.requests[0].resolve({job: "abc1234567"}); await search;
+  h.completeCandidates({candidateSearch: candidateReport([candidateRow(), candidateRow(1)])});
+  h.choose = (overrides = {}) => h.form.listeners.click({preventDefault() {}, target: {closest: () => ({disabled: false,
+    dataset: {runCandidateSelect: profiles[1], snapshotId: hashes[0], searchJob: "abc1234567", ...overrides}})}});
+  h.completeRecheck = (changes = {}) => {
+    h.context.completedRecheck = recheckJob(changes);
+    return h.run("state.job = completedRecheck; finishRunSnapshotCandidateRecheck(completedRecheck)");
+  };
+  h.selectHome = id => h.emit("change", {target: {id: "homeBuild", value: id, disabled: false, closest() {return null;}}});
+  h.selectCard = id => h.emit("click", {target: {closest: () => ({dataset: {pick: id}, disabled: false})}});
+  return h;
+}
+
+test("candidate selection requires its capability, a successful search token and an exact row", async () => {
+  const h = await recheckHarness();
+  assert.equal((h.form.output.innerHTML.match(/data-run-candidate-select=/g) || []).length, 2);
+  assert.match(h.form.output.innerHTML, /Проверить и выбрать/);
+  assert.match(h.form.output.innerHTML, /data-search-job="abc1234567"/);
+  const report = candidateReport([candidateRow(), candidateRow(1, {compositionMatch: "different",
+    counts: {missing: 0, extra: 1, changed: 0}, differences: {missing: [], extra: ["mods/extra.jar"], changed: []}})]);
+  h.context.selectableReport = report;
+  const html = h.run("runSnapshotCandidatesMarkup(selectableReport, '" + hashes[0] + "', 'abc1234567')");
+  assert.equal((html.match(/data-run-candidate-select=/g) || []).length, 1);
+  assert.doesNotMatch(h.render(report), /data-run-candidate-select=/, "An unbound report has no actions");
+  for (const capability of [undefined, "future"]) {
+    h.state.runSnapshots.candidateSelection = capability;
+    assert.doesNotMatch(h.run("runSnapshotCandidatesMarkup(selectableReport, '" + hashes[0] + "', 'abc1234567')"), /data-run-candidate-select=/);
+    await h.choose(); assert.equal(h.requests.length, 1);
+  }
+});
+
+test("recheck accepts only the exact displayed identities and remains usable after the source closes", async () => {
+  const h = await recheckHarness();
+  for (const changed of [{runCandidateSelect: "f".repeat(32)}, {snapshotId: hashes[1]}, {searchJob: "def1234567"}]) await h.choose(changed);
+  assert.equal(h.requests.length, 1);
+  h.state.runSnapshots.runs = [];
+  const task = h.choose();
+  assert.deepEqual(h.requests[1].data, {action: "recheckRunSnapshotCandidate", searchJob: "abc1234567", snapshotId: hashes[0], profileId: profiles[1]});
+  await h.choose(); await h.submit(); h.openCopy();
+  assert.equal(h.requests.length, 2);
+  h.requests[1].resolve({job: "def1234567"}); await task;
+  assert.equal(h.run("pendingRunSnapshotCandidateRecheck.follow"), true);
+  assert.equal(h.form.submit.disabled, true);
+});
+
+test("successful candidate recheck selects once through the ordinary action without navigating or launching", async () => {
+  const h = await recheckHarness(), form = h.form, task = h.choose();
+  h.requests[1].resolve({job: "def1234567"}); await task;
+  const completion = h.completeRecheck();
+  assert.deepEqual(h.requests[2].data, {action: "select", id: profiles[1]});
+  assert.equal(h.observed.at(-1).id, "def1234567");
+  assert.equal(h.observed.at(-1).busy, false, "Hide verification cancellation before committing the ordinary choice");
+  assert.equal(h.run("selectingBuild"), true);
+  await h.completeRecheck();
+  assert.equal(h.requests.length, 3);
+  h.context.refreshEffect = () => {h.state.active = profiles[1];};
+  h.requests[2].resolve({ok: true}); await completion;
+  assert.equal(h.run("pendingRunSnapshotCandidateRecheck"), null);
+  assert.equal(h.run("selectingBuild"), false);
+  assert.equal(h.form, form); assert.equal(h.dialog.open, true); assert.equal(h.run("view"), "friends");
+  assert.equal(form.submit.disabled, false);
+  assert.match(form.status.textContent, /Сборка выбрана/);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.requests.map(request => request.data?.action), ["findRunSnapshotCandidates", "recheckRunSnapshotCandidate", "select"]);
+});
+
+test("candidate recheck result fails closed for mismatched jobs, incomplete runtime and forged claims", async () => {
+  const cases = [
+    job => job.kind = "run-snapshot-prepare", job => job.searchJob = "1234567890", job => job.profileId = profiles[0],
+    job => job.sourceSnapshotId = hashes[1], job => job.busy = true,
+    job => job.candidateRecheck.format = "future", job => job.candidateRecheck.profileId = profiles[0],
+    job => job.candidateRecheck.sourceSnapshotId = hashes[1], job => job.candidateRecheck.extra = "unknown",
+    job => job.candidateRecheck.complete = true, job => job.candidateRecheck.shareable = true,
+    job => job.candidateRecheck.compatibility = "confirmed", job => job.candidateRecheck.scope = "all-inputs",
+    job => job.candidateRecheck.compositionMatch = "unknown", job => job.candidateRecheck.name = "x".repeat(49),
+    job => job.candidateRecheck.name = " ", job => job.candidateRecheck.runtime.installedId = null,
+    job => job.candidateRecheck.runtime.loaderVersion = null, job => job.candidateRecheck.runtime.loader = "bta",
+    job => job.candidateRecheck.runtime.minecraft = "x\nprivate", job => job.candidateRecheck.runtime.path = "C:/private",
+  ];
+  for (const change of cases) {
+    const h = await recheckHarness(), task = h.choose();
+    h.requests[1].resolve({job: "def1234567"}); await task;
+    const job = recheckJob(); change(job);
+    await h.completeRecheck(job);
+    assert.equal(h.requests.length, 2);
+    if (!job.busy) assert.match(h.form.status.textContent, /устарел|Не удалось прочитать/);
+  }
+});
+
+test("failed, cancelled and cancel-requested rechecks never select and render errors only as text", async () => {
+  for (const change of [{ok: false}, {ok: false, cancelled: true}, {cancelled: true}, {cancelRequested: true}]) {
+    const h = await recheckHarness(), task = h.choose();
+    h.requests[1].resolve({job: "def1234567"}); await task;
+    await h.completeRecheck({...change, message: '<script>Cannot select</script>'});
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.state.active, profiles[0]);
+    assert.equal(h.form.status.textContent, '<script>Cannot select</script>');
+    assert.equal(h.form.status.innerHTML, "");
+    assert.equal(h.form.submit.disabled, false);
+    assert.equal(h.run("pendingRunSnapshotCandidateRecheck"), null);
+  }
+});
+
+test("recheck acknowledgement and completion preserve newer navigation, dialog, active profile and intent", async () => {
+  for (const timing of ["before-ack", "after-ack"]) for (const change of ["closed", "replaced", "navigation", "active", "aba", "capability"]) {
+    const h = await recheckHarness(), task = h.choose();
+    const alter = () => {
+      if (change === "closed") h.dialog.open = false;
+      if (change === "replaced") h.replace();
+      if (change === "navigation") h.run("navigationRequest++; view = 'settings'");
+      if (change === "active") h.state.active = profiles[1];
+      if (change === "aba") h.run("buildSelectionIntent += 2");
+      if (change === "capability") h.state.runSnapshots.candidateSelection = "future";
+    };
+    if (timing === "before-ack") alter();
+    h.requests[1].resolve({job: "def1234567"}); await task;
+    if (timing === "after-ack") alter();
+    await h.completeRecheck();
+    assert.equal(h.requests.length, 2, timing + " / " + change);
+    assert.deepEqual(h.navigations, []);
+  }
+});
+
+test("both ordinary selection handlers record intent before their requests and prevent an ABA follow-up", async () => {
+  for (const method of ["selectHome", "selectCard"]) {
+    const h = await recheckHarness(), task = h.choose();
+    h.requests[1].resolve({job: "def1234567"}); await task;
+    const intent = h.run("buildSelectionIntent");
+    const away = h[method](profiles[1]); await flush();
+    assert.equal(h.run("buildSelectionIntent"), intent + 1, method);
+    assert.equal(h.state.active, profiles[0], "The request is still pending");
+    h.context.refreshEffect = () => {h.state.active = profiles[1];};
+    h.requests[2].resolve({ok: true}); await away;
+    const back = h[method](profiles[0]); await flush();
+    h.context.refreshEffect = () => {h.state.active = profiles[0];};
+    h.requests[3].resolve({ok: true}); await back;
+    assert.equal(h.run("buildSelectionIntent"), intent + 2);
+    await h.completeRecheck();
+    assert.equal(h.requests.length, 4, "Only the two explicit choices are sent");
+    assert.equal(h.state.active, profiles[0]);
+  }
+});
+
+test("a normal choice already awaiting its reply suppresses the rechecked selection", async () => {
+  const h = await recheckHarness(), task = h.choose();
+  h.requests[1].resolve({job: "def1234567"}); await task;
+  const selection = h.selectHome(profiles[1]); await flush();
+  await h.completeRecheck();
+  assert.equal(h.requests.length, 3);
+  h.context.refreshEffect = () => {h.state.active = profiles[1];};
+  h.requests[2].resolve({ok: true}); await selection;
+  assert.equal(h.run("selectingBuild"), false);
+});
+
+test("cancel intent before or after acknowledgement prevents a late successful recheck from selecting", async () => {
+  for (const timing of ["before-ack", "after-ack"]) {
+    const h = await recheckHarness(), task = h.choose();
+    if (timing === "before-ack") h.run("cancelRunSnapshotCandidateRecheckIntent('def1234567')");
+    h.requests[1].resolve({job: "def1234567"}); await task;
+    if (timing === "after-ack") h.run("cancelRunSnapshotCandidateRecheckIntent('def1234567')");
+    await h.completeRecheck();
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.state.active, profiles[0]);
+  }
+});
+
+test("a superseded late recheck acknowledgement cannot replace the new job or schedule a select", async () => {
+  const h = await recheckHarness(), task = h.choose();
+  h.run("acceptedJobGeneration++; lastJob = 'fed1234567'; state.job = {id: 'fed1234567', busy: true, kind: 'other'}");
+  h.requests[1].resolve({job: "def1234567"}); await task;
+  assert.equal(h.run("lastJob"), "fed1234567");
+  assert.equal(h.run("pendingRunSnapshotCandidateRecheck"), null);
+  await h.completeRecheck();
+  assert.equal(h.requests.length, 2);
+  assert.match(h.form.status.textContent, /Результат проверки устарел/);
+  assert.equal(h.form.submit.disabled, false);
+});
+
+test("a different observed job releases the original recheck form without selecting or touching a new dialog", async () => {
+  for (const replace of [false, true]) {
+    const h = await recheckHarness(), task = h.choose(), form = h.form;
+    h.requests[1].resolve({job: "def1234567"}); await task;
+    if (replace) h.replace();
+    h.run("state.job = {id: 'fed1234567', busy: true, kind: 'other'}; observeProgress(state.job)");
+    await flush();
+    assert.equal(h.run("pendingRunSnapshotCandidateRecheck"), null);
+    assert.equal(h.requests.length, 2);
+    if (!replace) {
+      assert.equal(form.submit.disabled, false);
+      assert.match(form.status.textContent, /Результат проверки устарел/);
+    }
+  }
+});
+
+test("recheck rejection and malformed acceptance keep the report and permit an explicit retry", async () => {
+  for (const reply of [null, {}, {job: "wrong"}, Error('<script>Rejected</script>')]) {
+    const h = await recheckHarness(), task = h.choose();
+    if (reply instanceof Error) h.requests[1].reject(reply); else h.requests[1].resolve(reply);
+    await task;
+    assert.equal(h.run("pendingRunSnapshotCandidateRecheck"), null);
+    assert.equal(h.run("runSnapshotCandidateRecheckSubmission"), false);
+    assert.equal(h.form.submit.disabled, false);
+    assert.match(h.form.output.innerHTML, /data-run-candidate-select=/);
+    assert.equal(h.form.status.innerHTML, "");
+    const retry = h.choose(); h.requests[2].reject(Error("Retry rejected")); await retry;
+    assert.equal(h.requests.length, 3);
+  }
+});
+
+test("instant recheck completion retries full state reads and never resends an accepted selection", async () => {
+  const h = await recheckHarness(); h.run("tick = productionTick");
+  const task = h.choose(); h.requests[1].resolve({job: "def1234567"}); await flush();
+  h.context.refreshFailure = Error("First read failed");
+  h.requests[2].resolve(recheckJob()); await task;
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.run("pendingRunSnapshotCandidateRecheck.id"), "def1234567");
+  h.context.refreshFailure = null;
+  const retry = h.run("tick()"); h.requests[3].resolve(recheckJob()); await flush();
+  assert.deepEqual(h.requests[4].data, {action: "select", id: profiles[1]});
+  h.context.refreshFailure = Error("Read after accepted select failed");
+  h.requests[4].resolve({ok: true}); await retry;
+  assert.equal(h.run("pendingRunSnapshotCandidateRecheck.selected"), true);
+  assert.equal(h.run("selectingBuild"), false);
+  h.context.refreshFailure = null;
+  h.context.refreshEffect = () => {h.state.active = profiles[1];};
+  const finalRead = h.run("tick()"); h.requests[5].resolve(recheckJob()); await finalRead;
+  assert.equal(h.run("pendingRunSnapshotCandidateRecheck"), null);
+  assert.equal(h.requests.filter(request => request.data?.action === "select").length, 1);
+  assert.match(h.form.status.textContent, /Сборка выбрана/);
+});
+
+test("select request failure is not retried automatically and a new dialog survives the commit", async () => {
+  for (const outcome of ["failed", "new-dialog"]) {
+    const h = await recheckHarness(), task = h.choose();
+    h.requests[1].resolve({job: "def1234567"}); await task;
+    const completion = h.completeRecheck();
+    if (outcome === "failed") h.requests[2].reject(Error('<script>Select failed</script>'));
+    else {
+      h.replace();
+      h.context.refreshEffect = () => {h.state.active = profiles[1];};
+      h.requests[2].resolve({ok: true});
+    }
+    await completion; await h.completeRecheck();
+    assert.equal(h.requests.length, 3);
+    assert.equal(h.dialog.open, true);
+    assert.equal(h.run("selectingBuild"), false);
+    if (outcome === "failed") {
+      assert.equal(h.form.status.textContent, '<script>Select failed</script>');
+      assert.equal(h.form.status.innerHTML, "");
+    }
+  }
 });

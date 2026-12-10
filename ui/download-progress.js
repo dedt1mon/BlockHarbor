@@ -77,6 +77,13 @@ function bhDownloadProgressHtml(parts, ...values) {
     return result;
   }
   function describe(job) {
+    if (job?.busy && job.kind === "run-snapshot-candidate-recheck") return {
+      title: bhDownloadProgressText("Проверка выбранной сборки"),
+      message: job.message || bhDownloadProgressText("Проверяем выбранную сборку…"),
+      metric: "", summary: "", value: null, maximum: 1, details: "",
+      cancel: job.cancellable || job.cancelRequested ? {type: "run-snapshot-candidate-recheck", id: job.id,
+        label: bhDownloadProgressText("Отменить"), requested: Boolean(job.cancelRequested)} : null,
+    };
     if (job?.busy && job.kind === "run-snapshot-candidates") {
       const progress = job.candidateProgress;
       const counted = progress && Number.isInteger(progress.checked) && Number.isInteger(progress.total) &&
@@ -222,6 +229,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (job?.busy && job.kind === "catalog-install") targets.add("catalog:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-copy") targets.add("run-snapshot-copy:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-candidates") targets.add("run-snapshot-candidates:" + job.id);
+    if (job?.busy && job.kind === "run-snapshot-candidate-recheck") targets.add("run-snapshot-candidate-recheck:" + job.id);
     if (job?.busy && job.kind === "run-snapshot-prepare") targets.add("run-snapshot-prepare:" + job.id);
     for (const key of requestedCancellations) if (!targets.has(key)) requestedCancellations.delete(key);
     if (job?.id && !job.busy) remembered.delete(job.id);
@@ -238,6 +246,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (!target.hasAttribute("data-download-cancel") || !model.cancel) return;
     const operation = {...model.cancel}, key = cancelKey(operation);
     if (cancelling || requestedCancellations.has(key)) return;
+    if (operation.type === "run-snapshot-candidate-recheck") globalThis.cancelRunSnapshotCandidateRecheckIntent?.(operation.id);
     cancelling = key;
     paint();
     try {
@@ -248,7 +257,8 @@ function bhDownloadProgressHtml(parts, ...values) {
       const jobAction = operation.type === "catalog" ? "cancelCatalogInstall"
         : operation.type === "run-snapshot-copy" ? "cancelRunSnapshotCopy"
           : operation.type === "run-snapshot-candidates" ? "cancelRunSnapshotCandidates"
-            : operation.type === "run-snapshot-prepare" ? "cancelRunSnapshotPreparation" : "";
+            : operation.type === "run-snapshot-candidate-recheck" ? "cancelRunSnapshotCandidateRecheck"
+              : operation.type === "run-snapshot-prepare" ? "cancelRunSnapshotPreparation" : "";
       await act(jobAction || "transferCancel", jobAction ? {job: operation.id} : {id: operation.id});
       requestedCancellations.add(key);
       await tick();

@@ -4,6 +4,116 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Проверить и выбрать": {
+    "en": "Check and select",
+    "de": "Prüfen und auswählen",
+    "es": "Comprobar y seleccionar",
+    "fr": "Vérifier et sélectionner",
+    "pt-BR": "Verificar e selecionar",
+    "pl": "Sprawdź i wybierz",
+    "zh-CN": "检查并选择",
+    "ja": "確認して選択",
+    "ar": "فحص واختيار"
+  },
+  "Не удалось прочитать результат проверки выбранной сборки.": {
+    "en": "Could not read the selected build check result.",
+    "de": "Das Prüfergebnis der ausgewählten Modpack-Instanz konnte nicht gelesen werden.",
+    "es": "No se pudo leer el resultado de la comprobación de la instancia seleccionada.",
+    "fr": "Impossible de lire le résultat de la vérification de l’instance sélectionnée.",
+    "pt-BR": "Não foi possível ler o resultado da verificação da instância selecionada.",
+    "pl": "Nie można odczytać wyniku sprawdzania wybranej instancji.",
+    "zh-CN": "无法读取所选整合包的检查结果。",
+    "ja": "選択した構成の確認結果を読み取れませんでした。",
+    "ar": "تعذّرت قراءة نتيجة فحص الحزمة المحددة."
+  },
+  "Результат проверки устарел. Повтори поиск.": {
+    "en": "The check result is outdated. Search again.",
+    "de": "Das Prüfergebnis ist veraltet. Suche erneut.",
+    "es": "El resultado de la comprobación ha caducado. Repite la búsqueda.",
+    "fr": "Le résultat de la vérification est obsolète. Relancez la recherche.",
+    "pt-BR": "O resultado da verificação está desatualizado. Repita a busca.",
+    "pl": "Wynik sprawdzania jest nieaktualny. Wyszukaj ponownie.",
+    "zh-CN": "检查结果已过期。请重新搜索。",
+    "ja": "確認結果が古くなっています。もう一度検索してください。",
+    "ar": "نتيجة الفحص قديمة. أعد البحث."
+  },
+  "Проверка выбранной сборки отменена.": {
+    "en": "The selected build check was cancelled.",
+    "de": "Die Prüfung der ausgewählten Modpack-Instanz wurde abgebrochen.",
+    "es": "Se ha cancelado la comprobación de la instancia seleccionada.",
+    "fr": "La vérification de l’instance sélectionnée a été annulée.",
+    "pt-BR": "A verificação da instância selecionada foi cancelada.",
+    "pl": "Anulowano sprawdzanie wybranej instancji.",
+    "zh-CN": "已取消检查所选整合包。",
+    "ja": "選択した構成の確認をキャンセルしました。",
+    "ar": "أُلغي فحص الحزمة المحددة."
+  },
+  "Проверка завершена. Текущий выбор сборки сохранён.": {
+    "en": "The check is complete. Your current build selection was kept.",
+    "de": "Die Prüfung ist abgeschlossen. Deine aktuelle Auswahl wurde beibehalten.",
+    "es": "La comprobación ha terminado. Se ha conservado tu selección actual.",
+    "fr": "La vérification est terminée. Votre sélection actuelle a été conservée.",
+    "pt-BR": "Verificação concluída. A seleção atual foi mantida.",
+    "pl": "Sprawdzanie zakończone. Zachowano bieżący wybór instancji.",
+    "zh-CN": "检查完成。已保留你当前选择的整合包。",
+    "ja": "確認が完了しました。現在の構成の選択は維持されました。",
+    "ar": "اكتمل الفحص. تم الاحتفاظ باختيار الحزمة الحالي."
+  },
+  "Не удалось выбрать сборку.": {
+    "en": "Could not select the build.",
+    "de": "Die Modpack-Instanz konnte nicht ausgewählt werden.",
+    "es": "No se pudo seleccionar la instancia.",
+    "fr": "Impossible de sélectionner l’instance.",
+    "pt-BR": "Não foi possível selecionar a instância.",
+    "pl": "Nie można wybrać instancji.",
+    "zh-CN": "无法选择整合包。",
+    "ja": "構成を選択できませんでした。",
+    "ar": "تعذّر اختيار الحزمة."
+  },
+  "Сборка выбрана. Запусти её кнопкой «Играть».": {
+    "en": "Build selected. Use Play to launch it.",
+    "de": "Modpack-Instanz ausgewählt. Starte sie mit „Spielen“.",
+    "es": "Instancia seleccionada. Pulsa «Jugar» para iniciarla.",
+    "fr": "Instance sélectionnée. Lancez-la avec « Jouer ».",
+    "pt-BR": "Instância selecionada. Use «Jogar» para iniciá-la.",
+    "pl": "Wybrano instancję. Uruchom ją przyciskiem „Graj”.",
+    "zh-CN": "已选择整合包。点击“开始游戏”即可启动。",
+    "ja": "構成を選択しました。「プレイ」で起動できます。",
+    "ar": "تم اختيار الحزمة. شغّلها باستخدام زر «العب»."
+  },
+  "Проверяем выбранную сборку…": {
+    "en": "Checking the selected build…",
+    "de": "Ausgewählte Modpack-Instanz wird geprüft…",
+    "es": "Comprobando la instancia seleccionada…",
+    "fr": "Vérification de l’instance sélectionnée…",
+    "pt-BR": "Verificando a instância selecionada…",
+    "pl": "Sprawdzanie wybranej instancji…",
+    "zh-CN": "正在检查所选整合包…",
+    "ja": "選択した構成を確認しています…",
+    "ar": "جارٍ فحص الحزمة المحددة…"
+  },
+  "Не удалось начать проверку выбранной сборки.": {
+    "en": "Could not start checking the selected build.",
+    "de": "Die Prüfung der ausgewählten Modpack-Instanz konnte nicht gestartet werden.",
+    "es": "No se pudo iniciar la comprobación de la instancia seleccionada.",
+    "fr": "Impossible de lancer la vérification de l’instance sélectionnée.",
+    "pt-BR": "Não foi possível iniciar a verificação da instância selecionada.",
+    "pl": "Nie można rozpocząć sprawdzania wybranej instancji.",
+    "zh-CN": "无法开始检查所选整合包。",
+    "ja": "選択した構成の確認を開始できませんでした。",
+    "ar": "تعذّر بدء فحص الحزمة المحددة."
+  },
+  "Проверка выбранной сборки": {
+    "en": "Selected build check",
+    "de": "Ausgewählte Modpack-Instanz prüfen",
+    "es": "Comprobación de la instancia seleccionada",
+    "fr": "Vérification de l’instance sélectionnée",
+    "pt-BR": "Verificação da instância selecionada",
+    "pl": "Sprawdzanie wybranej instancji",
+    "zh-CN": "检查所选整合包",
+    "ja": "選択した構成の確認",
+    "ar": "فحص الحزمة المحددة"
+  },
   "Не удалось прочитать состояние подготовки Minecraft.": {
     "en": "Could not read Minecraft preparation status.",
     "de": "Der Status der Minecraft-Vorbereitung konnte nicht gelesen werden.",

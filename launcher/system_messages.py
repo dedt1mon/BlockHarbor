@@ -13,6 +13,149 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Выбери сборку из актуального результата поиска.": {
+        "en": "Select an instance from the current search result.",
+        "de": "Wähle eine Instanz aus dem aktuellen Suchergebnis.",
+        "es": "Selecciona una instancia del resultado de búsqueda actual.",
+        "fr": "Choisis une instance dans le résultat de recherche actuel.",
+        "pt-BR": "Selecione uma instância no resultado atual da busca.",
+        "pl": "Wybierz instancję z aktualnego wyniku wyszukiwania.",
+        "zh-CN": "请从当前搜索结果中选择实例。",
+        "ja": "現在の検索結果からインスタンスを選択してください。",
+        "ar": "اختر تجميعة من نتيجة البحث الحالية."
+    },
+    "Проверяем выбранную местную сборку…": {
+        "en": "Checking the selected local instance…",
+        "de": "Die ausgewählte lokale Instanz wird geprüft…",
+        "es": "Comprobando la instancia local seleccionada…",
+        "fr": "Vérification de l’instance locale sélectionnée…",
+        "pt-BR": "Verificando a instância local selecionada…",
+        "pl": "Sprawdzanie wybranej lokalnej instancji…",
+        "zh-CN": "正在检查所选本地实例…",
+        "ja": "選択したローカルインスタンスを確認しています…",
+        "ar": "جارٍ فحص التجميعة المحلية المحددة…"
+    },
+    "Файлы выбранной сборки изменились во время проверки. Повтори поиск.": {
+        "en": "The selected instance's files changed during verification. Search again.",
+        "de": "Die Dateien der ausgewählten Instanz haben sich während der Prüfung geändert. Suche erneut.",
+        "es": "Los archivos de la instancia seleccionada cambiaron durante la comprobación. Repite la búsqueda.",
+        "fr": "Les fichiers de l’instance sélectionnée ont changé pendant la vérification. Relance la recherche.",
+        "pt-BR": "Os arquivos da instância selecionada mudaram durante a verificação. Busque novamente.",
+        "pl": "Pliki wybranej instancji zmieniły się podczas sprawdzania. Wyszukaj ponownie.",
+        "zh-CN": "所选实例的文件在检查期间发生了变化。请重新搜索。",
+        "ja": "確認中に選択したインスタンスのファイルが変更されました。もう一度検索してください。",
+        "ar": "تغيّرت ملفات التجميعة المحددة أثناء الفحص. أعد البحث."
+    },
+    "Не удалось повторно проверить выбранную сборку. Повтори поиск.": {
+        "en": "Could not recheck the selected instance. Search again.",
+        "de": "Die ausgewählte Instanz konnte nicht erneut geprüft werden. Suche erneut.",
+        "es": "No se pudo volver a comprobar la instancia seleccionada. Repite la búsqueda.",
+        "fr": "Impossible de vérifier à nouveau l’instance sélectionnée. Relance la recherche.",
+        "pt-BR": "Não foi possível verificar novamente a instância selecionada. Busque novamente.",
+        "pl": "Nie udało się ponownie sprawdzić wybranej instancji. Wyszukaj ponownie.",
+        "zh-CN": "无法重新检查所选实例。请重新搜索。",
+        "ja": "選択したインスタンスを再確認できませんでした。もう一度検索してください。",
+        "ar": "تعذّر إعادة فحص التجميعة المحددة. أعد البحث."
+    },
+    "Состав выбранной сборки изменился или отличается. Повтори поиск.": {
+        "en": "The selected instance's composition has changed or differs. Search again.",
+        "de": "Die Zusammenstellung der ausgewählten Instanz hat sich geändert oder weicht ab. Suche erneut.",
+        "es": "La composición de la instancia seleccionada ha cambiado o es diferente. Repite la búsqueda.",
+        "fr": "La composition de l’instance sélectionnée a changé ou diffère. Relance la recherche.",
+        "pt-BR": "A composição da instância selecionada mudou ou é diferente. Busque novamente.",
+        "pl": "Skład wybranej instancji zmienił się lub jest inny. Wyszukaj ponownie.",
+        "zh-CN": "所选实例的组成已更改或不匹配。请重新搜索。",
+        "ja": "選択したインスタンスの構成が変更されたか一致しません。もう一度検索してください。",
+        "ar": "تغيّرت مكونات التجميعة المحددة أو أصبحت مختلفة. أعد البحث."
+    },
+    "Совпадение выбранной сборки не подтверждено. Повтори поиск.": {
+        "en": "The selected instance's match could not be confirmed. Search again.",
+        "de": "Die Übereinstimmung der ausgewählten Instanz konnte nicht bestätigt werden. Suche erneut.",
+        "es": "No se pudo confirmar la coincidencia de la instancia seleccionada. Repite la búsqueda.",
+        "fr": "La correspondance de l’instance sélectionnée n’a pas pu être confirmée. Relance la recherche.",
+        "pt-BR": "Não foi possível confirmar a correspondência da instância selecionada. Busque novamente.",
+        "pl": "Nie potwierdzono zgodności wybranej instancji. Wyszukaj ponownie.",
+        "zh-CN": "无法确认所选实例是否匹配。请重新搜索。",
+        "ja": "選択したインスタンスの一致を確認できませんでした。もう一度検索してください。",
+        "ar": "لم يتم تأكيد تطابق التجميعة المحددة. أعد البحث."
+    },
+    "Выбор по результату поиска доступен в development-сборке.": {
+        "en": "Selection from search results is available in the development build.",
+        "de": "Die Auswahl aus Suchergebnissen ist in der Development-Version verfügbar.",
+        "es": "La selección desde los resultados está disponible en la versión de desarrollo.",
+        "fr": "La sélection depuis les résultats de recherche est disponible dans la version de développement.",
+        "pt-BR": "A seleção pelos resultados da busca está disponível na versão de desenvolvimento.",
+        "pl": "Wybór z wyników wyszukiwania jest dostępny w wersji deweloperskiej.",
+        "zh-CN": "从搜索结果中选择实例的功能仅在开发版本中可用。",
+        "ja": "検索結果からの選択は開発版で利用できます。",
+        "ar": "يتوفر الاختيار من نتائج البحث في نسخة التطوير."
+    },
+    "Повторная проверка выбранной сборки завершена.": {
+        "en": "The selected instance has been rechecked.",
+        "de": "Die erneute Prüfung der ausgewählten Instanz ist abgeschlossen.",
+        "es": "Se completó la nueva comprobación de la instancia seleccionada.",
+        "fr": "La nouvelle vérification de l’instance sélectionnée est terminée.",
+        "pt-BR": "A nova verificação da instância selecionada foi concluída.",
+        "pl": "Zakończono ponowne sprawdzanie wybranej instancji.",
+        "zh-CN": "所选实例的重新检查已完成。",
+        "ja": "選択したインスタンスの再確認が完了しました。",
+        "ar": "اكتملت إعادة فحص التجميعة المحددة."
+    },
+    "Проверка выбранной сборки отменена. Текущий выбор сохранён.": {
+        "en": "The selected instance check was cancelled. The current selection has been preserved.",
+        "de": "Die Prüfung der ausgewählten Instanz wurde abgebrochen. Die aktuelle Auswahl bleibt erhalten.",
+        "es": "Se canceló la comprobación de la instancia seleccionada. Se conservó la selección actual.",
+        "fr": "La vérification de l’instance sélectionnée a été annulée. La sélection actuelle est conservée.",
+        "pt-BR": "A verificação da instância selecionada foi cancelada. A seleção atual foi mantida.",
+        "pl": "Anulowano sprawdzanie wybranej instancji. Zachowano bieżący wybór.",
+        "zh-CN": "已取消检查所选实例。当前选择已保留。",
+        "ja": "選択したインスタンスの確認をキャンセルしました。現在の選択は保持されています。",
+        "ar": "أُلغي فحص التجميعة المحددة. تم الاحتفاظ بالاختيار الحالي."
+    },
+    "Укажи точную операцию проверки выбранной сборки.": {
+        "en": "Specify the exact selected-instance check operation.",
+        "de": "Gib den genauen Prüfvorgang der ausgewählten Instanz an.",
+        "es": "Especifica la operación exacta de comprobación de la instancia seleccionada.",
+        "fr": "Indique l’opération exacte de vérification de l’instance sélectionnée.",
+        "pt-BR": "Especifique a operação exata de verificação da instância selecionada.",
+        "pl": "Wskaż dokładną operację sprawdzania wybranej instancji.",
+        "zh-CN": "请指定所选实例的确切检查任务。",
+        "ja": "選択したインスタンスの確認処理を正確に指定してください。",
+        "ar": "حدد عملية فحص التجميعة المحددة بدقة."
+    },
+    "Эта проверка уже завершена или заменена новой операцией.": {
+        "en": "This check has already finished or been replaced by a new operation.",
+        "de": "Diese Prüfung ist bereits abgeschlossen oder wurde durch einen neuen Vorgang ersetzt.",
+        "es": "Esta comprobación ya terminó o fue reemplazada por una nueva operación.",
+        "fr": "Cette vérification est déjà terminée ou a été remplacée par une nouvelle opération.",
+        "pt-BR": "Esta verificação já terminou ou foi substituída por uma nova operação.",
+        "pl": "To sprawdzanie już się zakończyło lub zostało zastąpione nową operacją.",
+        "zh-CN": "此检查已完成或已被新任务替代。",
+        "ja": "この確認は既に完了したか、新しい処理に置き換えられました。",
+        "ar": "انتهى هذا الفحص بالفعل أو استُبدل بعملية جديدة."
+    },
+    "Результат поиска устарел. Повтори поиск.": {
+        "en": "The search result is outdated. Search again.",
+        "de": "Das Suchergebnis ist veraltet. Suche erneut.",
+        "es": "El resultado de la búsqueda está desactualizado. Repite la búsqueda.",
+        "fr": "Le résultat de recherche est obsolète. Relance la recherche.",
+        "pt-BR": "O resultado da busca está desatualizado. Busque novamente.",
+        "pl": "Wynik wyszukiwania jest nieaktualny. Wyszukaj ponownie.",
+        "zh-CN": "搜索结果已过期。请重新搜索。",
+        "ja": "検索結果が古くなっています。もう一度検索してください。",
+        "ar": "نتيجة البحث قديمة. أعد البحث."
+    },
+    "Сборка занята игрой или подготовкой. Повтори поиск после их завершения.": {
+        "en": "The instance is busy with a game or preparation. Search again when it finishes.",
+        "de": "Die Instanz wird von einem Spiel oder einer Vorbereitung verwendet. Suche danach erneut.",
+        "es": "La instancia está ocupada con un juego o una preparación. Repite la búsqueda cuando termine.",
+        "fr": "L’instance est occupée par un jeu ou une préparation. Relance la recherche à la fin.",
+        "pt-BR": "A instância está ocupada com um jogo ou preparação. Busque novamente após o término.",
+        "pl": "Instancja jest zajęta przez grę lub przygotowanie. Wyszukaj ponownie po zakończeniu.",
+        "zh-CN": "实例正被游戏或准备任务占用。结束后请重新搜索。",
+        "ja": "インスタンスはゲームまたは準備処理で使用中です。終了後にもう一度検索してください。",
+        "ar": "التجميعة مشغولة بلعبة أو بعملية تجهيز. أعد البحث بعد انتهائها."
+    },
     "Закреплённая версия поддерживается только для Fabric, Quilt, Forge и NeoForge.": {
         "en": "A pinned version is supported only for Fabric, Quilt, Forge and NeoForge.",
         "de": "Eine festgelegte Version wird nur für Fabric, Quilt, Forge und NeoForge unterstützt.",

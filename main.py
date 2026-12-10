@@ -226,6 +226,7 @@ class App:
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
         self.run_snapshots = RunSnapshots(root) if product.profile().development else None
+        self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
         self.snapshot_copies = None
         self.snapshot_preparation = None
         if self.run_snapshots is not None:
@@ -1380,10 +1381,25 @@ class App:
             return False
 
         def inspect(status):
-            from launcher import run_candidates
+            from launcher import run_candidates, run_manifest
 
             manifest = self.run_snapshots.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
             report = run_candidates.find(self.store, manifest, busy=busy, status=status)
+            lifecycle.check()
+            # Retain only one bounded manifest and the exact candidate IDs.
+            # Publication of ready happens together with the terminal job, so
+            # instant completion cannot race the UI's follow-up request.
+            retained = run_manifest.validate_manifest(manifest)
+            if run_manifest.manifest_id(retained) != snapshot_id or report["sourceSnapshotId"] != snapshot_id:
+                raise ValueError("Результат поиска устарел. Повтори поиск.")
+            with self.jobs_lock:
+                self.run_candidate_search = {
+                    "searchJob": self.job["id"], "snapshotId": snapshot_id,
+                    "manifest": retained,
+                    "profiles": frozenset(row["profileId"] for row in report["rows"]
+                                          if row["compositionMatch"] == "exact"),
+                    "ready": False,
+                }
             return {"ok": True, "message": "Проверка местных сборок завершена.",
                     "sourceSnapshotId": snapshot_id, "candidateSearch": report}
 
@@ -1391,12 +1407,52 @@ class App:
                               job_data={"kind": "run-snapshot-candidates", "sourceRunId": run_id,
                                         "sourceSnapshotId": snapshot_id})
 
+    def start_run_snapshot_candidate_recheck(self, params):
+        """Fresh read-only inspection bound to this window's successful search."""
+        if self.run_snapshots is None:
+            raise ValueError("Выбор по результату поиска доступен в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"searchJob", "snapshotId", "profileId"}
+                or not isinstance(params["searchJob"], str) or not re.fullmatch(r"[a-f0-9]{10}", params["searchJob"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])
+                or not isinstance(params["profileId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["profileId"])):
+            raise ValueError("Выбери сборку из актуального результата поиска.")
+        search_job, snapshot_id, profile_id = params["searchJob"], params["snapshotId"], params["profileId"]
+        with self.jobs_lock:
+            binding = self.run_candidate_search
+            if (not binding or not binding["ready"] or binding["searchJob"] != search_job
+                    or binding["snapshotId"] != snapshot_id or profile_id not in binding["profiles"]):
+                raise ValueError("Результат поиска устарел. Повтори поиск.")
+
+        def current():
+            with self.jobs_lock:
+                if self.run_candidate_search is not binding or not binding["ready"]:
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+
+        def inspect(status):
+            from launcher import run_candidates
+
+            current()
+            result = run_candidates.recheck(self.store, binding["manifest"], profile_id,
+                                           busy=self._snapshot_preparation_busy, status=status)
+            lifecycle.check()
+            current()
+            return {"ok": True, "message": "Повторная проверка выбранной сборки завершена.",
+                    "sourceSnapshotId": snapshot_id, "candidateRecheck": result}
+
+        # Deliberately no profile= argument: a read-only failure must not add
+        # an operation error record to the candidate's personal build history.
+        return self.start_job(inspect, cancellable=True,
+                              job_data={"kind": "run-snapshot-candidate-recheck", "profileId": profile_id,
+                                        "sourceSnapshotId": snapshot_id, "searchJob": search_job})
+
     def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
                   cancel_scope=None, on_finish=None):
         self.require_mutations_allowed()
         with self.jobs_lock:
             if self.job["busy"]:
                 raise ValueError("Дождись завершения текущей операции.")
+            if (job_data or {}).get("kind") == "run-snapshot-candidates":
+                self.run_candidate_search = None
             jid = secrets.token_hex(5)
             self.job = {**(job_data or {}), "id": jid, "busy": True, "ok": True, "message": "Подготовка…"}
             operation_scope = (cancel_scope or lifecycle.CancellationScope()) if cancellable else self.scope
@@ -1421,6 +1477,21 @@ class App:
             with self.jobs_lock:
                 if self.job["id"] != jid:
                     return
+                if (self.job.get("kind") in {"run-snapshot-candidates", "run-snapshot-candidate-recheck"}
+                        and (self.job.get("cancelRequested") or operation_scope.event.is_set())):
+                    # These jobs only observe files. An accepted cancellation
+                    # even after the final read must not authorize UI selection.
+                    final = {"ok": False, "busy": False, "cancelled": True,
+                             "message": ("Поиск местных сборок отменён." if self.job["kind"] == "run-snapshot-candidates"
+                                         else "Проверка выбранной сборки отменена. Текущий выбор сохранён.")}
+                if self.job.get("kind") == "run-snapshot-candidates":
+                    binding = self.run_candidate_search
+                    if (binding and binding["searchJob"] == jid and final.get("ok")
+                            and not final.get("cancelled")
+                            and final.get("sourceSnapshotId") == binding["snapshotId"]):
+                        binding["ready"] = True
+                    else:
+                        self.run_candidate_search = None
                 if self.job.get("kind") == "catalog-install" and "items" not in final:
                     state = "cancelled" if final.get("cancelled") else "error"
                     items = [{**row, "status": state, "error": final["message"], "detail": ""}
@@ -1433,6 +1504,7 @@ class App:
                     self.catalog_scope = None
             if on_finish is not None:
                 on_finish(final)
+            return final
 
         def worker():
             try:
@@ -1449,6 +1521,7 @@ class App:
                              else "Создание отдельной сборки отменено." if (job_data or {}).get("kind") == "run-snapshot-copy"
                              else "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены." if (job_data or {}).get("kind") == "run-snapshot-prepare"
                              else "Поиск местных сборок отменён." if (job_data or {}).get("kind") == "run-snapshot-candidates"
+                             else "Проверка выбранной сборки отменена. Текущий выбор сохранён." if (job_data or {}).get("kind") == "run-snapshot-candidate-recheck"
                              else "Установка отменена. Уже установленные группы сохранены.")
                 final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else cancelled, "ok": False, "busy": False, "cancelled": True}
             except modrinth.NeedsReview as exc:
@@ -1476,12 +1549,23 @@ class App:
                         "blockedUntil": exc.blocked_until,
                         "retryAfterSeconds": exc.retry_after,
                     }
+            read_only_candidate_job = (job_data or {}).get("kind") in {
+                "run-snapshot-candidates", "run-snapshot-candidate-recheck",
+            }
+            if read_only_candidate_job:
+                # A late accepted cancel is normalized by finish. Publish its
+                # actual result before recording the notification, never a
+                # success notice followed by a cancelled selection check.
+                final = finish(final)
+                if final is None:
+                    return
             try:
                 if not self.closing.is_set():
                     self.experience.notify(final["message"], "success" if final["ok"] else "error")
             except (OSError, sqlite3.Error):
                 pass  # A history failure must not hide the operation's result.
-            finish(final)
+            if not read_only_candidate_job:
+                finish(final)
 
         def owned_worker():
             try:
@@ -1661,6 +1745,23 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "recheckRunSnapshotCandidate":
+            return self.start_run_snapshot_candidate_recheck(p)
+        if action == "cancelRunSnapshotCandidateRecheck":
+            if self.run_snapshots is None:
+                raise ValueError("Выбор по результату поиска доступен в development-сборке.")
+            if (not isinstance(p, dict) or set(p) != {"job"}
+                    or not isinstance(p["job"], str) or not re.fullmatch(r"[a-f0-9]{10}", p["job"])):
+                raise ValueError("Укажи точную операцию проверки выбранной сборки.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-candidate-recheck":
+                    raise ValueError("Эта проверка уже завершена или заменена новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
         if action == "findRunSnapshotCandidates":
             return self.start_run_snapshot_candidates(p)
         if action == "cancelRunSnapshotCandidates":

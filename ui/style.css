@@ -677,6 +677,8 @@ small,
 .run-candidate[data-composition="exact"] .run-candidate-status { color: var(--lime); }
 .run-candidate .run-snapshot-counts { margin-top: 12px; }
 .run-candidate > .note { margin: 8px 0 0; }
+.run-candidate-actions { margin-top: 12px; }
+.run-candidate-actions .btn { white-space: normal; text-align: start; }
 .run-candidate-details { margin-top: 12px; font-size: 13px; }
 .run-candidate-details summary { cursor: pointer; padding-block: 8px; min-height: 40px; }
 .run-candidate-details summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }

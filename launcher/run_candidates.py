@@ -19,6 +19,7 @@ from . import execution_configs, lifecycle, run_compare, run_manifest, run_mater
 from .store import LOADERS
 
 FORMAT = "BlockHarborLocalCandidates/1"
+RECHECK_FORMAT = "BlockHarborCandidateRecheck/1"
 MAX_PROFILES = 512
 MAX_SCAN_FILES = 64_000
 MAX_SCAN_BYTES = 16 * 1024**3
@@ -321,3 +322,48 @@ def find(store, manifest, *, busy, status=lambda _message: None):
             "inspection": "current-profile", "scope": "selected-inputs", "compatibility": "unconfirmed",
             "shareable": False, "complete": False, "profileCount": len(profiles),
             "rows": sorted(rows, key=lambda row: (_ORDER[row["compositionMatch"]], row["name"].casefold(), row["profileId"]))}
+
+
+def recheck(store, manifest, profile_id, *, busy, status=lambda _message: None):
+    """Reinspect one explicitly chosen candidate; never select or launch it.
+
+    The caller binds this request to its own completed search and passes that
+    search's retained manifest. A previous exact row is not evidence about the
+    profile's current bytes. This uses the same bounded content reads as find,
+    without reading every other profile or retaining another captured object.
+    The result describes this observation, not future launch compatibility.
+    """
+    lifecycle.check()
+    if not isinstance(profile_id, str) or not _ID.fullmatch(profile_id):
+        raise ValueError("Выбери сборку из актуального результата поиска.")
+    required, projected = _required(manifest)
+    try:
+        root = run_manifest._root(store.root)
+        if Path(store.instances).absolute() != root / "instances":
+            raise ValueError("Unexpected instances root")
+        _identity(root / "instances")
+        profile = _profile(store.profile(profile_id))
+        if profile["id"] != profile_id:
+            raise ValueError("Unexpected profile identity")
+        status("Проверяем выбранную местную сборку…")
+        row, _ = _inspect(store, root, profile, required, projected, busy, _Budget())
+    except lifecycle.OperationCancelled:
+        raise
+    except _LimitReached:
+        raise
+    except _Changed:
+        raise ValueError("Файлы выбранной сборки изменились во время проверки. Повтори поиск.") from None
+    except (OSError, ValueError, RecursionError):
+        # Paths and filesystem diagnostics stay out of the public job payload.
+        raise ValueError("Не удалось повторно проверить выбранную сборку. Повтори поиск.") from None
+    lifecycle.check()
+    if row["compositionMatch"] != "exact":
+        if "profile-busy" in row["reasons"]:
+            raise ValueError("Сборка занята игрой или подготовкой. Повтори поиск после их завершения.")
+        if row["compositionMatch"] == "different":
+            raise ValueError("Состав выбранной сборки изменился или отличается. Повтори поиск.")
+        raise ValueError("Совпадение выбранной сборки не подтверждено. Повтори поиск.")
+    return {"format": RECHECK_FORMAT, "sourceSnapshotId": run_manifest.manifest_id(required),
+            "profileId": profile_id, "name": row["name"], "runtime": dict(row["runtime"]),
+            "compositionMatch": "exact", "scope": "selected-inputs",
+            "compatibility": "unconfirmed", "shareable": False, "complete": False}

@@ -62,8 +62,13 @@ class RunSnapshotFixture(FixtureAPI):
         self.preparation_error = None
         self.preparation_counter = 0
         self.candidates_enabled = False
+        self.candidate_selection_enabled = False
         self.candidate_error = None
         self.candidate_counter = 0
+        self.candidate_profiles = []
+        self.candidate_searches = {}
+        self.candidate_recheck_error = None
+        self.candidate_recheck_counter = 0
         self.runs = [captured(0, execution={"status": "isolated", "scope": "classpath", "revisionId": "9" * 64,
                                           "fileCount": 4, "byteCount": 8192}),
                      captured(1), captured(2, capture="unavailable", reason="unsupported-launch-mode",
@@ -74,7 +79,8 @@ class RunSnapshotFixture(FixtureAPI):
         self.state_reads += 1
         value = super().state()
         value["profiles"] = [copy.deepcopy(self.profile), {**self.profile, "id": PROFILE_IDS[1],
-                              "name": "Аврора — отдельная сборка для проверки"}, *copy.deepcopy(self.new_profiles)]
+                              "name": "Аврора — отдельная сборка для проверки"}, *copy.deepcopy(self.new_profiles),
+                              *copy.deepcopy(self.candidate_profiles)]
         if self.active_copy:
             value["active"] = self.active_copy
         value.update(buildProfile="development" if self.development else "stable",
@@ -83,6 +89,8 @@ class RunSnapshotFixture(FixtureAPI):
                                    "runs": copy.deepcopy(self.runs)})
         if self.candidates_enabled:
             value["runSnapshots"]["candidates"] = "local-profiles-v1"
+            if self.candidate_selection_enabled:
+                value["runSnapshots"]["candidateSelection"] = "rechecked-local-v1"
         value["runSnapshotCopies"] = self.pending_copy_state()
         value["runSnapshotPreparation"] = self.snapshot_preparation_state()
         return value
@@ -102,7 +110,8 @@ class RunSnapshotFixture(FixtureAPI):
         if data["action"] == "select":
             self.actions.append(copy.deepcopy(data))
             assert set(data) == {"action", "id"}
-            assert data["id"] in {*PROFILE_IDS, *(row["id"] for row in self.new_profiles)}
+            assert data["id"] in {*PROFILE_IDS, *(row["id"] for row in self.new_profiles),
+                                  *(row["id"] for row in self.candidate_profiles)}
             self.active_copy = data["id"]
             return {"ok": True}
         if data["action"] == "prepareRunSnapshotCopy":
@@ -151,6 +160,21 @@ class RunSnapshotFixture(FixtureAPI):
             assert set(data) == {"action", "job"} and data["job"] == self.job["id"]
             assert self.job["kind"] == "run-snapshot-candidates" and self.job["busy"]
             self.job.update(cancelRequested=True, message="Отменяем…")
+            return {"ok": True, "cancelRequested": True}
+        if data["action"] == "recheckRunSnapshotCandidate":
+            self.actions.append(copy.deepcopy(data))
+            self.candidate_recheck_target(data)
+            self.candidate_recheck_counter += 1
+            self.job = {"id": f"{900 + self.candidate_recheck_counter:010x}", "busy": True, "ok": True,
+                        "kind": "run-snapshot-candidate-recheck", "cancellable": True, "cancelRequested": False,
+                        "searchJob": data["searchJob"], "sourceSnapshotId": data["snapshotId"],
+                        "profileId": data["profileId"], "message": "Повторно проверяем выбранную сборку…"}
+            return {"job": self.job["id"]}
+        if data["action"] == "cancelRunSnapshotCandidateRecheck":
+            self.actions.append(copy.deepcopy(data))
+            assert set(data) == {"action", "job"} and data["job"] == self.job["id"]
+            assert self.job["kind"] == "run-snapshot-candidate-recheck" and self.job["busy"]
+            self.job.update(cancelRequested=True, message="Отменяем проверку выбранной сборки…")
             return {"ok": True, "cancelRequested": True}
         if data["action"] == "createRunSnapshotCopy":
             self.actions.append(copy.deepcopy(data))
@@ -247,6 +271,36 @@ class RunSnapshotFixture(FixtureAPI):
             self.job["candidateSearch"] = {"format": "BlockHarborLocalCandidates/1", "sourceSnapshotId": SNAPSHOT_IDS[0],
                                           "inspection": "current-profile", "scope": "selected-inputs", "compatibility": "unconfirmed",
                                           "shareable": False, "complete": False, "profileCount": len(rows), "rows": rows}
+            self.candidate_searches[self.job["id"]] = copy.deepcopy(self.job["candidateSearch"])
+            if self.candidate_selection_enabled:
+                self.candidate_profiles = [{**self.profile, "id": item["profileId"], "name": item["name"],
+                                            "version": item["runtime"]["minecraft"], "loader": item["runtime"]["loader"]}
+                                           for item in rows if item["compositionMatch"] == "exact"]
+
+    def candidate_recheck_target(self, data):
+        assert set(data) == {"action", "searchJob", "snapshotId", "profileId"}
+        assert self.candidate_selection_enabled and not self.job["busy"]
+        search = self.candidate_searches[data["searchJob"]]
+        assert data["snapshotId"] == search["sourceSnapshotId"]
+        row = next(item for item in search["rows"] if item["profileId"] == data["profileId"])
+        assert row["compositionMatch"] == "exact"
+        assert any(item["id"] == row["profileId"] for item in self.candidate_profiles)
+        return row
+
+    def finish_candidate_recheck(self, *, cancelled=False, error=None):
+        assert self.job["kind"] == "run-snapshot-candidate-recheck" and self.job["busy"]
+        self.job.update(busy=False, cancellable=False, ok=not (cancelled or error), cancelled=cancelled,
+                        message=error or ("Проверка выбранной сборки отменена." if cancelled else
+                                          "Выбранный состав сборки проверен."))
+        if not cancelled and not error:
+            search = self.candidate_searches[self.job["searchJob"]]
+            row = next(item for item in search["rows"] if item["profileId"] == self.job["profileId"])
+            self.job["candidateRecheck"] = {"format": "BlockHarborCandidateRecheck/1",
+                                            "sourceSnapshotId": self.job["sourceSnapshotId"],
+                                            "profileId": row["profileId"], "name": row["name"],
+                                            "runtime": copy.deepcopy(row["runtime"]), "compositionMatch": "exact",
+                                            "scope": "selected-inputs", "compatibility": "unconfirmed",
+                                            "shareable": False, "complete": False}
 
     def release_copy(self):
         route, data = self.held_copy
@@ -261,6 +315,13 @@ class RunSnapshotFixture(FixtureAPI):
             self.job["runSnapshotPreparation"] = self.snapshot_preparation_state()
         if urlsplit(request.url).path == "/api/action" and request.method == "POST":
             data = request.post_data_json
+            if data.get("action") == "recheckRunSnapshotCandidate" and self.candidate_recheck_error:
+                assert request.headers.get("authorization") == "Bearer " + TOKEN
+                self.candidate_recheck_target(data)
+                self.actions.append(copy.deepcopy(data))
+                self.expected_errors.append(self.candidate_recheck_error)
+                route.fulfill(status=400, json={"error": self.candidate_recheck_error})
+                return
             if data.get("action") == "prepareRunSnapshotCopy" and self.preparation_error:
                 assert request.headers.get("authorization") == "Bearer " + TOKEN
                 assert set(data) == {"action", "profileId", "snapshotId"}
@@ -470,6 +531,7 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('#runSnapshotCandidatesForm [type=submit]').is_enabled()
         assert "полная совместимость игры и мира не подтверждена" in page.locator('#runSnapshotCandidatesForm').inner_text()
         assert page.locator('#runSnapshotCandidatesForm img, #runSnapshotCandidatesForm script').count() == 0
+        assert page.locator('[data-run-candidate-select]').count() == 0
         assert not any(action.get("action") == "play" for action in api.actions)
         check("local-search-results", dialog=True)
         screenshot("local-search-results")
@@ -825,6 +887,177 @@ def run_case(browser, output, width, height, scale):
         check("snapshot-preparation-complete")
         screenshot("snapshot-preparation-complete")
 
+        # M2d rechecks an exact existing candidate before the ordinary selection
+        # action. Its worker never selects, creates a copy or starts Minecraft.
+        # A successful earlier search remains usable after its source closes.
+        api.candidates_enabled = True
+        api.candidate_selection_enabled = True
+        recheck_start = len(api.actions)
+        recheck_copy_count = len(api.new_profiles)
+        recheck_runs = [captured(0), captured(1)]
+        candidate_id = f"{300:032x}"
+        candidate_selector = '[data-run-candidate-select="' + candidate_id + '"]'
+
+        def selection_requests():
+            return [row for row in api.actions if row.get("action") == "select"]
+
+        def search_for_recheck():
+            if page.locator('#dialog').evaluate("node => node.open"):
+                page.locator('#dialogClose').click()
+            api.runs = copy.deepcopy(recheck_runs)
+            if page.evaluate("view") != "friends":
+                page.locator('aside [data-view="friends"]').click()
+            if page.evaluate("state.active") != PROFILE_IDS[0]:
+                page.locator('#homeBuild').select_option(PROFILE_IDS[0])
+                wait_for_ui(page, "profileId => state.active === profileId && !selectingBuild", arg=PROFILE_IDS[0])
+            page.locator('[data-act="refreshRunSnapshots"]').click()
+            wait_for_ui(page, "document.querySelectorAll('[data-run-candidates]:enabled').length === 2")
+            page.locator(search_selector).click()
+            wait_for_ui(page, "state.job?.kind === 'run-snapshot-candidates' && state.job.busy")
+            search_job = api.job["id"]
+            api.finish_candidates()
+            page.evaluate("tick(true)")
+            wait_for_ui(page, "job => document.querySelectorAll('[data-run-candidate-select]:enabled').length === 2 && "
+                        "document.querySelector('[data-run-candidate-select]').dataset.searchJob === job", arg=search_job)
+            return search_job
+
+        def start_recheck():
+            page.locator(candidate_selector).click()
+            wait_for_ui(page, "state.job?.kind === 'run-snapshot-candidate-recheck' && state.job.busy")
+            return api.job["id"]
+
+        search_job = search_for_recheck()
+        assert page.locator('[data-run-candidate-select]').all_inner_texts() == ["Проверить и выбрать"] * 2
+        assert page.locator('.run-candidate:not([data-composition=exact]) [data-run-candidate-select]').count() == 0
+        assert page.locator(candidate_selector).get_attribute("data-search-job") == search_job
+        assert page.locator(candidate_selector).get_attribute("data-snapshot-id") == SNAPSHOT_IDS[0]
+        candidate_heights = page.locator('[data-run-candidate-select]').evaluate_all(
+            "nodes => nodes.map(node => node.getBoundingClientRect().height)")
+        assert all(value >= 44 for value in candidate_heights), candidate_heights
+        page.locator(candidate_selector).scroll_into_view_if_needed()
+        check("candidate-recheck-actions", dialog=True)
+        screenshot("candidate-recheck-actions")
+
+        selected_before = len(selection_requests())
+        api.candidate_recheck_error = "Выбранная сборка недоступна <script>bad</script>"
+        page.locator(candidate_selector).click()
+        wait_for_ui(page, "message => document.querySelector('[data-run-candidates-status]')?.textContent === message",
+                    arg=api.candidate_recheck_error)
+        assert page.locator('#runSnapshotCandidatesForm script').count() == 0
+        assert page.locator(candidate_selector).is_enabled()
+        assert len(selection_requests()) == selected_before
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        check("candidate-recheck-error-as-text", dialog=True)
+        api.candidate_recheck_error = None
+
+        recheck_job = start_recheck()
+        assert [row for row in api.actions if row.get("action") == "recheckRunSnapshotCandidate"][-1] == {
+            "action": "recheckRunSnapshotCandidate", "searchJob": search_job,
+            "snapshotId": SNAPSHOT_IDS[0], "profileId": candidate_id}
+        assert page.locator('#runSnapshotCandidatesForm [type=submit]').is_disabled()
+        assert page.locator('[data-run-candidate-select]:enabled').count() == 0
+        assert page.locator('[data-download-title]').inner_text() == "Проверка выбранной сборки"
+        assert page.locator('#downloadProgress progress').get_attribute("value") is None
+        assert page.locator('[data-download-metric]').is_hidden()
+        assert page.locator('[data-download-cancel]').is_enabled()
+        assert len(selection_requests()) == selected_before
+        check("candidate-recheck-progress", dialog=True)
+        screenshot("candidate-recheck-progress")
+        page.locator('[data-download-cancel]').click()
+        wait_for_ui(page, "state.job.cancelRequested && document.querySelector('[data-download-cancel]').disabled")
+        assert {"action": "cancelRunSnapshotCandidateRecheck", "job": recheck_job} in api.actions
+        api.finish_candidate_recheck(cancelled=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && state.job.cancelled && document.querySelector('[data-run-candidate-select]:enabled')")
+        assert "Проверка выбранной сборки отменена." in page.locator('[data-run-candidates-status]').inner_text()
+        assert len(selection_requests()) == selected_before
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        check("candidate-recheck-cancelled", dialog=True)
+
+        start_recheck()
+        changed_message = "Выбранные файлы изменились. Повтори поиск сборок."
+        api.finish_candidate_recheck(error=changed_message)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "message => !state.job.busy && !state.job.ok && "
+                    "document.querySelector('[data-run-candidates-status]')?.textContent === message", arg=changed_message)
+        assert page.locator(candidate_selector).is_enabled()
+        assert len(selection_requests()) == selected_before
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        check("candidate-recheck-changed-files", dialog=True)
+        screenshot("candidate-recheck-changed-files")
+
+        search_for_recheck()
+        selected_before = len(selection_requests())
+        start_recheck()
+        page.locator('#dialogClose').click()
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open && document.querySelector('.notification-history')")
+        api.finish_candidate_recheck()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy")
+        assert page.locator('.notification-history').count() == 1
+        assert page.locator('#runSnapshotCandidatesForm').count() == 0
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        assert len(selection_requests()) == selected_before
+        check("candidate-recheck-keeps-new-dialog", dialog=True)
+
+        search_for_recheck()
+        selected_before = len(selection_requests())
+        start_recheck()
+        page.locator('#dialogClose').click()
+        page.locator('#homeBuild').select_option(PROFILE_IDS[1])
+        wait_for_ui(page, "profileId => !selectingBuild && state.active === profileId", arg=PROFILE_IDS[1])
+        api.finish_candidate_recheck()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !selectingBuild")
+        assert page.evaluate("state.active") == PROFILE_IDS[1]
+        assert len(selection_requests()) == selected_before + 1
+        assert selection_requests()[-1] == {"action": "select", "id": PROFILE_IDS[1]}
+        assert not page.locator('#dialog').evaluate("node => node.open")
+        assert page.evaluate("view") == "friends"
+        check("candidate-recheck-keeps-selection")
+        screenshot("candidate-recheck-keeps-selection")
+
+        search_for_recheck()
+        selected_before = len(selection_requests())
+        start_recheck()
+        page.locator('#dialogClose').click()
+        page.locator('aside [data-view="home"]').click()
+        wait_for_ui(page, "view === 'home'")
+        api.finish_candidate_recheck()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy")
+        assert page.evaluate("view") == "home"
+        assert page.evaluate("state.active") == PROFILE_IDS[0]
+        assert len(selection_requests()) == selected_before
+        assert not page.locator('#dialog').evaluate("node => node.open")
+        check("candidate-recheck-keeps-navigation")
+
+        search_job = search_for_recheck()
+        selected_before = len(selection_requests())
+        api.runs = []
+        page.evaluate("refresh()")
+        wait_for_ui(page, "!document.querySelector('.run-snapshot-card') && document.querySelector('#runSnapshotCandidatesForm')")
+        assert page.locator(candidate_selector).is_enabled()
+        check("candidate-recheck-source-closed", dialog=True)
+        start_recheck()
+        assert api.job["searchJob"] == search_job
+        api.finish_candidate_recheck()
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "profileId => !state.job.busy && !selectingBuild && state.active === profileId", arg=candidate_id)
+        wait_for_ui(page, "document.querySelector('[data-run-candidates-status]')?.textContent === 'Сборка выбрана. Запусти её кнопкой «Играть».'")
+        assert selection_requests()[selected_before:] == [{"action": "select", "id": candidate_id}]
+        assert page.locator('#runSnapshotCandidatesForm').count() == 1
+        assert page.locator('#dialog').evaluate("node => node.open")
+        assert page.evaluate("view") == "friends"
+        assert len(api.new_profiles) == recheck_copy_count
+        assert not any(row.get("action") in {"play", "createRunSnapshotCopy", "resumeRunSnapshotCopy", "prepareRunSnapshotCopy"}
+                       for row in api.actions[recheck_start:])
+        check("candidate-recheck-selected-without-launch", dialog=True)
+        screenshot("candidate-recheck-selected")
+        page.locator('#dialogClose').click()
+
         # Even a stale diagnostic object must not expose the panel in stable.
         api.development = False
         page.locator('[data-act="refreshRunSnapshots"]').click()
@@ -839,6 +1072,9 @@ def run_case(browser, output, width, height, scale):
                 "copyRecoveryRequests": [row for row in api.actions if row.get("action") in ("resumeRunSnapshotCopy", "discardRunSnapshotCopy")],
                 "preparationRequests": [row for row in api.actions if row.get("action") in ("prepareRunSnapshotCopy", "cancelRunSnapshotPreparation")],
                 "candidateRequests": [row for row in api.actions if row.get("action") in ("findRunSnapshotCandidates", "cancelRunSnapshotCandidates")],
+                "candidateRecheckRequests": [row for row in api.actions if row.get("action") in ("recheckRunSnapshotCandidate", "cancelRunSnapshotCandidateRecheck")],
+                "candidateRecheckSelections": [row for row in api.actions[recheck_start:] if row.get("action") == "select"],
+                "candidateRecheckButtonHeights": candidate_heights,
                 "compareRequests": [row for row in api.actions if row.get("action") == "compareRunSnapshots"],
                 "expectedErrors": api.expected_errors}
     except Exception as error:

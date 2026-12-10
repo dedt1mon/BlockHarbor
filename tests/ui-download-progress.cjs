@@ -33,7 +33,7 @@ function harness() {
   panel.hidePopover = () => { panel.popoverOpen = false; };
   dialog.open = false;
   let batchVisible = false, onAct = async () => ({ok: true}), scheduled = 0, batchOpens = 0;
-  const calls = [], notices = [], navigations = [];
+  const calls = [], notices = [], navigations = [], cancellationIntents = [];
   const context = {
     window: {BatchUI: {open() { batchOpens++; }}},
     document: {
@@ -48,6 +48,7 @@ function harness() {
       addEventListener() {},
     },
     act: async (action, params) => { calls.push({action, params: JSON.parse(JSON.stringify(params))}); return onAct(action, params); },
+    cancelRunSnapshotCandidateRecheckIntent: id => cancellationIntents.push(id),
     notice: (message, bad) => notices.push({message, bad}),
     tick: async () => {}, schedulePoll: () => { scheduled++; },
     closeDialog: () => { dialog.open = false; },
@@ -55,7 +56,7 @@ function harness() {
   };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", "download-progress.js"), "utf8"), context);
-  return {ui: context.window.DownloadProgressUI, panel, fields, body, dialog, calls, notices, navigations,
+  return {ui: context.window.DownloadProgressUI, panel, fields, body, dialog, calls, notices, navigations, cancellationIntents,
     click: selector => panel.listeners.click({target: fields[selector]}),
     set act(callback) {onAct = callback;}, set batchVisible(value) {batchVisible = value;},
     get scheduled() {return scheduled;}, get batchOpens() {return batchOpens;},
@@ -527,4 +528,50 @@ test("local candidate search owns its cancellation and never borrows a transfer 
   assert.equal(h.fields["[data-download-cancel]"].disabled, false);
   h.ui.observe({...job, busy: false, cancelled: true, contentTransfers: {tasks: []}});
   assert.equal(h.panel.hidden, true);
+});
+
+test("candidate recheck is indeterminate and cancels selection intent before its exact cancel request settles", async () => {
+  const h = harness();
+  const job = snapshot({id: "recheck-a", kind: "run-snapshot-candidate-recheck", busy: true, cancellable: true,
+    message: "Проверяем выбранную сборку… · 1 / 100", candidateProgress: {checked: 1, total: 2},
+    contentTransfers: {tasks: [transfer()]}});
+  h.ui.observe(job);
+  assert.equal(h.fields["[data-download-title]"].textContent, "Проверка выбранной сборки");
+  assert.equal(h.fields.progress.value, undefined);
+  assert.equal(h.fields["[data-download-metric]"].hidden, true);
+  assert.equal(h.fields["[data-download-summary]"].hidden, true);
+  assert.equal(h.fields["[data-download-details]"].hidden, true);
+  let finish;
+  h.act = () => new Promise(resolve => {finish = resolve;});
+  const cancel = h.click("[data-download-cancel]");
+  assert.deepEqual(h.cancellationIntents, ["recheck-a"]);
+  assert.deepEqual(h.calls, [{action: "cancelRunSnapshotCandidateRecheck", params: {job: "recheck-a"}}]);
+  await h.click("[data-download-cancel]");
+  assert.equal(h.calls.length, 1);
+  finish({ok: true}); await cancel;
+  assert.equal(h.fields["[data-download-cancel]"].disabled, true);
+  h.ui.observe({...job, busy: false, contentTransfers: {tasks: []}});
+  assert.equal(h.panel.hidden, true);
+});
+
+test("recheck cancellation errors permit a deliberate retry without cancelling a newer job", async () => {
+  const h = harness(), job = snapshot({id: "recheck-a", kind: "run-snapshot-candidate-recheck", busy: true, cancellable: true});
+  h.ui.observe(job);
+  h.act = async () => {throw Error("Cancel unavailable");};
+  await h.click("[data-download-cancel]");
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  let finish;
+  h.act = () => new Promise(resolve => {finish = resolve;});
+  const cancel = h.click("[data-download-cancel]");
+  h.ui.observe({...job, id: "recheck-b"});
+  finish({ok: true}); await cancel;
+  assert.equal(h.fields["[data-download-cancel]"].disabled, false);
+  h.act = async () => ({ok: true});
+  await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [
+    {action: "cancelRunSnapshotCandidateRecheck", params: {job: "recheck-a"}},
+    {action: "cancelRunSnapshotCandidateRecheck", params: {job: "recheck-a"}},
+    {action: "cancelRunSnapshotCandidateRecheck", params: {job: "recheck-b"}},
+  ]);
+  assert.deepEqual(h.cancellationIntents, ["recheck-a", "recheck-a", "recheck-b"]);
 });

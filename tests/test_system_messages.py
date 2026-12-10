@@ -168,6 +168,34 @@ class FixedMessageTests(unittest.TestCase):
                         self.assertNotEqual(text, source)
                         self.assertTrue(text.strip())
 
+
+    def test_candidate_recheck_statuses_and_errors_have_all_translations(self):
+        messages = (
+            "Выбери сборку из актуального результата поиска.",
+            "Проверяем выбранную местную сборку…",
+            "Файлы выбранной сборки изменились во время проверки. Повтори поиск.",
+            "Не удалось повторно проверить выбранную сборку. Повтори поиск.",
+            "Состав выбранной сборки изменился или отличается. Повтори поиск.",
+            "Совпадение выбранной сборки не подтверждено. Повтори поиск.",
+            "Выбор по результату поиска доступен в development-сборке.",
+            "Повторная проверка выбранной сборки завершена.",
+            "Проверка выбранной сборки отменена. Текущий выбор сохранён.",
+            "Укажи точную операцию проверки выбранной сборки.",
+            "Эта проверка уже завершена или заменена новой операцией.",
+            "Результат поиска устарел. Повтори поиск.",
+            "Сборка занята игрой или подготовкой. Повтори поиск после их завершения.",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    translated = system_messages.translate(source, locale)
+                    self.assertLessEqual(len(translated), 300)
+                    if locale == "ru":
+                        self.assertEqual(translated, source)
+                    else:
+                        self.assertNotEqual(translated, source)
+                        self.assertTrue(translated.strip())
+
     def test_local_candidate_search_statuses_and_errors_have_all_translations(self):
         messages = (
             "Поиск по снимку доступен в development-сборке.",

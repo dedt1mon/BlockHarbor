@@ -149,12 +149,12 @@ def _prepare(root, index, upstream, fixtures, built, game):
     encode = lambda path: base64.b64encode(str(path).encode("utf-8")).decode("ascii")
     binding = {"runId": f"{index + 1:032x}", "profileId": "b" * 32, "slot": index,
                "snapshotId": "c" * 64, "nonce": f"{index + 10:064x}"}
-    rows = ["BlockHarborExecutionWorld/2", "run=" + binding["runId"], "profile=" + binding["profileId"],
+    rows = ["BlockHarborExecutionWorld/3", "run=" + binding["runId"], "profile=" + binding["profileId"],
             "slot=" + str(index), "snapshot=" + binding["snapshotId"], "nonce=" + binding["nonce"]]
     for prefix, name in (("producer", UNIVERSAL), ("client", CLIENT), ("clientSrg", SRG), ("clientExtra", EXTRA)):
         path = inputs / "l" / name
         rows += [prefix + "=" + encode(path), prefix + "SHA=" + _digest(path)]
-    rows.append("report=" + encode(report))
+    rows += ["report=" + encode(report), "datapackAgentSHA=none", "datapackConfigSHA=none"]
     config.write_bytes(("\n".join(rows) + "\n").encode("ascii"))
     (root / "layer.list").write_text("".join(name + "\n" for name in upstream["layer"]), encoding="utf-8")
     return {"root": root, "inputs": inputs, "agent": inputs / "a/world-observer.jar", "config": config,
@@ -186,8 +186,9 @@ def _completed(report):
             or [row.get("name") for row in report.get("checks", [])] != list(CHECKS)
             or any(row.get("status") != "passed" for row in report["checks"])
             or len(report.get("runs", [])) != 2 or any(row.get("exitCode") != 0 for row in report["runs"])
-            or any(row.get("reportFormat") != "BlockHarborWorldObservation/2"
-                   or row.get("appliedResources") != {"status": "unavailable", "generation": None}
+            or any(row.get("reportFormat") != "BlockHarborWorldObservation/3"
+                   or row.get("appliedResources") != {"status": "unavailable", "generation": None,
+                                                       "selectedInputs": {"status": "unavailable", "indices": None}}
                    for row in report["runs"])
             or report.get("origin", {}).get("status") != "passed"
             or report["origin"].get("details", {}).get("cases") != list(origins.CASES)
@@ -287,10 +288,11 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
                     raise ValueError("Actual producer run is missing caller-guard evidence")
                 status = json.loads(p["report"].read_text())
                 if (set(status) != {"format", "runId", "profileId", "slot", "snapshotId", "nonce", "pid", "sequence", "state", "worldSessionId", "appliedResources"}
-                        or status["format"] != "BlockHarborWorldObservation/2" or status["pid"] != child.pid
+                        or status["format"] != "BlockHarborWorldObservation/3" or status["pid"] != child.pid
                         or any(status[key] != item for key, item in p["binding"].items())
                         or status["state"] != "unavailable" or status["worldSessionId"] is not None or status["sequence"] != 1
-                        or status["appliedResources"] != {"status": "unavailable", "generation": None}):
+                        or status["appliedResources"] != {"status": "unavailable", "generation": None,
+                                                          "selectedInputs": {"status": "unavailable", "indices": None}}):
                     raise ValueError("Private status lost its exact process/run binding or claimed an unobserved world")
                 report["runs"].append({**value, "exitCode": code, "pid": child.pid, "slot": status["slot"],
                                        "runId": status["runId"], "reportSize": p["report"].stat().st_size,

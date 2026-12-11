@@ -161,7 +161,7 @@ class ExecutionDatapackAgentSourceTests(unittest.TestCase):
         self.assertEqual(report["jvmContractDetails"], details)
 
     def test_contract_output_requires_explicit_matching_platform_guard_evidence(self):
-        for windows, status, count in ((True, "passed", 189), (False, "not-applicable", 181)):
+        for windows, status, count in ((True, "passed", 227), (False, "not-applicable", 217)):
             text = f"PASS: {count} owned datapack-agent contracts; nativeWindowsReadGuard=" + status + "\n"
             self.assertEqual(builder._contract_result(text, windows=windows),
                              {"checks": count, "nativeWindowsReadGuard": status})
@@ -171,8 +171,8 @@ class ExecutionDatapackAgentSourceTests(unittest.TestCase):
                               ("PASS: 1000 owned datapack-agent contracts; nativeWindowsReadGuard=not-applicable\n", True),
                               ("PASS: 1000 owned datapack-agent contracts; nativeWindowsReadGuard=passed\n", False),
                               ("PASS: 0 owned datapack-agent contracts; nativeWindowsReadGuard=passed\n", True),
-                              ("PASS: 180 owned datapack-agent contracts; nativeWindowsReadGuard=not-applicable\n", False),
-                              ("PASS: 188 owned datapack-agent contracts; nativeWindowsReadGuard=passed\n", True),
+                              ("PASS: 216 owned datapack-agent contracts; nativeWindowsReadGuard=not-applicable\n", False),
+                              ("PASS: 226 owned datapack-agent contracts; nativeWindowsReadGuard=passed\n", True),
                               ("warning\nPASS: 1000 owned datapack-agent contracts; nativeWindowsReadGuard=passed\n", True)):
             with self.subTest(text=text, windows=windows):
                 with self.assertRaises(ValueError):

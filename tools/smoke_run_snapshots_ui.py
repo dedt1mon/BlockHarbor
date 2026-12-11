@@ -75,6 +75,7 @@ class RunSnapshotFixture(FixtureAPI):
         self.guest_counter = 0
         self.world_enabled = False
         self.world_resources_enabled = False
+        self.world_inputs_enabled = False
         self.world_include = True
         self.world_payload = {"format": "BlockHarborWorldObservations/1", "items": []}
         self.world_language = "ru"
@@ -139,8 +140,8 @@ class RunSnapshotFixture(FixtureAPI):
         if self.guest_enabled:
             value["runSnapshots"]["guestPreparation"] = "durable-local-v1"
         if self.world_enabled:
-            value["runSnapshots"]["worldObservation"] = ("neoforge-local-world-v2" if self.world_resources_enabled
-                                                         else "neoforge-local-world-v1")
+            value["runSnapshots"]["worldObservation"] = ("neoforge-local-world-v3" if self.world_inputs_enabled
+                else "neoforge-local-world-v2" if self.world_resources_enabled else "neoforge-local-world-v1")
             value["language"] = self.world_language
             value["gameRunning"] = bool(self.job.get("gameRunning"))
             value["runningProfiles"] = copy.deepcopy(self.job.get("runningProfiles", []))
@@ -2392,6 +2393,116 @@ def run_case(browser, output, width, height, scale):
                            for token in ("generation", "8" * 32, "9" * 32))
             check("resource-live-language-" + language)
         screenshot("resource-observation")
+
+        # M1o is a bounded participating-input summary, not a resource-winner
+        # inventory. The real producer/consumer path has its own Java gate.
+        api.world_inputs_enabled = True
+
+        def input_states(first="applied", second="applied", generation=7, known=2, unknown=2,
+                         available=True):
+            items = [world_item(0), world_item(1)]
+            for index, (item, status) in enumerate(zip(items, (first, second))):
+                observed = index == 0 and available and status == "applied"
+                item["appliedResources"] = {
+                    "status": status, "generation": None if status == "unavailable" else generation,
+                    "selectedInputs": {"status": "observed" if observed else "unavailable",
+                                       "verifiedCount": known if observed else None,
+                                       "unverifiedPackCount": unknown if observed else None,
+                                       "digest": "d" * 64 if observed else None}}
+            api.world_payload = {"format": "BlockHarborWorldObservations/3", "items": items}
+
+        def input_state(index=0):
+            return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').get_attribute("data-selected-input-state")
+
+        def input_text(index=0):
+            return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').inner_text()
+
+        input_states()
+        page.evaluate("refresh()")
+        assert input_state(0) == "observed" and input_state(1) == "unavailable"
+        assert resource_state(0) == resource_state(1) == "applied"
+        assert "Подтверждено сохранённых ZIP: 2" in input_text()
+        assert "Пакетов с неподтверждённым источником: 2" in input_text()
+        assert "Источники пакетов не подтверждены" in input_text(1)
+        assert "d" * 64 not in page.locator('.run-snapshots').inner_text()
+        check("inputs-independent-slots-and-unknown-sources")
+
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open")
+        page.locator('#dialogClose').focus()
+        page.evaluate("window.__inputCardBefore = document.querySelector('.run-snapshot-card'); "
+                      "window.__inputFocusBefore = document.activeElement")
+        input_states(generation=8, known=0, unknown=4)
+        page.evaluate("tick(true)")
+        assert "Подтверждено сохранённых ZIP: 0" in input_text()
+        assert "Пакетов с неподтверждённым источником: 4" in input_text()
+        assert page.evaluate("document.querySelector('.run-snapshot-card') === window.__inputCardBefore && "
+                             "document.activeElement === window.__inputFocusBefore")
+        check("inputs-zero-qualified-and-dialog-focus-preserved", dialog=True)
+        page.locator('#dialogClose').click()
+
+        input_states(first="pending", generation=9)
+        page.evaluate("tick(true)")
+        assert input_state() is None and resource_state() == "pending"
+        assert "ZIP" not in input_text()
+        check("inputs-pending-clears-earlier-proof")
+
+        input_states(generation=10)
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        input_states(first="failed", generation=11)
+        page.evaluate("refresh()")
+        assert input_state() is None and resource_state() == "failed"
+        check("inputs-failed-clears-earlier-proof", pending_world_job=True)
+        release_world_poll()
+        assert input_state() is None and resource_state() == "failed"
+        assert "ZIP" not in input_text()
+        check("inputs-late-positive-cannot-replace-failure")
+
+        input_states(generation=12)
+        api.world_payload["items"][0]["appliedResources"]["selectedInputs"]["indices"] = [1, 0]
+        page.evaluate("tick(true)")
+        assert world_state() == "unavailable" and input_state() is None
+        assert "indices" not in input_text()
+        check("inputs-private-fields-rejected")
+
+        input_states(generation=13)
+        api.world_payload["items"][0]["snapshotId"] = "0" * 64
+        page.evaluate("tick(true)")
+        assert input_state(0) is None and input_state(1) == "unavailable"
+        assert world_state(0) == "unavailable" and world_state(1) == "open"
+        check("inputs-mismatched-snapshot-cannot-borrow-proof")
+
+        input_states(generation=14, available=False)
+        page.evaluate("tick(true)")
+        assert input_state() == "unavailable" and resource_state() == "applied"
+        assert "Источники пакетов не подтверждены" in input_text()
+        check("inputs-unavailable-preserves-applied")
+
+        input_states(generation=15)
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        wait_for_ui(page, "performance.now() - window.__worldHeldStarted >= 5050 && "
+                    "document.querySelector('[data-run-world]').dataset.worldState === 'unavailable'", timeout=10000)
+        assert input_state() is None and "ZIP" not in input_text()
+        check("inputs-stalled-heartbeat-expires", pending_world_job=True)
+        release_world_poll()
+        assert input_state() is None
+        check("inputs-late-expired-proof-stays-hidden")
+
+        input_states(generation=16)
+        for language, direction, expected in (
+                ("en", "ltr", "Verified retained ZIPs: 2"),
+                ("ar", "rtl", "ملفات ZIP المحفوظة المؤكدة: 2"),
+                ("ru", "ltr", "Подтверждено сохранённых ZIP: 2")):
+            api.world_language = language
+            page.evaluate("refresh()")
+            assert page.locator('html').get_attribute('lang') == language
+            assert page.locator('html').get_attribute('dir') == direction
+            assert input_state() == "observed" and expected in input_text()
+            assert not any(token in input_text() for token in ("d" * 64, "indices", "generation", "{count}"))
+            check("inputs-live-language-" + language)
+        screenshot("retained-input-observation")
         world_mutations = [row for row in api.actions[world_start:] if row.get("action") in
                            {"play", "select", "startRunGuestPreparation", "resumeRunGuestPreparation",
                             "createRunSnapshotCopy", "createRunSnapshotSearchCopy", "prepareRunSnapshotCopy"}]
@@ -2432,6 +2543,7 @@ def run_case(browser, output, width, height, scale):
                 "guestPreparations": copy.deepcopy(api.guest_items),
                 "worldObservationChecks": [phase for phase in checks if phase.startswith("world-")],
                 "resourceObservationChecks": [phase for phase in checks if phase.startswith("resource-")],
+                "selectedInputObservationChecks": [phase for phase in checks if phase.startswith("inputs-")],
                 "worldObservationJobReads": api.world_job_reads,
                 "worldObservationMutations": world_mutations,
                 "expectedErrors": legacy_expected_errors}

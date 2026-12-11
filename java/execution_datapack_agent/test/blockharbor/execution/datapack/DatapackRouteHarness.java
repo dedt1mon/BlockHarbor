@@ -5,6 +5,7 @@ import blockharbor.execution.datapack.bridge.DatapackBridge;
 import blockharbor.execution.datapack.bridge.DatapackDescriptor;
 import blockharbor.execution.datapack.bridge.OrderInput;
 import blockharbor.execution.datapack.bridge.ReadGuardHarness;
+import blockharbor.execution.datapack.bridge.RetainedOriginHarness;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,6 +42,7 @@ public final class DatapackRouteHarness {
         check(Boolean.FALSE.equals(DatapackBridge.diagnostics().get("started")), "Contract harness gained production authority");
         var guard = ReadGuardHarness.run(root);
         checks += guard.checks();
+        checks += RetainedOriginHarness.run(root, artifact);
         System.out.println("PASS: " + checks + " owned datapack-agent contracts; nativeWindowsReadGuard="
                 + guard.nativeWindowsReadGuard());
     }

@@ -39,6 +39,7 @@ public final class ReportWriter {
                 || value.state().equals("open") != (value.worldSessionId() != null)
                 || value.worldSessionId() != null && !value.worldSessionId().matches("[0-9a-f]{32}")
                 || !ResourceState.valid(value.appliedResources())
+                || descriptor.protocolVersion() < 3 && !SelectedInputs.UNAVAILABLE.equals(value.appliedResources().selectedInputs())
                 || (!value.state().equals("open") || descriptor.protocolVersion() == 1)
                     && !ResourceState.UNAVAILABLE.equals(value.appliedResources())) throw invalid();
         boolean same = value.equals(previous);
@@ -112,12 +113,16 @@ public final class ReportWriter {
                 + ",\"snapshotId\":\"" + d.snapshotId() + "\",\"nonce\":\"" + d.nonce()
                 + "\",\"pid\":" + pid + ",\"sequence\":" + sequence + ",\"state\":\"" + state.state()
                 + "\",\"worldSessionId\":" + session;
-        if (d.protocolVersion() == 2) {
+        if (d.protocolVersion() == 2 || d.protocolVersion() == 3) {
             ResourceState.Snapshot resources = state.appliedResources();
             if (!ResourceState.valid(resources) || !state.state().equals("open")
                     && !ResourceState.UNAVAILABLE.equals(resources)) throw invalid();
+            if (d.protocolVersion() == 2 && !SelectedInputs.UNAVAILABLE.equals(resources.selectedInputs())) throw invalid();
             text += ",\"appliedResources\":{\"status\":\"" + resources.status()
-                    + "\",\"generation\":" + resources.generation() + "}";
+                    + "\",\"generation\":" + resources.generation();
+            if (d.protocolVersion() == 3) text += ",\"selectedInputs\":{\"status\":\"" + resources.selectedInputs().status()
+                    + "\",\"indices\":" + resources.selectedInputs().indices() + "}";
+            text += "}";
         } else if (d.protocolVersion() != 1) throw invalid();
         text += "}\n";
         byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);

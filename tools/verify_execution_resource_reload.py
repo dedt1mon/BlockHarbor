@@ -6,6 +6,9 @@ ReloadableServerResources compiles an owned function selected by Paxi. A real
 NeoForge reload listener supplies controlled failure and cancellation cases.
 The production observer must record those load outcomes while keeping applied
 resources unavailable: this fixture never creates a server or applies a world.
+It also captures ordered actual manager-provider identities, authenticates the
+retained ZIP subset, and keeps root shadows, directories and unknown wrappers
+outside that subset. This is not a digest of effective resources or winners.
 
 Manual empty FML lists, event-bus start, descriptor construction and GAME layer
 setup are explicit fixture boundaries. The same-name Paxi game-root collision
@@ -51,6 +54,14 @@ CLASS_PINS = {
     "net/neoforged/neoforge/event/AddReloadListenerEvent.class": "5de45b3bd057bd7de4fbf3c8fd201c994b4405d9bb792101d086c1d0df71f52b",
     "net/neoforged/neoforge/event/AddReloadListenerEvent$WrappedStateAwareListener.class": "baec79ce410084b2819ad4ef56bb8dcf3bcc3e02f43be887239ec7ad4fbeb6aa",
     "net/neoforged/neoforge/event/EventHooks.class": "d6d00eef3a34258f0ffded79baaa1bd17bad7c1bdbce4f5b072d77d76f29fb7a",
+    "net/minecraft/server/packs/resources/MultiPackResourceManager.class": "931fd2c73cce450ad2556c5950cfb1847622d75077d6e63d4382b9de13dab833",
+    "net/minecraft/server/packs/PackResources.class": "dbfc16c179ff58727600f195b0bc5465a8da06c32c632435889a07a7bb9a81f5",
+    "net/minecraft/server/packs/FilePackResources.class": "2b72b2e1bdf5b6192f642ff69c3fd9488a42f8bb74203e2f04ec971e260e1953",
+    "net/minecraft/server/packs/FilePackResources$SharedZipFileAccess.class": "d0fd339f0715eceef2b8dfe9a80b0c5377f2cb4eaf6a3719a9b9951e45e21766",
+    "net/minecraft/server/packs/FilePackResources$FileResourcesSupplier.class": "4166739f69946a258488a7462bf0b33a9e1a1b11406a9910a775ac8d49123d2c",
+    "net/minecraft/server/packs/CompositePackResources.class": "5c6f0676c18c9bdeea92045f26d19c94108ab0672cc84d27e14c75242700aa2e",
+    "net/minecraft/server/packs/PathPackResources.class": "1d0b738208e41941575b3c811fe0e61cca3dfeec5853cc2c178fa3fe55506e71",
+    "net/minecraft/server/packs/PathPackResources$PathResourcesSupplier.class": "8f033c048740287106457808bfa36fc564d93c5009f0a24dcb6273f246137e75",
 }
 CHECKS = (
     "authenticated-official-client-processing", "genuine-reload-and-discovery-class-pins", "both-owned-agent-rebuilds-match",
@@ -63,6 +74,14 @@ CHECKS = (
     "real-production-load-outcome-observation", "direct-and-caller-name-load-spoofs-ignored",
     "pipeline-never-reports-world-or-server-application",
     "owned-workspace-and-explicit-runtime-placement",
+    "production-successful-load-captures-actual-retained-provider-identities",
+    "same-pack-id-root-shadow-loses-retained-origin",
+    "genuine-same-zip-overlay-composite-preserves-retained-origin",
+    "directory-wrapper-and-mixed-composite-origins-remain-unverified",
+    "actual-duplicate-retained-provider-occurrences-preserved",
+    "closed-zip-handle-cannot-confirm-retained-origin",
+    "failed-cancelled-and-spoofed-loads-do-not-replace-provenance",
+    "guarded-origin-api-is-read-only-and-bound-to-exact-code-and-config",
 )
 
 
@@ -109,15 +128,18 @@ def _compile(java, work, upstream):
 
 
 def _commands(slot, name):
-    count = 3 if name == "shadow" else 1 if name == "alpha" else 2
+    count = 4 if name.startswith("overlay-") else 3 if name == "shadow" else 1 if name == "alpha" else 2
     return ("say BLOCKHARBOR-M1N-" + str(slot) + "-" + name.upper() + "\n") * count
 
 
-def _pack(path, commands):
+def _pack(path, commands, overlay_commands=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
-        for name, content in (("pack.mcmeta", b'{"pack":{"pack_format":48,"description":"Owned M1n reload marker"}}\n'),
-                              (MEMBER, commands.encode("ascii"))):
+        members = [("pack.mcmeta", b'{"pack":{"pack_format":48,"description":"Owned reload marker"}}\n'),
+                   (MEMBER, commands.encode("ascii"))]
+        if overlay_commands is not None:
+            members.append(("o/" + MEMBER, overlay_commands.encode("ascii")))
+        for name, content in members:
             info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = 0o100644 << 16
@@ -132,8 +154,10 @@ def _prepare(work, upstream, agents, fixtures, instance, slot):
     lines[4] = "snapshot=" + snapshot
     for index, (path, name) in enumerate(zip(prepared["packs"], discovery.PACK_NAMES)):
         commands = _commands(slot, name[:-4])
-        _pack(path, commands)
+        overlay = _commands(slot, "overlay-" + name[:-4])
+        _pack(path, commands, overlay)
         (prepared["root"] / ("expected-" + name[:-4] + ".txt")).write_bytes(commands.encode("ascii"))
+        (prepared["root"] / ("expected-overlay-" + name[:-4] + ".txt")).write_bytes(overlay.encode("ascii"))
         lines[11 + index] = "pack=" + encode("config/paxi/datapacks/" + name) + "|" + str(path.stat().st_size) + "|" + _digest(path)
     prepared["config"].write_bytes(("\n".join(lines) + "\n").encode("ascii"))
     (prepared["root"] / "expected-shadow.txt").write_bytes(_commands(slot, "shadow").encode("ascii"))
@@ -142,12 +166,13 @@ def _prepare(work, upstream, agents, fixtures, instance, slot):
     prepared["worldReport"] = prepared["root"] / "world-observation.json"
     binding = {"runId": lines[1].removeprefix("run="), "profileId": lines[2].removeprefix("profile="),
                "slot": slot, "snapshotId": snapshot, "nonce": hashlib.sha256((str(slot) + "-m1n-nonce").encode("ascii")).hexdigest()}
-    rows = ["BlockHarborExecutionWorld/2", lines[1], lines[2], lines[3], lines[4], "nonce=" + binding["nonce"]]
+    rows = ["BlockHarborExecutionWorld/3", lines[1], lines[2], lines[3], lines[4], "nonce=" + binding["nonce"]]
     for prefix, name in (("producer", consumer.UNIVERSAL), ("client", consumer.PATCHED),
                          ("clientSrg", consumer.SRG), ("clientExtra", consumer.EXTRA)):
         path = prepared["mapped"][name]
         rows += [prefix + "=" + encode(path), prefix + "SHA=" + _digest(path)]
     rows.append("report=" + encode(prepared["worldReport"]))
+    rows += ["datapackAgentSHA=" + _digest(prepared["agent"]), "datapackConfigSHA=" + _digest(prepared["config"])]
     prepared["worldConfig"].write_bytes(("\n".join(rows) + "\n").encode("ascii"))
     prepared["binding"] = binding
     return prepared
@@ -173,22 +198,35 @@ def _exact(value, expected):
 
 
 def _result(value, selected_order, slot):
+    winner = discovery.PACK_NAMES.index(selected_order[-1])
+    other = 1 - winner
+    observed = lambda indices: {"status": "observed", "indices": indices}
+    snapshots = {"baseline": observed([-1, -1, other, winner]), "shadow": observed([-1, -1, other, -1]),
+                 "overlay": observed([-1, -1, other, winner]), "mixed": observed([-1, -1, other, -1, other, -1, -1, -1]),
+                 "closed": observed([-1, -1, -1, -1])}
     expected = {"status": "passed", "genuineWorldLoader": True, "genuineReloadableServerResources": True,
                 "genuineFunctionLibrary": True, "genuineServerDataEvent": True, "genuineAccessorMixin": True,
                 "genuineRepositoryMixin": True, "mixinsBootstrapped": True, "sameTransformingLoader": True,
                 "preCompletionObserved": True, "cancelledAfterDrain": True,
                 "minecraftModule": "minecraft", "paxiModule": "paxi", "worldLoaderOuterFuture": "completed",
                 "genuineServerReloadWrapperDefined": True, "serverReloadWrapperInvoked": False,
-                "successOuterFutures": 2, "failureOuterFutures": 1, "cancelledOuterFutures": 1, "ownedReloadEvents": 4,
+                "successOuterFutures": 5, "failureOuterFutures": 1, "cancelledOuterFutures": 1, "ownedReloadEvents": 7,
                 "directLoadSpoofsRefused": 3, "directSpoofReceiptUnchanged": True,
                 "failedListenerCause": "owned-M1N-listener-failure", "selectedOrder": selected_order, "winnerPack": selected_order[-1],
                 "repositorySelectedOrder": ["vanilla", "mod_data", *selected_order],
                 "retainedFunctionCommands": _commands(slot, selected_order[-1][:-4]).splitlines(),
                 "shadowFunctionCommands": _commands(slot, "shadow").splitlines(),
+                "overlayFunctionCommands": _commands(slot, "overlay-" + selected_order[-1][:-4]).splitlines(),
+                "mixedFunctionCommands": _commands(slot, discovery.PACK_NAMES[other][:-4]).splitlines(),
+                "retainedManagerInputSnapshots": snapshots,
+                "genuineOverlayComposite": True, "directoryOriginUnverified": True, "wrapperOriginUnverified": True,
+                "mixedCompositeOriginUnverified": True, "closedZipOriginUnverified": True,
+                "duplicateOccurrencesPreserved": True, "failedAndCancelledOriginsUnchanged": True, "readOnlyOriginQueriesDoNotPublish": True,
                 "originCollision": {"samePackId": True, "distinctResourceBytes": True, "selectedRootShadow": True, "coveredRetainedOrigin": False},
-                "producerObservation": {"resourcesEnabled": True, "successfulLoads": 2, "failedLoads": 1, "cancelledLoads": 1,
+                "producerObservation": {"resourcesEnabled": True, "successfulLoads": 5, "failedLoads": 1, "cancelledLoads": 1,
                                         "reloadStarts": 0, "appliedReloads": 0, "failedReloads": 0, "initialCandidates": 0,
-                                        "appliedResources": {"status": "unavailable", "generation": None}},
+                                        "appliedResources": {"status": "unavailable", "generation": None},
+                                        "lastSuccessfulLoadSelectedInputs": snapshots["closed"]},
                 "minecraftMainInvoked": False, "worldOpened": False, "fullServerApply": False,
                 "fullFmlLifecycle": False, "emptyMinecraftStubs": False}
     if not _exact(value, expected):
@@ -197,8 +235,9 @@ def _result(value, selected_order, slot):
 
 
 def _world_result(value, binding):
-    expected = {"format": "BlockHarborWorldObservation/2", **binding, "state": "unavailable", "worldSessionId": None,
-                "appliedResources": {"status": "unavailable", "generation": None}}
+    expected = {"format": "BlockHarborWorldObservation/3", **binding, "state": "unavailable", "worldSessionId": None,
+                "appliedResources": {"status": "unavailable", "generation": None,
+                                     "selectedInputs": {"status": "unavailable", "indices": None}}}
     if (not isinstance(value, dict) or set(value) != {*expected, "pid", "sequence"}
             or not _exact({key: value.get(key) for key in expected}, expected)
             or any(type(value.get(key)) is not int or not 0 < value[key] <= 9_007_199_254_740_991 for key in ("pid", "sequence"))):
@@ -258,6 +297,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
               "sourceSha256": {path.relative_to(ROOT).as_posix(): _digest(path) for path in _sources()},
               "minecraftLaunched": False, "worldOpened": False, "fullServerApply": False, "fullFmlLifecycle": False,
               "manualEmptyFmlLists": True, "manualEventBusStarted": True, "manualDescriptorFixture": True,
+              "manualAdditionalPackProviders": True, "manualOverlayMetadata": True,
               "productionCaptureExercised": False, "processLeaseExercised": False,
               "resourceReloadListenersExercised": True, "liveWorldAcceptance": "NOT_RUN",
               "serverConfigCoverage": "NOT_EXERCISED", "runtimeConsumptionReceipt": "not-provided",
@@ -305,6 +345,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         report["pathBounds"] = _path_bounds(work, runtime, actual_java)
         report.update(status="passed", checks=list(CHECKS), runs=results, worldObservations=observations,
                       actualPipelineOutcomesConfirmed=True, actualFunctionSemanticsConfirmed=True,
+                      retainedManagerInputsConfirmed=True,
                       twoIndependentPrivateCopies=True, authorPackInputsUnchanged=True,
                       serverApplyObservation="unavailable", worldSessionId=None)
     except Exception as error:

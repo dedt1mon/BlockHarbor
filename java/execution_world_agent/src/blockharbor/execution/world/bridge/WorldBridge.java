@@ -50,6 +50,7 @@ public final class WorldBridge implements ClassFileTransformer {
     private final WorldState state = new WorldState();
     private final ReportWriter writer;
     private final ResourceObservation resources;
+    private final InputOriginObservation inputOrigins;
     private final AtomicLong acceptedCallbacks = new AtomicLong(), rejectedCallbacks = new AtomicLong();
     private volatile boolean disabled, producerBound, clientBound;
     private volatile ClassLoader gameLoader;
@@ -62,6 +63,7 @@ public final class WorldBridge implements ClassFileTransformer {
         this.origins = new OriginGuard(descriptor, instrumentation, this::acceptedClass, guards);
         this.writer = new ReportWriter(descriptor);
         this.resources = new ResourceObservation(this, descriptor);
+        this.inputOrigins = new InputOriginObservation(this, descriptor, resources.state);
     }
 
     public static void start(String option, Instrumentation instrumentation, Path agent) {
@@ -87,18 +89,20 @@ public final class WorldBridge implements ClassFileTransformer {
                 }
             }
             WorldBridge bridge = new WorldBridge(d, instrumentation, guards);
-            if (d.protocolVersion() == 2) for (Class<?> type : instrumentation.getAllLoadedClasses()) {
+            if (d.protocolVersion() >= 2) for (Class<?> type : instrumentation.getAllLoadedClasses()) {
                 if (ResourceObservation.PINS.containsKey(type.getName().replace('.', '/'))) bridge.resources.late();
             }
+            bridge.inputOrigins.loadedClasses(instrumentation.getAllLoadedClasses());
             active = bridge;
             instrumentation.addTransformer(bridge, false);
+            bridge.inputOrigins.loadedClasses(instrumentation.getAllLoadedClasses());
             bridge.writer.publish(bridge.state.snapshot(), System.nanoTime(), true);
             retained = true;
         } catch (Throwable error) { quiet(); }
         finally {
             if (!retained) {
                 WorldBridge bridge = active;
-                if (bridge != null) bridge.disabled = true;
+                if (bridge != null) { bridge.disabled = true; bridge.inputOrigins.close(); }
                 for (GuardedRead guard : guards) try { guard.close(); } catch (Throwable ignored) { }
             }
         }
@@ -108,6 +112,10 @@ public final class WorldBridge implements ClassFileTransformer {
     public byte[] transform(Module module, ClassLoader loader, String name, Class<?> redefined,
                             ProtectionDomain domain, byte[] bytes) {
         if (name == null) return null;
+        if (inputOrigins.handles(name)) {
+            if (!disabled) inputOrigins.transform(module, loader, name, redefined, domain, bytes);
+            return null;
+        }
         if (ResourceObservation.PINS.containsKey(name)) {
             return disabled ? null : resources.transform(module, loader, name, redefined, domain, bytes);
         }
@@ -143,12 +151,16 @@ public final class WorldBridge implements ClassFileTransformer {
     }
 
     private synchronized void bindLoader(ClassLoader loader) {
+        loaderShape(loader);
+        if (gameLoader == null) gameLoader = loader;
+        else if (gameLoader != loader) throw invalid();
+    }
+
+    private static void loaderShape(ClassLoader loader) {
         if (loader == null) throw invalid();
         String name = loader.getClass().getName(), module = loader.getClass().getModule().getName();
         if (!(name.equals("cpw.mods.cl.ModuleClassLoader") && "cpw.mods.securejarhandler".equals(module))
                 && !(name.equals("cpw.mods.modlauncher.TransformingClassLoader") && "cpw.mods.modlauncher".equals(module))) throw invalid();
-        if (gameLoader == null) gameLoader = loader;
-        else if (gameLoader != loader) throw invalid();
     }
 
     private void access(Module module, Set<String> packages) {
@@ -172,7 +184,21 @@ public final class WorldBridge implements ClassFileTransformer {
         access(module, Set.of(name.substring(0, name.lastIndexOf('/')).replace('/', '.')));
         accepted.put(name, proof(module, loader, domain));
     }
+    void acceptInputResource(Module module, ClassLoader loader, String name, ProtectionDomain domain) throws Exception {
+        loaderShape(loader);
+        origins.client(module, domain);
+        // Optional provenance may inspect a legitimate earlier class, but it
+        // cannot choose the loader that owns the existing world/resource proof.
+        matchInputLoader(loader);
+        access(module, Set.of(name.substring(0, name.lastIndexOf('/')).replace('/', '.')));
+        accepted.put(name, proof(module, loader, domain));
+    }
+    synchronized void matchInputLoader(ClassLoader loader) {
+        if (loader == null || gameLoader != null && gameLoader != loader) throw invalid();
+    }
+    synchronized boolean selectedLoader(ClassLoader loader) { return gameLoader != null && gameLoader == loader; }
     boolean acceptedResourceClass(Class<?> type) { return acceptedClass(type); }
+    SelectedInputs selectedInputs(Object manager) { return inputOrigins.capture(manager); }
     static ResourceObservation resourceObservation() {
         WorldBridge bridge = active;
         return bridge == null || bridge.disabled ? null : bridge.resources;
@@ -180,6 +206,7 @@ public final class WorldBridge implements ClassFileTransformer {
     private WorldState.Snapshot observation(long now) {
         WorldState.Snapshot basic = state.snapshot();
         resources.world(state.binding(), now);
+        if (basic.state().equals("open")) inputOrigins.health();
         ResourceState.Snapshot applied = basic.state().equals("open") ? resources.snapshot() : ResourceState.UNAVAILABLE;
         return new WorldState.Snapshot(basic.state(), basic.worldSessionId(), applied);
     }
@@ -271,6 +298,7 @@ public final class WorldBridge implements ClassFileTransformer {
         if (disabled) return;
         disabled = true; state.unavailable();
         resources.disable("world-observer");
+        inputOrigins.disable("world-observer");
         try { writer.publish(state.snapshot(), System.nanoTime(), true); } catch (Throwable ignored) { }
         quiet();
     }
@@ -284,6 +312,7 @@ public final class WorldBridge implements ClassFileTransformer {
                 "patchedClasses", bridge.patched.size(), "acceptedCallbacks", bridge.acceptedCallbacks.get(),
                 "rejectedCallbacks", bridge.rejectedCallbacks.get(), "sequence", bridge.writer.sequence()));
         result.putAll(bridge.resources.diagnostics());
+        result.putAll(bridge.inputOrigins.diagnostics());
         return java.util.Collections.unmodifiableMap(result);
     }
 

@@ -99,9 +99,9 @@ def contract_test(java, artifact):
 
 def _contract_result(stdout, *, windows):
     match = re.fullmatch(r"PASS: ([0-9]+) owned datapack-agent contracts; nativeWindowsReadGuard=(passed|not-applicable)\s*", stdout)
-    # M1m adds selected-order byte/JSON qualification, independent guard
-    # lifetime, failed-verification cleanup and version-two startup contracts.
-    if not match or int(match[1]) < (189 if windows else 181) or match[2] != ("passed" if windows else "not-applicable"):
+    # M1o also requires retained-origin binding, descriptor/code authority,
+    # unknown-path separation and borrowed/persistent guard expiry contracts.
+    if not match or int(match[1]) < (227 if windows else 217) or match[2] != ("passed" if windows else "not-applicable"):
         raise ValueError("Missing mandatory owned datapack-agent/read-guard evidence")
     return {"checks": int(match[1]), "nativeWindowsReadGuard": match[2]}
 

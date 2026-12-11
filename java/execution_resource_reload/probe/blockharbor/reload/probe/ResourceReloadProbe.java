@@ -6,12 +6,15 @@ import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import java.util.stream.Stream;
 
 /** Genuine resource reloads and compiled functions; no Minecraft main, server or world. */
 public final class ResourceReloadProbe {
@@ -42,6 +46,7 @@ public final class ResourceReloadProbe {
     private static byte[] expectedWinner, expectedShadow;
     private static volatile Control current;
     private static final AtomicInteger events = new AtomicInteger();
+    private static Map<String, Object> lastInputs = unavailableInputs();
 
     private record Loaded(Object manager, Object resources, Object registries) { }
 
@@ -51,6 +56,7 @@ public final class ResourceReloadProbe {
         final CompletableFuture<Void> release = new CompletableFuture<>(), done = new CompletableFuture<>();
         final AtomicInteger invoked = new AtomicInteger(), applied = new AtomicInteger();
         volatile Object resources;
+        volatile Object closeBeforeDone;
         Control(String mode) { this.mode = mode; }
     }
 
@@ -126,6 +132,10 @@ public final class ResourceReloadProbe {
         registerControl();
         List<String> retainedCommands;
         List<String> shadowCommands = null;
+        List<String> overlayCommands = null, mixedCommands = null;
+        Map<String, Object> snapshots = new LinkedHashMap<>();
+        int winnerIndex = List.of("alpha.zip", "beta.zip").indexOf(winner), otherIndex = 1 - winnerIndex;
+        List<Integer> baselineIndices = List.of(-1, -1, otherIndex, winnerIndex);
         try (Tasks tasks = new Tasks()) {
             current = new Control("baseline");
             Control baseline = current;
@@ -142,8 +152,10 @@ public final class ResourceReloadProbe {
                 selection(repository);
                 resource(loaded.manager(), expectedWinner);
                 retainedCommands = function(loaded.resources(), expectedWinner);
+                snapshots.put("baseline", originSnapshot(baselineIndices));
                 require(baseline.applied.get() == 1, "baseline listener actually applied");
                 directSpoofs(loaded);
+                readOnlyOrigins();
             } finally { closeManager(loaded.manager()); }
 
             // Authentic Paxi first resolves an ordered basename in the game
@@ -151,33 +163,78 @@ public final class ResourceReloadProbe {
             Path shadow = instance.resolve(winner);
             require(!Files.exists(shadow), "fresh private root has no name collision");
             pack(shadow, expectedShadow);
-            for (String mode : List.of("shadow", "fail", "cancel")) {
+            long successes = 1, failures = 0, cancellations = 0;
+            for (String mode : List.of("shadow", "overlay", "mixed", "closed", "fail", "cancel")) {
                 current = new Control(mode);
                 Control control = current;
                 repositoryType.getMethod("reload").invoke(repository);
                 selection(repository);
-                Object packs = repositoryType.getMethod("openAllSelected").invoke(repository);
+                List<Object> packs = new ArrayList<>((Collection<?>) repositoryType.getMethod("openAllSelected").invoke(repository));
+                Object location = type("net.minecraft.server.packs.PackResources").getMethod("location").invoke(packs.getLast());
+                byte[] expectedBytes = expectedShadow;
+                List<Integer> indices = List.of(-1, -1, otherIndex, -1);
+                if (mode.equals("overlay")) {
+                    closePack(packs.removeLast());
+                    Object composite = sealedPack(winnerIndex, location, List.of("o"));
+                    require(composite.getClass() == type("net.minecraft.server.packs.CompositePackResources"),
+                            "genuine openFull creates the overlay CompositePackResources");
+                    packs.add(composite);
+                    expectedBytes = Files.readAllBytes(root.resolve("expected-overlay-" + winner.replace(".zip", ".txt")));
+                    indices = baselineIndices;
+                } else if (mode.equals("mixed")) {
+                    // Repeated sealed ordinals are actual distinct provider
+                    // occurrences. Unknown wrappers/composites do not inherit
+                    // the identity of a known delegate or a same-named pack.
+                    packs.add(sealedPack(otherIndex, location, List.of()));
+                    packs.add(directoryPack(location));
+                    Object delegate = sealedPack(winnerIndex, location, List.of());
+                    Class<?> packResources = type("net.minecraft.server.packs.PackResources");
+                    Object wrapper = Proxy.newProxyInstance(loader, new Class<?>[] {packResources}, (proxy, method, args) -> {
+                        if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
+                        try { return method.invoke(delegate, args); }
+                        catch (InvocationTargetException error) { throw error.getCause(); }
+                    });
+                    packs.add(wrapper);
+                    Object mixed = type("net.minecraft.server.packs.CompositePackResources")
+                            .getConstructor(packResources, List.class)
+                            .newInstance(sealedPack(winnerIndex, location, List.of()),
+                                    List.of(sealedPack(otherIndex, location, List.of())));
+                    packs.add(mixed);
+                    indices = List.of(-1, -1, otherIndex, -1, otherIndex, -1, -1, -1);
+                    expectedBytes = Files.readAllBytes(root.resolve("expected-" + List.of("alpha", "beta").get(otherIndex) + ".txt"));
+                } else if (mode.equals("closed")) {
+                    control.closeBeforeDone = packs.get(2);
+                    indices = List.of(-1, -1, -1, -1);
+                }
                 Object manager = managerType.getConstructor(packType, List.class).newInstance(serverData, packs);
                 try {
-                    resource(manager, expectedShadow);
+                    resource(manager, expectedBytes);
+                    try (Stream<?> actual = (Stream<?>) managerType.getMethod("listPacks").invoke(manager)) {
+                        List<?> objects = actual.toList();
+                        require(objects.size() == packs.size(), "actual manager inventory preserves provider occurrences");
+                        for (int i = 0; i < objects.size(); i++) require(objects.get(i) == packs.get(i), "actual manager object identity and order");
+                    }
                     Object flags = defaults.getClass().getMethod("enabledFeatures").invoke(defaults);
                     CompletableFuture<?> future = (CompletableFuture<?>) reloadType.getMethod("loadResources",
                             type("net.minecraft.server.packs.resources.ResourceManager"),
                             type("net.minecraft.core.LayeredRegistryAccess"), type("net.minecraft.world.flag.FeatureFlagSet"),
                             commandsType, int.class, Executor.class, Executor.class)
                             .invoke(null, manager, loaded.registries(), flags, commands, 2, tasks.prepare, tasks.apply);
-                    pending(future, control, mode.equals("shadow") ? 1 : 2, mode.equals("cancel") ? 1 : 0, 0);
+                    pending(future, control, successes, failures, cancellations);
                     if (mode.equals("cancel")) {
                         require(future.cancel(false) && future.isCancelled(), "cancel exact RSR returned future");
                         try { future.join(); throw new AssertionError("cancelled outer future succeeded"); }
                         catch (CancellationException expected) { /* Exact returned future is cancelled. */ }
-                        observation(2, 1, 1);
+                        cancellations++;
+                        observation(successes, failures, cancellations);
+                        unchangedInputs();
                         control.release.complete(null);
                         control.done.get(30, TimeUnit.SECONDS);
                         tasks.drain();
                         require(future.isCancelled() && control.applied.get() == 1,
                                 "outer remains cancelled after genuine inner tasks drain");
-                        observation(2, 1, 1);
+                        observation(successes, failures, cancellations);
+                        unchangedInputs();
                     } else {
                         control.release.complete(null);
                         if (mode.equals("fail")) {
@@ -192,15 +249,22 @@ public final class ResourceReloadProbe {
                             control.done.get(30, TimeUnit.SECONDS);
                             tasks.drain();
                             require(control.applied.get() == 0, "failing listener did not reach successful apply");
-                            observation(2, 1, 0);
+                            failures++;
+                            observation(successes, failures, cancellations);
+                            unchangedInputs();
                         } else {
                             Object resources = future.get(40, TimeUnit.SECONDS);
                             require(resources == control.resources && resources != loaded.resources(), "fresh genuine RSR result identity");
                             control.done.get(30, TimeUnit.SECONDS);
                             tasks.drain();
-                            shadowCommands = function(resources, expectedShadow);
-                            require(control.applied.get() == 1, "shadow listener actually applied");
-                            observation(2, 0, 0);
+                            List<String> compiled = function(resources, expectedBytes);
+                            if (mode.equals("shadow")) shadowCommands = compiled;
+                            else if (mode.equals("overlay")) overlayCommands = compiled;
+                            else if (mode.equals("mixed")) mixedCommands = compiled;
+                            require(control.applied.get() == 1, "owned listener actually applied: " + mode);
+                            successes++;
+                            observation(successes, failures, cancellations);
+                            snapshots.put(mode, originSnapshot(indices));
                         }
                     }
                 } finally {
@@ -214,8 +278,9 @@ public final class ResourceReloadProbe {
             if (control != null) control.release.complete(null);
             current = null;
         }
-        require(events.get() == 4 && shadowCommands != null && !retainedCommands.equals(shadowCommands),
-                "four genuine reload events and distinct compiled semantics");
+        require(events.get() == 7 && shadowCommands != null && overlayCommands != null && mixedCommands != null
+                && !retainedCommands.equals(shadowCommands) && !retainedCommands.equals(overlayCommands),
+                "seven genuine reload events and distinct compiled semantics");
         Map<?, ?> route = (Map<?, ?>) Class.forName("blockharbor.execution.datapack.bridge.DatapackBridge", false, null)
                 .getMethod("orderingDiagnostics").invoke(null);
         require(Boolean.TRUE.equals(route.get("configured")) && ((Number) route.get("routed")).longValue() == 1,
@@ -228,20 +293,25 @@ public final class ResourceReloadProbe {
         result.put("minecraftModule", "minecraft"); result.put("paxiModule", "paxi");
         result.put("genuineServerReloadWrapperDefined", true); result.put("serverReloadWrapperInvoked", false);
         result.put("worldLoaderOuterFuture", "completed");
-        result.put("successOuterFutures", 2); result.put("failureOuterFutures", 1); result.put("cancelledOuterFutures", 1);
+        result.put("successOuterFutures", 5); result.put("failureOuterFutures", 1); result.put("cancelledOuterFutures", 1);
         result.put("ownedReloadEvents", events.get()); result.put("failedListenerCause", FAILURE);
         result.put("directLoadSpoofsRefused", 3); result.put("directSpoofReceiptUnchanged", true);
         result.put("selectedOrder", expectedOrder); result.put("winnerPack", winner);
         List<String> repositoryOrder = new ArrayList<>(List.of("vanilla", "mod_data")); repositoryOrder.addAll(expectedOrder);
         result.put("repositorySelectedOrder", repositoryOrder);
         result.put("retainedFunctionCommands", retainedCommands); result.put("shadowFunctionCommands", shadowCommands);
+        result.put("overlayFunctionCommands", overlayCommands); result.put("mixedFunctionCommands", mixedCommands);
+        result.put("retainedManagerInputSnapshots", snapshots);
+        for (String key : List.of("genuineOverlayComposite", "directoryOriginUnverified", "wrapperOriginUnverified",
+                "mixedCompositeOriginUnverified", "closedZipOriginUnverified", "duplicateOccurrencesPreserved",
+                "failedAndCancelledOriginsUnchanged", "readOnlyOriginQueriesDoNotPublish")) result.put(key, true);
         result.put("originCollision", Map.of("samePackId", true, "distinctResourceBytes", true,
                 "selectedRootShadow", true, "coveredRetainedOrigin", false));
-        result.put("producerObservation", observation(2, 1, 1));
+        result.put("producerObservation", observation(5, 1, 1));
         for (String key : List.of("minecraftMainInvoked", "worldOpened", "fullServerApply", "fullFmlLifecycle", "emptyMinecraftStubs"))
             result.put(key, false);
         Files.writeString(root.resolve("result.json"), new GsonBuilder().serializeNulls().create().toJson(result) + "\n", StandardCharsets.UTF_8);
-        System.out.println("PASS: genuine resource reload success, failure, cancellation and compiled origin collision");
+        System.out.println("PASS: genuine resource reload outcomes, retained provider identities and explicit unknown origins");
     }
 
     private static void configureFixture() throws Exception {
@@ -359,6 +429,10 @@ public final class ResourceReloadProbe {
                         } catch (Exception error) { throw new CompletionException(error); }
                     }).thenRunAsync(() -> {
                         if (control.mode.equals("fail")) throw new IllegalStateException(FAILURE);
+                        if (control.closeBeforeDone != null) {
+                            try { closePack(control.closeBeforeDone); }
+                            catch (Exception error) { throw new CompletionException(error); }
+                        }
                         control.applied.incrementAndGet();
                     }, (Executor) args[5]);
                     stage.whenComplete((ignored, error) -> control.done.complete(null));
@@ -376,6 +450,7 @@ public final class ResourceReloadProbe {
         require(control.entered.await(30, TimeUnit.SECONDS), "genuine reload listener reached");
         require(!future.isDone() && control.applied.get() == 0, "registration/preparation do not imply successful completion");
         observation(success, failed, cancelled);
+        unchangedInputs();
     }
 
     private static void directSpoofs(Loaded loaded) throws Exception {
@@ -394,6 +469,7 @@ public final class ResourceReloadProbe {
         require(success.join() == loaded.resources() && failure.isCompletedExceptionally() && !failure.isCancelled()
                 && cancelled.isCancelled(), "ignored spoof preserves each supplied future outcome");
         observation(1, 0, 0);
+        unchangedInputs();
         require(Arrays.equals(receipt, Files.readAllBytes(root.resolve("world-observation.json"))),
                 "direct and caller-name spoof cannot publish a load/world receipt");
     }
@@ -409,7 +485,8 @@ public final class ResourceReloadProbe {
         do {
             values = (Map<?, ?>) diagnostics.invoke(null);
             require(Boolean.TRUE.equals(values.get("started")) && Boolean.FALSE.equals(values.get("disabled"))
-                    && Boolean.TRUE.equals(values.get("resourcesEnabled")), "real world agent resource capability remains enabled: " + values);
+                    && Boolean.TRUE.equals(values.get("resourcesEnabled")) && Boolean.TRUE.equals(values.get("inputOriginsEnabled")),
+                    "real world agent resource/origin capability remains enabled: " + values);
             if (Long.valueOf(success).equals(values.get("successfulLoads")) && Long.valueOf(failed).equals(values.get("failedLoads"))
                     && Long.valueOf(cancelled).equals(values.get("cancelledLoads"))) break;
             require(System.nanoTime() < deadline, "exact genuine load outcome counters: " + values);
@@ -425,7 +502,102 @@ public final class ResourceReloadProbe {
         require(applied instanceof Map<?, ?> state && state.size() == 2 && "unavailable".equals(state.get("status"))
                 && state.containsKey("generation") && state.get("generation") == null, "no applied generation without a world");
         result.put("appliedResources", applied);
+        result.put("lastSuccessfulLoadSelectedInputs", values.get("lastSuccessfulLoadSelectedInputs"));
         return result;
+    }
+
+    private static Map<String, Object> unavailableInputs() {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("status", "unavailable"); value.put("indices", null);
+        return value;
+    }
+
+    private static Object actualInputs() throws Exception {
+        Map<?, ?> values = (Map<?, ?>) Class.forName("blockharbor.execution.world.bridge.WorldBridge", false, null)
+                .getMethod("diagnostics").invoke(null);
+        return values.get("lastSuccessfulLoadSelectedInputs");
+    }
+
+    private static Map<String, Object> originSnapshot(List<Integer> indices) throws Exception {
+        Map<String, Object> expected = Map.of("status", "observed", "indices", indices);
+        Object value = actualInputs();
+        require(expected.equals(value), "production successful-load retained-origin snapshot: expected=" + expected + "; actual=" + value);
+        Map<?, ?> actual = (Map<?, ?>) value;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", actual.get("status")); result.put("indices", actual.get("indices"));
+        lastInputs = result;
+        return result;
+    }
+
+    private static void unchangedInputs() throws Exception {
+        require(lastInputs.equals(actualInputs()), "pending/failed/cancelled/spoofed load cannot replace successful provenance");
+    }
+
+    private static Object metadata(List<String> overlays) throws Exception {
+        Class<?> component = type("net.minecraft.network.chat.Component"), compatibility = type("net.minecraft.server.packs.repository.PackCompatibility"),
+                flags = type("net.minecraft.world.flag.FeatureFlagSet");
+        return type("net.minecraft.server.packs.repository.Pack$Metadata").getConstructor(component, compatibility, flags, List.class)
+                .newInstance(component.getMethod("literal", String.class).invoke(null, "Owned additional provider fixture"),
+                        compatibility.getField("COMPATIBLE").get(null), flags.getMethod("of").invoke(null), overlays);
+    }
+
+    private static Object sealedPack(int ordinal, Object location, List<String> overlays) throws Exception {
+        Path path = root.resolve(String.format(java.util.Locale.ROOT, "inputs/p/%04d.zip", ordinal));
+        Class<?> supplier = type("net.minecraft.server.packs.FilePackResources$FileResourcesSupplier");
+        Object value = supplier.getConstructor(Path.class).newInstance(path);
+        return supplier.getMethod("openFull", type("net.minecraft.server.packs.PackLocationInfo"),
+                type("net.minecraft.server.packs.repository.Pack$Metadata")).invoke(value, location, metadata(overlays));
+    }
+
+    private static Object directoryPack(Object location) throws Exception {
+        Path path = Files.createDirectory(root.resolve("owned-directory-pack"));
+        Files.writeString(path.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":48,\"description\":\"Owned directory provider\"}}\n", StandardCharsets.US_ASCII);
+        Class<?> supplier = type("net.minecraft.server.packs.PathPackResources$PathResourcesSupplier");
+        Object value = supplier.getConstructor(Path.class).newInstance(path);
+        Object pack = supplier.getMethod("openFull", type("net.minecraft.server.packs.PackLocationInfo"),
+                type("net.minecraft.server.packs.repository.Pack$Metadata")).invoke(value, location, metadata(List.of()));
+        require(pack.getClass() == type("net.minecraft.server.packs.PathPackResources"), "genuine directory PackResources");
+        return pack;
+    }
+
+    private static void readOnlyOrigins() throws Exception {
+        Path inputs = root.resolve("inputs"), config = inputs.resolve("a/datapack-route.conf"), agent = inputs.resolve("a/datapack-route.jar");
+        List<String> rows = Files.readAllLines(config, StandardCharsets.US_ASCII);
+        String run = rows.get(1).substring(4), profile = rows.get(2).substring(8), snapshot = rows.get(4).substring(9);
+        int slot = Integer.parseInt(rows.get(3).substring(5));
+        String agentSHA = sha256(Files.readAllBytes(agent)), configSHA = sha256(Files.readAllBytes(config));
+        Class<?> bridge = Class.forName("blockharbor.execution.datapack.bridge.DatapackBridge", false, null);
+        require(bridge.getClassLoader() == null, "single bootstrap retained-origin authority");
+        Method query = bridge.getMethod("retainedOrigin", String.class, String.class, int.class, String.class,
+                Path.class, Path.class, String.class, String.class);
+        byte[] receipt = Files.readAllBytes(root.resolve("world-observation.json"));
+        require(Map.of().equals(query.invoke(null, run, profile, slot, snapshot, inputs, null, agentSHA, configSHA)),
+                "guarded descriptor/code same-run handshake");
+        for (int ordinal = 0; ordinal < 2; ordinal++) {
+            Path file = inputs.resolve(String.format(java.util.Locale.ROOT, "p/%04d.zip", ordinal));
+            Map<String, Object> expected = Map.of("ordinal", ordinal, "size", Files.size(file), "sha256", sha256(Files.readAllBytes(file)));
+            require(expected.equals(query.invoke(null, run, profile, slot, snapshot, inputs, file, agentSHA, configSHA)),
+                    "read-only API returns exact guarded content identity");
+        }
+        Path author = instance.resolve("config/paxi/datapacks/" + expectedOrder.getLast());
+        require(Map.of().equals(query.invoke(null, run, profile, slot, snapshot, inputs, author, agentSHA, configSHA)),
+                "author path and selected name never establish retained origin");
+        for (Object[] invalid : List.of(
+                new Object[] {"0".repeat(32), profile, slot, snapshot, inputs, null, agentSHA, configSHA},
+                new Object[] {run, profile, slot, snapshot, inputs, null, "0".repeat(64), configSHA},
+                new Object[] {run, profile, slot, snapshot, inputs, null, agentSHA, "0".repeat(64)})) {
+            try { query.invoke(null, invalid); throw new AssertionError("invalid retained authority became an unknown path"); }
+            catch (InvocationTargetException error) {
+                require(error.getCause() instanceof IllegalStateException, "invalid binding is unavailable, not observed unknown");
+            }
+        }
+        observation(1, 0, 0); unchangedInputs();
+        require(Arrays.equals(receipt, Files.readAllBytes(root.resolve("world-observation.json"))),
+                "read-only origin queries cannot publish a resource/world receipt");
+    }
+
+    private static String sha256(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
     private static void selection(Object repository) throws Exception {
@@ -479,5 +651,6 @@ public final class ResourceReloadProbe {
         require(type.getClassLoader() == loader && module.equals(type.getModule().getName()), "genuine named module and same loader: " + type.getName());
     }
     private static void closeManager(Object manager) throws Exception { managerType.getMethod("close").invoke(manager); }
+    private static void closePack(Object pack) throws Exception { type("net.minecraft.server.packs.PackResources").getMethod("close").invoke(pack); }
     private static void require(boolean value, String message) { if (!value) throw new AssertionError(message); }
 }

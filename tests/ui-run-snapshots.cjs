@@ -3005,3 +3005,142 @@ test('resource labels translate in every supported locale without exposing gener
     }
   } finally {i18n.setLanguage('ru');}
 });
+
+function inputSummary(status = 'observed', verifiedCount = 2, unverifiedPackCount = 2) {
+  return {status, verifiedCount: status === 'observed' ? verifiedCount : null,
+    unverifiedPackCount: status === 'observed' ? unverifiedPackCount : null,
+    digest: status === 'observed' ? 'd'.repeat(64) : null};
+}
+function inputEnvelope(selectedInputs = inputSummary(), status = 'applied', generation = 1, changes = {}) {
+  return {format: 'BlockHarborWorldObservations/3', items: [worldItem(0, {
+    appliedResources: {status, generation, selectedInputs}, ...changes})]};
+}
+function inputHarness() {
+  const h = resourceHarness();
+  h.state.runSnapshots.worldObservation = 'neoforge-local-world-v3';
+  h.inputs = () => h.run('runWorldSelectedInputs(runSnapshotRows()[0])');
+  return h;
+}
+
+test('selected inputs require v3 and preserve strict v1 and v2 boundaries', async () => {
+  const h = inputHarness();
+  await h.read(inputEnvelope());
+  assert.equal(h.value(), 'open'); assert.equal(h.resource(), 'applied');
+  assert.equal(h.inputs().verifiedCount, 2);
+  assert.equal(h.worldNodes[0].dataset.selectedInputState, 'observed');
+  for (const payload of [worldEnvelope(), resourceEnvelope()]) {
+    await h.poll(payload); assert.equal(h.value(), 'unavailable'); assert.equal(h.inputs(), null);
+  }
+  for (const legacy of [worldHarness(), resourceHarness()]) {
+    await legacy.read(inputEnvelope()); assert.equal(legacy.value(), 'unavailable');
+  }
+  const legacy = resourceHarness();
+  await legacy.read(resourceEnvelope());
+  assert.equal(legacy.resource(), 'applied');
+  assert.equal(legacy.worldNodes[0].dataset.selectedInputState, undefined);
+  assert.doesNotMatch(legacy.worldNodes[0].textContent, /ZIP|источник/);
+});
+
+test('selected input schema rejects impossible counts, hidden paths, indices and malformed digests', () => {
+  const h = inputHarness();
+  const bad = [null, [], {}, {status: 'observed'},
+    ...[-1, 33, true, '2', 0.5, NaN, Infinity].map(verifiedCount => ({...inputSummary(), verifiedCount})),
+    ...[-1, 129, true, '2', 0.5, NaN, Infinity].map(unverifiedPackCount => ({...inputSummary(), unverifiedPackCount})),
+    inputSummary('observed', 32, 97),
+    ...[null, '', 'A'.repeat(64), 'd'.repeat(63), 'd'.repeat(65), '<img src=x>'].map(digest => ({...inputSummary(), digest})),
+    {...inputSummary(), status: 'complete'}, {...inputSummary(), path: 'C:/PRIVATE'},
+    {...inputSummary(), indices: [1, 0]}, {...inputSummary(), packId: 'private-pack'},
+    {...inputSummary('unavailable'), verifiedCount: 0}, {...inputSummary('unavailable'), unverifiedPackCount: 0},
+    {...inputSummary('unavailable'), digest: 'd'.repeat(64)},
+    Object.assign(Object.create({digest: 'd'.repeat(64)}), {status: 'observed', verifiedCount: 2, unverifiedPackCount: 2})];
+  for (const summary of bad) {
+    h.context.badInputs = inputEnvelope(summary);
+    assert.equal(h.run('decodeRunWorldObservations(badInputs)'), null, JSON.stringify(summary));
+  }
+  for (const summary of [inputSummary('observed', 0, 0), inputSummary('observed', 0, 128),
+    inputSummary('observed', 32, 96), inputSummary('unavailable')]) {
+    h.context.validInputs = inputEnvelope(summary);
+    assert.equal(h.run('decodeRunWorldObservations(validInputs).size'), 1);
+  }
+  h.context.badInputs = inputEnvelope();
+  delete h.context.badInputs.items[0].appliedResources.selectedInputs;
+  Object.setPrototypeOf(h.context.badInputs.items[0].appliedResources, {selectedInputs: inputSummary()});
+  assert.equal(h.run('decodeRunWorldObservations(badInputs)'), null);
+});
+
+test('selected inputs require applied and never survive pending, failed, menu, close or unavailable', async () => {
+  const h = inputHarness();
+  for (const status of ['pending', 'failed', 'unavailable']) {
+    h.context.badInputs = inputEnvelope(inputSummary(), status, status === 'unavailable' ? null : 2);
+    assert.equal(h.run('decodeRunWorldObservations(badInputs)'), null);
+    await h.read(inputEnvelope());
+    await h.poll(inputEnvelope(inputSummary('unavailable'), status, status === 'unavailable' ? null : 2));
+    assert.equal(h.value(), 'open'); assert.equal(h.resource(), status); assert.equal(h.inputs(), null);
+    assert.equal(h.worldNodes[0].dataset.selectedInputState, undefined);
+    assert.doesNotMatch(h.worldNodes[0].textContent, /ZIP|источник/);
+  }
+  for (const state of ['menu', 'closed', 'unavailable']) {
+    await h.read(inputEnvelope());
+    await h.poll(inputEnvelope(inputSummary('unavailable'), 'unavailable', null, {state, worldSessionId: null}));
+    assert.equal(h.inputs(), null); assert.equal(h.worldNodes[0].dataset.selectedInputState, undefined);
+    assert.doesNotMatch(h.worldNodes[0].textContent, /ZIP|источник/);
+  }
+  assert.equal(h.requests.filter(item => item.data).length, 0);
+});
+
+test('unavailable provenance preserves applied, while zero verified ZIPs remain qualified', async () => {
+  const h = inputHarness();
+  await h.read(inputEnvelope(inputSummary('unavailable')));
+  assert.equal(h.resource(), 'applied'); assert.equal(h.inputs().status, 'unavailable');
+  assert.match(h.worldNodes[0].textContent, /Ресурсы мира применены.*Источники пакетов не подтверждены/);
+  await h.poll(inputEnvelope(inputSummary('observed', 0, 4), 'applied', 2));
+  assert.match(h.worldNodes[0].textContent, /Подтверждено сохранённых ZIP: 0/);
+  assert.match(h.worldNodes[0].textContent, /Пакетов с неподтверждённым источником: 4/);
+  assert.doesNotMatch(h.worldNodes[0].textContent, /совместим|полный|отсутствуют|digest|[a-f0-9]{64}/);
+});
+
+test('selected proof is deeply copied and only its qualified counts reach markup', async () => {
+  const h = inputHarness(), payload = inputEnvelope();
+  await h.read(payload);
+  payload.items[0].appliedResources.selectedInputs.verifiedCount = 32;
+  payload.items[0].appliedResources.selectedInputs.unverifiedPackCount = 0;
+  payload.items[0].appliedResources.selectedInputs.digest = 'e'.repeat(64);
+  h.run('updateRunWorldObservationLines()');
+  assert.equal(h.inputs().verifiedCount, 2); assert.equal(h.inputs().unverifiedPackCount, 2);
+  assert.equal(h.inputs().digest, 'd'.repeat(64));
+  const markup = h.run('runWorldObservationMarkup(runSnapshotRows()[0])');
+  assert.match(markup, /Подтверждено сохранённых ZIP: 2/);
+  assert.doesNotMatch(markup, /d{64}|e{64}|indices|generation|worldSession|packId|digest/);
+});
+
+test('selected proof is bound to the exact run and expires with the same monotonic lease', async () => {
+  for (const changes of [{runId: ids[1]}, {profileId: profiles[1]}, {slot: 1}, {snapshotId: hashes[1]}]) {
+    const h = inputHarness(); await h.read(inputEnvelope(inputSummary(), 'applied', 1, changes));
+    assert.equal(h.inputs(), null); assert.doesNotMatch(h.worldNodes[0].textContent, /ZIP/);
+  }
+  const h = inputHarness(); await h.read(inputEnvelope());
+  h.advance(5000);
+  assert.equal(h.inputs(), null); assert.equal(h.worldNodes[0].dataset.selectedInputState, undefined);
+  assert.doesNotMatch(h.worldNodes[0].textContent, /ZIP|источник/);
+  await h.read(inputEnvelope());
+  const old = h.startPoll();
+  await h.read(inputEnvelope(inputSummary('unavailable'), 'failed', 2));
+  old.request.resolve({busy: false, worldObservations: inputEnvelope()}); await old.task;
+  assert.equal(h.resource(), 'failed'); assert.equal(h.inputs(), null);
+});
+
+test('selected source labels translate in every locale and never publish raw proof identifiers', async () => {
+  const h = inputHarness();
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      for (const summary of [inputSummary(), inputSummary('unavailable')]) {
+        await h.read(inputEnvelope(summary), {language: code});
+        const text = h.worldNodes[0].textContent;
+        assert.ok(text.length > 0);
+        assert.doesNotMatch(text, /\{count\}|d{64}|digest|generation/);
+        if (code !== 'ru') assert.doesNotMatch(text, /[А-Яа-яЁё]/, code);
+      }
+    }
+  } finally {i18n.setLanguage('ru');}
+});

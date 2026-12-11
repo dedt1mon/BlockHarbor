@@ -19,11 +19,64 @@ from launcher import run_manifest, run_world_observation as observations
 import test_execution_mod_revision as mod_tests
 
 
+def unavailable_inputs():
+    return {"status": "unavailable", "verifiedCount": None, "unverifiedPackCount": None, "digest": None}
+
+
 class WorldFixture(unittest.TestCase):
     fixture = mod_tests.ExecutionModRevisionTests.fixture
     begin = mod_tests.ExecutionModRevisionTests.begin
     command = mod_tests.ExecutionModRevisionTests.command
-    capture = mod_tests.ExecutionModRevisionTests.capture
+
+    def capture(self):
+        self.capture_calls += 1
+        self.assertTrue(list((self.lease.directory / "inputs/j").rglob("*.jar")))
+        attempt = self.snapshots.capture(self.run, self.profile, 0, self.prepared,
+            datapack_paths=getattr(self, "datapack_paths", ()), shared_paths=getattr(self, "datapack_shared_paths", ()))
+        return attempt.require_mod_inputs(self.prepared)
+
+    def enable_datapacks(self, count=2, *, ordered=False):
+        from launcher import execution_datapack_route as datapacks
+        from test_execution_neoforge import LOADER_JSON, jar
+        from test_run_datapack_integration import pack_bytes
+        for symbol, name in (("PAXI", "OwnedPaxi.jar"), ("YUNG", "OwnedYung.jar")):
+            raw = jar(("non-executable provider fixture " + symbol).encode())
+            (self.instance / "mods" / name).write_bytes(raw)
+            self.enterContext(patch.object(datapacks, symbol, {"size": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(), "sha512": hashlib.sha512(raw).hexdigest()}))
+        for source, symbol in ((datapacks.SECURE, "SECURE_SHA256"), (datapacks.MODLAUNCHER, "MODLAUNCHER_SHA256")):
+            path = self.cache / source
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(jar(b"non-executable modlauncher fixture"))
+                metadata = self.cache / LOADER_JSON
+                value = json.loads(metadata.read_text())
+                value["libraries"].append({"name": "cpw.mods:modlauncher:11.0.5",
+                    "downloads": {"artifact": {"path": source.removeprefix("libraries/")}}})
+                metadata.write_text(json.dumps(value), encoding="utf-8")
+            self.enterContext(patch.object(datapacks, symbol, hashlib.sha256(path.read_bytes()).hexdigest()))
+        self.datapack_agent = b"owned non-executable datapack provenance fixture"
+        self.datapack_catalog = self.root / "owned-datapack-fixture"
+        agent = self.datapack_catalog / datapacks.AGENT_SOURCE
+        agent.parent.mkdir(parents=True, exist_ok=True)
+        agent.write_bytes(self.datapack_agent)
+        metadata = self.datapack_catalog / "launcher/execution_datapack_agent.json"
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        metadata.write_text(json.dumps({"format": "BlockHarborExecutionDatapackAgent/1", "javaRelease": 21,
+            "file": datapacks.AGENT_SOURCE, "size": len(self.datapack_agent),
+            "sha256": hashlib.sha256(self.datapack_agent).hexdigest(),
+            "sha512": hashlib.sha512(self.datapack_agent).hexdigest(),
+            "sourceSha256": {"non-executable-fixture.java": "0" * 64}}), encoding="utf-8")
+        self.enterContext(patch.object(datapacks, "__file__", str(self.datapack_catalog / "launcher/execution_datapack_route.py")))
+        self.datapack_paths = tuple(f"config/paxi/datapacks/input-{index:02d}.zip" for index in range(count))
+        for name in self.datapack_paths:
+            path = self.instance / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(pack_bytes(name))
+        if ordered:
+            self.datapack_shared_paths = (datapacks.ORDER_SOURCE,)
+            (self.instance / datapacks.ORDER_SOURCE).write_text(json.dumps({
+                "loadOrder": [name.rsplit("/", 1)[1] for name in reversed(self.datapack_paths)]}), encoding="utf-8")
 
     def setUp(self):
         mod_tests.ExecutionModRevisionTests.setUp(self)
@@ -75,6 +128,10 @@ class WorldFixture(unittest.TestCase):
         if info["policy"] != route.LEGACY_POLICY:
             value["appliedResources"] = {"status": "unavailable", "generation": None}
         value.update(changes)
+        resource = value.get("appliedResources")
+        if (info["policy"] == route.PROVENANCE_POLICY and isinstance(resource, dict)
+                and set(resource) == {"status", "generation"}):
+            value["appliedResources"] = {**resource, "selectedInputs": {"status": "unavailable", "indices": None}}
         path = revision.directory / route.REPORT
         temporary = path.with_name(path.name + ".test-tmp")
         temporary.write_text(json.dumps(value), encoding="utf-8")
@@ -83,6 +140,18 @@ class WorldFixture(unittest.TestCase):
 
 
 class WorldRouteTests(WorldFixture):
+    def test_v3_descriptor_explicitly_disables_unavailable_datapack_authority(self):
+        revision = self.prepare()
+        info = revision.manifest["worldObservation"]
+        self.assertEqual(info["policy"], "neoforge-local-world-v3")
+        self.assertIsNone(info["datapackAgentSha256"])
+        self.assertIsNone(info["datapackConfigSha256"])
+        lines = (revision.directory / "inputs" / route.CONFIG).read_bytes().split(b"\n")
+        self.assertEqual(len(lines), 18)
+        self.assertEqual(lines[0], b"BlockHarborExecutionWorld/3")
+        self.assertTrue(lines[14].startswith(b"report="))
+        self.assertEqual(lines[15:], [b"datapackAgentSHA=none", b"datapackConfigSHA=none", b""])
+
     def test_real_revision_contains_observer_and_canonical_descriptor(self):
         revision = self.prepare()
         self.assertTrue(revision.mod_inputs)
@@ -124,24 +193,58 @@ class WorldRouteTests(WorldFixture):
                 self.assertEqual(rows[info[name]]["sourcePath"], source)
                 self.assertEqual(info[digest], rows[info[name]]["sha256"])
         config = (revision.directory / "inputs" / route.CONFIG).read_bytes()
-        self.assertEqual(len(config.decode("ascii").split("\n")), 16)
-        self.assertEqual(config.splitlines()[0], b"BlockHarborExecutionWorld/2")
-        self.assertEqual(config.splitlines()[-1].split(b"=", 1)[0], b"report")
+        self.assertEqual(len(config.decode("ascii").split("\n")), 18)
+        self.assertEqual(config.splitlines()[0], b"BlockHarborExecutionWorld/3")
+        self.assertEqual(config.splitlines()[14].split(b"=", 1)[0], b"report")
 
     def test_legacy_and_current_policy_require_their_exact_descriptor_version(self):
         revision = self.prepare()
         info = revision.manifest["worldObservation"]
         current = (revision.directory / "inputs" / route.CONFIG).read_bytes()
-        legacy = current.replace(b"BlockHarborExecutionWorld/2\n", b"BlockHarborExecutionWorld/1\n", 1)
-        legacy_info = {**info, "policy": route.LEGACY_POLICY}
-        self.assertEqual(route.decode_config(revision.directory, current, info),
-                         route.decode_config(revision.directory, legacy, legacy_info))
-        for raw, selected in ((legacy, info), (current, legacy_info)):
-            with self.subTest(policy=selected["policy"]), self.assertRaises(ValueError):
-                route.decode_config(revision.directory, raw, selected)
-        for policy in ("neoforge-local-world-v3", None, [], 2):
+        nonce = route.decode_config(revision.directory, current, info)
+        versions = []
+        for policy in (route.LEGACY_POLICY, route.RESOURCE_POLICY, route.PROVENANCE_POLICY):
+            selected = {key: value for key, value in info.items()
+                        if policy == route.PROVENANCE_POLICY or key not in route._DATAPACK_FIELDS}
+            selected["policy"] = policy
+            raw = route._config(revision.directory, selected, nonce)
+            versions.append((raw, selected))
+            self.assertEqual(route.decode_config(revision.directory, raw, selected), nonce)
+        for raw, selected in versions:
+            for other, _ in versions:
+                if raw != other:
+                    with self.subTest(policy=selected["policy"]), self.assertRaises(ValueError):
+                        route.decode_config(revision.directory, other, selected)
+        for policy in ("neoforge-local-world-v4", None, [], 2):
             with self.subTest(policy=policy), self.assertRaises(ValueError):
                 route._info({**info, "policy": policy})
+
+    def test_v3_descriptor_hashes_the_same_private_datapack_agent_and_descriptor(self):
+        from launcher import execution_datapack_route as datapacks
+        self.enable_datapacks(ordered=True)
+        revision = self.prepare()
+        info = revision.manifest["worldObservation"]
+        config = (revision.directory / "inputs" / route.CONFIG).read_bytes().split(b"\n")
+        for index, field, name in ((15, "datapackAgentSha256", datapacks.AGENT),
+                                   (16, "datapackConfigSha256", datapacks.CONFIG)):
+            digest = hashlib.sha256((revision.directory / "inputs" / name).read_bytes()).hexdigest()
+            self.assertEqual(info[field], digest)
+            self.assertTrue(config[index].endswith(digest.encode("ascii")))
+        arguments = [arg for arg in revision.command if arg.startswith("-javaagent:")]
+        self.assertIn(route.AGENT, arguments[0])
+        self.assertIn(datapacks.AGENT, arguments[1])
+        self.assertEqual(info["snapshotId"], revision.manifest["datapackInputs"]["snapshotId"])
+        revision.verify()
+
+    def test_datapack_hash_pair_cannot_be_partial_noncanonical_or_legacy(self):
+        revision = self.prepare()
+        info = revision.manifest["worldObservation"]
+        for change in ({"datapackAgentSha256": "a" * 64}, {"datapackConfigSha256": "b" * 64},
+                       {"datapackAgentSha256": "A" * 64, "datapackConfigSha256": "b" * 64},
+                       {"datapackAgentSha256": True, "datapackConfigSha256": True},
+                       {"policy": route.LEGACY_POLICY}, {"policy": route.RESOURCE_POLICY}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                route._info({**info, **change})
 
     def test_default_revision_does_not_add_observer(self):
         revision = self.prepare(observe_world=False)
@@ -280,7 +383,7 @@ class WorldAgentInventoryTests(unittest.TestCase):
         service = observations.WorldObservations(self.root)
         old = service._owned_agent(observations._Budget())
         service._bindings["old"] = object()
-        history = observations._Progress(2, ("open", "d" * 32, "failed", 7), 100.0, 100.0,
+        history = observations._Progress(2, ("open", "d" * 32, "failed", 7, ("unavailable", None)), 100.0, 100.0,
                                          confirmed=True, revision_id="f" * 64)
         service._progress["old"] = history
         self.write_agent(b"new independently checked owned observer")

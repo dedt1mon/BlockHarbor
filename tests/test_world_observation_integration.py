@@ -35,10 +35,12 @@ class WorldObservationApiTests(unittest.TestCase):
 
     def test_development_full_state_and_poll_expose_the_same_bounded_envelope(self):
         app = self.app("development")
-        envelope = {"format": "BlockHarborWorldObservations/2", "items": [{
+        envelope = {"format": "BlockHarborWorldObservations/3", "items": [{
             "runId": "a" * 32, "profileId": "b" * 32, "slot": 1,
             "snapshotId": "c" * 64, "state": "open", "worldSessionId": "d" * 32,
-            "appliedResources": {"status": "applied", "generation": 2},
+            "appliedResources": {"status": "applied", "generation": 2,
+                                 "selectedInputs": {"status": "observed", "verifiedCount": 1,
+                                                    "unverifiedPackCount": 2, "digest": "e" * 64}},
         }]}
         before_profiles, before_active = app.store.all(), app.store.get("active")
 
@@ -57,7 +59,7 @@ class WorldObservationApiTests(unittest.TestCase):
         self.assertEqual(observe.call_count, 2)
         self.assertEqual(poll["worldObservations"], envelope)
         self.assertEqual(full["worldObservations"], envelope)
-        self.assertEqual(full["runSnapshots"]["worldObservation"], "neoforge-local-world-v2")
+        self.assertEqual(full["runSnapshots"]["worldObservation"], "neoforge-local-world-v3")
         self.assertFalse(full["runSnapshots"]["shareable"])
         self.assertEqual(full["runSnapshots"]["compatibility"], "unconfirmed")
         self.assertEqual(app.store.all(), before_profiles)
@@ -66,12 +68,13 @@ class WorldObservationApiTests(unittest.TestCase):
 
     def test_empty_poll_clears_a_previous_observation_instead_of_reusing_it(self):
         app = self.app("development")
-        first = {"format": "BlockHarborWorldObservations/2", "items": [{
+        first = {"format": "BlockHarborWorldObservations/3", "items": [{
             "runId": "a" * 32, "profileId": "b" * 32, "slot": 0,
             "snapshotId": "c" * 64, "state": "closed", "worldSessionId": None,
-            "appliedResources": {"status": "unavailable", "generation": None},
+            "appliedResources": {"status": "unavailable", "generation": None,
+                                 "selectedInputs": world_fixture.unavailable_inputs()},
         }]}
-        empty = {"format": "BlockHarborWorldObservations/2", "items": []}
+        empty = {"format": "BlockHarborWorldObservations/3", "items": []}
         with patch.object(app.world_observations, "state", side_effect=[first, empty]):
             self.assertEqual(app.ui_job_snapshot(include_activity=False)["worldObservations"], first)
             self.assertEqual(app.ui_job_snapshot(include_activity=False)["worldObservations"], empty)

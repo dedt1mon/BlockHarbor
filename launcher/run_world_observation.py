@@ -9,6 +9,8 @@ uses this service's monotonic clock; an old file is only a baseline on restart.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
+import hashlib
 import itertools
 import os
 from pathlib import Path
@@ -16,15 +18,18 @@ import re
 import stat
 import threading
 import time
+from types import MappingProxyType
 
 from . import execution_lifecycle as leases, execution_mods, execution_neoforge
 from . import execution_revision as revisions, execution_world_route as route
+from . import execution_datapack_route as datapacks, run_datapack_inputs as packs
 from . import lifecycle, run_manifest, sessions
 
-FORMAT = "BlockHarborWorldObservations/2"
+FORMAT = "BlockHarborWorldObservations/3"
 TTL_SECONDS = 5.0
 MAX_RUNS = 128
 MAX_SEQUENCE = 2**53 - 1
+MAX_MANAGER_INPUTS = 128
 # Includes cold immutable validation and small owner/report reads. Warm polling
 # reads metadata and the <=4KiB report, never the client JAR again. A platform
 # without USN retains the existing local same-user, non-attestation boundary.
@@ -37,6 +42,11 @@ _REPORT_FIELDS = {"format", "runId", "profileId", "slot", "snapshotId", "nonce",
                   "sequence", "state", "worldSessionId"}
 _APPLIED_FIELDS = {"status", "generation"}
 _APPLIED_STATUSES = {"unavailable", "pending", "applied", "failed"}
+_SELECTED_FIELDS = {"status", "indices"}
+
+
+def _unavailable_inputs():
+    return {"status": "unavailable", "verifiedCount": None, "unverifiedPackCount": None, "digest": None}
 
 
 class _Budget:
@@ -139,6 +149,9 @@ class _Binding:
     revision_id: str
     files: tuple
     parents: tuple
+    selected_rows: dict
+    datapack: object
+    selected: object = None
 
     def check(self):
         route._check_parents(self.parents)
@@ -208,9 +221,147 @@ def _binding(directory, owner, budget, owned_agent):
     if contents[route.AGENT] != owned_agent:
         raise route._error()
     nonce = route.decode_config(directory, contents[route.CONFIG], info)
-    binding = _Binding(directory, dict(info), nonce, summary["revisionId"], tuple(checks), tuple(parents.items()))
+    datapack = value.get("datapackInputs")
+    referenced = {datapack.get(name) for name in ("producer", "dependency")
+                  if isinstance(datapack, dict) and isinstance(datapack.get(name), str)}
+    selected_rows = {name: row for name, row in rows.items()
+                     if name in {datapacks.AGENT, datapacks.CONFIG, *referenced}
+                     or row["kind"] in {"selected-paxi-zip", "selected-paxi-order-input"}
+                     or row["sourcePath"] in {datapacks.SECURE, datapacks.MODLAUNCHER}}
+    binding = _Binding(directory, dict(info), nonce, summary["revisionId"], tuple(checks),
+                       tuple(parents.items()), selected_rows, datapack)
     binding.check()
     return binding
+
+
+@dataclass
+class _SelectedBinding:
+    rows: tuple
+    files: tuple
+    parents: tuple
+
+    def check(self):
+        route._check_parents(self.parents)
+        if any(_fingerprint(path) != stamp for path, stamp in self.files):
+            raise route._error()
+
+
+def _selected_binding(binding, budget):
+    """Bind optional provenance without rehashing retained ZIPs during polls.
+
+    The private descriptor and owned agent are read and hashed here. ZIP bytes
+    were verified by preparation and are held/checked by the JVM supplier;
+    ordinary-file fingerprints preserve the existing local same-user boundary.
+    """
+    info, selected, rows = binding.info, binding.datapack, binding.selected_rows
+    if info["policy"] != route.PROVENANCE_POLICY or info["datapackAgentSha256"] is None:
+        raise route._error()
+    fields = {"policy", "agent", "configuration", "producer", "producerSha256", "dependency",
+              "dependencySha256", "runId", "profileId", "slot", "snapshotId", "files",
+              "runtimeConsumption", "discovery", "order"}
+    ordered = isinstance(selected, dict) and selected.get("policy") == datapacks.ORDER_POLICY
+    if (not isinstance(selected, dict) or set(selected) != fields | ({"orderInput"} if ordered else set())
+            or selected["policy"] not in {datapacks.POLICY, datapacks.ORDER_POLICY}
+            or selected["agent"] != datapacks.AGENT or selected["configuration"] != datapacks.CONFIG
+            or any(selected[key] != info[key] for key in ("runId", "profileId", "slot", "snapshotId"))
+            or type(selected["slot"]) is not int
+            or selected["runtimeConsumption"] != "unconfirmed" or selected["discovery"] != "outside-revision"
+            or selected["order"] != "outside-revision"
+            or not isinstance(selected["files"], list) or not 1 <= len(selected["files"]) <= packs.MAX_SELECTED):
+        raise route._error()
+    names = [f"{datapacks.DIRECTORY}/{index:04d}.zip" for index in range(len(selected["files"]))]
+    if selected["files"] != names or {name for name, row in rows.items() if row["kind"] == "selected-paxi-zip"} != set(names):
+        raise route._error()
+    entries = tuple(rows[name] for name in names)
+    if (any(row["kind"] != "selected-paxi-zip" or not row["sourcePath"].startswith("config/paxi/datapacks/")
+            or not 0 < row["size"] <= packs.MAX_FILE_BYTES for row in entries)
+            or sum(row["size"] for row in entries) > packs.MAX_TOTAL_BYTES
+            or packs.validate_paths([row["sourcePath"] for row in entries]) != tuple(row["sourcePath"] for row in entries)):
+        raise route._error()
+    inputs = binding.directory / revisions.INPUTS
+    files, parents, content = [], {}, {}
+
+    def remember(name, row, maximum=None):
+        path = run_manifest._inside(inputs, name)
+        before = _fingerprint(path)
+        if run_manifest._ordinary(path, private=True).st_size != row["size"]:
+            raise route._error()
+        if maximum is not None:
+            raw, actual = route._bytes(path, maximum, budget=budget)
+            if not route._hash_matches(actual, row) or _fingerprint(path) != before:
+                raise route._error()
+            content[name] = raw
+        files.append((path, before))
+        parents.update(route._parents(path))
+
+    for name, source, kind, maximum, expected in (
+            (datapacks.AGENT, datapacks.AGENT_SOURCE, "datapack-adapter", datapacks.MAX_AGENT, info["datapackAgentSha256"]),
+            (datapacks.CONFIG, "generated/datapack-route.conf", "datapack-route-config", datapacks.MAX_CONFIG, info["datapackConfigSha256"])):
+        row = rows.get(name)
+        if (row is None or row["sourcePath"] != source or row["kind"] != kind
+                or not 0 < row["size"] <= maximum or row["sha256"] != expected):
+            raise route._error()
+        remember(name, row, row["size"])
+    root = Path(datapacks.__file__).absolute().parent.parent
+    owned_files = (root / "launcher/execution_datapack_agent.json", root / datapacks.AGENT_SOURCE)
+    owned_before = tuple((path, _fingerprint(path)) for path in owned_files)
+    budget.take((2 if run_manifest._WINDOWS else 1) * (64 * 1024 + datapacks.MAX_AGENT + 2))
+    if content[datapacks.AGENT] != datapacks._owned_agent():
+        raise route._error()
+    files.extend(owned_before)
+    for path in owned_files:
+        parents.update(route._parents(path))
+    for name, pin in (("producer", datapacks.PAXI), ("dependency", datapacks.YUNG)):
+        row = rows.get(selected[name]) if isinstance(selected[name], str) else None
+        if (row is None or row["kind"] != "mod" or not re.fullmatch(r"m/[^/]+\.jar", row["path"])
+                or row["sourcePath"] != "mods/" + row["path"][2:]
+                or any(row[key] != pin[key] for key in ("size", "sha256", "sha512"))
+                or selected[name + "Sha256"] != pin["sha256"]):
+            raise route._error()
+        remember(row["path"], row)
+    libraries = []
+    for source, digest in ((datapacks.SECURE, datapacks.SECURE_SHA256),
+                           (datapacks.MODLAUNCHER, datapacks.MODLAUNCHER_SHA256)):
+        matches = [row for row in rows.values() if row["sourcePath"] == source]
+        if (len(matches) != 1 or matches[0]["kind"] != "library" or matches[0]["sha256"] != digest
+                or not re.fullmatch(r"j/[0-9]{4}/" + re.escape(source.rsplit("/", 1)[1]), matches[0]["path"])):
+            raise route._error()
+        libraries.append(matches[0]["path"])
+        remember(matches[0]["path"], matches[0])
+    raw = content[datapacks.CONFIG]
+    lines = raw.decode("ascii").split("\n")
+    if len(lines) != 12 + len(entries) + ordered or not lines[5].startswith("instance="):
+        raise route._error()
+    encoded = lines[5].removeprefix("instance=")
+    instance = Path(base64.b64decode(encoded, validate=True).decode("utf-8"))
+    if (route.mods._encode(instance) != encoded or instance == binding.directory
+            or instance.is_relative_to(binding.directory) or binding.directory.is_relative_to(instance)):
+        raise route._error()
+    expected = [datapacks.ORDER_FORMAT if ordered else datapacks.FORMAT,
+                "run=" + info["runId"], "profile=" + info["profileId"], "slot=" + str(info["slot"]),
+                "snapshot=" + info["snapshotId"], lines[5], "producer=" + route.mods._encode(inputs / selected["producer"]),
+                "producer-sha256=" + selected["producerSha256"], "secure=" + route.mods._encode(inputs / libraries[0]),
+                "modlauncher=" + route.mods._encode(inputs / libraries[1]), "count=" + str(len(entries))]
+    for row in entries:
+        expected.append("pack=" + base64.b64encode(row["sourcePath"].encode("utf-8")).decode("ascii")
+                        + "|" + str(row["size"]) + "|" + row["sha256"])
+        remember(row["path"], row)
+    if ordered:
+        order = selected["orderInput"]
+        row = rows.get(datapacks.ORDER_INPUT)
+        if (not isinstance(order, dict) or set(order) != {"path", "sourcePath", "scope", "size", "sha256", "sha512"}
+                or row is None or row["kind"] != "selected-paxi-order-input"
+                or order["scope"] != "selected-input-only" or order["sourcePath"] != datapacks.ORDER_SOURCE
+                or order["path"] != datapacks.ORDER_INPUT or not 0 < row["size"] <= datapacks.MAX_ORDER_BYTES
+                or any(order[key] != row[key] for key in ("path", "sourcePath", "size", "sha256", "sha512"))):
+            raise route._error()
+        expected.append("order=" + str(row["size"]) + "|" + row["sha256"])
+        remember(row["path"], row)
+    if raw != ("\n".join(expected) + "\n").encode("ascii"):
+        raise route._error()
+    result = _SelectedBinding(tuple(MappingProxyType(dict(row)) for row in entries), tuple(files), tuple(parents.items()))
+    result.check()
+    return result
 
 
 def _report(binding, process, budget):
@@ -231,7 +382,8 @@ def _report(binding, process, budget):
         raise route._error()
     if not legacy:
         resource = value["appliedResources"]
-        if (not isinstance(resource, dict) or set(resource) != _APPLIED_FIELDS
+        applied_fields = _APPLIED_FIELDS | ({"selectedInputs"} if info["policy"] == route.PROVENANCE_POLICY else set())
+        if (not isinstance(resource, dict) or set(resource) != applied_fields
                 or not isinstance(resource["status"], str) or resource["status"] not in _APPLIED_STATUSES
                 or (resource["generation"] is not None if resource["status"] == "unavailable"
                     else type(resource["generation"]) is not int
@@ -241,15 +393,63 @@ def _report(binding, process, budget):
     return value
 
 
-def _resources(report):
+def _selected_signature(report):
+    if report["format"] != route.REPORT_FORMAT:
+        return "unavailable", None
+    resource = report["appliedResources"]
+    value = resource["selectedInputs"]
+    if not isinstance(value, dict) or set(value) != _SELECTED_FIELDS:
+        return "invalid", None
+    if value["status"] == "unavailable" and value["indices"] is None:
+        return "unavailable", None
+    indices = value["indices"]
+    if (value["status"] != "observed" or resource["status"] != "applied"
+            or not isinstance(indices, list) or len(indices) > MAX_MANAGER_INPUTS
+            or any(type(index) is not int or not -1 <= index < packs.MAX_SELECTED for index in indices)):
+        return "invalid", None
+    return "observed", tuple(indices)
+
+
+def _qualify_selected(binding, report, budget):
+    signature = _selected_signature(report)
+    if signature[0] != "observed":
+        return None
+    try:
+        selected = binding.selected
+        if selected is None:
+            selected = _selected_binding(binding, budget)
+            binding.selected = selected
+        # A changed fingerprint is never silently adopted as a new baseline.
+        # Transient read failures may recover the same immutable identities.
+        selected.check()
+        indices = signature[1]
+        if any(index >= len(selected.rows) for index in indices):
+            return None
+        values = [None if index == -1 else {"ordinal": index,
+                  **{key: selected.rows[index][key] for key in ("size", "sha256", "sha512")}}
+                  for index in indices]
+        digest = hashlib.sha256(revisions._canonical({"format": "BlockHarborRetainedManagerInputs/1",
+            "revisionId": binding.revision_id, "snapshotId": binding.info["snapshotId"], "inputs": values})).hexdigest()
+        return {"status": "observed", "verifiedCount": len({index for index in indices if index >= 0}),
+                "unverifiedPackCount": indices.count(-1), "digest": digest}
+    except lifecycle.OperationCancelled:
+        raise
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+        return None
+
+
+def _resources(report, selected=None):
     # A legacy producer proves only the world state. It cannot inherit a
     # resource claim from another report, process or retained revision.
-    return report.get("appliedResources", {"status": "unavailable", "generation": None})
+    resource = report.get("appliedResources", {"status": "unavailable", "generation": None})
+    return {"status": resource["status"], "generation": resource["generation"],
+            "selectedInputs": dict(selected) if selected is not None else _unavailable_inputs()}
 
 
 def _payload(report):
     resource = _resources(report)
-    return report["state"], report["worldSessionId"], resource["status"], resource["generation"]
+    return (report["state"], report["worldSessionId"], resource["status"], resource["generation"],
+            _selected_signature(report))
 
 
 def _report_reader(path):
@@ -297,6 +497,12 @@ class _Progress:
     resource_world: str | None = None
     resource_generation: int | None = None
     resource_status: str | None = None
+    selected_proof: tuple | None = None
+    selected_invalid: bool = False
+    selected_degraded: bool = False
+    selected_sequence: int | None = None
+    selected_confirmed: bool = False
+    selected_needs_baseline: bool = False
 
     def __post_init__(self):
         self._advance_resources(self.payload)
@@ -307,14 +513,33 @@ class _Progress:
         # requiring a new baseline plus later progress before another claim.
         self.confirmed = False
         self.needs_baseline = True
+        self.selected_confirmed = False
+        self.selected_needs_baseline = True
+
+    def _reset_selected(self):
+        self.selected_proof = self.selected_sequence = None
+        self.selected_invalid = self.selected_degraded = self.selected_confirmed = False
+        self.selected_needs_baseline = False
+
+    def _advance_selected(self, signature):
+        if self.selected_proof is None:
+            self.selected_proof = signature
+        elif signature[0] == "unavailable":
+            if self.selected_proof[0] == "observed":
+                self.selected_degraded = True
+        elif signature != self.selected_proof or self.selected_degraded:
+            self.selected_invalid = True
+        if signature[0] == "invalid":
+            self.selected_invalid = True
 
     def _advance_resources(self, payload):
-        state, world, status, generation = payload
+        state, world, status, generation, selected = payload
         if state != "open":
             return True
         if world != self.resource_world:
             self.resource_world = world
             self.resource_generation = self.resource_status = None
+            self._reset_selected()
         if generation is None:
             return True
         # A temporary unavailable observation hides the claim, not the latest
@@ -325,14 +550,20 @@ class _Progress:
                 or generation == self.resource_generation
                 and self.resource_status in {"applied", "failed"} and status != self.resource_status):
             return False
+        if generation != self.resource_generation:
+            self._reset_selected()
         self.resource_generation, self.resource_status = generation, status
+        if status == "applied":
+            self._advance_selected(selected)
         return True
 
     def accept(self, report, now):
         current = report["sequence"]
         payload = _payload(report)
-        if current < self.sequence or current == self.sequence and payload != self.payload:
+        if current < self.sequence or current == self.sequence and payload[:4] != self.payload[:4]:
             self.invalid = True
+        if current == self.sequence and payload[4] != self.payload[4]:
+            self.selected_invalid = True
         if not self.invalid and not self._advance_resources(payload):
             self.invalid = True
         if self.invalid:
@@ -347,10 +578,32 @@ class _Progress:
             self.sequence, self.payload, self.advanced = current, payload, now
             self.confirmed = False
             self.needs_baseline = False
+            self.selected_confirmed = False
+            self.selected_needs_baseline = True
             return False
         if current > self.sequence:
             self.sequence, self.payload, self.advanced, self.confirmed = current, payload, now, True
         return self.confirmed and 0 <= now - self.advanced <= TTL_SECONDS
+
+    def selected(self, report, qualified, fresh):
+        if (self.selected_invalid or self.selected_degraded
+                or _selected_signature(report)[0] != "observed"):
+            return None
+        current = report["sequence"]
+        if qualified is None:
+            self.selected_confirmed = False
+            self.selected_needs_baseline = True
+            return None
+        if self.selected_needs_baseline:
+            self.selected_sequence = current
+            self.selected_confirmed = False
+            self.selected_needs_baseline = False
+            return None
+        if self.selected_sequence is None:
+            self.selected_sequence, self.selected_confirmed = current, fresh
+        elif current > self.selected_sequence:
+            self.selected_sequence, self.selected_confirmed = current, True
+        return qualified if fresh and self.selected_confirmed else None
 
 
 class WorldObservations:
@@ -416,16 +669,15 @@ class WorldObservations:
 
     def _state(self, active_runs):
         result = {"format": FORMAT, "items": []}
-        if not isinstance(active_runs, (list, tuple)):
+        if not isinstance(active_runs, (list, tuple)) or len(active_runs) > MAX_RUNS:
             self._bindings.clear()
             self._invalidate_freshness()
             return result
-        runs, duplicate, seen, uncertain = {}, set(), set(), set()
-        for value in active_runs[:MAX_RUNS]:
+        runs, duplicate, uncertain = {}, set(), set()
+        for value in active_runs:
             try:
                 run = _run(value)
                 key = _short_key(run)
-                seen.add(_key(run))
                 if key in runs:
                     duplicate.add(key)
                 runs[key] = run
@@ -441,7 +693,7 @@ class WorldObservations:
         # known history, without publishing or creating authority for these
         # rows. A valid absent/replaced identity is still pruned normally.
         retained = [key for key in self._progress if key not in wanted
-                    and (key[:3] in uncertain or key[:3] in duplicate and key in seen)]
+                    and key[:3] in duplicate | uncertain]
         retained = retained[:MAX_RUNS - len(wanted)]
         history = wanted | set(retained)
         self._bindings = {key: value for key, value in self._bindings.items() if key in wanted}
@@ -499,20 +751,26 @@ class WorldObservations:
                 info = binding.info
                 item = {"runId": info["runId"], "profileId": info["profileId"], "slot": info["slot"],
                         "snapshotId": info["snapshotId"], "state": "unavailable", "worldSessionId": None,
-                        "appliedResources": {"status": "unavailable", "generation": None}}
+                        "appliedResources": {"status": "unavailable", "generation": None,
+                                             "selectedInputs": _unavailable_inputs()}}
                 result["items"].append(item)
                 report = _report(binding, run["process"], budget)
+                qualified = _qualify_selected(binding, report, budget)
                 binding.check()
                 if _owner(directory, budget) != owner or leases._probe(run["process"]) != "alive":
                     raise route._error()
                 now = time.monotonic()
                 progress = self._progress.get(key)
+                fresh = False
                 if progress is None or progress.revision_id != binding.revision_id:
-                    self._progress[key] = _Progress(report["sequence"],
-                                                   _payload(report), now, now, revision_id=binding.revision_id)
-                elif progress.accept(report, now):
+                    progress = _Progress(report["sequence"], _payload(report), now, now, revision_id=binding.revision_id)
+                    self._progress[key] = progress
+                else:
+                    fresh = progress.accept(report, now)
+                selected = progress.selected(report, qualified, fresh)
+                if fresh:
                     item.update(state=report["state"], worldSessionId=report["worldSessionId"],
-                                appliedResources=dict(_resources(report)))
+                                appliedResources=_resources(report, selected))
             except lifecycle.OperationCancelled:
                 raise
             except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):

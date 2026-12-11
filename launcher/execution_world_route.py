@@ -22,11 +22,16 @@ from . import execution_mod_route as mods, execution_neoforge, lifecycle, run_ma
 LEGACY_FORMAT = "BlockHarborExecutionWorld/1"
 LEGACY_REPORT_FORMAT = "BlockHarborWorldObservation/1"
 LEGACY_POLICY = "neoforge-local-world-v1"
-FORMAT = "BlockHarborExecutionWorld/2"
-REPORT_FORMAT = "BlockHarborWorldObservation/2"
-POLICY = "neoforge-local-world-v2"
-_DESCRIPTOR_FORMATS = {LEGACY_POLICY: LEGACY_FORMAT, POLICY: FORMAT}
-_REPORT_FORMATS = {LEGACY_POLICY: LEGACY_REPORT_FORMAT, POLICY: REPORT_FORMAT}
+RESOURCE_FORMAT = "BlockHarborExecutionWorld/2"
+RESOURCE_REPORT_FORMAT = "BlockHarborWorldObservation/2"
+RESOURCE_POLICY = "neoforge-local-world-v2"
+FORMAT = "BlockHarborExecutionWorld/3"
+REPORT_FORMAT = "BlockHarborWorldObservation/3"
+PROVENANCE_POLICY = "neoforge-local-world-v3"
+POLICY = PROVENANCE_POLICY
+_DESCRIPTOR_FORMATS = {LEGACY_POLICY: LEGACY_FORMAT, RESOURCE_POLICY: RESOURCE_FORMAT, POLICY: FORMAT}
+_REPORT_FORMATS = {LEGACY_POLICY: LEGACY_REPORT_FORMAT, RESOURCE_POLICY: RESOURCE_REPORT_FORMAT,
+                   POLICY: REPORT_FORMAT}
 AGENT = "a/world-observer.jar"
 CONFIG = "a/world-observer.conf"
 REPORT = "world-observation.json"
@@ -52,6 +57,7 @@ _INFO_FIELDS = {"policy", "agent", "configuration", "report", "producer", "produ
                 "producerClassSha256", "client", "clientSha256", "clientSrg", "clientSrgSha256",
                 "clientExtra", "clientExtraSha256", "runId", "profileId",
                 "slot", "snapshotId"}
+_DATAPACK_FIELDS = {"datapackAgentSha256", "datapackConfigSha256"}
 _CLIENTS = (("client", "clientSha256", CLIENT), ("clientSrg", "clientSrgSha256", CLIENT_SRG),
             ("clientExtra", "clientExtraSha256", CLIENT_EXTRA))
 _ROW_FIELDS = {"path", "sourcePath", "kind", "size", "sha256", "sha512"}
@@ -142,7 +148,7 @@ def _selected(rows, source):
 
 def _config(directory, info, nonce):
     inputs = directory / "inputs"
-    return (_DESCRIPTOR_FORMATS[info["policy"]] + "\nrun=" + info["runId"] + "\nprofile=" + info["profileId"]
+    value = (_DESCRIPTOR_FORMATS[info["policy"]] + "\nrun=" + info["runId"] + "\nprofile=" + info["profileId"]
             + "\nslot=" + str(info["slot"]) + "\nsnapshot=" + info["snapshotId"]
             + "\nnonce=" + nonce + "\nproducer=" + mods._encode(inputs / info["producer"])
             + "\nproducerSHA=" + info["producerSha256"]
@@ -152,11 +158,16 @@ def _config(directory, info, nonce):
             + "\nclientSrgSHA=" + info["clientSrgSha256"]
             + "\nclientExtra=" + mods._encode(inputs / info["clientExtra"])
             + "\nclientExtraSHA=" + info["clientExtraSha256"]
-            + "\nreport=" + mods._encode(directory / REPORT) + "\n").encode("ascii")
+            + "\nreport=" + mods._encode(directory / REPORT))
+    if info["policy"] == PROVENANCE_POLICY:
+        value += ("\ndatapackAgentSHA=" + (info["datapackAgentSha256"] or "none")
+                  + "\ndatapackConfigSHA=" + (info["datapackConfigSha256"] or "none"))
+    return (value + "\n").encode("ascii")
 
 
 def _info(info):
-    if (not isinstance(info, dict) or set(info) != _INFO_FIELDS
+    provenance = isinstance(info, dict) and info.get("policy") == PROVENANCE_POLICY
+    if (not isinstance(info, dict) or set(info) != _INFO_FIELDS | (_DATAPACK_FIELDS if provenance else set())
             or not isinstance(info["policy"], str) or info["policy"] not in _DESCRIPTOR_FORMATS
             or info["agent"] != AGENT or info["configuration"] != CONFIG
             or info["report"] != REPORT or info["producerSha256"] != PRODUCER_SHA256
@@ -169,6 +180,9 @@ def _info(info):
                    or info[path] != "l/" + source.removeprefix("libraries/")
                    for path, digest, source in _CLIENTS)):
         raise _error()
+    if provenance and not (all(info[key] is None for key in _DATAPACK_FIELDS)
+            or all(isinstance(info[key], str) and _HASH.fullmatch(info[key]) for key in _DATAPACK_FIELDS)):
+        raise _error()
     return info
 
 
@@ -176,7 +190,7 @@ def decode_config(directory, raw, info):
     _info(info)
     try:
         lines = raw.decode("ascii").split("\n")
-        if len(lines) != 16 or not lines[5].startswith("nonce="):
+        if len(lines) != (18 if info["policy"] == PROVENANCE_POLICY else 16) or not lines[5].startswith("nonce="):
             raise _error()
         nonce = lines[5][len("nonce="):]
         if not _HASH.fullmatch(nonce) or raw != _config(directory, info, nonce):
@@ -275,6 +289,20 @@ def plan(capability, inputs, command, rows):
             "producerClassSha256": PRODUCER_CLASS_SHA256,
             "runId": capability.run_id, "profileId": capability.profile_id,
             "slot": capability.slot, "snapshotId": capability.snapshot_id}
+    if info["policy"] == PROVENANCE_POLICY:
+        from . import execution_datapack_route as datapacks
+        pair = []
+        for name, source, kind, maximum in (
+                (datapacks.AGENT, datapacks.AGENT_SOURCE, "datapack-adapter", datapacks.MAX_AGENT),
+                (datapacks.CONFIG, "generated/datapack-route.conf", "datapack-route-config", datapacks.MAX_CONFIG)):
+            matches = [row for row in rows if row.get("path") == name]
+            row = matches[0] if len(matches) == 1 else None
+            pair.append(row if row is not None and row.get("sourcePath") == source and row.get("kind") == kind
+                        and type(row.get("size")) is int and 0 < row["size"] <= maximum
+                        and isinstance(row.get("sha256"), str) and _HASH.fullmatch(row["sha256"]) else None)
+        present = all(row is not None for row in pair)
+        info.update(datapackAgentSha256=pair[0]["sha256"] if present else None,
+                    datapackConfigSha256=pair[1]["sha256"] if present else None)
     for name, digest, row in clients:
         info.update({name: row["path"], digest: row["sha256"]})
     _info(info)

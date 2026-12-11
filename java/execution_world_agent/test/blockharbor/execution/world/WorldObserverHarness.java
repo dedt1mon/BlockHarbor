@@ -4,6 +4,8 @@ import blockharbor.execution.world.bridge.ClassPatcher;
 import blockharbor.execution.world.bridge.ReadGuardHarness;
 import blockharbor.execution.world.bridge.ReportWriter;
 import blockharbor.execution.world.bridge.ResourceState;
+import blockharbor.execution.world.bridge.SelectedInputs;
+import blockharbor.execution.world.bridge.InputOriginHarness;
 import blockharbor.execution.world.bridge.WorldBridge;
 import blockharbor.execution.world.bridge.WorldDescriptor;
 import blockharbor.execution.world.bridge.WorldState;
@@ -43,6 +45,8 @@ public final class WorldObserverHarness {
         descriptorContracts(root);
         writerContracts(root);
         resourceWriterContracts(root);
+        inputWriterContracts(root);
+        checks += InputOriginHarness.run(root, WorldDescriptor.read(descriptor(root.resolve("input-authority-shape")).option()));
         transformerBoundaryContracts(root);
         var guard = ReadGuardHarness.run(root);
         checks += guard.checks();
@@ -218,6 +222,33 @@ public final class WorldObserverHarness {
         check(value.protocolVersion() == 1, "Legacy descriptor version changed");
         Files.writeString(fixture.file(), original.replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2"), StandardCharsets.US_ASCII);
         check(WorldDescriptor.read(fixture.option()).protocolVersion() == 2, "Explicit semantic /2 with existing encoding was rejected");
+        String third = original.replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/3")
+                + "datapackAgentSHA=none\ndatapackConfigSHA=none\n";
+        Files.writeString(fixture.file(), third, StandardCharsets.US_ASCII);
+        WorldDescriptor version3 = WorldDescriptor.read(fixture.option());
+        check(version3.protocolVersion() == 3 && version3.datapackAgentSHA() == null && version3.datapackConfigSHA() == null,
+                "Optional absent /3 datapack authority rejected");
+        String bound = third.replace("datapackAgentSHA=none", "datapackAgentSHA=" + "e".repeat(64))
+                .replace("datapackConfigSHA=none", "datapackConfigSHA=" + "f".repeat(64));
+        Files.writeString(fixture.file(), bound, StandardCharsets.US_ASCII);
+        WorldDescriptor paired = WorldDescriptor.read(fixture.option());
+        check(paired.datapackAgentSHA().equals("e".repeat(64)) && paired.datapackConfigSHA().equals("f".repeat(64)),
+                "Exact paired /3 hashes were not retained");
+        check(paired.datapackAgent().equals(paired.inputs().resolve("a/datapack-route.jar"))
+                && paired.datapackConfig().equals(paired.inputs().resolve("a/datapack-route.conf")),
+                "Optional datapack authority allowed an external path");
+        for (String text : List.of(bound.replace("/3\n", "/2\n"), bound.replace("/3\n", "/1\n"),
+                bound.replace("/3\n", "/4\n"), third.replace("datapackAgentSHA=none", "datapackAgentSHA=" + "e".repeat(64)),
+                third.replace("datapackConfigSHA=none", "datapackConfigSHA=" + "f".repeat(64)),
+                bound.replace("datapackAgentSHA=" + "e".repeat(64), "datapackAgentSHA=" + "E".repeat(64)),
+                bound.replace("datapackConfigSHA=" + "f".repeat(64), "datapackConfigSHA=" + "f".repeat(63)),
+                third.replace("datapackAgentSHA=none", "datapackAgentSHA=null"),
+                third.replace("datapackAgentSHA=none\ndatapackConfigSHA=none", "datapackConfigSHA=none\ndatapackAgentSHA=none"),
+                third + "\n", third.substring(0, third.length() - 1), third + "extra=none\n")) {
+            Files.writeString(fixture.file(), text, StandardCharsets.US_ASCII);
+            reject(() -> WorldDescriptor.read(fixture.option()), "Malformed or unpaired /3 authority was accepted");
+        }
+        Files.writeString(fixture.file(), third, StandardCharsets.US_ASCII);
     }
 
     private static DescriptorFixture descriptor(Path lease) throws Exception {
@@ -454,6 +485,54 @@ public final class WorldObserverHarness {
         reject(() -> legacy.publish(new WorldState.Snapshot("open", session, new ResourceState.Snapshot("applied", 1L)), later, true),
                 "Legacy report silently acquired version 2 fields");
         check(!Files.exists(old.report()), "Version 1 rejection wrote an unsolicited report");
+        reject(() -> writer.publish(new WorldState.Snapshot("open", session,
+                        new ResourceState.Snapshot("applied", 1L, new SelectedInputs("observed", List.of(0)))), later, true),
+                "Version 2 silently acquired version 3 inputs");
+    }
+
+    private static void inputWriterContracts(Path root) throws Exception {
+        DescriptorFixture fixture = descriptor(root.resolve("input-status-writer"));
+        Files.writeString(fixture.file(), fixture.text().replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/3")
+                + "datapackAgentSHA=none\ndatapackConfigSHA=none\n", StandardCharsets.US_ASCII);
+        WorldDescriptor descriptor = WorldDescriptor.read(fixture.option()); ReportWriter writer = new ReportWriter(descriptor);
+        long now = 1_000_000_000L; String session = identifier(9);
+        check(writer.publish(new WorldState.Snapshot("menu", null), now, true), "Version 3 initial state absent");
+        String initial = Files.readString(fixture.report(), StandardCharsets.US_ASCII);
+        check(initial.contains("\"format\":\"BlockHarborWorldObservation/3\"")
+                && initial.contains("\"selectedInputs\":{\"status\":\"unavailable\",\"indices\":null}"),
+                "Version 3 absence differs from the explicit nested schema");
+        for (SelectedInputs proof : List.of(new SelectedInputs("observed", List.of(-1, 1, 0, 1)),
+                new SelectedInputs("observed", List.of()),
+                new SelectedInputs("observed", java.util.Collections.nCopies(128, 31)), SelectedInputs.UNAVAILABLE)) {
+            WorldState.Snapshot value = new WorldState.Snapshot("open", session, new ResourceState.Snapshot("applied", 1L, proof));
+            check(writer.publish(value, ++now, false), "Input-proof change did not refresh the bounded report");
+            String text = Files.readString(fixture.report(), StandardCharsets.US_ASCII);
+            check(text.contains("\"selectedInputs\":{\"status\":\"" + proof.status() + "\",\"indices\":" + proof.indices() + "}"),
+                    "Private ordered occurrences lost duplicates, unknown positions, or explicit null");
+            check(text.contains("\"worldSessionId\":\"" + session + "\"") && text.contains("\"generation\":1"),
+                    "Selected input output changed the live session or applied generation");
+            check(Files.size(fixture.report()) <= ReportWriter.MAX_REPORT && !text.contains("sha256")
+                    && !text.contains("packId") && !text.contains("retainedPath"), "Private proof exceeded bounds or leaked unnecessary data");
+        }
+        long saved = writer.sequence(), later = now + ReportWriter.HEARTBEAT_NANOS;
+        SelectedInputs proof = new SelectedInputs("observed", List.of(0));
+        for (String state : List.of("pending", "failed", "unavailable")) {
+            reject(() -> writer.publish(new WorldState.Snapshot("open", session,
+                    new ResourceState.Snapshot(state, state.equals("unavailable") ? null : 1L, proof)), later, true),
+                    "A non-applied generation published retained-input proof");
+        }
+        for (String state : List.of("menu", "closed", "unavailable")) {
+            reject(() -> writer.publish(new WorldState.Snapshot(state, null, new ResourceState.Snapshot("applied", 1L, proof)), later, true),
+                    "Input proof leaked outside a live world");
+        }
+        for (SelectedInputs invalid : new SelectedInputs[] {null, new SelectedInputs("observed", null),
+                new SelectedInputs("observed", List.of(-2)), new SelectedInputs("observed", List.of(32)),
+                new SelectedInputs("observed", java.util.Collections.nCopies(129, 0)), new SelectedInputs("unavailable", List.of()),
+                new SelectedInputs("injected\"", List.of(0))}) {
+            reject(() -> writer.publish(new WorldState.Snapshot("open", session, new ResourceState.Snapshot("applied", 1L, invalid)), later, true),
+                    "Malformed selected-input proof escaped report validation");
+        }
+        check(writer.sequence() == saved, "Rejected input proof refreshed the report sequence");
     }
 
     // Minimal synthetic bytes are deliberately assembled in the owned harness;

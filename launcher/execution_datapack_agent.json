@@ -2,20 +2,22 @@
   "file": "bundled/execution/blockharbor-datapack-route.jar",
   "format": "BlockHarborExecutionDatapackAgent/1",
   "javaRelease": 21,
-  "sha256": "5bb798c5db5c8f8064974059f1b8c6f9c52a5bb6090a4277e2b8be3bd5574781",
-  "sha512": "e6dc149acc07f3edfceae730042149d335edf50dca583ae0c7a242b69f5916bf5574f9a1dbc225242991a459546bdbd969a2a23eb99e9853017a890932f250bd",
-  "size": 74276,
+  "sha256": "0a97da9c1549d3b989232aef69c02bfa51c607af8ee66c7b0ea27782e5938847",
+  "sha512": "39ef56ba5fd08a89bc079fa3811834370baee058f809ace7759a51d89138bab02f532e57d715ec7fb1b236aa6e7db17d22f3256bc49beb8d55e0241a5dc85140",
+  "size": 84665,
   "sourceSha256": {
     "LICENSE": "fb1d7c67a760e58e454ef74bad9e5e7e1cfe1ad396cfbcb6409229e194b9557d",
     "java/execution_datapack_agent/src/blockharbor/execution/datapack/DatapackRouteAgent.java": "9d5a31fc3015ee44347d614f10a39aa9565b1af92d04cef0f42d7ec52bd2dc26",
     "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/ClassPatcher.java": "dd35551b9c2c61c82e2c7f7392a0356f38a69dcd687ae129c5e2b1ac6948894d",
-    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/DatapackBridge.java": "1ad5f317fc88b6e23072a1678a6c168fafa0eac0a88f0addb7e54748328d101b",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/DatapackBridge.java": "ed644a8c1d47d76f755f0fa4493f429872355c33a20c5652fe586e29543635b9",
     "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/DatapackDescriptor.java": "e45645f67fc6c0d948fb65fc298fb05812217a0598848a8eeabc3141faa21b06",
     "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/GuardedRead.java": "bc81b6b2a140fab7448e827812082623d8af5ec3a5a75f8bc8257e9a84463d9c",
     "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/OrderInput.java": "d92268dd5edf980acf271eb4952be18d50ea7d2b2f1075bf2b32c53ddde3147c",
     "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/OriginGuard.java": "8a0543ff3cac0c6091c1cb4180e9fe41a02b51381e6b41973f551f9bb293291e",
-    "java/execution_datapack_agent/test/blockharbor/execution/datapack/DatapackRouteHarness.java": "f7b13b2248cb65d76f83786ec873c055ee28a21aed5bdaefb743b02aed2b902a",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/RetainedOrigins.java": "3d066bb1603182ba0c1311411a620f5ec88ac809556fddae2655e5fc1eafac55",
+    "java/execution_datapack_agent/test/blockharbor/execution/datapack/DatapackRouteHarness.java": "be96e1e6ae3a13cbe43cf87766b5a709a5eb57c5b05a567397070e2c96f8b62f",
     "java/execution_datapack_agent/test/blockharbor/execution/datapack/bridge/ReadGuardHarness.java": "9c0ebabb8b274430cf38cef1cbae5c2313d3bfd6ec1c152448d90cf5a01d6ec2",
-    "tools/build_execution_datapack_agent.py": "97fdc6bfedc172f9d01628d8fa8472bc605f92053138f8679fae63cad405194a"
+    "java/execution_datapack_agent/test/blockharbor/execution/datapack/bridge/RetainedOriginHarness.java": "978bd7042faae8d464788691806154eff6cce5dbefcda6fb4923177897135863",
+    "tools/build_execution_datapack_agent.py": "5ffa543b79f72f5b784ac34ccb3a7719c9d9e42d215061ddf2d4e8ba0028f96c"
   }
 }

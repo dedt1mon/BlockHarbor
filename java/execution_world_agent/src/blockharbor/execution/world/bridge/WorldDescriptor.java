@@ -15,7 +15,8 @@ import java.util.List;
 public record WorldDescriptor(Path file, Path inputs, Path lease, String runId, String profileId, int slot,
                               String snapshotId, String nonce, Path producer, String producerSHA,
                               Path client, String clientSHA, Path clientSrg, String clientSrgSHA,
-                              Path clientExtra, String clientExtraSHA, Path report, int protocolVersion) {
+                              Path clientExtra, String clientExtraSHA, Path report, int protocolVersion,
+                              String datapackAgentSHA, String datapackConfigSHA) {
     public static final String PRODUCER_SHA = "db3e0033ba1375f15f322b7a386a41f414441567e593d03e917080a427410121";
     public static final int MAX_CONFIG = 32768;
     public static final long MAX_CLIENT = 128L * 1024 * 1024;
@@ -26,9 +27,13 @@ public record WorldDescriptor(Path file, Path inputs, Path lease, String runId, 
         byte[] bytes = WorldBridge.read(file, MAX_CONFIG);
         for (byte value : bytes) if (value < 0 || value == 13 || value == 0) throw invalid();
         String[] lines = new String(bytes, StandardCharsets.US_ASCII).split("\n", -1);
-        if (lines.length != 16 || !List.of("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2")
-                .contains(lines[0]) || !lines[15].isEmpty()) throw invalid();
-        int version = lines[0].endsWith("/2") ? 2 : 1;
+        if (lines.length < 1 || !List.of("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2", "BlockHarborExecutionWorld/3")
+                .contains(lines[0])) throw invalid();
+        int version = Integer.parseInt(lines[0].substring(lines[0].length() - 1));
+        if (lines.length != (version == 3 ? 18 : 16) || !lines[lines.length - 1].isEmpty()) throw invalid();
+        String datapackAgentSHA = version == 3 ? optionalHash(lines[15], "datapackAgentSHA=") : null;
+        String datapackConfigSHA = version == 3 ? optionalHash(lines[16], "datapackConfigSHA=") : null;
+        if ((datapackAgentSHA == null) != (datapackConfigSHA == null)) throw invalid();
         String run = hex(lines[1], "run=", 32), profile = hex(lines[2], "profile=", 32);
         if (!lines[3].matches("slot=(0|[1-9][0-9]{0,2})")) throw invalid();
         int slot = Integer.parseInt(lines[3].substring(5));
@@ -54,10 +59,17 @@ public record WorldDescriptor(Path file, Path inputs, Path lease, String runId, 
         for (Path input : List.of(producer, client, srg, extra)) WorldBridge.ordinary(input, false);
         if (Files.exists(report, LinkOption.NOFOLLOW_LINKS)) throw invalid();
         return new WorldDescriptor(file, inputs, lease, run, profile, slot, snapshot, nonce,
-                producer, producerSHA, client, clientSHA, srg, srgSHA, extra, extraSHA, report, version);
+                producer, producerSHA, client, clientSHA, srg, srgSHA, extra, extraSHA, report, version,
+                datapackAgentSHA, datapackConfigSHA);
     }
 
     public List<Path> clientSearchOrder() { return List.of(client, clientExtra, clientSrg); }
+    public Path datapackAgent() { return inputs.resolve("a/datapack-route.jar"); }
+    public Path datapackConfig() { return inputs.resolve("a/datapack-route.conf"); }
+
+    private static String optionalHash(String line, String prefix) {
+        return line.equals(prefix + "none") ? null : hex(line, prefix, 64);
+    }
 
     private static boolean library(Path path, Path inputs, String name) {
         String folder = name.startsWith("neoforge-")

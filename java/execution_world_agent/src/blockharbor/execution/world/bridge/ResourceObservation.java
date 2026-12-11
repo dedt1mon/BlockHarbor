@@ -38,7 +38,7 @@ final class ResourceObservation {
 
     ResourceObservation(WorldBridge bridge, WorldDescriptor descriptor) {
         this.bridge = bridge;
-        enabled = descriptor.protocolVersion() == 2;
+        enabled = descriptor.protocolVersion() >= 2;
         if (!enabled) return;
         try {
             if (Runtime.version().feature() != 21) throw invalid();
@@ -143,7 +143,7 @@ final class ResourceObservation {
                     else {
                         if (managers == null || !managers.getClass().getName().replace('.', '/').equals(ResourcePatcher.LOAD)
                                 || !trusted(managers.getClass())) throw invalid();
-                        state.loaded(manager, managers, System.nanoTime());
+                        state.loaded(manager, managers, bridge.selectedInputs(manager), System.nanoTime());
                     }
                 } catch (Throwable ignored) { disable(); }
             });

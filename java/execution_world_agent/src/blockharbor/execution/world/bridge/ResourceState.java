@@ -22,11 +22,17 @@ public final class ResourceState {
     private boolean disabled;
     private long successfulLoads, failedLoads, cancelledLoads, reloadStarts;
     private long appliedReloads, failedReloads, initialCandidates;
+    private SelectedInputs lastSuccessfulInputs = SelectedInputs.UNAVAILABLE;
+    private boolean originsDisabled;
 
-    public record Snapshot(String status, Long generation) { }
+    public record Snapshot(String status, Long generation, SelectedInputs selectedInputs) {
+        public Snapshot(String status, Long generation) { this(status, generation, SelectedInputs.UNAVAILABLE); }
+    }
 
     public static boolean valid(Snapshot value) {
-        return value != null && Set.of("unavailable", "pending", "applied", "failed").contains(value.status())
+        return value != null && value.status() != null && Set.of("unavailable", "pending", "applied", "failed").contains(value.status())
+                && SelectedInputs.valid(value.selectedInputs())
+                && (value.status().equals("applied") || value.selectedInputs().equals(SelectedInputs.UNAVAILABLE))
                 && (value.status().equals("unavailable") ? value.generation() == null
                     : value.generation() != null && value.generation() > 0 && value.generation() <= MAX_GENERATION);
     }
@@ -54,10 +60,11 @@ public final class ResourceState {
         private boolean live, everBound, initialAllowed = true;
         private Candidate initial, proof;
         private Token current;
+        private SelectedInputs selectedInputs = SelectedInputs.UNAVAILABLE;
         private Server(Object value) { identity = new WeakReference<>(value); }
     }
 
-    private record Load(WeakReference<Object> manager, WeakReference<Object> managers, long when) {
+    private record Load(WeakReference<Object> manager, WeakReference<Object> managers, long when, SelectedInputs selectedInputs) {
         boolean matches(Candidate candidate) {
             return manager.get() != null && manager.get() == candidate.manager().get()
                     && managers.get() != null && managers.get() == candidate.managers().get();
@@ -108,14 +115,20 @@ public final class ResourceState {
     }
 
     public synchronized void loaded(Object manager, Object managers, long now) {
+        loaded(manager, managers, SelectedInputs.UNAVAILABLE, now);
+    }
+
+    public synchronized void loaded(Object manager, Object managers, SelectedInputs selectedInputs, long now) {
         if (disabled) return;
-        if (manager == null || managers == null) throw invalid();
+        if (manager == null || managers == null || !SelectedInputs.valid(selectedInputs)) throw invalid();
+        if (originsDisabled) selectedInputs = SelectedInputs.UNAVAILABLE;
+        lastSuccessfulInputs = selectedInputs;
         successfulLoads = increment(successfulLoads);
         loads.removeIf(value -> value.manager().get() == null || value.managers().get() == null
                 || now - value.when() < 0 || now - value.when() > LOAD_AGE_NANOS
                 || value.manager().get() == manager && value.managers().get() == managers);
         if (loads.size() == MAX_LOADS) loads.removeFirst();
-        loads.add(new Load(new WeakReference<>(manager), new WeakReference<>(managers), now));
+        loads.add(new Load(new WeakReference<>(manager), new WeakReference<>(managers), now, selectedInputs));
         for (Server server : servers) {
             initial(server, now);
             commit(server.current);
@@ -147,8 +160,10 @@ public final class ResourceState {
             server.initialAllowed = false; server.initial = null;
             return;
         }
-        if (active == server && server.live && server.generation == 0 && server.current == null && loaded(value)) {
+        Load loaded = loaded(value);
+        if (active == server && server.live && server.generation == 0 && server.current == null && loaded != null) {
             server.generation = 1; server.status = "applied"; server.proof = value;
+            server.selectedInputs = loaded.selectedInputs();
             server.initialAllowed = false; server.initial = null;
         }
     }
@@ -261,9 +276,11 @@ public final class ResourceState {
 
     private void commit(Token token) {
         if (!current(token) || token.committed || token.failed || token.invalidated || !token.returned || !token.completed
-                || token.tail == null || !token.tail.alive() || token.tail.epoch() != token.server.applyEpoch
-                || !loaded(token.tail)) return;
+                || token.tail == null || !token.tail.alive() || token.tail.epoch() != token.server.applyEpoch) return;
+        Load loaded = loaded(token.tail);
+        if (loaded == null) return;
         token.committed = true; token.server.status = "applied"; token.server.proof = token.tail;
+        token.server.selectedInputs = loaded.selectedInputs();
         appliedReloads = increment(appliedReloads);
     }
 
@@ -273,7 +290,7 @@ public final class ResourceState {
                 && token.generation == token.server.generation && token.session != null
                 && token.session.equals(token.server.session);
     }
-    private boolean loaded(Candidate candidate) { return loads.stream().anyMatch(value -> value.matches(candidate)); }
+    private Load loaded(Candidate candidate) { return loads.stream().filter(value -> value.matches(candidate)).findFirst().orElse(null); }
 
     public synchronized void stopped(Object identity) {
         for (Server server : servers) if (server.identity.get() == identity) {
@@ -288,7 +305,14 @@ public final class ResourceState {
             active.status = "unavailable"; active.proof = null;
             return UNAVAILABLE;
         }
-        return new Snapshot(active.status, active.generation);
+        return new Snapshot(active.status, active.generation,
+                active.status.equals("applied") && !originsDisabled ? active.selectedInputs : SelectedInputs.UNAVAILABLE);
+    }
+
+    /** Losing this optional authority cannot change the prior applied-world state. */
+    public synchronized void originsUnavailable() {
+        originsDisabled = true; lastSuccessfulInputs = SelectedInputs.UNAVAILABLE;
+        for (Server server : servers) server.selectedInputs = SelectedInputs.UNAVAILABLE;
     }
 
     public synchronized void disable() {
@@ -304,7 +328,8 @@ public final class ResourceState {
         return Map.of("resourcesEnabled", enabled && !disabled, "successfulLoads", successfulLoads,
                 "failedLoads", failedLoads, "cancelledLoads", cancelledLoads, "reloadStarts", reloadStarts,
                 "appliedReloads", appliedReloads, "failedReloads", failedReloads, "initialCandidates", initialCandidates,
-                "appliedResources", java.util.Collections.unmodifiableMap(observation));
+                "appliedResources", java.util.Collections.unmodifiableMap(observation),
+                "lastSuccessfulLoadSelectedInputs", lastSuccessfulInputs.diagnostic());
     }
 
     private Server server(Object identity) {

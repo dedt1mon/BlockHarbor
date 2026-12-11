@@ -28,16 +28,28 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                 "preCompletionObserved": True, "cancelledAfterDrain": True,
                 "minecraftModule": "minecraft", "paxiModule": "paxi", "worldLoaderOuterFuture": "completed",
                 "genuineServerReloadWrapperDefined": True, "serverReloadWrapperInvoked": False,
-                "successOuterFutures": 2, "failureOuterFutures": 1, "cancelledOuterFutures": 1, "ownedReloadEvents": 4,
+                "successOuterFutures": 5, "failureOuterFutures": 1, "cancelledOuterFutures": 1, "ownedReloadEvents": 7,
                 "directLoadSpoofsRefused": 3, "directSpoofReceiptUnchanged": True,
                 "failedListenerCause": "owned-M1N-listener-failure", "selectedOrder": ["beta.zip", "alpha.zip"], "winnerPack": "alpha.zip",
                 "repositorySelectedOrder": ["vanilla", "mod_data", "beta.zip", "alpha.zip"],
                 "retainedFunctionCommands": ["say BLOCKHARBOR-M1N-0-ALPHA"],
                 "shadowFunctionCommands": ["say BLOCKHARBOR-M1N-0-SHADOW"] * 3,
+                "overlayFunctionCommands": ["say BLOCKHARBOR-M1N-0-OVERLAY-ALPHA"] * 4,
+                "mixedFunctionCommands": ["say BLOCKHARBOR-M1N-0-BETA"] * 2,
+                "retainedManagerInputSnapshots": {
+                    "baseline": {"status": "observed", "indices": [-1, -1, 1, 0]},
+                    "shadow": {"status": "observed", "indices": [-1, -1, 1, -1]},
+                    "overlay": {"status": "observed", "indices": [-1, -1, 1, 0]},
+                    "mixed": {"status": "observed", "indices": [-1, -1, 1, -1, 1, -1, -1, -1]},
+                    "closed": {"status": "observed", "indices": [-1, -1, -1, -1]}},
+                "genuineOverlayComposite": True, "directoryOriginUnverified": True, "wrapperOriginUnverified": True,
+                "mixedCompositeOriginUnverified": True, "closedZipOriginUnverified": True,
+                "duplicateOccurrencesPreserved": True, "failedAndCancelledOriginsUnchanged": True, "readOnlyOriginQueriesDoNotPublish": True,
                 "originCollision": {"samePackId": True, "distinctResourceBytes": True, "selectedRootShadow": True, "coveredRetainedOrigin": False},
-                "producerObservation": {"resourcesEnabled": True, "successfulLoads": 2, "failedLoads": 1, "cancelledLoads": 1,
+                "producerObservation": {"resourcesEnabled": True, "successfulLoads": 5, "failedLoads": 1, "cancelledLoads": 1,
                                         "reloadStarts": 0, "appliedReloads": 0, "failedReloads": 0, "initialCandidates": 0,
-                                        "appliedResources": {"status": "unavailable", "generation": None}},
+                                        "appliedResources": {"status": "unavailable", "generation": None},
+                                        "lastSuccessfulLoadSelectedInputs": {"status": "observed", "indices": [-1, -1, -1, -1]}},
                 "minecraftMainInvoked": False, "worldOpened": False, "fullServerApply": False,
                 "fullFmlLifecycle": False, "emptyMinecraftStubs": False}
 
@@ -64,14 +76,20 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         for field in ("config", "worldConfig", "order"):
             self.assertNotIn(b"\r", prepared[field].read_bytes())
         self.assertTrue(prepared["config"].read_bytes().startswith(b"BlockHarborExecutionDatapacks/2\n"))
-        self.assertTrue(prepared["worldConfig"].read_bytes().startswith(b"BlockHarborExecutionWorld/2\n"))
-        self.assertEqual(len(prepared["worldConfig"].read_bytes().split(b"\n")), 16)
+        self.assertTrue(prepared["worldConfig"].read_bytes().startswith(b"BlockHarborExecutionWorld/3\n"))
+        world_rows = prepared["worldConfig"].read_bytes().split(b"\n")
+        self.assertEqual(len(world_rows), 18)
+        self.assertEqual(world_rows[15], ("datapackAgentSHA=" + hashlib.sha256(prepared["agent"].read_bytes()).hexdigest()).encode("ascii"))
+        self.assertEqual(world_rows[16], ("datapackConfigSHA=" + hashlib.sha256(prepared["config"].read_bytes()).hexdigest()).encode("ascii"))
         rows = prepared["config"].read_bytes().decode("ascii").splitlines()
         for index, (path, name, count) in enumerate(zip(prepared["packs"], ("alpha", "beta"), (1, 2))):
             with zipfile.ZipFile(path) as archive:
                 member = archive.read(reload.MEMBER)
+                overlay = archive.read("o/" + reload.MEMBER)
             self.assertEqual(member, ("say BLOCKHARBOR-M1N-0-" + name.upper() + "\n").encode("ascii") * count)
             self.assertEqual(member, (prepared["root"] / ("expected-" + name + ".txt")).read_bytes())
+            self.assertEqual(overlay, (prepared["root"] / ("expected-overlay-" + name + ".txt")).read_bytes())
+            self.assertEqual(overlay, ("say BLOCKHARBOR-M1N-0-OVERLAY-" + name.upper() + "\n").encode("ascii") * 4)
             self.assertEqual(rows[11 + index].split("|")[1:], [str(path.stat().st_size), hashlib.sha256(path.read_bytes()).hexdigest()])
         self.assertEqual((prepared["root"] / "expected-shadow.txt").read_bytes(), b"say BLOCKHARBOR-M1N-0-SHADOW\n" * 3)
         self.assertEqual(json.loads(prepared["order"].read_bytes()), {"loadOrder": ["beta.zip", "alpha.zip"]})
@@ -108,10 +126,33 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "non-world evidence"):
                     reload._result(value, ["beta.zip", "alpha.zip"], 0)
 
+    def test_retained_input_evidence_requires_actual_order_occurrences_and_unknown_positions(self):
+        complete = self.evidence()
+        mutations = (
+            lambda value: value["retainedManagerInputSnapshots"]["shadow"].update(indices=[-1, -1, 1, 0]),
+            lambda value: value["retainedManagerInputSnapshots"]["baseline"].update(indices=[-1, -1, 0, 1]),
+            lambda value: value["retainedManagerInputSnapshots"]["baseline"].update(indices=[-1, -1, True, 0]),
+            lambda value: value["retainedManagerInputSnapshots"]["overlay"].update(indices=[-1, -1, 1, -1]),
+            lambda value: value["retainedManagerInputSnapshots"]["mixed"].update(indices=[-1, -1, 1, -1, 1, -1, 0, 1]),
+            lambda value: value["retainedManagerInputSnapshots"]["mixed"].update(indices=[-1, 1]),
+            lambda value: value["retainedManagerInputSnapshots"]["closed"].update(indices=[-1, -1, 1, -1]),
+            lambda value: value["producerObservation"].update(lastSuccessfulLoadSelectedInputs={"status": "unavailable", "indices": None}),
+            lambda value: value.update(readOnlyOriginQueriesDoNotPublish=False),
+            lambda value: value.update(overlayFunctionCommands=value["retainedFunctionCommands"]),
+            lambda value: value.update(mixedFunctionCommands=value["retainedFunctionCommands"]),
+        )
+        for index, mutate in enumerate(mutations):
+            with self.subTest(index=index):
+                value = copy.deepcopy(complete)
+                mutate(value)
+                with self.assertRaisesRegex(AssertionError, "exact semantic"):
+                    reload._result(value, ["beta.zip", "alpha.zip"], 0)
+
     def test_published_world_report_requires_exact_run_and_unavailable_generation(self):
         binding = {"runId": "a" * 32, "profileId": "b" * 32, "slot": 0, "snapshotId": "c" * 64, "nonce": "d" * 64}
-        complete = {"format": "BlockHarborWorldObservation/2", **binding, "pid": 42, "sequence": 1,
-                    "state": "unavailable", "worldSessionId": None, "appliedResources": {"status": "unavailable", "generation": None}}
+        complete = {"format": "BlockHarborWorldObservation/3", **binding, "pid": 42, "sequence": 1,
+                    "state": "unavailable", "worldSessionId": None, "appliedResources": {"status": "unavailable", "generation": None,
+                        "selectedInputs": {"status": "unavailable", "indices": None}}}
         self.assertEqual(reload._world_result(complete, binding), complete)
         for field, altered in (("nonce", "e" * 64), ("pid", True), ("format", "BlockHarborWorldObservation/1"),
                                ("worldSessionId", "f" * 32), ("appliedResources", {"status": "applied", "generation": 1})):
@@ -120,6 +161,9 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                 value[field] = altered
                 with self.assertRaisesRegex(AssertionError, "invalid run binding"):
                     reload._world_result(value, binding)
+        complete["appliedResources"]["selectedInputs"] = {"status": "observed", "indices": [-1, -1, 1, 0]}
+        with self.assertRaisesRegex(AssertionError, "world/application claim"):
+            reload._world_result(complete, binding)
 
     def test_sequential_windows_reload_helpers_preserve_existing_shared_runtime_image(self):
         # Exercise the actual eager-mkdir managed-image implementation, not a

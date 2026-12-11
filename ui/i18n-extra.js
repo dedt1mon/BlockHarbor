@@ -4,6 +4,39 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Подтверждено сохранённых ZIP: {count}": {
+    "en": "Verified retained ZIPs: {count}",
+    "de": "Bestätigte gesicherte ZIPs: {count}",
+    "es": "ZIP conservados verificados: {count}",
+    "fr": "ZIP conservés vérifiés : {count}",
+    "pt-BR": "ZIPs preservados verificados: {count}",
+    "pl": "Potwierdzone zachowane pliki ZIP: {count}",
+    "zh-CN": "已确认的保留 ZIP：{count}",
+    "ja": "確認済みの保持 ZIP：{count}",
+    "ar": "ملفات ZIP المحفوظة المؤكدة: {count}"
+  },
+  "Пакетов с неподтверждённым источником: {count}": {
+    "en": "Packs with unverified sources: {count}",
+    "de": "Pakete mit unbestätigter Quelle: {count}",
+    "es": "Paquetes con origen no verificado: {count}",
+    "fr": "Packs dont la source n’est pas vérifiée : {count}",
+    "pt-BR": "Pacotes com origem não verificada: {count}",
+    "pl": "Pakiety o niepotwierdzonym źródle: {count}",
+    "zh-CN": "来源未确认的资源包：{count}",
+    "ja": "提供元が未確認のパック：{count}",
+    "ar": "الحزم ذات المصدر غير المؤكد: {count}"
+  },
+  "Источники пакетов не подтверждены": {
+    "en": "Pack sources are unconfirmed",
+    "de": "Paketquellen sind nicht bestätigt",
+    "es": "El origen de los paquetes no está confirmado",
+    "fr": "Les sources des packs ne sont pas confirmées",
+    "pt-BR": "As origens dos pacotes não estão confirmadas",
+    "pl": "Źródła pakietów nie są potwierdzone",
+    "zh-CN": "资源包来源尚未确认",
+    "ja": "パックの提供元は未確認です",
+    "ar": "لم يتم تأكيد مصادر الحزم"
+  },
   "Ресурсы мира загружаются": {
     "en": "Loading world resources",
     "de": "Weltressourcen werden geladen",

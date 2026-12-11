@@ -40,6 +40,7 @@ public final class DatapackBridge implements ClassFileTransformer {
     private final List<GuardedRead> provenance;
     private final Map<Path, GuardedPack> selected;
     private final GuardedRead ordering;
+    private final RetainedOrigins retainedOrigins;
     private final Map<String, Proof> accepted = new ConcurrentHashMap<>();
     private final Set<String> attempted = ConcurrentHashMap.newKeySet();
     private final AtomicLong routed = new AtomicLong(), ignored = new AtomicLong(), rejected = new AtomicLong();
@@ -51,15 +52,17 @@ public final class DatapackBridge implements ClassFileTransformer {
 
     private DatapackBridge(DatapackDescriptor descriptor, Instrumentation instrumentation,
                            List<GuardedRead> retained, List<GuardedRead> provenance,
-                           Map<Path, GuardedPack> selected, GuardedRead ordering) {
+                           Map<Path, GuardedPack> selected, GuardedRead ordering, RetainedOrigins retainedOrigins) {
         this.descriptor = descriptor; this.instrumentation = instrumentation;
         this.retained = List.copyOf(retained); this.provenance = List.copyOf(provenance); this.selected = Map.copyOf(selected);
         this.ordering = ordering;
+        this.retainedOrigins = retainedOrigins;
         this.origins = new OriginGuard(descriptor, instrumentation, this::acceptedClass);
     }
 
     public static void start(String option, Instrumentation instrumentation, Path agent) throws Exception {
         List<GuardedRead> handles = new ArrayList<>();
+        RetainedOrigins retainedOrigins = null;
         boolean installed = false;
         try {
             if (!STARTED.compareAndSet(false, true) || DatapackBridge.class.getClassLoader() != null || instrumentation == null) throw invalid();
@@ -87,7 +90,14 @@ public final class DatapackBridge implements ClassFileTransformer {
                 ordering = retainOrder(descriptor.order(), descriptor.packs());
                 handles.add(ordering);
             }
-            DatapackBridge bridge = new DatapackBridge(descriptor, instrumentation, handles, provenance, selected, ordering);
+            Map<Path, GuardedRead> selectedGuards = new HashMap<>();
+            for (GuardedPack pack : selected.values()) selectedGuards.put(pack.pack().retained(), pack.guard());
+            try { retainedOrigins = RetainedOrigins.capture(descriptor, agent, option, provenance, selectedGuards); }
+            catch (Exception ignored) {
+                // Optional provenance cannot weaken or disable the existing
+                // critical selected-input route. Its API will be unavailable.
+            }
+            DatapackBridge bridge = new DatapackBridge(descriptor, instrumentation, handles, provenance, selected, ordering, retainedOrigins);
             active = bridge;
             instrumentation.addTransformer(bridge, false);
             // Detect already defined targets on either side of registration.
@@ -98,6 +108,7 @@ public final class DatapackBridge implements ClassFileTransformer {
         } finally {
             if (!installed) {
                 active = null;
+                if (retainedOrigins != null) retainedOrigins.close();
                 for (GuardedRead handle : handles) try { handle.close(); } catch (Throwable ignored) { }
             }
         }
@@ -240,6 +251,21 @@ public final class DatapackBridge implements ClassFileTransformer {
     private static String source(ProtectionDomain domain) {
         if (domain == null || domain.getCodeSource() == null || domain.getCodeSource().getLocation() == null) throw invalid();
         return domain.getCodeSource().getLocation().toExternalForm();
+    }
+
+    /**
+     * Read-only retained-file lookup for the separately authenticated world
+     * observer. A path match alone is never a resource-load or world receipt.
+     * Unknown paths return an empty map; unavailable authority throws so it
+     * cannot be mistaken for an observed inventory containing no known ZIPs.
+     */
+    public static Map<String, Object> retainedOrigin(String run, String profile, int slot, String snapshot,
+                                                      Path inputs, Path retained, String agentSHA, String configSHA) {
+        DatapackBridge bridge = active;
+        if (bridge == null || bridge.retainedOrigins == null) {
+            throw new IllegalStateException("Retained datapack origin unavailable");
+        }
+        return bridge.retainedOrigins.lookup(run, profile, slot, snapshot, inputs, retained, agentSHA, configSHA);
     }
 
     /** Test-driver diagnostics; path selection is not a resource-read receipt. */

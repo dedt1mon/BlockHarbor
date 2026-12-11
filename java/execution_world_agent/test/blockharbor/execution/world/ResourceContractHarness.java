@@ -3,6 +3,7 @@ package blockharbor.execution.world;
 import blockharbor.execution.world.bridge.ObservedReload;
 import blockharbor.execution.world.bridge.ResourceHooks;
 import blockharbor.execution.world.bridge.ResourceState;
+import blockharbor.execution.world.bridge.SelectedInputs;
 import blockharbor.execution.world.bridge.WorldState;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +23,7 @@ final class ResourceContractHarness {
     private ResourceContractHarness() { }
 
     static int run() {
-        valueContracts(); initialAndLifetime(); reloadContracts(); interleavings(); futures();
+        valueContracts(); initialAndLifetime(); reloadContracts(); interleavings(); futures(); selectedInputContracts();
         RETAINED.clear(); return checks;
     }
 
@@ -190,10 +191,101 @@ final class ResourceContractHarness {
     }
 
     private static void complete(ResourceState state, ResourceState.Token token, Parts pair) {
+        complete(state, token, pair, SelectedInputs.UNAVAILABLE);
+    }
+
+    private static void complete(ResourceState state, ResourceState.Token token, Parts pair, SelectedInputs inputs) {
         CompletableFuture<Void> actual = new CompletableFuture<>(); state.future(token, actual);
-        state.loaded(pair.manager, pair.managers, 10); state.applying(token);
+        state.loaded(pair.manager, pair.managers, inputs, 10); state.applying(token);
         state.applied(token, pair.bundle, pair.manager, pair.managers, 11);
         state.completed(token, null); state.returned(token, actual);
+    }
+
+    private static void selectedInputContracts() {
+        SelectedInputs first = new SelectedInputs("observed", List.of(-1, 1, 0, 1, -1));
+        SelectedInputs second = new SelectedInputs("observed", List.of(0, 1));
+        for (SelectedInputs value : List.of(SelectedInputs.UNAVAILABLE, first, second,
+                new SelectedInputs("observed", List.of()),
+                new SelectedInputs("observed", java.util.Collections.nCopies(128, 31)))) {
+            check(SelectedInputs.valid(value), "Valid ordered retained-input snapshot rejected");
+            check(ResourceState.valid(new ResourceState.Snapshot("applied", 1L, value)), "Applied snapshot lost valid input proof");
+        }
+        for (SelectedInputs value : new SelectedInputs[] {null, new SelectedInputs(null, null),
+                new SelectedInputs("complete", List.of(0)), new SelectedInputs("observed", null),
+                new SelectedInputs("unavailable", List.of()), new SelectedInputs("observed", List.of(-2)),
+                new SelectedInputs("observed", List.of(32)), new SelectedInputs("observed", java.util.Collections.nCopies(129, 0))}) {
+            check(!SelectedInputs.valid(value), "Malformed or unbounded retained inputs accepted");
+            check(!ResourceState.valid(new ResourceState.Snapshot("applied", 1L, value)), "Malformed input proof entered resource schema");
+        }
+        for (String status : List.of("pending", "failed", "unavailable")) {
+            check(!ResourceState.valid(new ResourceState.Snapshot(status, status.equals("unavailable") ? null : 1L, first)),
+                    "A non-applied generation acquired input proof");
+        }
+        List<Integer> mutable = new ArrayList<>(List.of(-1, 0, 0));
+        SelectedInputs frozen = new SelectedInputs("observed", mutable); mutable.set(1, 31);
+        check(frozen.indices().equals(List.of(-1, 0, 0)), "Caller list mutated a captured input snapshot");
+        immutable(() -> frozen.indices().add(1), "Captured input indices remained mutable");
+        immutable(() -> frozen.diagnostic().put("status", "changed"), "Read-only diagnostic remained mutable");
+        check(SelectedInputs.UNAVAILABLE.diagnostic().containsKey("indices")
+                && SelectedInputs.UNAVAILABLE.diagnostic().get("indices") == null, "Unavailable input diagnostics lost explicit null");
+
+        ResourceState state = new ResourceState(); Object server = new Object(); Parts pair = new Parts();
+        state.loaded(pair.manager, pair.managers, first, 1);
+        check(state.diagnostics(true).get("lastSuccessfulLoadSelectedInputs").equals(first.diagnostic()),
+                "Successful-load diagnostic did not describe the exact captured snapshot");
+        state.loadFailed(false); state.loadFailed(true);
+        check(state.diagnostics(true).get("lastSuccessfulLoadSelectedInputs").equals(first.diagnostic()),
+                "Failed or cancelled load minted another input snapshot");
+        inputs(state, SelectedInputs.UNAVAILABLE);
+        state.started(server, pair.bundle, pair.manager, pair.managers, 2);
+        inputs(state, SelectedInputs.UNAVAILABLE);
+        state.bind(binding(server, 1), 3); expect(state, "applied", 1L); inputs(state, first);
+        state.loaded(pair.manager, pair.managers, second, 4); inputs(state, first);
+        state.loaded(new Object(), pair.managers, second, 5); inputs(state, first);
+        ResourceState.Token next = state.begin(server); expect(state, "pending", 2L); inputs(state, SelectedInputs.UNAVAILABLE);
+        Parts nextPair = new Parts(); state.loaded(nextPair.manager, nextPair.managers, second, 6);
+        inputs(state, SelectedInputs.UNAVAILABLE);
+        complete(state, next, nextPair, second); expect(state, "applied", 2L); inputs(state, second);
+        state.loaded(nextPair.manager, nextPair.managers, SelectedInputs.UNAVAILABLE, 12); inputs(state, second);
+        ResourceState.Token failure = state.begin(server); inputs(state, SelectedInputs.UNAVAILABLE);
+        state.thrown(failure); expect(state, "failed", 3L); inputs(state, SelectedInputs.UNAVAILABLE);
+        state.loaded(pair.manager, pair.managers, first, 13); inputs(state, SelectedInputs.UNAVAILABLE);
+        ResourceState.Token recovered = state.begin(server); complete(state, recovered, new Parts(), first);
+        expect(state, "applied", 4L); inputs(state, first);
+        state.originsUnavailable(); expect(state, "applied", 4L); inputs(state, SelectedInputs.UNAVAILABLE);
+        state.loaded(pair.manager, pair.managers, first, 14); inputs(state, SelectedInputs.UNAVAILABLE);
+        check(state.diagnostics(true).get("lastSuccessfulLoadSelectedInputs").equals(SelectedInputs.UNAVAILABLE.diagnostic()),
+                "Lost authority resurrected a successful-load input diagnostic");
+        ResourceState.Token afterLoss = state.begin(server); complete(state, afterLoss, new Parts(), second);
+        expect(state, "applied", 5L); inputs(state, SelectedInputs.UNAVAILABLE);
+
+        ResourceState absent = new ResourceState(); Object absentServer = new Object(); Parts absentPair = new Parts();
+        absent.loaded(absentPair.manager, absentPair.managers, 1);
+        absent.started(absentServer, absentPair.bundle, absentPair.manager, absentPair.managers, 2);
+        absent.bind(binding(absentServer, 1), 3); expect(absent, "applied", 1L); inputs(absent, SelectedInputs.UNAVAILABLE);
+        absent.loaded(absentPair.manager, absentPair.managers, first, 4); inputs(absent, SelectedInputs.UNAVAILABLE);
+        ResourceState.Token later = absent.begin(absentServer); complete(absent, later, new Parts(), first);
+        expect(absent, "applied", 2L); inputs(absent, first);
+        absent.bind(new WorldState.Binding(null, null), 5); inputs(absent, SelectedInputs.UNAVAILABLE);
+        absent.bind(binding(absentServer, 2), 6); inputs(absent, SelectedInputs.UNAVAILABLE);
+        ResourceState.Token newSession = absent.begin(absentServer); complete(absent, newSession, new Parts(), second);
+        expect(absent, "applied", 1L); inputs(absent, second);
+        absent.stopped(absentServer); inputs(absent, SelectedInputs.UNAVAILABLE);
+
+        ResourceState nested = new ResourceState(); Object nestedServer = new Object(); nested.bind(binding(nestedServer, 1), 1);
+        ResourceState.Token old = nested.begin(nestedServer); nested.applying(old);
+        ResourceState.Token recent = nested.begin(nestedServer); complete(nested, recent, new Parts(), first);
+        inputs(nested, first); nested.applyFailed(old); expect(nested, "unavailable", null); inputs(nested, SelectedInputs.UNAVAILABLE);
+
+        ResourceState wrongPair = new ResourceState(); Object wrongServer = new Object(); Parts actual = new Parts();
+        wrongPair.loaded(actual.manager, new Object(), first, 1);
+        wrongPair.loaded(new Object(), actual.managers, first, 2);
+        wrongPair.started(wrongServer, actual.bundle, actual.manager, actual.managers, 3);
+        wrongPair.bind(binding(wrongServer, 1), 4); expect(wrongPair, "unavailable", null); inputs(wrongPair, SelectedInputs.UNAVAILABLE);
+    }
+
+    private static void inputs(ResourceState state, SelectedInputs expected) {
+        check(state.snapshot().selectedInputs().equals(expected), "Captured inputs changed generation, ordering, identity, or authority");
     }
 
     private static void futures() {
@@ -274,12 +366,17 @@ final class ResourceContractHarness {
         return new WorldState.Binding(server, String.format(java.util.Locale.ROOT, "%032x", session));
     }
     private static void expect(ResourceState state, String status, Long generation) {
-        check(state.snapshot().equals(new ResourceState.Snapshot(status, generation)),
+        ResourceState.Snapshot value = state.snapshot();
+        check(ResourceState.valid(value) && value.status().equals(status) && java.util.Objects.equals(value.generation(), generation),
                 "Unexpected resources: " + state.snapshot() + ", expected " + status + "/" + generation);
     }
     private static void check(boolean value, String message) { if (!value) throw new AssertionError(message); checks++; }
     private static void rejects(Runnable action, String message) {
         try { action.run(); } catch (IllegalArgumentException | IllegalStateException expected) { checks++; return; }
+        throw new AssertionError(message);
+    }
+    private static void immutable(Runnable action, String message) {
+        try { action.run(); } catch (UnsupportedOperationException expected) { checks++; return; }
         throw new AssertionError(message);
     }
 }

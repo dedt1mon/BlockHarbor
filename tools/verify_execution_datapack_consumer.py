@@ -270,10 +270,12 @@ def _prepare(work, upstream, agent, instance, slot, marker):
                   + "\nsecure=" + encode(mapped[SECURE]) + "\nmodlauncher=" + encode(mapped[MODLAUNCHER])
                   + "\ncount=1\npack=" + encode(SOURCE) + "|" + str(private.stat().st_size) + "|" + _digest(private) + "\n")
     config = inputs / "a/datapack-route.conf"
-    config.write_text(descriptor, encoding="ascii")
+    # Both files are exact byte contracts: Java rejects CR in the descriptor,
+    # and the expected marker must equal the ZIP member without text translation.
+    config.write_bytes(descriptor.encode("ascii"))
     (root / "layer.list").write_text("".join(mapped[name].relative_to(inputs).as_posix() + "\n" for name in LAYER), encoding="utf-8")
     (root / "source.path").write_text(str(instance / SOURCE), encoding="utf-8")
-    (root / "expected.txt").write_text(marker, encoding="ascii")
+    (root / "expected.txt").write_bytes(marker.encode("ascii"))
     return {"root": root, "inputs": inputs, "agent": owned_agent, "private": private, "config": config,
             "boot": [mapped[name] for name in BOOT], "result": root / "result.json"}
 

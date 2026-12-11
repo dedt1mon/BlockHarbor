@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from tools import verify_execution_datapack_consumer as consumer
 
@@ -15,6 +16,39 @@ from tools import verify_execution_datapack_consumer as consumer
 class DatapackConsumerEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+
+    def test_descriptor_and_marker_preserve_exact_bytes_under_windows_newline_translation(self):
+        source = self.root / "owned-input.bin"
+        source.write_bytes(b"non-executable fixture input")
+        names = {*consumer.BOOT, *consumer.LAYER, consumer.UNIVERSAL, consumer.SRG,
+                 consumer.EXTRA, consumer.PATCHED, consumer.PAXI, consumer.YUNG}
+        upstream = {"paths": dict.fromkeys(names, source)}
+        instance = self.root / "instance"
+        instance.mkdir()
+        marker = "say BLOCKHARBOR-M1L-A\n"
+
+        def windows_write_text(path, data, encoding=None, errors=None, newline=None):
+            # Reproduce Windows' default text output on every test host. This
+            # leaves explicit newline policies and binary writers unchanged.
+            with path.open("w", encoding=encoding, errors=errors,
+                           newline="\r\n" if newline is None else newline) as stream:
+                return stream.write(data)
+
+        with patch.object(Path, "write_text", windows_write_text):
+            control = self.root / "windows-default.txt"
+            control.write_text("control\n", encoding="ascii")
+            self.assertEqual(control.read_bytes(), b"control\r\n")
+            prepared = consumer._prepare(self.root / "work", upstream, source, instance, 0, marker)
+        with self.subTest(artifact="strict agent descriptor"):
+            descriptor = prepared["config"].read_bytes()
+            self.assertNotIn(b"\r", descriptor)
+            self.assertTrue(descriptor.startswith(b"BlockHarborExecutionDatapacks/1\nrun="))
+            self.assertTrue(descriptor.endswith(b"\n"))
+        with self.subTest(artifact="expected member bytes"):
+            with zipfile.ZipFile(prepared["private"]) as archive:
+                member = archive.read(consumer.MEMBER)
+            self.assertEqual(member, marker.encode("ascii"))
+            self.assertEqual((prepared["root"] / "expected.txt").read_bytes(), member)
 
     def test_partial_success_cannot_replace_genuine_consumer_evidence(self):
         # This was sufficient for the old partial result check, despite having

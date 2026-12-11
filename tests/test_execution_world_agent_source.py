@@ -93,11 +93,11 @@ class ExecutionWorldAgentSourceTests(unittest.TestCase):
         # Exercise the actual CI archive reader, not only the builder or a
         # two-member mock. The /5 observer added classes past the old bound.
         members = verifier.archive_members(builder.ARTIFACT)
-        self.assertEqual(len(members), 68)
-        self.assertEqual(sum(name.endswith(".class") for name in members), 66)
+        self.assertEqual(len(members), 71)
+        self.assertEqual(sum(name.endswith(".class") for name in members), 69)
         self.assertEqual({name for name in members if not name.endswith(".class")},
                          {"META-INF/MANIFEST.MF", "META-INF/LICENSE"})
-        self.assertEqual(verifier.MAX_MEMBERS, 68)
+        self.assertEqual(verifier.MAX_MEMBERS, 71)
         self.assertLessEqual(sum(map(len, members.values())), verifier.MAX_ARCHIVE)
         self.bundled.write_bytes(builder.ARTIFACT.read_bytes())
         with ZipFile(self.bundled, "a") as archive:

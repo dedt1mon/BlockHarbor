@@ -223,13 +223,15 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
     def test_independent_catalog_validation_hashes_actual_bytes_and_unknown_policy(self):
         directory = self.root / "resources"
         (directory / "catalogs").mkdir(parents=True)
-        (directory / "blobs").mkdir()
+        (directory / "containers").mkdir()
         content = b"say ACTUAL\n"
         digest = hashlib.sha256(content).hexdigest()
-        blob = directory / "blobs" / digest
+        blob = directory / "containers" / (digest + ".bin")
         blob.write_bytes(content)
         source = {"provider": 0, "sha256": digest, "size": len(content)}
-        value = {"format": "BlockHarborEffectiveResources/1", "policy": "minecraft-1.21.1-neoforge-21.1.267-server-data-v1",
+        value = {"format": "BlockHarborEffectiveResources/2", "policy": "minecraft-1.21.1-neoforge-21.1.267-server-data-v1",
+                 "containers": [{"sha256": digest, "size": len(content)}],
+                 "blobs": [{"sha256": digest, "size": len(content), "containerSha256": digest, "offset": 0}],
                  "providers": [{"kind": "copied-zip", "digest": "b" * 64}],
                  "resources": [{"key": "owned:function/probe.mcfunction", "stack": [source], "winner": dict(source)}]}
 
@@ -242,7 +244,7 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         receipt = publish(value)
         self.assertEqual(reload._catalog({"root": self.root}, receipt)[2], {digest: content})
         blob.write_bytes(b"say FORGED\n")
-        with self.assertRaisesRegex(AssertionError, "blob hash/size"):
+        with self.assertRaisesRegex(AssertionError, "carrier hash/size"):
             reload._catalog({"root": self.root}, receipt)
         blob.write_bytes(content)
         value["providers"][0] = {"kind": "unknown", "digest": None}
@@ -250,6 +252,75 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         receipt.update(status="partial", unknownProviders=1)
         with self.assertRaisesRegex(AssertionError, "Unknown providers"):
             reload._catalog({"root": self.root}, receipt)
+
+    def test_packed_catalog_validates_each_slice_with_overlap_gaps_and_empty_carrier(self):
+        directory = self.root / "resources"
+        (directory / "catalogs").mkdir(parents=True)
+        (directory / "containers").mkdir()
+        raw = b"ab"
+        carrier = hashlib.sha256(raw).hexdigest()
+        (directory / "containers" / (carrier + ".bin")).write_bytes(raw)
+        value = {"format": "BlockHarborEffectiveResources/2", "policy": "minecraft-1.21.1-neoforge-21.1.267-server-data-v1",
+                 "containers": [{"sha256": carrier, "size": len(raw)}], "blobs": [],
+                 "providers": [{"kind": "copied-zip", "digest": "b" * 64}], "resources": []}
+        expected = {}
+        for index, (data, offset) in enumerate(((b"", 2), (b"a", 0), (b"b", 1), (b"ab", 0))):
+            digest = hashlib.sha256(data).hexdigest()
+            expected[digest] = data
+            value["blobs"].append({"sha256": digest, "size": len(data), "containerSha256": carrier, "offset": offset})
+            source = {"provider": 0, "sha256": digest, "size": len(data)}
+            value["resources"].append({"key": f"owned:{index}", "stack": [source], "winner": dict(source)})
+        value["blobs"].sort(key=lambda row: row["sha256"])
+
+        def verify(catalog):
+            encoded = (json.dumps(catalog, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+            digest = hashlib.sha256(encoded).hexdigest()
+            (directory / "catalogs" / (digest + ".json")).write_bytes(encoded)
+            receipt = {"status": "observed", "digest": digest, "resourceCount": len(catalog["resources"]),
+                       "stackCount": sum(len(row["stack"]) for row in catalog["resources"]), "providerCount": 1, "unknownProviders": 0}
+            return reload._catalog({"root": self.root}, receipt)[2]
+
+        self.assertEqual(verify(value), expected)
+        gapped = copy.deepcopy(value)
+        gapped["resources"] = gapped["resources"][2:3]
+        gapped["blobs"] = [row for row in gapped["blobs"] if row["sha256"] == hashlib.sha256(b"b").hexdigest()]
+        self.assertEqual(verify(gapped), {hashlib.sha256(b"b").hexdigest(): b"b"})
+        mutations = (
+            lambda item: item["blobs"][0].update(offset=True),
+            lambda item: item["blobs"][0].update(size=True),
+            lambda item: item["blobs"][0].update(offset=3),
+            lambda item: item["blobs"][0].update(containerSha256="../escape"),
+            lambda item: item["containers"][0].update(size=True),
+            lambda item: item["containers"][0].update(size=8 * 1024 * 1024 + 1),
+            lambda item: item["containers"][0].update(extra=True),
+            lambda item: item["blobs"].reverse(),
+            lambda item: item["blobs"].append(dict(item["blobs"][0])),
+            lambda item: item["resources"].pop(),
+            lambda item: item["blobs"].pop(),
+            lambda item: item.update(blobs=item["blobs"] * 16385),
+        )
+        for index, mutate in enumerate(mutations):
+            with self.subTest(mutation=index):
+                changed = copy.deepcopy(value)
+                mutate(changed)
+                with self.assertRaises(AssertionError):
+                    verify(changed)
+        wrong_slice = copy.deepcopy(value)
+        next(row for row in wrong_slice["blobs"] if row["sha256"] == hashlib.sha256(b"a").hexdigest())["offset"] = 1
+        with self.assertRaisesRegex(AssertionError, "blob hash/size"):
+            verify(wrong_slice)
+        empty = hashlib.sha256(b"").hexdigest()
+        (directory / "containers" / (empty + ".bin")).write_bytes(b"")
+        extra = copy.deepcopy(value)
+        extra["containers"].append({"sha256": empty, "size": 0})
+        extra["containers"].sort(key=lambda row: row["sha256"])
+        with self.assertRaisesRegex(AssertionError, "inventory ordering/reference"):
+            verify(extra)
+        empty_only = copy.deepcopy(value)
+        empty_only["containers"] = [{"sha256": empty, "size": 0}]
+        empty_only["blobs"] = [{"sha256": empty, "size": 0, "containerSha256": empty, "offset": 0}]
+        empty_only["resources"] = empty_only["resources"][:1]
+        self.assertEqual(verify(empty_only), {empty: b""})
 
     def test_server_consumer_receipt_requires_actual_values_generations_and_explicit_fixture_scope(self):
         complete = self.server_evidence()

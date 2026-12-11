@@ -142,7 +142,7 @@ public final class ResourceReloadProbe {
         String detail = "stage=" + stage + " outcome=" + outcome
                 + " elapsedMs=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
                 + " deadlineSeconds=" + seconds + " futureDone=" + future.isDone()
-                + " blobs=" + privateCount("blobs") + " catalogs=" + privateCount("catalogs");
+                + " containers=" + privateCount("containers") + " catalogs=" + privateCount("catalogs");
         System.err.println("RESOURCE_FIXTURE " + detail);
         return detail;
     }

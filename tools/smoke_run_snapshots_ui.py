@@ -2614,16 +2614,17 @@ def run_case(browser, output, width, height, scale):
             row["execution"] = {"status": "isolated", "scope": "classpath-java-mods",
                                 "revisionId": "9" * 64, "fileCount": 410, "byteCount": 123456789}
 
-        def composition_states(first="complete", second="partial", generation=20):
+        def composition_states(first="complete", second="partial", generation=20, partial_resources=True):
             config_states(first="observed", second="observed", generation=7)
             api.world_payload["format"] = "BlockHarborWorldObservations/5"
             for item, status in zip(api.world_payload["items"], (first, second)):
                 partial = status == "partial"
+                resources_partial = partial and partial_resources
                 item["appliedResources"]["generation"] = generation
                 item["appliedResources"]["effectiveResources"] = {
-                    "status": "partial" if partial else "observed", "digest": "5" * 64,
-                    "resourceCount": 0 if partial else 1234, "stackCount": 0 if partial else 1400,
-                    "providerCount": 3, "unknownProviders": 1 if partial else 0}
+                    "status": "partial" if resources_partial else "observed", "digest": "5" * 64,
+                    "resourceCount": 0 if resources_partial else 1234, "stackCount": 0 if resources_partial else 1400,
+                    "providerCount": 3, "unknownProviders": 1 if resources_partial else 0}
                 item["composition"] = {
                     "format": "BlockHarborRunComposition/1",
                     "policy": "minecraft-1.21.1-neoforge-21.1.267-local-v1", "status": status,
@@ -2631,10 +2632,11 @@ def run_case(browser, output, width, height, scale):
                     "revisionId": "9" * 64, "sequence": 10 + generation, "digest": "6" * 64,
                     "components": {"execution": "observed", "sharedConfigs": "unavailable" if partial else "observed",
                         "scripts": "not-required", "serverConfig": "observed",
-                        "worldResources": "partial" if partial else "observed"},
+                        "worldResources": "partial" if resources_partial else "observed"},
                     "generations": {"sharedConfigs": None if partial else 3, "scripts": 1,
                         "serverConfig": 7, "worldResources": generation},
-                    "reasons": ["configs-unconfirmed", "worldResources-partial"] if partial else [],
+                    "reasons": (["configs-unconfirmed"] if partial else []) +
+                               (["worldResources-partial"] if resources_partial else []),
                     "shareable": False, "compatibility": "unconfirmed"}
 
         def composition_state(index=0):
@@ -2643,12 +2645,31 @@ def run_case(browser, output, width, height, scale):
         def effective_state(index=0):
             return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').get_attribute("data-effective-resource-state")
 
+        def assert_current_composition_wording():
+            panel_text = page.locator('.run-snapshots').inner_text()
+            assert "Результат проверки относится к текущему локальному запуску." in panel_text
+            assert "Передача файлов и совместимость для игры с друзьями пока не подтверждены." in panel_text
+            assert not any(token in panel_text for token in (
+                "Настройки и мир игры пока не закреплены.", "Подтверждено сохранённых ZIP",
+                "Пакетов с неподтверждённым источником"))
+
+        composition_states(first="partial", second="complete", generation=19, partial_resources=False)
+        page.evaluate("refresh()")
+        assert composition_state() == "partial" and composition_state(1) == "complete"
+        assert effective_state() == "observed" and effective_state(1) == "observed"
+        assert input_state() == "observed"
+        assert "Итоговые ресурсы мира подтверждены: 1234" in input_text()
+        assert "Состав запуска подтверждён частично: Общие настройки" in input_text()
+        assert_current_composition_wording()
+        check("composition-observed-resources-do-not-inherit-legacy-unknowns")
+
         composition_states()
         page.evaluate("refresh()")
         assert composition_state() == "complete" and composition_state(1) == "partial"
         assert effective_state() == "observed" and effective_state(1) == "partial"
         assert "Состав запуска подтверждён" in input_text()
         assert "В ресурсах мира есть неподтверждённые источники" in input_text(1)
+        assert_current_composition_wording()
         assert not any(token in page.locator('.run-snapshots').inner_text() for token in
                        ("5" * 64, "6" * 64, "configs-unconfirmed", "worldResources-partial"))
         check("composition-independent-complete-partial-slots")
@@ -2711,16 +2732,17 @@ def run_case(browser, output, width, height, scale):
         check("composition-stalled-and-expired-proof-hidden")
 
         composition_states(generation=29)
-        for language, direction, expected in (
-                ("en", "ltr", "Run composition verified"),
-                ("ar", "rtl", "تم تأكيد تكوين التشغيل"),
-                ("ru", "ltr", "Состав запуска подтверждён")):
+        for language, direction, expected, boundary in (
+                ("en", "ltr", "Run composition verified", "File transfer and compatibility for playing with friends are not confirmed yet."),
+                ("ar", "rtl", "تم تأكيد تكوين التشغيل", "لم يتم تأكيد نقل الملفات والتوافق للعب مع الأصدقاء بعد."),
+                ("ru", "ltr", "Состав запуска подтверждён", "Передача файлов и совместимость для игры с друзьями пока не подтверждены.")):
             api.world_language = language
             page.evaluate("refresh()")
             assert page.locator('html').get_attribute('lang') == language
             assert page.locator('html').get_attribute('dir') == direction
             assert composition_state() == "complete" and expected in input_text()
             assert "{count}" not in input_text()
+            assert boundary in page.locator('.run-snapshots').inner_text()
             check("composition-live-language-" + language)
         page.locator('[data-run-world="' + RUN_IDS[0] + '"]').scroll_into_view_if_needed()
         screenshot("current-composition-observation")

@@ -19,13 +19,15 @@ from . import execution_mods, execution_revision as revisions
 from . import execution_world_route as route, run_composition, run_manifest
 
 
-FORMAT = "BlockHarborEffectiveResources/1"
+FORMAT = "BlockHarborEffectiveResources/2"
+LEGACY_FORMAT = "BlockHarborEffectiveResources/1"
 POLICY = run_composition.COMPONENT_POLICIES["worldResources"]
 MAX_PROVIDERS = 256
 MAX_RESOURCES = 32768
 MAX_STACKS = 131072
 MAX_BLOBS = 65536
 MAX_BLOB = 8 * 1024**2
+MAX_CONTAINER = MAX_BLOB
 MAX_BYTES = 256 * 1024**2
 MAX_CATALOG = 16 * 1024**2
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
@@ -83,12 +85,55 @@ def _resource(value, providers, blobs):
         raise route._error()
 
 
-def validate(value, expected):
-    """Strict schema/limits plus an exact inventory of referenced CAS blobs."""
+def _storage(value, blobs):
+    """Bound every logical blob to an immutable hash-addressed byte carrier.
+
+    Different logical segmentation may reuse the same carrier bytes. Each
+    referenced slice is independently hashed, and both physical and logical
+    byte totals are bounded. Gaps can contain older resources from this same
+    private lease; carriers are never permission to share those extra bytes.
+    """
+    if (not isinstance(value.get("containers"), list) or not isinstance(value.get("blobs"), list)
+            or len(value["containers"]) > MAX_BLOBS or len(value["blobs"]) != len(blobs)):
+        raise route._error()
+    containers, previous = {}, None
+    for row in value["containers"]:
+        if (not isinstance(row, dict) or set(row) != {"sha256", "size"}
+                or not isinstance(row["sha256"], str) or not _HASH.fullmatch(row["sha256"])
+                or previous is not None and row["sha256"] <= previous
+                or not _number(row["size"], MAX_CONTAINER)):
+            raise route._error()
+        previous = row["sha256"]
+        containers[previous] = row["size"]
+    if sum(containers.values()) > MAX_BYTES:
+        raise route._error()
+    locations, used, previous = {}, set(), None
+    for row in value["blobs"]:
+        if (not isinstance(row, dict) or set(row) != {"sha256", "size", "containerSha256", "offset"}
+                or not isinstance(row["sha256"], str) or not _HASH.fullmatch(row["sha256"])
+                or previous is not None and row["sha256"] <= previous
+                or not _number(row["size"], MAX_BLOB) or blobs.get(row["sha256"]) != row["size"]
+                or not isinstance(row["containerSha256"], str) or not _HASH.fullmatch(row["containerSha256"])
+                or row["containerSha256"] not in containers or not _number(row["offset"], MAX_CONTAINER)
+                or row["offset"] + row["size"] > containers[row["containerSha256"]]):
+            raise route._error()
+        previous = row["sha256"]
+        locations[previous] = (row["containerSha256"], row["offset"], row["size"])
+        used.add(row["containerSha256"])
+    if set(locations) != set(blobs) or used != set(containers):
+        raise route._error()
+    return containers, locations
+
+
+def _validate(value, expected):
+    """Strict content and physical storage inventories, with finite limits."""
     sig = signature(expected)
+    fields = {"format", "policy", "providers", "resources"}
+    if isinstance(value, dict) and value.get("format") == FORMAT:
+        fields |= {"containers", "blobs"}
     if (sig[0] not in {"observed", "partial"}
-            or not isinstance(value, dict) or set(value) != {"format", "policy", "providers", "resources"}
-            or value.get("format") != FORMAT or value.get("policy") != POLICY
+            or not isinstance(value, dict) or set(value) != fields
+            or value.get("format") not in (FORMAT, LEGACY_FORMAT) or value.get("policy") != POLICY
             or not isinstance(value.get("providers"), list) or not isinstance(value.get("resources"), list)
             or len(value["providers"]) != expected["providerCount"]
             or len(value["resources"]) != expected["resourceCount"]):
@@ -119,7 +164,12 @@ def validate(value, expected):
         _resource(row["winner"], providers, blobs)
     if stacks != expected["stackCount"] or sum(blobs.values()) > MAX_BYTES:
         raise route._error()
-    return blobs
+    return blobs, _storage(value, blobs) if value["format"] == FORMAT else None
+
+
+def validate(value, expected):
+    """Return the exact logical blob inventory after validating all storage."""
+    return _validate(value, expected)[0]
 
 
 @dataclass(frozen=True)
@@ -154,26 +204,40 @@ def read(directory, expected, budget, cached=None):
     value = revisions._json(raw)
     if revisions._canonical(value) + b"\n" != raw:
         raise route._error()
-    blobs = validate(value, expected)
+    blobs, storage = _validate(value, expected)
     files, parents = [(path, before)], dict(route._parents(path))
-    for digest, size in sorted(blobs.items()):
-        blob = directory / "resources" / "blobs" / digest
-        stamp = _fingerprint(blob)
-        info = run_manifest._ordinary(blob, private=True)
+    if storage is None:
+        members = [(directory / "resources" / "blobs" / digest, digest, size, None)
+                   for digest, size in sorted(blobs.items())]
+    else:
+        containers, locations = storage
+        grouped = {digest: [] for digest in containers}
+        for digest, (container, offset, size) in locations.items():
+            grouped[container].append((digest, offset, size))
+        members = [(directory / "resources" / "containers" / (digest + ".bin"), digest, size, grouped[digest])
+                   for digest, size in containers.items()]
+    for member, digest, size, slices in members:
+        stamp = _fingerprint(member)
+        info = run_manifest._ordinary(member, private=True)
         if info.st_size != size:
             raise route._error()
-        _, actual = route._bytes(blob, size, budget=budget)
-        if actual["sha256"] != digest or _fingerprint(blob) != stamp:
+        data, actual = route._bytes(member, size, budget=budget)
+        if actual["sha256"] != digest or _fingerprint(member) != stamp:
             raise route._error()
-        files.append((blob, stamp))
-        parents.update(route._parents(blob))
+        if slices is not None:
+            view = memoryview(data)
+            for logical, offset, length in slices:
+                if hashlib.sha256(view[offset:offset + length]).hexdigest() != logical:
+                    raise route._error()
+        files.append((member, stamp))
+        parents.update(route._parents(member))
     result = Catalog(sig, tuple(files), tuple(parents.items()))
     result.check()
     return result
 
 
 def project(expected, *, revision_id, snapshot_id, world_session_id, generation):
-    """Return a bound public hash and a separate private content fingerprint."""
+    """Return a bound public hash and a separate private catalog fingerprint."""
     if (signature(expected)[0] not in {"observed", "partial"}
             or type(generation) is not int or not 1 <= generation <= run_composition.MAX_SEQUENCE):
         raise route._error()

@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /** Owned filesystem/state contracts. Genuine game suppliers and manager semantics are tested separately. */
@@ -13,7 +14,7 @@ public final class EffectiveResourceHarness {
     private static int checks;
     private EffectiveResourceHarness() { }
     public static int run(Path root) throws Exception {
-        values(); candidates(); lifecycle(); stores(root); wire(root); return checks;
+        values(); candidates(); lifecycle(); stores(root); packedStores(root); wire(root); return checks;
     }
     private static EffectiveResources observed(String hash) { return new EffectiveResources("observed", hash.repeat(64), 1, 2, 2, 0); }
     private static void values() {
@@ -109,6 +110,9 @@ public final class EffectiveResourceHarness {
             check(empty.size() == 0 && empty.sha256().equals(WorldBridge.sha256(new byte[0])), "zero-byte genuine resource preserved");
             ResourceStore.Blob content = store.blob(new ByteArrayInputStream(new byte[] {1, 2, 3}));
             check(content.equals(store.blob(new ByteArrayInputStream(new byte[] {1, 2, 3}))), "content-addressed deduplication");
+            ResourceStore.CatalogContents index = store.catalogContents(Set.of(empty.sha256(), content.sha256()));
+            check(index.blobs().size() == 2 && index.containers().size() == 1, "logical blobs share one sealed carrier");
+            check(index.blobs().get(0).sha256().compareTo(index.blobs().get(1).sha256()) < 0, "blob inventory is sorted by digest");
             byte[] catalog = "{\"owned\":true}\n".getBytes(StandardCharsets.US_ASCII);
             String hash = store.catalog(catalog);
             check(hash.equals(WorldBridge.sha256(catalog)), "catalog hash covers exact canonical bytes");
@@ -140,8 +144,65 @@ public final class EffectiveResourceHarness {
         }
         Path unexpected = Files.createDirectory(root.resolve("effective-store-unexpected"));
         try (ResourceStore store = new ResourceStore(unexpected)) {
-            Files.writeString(unexpected.resolve("resources/blobs/unregistered"), "not owned", StandardCharsets.US_ASCII);
+            Files.writeString(unexpected.resolve("resources/containers/unregistered"), "not owned", StandardCharsets.US_ASCII);
             rejects(() -> store.catalog("{}\n".getBytes(StandardCharsets.US_ASCII)), "own catalog write cannot adopt an unrelated directory entry");
+        }
+    }
+    private static void packedStores(Path root) throws Exception {
+        Path emptyLease = Files.createDirectory(root.resolve("effective-empty-carrier"));
+        try (ResourceStore store = new ResourceStore(emptyLease)) {
+            ResourceStore.Blob empty = store.blob(new ByteArrayInputStream(new byte[0]));
+            ResourceStore.CatalogContents index = store.catalogContents(Set.of(empty.sha256()));
+            check(index.containers().equals(List.of(new ResourceStore.Container(empty.sha256(), 0)))
+                    && index.blobs().equals(List.of(new ResourceStore.BlobLocation(empty.sha256(), 0, empty.sha256(), 0))),
+                    "zero-byte resource has a real sealed zero-byte carrier");
+            check(Files.size(emptyLease.resolve("resources/containers/" + empty.sha256() + ".bin")) == 0, "empty carrier exists");
+            store.catalog("{}\n".getBytes(StandardCharsets.US_ASCII)); store.health();
+        }
+        Path segmentedLease = Files.createDirectory(root.resolve("effective-segmented-carrier"));
+        try (ResourceStore store = new ResourceStore(segmentedLease)) {
+            ResourceStore.Blob a = store.blob(new ByteArrayInputStream(new byte[] {'a'}));
+            ResourceStore.Blob b = store.blob(new ByteArrayInputStream(new byte[] {'b'}));
+            ResourceStore.CatalogContents first = store.catalogContents(Set.of(a.sha256(), b.sha256()));
+            String carrier = WorldBridge.sha256(new byte[] {'a', 'b'});
+            check(first.containers().equals(List.of(new ResourceStore.Container(carrier, 2))), "small accepted reads concatenate exactly");
+            store.catalog("{\"first\":true}\n".getBytes(StandardCharsets.US_ASCII));
+            ResourceStore.Blob ab = store.blob(new ByteArrayInputStream(new byte[] {'a', 'b'}));
+            ResourceStore.CatalogContents second = store.catalogContents(Set.of(a.sha256(), b.sha256(), ab.sha256()));
+            check(second.containers().equals(first.containers()) && second.blobs().size() == 3,
+                    "identical carrier bytes may serve differently segmented logical resources");
+            byte[] raw = Files.readAllBytes(segmentedLease.resolve("resources/containers/" + carrier + ".bin"));
+            for (ResourceStore.BlobLocation blob : second.blobs()) {
+                check(blob.containerSha256().equals(carrier)
+                        && WorldBridge.sha256(Arrays.copyOfRange(raw, blob.offset(), blob.offset() + blob.size())).equals(blob.sha256()),
+                        "each overlapping slice retains its own byte identity");
+            }
+            ResourceStore.CatalogContents subset = store.catalogContents(Set.of(b.sha256()));
+            check(subset.blobs().size() == 1 && subset.blobs().get(0).sha256().equals(b.sha256())
+                    && subset.blobs().get(0).offset() == 1 && subset.containers().equals(first.containers()),
+                    "current inventory contains only referenced blobs and their exact carrier, with gaps allowed");
+            check(store.catalogContents(Set.of()).equals(new ResourceStore.CatalogContents(List.of(), List.of())),
+                    "partial catalog cannot carry unrelated prior contents");
+            rejects(() -> store.catalogContents(Set.of("0".repeat(64))), "unknown logical digest cannot enter catalog");
+            store.catalog("{\"second\":true}\n".getBytes(StandardCharsets.US_ASCII)); store.health();
+            Path file = segmentedLease.resolve("resources/containers/" + carrier + ".bin");
+            if (GuardedRead.windowsProvider()) rejects(() -> Files.write(file, new byte[] {'x'}), "native carrier write exclusion");
+            else { Files.write(file, new byte[] {'x'}); rejects(store::health, "changed carrier revokes Linux fixture"); }
+        }
+        Path splitLease = Files.createDirectory(root.resolve("effective-full-carrier"));
+        try (ResourceStore store = new ResourceStore(splitLease)) {
+            byte[] maximum = new byte[EffectiveResources.MAX_CONTAINER_BYTES];
+            ResourceStore.Blob large = store.blob(new ByteArrayInputStream(maximum));
+            ResourceStore.Blob small = store.blob(new ByteArrayInputStream(new byte[] {42}));
+            ResourceStore.CatalogContents index = store.catalogContents(Set.of(large.sha256(), small.sha256()));
+            check(index.containers().size() == 2
+                    && index.containers().stream().allMatch(value -> value.size() <= EffectiveResources.MAX_CONTAINER_BYTES)
+                    && index.containers().stream().mapToLong(ResourceStore.Container::size).sum() == maximum.length + 1L,
+                    "full carrier seals before the next accepted byte without exceeding the bound");
+            check(index.containers().get(0).sha256().compareTo(index.containers().get(1).sha256()) < 0, "carrier inventory is sorted by digest");
+            rejects(() -> store.blob(new ByteArrayInputStream(new byte[EffectiveResources.MAX_RESOURCE_BYTES + 1])),
+                    "oversize genuine read cannot create truncated logical content");
+            store.catalog("{}\n".getBytes(StandardCharsets.US_ASCII)); store.health();
         }
     }
     private static void wire(Path root) {

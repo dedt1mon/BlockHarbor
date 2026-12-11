@@ -3334,6 +3334,59 @@ test('partial consumers and unknown providers cannot be upgraded by complete tex
   assert.equal(h.value(), 'unavailable');
 });
 
+test('current effective resource wording replaces narrow selected ZIP counts without changing proof state', async () => {
+  const h = compositionHarness();
+  await h.read(compositionEnvelope());
+  const node = h.worldNodes[0];
+  for (const [status, effective] of [['complete', 'observed'], ['partial', 'observed'], ['partial', 'partial']]) {
+    await h.poll(compositionEnvelope(status, effective));
+    assert.equal(h.worldNodes[0], node);
+    assert.equal(h.composition().status, status);
+    assert.equal(h.effective().status, effective);
+    assert.equal(h.inputs().verifiedCount, 2);
+    assert.equal(h.inputs().unverifiedPackCount, 2);
+    assert.equal(h.inputs().digest, 'd'.repeat(64));
+    assert.equal(node.dataset.selectedInputState, 'observed');
+    assert.equal(node.dataset.compositionState, status);
+    assert.doesNotMatch(node.textContent, /Подтверждено сохранённых ZIP|Пакетов с неподтверждённым источником/);
+    assert.match(node.textContent, effective === 'observed' ? /Итоговые ресурсы мира подтверждены: 1234/
+      : /В ресурсах мира есть неподтверждённые источники/);
+    assert.match(node.textContent, status === 'complete' ? /Состав запуска подтверждён$/
+      : /Состав запуска подтверждён частично/);
+    const panel = h.run('runSnapshotsPanel()');
+    assert.match(panel, /Результат проверки относится к текущему локальному запуску\./);
+    assert.match(panel, /Передача файлов и совместимость для игры с друзьями пока не подтверждены\./);
+    assert.doesNotMatch(panel, /Настройки и мир игры пока не закреплены|Пакетов с неподтверждённым источником/);
+  }
+});
+
+test('unavailable effective resources retain the separate qualified selected ZIP summary', async () => {
+  const h = compositionHarness();
+  await h.read(compositionEnvelope('partial', 'unavailable'));
+  assert.equal(h.composition().status, 'partial');
+  assert.equal(h.effective().status, 'unavailable');
+  assert.match(h.worldNodes[0].textContent, /Подтверждено сохранённых ZIP: 2/);
+  assert.match(h.worldNodes[0].textContent, /Пакетов с неподтверждённым источником: 2/);
+  assert.match(h.worldNodes[0].textContent, /Итоговый состав ресурсов мира не подтверждён/);
+});
+
+test('legacy world protocols retain their original scope notices and selected ZIP wording', async () => {
+  for (const [h, envelope, selected] of [[worldHarness(), worldEnvelope(), false],
+      [resourceHarness(), resourceEnvelope(), false], [inputHarness(), inputEnvelope(), true],
+      [serverConfigHarness(), serverConfigEnvelope(), true]]) {
+    await h.read(envelope);
+    assert.equal(h.value(), 'open');
+    const panel = h.run('runSnapshotsPanel()');
+    assert.match(panel, /Здесь показаны запуски на этом компьютере\./);
+    assert.match(panel, /Настройки и мир игры пока не закреплены\./);
+    assert.doesNotMatch(panel, /Результат проверки относится к текущему локальному запуску/);
+    if (selected) {
+      assert.match(h.worldNodes[0].textContent, /Подтверждено сохранённых ZIP: 2/);
+      assert.match(h.worldNodes[0].textContent, /Пакетов с неподтверждённым источником: 2/);
+    }
+  }
+});
+
 test('composition schema rejects changed run world snapshot receipt generation and permissions', async () => {
   const h = compositionHarness();
   for (const change of [value => {value.runId = 'f'.repeat(32);}, value => {value.worldSessionId = '0'.repeat(32);},
@@ -3414,8 +3467,9 @@ test('closing a world removes aggregate and effective claims with no DOM replace
   assert.doesNotMatch(node.textContent, /подтверждён|1234/);
 });
 
-test('composition and effective resource labels translate without raw identities in all locales', async () => {
+test('composition labels and the local run notice translate without raw identities in all locales', async () => {
   const h = compositionHarness();
+  const notice = 'Результат проверки относится к текущему локальному запуску. Передача файлов и совместимость для игры с друзьями пока не подтверждены.';
   try {
     for (const code of i18n.languages.map(item => item.code)) {
       for (const status of ['complete', 'partial', 'unavailable']) {
@@ -3424,6 +3478,10 @@ test('composition and effective resource labels translate without raw identities
         assert.ok(text.length > 0);
         assert.doesNotMatch(text, /\{count\}|[5-9]{64}|generation|digest/);
         if (code !== 'ru') assert.doesNotMatch(text, /[А-Яа-яЁё]/, code);
+        const footer = h.run('runSnapshotNotice()');
+        assert.equal(footer, i18n.text(notice));
+        if (code !== 'ru') assert.doesNotMatch(footer, /[А-Яа-яЁё]/, code);
+        assert.doesNotMatch(h.run('runSnapshotsPanel()'), new RegExp(i18n.text('Настройки и мир игры пока не закреплены.')));
       }
     }
   } finally {i18n.setLanguage('ru');}

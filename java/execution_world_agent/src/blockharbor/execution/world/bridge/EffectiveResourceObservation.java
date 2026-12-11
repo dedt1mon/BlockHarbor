@@ -217,7 +217,12 @@ final class EffectiveResourceObservation implements AutoCloseable {
             }
             List<Row> rows = unknown == 0 ? resources(manager, packs, ordinals) : List.of();
             int stacks = rows.stream().mapToInt(row -> row.stack().size()).sum();
-            byte[] catalog = encode(providers, rows);
+            Set<String> references = new TreeSet<>();
+            for (Row row : rows) {
+                for (Value value : row.stack()) references.add(value.sha256());
+                references.add(row.winner().sha256());
+            }
+            byte[] catalog = encode(providers, rows, store.catalogContents(references));
             String digest = store.catalog(catalog); store.health(); sources.health();
             EffectiveResources result = new EffectiveResources(unknown == 0 ? "observed" : "partial", digest,
                     rows.size(), stacks, providers.size(), unknown);
@@ -404,8 +409,22 @@ final class EffectiveResourceObservation implements AutoCloseable {
         return new Value(ordinal, blob.sha256(), blob.size());
     }
 
-    private static byte[] encode(List<Provider> providers, List<Row> rows) {
-        StringBuilder json = new StringBuilder("{\"format\":\"" + EffectiveResources.FORMAT + "\",\"policy\":\"" + EffectiveResources.POLICY + "\",\"providers\":[");
+    private static byte[] encode(List<Provider> providers, List<Row> rows, ResourceStore.CatalogContents contents) {
+        StringBuilder json = new StringBuilder("{\"blobs\":[");
+        for (int i = 0; i < contents.blobs().size(); i++) {
+            if (i != 0) json.append(','); ResourceStore.BlobLocation value = contents.blobs().get(i);
+            json.append("{\"containerSha256\":\"").append(value.containerSha256()).append("\",\"offset\":").append(value.offset())
+                    .append(",\"sha256\":\"").append(value.sha256()).append("\",\"size\":").append(value.size()).append('}');
+            if (json.length() > EffectiveResources.MAX_CATALOG_BYTES) throw invalid();
+        }
+        json.append("],\"containers\":[");
+        for (int i = 0; i < contents.containers().size(); i++) {
+            if (i != 0) json.append(','); ResourceStore.Container value = contents.containers().get(i);
+            json.append("{\"sha256\":\"").append(value.sha256()).append("\",\"size\":").append(value.size()).append('}');
+            if (json.length() > EffectiveResources.MAX_CATALOG_BYTES) throw invalid();
+        }
+        json.append("],\"format\":\"").append(EffectiveResources.FORMAT).append("\",\"policy\":\"")
+                .append(EffectiveResources.POLICY).append("\",\"providers\":[");
         for (int i = 0; i < providers.size(); i++) {
             if (i != 0) json.append(','); Provider provider = providers.get(i);
             json.append("{\"digest\":").append(provider.digest() == null ? "null" : "\"" + provider.digest() + "\"")

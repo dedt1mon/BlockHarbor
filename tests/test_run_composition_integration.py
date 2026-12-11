@@ -25,7 +25,9 @@ class CompositionObservationTests(fixture.WorldFixture):
         member = {"provider": 0, "sha256": self.blob, "size": len(self.content)}
         self.catalog = {"format": resources.FORMAT, "policy": resources.POLICY,
             "providers": [{"kind": "copied-zip", "digest": "a" * 64}],
-            "resources": [{"key": "owned:function/start.mcfunction", "stack": [member], "winner": member}]}
+            "resources": [{"key": "owned:function/start.mcfunction", "stack": [member], "winner": member}],
+            "containers": [{"sha256": self.blob, "size": len(self.content)}],
+            "blobs": [{"sha256": self.blob, "size": len(self.content), "containerSha256": self.blob, "offset": 0}]}
         self.raw = {"status": "observed", "digest": None, "resourceCount": 1,
                     "stackCount": 1, "providerCount": 1, "unknownProviders": 0}
         self.write_catalog()
@@ -35,9 +37,9 @@ class CompositionObservationTests(fixture.WorldFixture):
         self.raw["digest"] = hashlib.sha256(raw).hexdigest()
         base = self.revision.directory / "resources"
         (base / "catalogs").mkdir(parents=True, exist_ok=True)
-        (base / "blobs").mkdir(exist_ok=True)
+        (base / "containers").mkdir(exist_ok=True)
         (base / "catalogs" / (self.raw["digest"] + ".json")).write_bytes(raw)
-        (base / "blobs" / self.blob).write_bytes(self.content)
+        (base / "containers" / (self.blob + ".bin")).write_bytes(self.content)
 
     def publish(self, sequence, *, raw=None, generation=3, world=WORLD, state="open"):
         applied = {"status": "applied", "generation": generation,
@@ -103,17 +105,21 @@ class CompositionObservationTests(fixture.WorldFixture):
         self.assertEqual(self.effective(self.publish(3))["status"], "unavailable")
         self.assertEqual(self.effective(self.publish(4))["status"], "observed")
 
-    def test_missing_blob_is_terminal_for_same_generation_even_after_repair(self):
-        self.live()
-        (self.revision.directory / "resources/blobs" / self.blob).unlink()
-        self.assertEqual(self.effective(self.publish(3))["status"], "unavailable")
-        self.write_catalog()
-        self.assertEqual(self.effective(self.publish(4))["status"], "unavailable")
-        self.assertEqual(self.effective(self.publish(5, generation=4))["status"], "observed")
+    def test_missing_container_is_terminal_for_same_generation_even_after_repair(self):
+        # This owned file fixture has no Java producer holding native guards.
+        # Exercise the recheck path without changing the host's Path semantics.
+        with patch.object(resources, "os", SimpleNamespace(name="posix")):
+            self.live()
+            (self.revision.directory / "resources/containers" / (self.blob + ".bin")).unlink()
+            self.assertEqual(self.effective(self.publish(3))["status"], "unavailable")
+            self.write_catalog()
+            self.assertEqual(self.effective(self.publish(4))["status"], "unavailable")
+            self.assertEqual(self.effective(self.publish(5, generation=4))["status"], "observed")
 
     def test_unknown_provider_is_partial_with_no_individual_resource_claim(self):
         self.catalog["providers"].append({"kind": "unknown", "digest": None})
         self.catalog["resources"] = []
+        self.catalog.update(containers=[], blobs=[])
         self.raw.update(status="partial", resourceCount=0, stackCount=0, providerCount=2, unknownProviders=1)
         self.write_catalog()
         item = self.live()

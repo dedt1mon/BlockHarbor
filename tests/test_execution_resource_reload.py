@@ -81,7 +81,13 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                                           "nullTimeoutAttempts": 1, "failurePhasePreserved": True},
                  "manualAcceptanceLock": {"currentLoadedFetchedUnderLock": True, "contenderQueuedDuringAcceptance": True,
                                           "firstSnapshotUnderLock": True, "contenderAcquiredAfterObservation": True,
-                                          "nonNullSamples": 1, "generation": 6}}
+                                          "nonNullSamples": 1, "generation": 6},
+                 "watcherQuiescence": {"scope": "owned-server-watch-after-genuine-reload", "actualWatcherReloadBeforeRemoval": True,
+                                       "freshBarrierDirectory": True, "sameFileSystem": True, "serverWatchRemovedBeforeBarrierWrite": True,
+                                       "barrierCallbacksBeforeWrite": 0, "actualBarrierCallbackCompleted": True,
+                                       "barrierWatchRemoved": True, "waitedOutsideSharedModLock": True,
+                                       "reloadEventsAtBoundary": 1, "manualReloadEvents": 5,
+                                       "reloadEventsAfterManualPhases": 6, "unexpectedReloadEvents": 0}}
         value.update(dict.fromkeys(("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
                                    "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved",
                                    "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",
@@ -404,6 +410,37 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         complete.pop("manualAcceptanceLock")
         with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
             reload._server_result(complete)
+
+    def test_server_watcher_quiescence_requires_real_post_removal_callback(self):
+        complete = self.server_evidence()
+        for field, altered in (("scope", "all-file-watchers"), ("actualWatcherReloadBeforeRemoval", False),
+                               ("freshBarrierDirectory", False), ("sameFileSystem", False),
+                               ("serverWatchRemovedBeforeBarrierWrite", False), ("barrierCallbacksBeforeWrite", 1),
+                               ("barrierCallbacksBeforeWrite", False), ("actualBarrierCallbackCompleted", False),
+                               ("barrierWatchRemoved", False), ("waitedOutsideSharedModLock", False)):
+            with self.subTest(field=field, altered=altered):
+                value = copy.deepcopy(complete)
+                value["watcherQuiescence"][field] = altered
+                with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+                    reload._server_result(value)
+        complete.pop("watcherQuiescence")
+        with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+            reload._server_result(complete)
+
+    def test_server_manual_negative_phases_reject_any_extra_reload_acceptance(self):
+        complete = self.server_evidence()
+        drained_duplicate = copy.deepcopy(complete)
+        drained_duplicate["watcherQuiescence"].update(reloadEventsAtBoundary=2, reloadEventsAfterManualPhases=7)
+        self.assertEqual(reload._server_result(drained_duplicate), drained_duplicate)
+        for field, altered in (("reloadEventsAtBoundary", 0), ("reloadEventsAtBoundary", True),
+                               ("reloadEventsAtBoundary", 9_007_199_254_740_987), ("manualReloadEvents", 4),
+                               ("manualReloadEvents", 6), ("reloadEventsAfterManualPhases", 7),
+                               ("unexpectedReloadEvents", 1), ("unexpectedReloadEvents", False)):
+            with self.subTest(field=field, altered=altered):
+                value = copy.deepcopy(complete)
+                value["watcherQuiescence"][field] = altered
+                with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+                    reload._server_result(value)
 
     def test_sequential_windows_reload_helpers_preserve_existing_shared_runtime_image(self):
         # Exercise the actual eager-mkdir managed-image implementation, not a

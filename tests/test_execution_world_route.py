@@ -231,8 +231,9 @@ class WorldRouteTests(WorldFixture):
             self.assertEqual(info[field], digest)
             self.assertTrue(config[index].endswith(digest.encode("ascii")))
         arguments = [arg for arg in revision.command if arg.startswith("-javaagent:")]
-        self.assertIn(route.AGENT, arguments[0])
-        self.assertIn(datapacks.AGENT, arguments[1])
+        for index, agent in enumerate((route.AGENT, datapacks.AGENT)):
+            expected = "-javaagent:" + str(revision.directory / "inputs" / agent) + "="
+            self.assertTrue(arguments[index].startswith(expected))
         self.assertEqual(info["snapshotId"], revision.manifest["datapackInputs"]["snapshotId"])
         revision.verify()
 

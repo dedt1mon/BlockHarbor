@@ -175,6 +175,7 @@ class WorkflowTrustTests(unittest.TestCase):
         commands = (
             "python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json",
             "python -u tools/verify_execution_datapack_consumer.py --output artifacts/execution-datapack-consumer/report.json",
+            "python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json",
         )
         for platform in ("linux", "windows"):
             with self.subTest(platform=platform):
@@ -186,11 +187,13 @@ class WorkflowTrustTests(unittest.TestCase):
                     self.assertEqual(len(matching), 1)
                     self.assertNotRegex(matching[0], r"(?m)^        (?:if|continue-on-error):")
                 for report in ("artifacts/execution-datapack-agent.json",
-                               "artifacts/execution-datapack-consumer/report.json"):
+                               "artifacts/execution-datapack-consumer/report.json",
+                               "artifacts/execution-datapack-discovery/report.json"):
                     self.assertIn("            " + report + "\n", validation)
         windows = job(source, "windows")
         self.assertIn("Copy-Item artifacts/execution-datapack-agent.json (Join-Path $devArtifact 'execution-datapack-agent.json')", windows)
         self.assertIn("Copy-Item artifacts/execution-datapack-consumer/report.json (Join-Path $devArtifact 'execution-datapack-consumer.json')", windows)
+        self.assertIn("Copy-Item artifacts/execution-datapack-discovery/report.json (Join-Path $devArtifact 'execution-datapack-discovery.json')", windows)
 
     def test_no_privileged_pr_trigger_unpinned_action_or_fail_open_override_is_added(self):
         for filename in ("security-audit.yml", "security-analysis.yml", "release.yml", "audit-validation.yml"):

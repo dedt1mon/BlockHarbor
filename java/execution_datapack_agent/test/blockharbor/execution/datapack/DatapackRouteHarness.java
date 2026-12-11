@@ -3,6 +3,7 @@ package blockharbor.execution.datapack;
 import blockharbor.execution.datapack.bridge.ClassPatcher;
 import blockharbor.execution.datapack.bridge.DatapackBridge;
 import blockharbor.execution.datapack.bridge.DatapackDescriptor;
+import blockharbor.execution.datapack.bridge.OrderInput;
 import blockharbor.execution.datapack.bridge.ReadGuardHarness;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,10 +31,13 @@ public final class DatapackRouteHarness {
         Path root = Path.of(args[0]).toRealPath(), artifact = Path.of(args[1]).toRealPath();
         selectedPaths();
         descriptorContracts(root);
+        orderContracts(root);
         nativePaths(artifact);
         patcher(args.length == 3 ? Path.of(args[2]) : null);
         startupRefusals(artifact);
         reject(() -> DatapackBridge.route(new Object(), root), "Direct route call was accepted");
+        reject(() -> DatapackBridge.routeOrder(root, new Object(), root.toFile()), "Direct order route call was accepted");
+        check(Boolean.FALSE.equals(DatapackBridge.orderingDiagnostics().get("configured")), "Contract harness gained ordering authority");
         check(Boolean.FALSE.equals(DatapackBridge.diagnostics().get("started")), "Contract harness gained production authority");
         var guard = ReadGuardHarness.run(root);
         checks += guard.checks();
@@ -142,6 +146,73 @@ public final class DatapackRouteHarness {
         return String.join("\n", lines) + "\n";
     }
 
+    private static void orderContracts(Path root) throws Exception {
+        Fixture fixture = fixture(Files.createDirectory(root.resolve("ordering-contracts")));
+        byte[] raw = "{\r\n\t\"loadOrder\": [\"selected.zip\"]\r\n}\r\n".getBytes(StandardCharsets.UTF_8);
+        Path retained = fixture.inputs().resolve(DatapackDescriptor.ORDER_RETAINED);
+        Files.createDirectories(retained.getParent()); Files.write(retained, raw);
+        String row = "order=" + raw.length + "|" + DatapackBridge.sha256(raw);
+        String config = fixture.raw().replace(DatapackDescriptor.FORMAT, DatapackDescriptor.ORDER_FORMAT) + row + "\n";
+        String option = "v2:" + encode(fixture.config().toString());
+        Files.writeString(fixture.config(), config, StandardCharsets.US_ASCII);
+        DatapackDescriptor descriptor = DatapackDescriptor.read(option);
+        check(descriptor.order() != null && descriptor.order().retained().equals(retained)
+                && descriptor.order().source().equals(fixture.instance().resolve(DatapackDescriptor.ORDER_SOURCE))
+                && descriptor.order().size() == raw.length && descriptor.order().sha256().equals(DatapackBridge.sha256(raw)),
+                "Optional ordering authority lost its fixed source/retained binding");
+        check(!Files.exists(descriptor.order().source()), "Ordering descriptor inspected the original input");
+        check(OrderInput.names(raw, descriptor.packs()).equals(List.of("selected.zip")), "CRLF ordering JSON changed meaning");
+        check(OrderInput.names("{\"loadOrder\":[]}".getBytes(StandardCharsets.UTF_8), descriptor.packs()).isEmpty(),
+                "An explicit empty ordering input was rejected");
+        check(OrderInput.names(" { \"load\\u004frder\" : [\"selec\\u0074ed.zip\"] } \n".getBytes(StandardCharsets.UTF_8),
+                descriptor.packs()).equals(List.of("selected.zip")), "Standard JSON string escapes were rejected");
+        reject(() -> OrderInput.names(raw, descriptor.packs()).clear(), "Qualified order list is mutable");
+        reject(() -> DatapackDescriptor.read(fixture.option()), "Version-one argument accepted version-two descriptor");
+        Files.writeString(fixture.config(), fixture.raw(), StandardCharsets.US_ASCII);
+        check(DatapackDescriptor.read(fixture.option()).order() == null, "Legacy descriptor gained an ordering authority");
+        reject(() -> DatapackDescriptor.read(option), "Version-two argument accepted legacy descriptor");
+        for (String value : new String[] {
+                config.replace(row + "\n", ""), config + row + "\n", config.replace(row, "order=0|" + "a".repeat(64)),
+                config.replace(row, "order=01|" + "a".repeat(64)), config.replace(row, "order=65537|" + "a".repeat(64)),
+                config.replace(row, "order=1|" + "A".repeat(64)), config.replace(row, row + "|o/foreign.json"),
+                config.replace(row, "order=1|short"), config.replace("\n", "\r\n")}) {
+            Files.writeString(fixture.config(), value, StandardCharsets.US_ASCII);
+            reject(() -> DatapackDescriptor.read(option), "Invalid ordering descriptor accepted");
+        }
+        Files.writeString(fixture.config(), config, StandardCharsets.US_ASCII);
+        Files.delete(retained);
+        reject(() -> DatapackDescriptor.read(option), "Missing private ordering input accepted");
+        Files.write(retained, raw);
+        for (String value : new String[] {
+                "", "[]", "{}", "null", "{\"loadOrder\":null}", "{\"loadOrder\":true}", "{\"loadOrder\":1}",
+                "{\"loadOrder\":\"selected.zip\"}", "{\"loadOrder\":[null]}", "{\"loadOrder\":[{}]}",
+                "{\"loadOrder\":[\"selected.zip\"],\"extra\":true}", "{\"loadOrder\":[],\"loadOrder\":[]}",
+                "{\"loadOrder\":[\"selected.zip\",\"selected.zip\"]}",
+                "{\"loadOrder\":[\"selected.zip\",\"selec\\u0074ed.zip\"]}",
+                "{\"loadOrder\":[\"unknown.zip\"]}", "{\"loadOrder\":[\"SELECTED.zip\"]}",
+                "{\"loadOrder\":[\"config/paxi/datapacks/selected.zip\"]}",
+                "{\"loadOrder\":[\"..\\/selected.zip\"]}", "{\"loadOrder\":[\"C:\\\\selected.zip\"]}",
+                "{\"loadOrder\":[\"selected.zip\",]}", "{\"loadOrder\":[],}", "{\"loadOrder\":[]}{}",
+                "{\"loadOrder\":[]} trailing", "{/*comment*/\"loadOrder\":[]}", "{\"loadOrder\":[]}//comment",
+                "\uFEFF{\"loadOrder\":[]}", "{\"loadOrder\":[\"\\uD800.zip\"]}", "{\"loadOrder\":[\"\\uDC00.zip\"]}",
+                "{\"loadOrder\":[\"\\uZZZZ\"]}", "{\"loadOrder\":[\"\\x61.zip\"]}",
+                "{\"loadOrder\":[\"selected\n.zip\"]}", "{\"loadOrder\":[\"unterminated]}",
+                "{\"loadOrder\":[\"" + "x".repeat(1025) + "\"]}", " ".repeat(DatapackDescriptor.MAX_ORDER + 1)}) {
+            reject(() -> OrderInput.names(value.getBytes(StandardCharsets.UTF_8), descriptor.packs()), "Unqualified ordering JSON accepted");
+        }
+        reject(() -> OrderInput.names(new byte[] {(byte) 0xC3, 0x28}, descriptor.packs()), "Malformed UTF-8 ordering accepted");
+        var emoji = new DatapackDescriptor.Pack("config/paxi/datapacks/😀.zip", fixture.instance().resolve("😀.zip"),
+                fixture.inputs().resolve("p/0000.zip"), 1, "a".repeat(64));
+        check(OrderInput.names("{\"loadOrder\":[\"\\uD83D\\uDE00.zip\"]}".getBytes(StandardCharsets.UTF_8), List.of(emoji))
+                .equals(List.of("😀.zip")), "Valid JSON surrogate pair changed its selected basename");
+        var second = new DatapackDescriptor.Pack("config/paxi/datapacks/second.zip", fixture.instance().resolve("second.zip"),
+                fixture.inputs().resolve("p/0001.zip"), 1, "b".repeat(64));
+        var packs = List.of(descriptor.packs().get(0), second);
+        check(OrderInput.names(raw, packs).equals(List.of("selected.zip")), "Selected subset ordering was rejected");
+        check(OrderInput.names("{\"loadOrder\":[\"second.zip\",\"selected.zip\"]}".getBytes(StandardCharsets.UTF_8), packs)
+                .equals(List.of("second.zip", "selected.zip")), "Author ordering was sorted or rewritten");
+    }
+
     private static void rejectedRaw(Fixture fixture, String raw) throws Exception {
         Files.write(fixture.config(), raw.getBytes(StandardCharsets.UTF_8));
         reject(() -> DatapackDescriptor.read(fixture.option()), "Invalid descriptor accepted");
@@ -162,12 +233,22 @@ public final class DatapackRouteHarness {
         reject(() -> DatapackRouteAgent.nativeJar(artifact, options, List.of(), true), "Missing native agent accepted");
         reject(() -> DatapackRouteAgent.nativeJar(artifact, options, List.of(exact + "other"), true), "Wrong native options accepted");
         reject(() -> DatapackRouteAgent.nativeJar(artifact, options, List.of("-javaagent:relative.jar=" + options), true), "Relative native agent accepted");
+        String ordered = "v2:ZGVzY3JpcHRvcg==", orderedArgument = "-javaagent:" + artifact + "=" + ordered;
+        check(DatapackRouteAgent.nativeJar(artifact, ordered, List.of(), false).equals(artifact), "Portable ordered-agent origin changed");
+        if (artifact.toString().chars().allMatch(c -> c >= 32 && c < 127)) {
+            check(DatapackRouteAgent.nativeJar(artifact, ordered, List.of(orderedArgument), true).equals(artifact),
+                    "Version-two native argument rejected");
+            reject(() -> DatapackRouteAgent.nativeJar(artifact, ordered, List.of(exact), true),
+                    "Legacy native argument impersonated version-two startup");
+        }
     }
 
     private static void patcher(Path paxi) throws Exception {
         reject(() -> ClassPatcher.rewrite(null), "Null class accepted");
         reject(() -> ClassPatcher.rewrite(new byte[ClassPatcher.SIZE]), "Wrong class accepted");
         reject(() -> ClassPatcher.rewrite(new byte[] {(byte) 0xca, (byte) 0xfe, (byte) 0xba, (byte) 0xbe}), "Short class accepted");
+        reject(() -> ClassPatcher.rewrite(null, true), "Null ordering class accepted");
+        reject(() -> ClassPatcher.rewrite(new byte[ClassPatcher.SIZE], true), "Wrong ordering class accepted");
         if (paxi != null) {
             byte[] raw;
             try (ZipFile archive = new ZipFile(paxi.toFile()); var input = archive.getInputStream(archive.getEntry(ClassPatcher.TARGET + ".class"))) {
@@ -175,6 +256,9 @@ public final class DatapackRouteHarness {
             }
             byte[] rewritten = ClassPatcher.rewrite(raw);
             check(rewritten.length > raw.length && !Arrays.equals(raw, rewritten), "Genuine Paxi factory was not rewritten");
+            byte[] ordered = ClassPatcher.rewrite(raw, true);
+            check(ordered.length > rewritten.length && !Arrays.equals(ordered, rewritten), "Genuine Paxi ordering constructor was not rewritten");
+            reject(() -> ClassPatcher.rewrite(ordered, true), "Double ordering patch accepted");
             reject(() -> ClassPatcher.rewrite(rewritten), "Double patch accepted");
             raw[raw.length - 1] ^= 1;
             reject(() -> ClassPatcher.rewrite(raw), "Changed producer bytes accepted");
@@ -184,6 +268,7 @@ public final class DatapackRouteHarness {
     private static void startupRefusals(Path artifact) throws Exception {
         Path java = Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name", "").startsWith("Windows") ? "java.exe" : "java");
         refused(new ProcessBuilder(java.toString(), "-javaagent:" + artifact + "=v1:invalid", "-version"));
+        refused(new ProcessBuilder(java.toString(), "-javaagent:" + artifact + "=v2:invalid", "-version"));
         refused(new ProcessBuilder(java.toString(), "-cp", System.getProperty("java.class.path"), DatapackRouteHarness.class.getName(), "--late"));
     }
 

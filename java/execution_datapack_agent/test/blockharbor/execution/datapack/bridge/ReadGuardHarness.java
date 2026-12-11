@@ -8,11 +8,13 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /** Null-key semantics and actual cross-process Windows sharing denial. */
 public final class ReadGuardHarness {
     private static final byte[] ORIGINAL = "owned original input".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ORDER = "{\r\n\t\"loadOrder\": [\"selected.zip\"]\r\n}\r\n".getBytes(StandardCharsets.UTF_8);
     private ReadGuardHarness() { }
 
     public static Result run(Path root) throws Exception {
@@ -74,12 +76,77 @@ public final class ReadGuardHarness {
         reject(() -> DatapackBridge.retainVerified(verified, digest, ORIGINAL.length + 1));
         Files.write(verified, ORIGINAL);
         checks += 4;
+        checks += ordering(root, windows);
         return new Result(checks, windows ? "passed" : "not-applicable");
+    }
+
+    private static int ordering(Path root, boolean windows) throws Exception {
+        Path retained = root.resolve("guarded-order.json"), source = root.resolve("absent-original-order.json");
+        Path replacement = root.resolve("replacement-order.json");
+        Files.write(retained, ORDER);
+        Files.write(replacement, "{\"loadOrder\":[]}".getBytes(StandardCharsets.UTF_8));
+        var pack = new DatapackDescriptor.Pack("config/paxi/datapacks/selected.zip",
+                root.resolve("absent-selected.zip"), root.resolve("retained-selected.zip"), 1, "a".repeat(64));
+        var order = new DatapackDescriptor.Order(source, retained, ORDER.length, DatapackBridge.sha256(ORDER));
+        int checks = 0;
+        try (GuardedRead guard = DatapackBridge.retainOrder(order, List.of(pack))) {
+            guard.verifyUnchanged();
+            require(!Files.exists(source) && Arrays.equals(ORDER, Files.readAllBytes(retained)));
+            checks++;
+            if (windows) {
+                Path java = Path.of(System.getProperty("java.home"), "bin/java.exe");
+                Process child = new ProcessBuilder(java.toString(), "-cp", System.getProperty("java.class.path"),
+                        ReadGuardHarness.class.getName(), retained.toString(), replacement.toString(), "order")
+                        .redirectErrorStream(true).start();
+                if (!child.waitFor(15, TimeUnit.SECONDS)) {
+                    child.destroyForcibly(); child.waitFor(5, TimeUnit.SECONDS);
+                    throw new AssertionError("Native ordering guard probe timed out");
+                }
+                String text = new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                require(child.exitValue() == 0 && text.equals("PASS: external read allowed; write and replacement denied"));
+                guard.verifyUnchanged();
+                require(Arrays.equals(ORDER, Files.readAllBytes(retained)));
+                checks += 3;
+            }
+        }
+        // Both normal exit and every rejected content path must release the
+        // handle. These writes are observable Windows sharing checks as well.
+        Files.write(retained, ORDER);
+        Files.move(replacement, retained, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        require(Files.readString(retained).equals("{\"loadOrder\":[]}"));
+        Files.write(retained, ORDER);
+        checks += 2;
+        for (DatapackDescriptor.Order invalid : List.of(
+                new DatapackDescriptor.Order(source, retained, 0, order.sha256()),
+                new DatapackDescriptor.Order(source, retained, DatapackDescriptor.MAX_ORDER + 1L, order.sha256()),
+                new DatapackDescriptor.Order(source, retained, ORDER.length + 1L, order.sha256()),
+                new DatapackDescriptor.Order(source, retained, ORDER.length, "0".repeat(64)))) {
+            rejectedOrder(invalid, List.of(pack));
+            Files.write(retained, ORDER);
+            checks += 2;
+        }
+        for (byte[] invalid : List.of("{\"loadOrder\":[\"foreign.zip\"]}".getBytes(StandardCharsets.UTF_8),
+                "{\"loadOrder\":[],\"loadOrder\":[]}".getBytes(StandardCharsets.UTF_8),
+                new byte[] {(byte) 0xC3, 0x28})) {
+            Files.write(retained, invalid);
+            rejectedOrder(new DatapackDescriptor.Order(source, retained, invalid.length, DatapackBridge.sha256(invalid)),
+                    List.of(pack));
+            Files.write(retained, ORDER);
+            checks += 2;
+        }
+        return checks;
+    }
+
+    private static void rejectedOrder(DatapackDescriptor.Order order, List<DatapackDescriptor.Pack> packs) throws Exception {
+        try (GuardedRead unexpected = DatapackBridge.retainOrder(order, packs)) {
+            unexpected.verifyUnchanged();
+        } catch (IllegalStateException | IllegalArgumentException | java.nio.charset.CharacterCodingException expected) { return; }
+        throw new AssertionError("Unqualified retained ordering input was accepted");
     }
 
     public static void main(String[] args) throws Exception {
         Path source = Path.of(args[0]), replacement = Path.of(args[1]);
-        require(Arrays.equals(ORIGINAL, Files.readAllBytes(source)));
+        require(Arrays.equals(args.length == 3 && args[2].equals("order") ? ORDER : ORIGINAL, Files.readAllBytes(source)));
         denied(() -> Files.writeString(source, "unexpected write"));
         denied(() -> Files.move(replacement, source, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING));
         System.out.println("PASS: external read allowed; write and replacement denied");

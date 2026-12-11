@@ -1,6 +1,6 @@
-"""Bind explicitly selected Paxi ZIP suppliers to one run's retained bytes.
+"""Bind selected Paxi ZIP suppliers and an optional order input to retained bytes.
 
-This is a supplier route, not a discovery list, pack order or world snapshot.
+Discovery, effective pack order and world application remain outside revision.
 Only the already selected pinned Paxi/YUNG provider pair can opt in. The
 current-run capture supplies authority; a frontend path or snapshot ID cannot.
 """
@@ -10,6 +10,8 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass, field
 import hashlib
+import io
+import json
 from pathlib import Path
 import re
 
@@ -18,6 +20,11 @@ from . import lifecycle, run_datapack_inputs as packs, run_manifest, run_shared_
 
 FORMAT = "BlockHarborExecutionDatapacks/1"
 POLICY = "selected-paxi-zip-supplier-v1"
+ORDER_FORMAT = "BlockHarborExecutionDatapacks/2"
+ORDER_POLICY = "selected-paxi-zip-order-input-v1"
+ORDER_SOURCE = "config/paxi/datapack_load_order.json"
+ORDER_INPUT = "o/paxi-order.json"
+MAX_ORDER_BYTES = 65536
 AGENT = "a/datapack-route.jar"
 CONFIG = "a/datapack-route.conf"
 AGENT_SOURCE = "bundled/execution/blockharbor-datapack-route.jar"
@@ -82,6 +89,50 @@ def _provider(rows, inputs, pin):
     return row
 
 
+def _selected_order(capability, manifest, entries):
+    """Qualify raw captured bytes, without interpreting a mutable source twice.
+
+    Unsupported author JSON keeps the earlier supplier route. Corruption of a
+    bounded selected object is fatal even if its JSON would be unsupported.
+    This input does not resolve Paxi's discovery or base-directory precedence.
+    """
+    if ORDER_SOURCE not in run_shared_inputs.manifest_paths(manifest):
+        return None
+    entry = run_manifest._file(next(row for row in manifest["files"] if row["path"] == ORDER_SOURCE))
+    if not 0 < entry["size"] <= MAX_ORDER_BYTES:
+        return None
+    captured = io.BytesIO()
+    actual = run_manifest._read_file(run_manifest._object_directory(capability._root) / entry["sha256"],
+                                     output=captured, maximum=entry["size"], private=True)
+    if any(actual[key] != entry[key] for key in ("size", "sha256", "sha512")):
+        raise _error("сохранённый файл порядка изменился.")
+
+    def unique(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("duplicate key")
+            value[key] = item
+        return value
+
+    def invalid_constant(_value):
+        raise ValueError("non-JSON constant")
+
+    try:
+        value = json.loads(captured.getvalue().decode("utf-8"), object_pairs_hook=unique,
+                           parse_constant=invalid_constant)
+    except (UnicodeError, ValueError, RecursionError):
+        return None
+    names = {row["path"].rsplit("/", 1)[1] for row in entries}
+    if (not isinstance(value, dict) or set(value) != {"loadOrder"}
+            or not isinstance(value["loadOrder"], list)
+            or len(value["loadOrder"]) > len(entries)
+            or any(not isinstance(name, str) or name not in names for name in value["loadOrder"])
+            or len(set(value["loadOrder"])) != len(value["loadOrder"])):
+        return None
+    return entry
+
+
 @dataclass(frozen=True)
 class DatapackPlan:
     inputs: Path = field(repr=False)
@@ -92,6 +143,7 @@ class DatapackPlan:
     command: tuple = field(repr=False)
     agent: bytes = field(repr=False)
     config: bytes = field(repr=False)
+    order_entry: dict | None = field(default=None, repr=False)
 
     @property
     def paths(self):
@@ -99,21 +151,28 @@ class DatapackPlan:
 
     @property
     def file_count(self):
-        return len(self.entries) + 2
+        return len(self.entries) + 2 + (self.order_entry is not None)
 
     @property
     def byte_count(self):
-        return sum(row["size"] for row in self.entries) + len(self.agent) + len(self.config)
+        return (sum(row["size"] for row in self.entries) + len(self.agent) + len(self.config)
+                + (self.order_entry["size"] if self.order_entry is not None else 0))
 
     @property
     def manifest(self):
-        return {"policy": POLICY, "agent": AGENT, "configuration": CONFIG,
+        value = {"policy": ORDER_POLICY if self.order_entry is not None else POLICY,
+                "agent": AGENT, "configuration": CONFIG,
                 "producer": self.producer["path"], "producerSha256": self.producer["sha256"],
                 "dependency": self.dependency["path"], "dependencySha256": self.dependency["sha256"],
                 "runId": self.capability.run_id, "profileId": self.capability.profile_id,
                 "slot": self.capability.slot, "snapshotId": self.capability.snapshot_id,
                 "files": list(self.paths), "runtimeConsumption": "unconfirmed",
                 "discovery": "outside-revision", "order": "outside-revision"}
+        if self.order_entry is not None:
+            value["orderInput"] = {"path": ORDER_INPUT, "sourcePath": ORDER_SOURCE,
+                "scope": "selected-input-only",
+                **{key: self.order_entry[key] for key in ("size", "sha256", "sha512")}}
+        return value
 
     def copy(self):
         from .execution_revision import _path, _write
@@ -125,6 +184,12 @@ class DatapackPlan:
                                               _path(self.inputs, name, create=True))
             rows.append({"path": name, "sourcePath": entry["path"], "kind": "selected-paxi-zip",
                          **{key: entry[key] for key in ("size", "sha256", "sha512")}})
+        if self.order_entry is not None:
+            lifecycle.check()
+            run_manifest.copy_verified_object(self.capability._root, self.order_entry,
+                                              _path(self.inputs, ORDER_INPUT, create=True))
+            rows.append({"path": ORDER_INPUT, "sourcePath": ORDER_SOURCE, "kind": "selected-paxi-order-input",
+                         **{key: self.order_entry[key] for key in ("size", "sha256", "sha512")}})
         for name, source, kind, raw in (
                 (AGENT, AGENT_SOURCE, "datapack-adapter", self.agent),
                 (CONFIG, "generated/datapack-route.conf", "datapack-route-config", self.config)):
@@ -185,10 +250,18 @@ def plan(capability, inputs, command, rows):
             _windows_file(capability.instance / name)
     except UnsupportedExecutionRevision:
         return None
+    order_entry = _selected_order(capability, manifest, entries)
+    if order_entry is not None:
+        try:
+            _windows_file(inputs / ORDER_INPUT)
+            _windows_file(capability.instance / ORDER_SOURCE)
+        except UnsupportedExecutionRevision:
+            order_entry = None
     native = mods.native_root(inputs)
     if native is None or "=" in str(native / AGENT):
         raise _error("путь выбранного адаптера больше не поддерживается.")
-    lines = [FORMAT, "run=" + capability.run_id, "profile=" + capability.profile_id,
+    lines = [ORDER_FORMAT if order_entry is not None else FORMAT,
+             "run=" + capability.run_id, "profile=" + capability.profile_id,
              "slot=" + str(capability.slot), "snapshot=" + capability.snapshot_id,
              "instance=" + mods._encode(capability.instance),
              "producer=" + mods._encode(inputs / producer["path"]),
@@ -197,10 +270,13 @@ def plan(capability, inputs, command, rows):
              "modlauncher=" + mods._encode(inputs / origins[1]), "count=" + str(len(entries))]
     lines.extend("pack=" + base64.b64encode(row["path"].encode("utf-8")).decode("ascii")
                  + "|" + str(row["size"]) + "|" + row["sha256"] for row in entries)
+    if order_entry is not None:
+        lines.append("order=" + str(order_entry["size"]) + "|" + order_entry["sha256"])
     config = ("\n".join(lines) + "\n").encode("ascii")
     if len(config) > MAX_CONFIG:
         raise _error("описание превышает допустимый размер.")
     agent = _owned_agent()
-    routed = (command[0], "-javaagent:" + str(native / AGENT) + "=v1:" + mods._encode(inputs / CONFIG),
+    option = "v2:" if order_entry is not None else "v1:"
+    routed = (command[0], "-javaagent:" + str(native / AGENT) + "=" + option + mods._encode(inputs / CONFIG),
               *command[1:])
-    return DatapackPlan(inputs, capability, entries, producer, dependency, routed, agent, config)
+    return DatapackPlan(inputs, capability, entries, producer, dependency, routed, agent, config, order_entry)

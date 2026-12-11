@@ -13,19 +13,24 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** Immutable, bounded authority for selected Paxi factory paths only. */
+/** Immutable, bounded authority for selected Paxi ZIPs and an optional ordering input. */
 public record DatapackDescriptor(Path file, Path inputs, Path lease, String runId, String profileId, int slot,
                                  String snapshotId, Path instance, Path producer, Path secure, Path modlauncher,
-                                 List<Pack> packs) {
+                                 List<Pack> packs, Order order) {
     public static final String FORMAT = "BlockHarborExecutionDatapacks/1";
+    public static final String ORDER_FORMAT = "BlockHarborExecutionDatapacks/2";
     public static final String POLICY = "selected-paxi-zip-supplier-v1";
+    public static final String ORDER_POLICY = "selected-paxi-zip-order-input-v1";
+    public static final String ORDER_SOURCE = "config/paxi/datapack_load_order.json";
+    public static final String ORDER_RETAINED = "o/paxi-order.json";
     public static final String PRODUCER_SHA = "4b60f8eb3b8b8880eff7c3ac825cde84394848eac3915ed61ade607cdd331ce7";
     public static final long PRODUCER_SIZE = 102980;
-    public static final int MAX_CONFIG = 65536, MAX_SELECTED = 32;
+    public static final int MAX_CONFIG = 65536, MAX_SELECTED = 32, MAX_ORDER = 65536;
     public static final long MAX_FILE = 64L * 1024 * 1024, MAX_TOTAL = 256L * 1024 * 1024;
     private static final String PREFIX = "config/paxi/datapacks/";
 
     public record Pack(String relative, Path source, Path retained, long size, String sha256) { }
+    public record Order(Path source, Path retained, long size, String sha256) { }
 
     public DatapackDescriptor {
         packs = List.copyOf(packs);
@@ -33,11 +38,13 @@ public record DatapackDescriptor(Path file, Path inputs, Path lease, String runI
 
     public static DatapackDescriptor read(String option) throws Exception {
         if (option == null || option.length() > MAX_CONFIG) throw invalid();
-        Path file = path(option, "v1:");
+        boolean ordered = option.startsWith("v2:");
+        Path file = path(option, ordered ? "v2:" : "v1:");
         byte[] bytes = DatapackBridge.read(file, MAX_CONFIG);
         for (byte value : bytes) if (value < 0 || value == 13 || value == 0) throw invalid();
         String[] lines = new String(bytes, StandardCharsets.US_ASCII).split("\n", -1);
-        if (lines.length < 13 || !lines[0].equals(FORMAT) || !lines[lines.length - 1].isEmpty()) throw invalid();
+        if (lines.length < 13 || !lines[0].equals(ordered ? ORDER_FORMAT : FORMAT)
+                || !lines[lines.length - 1].isEmpty()) throw invalid();
         String run = hex(lines[1], "run=", 32), profile = hex(lines[2], "profile=", 32);
         int slot = (int) number(lines[3], "slot=", 127, true);
         String snapshot = hex(lines[4], "snapshot=", 64);
@@ -45,7 +52,7 @@ public record DatapackDescriptor(Path file, Path inputs, Path lease, String runI
         if (!hex(lines[7], "producer-sha256=", 64).equals(PRODUCER_SHA)) throw invalid();
         Path secure = path(lines[8], "secure="), modlauncher = path(lines[9], "modlauncher=");
         int count = (int) number(lines[10], "count=", MAX_SELECTED, false);
-        if (lines.length != 12 + count) throw invalid();
+        if (lines.length != 12 + count + (ordered ? 1 : 0)) throw invalid();
         Path agent = file.getParent(), inputs = agent == null ? null : agent.getParent();
         Path lease = inputs == null ? null : inputs.getParent();
         if (lease == null || lease.getParent() == null
@@ -85,8 +92,20 @@ public record DatapackDescriptor(Path file, Path inputs, Path lease, String runI
             packs.add(new Pack(relative, source, retained, size, digest));
             previous = relative;
         }
+        Order order = null;
+        if (ordered) {
+            String line = lines[11 + count];
+            if (!line.startsWith("order=")) throw invalid();
+            String[] fields = line.substring(6).split("\\|", -1);
+            if (fields.length != 2) throw invalid();
+            long size = number(fields[0], "", MAX_ORDER, false);
+            String digest = hex(fields[1], "", 64);
+            Path retained = inputs.resolve(ORDER_RETAINED);
+            DatapackBridge.ordinary(retained, false);
+            order = new Order(instance.resolve(ORDER_SOURCE), retained, size, digest);
+        }
         return new DatapackDescriptor(file, inputs, lease, run, profile, slot, snapshot, instance, producer,
-                secure, modlauncher, packs);
+                secure, modlauncher, packs, order);
     }
 
     public static boolean selectedPath(String value) {

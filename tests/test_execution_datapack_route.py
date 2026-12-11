@@ -85,6 +85,237 @@ class DatapackRouteTests(unittest.TestCase):
         self.run = secrets.token_hex(16)
         self.lease = self.begin(self.run)
 
+    def order_input(self, raw=b'{"loadOrder":["selected.zip"]}\n', *, selected=True):
+        path = self.instance / route.ORDER_SOURCE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+        self.raw_selected = (route.ORDER_SOURCE,) if selected else ()
+        return path
+
+    def assert_supplier_only(self, revision):
+        inputs = revision.directory / "inputs"
+        self.assertTrue(revision.datapack_inputs)
+        self.assertEqual(revision.manifest["datapackInputs"]["policy"], route.POLICY)
+        self.assertNotIn("orderInput", revision.manifest["datapackInputs"])
+        self.assertTrue((inputs / route.CONFIG).read_bytes().startswith((route.FORMAT + "\n").encode("ascii")))
+        self.assertIn("=v1:", revision.command[1])
+        self.assertFalse((inputs / route.ORDER_INPUT).exists())
+        revision.verify()
+
+    def test_selected_order_has_exact_retained_bytes_bound_descriptor_and_v2_option(self):
+        original = b' \r\n{\r\n  "lo\\u0061dOrder" : [ "selected.zip" ]\r\n}\t\n'
+        source = self.order_input(original)
+        revision = self.prepare()
+        inputs = revision.directory / "inputs"
+        info = revision.manifest["datapackInputs"]
+        self.assertEqual(info["policy"], route.ORDER_POLICY)
+        self.assertEqual(info["orderInput"], {"path": route.ORDER_INPUT, "sourcePath": route.ORDER_SOURCE,
+                                             "scope": "selected-input-only", **pin(original)})
+        self.assertEqual((info["runId"], info["profileId"], info["slot"], info["snapshotId"]),
+                         (self.run, self.profile, 0, self.capability.snapshot_id))
+        self.assertEqual((info["runtimeConsumption"], info["discovery"], info["order"]),
+                         ("unconfirmed", "outside-revision", "outside-revision"))
+        config = (inputs / route.CONFIG).read_bytes()
+        self.assertTrue(config.startswith((route.ORDER_FORMAT + "\n").encode("ascii")))
+        self.assertTrue(config.endswith(("order=" + str(len(original)) + "|" + pin(original)["sha256"] + "\n").encode("ascii")))
+        self.assertEqual(revision.command[1], "-javaagent:" + str(inputs / route.AGENT) + "=v2:"
+                         + base64.b64encode(str(inputs / route.CONFIG).encode("utf-8")).decode("ascii"))
+        row = next(row for row in revision.manifest["files"] if row["path"] == route.ORDER_INPUT)
+        self.assertEqual(row, {"path": route.ORDER_INPUT, "sourcePath": route.ORDER_SOURCE,
+                               "kind": "selected-paxi-order-input", **pin(original)})
+        private = inputs / route.ORDER_INPUT
+        entry = next(row for row in self.capability.manifest["files"] if row["path"] == route.ORDER_SOURCE)
+        self.assertEqual(private.read_bytes(), original)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(private.stat().st_nlink, 1)
+        self.assertFalse(os.path.samestat(private.stat(), source.stat()))
+        self.assertFalse(os.path.samestat(private.stat(), run_manifest.verified_object(self.root, entry).stat()))
+        self.assertNotIn(str(self.root), json.dumps(revision.manifest))
+        self.assertFalse(revision.manifest["coverage"]["complete"])
+        self.assertFalse(revision.manifest["shareable"])
+        self.assertEqual(revision.manifest["compatibility"], "unconfirmed")
+        self.assertEqual(revision.manifest["coverage"]["world"], "outside-revision")
+        revision.verify()
+
+    def test_unselected_order_file_grants_no_order_authority(self):
+        source = self.order_input(selected=False)
+        original = source.read_bytes()
+        revision = self.prepare()
+        self.assert_supplier_only(revision)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertNotIn(route.ORDER_SOURCE, [row["path"] for row in self.capability.manifest["files"]])
+
+    def test_selected_order_cannot_grant_authority_to_root_or_legacy_raw_zip(self):
+        self.order_input()
+        for selected, raw in (((ROOT_PATH,), (route.ORDER_SOURCE,)),
+                              ((), (route.ORDER_SOURCE, PAXI_PATH))):
+            with self.subTest(selected=selected, raw=raw):
+                self.selected, self.raw_selected = selected, raw
+                revision = self.prepare()
+                self.assertFalse(revision.datapack_inputs)
+                self.assertNotIn("datapackInputs", revision.manifest)
+                self.assertFalse((revision.directory / "inputs" / route.ORDER_INPUT).exists())
+                self.next_run()
+
+    def test_empty_and_subset_order_lists_preserve_selected_unicode_names(self):
+        paths = ("config/paxi/datapacks/Я.zip", "config/paxi/datapacks/🌍.zip", PAXI_PATH)
+        self.selected = paths
+        for name in paths:
+            (self.instance / name).write_bytes(pack_bytes(name))
+        for names, ascii_only in (([], False), (["Я.zip", "selected.zip"], False), (["🌍.zip", "Я.zip"], True)):
+            with self.subTest(names=names):
+                original = (json.dumps({"loadOrder": names}, ensure_ascii=ascii_only, indent=2) + "\r\n").encode("utf-8")
+                self.order_input(original)
+                revision = self.prepare()
+                self.assertEqual((revision.directory / "inputs" / route.ORDER_INPUT).read_bytes(), original)
+                self.assertEqual(revision.manifest["datapackInputs"]["policy"], route.ORDER_POLICY)
+                revision.verify()
+                self.next_run()
+
+    def test_unsupported_order_json_keeps_supplier_and_author_bytes(self):
+        samples = (b'', b'{', b'[]', b'null', b'{"loadOrder":null}', b'{"loadOrder":"selected.zip"}',
+                   b'{"loadOrder":[false]}', b'{"loadOrder":[{}]}',
+                   b'{"loadOrder":["selected.zip","selected.zip"]}',
+                   b'{"loadOrder":["unselected.zip"]}', b'{"loadOrder":["root.zip"]}',
+                   b'{"loadOrder":["config/paxi/datapacks/selected.zip"]}',
+                   b'{"loadOrder":[],"unknown":true}', b'{"loadOrder":[],"loadOrder":[]}',
+                   b'{"loadOrder":[NaN]}', b'{"loadOrder":["\\ud800.zip"]}',
+                   b'{"loadOrder":["selected.zip",]}', b'{"loadOrder":[]} trailing',
+                   b'\xef\xbb\xbf{"loadOrder":[]}', b'{"loadOrder":["\xff"]}',
+                   b'{"loadOrder":' + b'[' * 1200 + b']' * 1200 + b'}')
+        for original in samples:
+            with self.subTest(sample=original[:60]):
+                source = self.order_input(original)
+                revision = self.prepare()
+                self.assert_supplier_only(revision)
+                self.assertEqual(source.read_bytes(), original)
+                self.next_run()
+
+    def test_order_input_byte_limit_qualifies_without_rewriting(self):
+        prefix = b'{"loadOrder":["selected.zip"]}'
+        for size in (route.MAX_ORDER_BYTES, route.MAX_ORDER_BYTES + 1):
+            with self.subTest(size=size):
+                original = prefix + b' ' * (size - len(prefix))
+                source = self.order_input(original)
+                revision = self.prepare()
+                if size == route.MAX_ORDER_BYTES:
+                    self.assertEqual((revision.directory / "inputs" / route.ORDER_INPUT).read_bytes(), original)
+                    self.assertEqual(revision.manifest["datapackInputs"]["orderInput"]["size"], size)
+                    revision.verify()
+                else:
+                    self.assert_supplier_only(revision)
+                self.assertEqual(source.read_bytes(), original)
+                self.next_run()
+
+    def test_source_order_deletion_keeps_private_bytes_but_blocks_prelaunch_recheck(self):
+        source = self.order_input()
+        original = source.read_bytes()
+        revision = self.prepare()
+        source.unlink()
+        revision.verify()
+        self.assertEqual((revision.directory / "inputs" / route.ORDER_INPUT).read_bytes(), original)
+        with self.assertRaises((OSError, ValueError)):
+            revision.recheck_mod_sources()
+
+    def test_private_order_mutation_or_removal_fails_sealed_revision_check(self):
+        self.order_input()
+        for remove in (False, True):
+            with self.subTest(remove=remove):
+                revision = self.prepare()
+                private = revision.directory / "inputs" / route.ORDER_INPUT
+                if remove:
+                    private.unlink()
+                else:
+                    private.write_bytes(b' ' * private.stat().st_size)
+                with self.assertRaises((OSError, ValueError)):
+                    revision.verify()
+                self.next_run()
+
+    def test_selected_bounded_order_corruption_cannot_fallback_even_for_unsupported_json(self):
+        for raw in (b'{"loadOrder":["selected.zip"]}\n', b'{"loadOrder":false}\n'):
+            with self.subTest(raw=raw):
+                self.order_input(raw)
+                def capture():
+                    result = self.capture()
+                    entry = next(row for row in result.manifest["files"] if row["path"] == route.ORDER_SOURCE)
+                    run_manifest.verified_object(self.root, entry).write_bytes(b'!' * entry["size"])
+                    return result
+                with self.assertRaises(ValueError):
+                    self.prepare(capture=capture)
+                self.assert_rollback()
+                # Each next capture must get a clean CAS generation.
+                shutil.rmtree(self.root / "run-snapshots")
+                self.next_run()
+
+    def test_order_cas_change_after_qualification_fails_during_verified_copy(self):
+        self.order_input()
+        original_copy = run_manifest.copy_verified_object
+        def copying(root, entry, destination, **kwargs):
+            if entry["path"] == route.ORDER_SOURCE:
+                run_manifest.verified_object(self.root, entry).write_bytes(b'!' * entry["size"])
+            return original_copy(root, entry, destination, **kwargs)
+        with patch.object(run_manifest, "copy_verified_object", side_effect=copying), self.assertRaises(ValueError):
+            self.prepare()
+        self.assert_rollback()
+
+    def test_order_source_change_during_copy_rolls_back_whole_revision(self):
+        source = self.order_input()
+        original_copy = run_manifest.copy_verified_object
+        def copying(root, entry, destination, **kwargs):
+            result = original_copy(root, entry, destination, **kwargs)
+            if entry["path"] == route.ORDER_SOURCE:
+                source.write_bytes(b'{"loadOrder":[]}\n')
+            return result
+        with patch.object(run_manifest, "copy_verified_object", side_effect=copying), self.assertRaises(ValueError):
+            self.prepare()
+        self.assert_rollback()
+
+    def test_order_file_and_all_bytes_count_towards_aggregate_revision_budget(self):
+        self.order_input()
+        first = self.prepare()
+        count = len(first.manifest["files"])
+        total = sum(row["size"] for row in first.manifest["files"])
+        self.assertEqual(first._datapack_plan.file_count, 4)
+        for key, maximum in (("MAX_FILES", count - 1), ("MAX_TOTAL", total - 1)):
+            with self.subTest(key=key):
+                self.next_run()
+                with patch.object(revisions, key, maximum), self.assertRaises(ValueError):
+                    self.prepare()
+                self.assert_rollback()
+
+    def test_unsupported_windows_order_path_preserves_existing_supplier_route(self):
+        self.order_input()
+        previous = revisions._windows_file
+        for target in (route.ORDER_INPUT, route.ORDER_SOURCE):
+            with self.subTest(target=target):
+                def reject(path):
+                    if Path(path).as_posix().endswith("/" + target):
+                        raise revisions.UnsupportedExecutionRevision("windows-path-length")
+                    previous(path)
+                with patch.object(revisions, "_windows_file", side_effect=reject):
+                    revision = self.prepare()
+                self.assert_supplier_only(revision)
+                self.next_run()
+
+    def test_two_runs_keep_distinct_order_copies_and_existing_pending_lease_retention(self):
+        self.order_input()
+        first = self.prepare()
+        self.lease.arm_suspended(first, runtime_image=True, mod_inputs=True)
+        self.next_run()
+        second = self.prepare()
+        a = first.directory / "inputs" / route.ORDER_INPUT
+        b = second.directory / "inputs" / route.ORDER_INPUT
+        self.assertEqual(a.read_bytes(), b.read_bytes())
+        self.assertFalse(os.path.samestat(a.stat(), b.stat()))
+        self.assertNotEqual(first.revision_id, second.revision_id)
+        self.lease.arm_suspended(second, runtime_image=True, mod_inputs=True)
+        with patch.object(leases, "process_identity") as probe:
+            self.assertEqual(leases.prune(self.root), 0)
+            probe.assert_not_called()
+        self.assertTrue(a.exists())
+        self.assertTrue(b.exists())
+        self.assertEqual(leases._read(second.directory)["handoff"], leases.MODS_RUNTIME_SUSPENDED_HANDOFF)
+
     def test_selected_paxi_zip_has_independent_retained_bytes_and_bound_descriptor(self):
         revision = self.prepare()
         self.assertTrue(revision.datapack_inputs)

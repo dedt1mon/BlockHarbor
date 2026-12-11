@@ -1,5 +1,6 @@
 package blockharbor.execution.datapack.bridge;
 
+import java.io.File;
 import java.io.InputStream;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
@@ -20,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** A selected supplier-path route, without discovery, world or read attestation. */
+/** Selected supplier and optional ordering-input paths, without discovery or world attestation. */
 public final class DatapackBridge implements ClassFileTransformer {
     public static final Map<String, String> PINS = Map.of(
             ClassPatcher.TARGET, ClassPatcher.SHA256,
@@ -38,9 +39,11 @@ public final class DatapackBridge implements ClassFileTransformer {
     private final List<GuardedRead> retained;
     private final List<GuardedRead> provenance;
     private final Map<Path, GuardedPack> selected;
+    private final GuardedRead ordering;
     private final Map<String, Proof> accepted = new ConcurrentHashMap<>();
     private final Set<String> attempted = ConcurrentHashMap.newKeySet();
     private final AtomicLong routed = new AtomicLong(), ignored = new AtomicLong(), rejected = new AtomicLong();
+    private final AtomicLong orderRouted = new AtomicLong(), orderIgnored = new AtomicLong(), orderRejected = new AtomicLong();
     private volatile boolean patched;
 
     private record GuardedPack(DatapackDescriptor.Pack pack, GuardedRead guard) { }
@@ -48,9 +51,10 @@ public final class DatapackBridge implements ClassFileTransformer {
 
     private DatapackBridge(DatapackDescriptor descriptor, Instrumentation instrumentation,
                            List<GuardedRead> retained, List<GuardedRead> provenance,
-                           Map<Path, GuardedPack> selected) {
+                           Map<Path, GuardedPack> selected, GuardedRead ordering) {
         this.descriptor = descriptor; this.instrumentation = instrumentation;
         this.retained = List.copyOf(retained); this.provenance = List.copyOf(provenance); this.selected = Map.copyOf(selected);
+        this.ordering = ordering;
         this.origins = new OriginGuard(descriptor, instrumentation, this::acceptedClass);
     }
 
@@ -78,7 +82,12 @@ public final class DatapackBridge implements ClassFileTransformer {
                 handles.add(guard);
                 if (selected.put(pack.source(), new GuardedPack(pack, guard)) != null) throw invalid();
             }
-            DatapackBridge bridge = new DatapackBridge(descriptor, instrumentation, handles, provenance, selected);
+            GuardedRead ordering = null;
+            if (descriptor.order() != null) {
+                ordering = retainOrder(descriptor.order(), descriptor.packs());
+                handles.add(ordering);
+            }
+            DatapackBridge bridge = new DatapackBridge(descriptor, instrumentation, handles, provenance, selected, ordering);
             active = bridge;
             instrumentation.addTransformer(bridge, false);
             // Detect already defined targets on either side of registration.
@@ -103,7 +112,7 @@ public final class DatapackBridge implements ClassFileTransformer {
             byte[] changed = null;
             if (name.equals(ClassPatcher.TARGET)) {
                 origins.producer(module, loader, domain);
-                changed = ClassPatcher.rewrite(bytes);
+                changed = ClassPatcher.rewrite(bytes, descriptor.order() != null);
                 Module helper = DatapackBridge.class.getModule();
                 instrumentation.redefineModule(module, Set.of(helper), Map.of(), Map.of(), Set.of(), Map.of());
             } else if (name.startsWith("cpw/mods/modlauncher/")) {
@@ -147,6 +156,62 @@ public final class DatapackBridge implements ClassFileTransformer {
         }
     }
 
+    /** Replaces only the exact selected ordering File argument before the original constructor body. */
+    public static File routeOrder(Path folder, Object packType, File original) {
+        DatapackBridge bridge = active;
+        if (bridge == null) throw invalid();
+        StackWalker.StackFrame frame = bridge.orderCaller();
+        DatapackDescriptor.Order order = bridge.descriptor.order();
+        if (!serverData(frame, packType) || folder == null || original == null || original.getClass() != File.class
+                || folder.getFileSystem() != FileSystems.getDefault() || !folder.isAbsolute()
+                || !folder.normalize().equals(folder)
+                || !folder.equals(bridge.descriptor.instance().resolve("config/paxi/datapacks"))) {
+            bridge.orderIgnored.incrementAndGet();
+            return original;
+        }
+        Path source = original.toPath();
+        if (!source.isAbsolute() || !source.normalize().equals(source) || !source.equals(order.source())) {
+            bridge.orderIgnored.incrementAndGet();
+            return original;
+        }
+        try {
+            for (GuardedRead guard : bridge.provenance) guard.verifyUnchanged();
+            bridge.ordering.verifyUnchanged();
+            bridge.orderRouted.incrementAndGet();
+            // Paxi still owns discovery, resolution and ordering semantics.
+            // In particular, a basename can resolve under the game directory.
+            return order.retained().toFile();
+        } catch (Throwable error) {
+            refuse("ORDER_INPUT");
+            throw invalid();
+        }
+    }
+
+    private StackWalker.StackFrame orderCaller() {
+        List<StackWalker.StackFrame> frames = WALKER.walk(stream -> stream
+                .dropWhile(frame -> frame.getDeclaringClass() == DatapackBridge.class).limit(1).toList());
+        if (patched && ordering != null && !frames.isEmpty()) {
+            StackWalker.StackFrame frame = frames.get(0);
+            if (internal(frame.getDeclaringClass()).equals(ClassPatcher.TARGET)
+                    && frame.getMethodName().equals("<init>") && frame.getDescriptor().equals(ClassPatcher.CONSTRUCTOR)
+                    && frame.getByteCodeIndex() == 3 && acceptedClass(frame.getDeclaringClass())) return frame;
+        }
+        orderRejected.incrementAndGet();
+        throw invalid();
+    }
+
+    private static boolean serverData(StackWalker.StackFrame frame, Object value) {
+        if (!(value instanceof Enum<?> packType) || !packType.name().equals("SERVER_DATA")) return false;
+        Class<?> type = packType.getDeclaringClass();
+        // The StackWalker method type resolves the actual typed constructor
+        // parameter in the accepted defining loader; a matching enum label is
+        // insufficient. The unrelated resource-pack constructor passes through.
+        return type.getName().equals("net.minecraft.server.packs.PackType")
+                && type == frame.getMethodType().parameterType(1)
+                && type.getClassLoader() == frame.getDeclaringClass().getClassLoader()
+                && type.getModule().isNamed() && "minecraft".equals(type.getModule().getName());
+    }
+
     private boolean caller(Object receiver) {
         List<StackWalker.StackFrame> frames = WALKER.walk(stream -> stream
                 .dropWhile(frame -> frame.getDeclaringClass() == DatapackBridge.class).limit(1).toList());
@@ -185,6 +250,30 @@ public final class DatapackBridge implements ClassFileTransformer {
                 "retainedGuards", bridge.retained.size(), "acceptedClasses", bridge.accepted.size(),
                 "routed", bridge.routed.get(), "ignored", bridge.ignored.get(), "rejected", bridge.rejected.get(),
                 "runtimeConsumption", "unconfirmed");
+    }
+
+    /** Constructor selection is not evidence that Paxi parsed the input or selected a pack. */
+    public static Map<String, Object> orderingDiagnostics() {
+        DatapackBridge bridge = active;
+        if (bridge == null) return Map.of("configured", false);
+        return Map.of("configured", bridge.ordering != null, "routed", bridge.orderRouted.get(),
+                "ignored", bridge.orderIgnored.get(), "rejected", bridge.orderRejected.get(),
+                "runtimeConsumption", "unconfirmed", "discovery", "unconfirmed",
+                "repositorySelection", "unconfirmed", "effectiveOrder", "unconfirmed");
+    }
+
+    static GuardedRead retainOrder(DatapackDescriptor.Order order, List<DatapackDescriptor.Pack> packs) throws Exception {
+        GuardedRead guard = GuardedRead.open(order.retained());
+        boolean retained = false;
+        try {
+            if (order.size() <= 0 || order.size() > DatapackDescriptor.MAX_ORDER || guard.before().size() != order.size()) throw invalid();
+            byte[] raw = guard.input().readNBytes(DatapackDescriptor.MAX_ORDER + 1);
+            guard.verifyUnchanged();
+            if (raw.length != order.size() || !sha256(raw).equals(order.sha256())) throw invalid();
+            OrderInput.names(raw, packs);
+            retained = true;
+            return guard;
+        } finally { if (!retained) guard.close(); }
     }
 
     static GuardedRead retainVerified(Path path, String expected, long exactSize) throws Exception {

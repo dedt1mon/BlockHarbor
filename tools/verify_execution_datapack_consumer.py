@@ -412,7 +412,10 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         # world/mod consumer gates. Nested artifact paths plus production lease
         # names can exceed the launcher's canonical Win32 path bounds.
         temporary = tempfile.TemporaryDirectory(prefix="bhp-", dir=None if sys.platform == "win32" else output.parent)
-        work = Path(temporary.name).resolve()
+        # _runtime puts its pinned image beside work. Own that sibling too;
+        # a later consumer must not inherit an image left in shared TEMP.
+        work = Path(temporary.name).resolve() / "w"
+        work.mkdir()
         upstream = _upstream(java, work, Path(artifact_cache).absolute(), output.parent / "official-client-processors.log")
         report.update({key: upstream[key] for key in ("upstream", "processed", "classes", "installer")})
         built = work / "datapack-route.jar"

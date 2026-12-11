@@ -254,7 +254,11 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
     children, temporary = [], None
     try:
         temporary = tempfile.TemporaryDirectory(prefix="bhs-", dir=None if sys.platform == "win32" else output.parent)
-        work = Path(temporary.name).resolve()
+        # _runtime places its pinned image beside work. Own that entire parent
+        # so previous consumers' images are neither reused nor removed, and
+        # both this workspace and its runtime are cleaned up together.
+        work = Path(temporary.name).resolve() / "w"
+        work.mkdir()
         upstream = common._upstream(java, work, Path(artifact_cache).absolute(), output.parent / "official-client-processors.log")
         report.update({key: upstream[key] for key in ("upstream", "processed", "classes", "installer")})
         engines = {row["filename"]: common._download(row, Path(artifact_cache).absolute()) for row in (KUBEJS, RHINO)}

@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import net.neoforged.bus.api.BusBuilder;
@@ -74,7 +75,7 @@ public final class ServerConfigProbe {
         ModConfigSpec.Builder siblingBuilder = new ModConfigSpec.Builder(); siblingBuilder.define("ownedLock", true);
         ModConfig sibling = tracker.registerConfig(ModConfig.Type.COMMON, siblingBuilder.build(), container(bus), "owned-server-lock-common.toml");
         Field configLock = config.getClass().getDeclaredField("lock"); configLock.setAccessible(true);
-        Lock shared = (Lock) configLock.get(config);
+        ReentrantLock shared = (ReentrantLock) configLock.get(config);
         require(configLock.get(sibling) == shared, "original FML shares the real mod lock across COMMON and SERVER");
         Path base = instance.resolve("config"), world = instance.resolve("saves/config-fixture/serverconfig");
         Files.createDirectories(base); Files.createDirectories(world);
@@ -87,6 +88,7 @@ public final class ServerConfigProbe {
         Object wrong = bindingClass.getConstructor(Object.class, String.class).newInstance(another, B);
         Object none = bindingClass.getConstructor(Object.class, String.class).newInstance(null, null);
         Method snapshot = observer.getClass().getMethod("snapshot", bindingClass);
+        Callable<Object> readSnapshot = () -> snapshot.invoke(observer, binding);
         Class<?> loadedType = Class.forName("net.neoforged.fml.config.LoadedConfig", false, config.getClass().getClassLoader());
         Method setConfig = config.getClass().getDeclaredMethod("setConfig", loadedType, Function.class);
         setConfig.setAccessible(true);
@@ -94,19 +96,20 @@ public final class ServerConfigProbe {
         require(delegate.isSynthetic() && java.lang.reflect.Modifier.isPrivate(delegate.getModifiers()), "real FML wrapper verified");
         Function<ModConfig, ModConfigEvent> reload = ModConfigEvent.Reloading::new;
         long firstGeneration, correctedGeneration, reloadGeneration, recoveredGeneration;
+        Map<String, Object> snapshotWaitContract = snapshotWaitContract(), snapshotWait, manualAcceptanceLock;
         try {
             tracker.loadConfigs(ModConfig.Type.SERVER, base, world);
             require(config.getFullPath().equals(ordinary) && config.getLoadedConfig().config().valueMap().equals(baseValues),
                     "absent world override uses actual base config");
             require(loading.get() == 1, "original loading event reached real bus");
-            Map<String, Object> first = observed(snapshot.invoke(observer, binding), digest(baseValues));
+            Map<String, Object> first = observed(readSnapshot, digest(baseValues), "initial-base-acceptance");
             firstGeneration = ((Number) first.get("generation")).longValue();
             require(!Files.exists(instance.resolve("config/neoforge-common.toml")), "SERVER route independent of COMMON file");
             tracker.unloadConfigs(ModConfig.Type.SERVER);
             drainWatcher(root);
             require(config.getLoadedConfig() == null && !spec.isLoaded() && unloading.get() == 1,
                     "original unload accepts null and fires event");
-            unavailable(snapshot.invoke(observer, binding), "initial-unload");
+            unavailable(readSnapshot, "initial-unload");
 
             // Actual FML corrects wrong/missing values before successful spec
             // acceptance. This projection intentionally differs from raw bytes.
@@ -117,7 +120,7 @@ public final class ServerConfigProbe {
             Map<String, Object> corrected = values(true, false, false, "neoforge:default_handler", true);
             require(config.getFullPath().equals(override) && config.getLoadedConfig().config().valueMap().equals(corrected),
                     "existing world override and actual corrected accepted values");
-            correctedGeneration = ((Number) observed(snapshot.invoke(observer, binding), digest(corrected)).get("generation")).longValue();
+            correctedGeneration = ((Number) observed(readSnapshot, digest(corrected), "corrected-world-override").get("generation")).longValue();
             require(correctedGeneration > firstGeneration && loading.get() == 2, "unload/reload advances independent generation");
             Object serverValues = owner.getField("SERVER").get(null);
             Object ladder = serverValues.getClass().getField("fullBoundingBoxLadders").get(serverValues);
@@ -129,55 +132,59 @@ public final class ServerConfigProbe {
             await(() -> config.getLoadedConfig() != before && reloading.get() > 0
                     && config.getLoadedConfig().config().valueMap().equals(changed), "actual watcher did not accept modified SERVER values");
             drainWatcher(root);
-            reloadGeneration = ((Number) observed(snapshot.invoke(observer, binding), digest(changed)).get("generation")).longValue();
+            reloadGeneration = ((Number) observed(readSnapshot, digest(changed), "watcher-reload").get("generation")).longValue();
             require(reloadGeneration > correctedGeneration && Boolean.FALSE.equals(get.invoke(ladder)),
                     "accepted values do not claim worldRestart cached effects");
 
             Class<?> hooks = Class.forName("blockharbor.execution.world.bridge.ServerConfigHooks", false, null);
             Object spoof = hooks.getMethod("enter", Object.class).invoke(null, config);
             require(spoof == null, "direct callback cannot create acceptance token");
-            require(((Number) observed(snapshot.invoke(observer, binding), digest(changed)).get("generation")).longValue() == reloadGeneration,
+            require(((Number) observed(readSnapshot, digest(changed), "direct-callback-refused").get("generation")).longValue() == reloadGeneration,
                     "direct callback did not change valid proof");
-            Map<String, Object> beforeContention = observed(snapshot.invoke(observer, binding), digest(changed));
+            Map<String, Object> beforeContention = observed(readSnapshot, digest(changed), "before-shared-lock-contention");
             withSharedLock(shared, () -> { }, () -> { deferredSnapshot(observer, snapshot, binding); return null; });
-            require(observed(snapshot.invoke(observer, binding), digest(changed)).equals(beforeContention),
+            require(observed(readSnapshot, digest(changed), "after-shared-lock-contention").equals(beforeContention),
                     "unchanged SERVER acceptance resumes at the same generation after shared-lock release");
+            snapshotWait = snapshotWaitAcrossSharedLock(shared, readSnapshot, digest(changed), beforeContention);
             RuntimeException failure = new RuntimeException("owned-SERVER-event-failure");
             Function<ModConfig, ModConfigEvent> fail = ignored -> { throw failure; };
+            shared.lock();
             try {
-                setConfig.invoke(config, config.getLoadedConfig(), fail);
-                throw new AssertionError("Original event failure disappeared");
-            } catch (InvocationTargetException expected) {
-                require(expected.getCause() == failure, "original same failure object preserved");
-            }
-            unavailable(snapshot.invoke(observer, binding), "failed-event");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            recoveredGeneration = ((Number) observed(snapshot.invoke(observer, binding), digest(changed)).get("generation")).longValue();
+                try {
+                    setConfig.invoke(config, config.getLoadedConfig(), fail);
+                    throw new AssertionError("Original event failure disappeared");
+                } catch (InvocationTargetException expected) {
+                    require(expected.getCause() == failure, "original same failure object preserved");
+                }
+                unavailable(readSnapshot, "failed-event");
+            } finally { shared.unlock(); }
+            manualAcceptanceLock = manualAcceptanceWithContender(shared, config, setConfig, readSnapshot, digest(changed));
+            recoveredGeneration = ((Number) manualAcceptanceLock.get("generation")).longValue();
             require(recoveredGeneration > reloadGeneration, "actual successful acceptance recovers after failure");
-            unavailable(snapshot.invoke(observer, wrong), "different-server");
-            unavailable(snapshot.invoke(observer, binding), "old-server-after-switch");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            observed(snapshot.invoke(observer, binding), digest(changed));
+            unavailable(() -> snapshot.invoke(observer, wrong), "different-server");
+            unavailable(readSnapshot, "old-server-after-switch");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> observed(readSnapshot, digest(changed), "accepted-before-close"));
             withSharedLock(shared, () -> { }, () -> {
                 unavailable(snapshot.invoke(observer, none), "closed-world-while-lock-busy");
                 unavailable(snapshot.invoke(observer, binding), "closed-world-cannot-revive-while-lock-busy"); return null;
             });
-            unavailable(snapshot.invoke(observer, binding), "reopened-without-new-acceptance");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            observed(snapshot.invoke(observer, binding), digest(changed));
+            unavailable(readSnapshot, "reopened-without-new-acceptance");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> observed(readSnapshot, digest(changed), "accepted-before-silent-mutation"));
             withSharedLock(shared, () -> config.getLoadedConfig().config().set("advertiseDedicatedServerToLan", true),
                     () -> { deferredSnapshot(observer, snapshot, binding); return null; });
-            unavailable(snapshot.invoke(observer, binding), "silent-mutation");
+            unavailable(readSnapshot, "silent-mutation");
             config.getLoadedConfig().config().set("advertiseDedicatedServerToLan", false);
-            unavailable(snapshot.invoke(observer, binding), "silent-mutation-reverted");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            observed(snapshot.invoke(observer, binding), digest(changed));
+            unavailable(readSnapshot, "silent-mutation-reverted");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> observed(readSnapshot, digest(changed), "accepted-before-server-clear"));
             // Pinned handleServerStopped clears currentServer before unloading.
             // A previously queued real watcher may still accept another value;
             // it must not bind that acceptance back to the stopped server.
             current.set(null, null);
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            unavailable(snapshot.invoke(observer, binding), "accepted-without-current-server");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> { unavailable(readSnapshot, "accepted-without-current-server"); return null; });
             Lock held = (Lock) configLock.get(config);
             held.lock();
             try {
@@ -185,7 +192,7 @@ public final class ServerConfigProbe {
                 require(config.getLoadedConfig() == null && !spec.isLoaded() && unloading.get() == 2, "final unload preserved");
             } finally { held.unlock(); }
             drainWatcher(root);
-            unavailable(snapshot.invoke(observer, binding), "final-unload");
+            unavailable(readSnapshot, "final-unload");
         } finally {
             if (config.getLoadedConfig() != null) tracker.unloadConfigs(ModConfig.Type.SERVER);
             current.set(null, previous);
@@ -198,6 +205,8 @@ public final class ServerConfigProbe {
         result.put("correctedDigest", digest(values(true, false, false, "neoforge:default_handler", true)));
         result.put("reloadedDigest", digest(values(false, true, true, "fixture:custom_handler", false)));
         result.put("generations", java.util.List.of(firstGeneration, correctedGeneration, reloadGeneration, recoveredGeneration));
+        result.put("snapshotWait", snapshotWait); result.put("snapshotWaitContract", snapshotWaitContract);
+        result.put("manualAcceptanceLock", manualAcceptanceLock);
         for (String key : java.util.List.of("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
                 "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved", "directCallbackRefused",
                 "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates", "independentFromCommon",
@@ -207,6 +216,110 @@ public final class ServerConfigProbe {
                 "closureDuringContentionRevokes", "mutationDuringContentionInvalidates")) result.put(key, true);
         result.put("minecraftMainInvoked", false); result.put("worldOpened", false); result.put("serverThreadStarted", false);
         return result;
+    }
+
+    private static <T> T manualAcceptance(ReentrantLock lock, ModConfig config, Method setConfig,
+            Function<ModConfig, ModConfigEvent> event, Callable<T> assertion) throws Exception {
+        // ConfigWatcher.run owns this same outer lock around loadConfig. The
+        // original setConfig releases its inner hold before our returned hook.
+        // Manual fixture transitions must retain the watcher ownership boundary
+        // through both that hook and their first strict observation.
+        lock.lock();
+        try {
+            require(lock.isHeldByCurrentThread(), "manual SERVER acceptance owns the genuine shared mod lock");
+            Object loaded = config.getLoadedConfig();
+            setConfig.invoke(config, loaded, event);
+            return assertion.call();
+        } finally { lock.unlock(); }
+    }
+
+    private static Map<String, Object> manualAcceptanceWithContender(ReentrantLock lock, ModConfig config,
+            Method setConfig, Callable<Object> capture, String expectedDigest) throws Exception {
+        CountDownLatch observed = new CountDownLatch(1), acquired = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger nonNullSamples = new AtomicInteger();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        String phase = "recovered-after-event-failure-with-queued-lock-contender";
+        Thread contender = new Thread(() -> {
+            lock.lock();
+            try {
+                require(observed.getCount() == 0, "contender cannot acquire before strict observation at " + phase);
+                acquired.countDown();
+                require(release.await(5, TimeUnit.SECONDS), "owned contender released at " + phase);
+            } catch (Throwable error) { failure.set(error); acquired.countDown(); }
+            finally { lock.unlock(); }
+        }, "owned-SERVER-manual-acceptance-contender");
+        contender.setDaemon(true);
+        Function<ModConfig, ModConfigEvent> event = current -> {
+            contender.start();
+            try { await(() -> lock.hasQueuedThread(contender), "actual contender queued during acceptance at " + phase); }
+            catch (Exception error) { throw new IllegalStateException("Cannot queue genuine lock contender at " + phase, error); }
+            return new ModConfigEvent.Reloading(current);
+        };
+        try {
+            Map<String, Object> accepted = manualAcceptance(lock, config, setConfig, event, () -> {
+                Map<String, Object> value = observed(() -> {
+                    Object snapshot = capture.call();
+                    if (snapshot != null) nonNullSamples.incrementAndGet();
+                    return snapshot;
+                }, expectedDigest, phase);
+                require(lock.isHeldByCurrentThread() && lock.getHoldCount() == 1 && lock.hasQueuedThread(contender)
+                        && acquired.getCount() == 1 && nonNullSamples.get() == 1,
+                        "manual outer lock protects first strict snapshot from an actual queued contender at " + phase);
+                observed.countDown();
+                return value;
+            });
+            require(acquired.await(5, TimeUnit.SECONDS) && failure.get() == null,
+                    "contender acquires only after the observed manual transition releases its lock at " + phase);
+            return Map.of("currentLoadedFetchedUnderLock", true, "contenderQueuedDuringAcceptance", true,
+                    "firstSnapshotUnderLock", true, "contenderAcquiredAfterObservation", true,
+                    "nonNullSamples", nonNullSamples.get(), "generation", accepted.get("generation"));
+        } finally {
+            release.countDown(); contender.join(6000);
+            require(!contender.isAlive() && failure.get() == null, "owned manual acceptance contender stopped at " + phase);
+        }
+    }
+
+    private static Map<String, Object> snapshotWaitAcrossSharedLock(Lock lock, Callable<Object> capture,
+            String expectedDigest, Map<String, Object> before) throws Exception {
+        CountDownLatch deferred = new CountDownLatch(1), completed = new CountDownLatch(1);
+        AtomicInteger nonNullSamples = new AtomicInteger();
+        AtomicReference<Map<String, Object>> after = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        String phase = "await-genuine-shared-lock-release";
+        Thread reader = new Thread(() -> {
+            try {
+                after.set(observed(() -> {
+                    Object value = capture.call();
+                    if (value == null) deferred.countDown(); else nonNullSamples.incrementAndGet();
+                    return value;
+                }, expectedDigest, phase));
+            } catch (Throwable error) { failure.set(error); }
+            finally { completed.countDown(); }
+        }, "owned-SERVER-deferred-snapshot-reader");
+        reader.setDaemon(true);
+        try {
+            // Hold the real shared FML lock until the helper has actually seen
+            // its null deferral. No sleep or watcher scheduling assumption.
+            lock.lock();
+            try {
+                reader.start();
+                require(deferred.await(5, TimeUnit.SECONDS) && failure.get() == null,
+                        "snapshot helper observed actual shared-lock deferral at " + phase);
+                require(completed.getCount() == 1 && nonNullSamples.get() == 0,
+                        "snapshot helper cannot complete before shared-lock release at " + phase);
+            } finally { lock.unlock(); }
+            require(completed.await(5, TimeUnit.SECONDS), "snapshot helper completed after shared-lock release at " + phase);
+            if (failure.get() != null) throw new AssertionError("snapshot helper failed at " + phase, failure.get());
+            require(before.equals(after.get()) && nonNullSamples.get() == 1,
+                    "first non-null snapshot preserves accepted digest and generation at " + phase);
+            return Map.of("lockHeldNullObserved", true, "completedBeforeRelease", false,
+                    "nonNullSamples", nonNullSamples.get(), "generationBefore", before.get("generation"),
+                    "generationAfter", after.get().get("generation"));
+        } finally {
+            if (reader.isAlive()) reader.interrupt();
+            reader.join(6000);
+            require(!reader.isAlive(), "owned snapshot helper reader stopped at " + phase);
+        }
     }
 
     private static void withSharedLock(Lock lock, Runnable mutation, Callable<Void> reader) throws Exception {
@@ -273,19 +386,87 @@ public final class ServerConfigProbe {
         require(result != null, "production SERVER observer exists");
         return result;
     }
-    private static Map<String, Object> observed(Object snapshot, String expected) throws Exception {
+    /** A null is only a busy-lock deferral; every non-null state is final for this assertion. */
+    private static Object awaitSnapshot(Callable<Object> capture, String phase) throws Exception {
+        return awaitSnapshot(capture, phase, TimeUnit.SECONDS.toNanos(20));
+    }
+    private static Object awaitSnapshot(Callable<Object> capture, String phase, long timeoutNanos) throws Exception {
+        long deadline = System.nanoTime() + timeoutNanos;
+        while (true) {
+            Object value;
+            try { value = capture.call(); }
+            catch (Exception error) { throw new AssertionError("SERVER snapshot capture failed at " + phase, error); }
+            if (value != null) return value;
+            require(System.nanoTime() < deadline, "SERVER snapshot remained deferred at " + phase);
+            Thread.sleep(25);
+        }
+    }
+    private static Map<String, Object> observed(Callable<Object> capture, String expected, String phase) throws Exception {
+        Object snapshot = awaitSnapshot(capture, phase);
         String status = (String) snapshot.getClass().getMethod("status").invoke(snapshot);
         Object generation = snapshot.getClass().getMethod("generation").invoke(snapshot);
         String digest = (String) snapshot.getClass().getMethod("digest").invoke(snapshot);
         require(status.equals("observed") && generation instanceof Long number && number > 0 && expected.equals(digest),
-                "production accepted SERVER values digest and generation");
+                "production accepted SERVER values digest and generation at " + phase + ": " + snapshot);
         return Map.of("status", status, "generation", generation, "digest", digest);
     }
+    private static void unavailable(Callable<Object> capture, String phase) throws Exception {
+        unavailable(awaitSnapshot(capture, phase), phase);
+    }
     private static void unavailable(Object snapshot, String phase) throws Exception {
-        require(snapshot.getClass().getMethod("status").invoke(snapshot).equals("unavailable")
+        require(snapshot != null && snapshot.getClass().getMethod("status").invoke(snapshot).equals("unavailable")
                 && snapshot.getClass().getMethod("generation").invoke(snapshot) == null
                 && snapshot.getClass().getMethod("digest").invoke(snapshot) == null,
                 "SERVER proof unavailable at " + phase + ": " + snapshot);
+    }
+    private static Map<String, Object> snapshotWaitContract() throws Exception {
+        var constructor = Class.forName("blockharbor.execution.world.bridge.ServerConfigState$Snapshot", false, null)
+                .getConstructor(String.class, Long.class, String.class);
+        String digest = "a".repeat(64);
+        Object valid = constructor.newInstance("observed", 1L, digest);
+        Object unavailable = constructor.newInstance("unavailable", null, null);
+        AtomicInteger deferred = new AtomicInteger();
+        Map<String, Object> result = observed(() -> deferred.incrementAndGet() <= 2 ? null : valid,
+                digest, "helper-null-deferral");
+        require(deferred.get() == 3 && result.get("generation").equals(1L), "helper retries only the two null samples");
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("nullSamplesBeforeResult", deferred.get() - 1);
+        for (var entry : Map.of("unavailableAttempts", unavailable,
+                "digestMismatchAttempts", constructor.newInstance("observed", 1L, "b".repeat(64))).entrySet()) {
+            AtomicInteger samples = new AtomicInteger();
+            String phase = "helper-first-non-null-" + entry.getKey();
+            evidence.put(entry.getKey(), rejectedFirstSample(() -> observed(
+                    () -> samples.incrementAndGet() == 1 ? entry.getValue() : valid, digest, phase), samples, phase));
+        }
+        AtomicInteger generation = new AtomicInteger();
+        Object differentGeneration = constructor.newInstance("observed", 2L, digest);
+        String generationPhase = "helper-first-non-null-generation-mismatch";
+        evidence.put("generationMismatchAttempts", rejectedFirstSample(() -> {
+            Map<String, Object> value = observed(() -> generation.incrementAndGet() == 1 ? differentGeneration : valid,
+                    digest, generationPhase);
+            require(value.get("generation").equals(1L), "same accepted generation required at " + generationPhase);
+            return null;
+        }, generation, generationPhase));
+        AtomicInteger unexpected = new AtomicInteger();
+        String unexpectedPhase = "helper-unavailable-rejects-observed";
+        evidence.put("unexpectedObservedAttempts", rejectedFirstSample(() -> {
+            unavailable(() -> unexpected.incrementAndGet() == 1 ? valid : unavailable, unexpectedPhase); return null;
+        }, unexpected, unexpectedPhase));
+        AtomicInteger timeout = new AtomicInteger();
+        String timeoutPhase = "helper-null-timeout";
+        evidence.put("nullTimeoutAttempts", rejectedFirstSample(() -> awaitSnapshot(
+                () -> { timeout.incrementAndGet(); return null; }, timeoutPhase, 0), timeout, timeoutPhase));
+        evidence.put("failurePhasePreserved", true);
+        return evidence;
+    }
+    private static int rejectedFirstSample(Callable<?> assertion, AtomicInteger samples, String phase) throws Exception {
+        try { assertion.call(); }
+        catch (AssertionError expected) {
+            require(samples.get() == 1 && expected.getMessage().contains(phase),
+                    "helper rejects the first non-null mismatch or bounded null timeout with phase " + phase);
+            return samples.get();
+        }
+        throw new AssertionError("helper accepted or retried a terminal mismatch at " + phase);
     }
     private static Map<String, Object> values(boolean block, boolean entity, boolean ladder, String permission, boolean lan) {
         Map<String, Object> result = new LinkedHashMap<>();

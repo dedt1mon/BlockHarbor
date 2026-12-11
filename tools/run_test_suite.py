@@ -13,17 +13,36 @@ sys.path.insert(0, str(ROOT))
 
 
 class TimedResult(unittest.TextTestResult):
+    watchdog_timeout = 180
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.durations = []
 
+    def _reset_watchdog(self):
+        # Diagnose stalled discovery/tests/fixtures, not the age of a healthy
+        # suite. A periodic dump can otherwise race live worker frame cleanup.
+        faulthandler.dump_traceback_later(self.watchdog_timeout, repeat=True)
+
+    def startTestRun(self):
+        super().startTestRun()
+        self._reset_watchdog()
+
+    def stopTestRun(self):
+        faulthandler.cancel_dump_traceback_later()
+        super().stopTestRun()
+
     def startTest(self, test):
         self.started = time.monotonic()
+        self._reset_watchdog()
         super().startTest(test)
 
     def stopTest(self, test):
+        faulthandler.cancel_dump_traceback_later()
         self.durations.append({"test": test.id(), "seconds": round(time.monotonic() - self.started, 4)})
         super().stopTest(test)
+        # Keep the next class/module fixture covered between individual cases.
+        self._reset_watchdog()
 
 
 def main():
@@ -31,10 +50,12 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts" / "tests.json")
     args = parser.parse_args()
     faulthandler.enable()
-    faulthandler.dump_traceback_later(180, repeat=True)
-    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
-    result = unittest.TextTestRunner(verbosity=2, resultclass=TimedResult).run(suite)
-    faulthandler.cancel_dump_traceback_later()
+    faulthandler.dump_traceback_later(TimedResult.watchdog_timeout, repeat=True)
+    try:
+        suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
+        result = unittest.TextTestRunner(verbosity=2, resultclass=TimedResult).run(suite)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
     # unittest records each failed subTest and can additionally report a cleanup
     # error for its parent. Count passing test cases by distinct parent identity,
     # rather than subtracting those records several times from testsRun.

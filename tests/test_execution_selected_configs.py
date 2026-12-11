@@ -267,4 +267,85 @@ class SelectedConsumerRegressionGateTests(unittest.TestCase):
             with self.subTest(changes=changes),self.assertRaises(AssertionError):
                 self.verifier._lock_contention({**self.contention,**changes},self.snapshots)
 
+    def manual_evidence(self):
+        snapshots=copy.deepcopy(self.snapshots)
+        for index,(phase,value) in enumerate(snapshots.items()):
+            generation=10 if phase=='initial' else 16 if phase=='failure' else 17
+            status='unavailable' if phase=='failure' else 'observed'
+            digest=None if phase=='failure' else self.verifier._number_digest(11 if phase=='initial' else 55)
+            value['sequence']=1 if index==0 else 5+5*index
+            value['generation']=max(11,generation+1)
+            for row in (value['entries'][0],value['registrations'][1]):
+                row.update(generation=generation,status=status,valuesDigest=digest)
+            evidence.validate_receipt(value,self.info,100)
+        control={'scope':'owned-common-after-genuine-save-correction-parser-recovery',
+            'freshBarrierDirectory':True,'sameFileSystem':True,'watchRemovedBeforeBarrierWrite':True,
+            'barrierCallbacksBeforeWrite':0,'actualBarrierCallbackCompleted':True,'barrierWatchRemoved':True,
+            'waitedOutsideSharedModLock':True,'parserRecoveryGeneration':14,'stableGeneration':15,
+            'mutationGeneration':15,'revertGeneration':15,'failureGeneration':16,'recoveryGeneration':17,
+            'boundarySequence':4,'mutationSequence':5,'revertSequenceBefore':5,'revertSequenceAfter':6,
+            'failureSequence':10,'recoverySequence':11,'stableDigest':self.verifier._number_digest(7),
+            'recoveryDigest':self.verifier._number_digest(55),'reloadEventsAtBoundary':4,'manualReloadEvents':1,
+            'reloadEventsAfterManualPhases':5,'unexpectedReloadEvents':0,
+            'failureCallbacksUnderOuterLock':1,'recoveryCallbacksUnderOuterLock':1,'receiptWaitsOutsideSharedModLock':True}
+        return control,[10,12,13],snapshots
+
+    def test_quiescent_common_negatives_bind_exact_fresh_generations_and_values(self):
+        control,generations,snapshots=self.manual_evidence()
+        self.verifier._common_manual_phases(control,generations,snapshots,self.contention)
+        control.update(reloadEventsAtBoundary=5,reloadEventsAfterManualPhases=6)
+        self.verifier._common_manual_phases(control,generations,snapshots,self.contention)
+
+    def test_common_quiescence_requires_real_callback_and_only_owned_watch(self):
+        control,generations,snapshots=self.manual_evidence()
+        for field,altered in (('scope','all-file-watchers'),('freshBarrierDirectory',False),('sameFileSystem',False),
+                ('watchRemovedBeforeBarrierWrite',False),('barrierCallbacksBeforeWrite',1),('barrierCallbacksBeforeWrite',False),
+                ('actualBarrierCallbackCompleted',False),('barrierWatchRemoved',False),('waitedOutsideSharedModLock',False),
+                ('receiptWaitsOutsideSharedModLock',False),('failureCallbacksUnderOuterLock',0),('recoveryCallbacksUnderOuterLock',True)):
+            with self.subTest(field=field,altered=altered),self.assertRaisesRegex(AssertionError,'COMMON manual'):
+                self.verifier._common_manual_phases({**control,field:altered},generations,snapshots,self.contention)
+        missing=copy.deepcopy(control);missing.pop('actualBarrierCallbackCompleted')
+        with self.assertRaises(AssertionError):self.verifier._common_manual_phases(missing,generations,snapshots,self.contention)
+
+    def test_common_negative_generations_cannot_advance_or_reuse_stale_failure(self):
+        control,generations,snapshots=self.manual_evidence()
+        for field,altered in (('parserRecoveryGeneration',13),('stableGeneration',13),('mutationGeneration',16),
+                ('revertGeneration',16),('failureGeneration',15),('recoveryGeneration',16),('stableGeneration',True),
+                ('stableDigest',self.verifier._number_digest(44)),('recoveryDigest',self.verifier._number_digest(7))):
+            with self.subTest(field=field,altered=altered),self.assertRaises(AssertionError):
+                self.verifier._common_manual_phases({**control,field:altered},generations,snapshots,self.contention)
+        for altered in ([10,12,12],[10,13,12],[True,12,13],[10,12]):
+            with self.subTest(generations=altered),self.assertRaises(AssertionError):
+                self.verifier._common_manual_phases(control,altered,snapshots,self.contention)
+
+    def test_common_negative_receipts_need_forward_heartbeat_progress(self):
+        control,generations,snapshots=self.manual_evidence()
+        for field,altered in (('boundarySequence',3),('mutationSequence',4),('revertSequenceAfter',5),
+                ('failureSequence',6),('recoverySequence',10),('recoverySequence',16),('revertSequenceBefore',True)):
+            with self.subTest(field=field,altered=altered),self.assertRaises(AssertionError):
+                self.verifier._common_manual_phases({**control,field:altered},generations,snapshots,self.contention)
+        snapshots['failure']['sequence']=9
+        with self.assertRaises(AssertionError):self.verifier._common_manual_phases(control,generations,snapshots,self.contention)
+
+    def test_common_controls_must_match_failed_and_recovered_actual_receipts(self):
+        control,generations,snapshots=self.manual_evidence()
+        for phase,changes in [('initial',{'generation':9}),('failure',{'generation':15}),
+                ('failure',{'status':'observed','valuesDigest':self.verifier._number_digest(7)})]:
+            candidate=copy.deepcopy(snapshots);candidate[phase]['entries'][0].update(changes)
+            with self.subTest(phase=phase,changes=changes),self.assertRaises(AssertionError):
+                self.verifier._common_manual_phases(control,generations,candidate,self.contention)
+        for phase in self.verifier.PHASES[2:]:
+            for changes in ({'generation':16},{'valuesDigest':self.verifier._number_digest(7)},{'status':'unavailable','valuesDigest':None}):
+                candidate=copy.deepcopy(snapshots);candidate[phase]['entries'][0].update(changes)
+                with self.subTest(phase=phase,changes=changes),self.assertRaises(AssertionError):
+                    self.verifier._common_manual_phases(control,generations,candidate,self.contention)
+
+    def test_common_manual_phases_reject_extra_watcher_events(self):
+        control,generations,snapshots=self.manual_evidence()
+        for field,altered in (('reloadEventsAtBoundary',0),('reloadEventsAtBoundary',True),
+                ('reloadEventsAtBoundary',9_007_199_254_740_991),('manualReloadEvents',2),
+                ('reloadEventsAfterManualPhases',6),('unexpectedReloadEvents',1),('unexpectedReloadEvents',False)):
+            with self.subTest(field=field,altered=altered),self.assertRaises(AssertionError):
+                self.verifier._common_manual_phases({**control,field:altered},generations,snapshots,self.contention)
+
 if __name__=='__main__':unittest.main()

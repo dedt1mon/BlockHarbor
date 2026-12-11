@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import net.neoforged.bus.api.BusBuilder;
@@ -106,10 +107,6 @@ public final class SelectedConfigProbe {
         await(()->number(common)==44&&observed(0)&&generation(0)>commonFirst,"actual selected save/watch acceptance");
         long saved=generation(0);
         require(Files.readString(work(0)).contains("44")&&!Files.readString(instance.resolve("config/owned-common.toml")).contains("44"),"original-save-and-watcher-stay-private");
-        common.getLoadedConfig().config().set("value",45);
-        await(()->status(0).equals("unavailable"),"silent accepted-tree mutation invalidation");
-        common.getLoadedConfig().config().set("value",44);Thread.sleep(1200);
-        require(status(0).equals("unavailable"),"same-generation-revert-cannot-revive");
         Files.writeString(work(0),"value = \"wrong-type\"\n",StandardCharsets.UTF_8);
         await(()->number(common)==7&&observed(0)&&generation(0)>saved,"genuine spec correction accepted");
         require(Files.readString(work(0)).contains("7"),"genuine-spec-correction-written-by-fml");
@@ -117,17 +114,72 @@ public final class SelectedConfigProbe {
         Files.writeString(work(0),"value = [\n",StandardCharsets.UTF_8);
         await(()->number(common)==7&&observed(0)&&generation(0)>corrected,"genuine parser error recovery accepts corrected defaults");
         require(Files.readString(work(0)).contains("7"),"genuine-parser-recovery-correction-preserved");
-        drain();Thread.sleep(1200);
+        long parserGeneration=generation(0);
+        // All real watcher/save/correction paths are proven before the manual
+        // negatives. A later real acceptance would legitimately supersede a
+        // deliberate in-memory mutation or a failed fixture callback.
+        ReentrantLock commonLock=configLock(common);
+        Map<String,Object> manualPhases=quiesceCommonWatcher(work(0),commonLock);
+        JsonObject stable=nextReceipt(report().get("sequence").getAsLong(),"stable post-watcher COMMON heartbeat");
+        JsonObject stableEntry=stable.getAsJsonArray("entries").get(0).getAsJsonObject();
+        long stableGeneration=stableEntry.get("generation").getAsLong();
+        control(stableEntry.get("status").getAsString().equals("observed")&&stableGeneration>=parserGeneration&&parserGeneration>corrected&&number(common)==7,
+                "post-watcher baseline retains genuine corrected parser recovery");
+        int reloadsAtBoundary=reloading.get();
+        control(reloadsAtBoundary>0,"genuine COMMON watcher reloads precede manual negative phases");
+        manualPhases.put("parserRecoveryGeneration",parserGeneration);manualPhases.put("stableGeneration",stableGeneration);
+        manualPhases.put("boundarySequence",stable.get("sequence").getAsLong());
+        manualPhases.put("stableDigest",stableEntry.get("valuesDigest").getAsString());
+        manualPhases.put("reloadEventsAtBoundary",reloadsAtBoundary);
+        commonLock.lock();try {common.getLoadedConfig().config().set("value",45);}finally {commonLock.unlock();}
+        await(()->status(0).equals("unavailable"),"silent accepted-tree mutation invalidation");
+        JsonObject mutated=report(),mutatedEntry=mutated.getAsJsonArray("entries").get(0).getAsJsonObject();
+        control(mutatedEntry.get("status").getAsString().equals("unavailable")&&mutatedEntry.get("generation").getAsLong()==stableGeneration,
+                "silent mutation invalidates only its accepted generation");
+        manualPhases.put("mutationGeneration",mutatedEntry.get("generation").getAsLong());
+        manualPhases.put("mutationSequence",mutated.get("sequence").getAsLong());
+        commonLock.lock();try {common.getLoadedConfig().config().set("value",7);}finally {commonLock.unlock();}
+        long revertSequence=report().get("sequence").getAsLong();
+        JsonObject reverted=nextReceipt(revertSequence,"post-revert COMMON heartbeat");
+        JsonObject revertedEntry=reverted.getAsJsonArray("entries").get(0).getAsJsonObject();
+        require(revertedEntry.get("status").getAsString().equals("unavailable")
+                &&revertedEntry.get("generation").getAsLong()==stableGeneration,"same-generation-revert-cannot-revive");
+        manualPhases.put("revertGeneration",revertedEntry.get("generation").getAsLong());
+        manualPhases.put("revertSequenceBefore",revertSequence);manualPhases.put("revertSequenceAfter",reverted.get("sequence").getAsLong());
         Method load=ConfigTracker.class.getDeclaredMethod("loadConfig",ModConfig.class,Path.class,Function.class);load.setAccessible(true);
         RuntimeException failure=new IllegalStateException("owned selected config event-factory failure");
+        AtomicInteger failedCallbacks=new AtomicInteger(),recoveredCallbacks=new AtomicInteger();
         try {
-            load.invoke(null,common,work(0),(Function<ModConfig,ModConfigEvent>) ignored->{throw failure;});
+            manualLoad(commonLock,load,common,accepted->{
+                control(commonLock.isHeldByCurrentThread()&&commonLock.getHoldCount()==2,"manual failure retains the genuine outer FML lock");
+                failedCallbacks.incrementAndGet();throw failure;
+            });
             throw new AssertionError("Expected original callback failure");
         }catch(InvocationTargetException error) {require(error.getCause()==failure,"original-fml-callback-exception-identity-preserved");}
-        await(()->status(0).equals("unavailable"),"failed actual acceptance invalidated receipt");
-        snapshots.put("failure",report());
+        control(!commonLock.isHeldByCurrentThread(),"failed acceptance releases FML lock before receipt wait");
+        JsonObject failed=nextCommonGeneration(stableGeneration,"fresh failed COMMON acceptance receipt");
+        JsonObject failedEntry=failed.getAsJsonArray("entries").get(0).getAsJsonObject();
+        control(failedEntry.get("status").getAsString().equals("unavailable"),"first fresh failed acceptance is unavailable");
+        long failedGeneration=failedEntry.get("generation").getAsLong();
+        manualPhases.put("failureSequence",failed.get("sequence").getAsLong());
+        snapshots.put("failure",failed);
         Files.writeString(work(0),"value = 55\n",StandardCharsets.UTF_8);
-        await(()->number(common)==55&&observed(0)&&generation(0)>corrected,"new-success-recovers-after-callback-failure");
+        manualLoad(commonLock,load,common,accepted->{
+            control(commonLock.isHeldByCurrentThread()&&commonLock.getHoldCount()==2,"manual recovery retains the genuine outer FML lock");
+            recoveredCallbacks.incrementAndGet();return new ModConfigEvent.Reloading(accepted);
+        });
+        control(!commonLock.isHeldByCurrentThread(),"recovery releases FML lock before receipt wait");
+        JsonObject recovered=nextCommonGeneration(failedGeneration,"fresh successful COMMON acceptance after failure");
+        JsonObject recoveredEntry=recovered.getAsJsonArray("entries").get(0).getAsJsonObject();
+        control(number(common)==55&&recoveredEntry.get("status").getAsString().equals("observed"),"new-success-recovers-after-callback-failure");
+        control(failedCallbacks.get()==1&&recoveredCallbacks.get()==1&&reloading.get()==reloadsAtBoundary+1,
+                "only the single explicit successful Reloading event follows COMMON watcher quiescence");
+        manualPhases.put("failureGeneration",failedGeneration);manualPhases.put("recoveryGeneration",recoveredEntry.get("generation").getAsLong());
+        manualPhases.put("recoverySequence",recovered.get("sequence").getAsLong());
+        manualPhases.put("recoveryDigest",recoveredEntry.get("valuesDigest").getAsString());
+        manualPhases.put("failureCallbacksUnderOuterLock",failedCallbacks.get());manualPhases.put("recoveryCallbacksUnderOuterLock",recoveredCallbacks.get());
+        manualPhases.put("receiptWaitsOutsideSharedModLock",true);manualPhases.put("manualReloadEvents",recoveredCallbacks.get());
+        manualPhases.put("reloadEventsAfterManualPhases",reloading.get());manualPhases.put("unexpectedReloadEvents",reloading.get()-reloadsAtBoundary-recoveredCallbacks.get());
         require(reloading.get()>0&&loading.get()>=5,"original-loading-reloading-events-preserved");
 
         Class<?> lifecycle=Class.forName("net.neoforged.neoforge.server.ServerLifecycleHooks",true,loader);
@@ -171,7 +223,7 @@ public final class SelectedConfigProbe {
         result.put("fmlModule",ConfigTracker.class.getModule().getName());result.put("consumerModule",owner.getModule().getName());
         result.put("commonGenerations",List.of(commonFirst,saved,corrected));result.put("serverSeedGeneration",serverSeed);
         result.put("registryCount",6);result.put("selectedCount",4);
-        result.put("legacyCommonConfigured",legacy);result.put("receiptSnapshots",snapshots);result.put("lockContention",contention);
+        result.put("legacyCommonConfigured",legacy);result.put("receiptSnapshots",snapshots);result.put("lockContention",contention);result.put("commonManualPhases",manualPhases);
         Files.writeString(root.resolve("result.json"),new GsonBuilder().serializeNulls().create().toJson(result),StandardCharsets.UTF_8);
     }
     private static ModConfigSpec spec(){ModConfigSpec.Builder b=new ModConfigSpec.Builder();b.defineInRange("value",7,0,100);return b.build();}
@@ -256,7 +308,69 @@ public final class SelectedConfigProbe {
         Class<?> unsafe=Class.forName("sun.misc.Unsafe");Field field=unsafe.getDeclaredField("theUnsafe");field.setAccessible(true);
         return unsafe.getMethod("allocateInstance",Class.class).invoke(field.get(null),type);
     }
+    private static ReentrantLock configLock(ModConfig config)throws Exception {
+        Field field=ModConfig.class.getDeclaredField("lock");field.setAccessible(true);return (ReentrantLock)field.get(config);
+    }
+    private static void manualLoad(ReentrantLock lock,Method load,ModConfig config,
+            Function<ModConfig,ModConfigEvent> event)throws Exception {
+        // Real ConfigWatcher holds this outer lock across the complete load;
+        // the original setConfig's inner hold ends before observer callbacks.
+        lock.lock();try {load.invoke(null,config,work(0),event);}finally {lock.unlock();}
+    }
+    private static JsonObject nextReceipt(long sequence,String detail)throws Exception {
+        AtomicReference<JsonObject> result=new AtomicReference<>();
+        await(()->{
+            JsonObject value=report();
+            if(value.has("sequence")&&value.get("sequence").getAsLong()>sequence){result.set(value);return true;}
+            return false;
+        },detail);
+        return result.get();
+    }
+    private static JsonObject nextCommonGeneration(long generation,String detail)throws Exception {
+        AtomicReference<JsonObject> result=new AtomicReference<>();
+        await(()->{
+            JsonObject value=report();
+            if(value.has("entries")){
+                JsonObject entry=value.getAsJsonArray("entries").get(0).getAsJsonObject();
+                if(!entry.get("generation").isJsonNull()&&entry.get("generation").getAsLong()>generation){result.set(value);return true;}
+            }
+            return false;
+        },detail);
+        // The caller checks the first fresh generation, rather than waiting
+        // through an unexpected observed/unavailable result for a later one.
+        return result.get();
+    }
+    private static Map<String,Object> quiesceCommonWatcher(Path commonFile,ReentrantLock lock)throws Exception {
+        control(!lock.isHeldByCurrentThread(),"COMMON watcher quiescence waits outside the shared mod lock");
+        FileWatcher watcher=FileWatcher.defaultInstance();
+        Path directory=Files.createTempDirectory(root,"cw-"),barrier=directory.resolve("done.txt");
+        Files.writeString(barrier,"before-removal\n",StandardCharsets.US_ASCII);
+        control(barrier.getFileSystem()==commonFile.getFileSystem(),"COMMON and fresh barrier share their filesystem watcher");
+        CountDownLatch callback=new CountDownLatch(1);AtomicInteger callbacks=new AtomicInteger();
+        AtomicReference<Throwable> failure=new AtomicReference<>();
+        try {
+            watcher.addWatchFuture(barrier,()->{
+                try {
+                    control(Files.readString(barrier,StandardCharsets.US_ASCII).equals("after-removal\n"),"COMMON barrier reads the post-removal write");
+                    callbacks.incrementAndGet();
+                }catch(Throwable error){failure.compareAndSet(null,error);}finally {callback.countDown();}
+            }).get(10,TimeUnit.SECONDS);
+            watcher.removeWatchFuture(commonFile).get(10,TimeUnit.SECONDS);
+            control(callback.getCount()==1&&callbacks.get()==0&&failure.get()==null,"COMMON watch control messages cannot satisfy the callback barrier");
+            // Pinned NightConfig schedules all handlers of one filesystem on
+            // one thread with the same debounce delay. No new COMMON task can
+            // be scheduled after removal; this later callback drains old tasks.
+            Files.writeString(barrier,"after-removal\n",StandardCharsets.US_ASCII);
+            control(callback.await(10,TimeUnit.SECONDS)&&callbacks.get()>0&&failure.get()==null,"post-removal callback drains COMMON reloads");
+        }finally {watcher.removeWatchFuture(barrier).get(10,TimeUnit.SECONDS);}
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("scope","owned-common-after-genuine-save-correction-parser-recovery");result.put("barrierCallbacksBeforeWrite",0);
+        for(String key:List.of("freshBarrierDirectory","sameFileSystem","watchRemovedBeforeBarrierWrite",
+                "actualBarrierCallbackCompleted","barrierWatchRemoved","waitedOutsideSharedModLock"))result.put(key,true);
+        return result;
+    }
     private static void drain()throws Exception {Path barrier=root.resolve("watch-barrier");Files.writeString(barrier,"owned barrier");FileWatcher.defaultInstance().addWatchFuture(barrier,()->{}).get(10,TimeUnit.SECONDS);FileWatcher.defaultInstance().removeWatchFuture(barrier).get(10,TimeUnit.SECONDS);}
     private static void await(BooleanSupplier condition,String message)throws Exception {long end=System.nanoTime()+20_000_000_000L;while(!condition.getAsBoolean()){if(System.nanoTime()>end)throw new AssertionError(message+" receipt="+report());Thread.sleep(25);}}
+    private static void control(boolean value,String detail){if(!value)throw new AssertionError(detail);}
     private static void require(boolean value,String check){if(!value)throw new AssertionError(check);checks.add(check);}
 }

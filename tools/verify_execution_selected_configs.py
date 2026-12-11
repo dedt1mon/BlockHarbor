@@ -39,7 +39,7 @@ CHECKS=(
     'registry-counts-unselected-without-values','unselected-values-never-captured',
     'genuine-config-lock-shared-across-scopes','shared-config-lock-defers-whole-heartbeat',
     'unchanged-configs-preserved-after-lock-release','original-save-and-watcher-stay-private',
-    'same-generation-revert-cannot-revive','genuine-spec-correction-written-by-fml','genuine-parser-recovery-correction-preserved',
+    'genuine-spec-correction-written-by-fml','genuine-parser-recovery-correction-preserved','same-generation-revert-cannot-revive',
     'original-fml-callback-exception-identity-preserved','original-loading-reloading-events-preserved',
     'server-without-override-consumes-independent-seed','server-override-choice-and-source-mode-preserved',
     'old-world-proof-cannot-revive','fresh-current-world-bound-server-receipt',
@@ -102,6 +102,48 @@ def _lock_contention(value,snapshots):
     if (value['acceptedGenerationsBefore']!=value['acceptedGenerationsAfter']
             or value['acceptedGenerationsBefore']!=[row['generation'] for row in snapshots['initial']['registrations'][:4]]):
         raise AssertionError('Shared FML lock changed an accepted config generation')
+
+
+def _common_manual_phases(value,generations,snapshots,contention):
+    """Bind terminal negatives to a quiescent real watcher and fresh receipts."""
+    numbers=('parserRecoveryGeneration','stableGeneration','mutationGeneration','revertGeneration',
+             'failureGeneration','recoveryGeneration','boundarySequence','mutationSequence','revertSequenceBefore',
+             'revertSequenceAfter','failureSequence','recoverySequence','reloadEventsAtBoundary')
+    if (not isinstance(value,dict) or any(type(value.get(key)) is not int or not 1<=value[key]<=9_007_199_254_740_991
+                                        for key in numbers)
+            or not isinstance(generations,list) or len(generations)!=3
+            or any(type(number) is not int or not 1<=number<=9_007_199_254_740_991 for number in generations)):
+        raise AssertionError('COMMON manual phases lack exact watcher/generation evidence')
+    initial,saved,corrected=generations
+    parser,boundary,failed,recovered=(value[key] for key in
+                                    ('parserRecoveryGeneration','stableGeneration','failureGeneration','recoveryGeneration'))
+    if (not initial<saved<corrected<parser<=boundary<failed<recovered
+            or not contention['sequenceAfterRelease']<value['boundarySequence']<value['mutationSequence']
+                    <=value['revertSequenceBefore']<value['revertSequenceAfter']<value['failureSequence']<value['recoverySequence']
+                    <=snapshots['serverSeed']['sequence']
+            or value['reloadEventsAtBoundary']>9_007_199_254_740_990):
+        raise AssertionError('COMMON manual phases changed accepted generations or heartbeat order')
+    expected={key:value[key] for key in numbers}
+    expected.update(scope='owned-common-after-genuine-save-correction-parser-recovery',
+                    freshBarrierDirectory=True,sameFileSystem=True,watchRemovedBeforeBarrierWrite=True,
+                    barrierCallbacksBeforeWrite=0,actualBarrierCallbackCompleted=True,barrierWatchRemoved=True,
+                    waitedOutsideSharedModLock=True,mutationGeneration=boundary,revertGeneration=boundary,
+                    stableDigest=_number_digest(7),recoveryDigest=_number_digest(55),
+                    failureCallbacksUnderOuterLock=1,recoveryCallbacksUnderOuterLock=1,receiptWaitsOutsideSharedModLock=True,
+                    manualReloadEvents=1,reloadEventsAfterManualPhases=value['reloadEventsAtBoundary']+1,unexpectedReloadEvents=0)
+    if not reload._exact(value,expected):
+        raise AssertionError('COMMON manual phases lack a real callback barrier or exact locked transitions')
+    first=snapshots['initial']['entries'][0]
+    failure=snapshots['failure']['entries'][0]
+    if (first['status']!='observed' or first['generation']!=initial or first['valuesDigest']!=_number_digest(11)
+            or failure['status']!='unavailable' or failure['generation']!=failed or failure['valuesDigest'] is not None
+            or snapshots['failure']['sequence']!=value['failureSequence']):
+        raise AssertionError('COMMON manual phases do not match initial or fresh failed receipt')
+    for phase in PHASES[2:]:
+        entry=snapshots[phase]['entries'][0]
+        if (entry['status']!='observed' or entry['generation']!=recovered or entry['valuesDigest']!=_number_digest(55)
+                or snapshots[phase]['sequence']<value['recoverySequence']):
+            raise AssertionError('COMMON recovery did not remain the genuine accepted 55 value: '+phase)
 
 
 def _compile(java,work,upstream):
@@ -219,6 +261,7 @@ def verify(java,output,artifact_cache,runtime_java=None,runtime_artifact_cache=N
                     evidence.validate_receipt(snapshot,p['selectedInfo'],child.pid)
                 _stable_acceptance(snapshots)
                 _lock_contention(value.get('lockContention'),snapshots)
+                _common_manual_phases(value.get('commonManualPhases'),value.get('commonGenerations'),snapshots,value['lockContention'])
                 for name,status in (('initial','observed'),('failure','unavailable')):
                     if snapshots[name]['entries'][0]['status'] != status:
                         raise AssertionError('Actual selected acceptance/failure did not reach strict Python reader schema')

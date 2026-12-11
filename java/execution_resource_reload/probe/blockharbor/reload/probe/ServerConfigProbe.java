@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import net.neoforged.bus.api.BusBuilder;
@@ -64,6 +65,7 @@ public final class ServerConfigProbe {
         current.set(null, server);
         ConfigTracker tracker = new ConfigTracker();
         AtomicInteger loading = new AtomicInteger(), reloading = new AtomicInteger(), unloading = new AtomicInteger();
+        AtomicInteger manualReloading = new AtomicInteger();
         IEventBus bus = BusBuilder.builder().build();
         bus.addListener(ModConfigEvent.Loading.class, event -> loading.incrementAndGet());
         bus.addListener(ModConfigEvent.Reloading.class, event -> reloading.incrementAndGet());
@@ -74,7 +76,7 @@ public final class ServerConfigProbe {
         ModConfigSpec.Builder siblingBuilder = new ModConfigSpec.Builder(); siblingBuilder.define("ownedLock", true);
         ModConfig sibling = tracker.registerConfig(ModConfig.Type.COMMON, siblingBuilder.build(), container(bus), "owned-server-lock-common.toml");
         Field configLock = config.getClass().getDeclaredField("lock"); configLock.setAccessible(true);
-        Lock shared = (Lock) configLock.get(config);
+        ReentrantLock shared = (ReentrantLock) configLock.get(config);
         require(configLock.get(sibling) == shared, "original FML shares the real mod lock across COMMON and SERVER");
         Path base = instance.resolve("config"), world = instance.resolve("saves/config-fixture/serverconfig");
         Files.createDirectories(base); Files.createDirectories(world);
@@ -93,9 +95,13 @@ public final class ServerConfigProbe {
         setConfig.setAccessible(true);
         Method delegate = config.getClass().getDeclaredMethod("blockharbor$setConfig$original", loadedType, Function.class);
         require(delegate.isSynthetic() && java.lang.reflect.Modifier.isPrivate(delegate.getModifiers()), "real FML wrapper verified");
-        Function<ModConfig, ModConfigEvent> reload = ModConfigEvent.Reloading::new;
+        Function<ModConfig, ModConfigEvent> reload = accepted -> {
+            manualReloading.incrementAndGet();
+            return new ModConfigEvent.Reloading(accepted);
+        };
         long firstGeneration, correctedGeneration, reloadGeneration, recoveredGeneration;
-        Map<String, Object> snapshotWaitContract = snapshotWaitContract(), snapshotWait;
+        Map<String, Object> snapshotWaitContract = snapshotWaitContract(), snapshotWait, manualAcceptanceLock;
+        Map<String, Object> watcherQuiescence;
         try {
             tracker.loadConfigs(ModConfig.Type.SERVER, base, world);
             require(config.getFullPath().equals(ordinary) && config.getLoadedConfig().config().valueMap().equals(baseValues),
@@ -130,7 +136,14 @@ public final class ServerConfigProbe {
             Files.writeString(override, toml(changed), StandardCharsets.UTF_8);
             await(() -> config.getLoadedConfig() != before && reloading.get() > 0
                     && config.getLoadedConfig().config().valueMap().equals(changed), "actual watcher did not accept modified SERVER values");
-            drainWatcher(root);
+            // Keep the real watcher acceptance proof above. Later negative
+            // phases require no intervening new acceptance, so remove only this
+            // owned SERVER watch and drain its already scheduled callbacks.
+            watcherQuiescence = quiesceServerWatcher(root, override, shared);
+            int reloadsAtBoundary = reloading.get();
+            require(reloadsAtBoundary > 0 && manualReloading.get() == 0, "genuine watcher reload precedes manual fixture phases");
+            watcherQuiescence.put("actualWatcherReloadBeforeRemoval", true);
+            watcherQuiescence.put("reloadEventsAtBoundary", reloadsAtBoundary);
             reloadGeneration = ((Number) observed(readSnapshot, digest(changed), "watcher-reload").get("generation")).longValue();
             require(reloadGeneration > correctedGeneration && Boolean.FALSE.equals(get.invoke(ladder)),
                     "accepted values do not claim worldRestart cached effects");
@@ -147,40 +160,43 @@ public final class ServerConfigProbe {
             snapshotWait = snapshotWaitAcrossSharedLock(shared, readSnapshot, digest(changed), beforeContention);
             RuntimeException failure = new RuntimeException("owned-SERVER-event-failure");
             Function<ModConfig, ModConfigEvent> fail = ignored -> { throw failure; };
+            shared.lock();
             try {
-                setConfig.invoke(config, config.getLoadedConfig(), fail);
-                throw new AssertionError("Original event failure disappeared");
-            } catch (InvocationTargetException expected) {
-                require(expected.getCause() == failure, "original same failure object preserved");
-            }
-            unavailable(readSnapshot, "failed-event");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            recoveredGeneration = ((Number) observed(readSnapshot, digest(changed), "recovered-after-event-failure").get("generation")).longValue();
+                try {
+                    setConfig.invoke(config, config.getLoadedConfig(), fail);
+                    throw new AssertionError("Original event failure disappeared");
+                } catch (InvocationTargetException expected) {
+                    require(expected.getCause() == failure, "original same failure object preserved");
+                }
+                unavailable(readSnapshot, "failed-event");
+            } finally { shared.unlock(); }
+            manualAcceptanceLock = manualAcceptanceWithContender(shared, config, setConfig, reload, readSnapshot, digest(changed));
+            recoveredGeneration = ((Number) manualAcceptanceLock.get("generation")).longValue();
             require(recoveredGeneration > reloadGeneration, "actual successful acceptance recovers after failure");
             unavailable(() -> snapshot.invoke(observer, wrong), "different-server");
             unavailable(readSnapshot, "old-server-after-switch");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            observed(readSnapshot, digest(changed), "accepted-before-close");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> observed(readSnapshot, digest(changed), "accepted-before-close"));
             withSharedLock(shared, () -> { }, () -> {
                 unavailable(snapshot.invoke(observer, none), "closed-world-while-lock-busy");
                 unavailable(snapshot.invoke(observer, binding), "closed-world-cannot-revive-while-lock-busy"); return null;
             });
             unavailable(readSnapshot, "reopened-without-new-acceptance");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            observed(readSnapshot, digest(changed), "accepted-before-silent-mutation");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> observed(readSnapshot, digest(changed), "accepted-before-silent-mutation"));
             withSharedLock(shared, () -> config.getLoadedConfig().config().set("advertiseDedicatedServerToLan", true),
                     () -> { deferredSnapshot(observer, snapshot, binding); return null; });
             unavailable(readSnapshot, "silent-mutation");
             config.getLoadedConfig().config().set("advertiseDedicatedServerToLan", false);
             unavailable(readSnapshot, "silent-mutation-reverted");
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            observed(readSnapshot, digest(changed), "accepted-before-server-clear");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> observed(readSnapshot, digest(changed), "accepted-before-server-clear"));
             // Pinned handleServerStopped clears currentServer before unloading.
             // A previously queued real watcher may still accept another value;
             // it must not bind that acceptance back to the stopped server.
             current.set(null, null);
-            setConfig.invoke(config, config.getLoadedConfig(), reload);
-            unavailable(readSnapshot, "accepted-without-current-server");
+            manualAcceptance(shared, config, setConfig, reload,
+                    () -> { unavailable(readSnapshot, "accepted-without-current-server"); return null; });
             Lock held = (Lock) configLock.get(config);
             held.lock();
             try {
@@ -189,6 +205,13 @@ public final class ServerConfigProbe {
             } finally { held.unlock(); }
             drainWatcher(root);
             unavailable(readSnapshot, "final-unload");
+            int manualEvents = manualReloading.get(), finalReloads = reloading.get();
+            require(manualEvents == 5 && finalReloads == reloadsAtBoundary + manualEvents,
+                    "only the five explicit manual Reloading events occur after SERVER watcher quiescence: boundary="
+                            + reloadsAtBoundary + ", manual=" + manualEvents + ", total=" + finalReloads);
+            watcherQuiescence.put("manualReloadEvents", manualEvents);
+            watcherQuiescence.put("reloadEventsAfterManualPhases", finalReloads);
+            watcherQuiescence.put("unexpectedReloadEvents", finalReloads - reloadsAtBoundary - manualEvents);
         } finally {
             if (config.getLoadedConfig() != null) tracker.unloadConfigs(ModConfig.Type.SERVER);
             current.set(null, previous);
@@ -202,6 +225,8 @@ public final class ServerConfigProbe {
         result.put("reloadedDigest", digest(values(false, true, true, "fixture:custom_handler", false)));
         result.put("generations", java.util.List.of(firstGeneration, correctedGeneration, reloadGeneration, recoveredGeneration));
         result.put("snapshotWait", snapshotWait); result.put("snapshotWaitContract", snapshotWaitContract);
+        result.put("manualAcceptanceLock", manualAcceptanceLock);
+        result.put("watcherQuiescence", watcherQuiescence);
         for (String key : java.util.List.of("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
                 "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved", "directCallbackRefused",
                 "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates", "independentFromCommon",
@@ -211,6 +236,67 @@ public final class ServerConfigProbe {
                 "closureDuringContentionRevokes", "mutationDuringContentionInvalidates")) result.put(key, true);
         result.put("minecraftMainInvoked", false); result.put("worldOpened", false); result.put("serverThreadStarted", false);
         return result;
+    }
+
+    private static <T> T manualAcceptance(ReentrantLock lock, ModConfig config, Method setConfig,
+            Function<ModConfig, ModConfigEvent> event, Callable<T> assertion) throws Exception {
+        // ConfigWatcher.run owns this same outer lock around loadConfig. The
+        // original setConfig releases its inner hold before our returned hook.
+        // Manual fixture transitions must retain the watcher ownership boundary
+        // through both that hook and their first strict observation.
+        lock.lock();
+        try {
+            require(lock.isHeldByCurrentThread(), "manual SERVER acceptance owns the genuine shared mod lock");
+            Object loaded = config.getLoadedConfig();
+            setConfig.invoke(config, loaded, event);
+            return assertion.call();
+        } finally { lock.unlock(); }
+    }
+
+    private static Map<String, Object> manualAcceptanceWithContender(ReentrantLock lock, ModConfig config,
+            Method setConfig, Function<ModConfig, ModConfigEvent> reload, Callable<Object> capture, String expectedDigest) throws Exception {
+        CountDownLatch observed = new CountDownLatch(1), acquired = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger nonNullSamples = new AtomicInteger();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        String phase = "recovered-after-event-failure-with-queued-lock-contender";
+        Thread contender = new Thread(() -> {
+            lock.lock();
+            try {
+                require(observed.getCount() == 0, "contender cannot acquire before strict observation at " + phase);
+                acquired.countDown();
+                require(release.await(5, TimeUnit.SECONDS), "owned contender released at " + phase);
+            } catch (Throwable error) { failure.set(error); acquired.countDown(); }
+            finally { lock.unlock(); }
+        }, "owned-SERVER-manual-acceptance-contender");
+        contender.setDaemon(true);
+        Function<ModConfig, ModConfigEvent> event = current -> {
+            contender.start();
+            try { await(() -> lock.hasQueuedThread(contender), "actual contender queued during acceptance at " + phase); }
+            catch (Exception error) { throw new IllegalStateException("Cannot queue genuine lock contender at " + phase, error); }
+            return reload.apply(current);
+        };
+        try {
+            Map<String, Object> accepted = manualAcceptance(lock, config, setConfig, event, () -> {
+                Map<String, Object> value = observed(() -> {
+                    Object snapshot = capture.call();
+                    if (snapshot != null) nonNullSamples.incrementAndGet();
+                    return snapshot;
+                }, expectedDigest, phase);
+                require(lock.isHeldByCurrentThread() && lock.getHoldCount() == 1 && lock.hasQueuedThread(contender)
+                        && acquired.getCount() == 1 && nonNullSamples.get() == 1,
+                        "manual outer lock protects first strict snapshot from an actual queued contender at " + phase);
+                observed.countDown();
+                return value;
+            });
+            require(acquired.await(5, TimeUnit.SECONDS) && failure.get() == null,
+                    "contender acquires only after the observed manual transition releases its lock at " + phase);
+            return Map.of("currentLoadedFetchedUnderLock", true, "contenderQueuedDuringAcceptance", true,
+                    "firstSnapshotUnderLock", true, "contenderAcquiredAfterObservation", true,
+                    "nonNullSamples", nonNullSamples.get(), "generation", accepted.get("generation"));
+        } finally {
+            release.countDown(); contender.join(6000);
+            require(!contender.isAlive() && failure.get() == null, "owned manual acceptance contender stopped at " + phase);
+        }
     }
 
     private static Map<String, Object> snapshotWaitAcrossSharedLock(Lock lock, Callable<Object> capture,
@@ -418,6 +504,47 @@ public final class ServerConfigProbe {
         values.forEach((key, value) -> text.append(key).append('=').append(value).append('\n'));
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.US_ASCII)));
     }
+    private static Map<String, Object> quiesceServerWatcher(Path root, Path serverFile, ReentrantLock lock) throws Exception {
+        require(!lock.isHeldByCurrentThread(), "SERVER watcher quiescence waits outside the shared mod lock");
+        FileWatcher watcher = FileWatcher.defaultInstance();
+        // This parent has never been watched. Creating its file before watch
+        // registration prevents an earlier creation event from faking a drain.
+        Path directory = Files.createTempDirectory(root, "sw-");
+        Path barrier = directory.resolve("done.txt");
+        Files.writeString(barrier, "before-removal\n", StandardCharsets.US_ASCII);
+        require(barrier.getFileSystem() == serverFile.getFileSystem(), "SERVER and barrier use the same filesystem watcher");
+        CountDownLatch callback = new CountDownLatch(1);
+        AtomicInteger callbacks = new AtomicInteger();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        try {
+            watcher.addWatchFuture(barrier, () -> {
+                try {
+                    require(Files.readString(barrier, StandardCharsets.US_ASCII).equals("after-removal\n"),
+                            "real barrier callback reads the post-removal write");
+                    callbacks.incrementAndGet();
+                } catch (Throwable error) { failure.compareAndSet(null, error); }
+                finally { callback.countDown(); }
+            }).get(10, TimeUnit.SECONDS);
+            watcher.removeWatchFuture(serverFile).get(10, TimeUnit.SECONDS);
+            require(callback.getCount() == 1 && callbacks.get() == 0 && failure.get() == null,
+                    "watch registration/removal alone cannot satisfy the actual callback barrier");
+            // Pinned NightConfig has one scheduled executor per filesystem and
+            // one debounce delay. This post-removal callback is ordered after
+            // every earlier SERVER callback, including one already running.
+            Files.writeString(barrier, "after-removal\n", StandardCharsets.US_ASCII);
+            require(callback.await(10, TimeUnit.SECONDS) && callbacks.get() > 0 && failure.get() == null,
+                    "actual post-removal callback drains scheduled SERVER reloads");
+        } finally {
+            watcher.removeWatchFuture(barrier).get(10, TimeUnit.SECONDS);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("scope", "owned-server-watch-after-genuine-reload");
+        result.put("barrierCallbacksBeforeWrite", 0);
+        for (String key : java.util.List.of("freshBarrierDirectory", "sameFileSystem", "serverWatchRemovedBeforeBarrierWrite",
+                "actualBarrierCallbackCompleted", "barrierWatchRemoved", "waitedOutsideSharedModLock")) result.put(key, true);
+        return result;
+    }
+
     private static void drainWatcher(Path root) throws Exception {
         Path barrier = root.resolve("server-config-watch-barrier"); Files.writeString(barrier, "owned watcher queue barrier");
         FileWatcher.defaultInstance().addWatchFuture(barrier, () -> { }).get(10, TimeUnit.SECONDS);

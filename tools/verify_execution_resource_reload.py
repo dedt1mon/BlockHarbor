@@ -136,6 +136,8 @@ CHECKS = (
     "server-config-close-and-mutation-under-contention-remain-terminal",
     "server-fixture-null-only-bounded-snapshot-wait",
     "server-fixture-deferred-snapshot-wait-resumes-same-generation",
+    "server-fixture-manual-acceptance-holds-genuine-lock-through-first-snapshot",
+    "server-fixture-drains-genuine-watcher-before-manual-negative-phases",
 )
 
 
@@ -593,6 +595,10 @@ def _server_result(value):
             or any(type(number) is not int or not 0 < number <= 9_007_199_254_740_991 for number in generations)
             or any(left >= right for left, right in zip(generations, generations[1:]))):
         raise AssertionError("SERVER consumer lacks independent successful acceptance generations")
+    quiescence = value.get("watcherQuiescence")
+    reload_events = quiescence.get("reloadEventsAtBoundary") if isinstance(quiescence, dict) else None
+    if type(reload_events) is not int or not 0 < reload_events <= 9_007_199_254_740_986:
+        raise AssertionError("SERVER consumer lacks genuine watcher events before the controlled manual phases")
     expected = {"status": "passed", "policy": "neoforge-server-accepted-values-v1", "settingCount": 5,
                 "fmlModule": "fml_loader", "consumerModule": "neoforge",
                 "serverIdentityClass": "net.minecraft.client.server.IntegratedServer",
@@ -604,7 +610,16 @@ def _server_result(value):
                                  "generationBefore": generations[2], "generationAfter": generations[2]},
                 "snapshotWaitContract": {"nullSamplesBeforeResult": 2, "unavailableAttempts": 1, "digestMismatchAttempts": 1,
                                          "generationMismatchAttempts": 1, "unexpectedObservedAttempts": 1,
-                                         "nullTimeoutAttempts": 1, "failurePhasePreserved": True}}
+                                         "nullTimeoutAttempts": 1, "failurePhasePreserved": True},
+                "manualAcceptanceLock": {"currentLoadedFetchedUnderLock": True, "contenderQueuedDuringAcceptance": True,
+                                         "firstSnapshotUnderLock": True, "contenderAcquiredAfterObservation": True,
+                                         "nonNullSamples": 1, "generation": generations[3]},
+                "watcherQuiescence": {"scope": "owned-server-watch-after-genuine-reload", "actualWatcherReloadBeforeRemoval": True,
+                                      "freshBarrierDirectory": True, "sameFileSystem": True, "serverWatchRemovedBeforeBarrierWrite": True,
+                                      "barrierCallbacksBeforeWrite": 0, "actualBarrierCallbackCompleted": True,
+                                      "barrierWatchRemoved": True, "waitedOutsideSharedModLock": True,
+                                      "reloadEventsAtBoundary": reload_events, "manualReloadEvents": 5,
+                                      "reloadEventsAfterManualPhases": reload_events + 5, "unexpectedReloadEvents": 0}}
     expected.update(dict.fromkeys(("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
                                   "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved",
                                   "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",

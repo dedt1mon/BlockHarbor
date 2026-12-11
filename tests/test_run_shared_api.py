@@ -43,6 +43,7 @@ class SharedInputApiTests(unittest.TestCase):
             state = self.app.state()
             self.app.ui_job_snapshot(include_activity=False)
         self.assertEqual(state["runSnapshots"]["sharedInputs"], "explicit-shared-inputs-v1")
+        self.assertEqual(state["runSnapshots"]["sharedDatapacks"], "explicit-global-datapack-zips-v1")
         with patch.object(product, "_identity", product.make_identity("stable", BUILD_ID)):
             stable = main.App(self.root / "stable")
         self.addCleanup(stable.close, timeout=3)
@@ -67,6 +68,26 @@ class SharedInputApiTests(unittest.TestCase):
         self.assertFalse((self.app.store.root / "run-snapshots").exists())
         self.assertNotIn(str(self.app.store.root), json.dumps(result))
         self.assertNotIn("PRIVATE_ACCOUNT", json.dumps(result))
+
+    def test_v2_api_saves_whole_global_zip_choices_without_reading_or_installing_them(self):
+        for relative in ("datapacks/root.zip", "config/paxi/datapacks/paxi.zip"):
+            file = self.fixture.write(relative, b"")
+            with file.open("r+b") as stream:
+                stream.truncate(shared.MAX_FILE_BYTES + 1)
+        active = self.app.store.get("active")
+        with patch.object(run_manifest, "_read_file", side_effect=AssertionError("Selection is metadata-only")):
+            value = self.describe()
+            result = self.save(value, ["datapacks/root.zip", "config/paxi/datapacks/paxi.zip", "config/example.toml"])
+        self.assertEqual(value["format"], "BlockHarborSharedInputs/2")
+        kinds = {row["path"]: row["kind"] for row in result["files"]}
+        self.assertEqual(kinds["datapacks/root.zip"], "datapack")
+        self.assertEqual(kinds["config/paxi/datapacks/paxi.zip"], "datapack")
+        self.assertEqual(shared.capture_options(self.app.store, self.profile), {
+            "shared_paths": ("config/example.toml",),
+            "datapack_paths": ("config/paxi/datapacks/paxi.zip", "datapacks/root.zip")})
+        self.assertEqual(self.app.store.get("active"), active)
+        self.assertEqual(self.app.coordinator.active_runs(), [])
+        self.assertFalse((self.app.store.root / "run-snapshots").exists())
 
     def test_api_rejects_extra_fields_invalid_types_and_client_paths_before_service(self):
         value = self.describe()

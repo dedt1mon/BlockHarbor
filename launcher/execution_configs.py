@@ -212,7 +212,9 @@ def projected_manifest(value):
     if known_manifest(value):
         return True
     from . import run_shared_inputs
-    return value.get("policy") == run_shared_inputs.PROJECTED_POLICY and run_shared_inputs.known_manifest(value)
+    from . import run_datapack_inputs
+    return value.get("policy") in {run_shared_inputs.PROJECTED_POLICY,
+                                    run_datapack_inputs.PROJECTED_POLICY} and run_shared_inputs.known_manifest(value)
 
 
 def verify_object(root, entry):

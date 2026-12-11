@@ -105,6 +105,10 @@ def _kind(value):
     parts = _path(value)
     if len(parts) == 2 and parts[0] == "mods" and parts[1].lower().endswith((".jar", ".zip")):
         return "mod"
+    if len(parts) == 2 and parts[0] == "datapacks":
+        from . import run_datapack_inputs
+        if run_datapack_inputs.is_path(value):
+            return "datapack"
     if len(parts) < 2 or parts[0] not in _SHARED or any(_PRIVATE.fullmatch(part) for part in parts[1:]):
         raise _error("этот путь не разрешён для общих файлов сборки.")
     return _SHARED[parts[0]]
@@ -167,6 +171,10 @@ def validate_manifest(value):
     if not isinstance(rows, list) or len(rows) > MAX_FILES:
         raise _error("слишком много файлов.")
     rows = [_file(row) for row in rows]
+    if any(row["kind"] == "datapack" for row in rows):
+        from . import run_datapack_inputs
+        if value["policy"] not in {run_datapack_inputs.POLICY, run_datapack_inputs.PROJECTED_POLICY}:
+            raise _error("корневые датапаки требуют отдельной политики выбранных ZIP.")
     if sum(row["size"] for row in rows) > MAX_BYTES:
         raise _error("общий размер файлов превышает лимит.")
     objects = {}
@@ -330,7 +338,7 @@ def _selection(shared_paths):
     return run_shared_inputs.validate_paths(shared_paths)
 
 
-def _collect(instance, shared_paths):
+def _collect(instance, shared_paths, *, datapack_paths=()):
     _ordinary(instance, directory=True)
     rows, issues, seen = [], set(), set()
     mods = instance / "mods"
@@ -364,13 +372,14 @@ def _collect(instance, shared_paths):
         path = _inside(instance, name)
         from . import run_shared_inputs
         info = _ordinary(path, private=True)
-        if info.st_size > run_shared_inputs.MAX_FILE_BYTES:
+        if info.st_size > run_shared_inputs.file_limit(name, datapacks=datapack_paths):
             raise ValueError(run_shared_inputs.LIMIT)
         rows.append((name, path, info))
     if shared_paths:
         selected = set(shared_paths)
-        if sum(info.st_size for name, _, info in rows if name in selected) > run_shared_inputs.MAX_TOTAL_BYTES:
-            raise ValueError(run_shared_inputs.LIMIT)
+        run_shared_inputs.validate_sizes([{"path": name, "size": info.st_size}
+                                          for name, _, info in rows if name in selected],
+                                         datapacks=datapack_paths)
     if len(rows) > MAX_FILES or sum(info.st_size for _, _, info in rows) > MAX_BYTES:
         raise _error("общий состав превышает допустимый размер.")
     _validate_paths(name for name, _, _ in rows)
@@ -611,6 +620,7 @@ class CapturedManifest:
     _input_issues: tuple
     _configuration: object = None
     _shared_parents: tuple = ()
+    _datapack_paths: tuple = ()
 
     @property
     def manifest(self):
@@ -628,7 +638,7 @@ class CapturedManifest:
             raise _error("папка запуска была заменена.")
         from . import run_shared_inputs
         run_shared_inputs.check_parents(self._shared_parents)
-        current, issues = _collect(self._instance, self._shared_paths)
+        current, issues = _collect(self._instance, self._shared_paths, datapack_paths=self._datapack_paths)
         wanted = self.manifest["files"]
         if self._configuration is not None:
             from . import execution_configs
@@ -645,7 +655,7 @@ class CapturedManifest:
             lifecycle.check()
             _verify(path, entry, private=entry["kind"] != "mod")
         # An added/removed input must not be missed while another file is read.
-        final, final_issues = _collect(self._instance, self._shared_paths)
+        final, final_issues = _collect(self._instance, self._shared_paths, datapack_paths=self._datapack_paths)
         if [name for name, _, _ in final] != [name for name, _, _ in current] or final_issues != issues:
             raise _error("состав файлов изменился во время проверки.")
         for (_, _, before), (_, _, after) in zip(current, final):
@@ -657,7 +667,8 @@ class CapturedManifest:
         lifecycle.check()
 
 
-def capture(root, instance, runtime, *, shared_paths=(), configuration=None, status=lambda _message: None):
+def capture(root, instance, runtime, *, shared_paths=(), datapack_paths=(), configuration=None,
+            status=lambda _message: None):
     """Capture top-level mod archives and explicitly reviewed config/script files.
 
     Selection is a local caller policy, never a network-supplied file request.
@@ -666,8 +677,14 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
     never publishes a partially populated manifest or deletes earlier data.
     """
     lifecycle.check()
-    runtime, selected = _runtime(runtime), _selection(shared_paths)
-    from . import run_shared_inputs
+    runtime, raw_selected = _runtime(runtime), _selection(shared_paths)
+    from . import run_shared_inputs, run_datapack_inputs
+    datapack_paths = run_datapack_inputs.validate_paths(datapack_paths)
+    # A new archive policy must not reinterpret a legacy raw Paxi ZIP within
+    # the same capture; the explicit v2 selection classifies all such ZIPs.
+    if datapack_paths and any(run_datapack_inputs.is_path(path) for path in raw_selected):
+        raise ValueError(run_shared_inputs.INVALID)
+    selected = run_shared_inputs.validate_paths([*raw_selected, *datapack_paths], datapacks=datapack_paths)
     instance = _root(instance)
     if configuration is not None:
         from . import execution_configs
@@ -676,8 +693,8 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
         configuration.require_binding(instance, runtime)
         configuration.recheck()
     identity = _ordinary(instance, directory=True)
-    shared_parents = run_shared_inputs.parent_bindings(instance, selected)
-    inputs, input_issues = _collect(instance, selected)
+    shared_parents = run_shared_inputs.parent_bindings(instance, selected, datapacks=datapack_paths)
+    inputs, input_issues = _collect(instance, selected, datapack_paths=datapack_paths)
     issues = set(input_issues)
     if runtime["loader"] != "vanilla" and runtime["loaderVersion"] is None:
         issues.add("missing-loader-version")
@@ -701,6 +718,18 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
                                     private=kind != "mod")
                 output.flush()
                 os.fsync(output.fileno())
+            if name in datapack_paths:
+                # The seek-heavy ZIP parser must see exactly the hashed bytes,
+                # including when a writer can restore a file between reads.
+                # Retain at most one bounded archive in memory, then release it
+                # before the next input; all comparison reads remain streaming.
+                with io.BytesIO() as retained:
+                    checked = _read_file(target, output=retained, maximum=hashes["size"], private=True)
+                    if checked != hashes:
+                        raise _error("сохранённый ZIP изменился перед проверкой.")
+                    retained.seek(0)
+                    run_datapack_inputs.validate_archive(retained)
+                _verify(target, {"path": name, "kind": kind, "role": "unknown", **hashes}, private=True)
             total += hashes["size"]
             if total > MAX_BYTES:
                 raise _error("общий размер файлов превышает лимит.")
@@ -710,6 +739,8 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
         policy, coverage = POLICY, {**_COVERAGE, "issues": sorted(issues)}
         if selected:
             policy = run_shared_inputs.POLICY
+        if datapack_paths:
+            policy, coverage["configs"] = run_datapack_inputs.POLICY, run_datapack_inputs.SCOPE
         if configuration is not None:
             # Retain the reviewed projection, never source comments or raw
             # configuration bytes. The source is rechecked before publication.
@@ -723,6 +754,8 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
             policy, coverage["configs"] = execution_configs.SNAPSHOT_POLICY, execution_configs.CONFIG_SCOPE
             if selected:
                 policy, coverage["configs"] = run_shared_inputs.PROJECTED_POLICY, run_shared_inputs.PROJECTED_SCOPE
+            if datapack_paths:
+                policy, coverage["configs"] = run_datapack_inputs.PROJECTED_POLICY, run_datapack_inputs.PROJECTED_SCOPE
             # Unknown mod layouts do not turn a projection into a supported
             # mixed execution contract; the ordinary snapshot still records it.
         manifest = validate_manifest({"format": FORMAT, "capture": CAPTURE, "shareable": False, "policy": policy,
@@ -730,7 +763,7 @@ def capture(root, instance, runtime, *, shared_paths=(), configuration=None, sta
         raw = _canonical(manifest)
         snapshot = CapturedManifest(hashlib.sha256(raw).hexdigest(), raw, instance,
                                     (identity.st_dev, identity.st_ino), selected, tuple(input_issues), configuration,
-                                    shared_parents)
+                                    shared_parents, datapack_paths)
         snapshot.recheck()
         _publish(root, storage, objects, manifests, staged, snapshot, temporary)
         lifecycle.check()

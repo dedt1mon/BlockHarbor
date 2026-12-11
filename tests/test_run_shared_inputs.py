@@ -55,7 +55,7 @@ class SharedInputSelectionTests(unittest.TestCase):
         with patch.object(run_manifest, "_read_file", side_effect=AssertionError("Inventory must not read file contents")):
             result = self.fixture.describe()
         self.assertEqual(set(result), {"format", "profileId", "name", "revision", "selected", "files", "truncated"})
-        self.assertEqual(result["format"], "BlockHarborSharedInputs/1")
+        self.assertEqual(result["format"], "BlockHarborSharedInputs/2")
         self.assertEqual((result["profileId"], result["name"]), (self.profile, "Общие файлы"))
         self.assertRegex(result["revision"], r"^[a-f0-9]{64}$")
         self.assertEqual((result["selected"], result["files"], result["truncated"]), ([], [], False))
@@ -94,7 +94,7 @@ class SharedInputSelectionTests(unittest.TestCase):
         self.assertEqual(result["selected"], sorted(paths))
         self.assertEqual(shared.selected(Store(self.root), self.profile), tuple(sorted(paths)))
         persisted = json.loads(self.store.get(self.fixture.key))
-        self.assertEqual(persisted, {"format": "BlockHarborSharedInputSelection/1", "paths": sorted(paths)})
+        self.assertEqual(persisted, {"format": "BlockHarborSharedInputSelection/2", "paths": sorted(paths)})
         self.assertEqual({relative: (self.folder / relative).read_bytes() for relative in paths}, before_files)
         self.assertFalse((self.root / "run-snapshots").exists())
 

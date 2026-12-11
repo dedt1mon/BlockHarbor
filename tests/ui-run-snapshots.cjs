@@ -1886,9 +1886,10 @@ function sharedValue(changes = {}) {
     selected: [], files: [{path: "config/example.toml", kind: "config", size: 37},
       {path: "kubejs/server_scripts/recipes.js", kind: "script", size: 84}], truncated: false, ...changes};
 }
-async function sharedHarness(value = sharedValue()) {
+async function sharedHarness(value = sharedValue(), {datapacks = value.format === "BlockHarborSharedInputs/2"} = {}) {
   const h = copyHarness();
   h.state.runSnapshots.sharedInputs = "explicit-shared-inputs-v1";
+  if (datapacks) h.state.runSnapshots.sharedDatapacks = "explicit-global-datapack-zips-v1";
   const opening = h.run("showRunSharedInputs()");
   assert.deepEqual(h.requests[0].data, {action: "getRunSharedInputs", profileId: profiles[0]});
   h.requests[0].resolve(value);
@@ -2067,6 +2068,218 @@ test("shared input dialog and selection outcome are translated in all supported 
     }
   } finally { i18n.setLanguage("ru"); }
 });
+
+
+function sharedDatapackValue(changes = {}) {
+  return sharedValue({format: "BlockHarborSharedInputs/2", files: [
+    {path: "config/example.toml", kind: "config", size: 37},
+    {path: "scripts/start.zs", kind: "script", size: 84},
+    {path: "config/paxi/datapacks/recipes & loot.zip", kind: "datapack", size: 64 * 1024 ** 2},
+    {path: "datapacks/terrain.zip", kind: "datapack", size: 8 * 1024 ** 2},
+  ], ...changes});
+}
+
+test("global datapack inventory requires its exact capability and keeps legacy config snapshots readable", async () => {
+  for (const capability of [undefined, "future"]) {
+    const h = await sharedHarness(sharedDatapackValue(), {datapacks: false});
+    h.state.runSnapshots.sharedDatapacks = capability;
+    h.context.receipt = sharedDatapackValue();
+    assert.equal(h.run("runSharedInputsValue(receipt, state.active)"), null);
+    assert.equal(h.form.submit.disabled, true);
+  }
+  const h = await sharedHarness(sharedDatapackValue());
+  assert.equal(h.form.choices.length, 4);
+  assert.match(h.form.list.innerHTML, /Датапак ZIP/);
+  assert.match(h.form.list.innerHTML, /recipes &amp; loot\.zip/);
+  assert.match(h.modals[0].html, /Архивы сохраняются целиком/);
+  assert.match(h.modals[0].html, /Выбор ZIP не устанавливает Paxi/);
+  assert.match(h.modals[0].html, /со следующего запуска/);
+  const legacy = sharedValue({files: [{path: "config/paxi/datapacks/old.zip", kind: "config", size: 4 * 1024 ** 2}]});
+  const old = await sharedHarness(legacy, {datapacks: true});
+  assert.match(old.form.list.innerHTML, /Настройки/);
+  assert.doesNotMatch(old.form.list.innerHTML, /Датапак ZIP/);
+  assert.equal(old.form.submit.disabled, false);
+  assert.deepEqual(h.requests.map(request => request.data.action), ["getRunSharedInputs"]);
+});
+
+test("global datapack rows reject unsupported paths, wrong kinds and extra private fields", async () => {
+  const invalid = [
+    {path: "datapacks/pack.ZIP", kind: "datapack", size: 1},
+    {path: "datapacks/pack.zip.disabled", kind: "datapack", size: 1},
+    {path: "datapacks/sub/pack.zip", kind: "datapack", size: 1},
+    {path: "datapacks/../pack.zip", kind: "datapack", size: 1},
+    {path: "datapacks/.hidden.zip", kind: "datapack", size: 1},
+    {path: "datapacks/NUL.zip", kind: "datapack", size: 1},
+    {path: "datapacks/pack:stream.zip", kind: "datapack", size: 1},
+    {path: "saves/Home/datapacks/pack.zip", kind: "datapack", size: 1},
+    {path: "config/paxi/datapacks/pack.zip", kind: "config", size: 1},
+    {path: "config/paxi/datapacks/pack.ZIP", kind: "config", size: 1},
+    {path: "config/paxi/datapacks/pack.zip.disabled", kind: "config", size: 1},
+    {path: "config/paxi/datapacks/loose/pack.mcmeta", kind: "config", size: 1},
+    {path: "config/paxi/datapacks/pack.zip.disabled", kind: null, size: 1},
+    {path: "config/example.toml", kind: "datapack", size: 1},
+    {path: "datapacks/pack.zip", kind: "datapack", size: 1, nonce: "private"},
+    {path: "datapacks/pack.zip", kind: "future", size: 1},
+  ];
+  for (const file of invalid) {
+    const h = await sharedHarness(sharedDatapackValue({files: [file]}));
+    assert.match(h.form.output.textContent, /Не удалось прочитать список/, JSON.stringify(file));
+    assert.equal(h.form.submit.disabled, true);
+  }
+  for (const change of [{sourcePath: "C:/private"}, {format: "BlockHarborSharedInputs/3"},
+    {selected: ["datapacks/nested/pack.zip"]}, {selected: ["datapacks/pack.zip.disabled"]}]) {
+    const h = await sharedHarness(sharedDatapackValue(change));
+    assert.equal(h.form.submit.disabled, true, JSON.stringify(change));
+  }
+});
+
+test("datapack inventory enforces separate single-file limits without widening raw or legacy files", async () => {
+  const variants = [
+    sharedDatapackValue({files: [{path: "datapacks/pack.zip", kind: "datapack", size: 64 * 1024 ** 2 + 1}]}),
+    sharedDatapackValue({files: [{path: "config/raw.toml", kind: "config", size: 4 * 1024 ** 2 + 1}]}),
+    sharedDatapackValue({files: [{path: "scripts/start.js", kind: "script", size: 4 * 1024 ** 2 + 1}]}),
+    sharedValue({files: [{path: "config/paxi/datapacks/pack.zip", kind: "config", size: 4 * 1024 ** 2 + 1}]}),
+    sharedDatapackValue({files: [{path: "datapacks/pack.zip", kind: "datapack", size: true}]}),
+  ];
+  for (const value of variants) {
+    const h = await sharedHarness(value);
+    assert.equal(h.form.submit.disabled, true);
+    assert.equal(h.form.choices.length, 0);
+  }
+});
+
+test("raw and datapack selection budgets remain independent at their exact limits", async () => {
+  const raw = Array.from({length: 8}, (_, i) => ({path: "config/raw" + i + ".toml", kind: "config", size: 4 * 1024 ** 2}));
+  const packs = Array.from({length: 4}, (_, i) => ({path: "datapacks/pack" + i + ".zip", kind: "datapack", size: 64 * 1024 ** 2}));
+  const extraRaw = {path: "scripts/one.js", kind: "script", size: 1};
+  const extraPack = {path: "datapacks/one.zip", kind: "datapack", size: 1};
+  const value = sharedDatapackValue({files: [...raw, ...packs, extraRaw, extraPack]});
+  const h = await sharedHarness(value), exact = [...raw, ...packs].map(file => file.path);
+  sharedChoose(h, exact);
+  assert.equal(h.form.submit.disabled, false);
+  assert.match(h.form.count.textContent, /Настройки и скрипты:.*32 МиБ/);
+  assert.match(h.form.count.textContent, /Датапаки: 4 из 32/);
+  for (const extra of [extraRaw, extraPack]) {
+    sharedChoose(h, [...exact, extra.path]);
+    assert.equal(h.form.submit.disabled, true, extra.path);
+    await h.submit();
+    assert.equal(h.requests.length, 1);
+  }
+  sharedChoose(h, packs.map(file => file.path));
+  assert.equal(h.form.submit.disabled, false, "The raw 32 MiB limit must not reject 256 MiB of explicitly selected ZIPs");
+});
+
+test("datapack count and combined file count each block over-selection", async () => {
+  const packs = Array.from({length: 33}, (_, i) => ({path: "datapacks/pack" + i + ".zip", kind: "datapack", size: 1}));
+  const raw = Array.from({length: 97}, (_, i) => ({path: "config/raw" + i + ".toml", kind: "config", size: 1}));
+  const h = await sharedHarness(sharedDatapackValue({files: [...packs, ...raw]}));
+  sharedChoose(h, [...packs.slice(0, 32), ...raw.slice(0, 96)].map(file => file.path));
+  assert.equal(h.form.submit.disabled, false);
+  for (const rows of [packs, [...packs.slice(0, 32), ...raw]]) {
+    sharedChoose(h, rows.map(file => file.path));
+    assert.equal(h.form.submit.disabled, true);
+    await h.submit();
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("missing ZIP and legacy loose or disabled pack selections remain removable rather than disappearing", async () => {
+  const missing = ["datapacks/missing.zip", "config/paxi/datapacks/old.zip.disabled",
+    "config/paxi/datapacks/loose/data/example/functions/test.mcfunction"];
+  const value = sharedDatapackValue({selected: missing, truncated: true}), h = await sharedHarness(value);
+  for (const path of missing) assert.equal(h.form.choices.find(input => input.value === path).checked, true);
+  assert.equal(h.form.submit.disabled, true);
+  assert.equal((h.form.list.innerHTML.match(/Файл сейчас недоступен/g) || []).length, 3);
+  sharedChoose(h, ["datapacks/terrain.zip"]);
+  assert.equal(h.form.submit.disabled, false);
+  const saving = h.submit();
+  h.requests[1].resolve(sharedDatapackValue({selected: ["datapacks/terrain.zip"], revision: hashes[1]}));
+  await saving;
+  assert.match(h.form.output.textContent, /Выбор сохранён/);
+  assert.deepEqual(h.requests[1].data.paths, ["datapacks/terrain.zip"]);
+});
+
+test("saving whole ZIP choices sends only explicit paths and keeps the selected profile and game untouched", async () => {
+  const value = sharedDatapackValue(), h = await sharedHarness(value);
+  const paths = ["config/paxi/datapacks/recipes & loot.zip", "datapacks/terrain.zip", "scripts/start.zs"];
+  sharedChoose(h, paths);
+  const saving = h.submit();
+  await h.submit();
+  assert.equal(h.requests.length, 2);
+  assert.deepEqual(h.requests[1].data, {action: "saveRunSharedInputs", profileId: profiles[0],
+    revision: hashes[0], paths});
+  h.requests[1].resolve(sharedDatapackValue({selected: paths, revision: hashes[1]}));
+  await saving;
+  assert.match(h.form.output.textContent, /Выбор сохранён/);
+  assert.equal(h.state.active, profiles[0]);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.refreshes, 0);
+  assert.deepEqual(h.requests.map(request => request.data.action), ["getRunSharedInputs", "saveRunSharedInputs"]);
+});
+
+test("a downgraded ZIP save acknowledgement cannot claim that the new selection was saved", async () => {
+  const path = "config/paxi/datapacks/legacy.zip";
+  const h = await sharedHarness(sharedDatapackValue({files: [{path, kind: "datapack", size: 1}]}));
+  sharedChoose(h, [path]);
+  const saving = h.submit();
+  h.requests[1].resolve(sharedValue({files: [{path, kind: "config", size: 1}], selected: [path], revision: hashes[1]}));
+  await saving;
+  assert.match(h.form.output.textContent, /Не удалось подтвердить/);
+  assert.equal(h.form.choices.find(input => input.value === path).checked, true);
+  assert.doesNotMatch(h.form.output.textContent, /Выбор сохранён/);
+});
+
+test("losing the datapack capability invalidates an in-flight inventory or save", async () => {
+  const loading = copyHarness();
+  loading.state.runSnapshots.sharedInputs = "explicit-shared-inputs-v1";
+  loading.state.runSnapshots.sharedDatapacks = "explicit-global-datapack-zips-v1";
+  const opening = loading.run("showRunSharedInputs()");
+  delete loading.state.runSnapshots.sharedDatapacks;
+  loading.requests[0].resolve(sharedDatapackValue());
+  await opening;
+  assert.equal(loading.form.list.innerHTML, "");
+  const saving = await sharedHarness(sharedDatapackValue());
+  sharedChoose(saving, ["datapacks/terrain.zip"]);
+  const pending = saving.submit();
+  saving.state.runSnapshots.sharedDatapacks = "future";
+  saving.requests[1].resolve(sharedDatapackValue({selected: ["datapacks/terrain.zip"], revision: hashes[1]}));
+  await pending;
+  assert.doesNotMatch(saving.form.output.textContent, /Выбор сохранён/);
+  assert.equal(saving.run("runSharedInputsSubmission"), false);
+});
+
+test("candidate differences accept only a strict root ZIP path when datapack support is advertised", () => {
+  const h = candidatesHarness();
+  const report = path => candidateReport([candidateRow(0, {compositionMatch: "different",
+    counts: {missing: 1, extra: 0, changed: 0}, differences: {missing: [path], extra: [], changed: []},
+    reasons: ["files-missing"]})]);
+  assert.throws(() => h.render(report("datapacks/recipes & loot.zip")));
+  h.state.runSnapshots.sharedInputs = "explicit-shared-inputs-v1";
+  h.state.runSnapshots.sharedDatapacks = "explicit-global-datapack-zips-v1";
+  assert.match(h.render(report("datapacks/recipes & loot.zip")), /datapacks\/recipes &amp; loot\.zip/);
+  for (const path of ["datapacks/pack.ZIP", "datapacks/pack.zip.disabled", "datapacks/loose/pack.zip",
+    "datapacks/../pack.zip", "datapacks/NUL.zip", "saves/Home/datapacks/pack.zip", "datapacks/a:stream.zip"]) {
+    assert.throws(() => h.render(report(path)), path);
+  }
+  assert.deepEqual(h.requests, []);
+});
+
+test("all datapack explanations, labels and budget counters are translated in every supported locale", async () => {
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      const h = await sharedHarness(sharedDatapackValue());
+      sharedChoose(h, ["datapacks/terrain.zip", "config/example.toml"]);
+      const content = h.modals[0].html + h.form.list.innerHTML + h.form.count.textContent;
+      assert.doesNotMatch(content, /\{(?:count|rawSize|packs|packSize)\}/, code);
+      if (code !== "ru") assert.doesNotMatch(content, /[А-Яа-яЁё]/, code);
+      h.context.emptyPackInventory = sharedDatapackValue({files: []});
+      const empty = h.run("runSharedInputsMarkup(emptyPackInventory)");
+      if (code !== "ru") assert.doesNotMatch(empty, /[А-Яа-яЁё]/, code);
+    }
+  } finally { i18n.setLanguage("ru"); }
+});
+
 
 const guestId = '7'.repeat(32);
 function guestItem(changes = {}) {

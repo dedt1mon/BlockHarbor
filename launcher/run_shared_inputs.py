@@ -1,4 +1,4 @@
-"""Explicit local config/script choices for a future captured game run.
+"""Explicit local shared-file choices for a future captured game run.
 
 The settings record grants only bounded relative-path reads. It is not a
 sharing consent, a private execution consumer, or permission to modify files.
@@ -20,8 +20,9 @@ from .build_archive import _PRIVATE as _PRIVATE_NAME
 from .store import input_profile
 
 
-FORMAT = "BlockHarborSharedInputs/1"
+FORMAT = "BlockHarborSharedInputs/2"
 SELECTION_FORMAT = "BlockHarborSharedInputSelection/1"
+DATAPACK_SELECTION_FORMAT = "BlockHarborSharedInputSelection/2"
 SETTINGS_PREFIX = "runSharedInputs:"
 POLICY = "explicit-shared-inputs-v1"
 PROJECTED_POLICY = "explicit-shared-neoforge-common-v1"
@@ -32,7 +33,7 @@ MAX_TOTAL_BYTES = 32 * 1024**2
 MAX_ENTRIES = 4096
 MAX_FILES = 512
 MAX_SELECTION_BYTES = 257 * 1024
-ROOTS = ("config", "defaultconfigs", "scripts", "kubejs")
+ROOTS = ("config", "defaultconfigs", "scripts", "kubejs", "datapacks")
 _ID = re.compile(r"[a-f0-9]{32}\Z")
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 
@@ -57,22 +58,29 @@ def _identity(info):
     return info.st_dev, info.st_ino, getattr(info, "st_birthtime_ns", None)
 
 
-def allowed_path(value):
+def allowed_path(value, *, datapacks=()):
     """Validate a raw selected path, excluding the separately reviewed seed."""
-    from . import execution_configs
+    from . import execution_configs, run_datapack_inputs
     kind = run_manifest._kind(value)
-    if (kind == "mod" or run_manifest._canonical_path(value) ==
+    archive = value in datapacks
+    if (archive and not run_datapack_inputs.is_path(value)
+            or not archive and kind not in {"config", "script"}
+            or run_manifest._canonical_path(value) ==
             run_manifest._canonical_path(execution_configs.CONFIG_PATH)
             or any(_PRIVATE_NAME.search(part) for part in run_manifest._path(value)[1:])):
         raise ValueError(UNAVAILABLE)
     return kind
 
 
-def validate_paths(paths):
+def validate_paths(paths, *, datapacks=()):
+    from . import run_datapack_inputs
     if not isinstance(paths, (list, tuple)) or len(paths) > MAX_SELECTED:
         raise ValueError(LIMIT)
+    datapacks = run_datapack_inputs.validate_paths(datapacks)
+    if not set(datapacks).issubset(paths):
+        raise ValueError(INVALID)
     for path in paths:
-        allowed_path(path)
+        allowed_path(path, datapacks=datapacks)
     run_manifest._validate_paths(paths)
     return tuple(sorted(paths))
 
@@ -98,21 +106,30 @@ def _raw(db, profile_id):
     return raw
 
 
-def _decode(raw):
+def _decode_record(raw):
     if raw is None:
-        return ()
+        return SELECTION_FORMAT, ()
     try:
         value = json.loads(raw, object_pairs_hook=_pairs)
         if (not isinstance(value, dict) or set(value) != {"format", "paths"}
-                or value["format"] != SELECTION_FORMAT or not isinstance(value["paths"], list)):
+                or value["format"] not in {SELECTION_FORMAT, DATAPACK_SELECTION_FORMAT}
+                or not isinstance(value["paths"], list)):
             raise ValueError(INVALID)
-        return validate_paths(value["paths"])
+        from . import run_datapack_inputs
+        datapacks = tuple(path for path in value["paths"] if run_datapack_inputs.is_path(path)) if (
+            value["format"] == DATAPACK_SELECTION_FORMAT) else ()
+        return value["format"], validate_paths(value["paths"], datapacks=datapacks)
     except (UnicodeError, ValueError, RecursionError, TypeError) as error:
         raise ValueError(INVALID) from error
 
 
-def _encode(paths):
-    return run_manifest._canonical({"format": SELECTION_FORMAT, "paths": list(paths)}).decode("utf-8")
+def _decode(raw):
+    return _decode_record(raw)[1]
+
+
+def _encode(paths, *, datapacks=False):
+    return run_manifest._canonical({"format": DATAPACK_SELECTION_FORMAT if datapacks else SELECTION_FORMAT,
+                                    "paths": list(paths)}).decode("utf-8")
 
 
 def _profile(db, profile_id):
@@ -139,11 +156,53 @@ def selected(store, profile_id):
     return selection_binding(store, profile_id)[1]
 
 
-def parent_bindings(instance, paths):
+def selection_datapack_paths(binding):
+    """Version one choices retain their old raw-file authority until saved."""
+    from . import run_datapack_inputs
+    raw, paths = binding
+    version, decoded = _decode_record(raw)
+    if tuple(paths) != decoded:
+        raise ValueError(INVALID)
+    return tuple(path for path in paths if run_datapack_inputs.is_path(path)) if (
+        version == DATAPACK_SELECTION_FORMAT) else ()
+
+
+def capture_options(store, profile_id):
+    binding = selection_binding(store, profile_id)
+    datapacks = selection_datapack_paths(binding)
+    return {"shared_paths": tuple(path for path in binding[1] if path not in datapacks),
+            "datapack_paths": datapacks}
+
+
+def file_limit(relative, *, datapacks=()):
+    from . import run_datapack_inputs
+    allowed_path(relative, datapacks=datapacks)
+    return run_datapack_inputs.MAX_FILE_BYTES if relative in datapacks else MAX_FILE_BYTES
+
+
+def validate_sizes(rows, *, datapacks=()):
+    """Keep archive and raw-file authority and aggregate budgets separate."""
+    from . import run_datapack_inputs
+    rows = tuple(rows)
+    validate_paths([row["path"] for row in rows], datapacks=datapacks)
+    raw_bytes = archive_bytes = 0
+    for row in rows:
+        size = row["size"]
+        if type(size) is not int or not 0 <= size <= file_limit(row["path"], datapacks=datapacks):
+            raise ValueError(LIMIT)
+        if row["path"] in datapacks:
+            archive_bytes += size
+        else:
+            raw_bytes += size
+    if raw_bytes > MAX_TOTAL_BYTES or archive_bytes > run_datapack_inputs.MAX_TOTAL_BYTES:
+        raise ValueError(LIMIT)
+
+
+def parent_bindings(instance, paths, *, datapacks=()):
     """Bind every parent of authorized raw inputs in the actual launch slot."""
     instance = Path(instance).absolute()
     result = {}
-    for relative in validate_paths(paths):
+    for relative in validate_paths(paths, datapacks=datapacks):
         current = instance
         for part in (None, *run_manifest._path(relative)[:-1]):
             if part is not None:
@@ -160,6 +219,7 @@ def check_parents(bindings):
 
 
 def _inventory(store, profile_id):
+    from . import run_datapack_inputs
     root = Path(store.root).absolute()
     instances = root / "instances"
     if Path(store.instances).absolute() != instances:
@@ -212,15 +272,27 @@ def _inventory(store, profile_id):
                             break
                     try:
                         parts = run_manifest._path(relative)
+                        canonical = run_manifest._canonical_path(relative)
                         if any(_PRIVATE_NAME.search(part) for part in parts[1:]):
                             continue
                         if is_directory:
                             run_manifest._ordinary(path, directory=True)
-                            pending.append(path)
+                            # The archive contract selects whole top-level ZIPs.
+                            # Never enumerate loose packs or anything under saves.
+                            if not (canonical.startswith("datapacks/")
+                                    or canonical.startswith("config/paxi/datapacks/")):
+                                pending.append(path)
                         else:
-                            kind = allowed_path(relative)
+                            archive = run_datapack_inputs.is_path(relative)
+                            if not archive and (canonical in {"datapacks", "config/paxi/datapacks"}
+                                                or canonical.startswith("datapacks/")
+                                                or canonical.startswith("config/paxi/datapacks/")):
+                                continue
+                            selected_archives = (relative,) if archive else ()
+                            kind = "datapack" if archive else allowed_path(relative)
+                            allowed_path(relative, datapacks=selected_archives)
                             checked = run_manifest._ordinary(path, private=True)
-                            if checked.st_size <= MAX_FILE_BYTES:
+                            if checked.st_size <= file_limit(relative, datapacks=selected_archives):
                                 files.append({"path": relative, "kind": kind, "size": checked.st_size})
                     except (OSError, ValueError):
                         continue  # Shown choices never authorize links or private names.
@@ -261,7 +333,11 @@ def describe(store, profile_id):
 def save(store, profile_id, paths, expected_revision):
     """Compare-and-swap choices; the caller holds operation/profile guards."""
     _identifier(profile_id)
-    paths = validate_paths(paths)
+    from . import run_datapack_inputs
+    if not isinstance(paths, (list, tuple)):
+        raise ValueError(INVALID)
+    datapacks = tuple(path for path in paths if run_datapack_inputs.is_path(path))
+    paths = validate_paths(paths, datapacks=datapacks)
     if not isinstance(expected_revision, str) or not _HASH.fullmatch(expected_revision):
         raise ValueError(CHANGED)
     lifecycle.check()
@@ -275,10 +351,9 @@ def save(store, profile_id, paths, expected_revision):
             available = {row["path"]: row for row in current["files"]}
             if any(path not in available for path in paths):
                 raise ValueError(UNAVAILABLE)
-            if sum(available[path]["size"] for path in paths) > MAX_TOTAL_BYTES:
-                raise ValueError(LIMIT)
+            validate_sizes([available[path] for path in paths], datapacks=datapacks)
             lifecycle.check()
-            db.execute("REPLACE INTO settings VALUES(?,?)", (SETTINGS_PREFIX + profile_id, _encode(paths)))
+            db.execute("REPLACE INTO settings VALUES(?,?)", (SETTINGS_PREFIX + profile_id, _encode(paths, datapacks=True)))
     except (OSError, sqlite3.Error, UnicodeError) as error:
         raise ValueError(CHANGED) from error
     return describe(store, profile_id)
@@ -286,14 +361,18 @@ def save(store, profile_id, paths, expected_revision):
 
 def known_manifest(value):
     """Recognize the whole shared policy before any subset gets consumers."""
-    from . import execution_configs, execution_neoforge
-    if not isinstance(value, dict) or value.get("policy") not in {POLICY, PROJECTED_POLICY}:
+    from . import execution_configs, execution_neoforge, run_datapack_inputs
+    if not isinstance(value, dict) or value.get("policy") not in {
+            POLICY, PROJECTED_POLICY, run_datapack_inputs.POLICY, run_datapack_inputs.PROJECTED_POLICY}:
         return False
     try:
         value = run_manifest.validate_manifest(value)
-        projected = value["policy"] == PROJECTED_POLICY
+        archives = value["policy"] in {run_datapack_inputs.POLICY, run_datapack_inputs.PROJECTED_POLICY}
+        projected = value["policy"] in {PROJECTED_POLICY, run_datapack_inputs.PROJECTED_POLICY}
         expected = {**run_manifest._COVERAGE, "issues": value["coverage"]["issues"]}
-        if projected:
+        if archives:
+            expected["configs"] = run_datapack_inputs.PROJECTED_SCOPE if projected else run_datapack_inputs.SCOPE
+        elif projected:
             expected["configs"] = PROJECTED_SCOPE
         if value["coverage"] != expected:
             return False
@@ -307,9 +386,10 @@ def known_manifest(value):
             extras = [row for row in extras if row is not canonical[0]]
         if not extras:
             return False
-        validate_paths([row["path"] for row in extras])
-        if any(row["size"] > MAX_FILE_BYTES for row in extras) or sum(row["size"] for row in extras) > MAX_TOTAL_BYTES:
+        datapacks = tuple(row["path"] for row in extras if run_datapack_inputs.is_path(row["path"])) if archives else ()
+        if archives and not datapacks:
             return False
+        validate_sizes(extras, datapacks=datapacks)
         return True
     except (ValueError, TypeError, KeyError, RecursionError):
         return False
@@ -318,13 +398,22 @@ def known_manifest(value):
 def manifest_paths(manifest):
     if not isinstance(manifest, dict):
         raise ValueError(INVALID)
-    if manifest.get("policy") not in {POLICY, PROJECTED_POLICY}:
+    from . import run_datapack_inputs
+    if manifest.get("policy") not in {POLICY, PROJECTED_POLICY, run_datapack_inputs.POLICY,
+                                      run_datapack_inputs.PROJECTED_POLICY}:
         return ()
     if not known_manifest(manifest):
         raise ValueError(INVALID)
     from . import execution_configs
     return tuple(sorted(row["path"] for row in manifest["files"] if row["kind"] != "mod"
                         and row["path"] != execution_configs.CONFIG_PATH))
+
+
+def manifest_datapack_paths(manifest):
+    from . import run_datapack_inputs
+    if manifest.get("policy") not in {run_datapack_inputs.POLICY, run_datapack_inputs.PROJECTED_POLICY}:
+        return ()
+    return tuple(path for path in manifest_paths(manifest) if run_datapack_inputs.is_path(path))
 
 
 def inherit(db, profile_id, manifest):
@@ -336,4 +425,5 @@ def inherit(db, profile_id, manifest):
     if db.execute("SELECT 1 FROM settings WHERE key=?", (SETTINGS_PREFIX + profile_id,)).fetchone():
         raise ValueError(CHANGED)
     _profile(db, profile_id)
-    db.execute("INSERT INTO settings VALUES(?,?)", (SETTINGS_PREFIX + profile_id, _encode(paths)))
+    db.execute("INSERT INTO settings VALUES(?,?)", (SETTINGS_PREFIX + profile_id,
+                                                   _encode(paths, datapacks=bool(manifest_datapack_paths(manifest)))))

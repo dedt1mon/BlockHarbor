@@ -411,6 +411,105 @@
     "ja": "インスタンスの共有ファイル",
     "ar": "ملفات النسخة المشتركة"
   },
+  "Выбран недопустимый путь общего ZIP-датапака.": {
+    "en": "An invalid path was selected for a shared ZIP datapack.",
+    "de": "Für ein gemeinsames ZIP-Datenpaket wurde ein ungültiger Pfad ausgewählt.",
+    "es": "Se ha seleccionado una ruta no válida para un paquete de datos ZIP compartido.",
+    "fr": "Un chemin invalide a été sélectionné pour un pack de données ZIP commun.",
+    "pt-BR": "Foi selecionado um caminho inválido para um pacote de dados ZIP compartilhado.",
+    "pl": "Wybrano nieprawidłową ścieżkę wspólnego datapacka ZIP.",
+    "zh-CN": "所选共享 ZIP 数据包路径无效。",
+    "ja": "共有ZIPデータパックに無効なパスが選択されています。",
+    "ar": "تم اختيار مسار غير صالح لحزمة بيانات ZIP مشتركة."
+  },
+  "Выбор общих ZIP-датапаков превышает допустимый размер.": {
+    "en": "The selected shared ZIP datapacks exceed the size limit.",
+    "de": "Die ausgewählten gemeinsamen ZIP-Datenpakete überschreiten die zulässige Größe.",
+    "es": "Los paquetes de datos ZIP compartidos seleccionados superan el límite de tamaño.",
+    "fr": "Les packs de données ZIP communs sélectionnés dépassent la taille autorisée.",
+    "pt-BR": "Os pacotes de dados ZIP compartilhados selecionados excedem o limite de tamanho.",
+    "pl": "Wybrane wspólne datapacki ZIP przekraczają dozwolony rozmiar.",
+    "zh-CN": "所选共享 ZIP 数据包超出大小限制。",
+    "ja": "選択した共有ZIPデータパックがサイズ制限を超えています。",
+    "ar": "حزم بيانات ZIP المشتركة المحددة تتجاوز الحد المسموح للحجم."
+  },
+  "Выбранный ZIP-датапак повреждён или превышает допустимые ограничения.": {
+    "en": "The selected ZIP datapack is damaged or exceeds the allowed limits.",
+    "de": "Das ausgewählte ZIP-Datenpaket ist beschädigt oder überschreitet die zulässigen Grenzen.",
+    "es": "El paquete de datos ZIP seleccionado está dañado o supera los límites permitidos.",
+    "fr": "Le pack de données ZIP sélectionné est endommagé ou dépasse les limites autorisées.",
+    "pt-BR": "O pacote de dados ZIP selecionado está danificado ou excede os limites permitidos.",
+    "pl": "Wybrany datapack ZIP jest uszkodzony lub przekracza dozwolone limity.",
+    "zh-CN": "所选 ZIP 数据包已损坏或超出允许的限制。",
+    "ja": "選択したZIPデータパックが破損しているか、許容される制限を超えています。",
+    "ar": "حزمة بيانات ZIP المحددة تالفة أو تتجاوز الحدود المسموح بها."
+  },
+  "Датапак ZIP": {
+    "en": "ZIP datapack",
+    "de": "ZIP-Datenpaket",
+    "es": "Paquete de datos ZIP",
+    "fr": "Pack de données ZIP",
+    "pt-BR": "Pacote de dados ZIP",
+    "pl": "Datapack ZIP",
+    "zh-CN": "ZIP 数据包",
+    "ja": "ZIPデータパック",
+    "ar": "حزمة بيانات ZIP"
+  },
+  "В этой сборке пока нет доступных общих настроек, скриптов или ZIP-датапаков.": {
+    "en": "This instance has no available shared settings, scripts or ZIP datapacks yet.",
+    "de": "In dieser Instanz sind noch keine gemeinsamen Einstellungen, Skripte oder ZIP-Datenpakete verfügbar.",
+    "es": "Esta instancia aún no tiene ajustes, scripts ni paquetes de datos ZIP compartidos disponibles.",
+    "fr": "Cette instance ne contient pas encore de paramètres communs, de scripts ni de packs de données ZIP disponibles.",
+    "pt-BR": "Esta instância ainda não tem configurações, scripts ou pacotes de dados ZIP compartilhados disponíveis.",
+    "pl": "Ta instancja nie ma jeszcze dostępnych wspólnych ustawień, skryptów ani datapacków ZIP.",
+    "zh-CN": "此实例尚无可用的共享设置、脚本或 ZIP 数据包。",
+    "ja": "このインスタンスには、利用可能な共有設定、スクリプト、ZIPデータパックがまだありません。",
+    "ar": "لا تتوفر إعدادات مشتركة أو برامج نصية أو حزم بيانات ZIP في هذه النسخة بعد."
+  },
+  "Выбери нужные настройки, скрипты и ZIP-датапаки сборки. Архивы сохраняются целиком в снимках и отдельных копиях. Проверь, что в выбранных файлах нет личных данных.": {
+    "en": "Choose the required settings, scripts and instance ZIP datapacks. Entire archives are kept in snapshots and separate copies. Check that the selected files contain no personal data.",
+    "de": "Wähle die benötigten Einstellungen, Skripte und ZIP-Datenpakete der Instanz. Die Archive werden vollständig in Momentaufnahmen und separaten Kopien gespeichert. Prüfe, dass die ausgewählten Dateien keine persönlichen Daten enthalten.",
+    "es": "Elige los ajustes, scripts y paquetes de datos ZIP necesarios para la instancia. Los archivos ZIP se guardan completos en las capturas y copias independientes. Comprueba que los archivos seleccionados no contengan datos personales.",
+    "fr": "Choisis les paramètres, scripts et packs de données ZIP nécessaires à l’instance. Les archives sont conservées intégralement dans les instantanés et les copies séparées. Vérifie que les fichiers sélectionnés ne contiennent pas de données personnelles.",
+    "pt-BR": "Escolha as configurações, os scripts e os pacotes de dados ZIP necessários para a instância. Os arquivos ZIP são preservados por inteiro nos registros e nas cópias separadas. Verifique se os arquivos selecionados não contêm dados pessoais.",
+    "pl": "Wybierz potrzebne ustawienia, skrypty i datapacki ZIP instancji. Całe archiwa trafią do migawek i oddzielnych kopii. Sprawdź, czy wybrane pliki nie zawierają danych osobowych.",
+    "zh-CN": "选择实例所需的设置、脚本和 ZIP 数据包。压缩包会完整保存在快照和独立副本中。请确认所选文件中没有个人数据。",
+    "ja": "必要な設定、スクリプト、インスタンスのZIPデータパックを選択してください。アーカイブ全体がスナップショットと独立したコピーに保存されます。選択したファイルに個人データが含まれていないことを確認してください。",
+    "ar": "اختر الإعدادات والبرامج النصية وحزم بيانات ZIP المطلوبة للنسخة. تُحفظ الأرشيفات كاملة في اللقطات والنسخ المستقلة. تأكد من خلو الملفات المحددة من البيانات الشخصية."
+  },
+  "Выбор ZIP не устанавливает Paxi и не подтверждает, какие датапаки использует открытый мир.": {
+    "en": "Selecting ZIP files does not install Paxi or confirm which datapacks the open world uses.",
+    "de": "Die Auswahl von ZIP-Dateien installiert Paxi nicht und bestätigt nicht, welche Datenpakete die geöffnete Welt verwendet.",
+    "es": "Seleccionar archivos ZIP no instala Paxi ni confirma qué paquetes de datos utiliza el mundo abierto.",
+    "fr": "Choisir des fichiers ZIP n’installe pas Paxi et ne confirme pas quels packs de données le monde ouvert utilise.",
+    "pt-BR": "Selecionar arquivos ZIP não instala o Paxi nem confirma quais pacotes de dados o mundo aberto utiliza.",
+    "pl": "Wybranie plików ZIP nie instaluje Paxi i nie potwierdza, których datapacków używa otwarty świat.",
+    "zh-CN": "选择 ZIP 文件不会安装 Paxi，也不能确认当前打开的世界使用了哪些数据包。",
+    "ja": "ZIPを選択してもPaxiはインストールされず、開いているワールドで使われているデータパックも確認されません。",
+    "ar": "اختيار ملفات ZIP لا يثبّت Paxi ولا يؤكد حزم البيانات التي يستخدمها العالم المفتوح."
+  },
+  "До 128 файлов всего. Настройки и скрипты: до 4 МиБ каждый и 32 МиБ вместе. Датапаки: до 32 ZIP, 64 МиБ каждый и 256 МиБ вместе.": {
+    "en": "Up to 128 files in total. Settings and scripts: 4 MiB per file and 32 MiB combined. Datapacks: up to 32 ZIPs, 64 MiB each and 256 MiB combined.",
+    "de": "Insgesamt bis zu 128 Dateien. Einstellungen und Skripte: 4 MiB pro Datei und zusammen 32 MiB. Datenpakete: bis zu 32 ZIPs, jeweils 64 MiB und zusammen 256 MiB.",
+    "es": "Hasta 128 archivos en total. Ajustes y scripts: 4 MiB por archivo y 32 MiB en conjunto. Paquetes de datos: hasta 32 ZIP, 64 MiB cada uno y 256 MiB en conjunto.",
+    "fr": "Jusqu’à 128 fichiers au total. Paramètres et scripts : 4 Mio par fichier et 32 Mio au total. Packs de données : jusqu’à 32 ZIP, 64 Mio chacun et 256 Mio au total.",
+    "pt-BR": "Até 128 arquivos no total. Configurações e scripts: 4 MiB por arquivo e 32 MiB no conjunto. Pacotes de dados: até 32 ZIPs, 64 MiB cada e 256 MiB no conjunto.",
+    "pl": "Łącznie do 128 plików. Ustawienia i skrypty: do 4 MiB na plik i 32 MiB razem. Datapacki: do 32 ZIP-ów, po 64 MiB i 256 MiB razem.",
+    "zh-CN": "总计最多 128 个文件。设置和脚本：每个最多 4 MiB，合计 32 MiB。数据包：最多 32 个 ZIP，每个 64 MiB，合计 256 MiB。",
+    "ja": "合計128ファイルまで。設定とスクリプトは各4 MiB、合計32 MiBまで。データパックは32個のZIPまでで、各64 MiB、合計256 MiBまで。",
+    "ar": "حتى 128 ملفاً إجمالاً. الإعدادات والبرامج النصية: 4 MiB لكل ملف و32 MiB مجتمعة. حزم البيانات: حتى 32 ملف ZIP، بحجم 64 MiB لكل منها و256 MiB مجتمعة."
+  },
+  "Выбрано файлов: {count} из 128. Настройки и скрипты: {rawSize} из 32 МиБ. Датапаки: {packs} из 32, {packSize} из 256 МиБ.": {
+    "en": "Files selected: {count} of 128. Settings and scripts: {rawSize} of 32 MiB. Datapacks: {packs} of 32, {packSize} of 256 MiB.",
+    "de": "Ausgewählte Dateien: {count} von 128. Einstellungen und Skripte: {rawSize} von 32 MiB. Datenpakete: {packs} von 32, {packSize} von 256 MiB.",
+    "es": "Archivos seleccionados: {count} de 128. Ajustes y scripts: {rawSize} de 32 MiB. Paquetes de datos: {packs} de 32, {packSize} de 256 MiB.",
+    "fr": "Fichiers sélectionnés : {count} sur 128. Paramètres et scripts : {rawSize} sur 32 Mio. Packs de données : {packs} sur 32, {packSize} sur 256 Mio.",
+    "pt-BR": "Arquivos selecionados: {count} de 128. Configurações e scripts: {rawSize} de 32 MiB. Pacotes de dados: {packs} de 32, {packSize} de 256 MiB.",
+    "pl": "Wybrano plików: {count} ze 128. Ustawienia i skrypty: {rawSize} z 32 MiB. Datapacki: {packs} z 32, {packSize} z 256 MiB.",
+    "zh-CN": "已选文件：{count}/128。设置和脚本：{rawSize}/32 MiB。数据包：{packs}/32，{packSize}/256 MiB。",
+    "ja": "選択したファイル：{count}/128。設定とスクリプト：{rawSize}/32 MiB。データパック：{packs}/32、{packSize}/256 MiB。",
+    "ar": "الملفات المحددة: {count} من 128. الإعدادات والبرامج النصية: {rawSize} من 32 MiB. حزم البيانات: {packs} من 32، {packSize} من 256 MiB."
+  },
   "Скрипт": {
     "en": "Script",
     "de": "Skript",

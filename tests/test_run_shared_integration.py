@@ -164,9 +164,9 @@ class SharedCaptureIntegrationTests(unittest.TestCase):
         initial_size = path.stat().st_size
         original_collect, original_read = run_manifest._collect, run_manifest._read_file
         grew, observed = False, []
-        def collect(instance, paths):
+        def collect(instance, paths, **kwargs):
             nonlocal grew
-            result = original_collect(instance, paths)
+            result = original_collect(instance, paths, **kwargs)
             if not grew:
                 grew = True
                 path.write_bytes(b"X" * (initial_size + 10))

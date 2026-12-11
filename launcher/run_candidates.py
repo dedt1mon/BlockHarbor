@@ -70,6 +70,17 @@ class _Binding:
     parents: tuple = field(repr=False)
 
 
+@dataclass(frozen=True)
+class _StreamBinding:
+    """Keep only hashes for selected ZIPs; never retain a pack body in RAM."""
+    path: Path = field(repr=False)
+    size: int | None = field(repr=False)
+    sha256: str | None = field(repr=False)
+    sha512: str | None = field(repr=False)
+    stamp: tuple | None = field(repr=False)
+    parents: tuple = field(repr=False)
+
+
 def _read_bound(root, path, maximum, budget):
     """Read a small fixed-name input, retaining absence and parent identities."""
     parts = path.relative_to(root).parts
@@ -96,8 +107,34 @@ def _read_bound(root, path, maximum, budget):
     return _Binding(path, output.getvalue(), run_manifest._stamp(after), tuple(parents))
 
 
+def _read_stream_bound(root, path, maximum, budget):
+    """Hash a selected ZIP with the same absence, identity and read budgets."""
+    parts = path.relative_to(root).parts
+    current, parents = root, [(root, _identity(root))]
+    for part in parts[:-1]:
+        current = current / part
+        identity = _identity(current, missing=True)
+        parents.append((current, identity))
+        if identity is None:
+            return _StreamBinding(path, None, None, None, None, tuple(parents))
+    before = run_manifest._ordinary(path, missing=True, private=True)
+    if before is None:
+        return _StreamBinding(path, None, None, None, None, tuple(parents))
+    if before.st_size > maximum:
+        raise ValueError(run_shared_inputs.LIMIT)
+    budget.consume(before.st_size)
+    hashes = run_manifest._read_file(path, maximum=before.st_size, private=True)
+    after = run_manifest._ordinary(path, private=True)
+    if (run_manifest._stamp(before) != run_manifest._stamp(after)
+            or any(_identity(parent, missing=True) != identity for parent, identity in parents)):
+        raise _Changed()
+    return _StreamBinding(path, hashes["size"], hashes["sha256"], hashes["sha512"],
+                          run_manifest._stamp(after), tuple(parents))
+
+
 def _recheck_bound(root, binding, maximum, budget):
-    if _read_bound(root, binding.path, maximum, budget) != binding:
+    read = _read_stream_bound if isinstance(binding, _StreamBinding) else _read_bound
+    if read(root, binding.path, maximum, budget) != binding:
         raise _Changed()
 
 
@@ -130,6 +167,35 @@ def _required(manifest):
 def _shared_selection(store, profile_id, required):
     binding = run_shared_inputs.selection_binding(store, profile_id)
     return binding, tuple(sorted(set(run_shared_inputs.manifest_paths(required)) | set(binding[1])))
+
+
+def _shared_datapacks(required, selection):
+    return tuple(sorted(set(run_shared_inputs.manifest_datapack_paths(required)) |
+                        set(run_shared_inputs.selection_datapack_paths(selection))))
+
+
+def _shared_bindings(root, folder, paths, datapacks, budget):
+    """Bound both sides' selected inputs before every read, by input class."""
+    from . import run_datapack_inputs
+    packs = frozenset(datapacks)
+    if (not packs <= set(paths) or len(paths) > 2 * run_shared_inputs.MAX_SELECTED
+            or len(packs) > 2 * run_datapack_inputs.MAX_SELECTED):
+        raise ValueError(run_shared_inputs.LIMIT)
+    consumed = {False: 0, True: 0}
+    totals = {False: 2 * run_shared_inputs.MAX_TOTAL_BYTES,
+              True: 2 * run_datapack_inputs.MAX_TOTAL_BYTES}
+    result = []
+    for relative in paths:
+        is_pack = relative in packs
+        maximum = run_shared_inputs.file_limit(relative, datapacks=datapacks)
+        remaining = totals[is_pack] - consumed[is_pack]
+        read = _read_stream_bound if is_pack else _read_bound
+        binding = read(root, folder.joinpath(*relative.split("/")), min(maximum, remaining), budget)
+        consumed[is_pack] += (binding.size or 0) if is_pack else len(binding.data or b"")
+        if consumed[is_pack] > totals[is_pack]:
+            raise ValueError(run_shared_inputs.LIMIT)
+        result.append((binding, maximum))
+    return tuple(result)
 
 
 def _profile(value):
@@ -251,21 +317,19 @@ def _inspect(store, root, profile, required, projected, busy, budget):
             else:
                 hashes = run_manifest._hash_stream(io.BytesIO(data), len(data), execution_configs.MAX_PROJECTED_BYTES)
                 files.append({"path": execution_configs.CONFIG_PATH, "kind": "config", "role": "unknown", **hashes})
-    shared_bytes = 0
-    for relative in shared_paths:
-        remaining = 2 * run_shared_inputs.MAX_TOTAL_BYTES - shared_bytes
-        binding = _read_bound(root, folder.joinpath(*relative.split("/")),
-                              min(run_shared_inputs.MAX_FILE_BYTES, remaining), budget)
-        bindings.append((binding, run_shared_inputs.MAX_FILE_BYTES))
-        if binding.data is None:
+    datapacks = _shared_datapacks(required, selection)
+    shared_bindings = _shared_bindings(root, folder, shared_paths, datapacks, budget)
+    bindings.extend(shared_bindings)
+    for relative, (binding, maximum) in zip(shared_paths, shared_bindings):
+        streamed = isinstance(binding, _StreamBinding)
+        if (binding.size if streamed else binding.data) is None:
             if relative in selection[1]:
                 reasons.add("selected-input-unavailable")
             continue
-        shared_bytes += len(binding.data)
-        if shared_bytes > 2 * run_shared_inputs.MAX_TOTAL_BYTES:
-            raise ValueError(run_shared_inputs.LIMIT)
-        hashes = run_manifest._hash_stream(io.BytesIO(binding.data), len(binding.data), run_shared_inputs.MAX_FILE_BYTES)
-        files.append({"path": relative, "kind": run_shared_inputs.allowed_path(relative), "role": "unknown", **hashes})
+        hashes = ({key: getattr(binding, key) for key in ("size", "sha256", "sha512")} if streamed else
+                  run_manifest._hash_stream(io.BytesIO(binding.data), len(binding.data), maximum))
+        files.append({"path": relative, "kind": run_shared_inputs.allowed_path(relative, datapacks=datapacks),
+                      "role": "unknown", **hashes})
     if len(files) > run_manifest.MAX_FILES or sum(row["size"] for row in files) > run_manifest.MAX_BYTES:
         raise ValueError("Недопустимый размер состава местной сборки.")
     # A second content pass detects edits to an earlier file during the first

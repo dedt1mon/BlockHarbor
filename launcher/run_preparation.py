@@ -445,14 +445,8 @@ class SnapshotPreparation:
         config = (run_candidates._read_bound(self.root, target.folder / execution_configs.CONFIG_PATH,
                                             execution_configs.MAX_SOURCE_BYTES, budget) if projected else None)
         shared_selection, shared_paths = run_candidates._shared_selection(self.store, target.profile["id"], manifest)
-        shared, shared_bytes = [], 0
-        for relative in shared_paths:
-            remaining = 2 * run_shared_inputs.MAX_TOTAL_BYTES - shared_bytes
-            binding = run_candidates._read_bound(self.root, target.folder.joinpath(*relative.split("/")),
-                                                min(run_shared_inputs.MAX_FILE_BYTES, remaining), budget)
-            shared_bytes += len(binding.data or b"")
-            shared.append(binding)
-        shared = tuple(shared)
+        datapacks = run_candidates._shared_datapacks(manifest, shared_selection)
+        shared = run_candidates._shared_bindings(self.root, target.folder, shared_paths, datapacks, budget)
         row, compared = run_candidates._inspect(self.store, self.root, target.profile, manifest, projected, busy, budget)
         if compared is None:
             raise ValueError(BUSY if "profile-busy" in row["reasons"] else UNAVAILABLE)
@@ -470,9 +464,11 @@ class SnapshotPreparation:
         if config is not None and config != run_candidates._read_bound(
                 self.root, config.path, execution_configs.MAX_SOURCE_BYTES, budget):
             raise ValueError(INPUTS)
-        for binding in shared:
-            if binding != run_candidates._read_bound(self.root, binding.path, run_shared_inputs.MAX_FILE_BYTES, budget):
-                raise ValueError(INPUTS)
+        for binding, maximum in shared:
+            try:
+                run_candidates._recheck_bound(self.root, binding, maximum, budget)
+            except run_candidates._Changed:
+                raise ValueError(INPUTS) from None
         if run_shared_inputs.selection_binding(self.store, target.profile["id"]) != shared_selection:
             raise ValueError(INPUTS)
 

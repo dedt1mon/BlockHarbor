@@ -215,7 +215,7 @@ class RunSnapshots:
         self._copy_capabilities = OrderedDict()
         self._lock = threading.Lock()
 
-    def capture(self, run_id, profile_id, slot, prepared, *, shared_paths=(), status=lambda _message: None,
+    def capture(self, run_id, profile_id, slot, prepared, *, shared_paths=(), datapack_paths=(), status=lambda _message: None,
                 required_manifest=None):
         """Capture the actual prepared directory; optional capture errors allow play.
 
@@ -223,11 +223,13 @@ class RunSnapshots:
         an active run until attach() receives the coordinator's process identity.
         """
         _identifiers(run_id, profile_id, slot)
-        from . import run_shared_inputs
+        from . import run_shared_inputs, run_datapack_inputs
         shared_paths = run_shared_inputs.validate_paths(shared_paths)
+        datapack_paths = run_datapack_inputs.validate_paths(datapack_paths)
+        run_shared_inputs.validate_paths([*shared_paths, *datapack_paths], datapacks=datapack_paths)
         if required_manifest is not None:
             required_manifest = run_manifest.validate_manifest(required_manifest)
-        attempt = _Attempt(self.root, run_id, profile_id, slot, shared_required=bool(shared_paths),
+        attempt = _Attempt(self.root, run_id, profile_id, slot, shared_required=bool(shared_paths or datapack_paths),
                            required_manifest=required_manifest)
         with self._lock:
             self._pending[run_id] = attempt
@@ -236,14 +238,14 @@ class RunSnapshots:
             configuration = execution_configs.select(prepared.instance, prepared.runtime_identity())
             attempt.captured = run_manifest.capture(
                 self.root, prepared.instance, prepared.runtime_identity(), configuration=configuration, status=status,
-                shared_paths=shared_paths,
+                shared_paths=shared_paths, datapack_paths=datapack_paths,
             )
         except lifecycle.OperationCancelled:
             raise
         except (OSError, ValueError) as error:
             if required_manifest is not None:
                 raise ValueError(GUEST_INPUTS_CHANGED) from error
-            if shared_paths:
+            if shared_paths or datapack_paths:
                 raise ValueError(run_shared_inputs.CAPTURE) from error
             status("Снимок состава недоступен. Продолжаем обычный запуск Minecraft…")
         attempt._require_composition()
@@ -339,6 +341,7 @@ class RunSnapshots:
                 "candidateCopy": "search-bound-local-v1",
                 "catalogCopy": "modrinth-selected-inputs-v1",
                 "sharedInputs": "explicit-shared-inputs-v1",
+                "sharedDatapacks": "explicit-global-datapack-zips-v1",
                 "guestPreparation": "durable-local-v1",
                 "worldObservation": "neoforge-local-world-v1",
                 "shareable": False, "compatibility": "unconfirmed",

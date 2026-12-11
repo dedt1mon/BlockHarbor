@@ -136,7 +136,8 @@ class SelectedMods:
         from . import run_shared_inputs
         run_shared_inputs.check_parents(captured._shared_parents)
         directory = run_manifest._ordinary(captured._instance / "mods", directory=True, missing=True)
-        rows, issues = run_manifest._collect(captured._instance, captured._shared_paths)
+        rows, issues = run_manifest._collect(captured._instance, captured._shared_paths,
+                                             datapack_paths=captured._datapack_paths)
         stamps = tuple((name, _source_stamp(path, before)) for name, path, before in rows)
         if captured._configuration is not None:
             stamps += (("config/neoforge-common.toml", captured._configuration.inventory()),)

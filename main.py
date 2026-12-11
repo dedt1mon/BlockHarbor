@@ -2713,7 +2713,7 @@ class App:
                         "prepared": prepared,
                         "capture": lambda value: self.run_snapshots.capture(
                             run_id, pro["id"], slot, value,
-                            shared_paths=run_shared_inputs.selected(self.store, pro["id"]), status=status,
+                            **run_shared_inputs.capture_options(self.store, pro["id"]), status=status,
                             **({"required_manifest": guest_manifest} if guest_manifest is not None else {}),
                         ),
                     }

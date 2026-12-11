@@ -1149,24 +1149,59 @@ let runSharedInputsSubmission = false;
 function hasRunSharedInputs() {
   return hasRunSnapshots() && state.runSnapshots.sharedInputs === "explicit-shared-inputs-v1";
 }
+function hasRunSharedDatapacks() {
+  return hasRunSharedInputs() && state.runSnapshots.sharedDatapacks === "explicit-global-datapack-zips-v1";
+}
+function runSharedDatapackPath(value) {
+  if (typeof value !== "string" || Array.from(value).length > 512 ||
+      !/^(?:config\/paxi\/datapacks|datapacks)\/[^/]+\.zip$/.test(value)) return false;
+  const name = value.split("/").at(-1);
+  return Array.from(name).length <= 180 && !name.startsWith(".") && !/[ .]$/.test(name) &&
+    !/[<>:"\\|?*\u0000-\u001f\u007f]/.test(name) && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name);
+}
+function runSharedRawPath(value) {
+  return typeof value === "string" && Array.from(value).length <= 512 &&
+    /^(config|defaultconfigs|scripts|kubejs)\//.test(value) && !/[\\:\u0000-\u001f\u007f]/.test(value) &&
+    value.split("/").every(part => part && part !== "." && part !== "..");
+}
+function runSharedInputKind(path, datapacks) {
+  if (datapacks && runSharedDatapackPath(path)) return "datapack";
+  // A legacy selected loose/disabled pack can remain visible as missing, but
+  // a v2 inventory cannot offer it as a raw configuration file.
+  if (datapacks && /^(?:datapacks|config\/paxi\/datapacks)(?:\/|$)/i.test(path)) return null;
+  return runSharedRawPath(path) ? (/^(config|defaultconfigs)\//.test(path) ? "config" : "script") : null;
+}
 function runSharedInputsValue(value, profileId) {
   const object = item => item && typeof item === "object" && !Array.isArray(item);
   const keys = (item, names) => object(item) && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key));
-  const path = item => typeof item === "string" && Array.from(item).length <= 512 &&
-    /^(config|defaultconfigs|scripts|kubejs)\//.test(item) && !/[\\\u0000-\u001f\u007f]/.test(item) &&
-    item.split("/").every(part => part && part !== "." && part !== "..");
+  const datapacks = value?.format === "BlockHarborSharedInputs/2" && hasRunSharedDatapacks();
+  const path = item => runSharedRawPath(item) || datapacks && runSharedDatapackPath(item);
   if (!keys(value, ["format", "profileId", "name", "revision", "selected", "files", "truncated"]) ||
-      value.format !== "BlockHarborSharedInputs/1" || value.profileId !== profileId ||
+      !(value.format === "BlockHarborSharedInputs/1" || datapacks) || value.profileId !== profileId ||
       !/^[a-f0-9]{32}$/.test(value.profileId) || typeof value.revision !== "string" || !/^[a-f0-9]{64}$/.test(value.revision) ||
       typeof value.name !== "string" || !value.name.trim() || Array.from(value.name).length > 48 || /[\u0000-\u001f\u007f]/.test(value.name) ||
       typeof value.truncated !== "boolean" || !Array.isArray(value.selected) || value.selected.length > 128 ||
       !value.selected.every(path) || new Set(value.selected).size !== value.selected.length ||
       !Array.isArray(value.files) || value.files.length > 512 || value.files.some(file =>
         !keys(file, ["path", "kind", "size"]) || !path(file.path) ||
-        file.kind !== (/^(config|defaultconfigs)\//.test(file.path) ? "config" : "script") ||
-        !Number.isInteger(file.size) || file.size < 0 || file.size > 4 * 1024 ** 2) ||
+        !["config", "script", ...(datapacks ? ["datapack"] : [])].includes(file.kind) ||
+        file.kind !== runSharedInputKind(file.path, datapacks) ||
+        !Number.isInteger(file.size) || file.size < 0 || file.size > (file.kind === "datapack" ? 64 : 4) * 1024 ** 2) ||
       new Set(value.files.map(file => file.path)).size !== value.files.length) return null;
   return value;
+}
+function runSharedInputsSelection(value, chosen) {
+  const available = new Map((value?.files || []).map(file => [file.path, file]));
+  let rawBytes = 0, datapackBytes = 0, datapackCount = 0;
+  const present = chosen.every(path => available.has(path));
+  for (const path of chosen) {
+    const file = available.get(path);
+    if (file?.kind === "datapack") { datapackBytes += file.size; datapackCount++; }
+    else rawBytes += file?.size || 0;
+  }
+  return {bytes: rawBytes + datapackBytes, rawBytes, datapackBytes, datapackCount,
+    valid: present && chosen.length <= 128 && new Set(chosen).size === chosen.length && rawBytes <= 32 * 1024 ** 2 &&
+      datapackCount <= 32 && datapackBytes <= 256 * 1024 ** 2};
 }
 function runSharedInputsMarkup(value) {
   const files = new Map(value.files.map(file => [file.path, file]));
@@ -1177,9 +1212,11 @@ function runSharedInputsMarkup(value) {
       const file = files.get(path);
       return '<label class="run-shared-input-choice"><input type="checkbox" data-shared-input-path value="' + esc(path) + '"' +
         (selected.has(path) ? ' checked' : '') + '><span><strong>' + esc(path) + '</strong><small>' +
-        esc(file ? bhAppText(file.kind === "config" ? "Настройки" : "Скрипт") + ' · ' + fmt(file.size)
+        esc(file ? bhAppText(file.kind === "datapack" ? "Датапак ZIP" : file.kind === "config" ? "Настройки" : "Скрипт") + ' · ' + fmt(file.size)
           : bhAppText("Файл сейчас недоступен. Сними отметку, чтобы убрать его из выбора.")) + '</small></span></label>';
-    }).join("") + '</div>' : '<p class="note">' + esc(bhAppText("В этой сборке пока нет доступных общих настроек или скриптов.")) + '</p>');
+    }).join("") + '</div>' : '<p class="note">' + esc(bhAppText(value.format === "BlockHarborSharedInputs/2"
+      ? "В этой сборке пока нет доступных общих настроек, скриптов или ZIP-датапаков."
+      : "В этой сборке пока нет доступных общих настроек или скриптов.")) + '</p>');
 }
 async function showRunSharedInputs() {
   const profileId = state?.active;
@@ -1187,11 +1224,17 @@ async function showRunSharedInputs() {
   if (!hasRunSharedInputs() || !profile || !/^[a-f0-9]{32}$/.test(profileId) || runSharedInputsSubmission) return;
   if (state.job?.busy) return notice(bhAppText("Дождись завершения текущей операции."), true);
   const navigation = navigationRequest, selection = buildSelectionIntent;
+  const datapacks = hasRunSharedDatapacks();
   modal(bhAppText("Общие файлы сборки"), '<form id="runSharedInputsForm" class="stack run-shared-inputs"><strong>' +
     esc(profile.name) + '</strong><p class="note">' +
-    esc(bhAppText("Выбери нужные настройки и скрипты. Они попадут в снимки и отдельные копии сборки. Проверь, что в них нет личных данных.")) + '</p><p class="note">' +
+    esc(bhAppText(datapacks
+      ? "Выбери нужные настройки, скрипты и ZIP-датапаки сборки. Архивы сохраняются целиком в снимках и отдельных копиях. Проверь, что в выбранных файлах нет личных данных."
+      : "Выбери нужные настройки и скрипты. Они попадут в снимки и отдельные копии сборки. Проверь, что в них нет личных данных.")) + '</p><p class="note">' +
     esc(bhAppText("Моды добавляются автоматически. Выбор общих файлов применяется со следующего запуска; текущие снимки не меняются.")) +
-    '</p><p class="note">' + esc(bhAppText("До 128 файлов, не более 4 МиБ каждый и 32 МиБ всего.")) +
+    '</p>' + (datapacks ? '<p class="note">' + esc(bhAppText("Выбор ZIP не устанавливает Paxi и не подтверждает, какие датапаки использует открытый мир.")) + '</p>' : '') +
+    '<p class="note">' + esc(bhAppText(datapacks
+      ? "До 128 файлов всего. Настройки и скрипты: до 4 МиБ каждый и 32 МиБ вместе. Датапаки: до 32 ZIP, 64 МиБ каждый и 256 МиБ вместе."
+      : "До 128 файлов, не более 4 МиБ каждый и 32 МиБ всего.")) +
     '</p><div data-shared-input-list></div><p data-shared-input-count role="status"></p><p data-shared-input-status role="status" aria-live="polite"></p>' +
     '<div class="dialog-actions"><button type="button" class="btn" data-shared-input-reload>' + ic("refresh") +
     esc(bhAppText("Обновить список")) + '</button><button type="submit" class="btn main" disabled>' +
@@ -1201,18 +1244,19 @@ async function showRunSharedInputs() {
   const count = form.querySelector('[data-shared-input-count]'), submit = form.querySelector('[type="submit"]');
   const reload = form.querySelector('[data-shared-input-reload]');
   let value = null, pending = false;
-  const current = () => hasRunSharedInputs() && form.isConnected && dialog.open && $("#runSharedInputsForm") === form &&
+  const current = () => hasRunSharedInputs() && hasRunSharedDatapacks() === datapacks && form.isConnected && dialog.open && $("#runSharedInputsForm") === form &&
     state.active === profileId && state.profiles?.some(item => item.id === profileId) &&
     navigationRequest === navigation && buildSelectionIntent === selection;
   const choices = () => [...form.querySelectorAll('[data-shared-input-path]')];
   const paths = () => choices().filter(input => input.checked).map(input => input.value).sort();
   const controls = () => {
-    const chosen = paths(), available = new Map((value?.files || []).map(file => [file.path, file]));
-    const bytes = chosen.reduce((sum, path) => sum + (available.get(path)?.size || 0), 0);
-    count.textContent = value ? bhAppText("Выбрано файлов: {count} из 128. Общий объём: {size}.")
-      .replace("{count}", String(chosen.length)).replace("{size}", fmt(bytes)) : "";
-    const valid = chosen.length <= 128 && bytes <= 32 * 1024 ** 2 && chosen.every(path => available.has(path));
-    submit.disabled = pending || !value || !valid || !current() || Boolean(state.job?.busy);
+    const chosen = paths(), usage = runSharedInputsSelection(value, chosen);
+    count.textContent = value ? bhAppText(value.format === "BlockHarborSharedInputs/2"
+      ? "Выбрано файлов: {count} из 128. Настройки и скрипты: {rawSize} из 32 МиБ. Датапаки: {packs} из 32, {packSize} из 256 МиБ."
+      : "Выбрано файлов: {count} из 128. Общий объём: {size}.")
+      .replace("{count}", String(chosen.length)).replace("{size}", fmt(usage.bytes))
+      .replace("{rawSize}", fmt(usage.rawBytes)).replace("{packs}", String(usage.datapackCount)).replace("{packSize}", fmt(usage.datapackBytes)) : "";
+    submit.disabled = pending || !value || !usage.valid || !current() || Boolean(state.job?.busy);
     reload.disabled = pending;
     for (const input of choices()) input.disabled = pending;
     if (pending) submit.setAttribute("aria-busy", "true");
@@ -1246,9 +1290,8 @@ async function showRunSharedInputs() {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (!current() || pending || runSharedInputsSubmission || !value || submit.disabled || state.job?.busy) return;
-    const selected = paths(), revision = value.revision;
-    if (selected.length > 128 || selected.some(path => !value.files.some(file => file.path === path)) ||
-        selected.reduce((sum, path) => sum + value.files.find(file => file.path === path).size, 0) > 32 * 1024 ** 2) return;
+    const selected = paths(), revision = value.revision, format = value.format;
+    if (!runSharedInputsSelection(value, selected).valid) return;
     pending = true;
     runSharedInputsSubmission = true;
     output.textContent = bhAppText("Сохраняем выбор общих файлов…");
@@ -1257,7 +1300,8 @@ async function showRunSharedInputs() {
       const result = await act("saveRunSharedInputs", {profileId, revision, paths: selected});
       if (!current()) return;
       const checked = runSharedInputsValue(result, profileId);
-      if (!checked || JSON.stringify([...checked.selected].sort()) !== JSON.stringify(selected))
+      if (!checked || format === "BlockHarborSharedInputs/2" && checked.format !== format ||
+          JSON.stringify([...checked.selected].sort()) !== JSON.stringify(selected))
         throw Error(bhAppText("Не удалось подтвердить сохранение выбора. Обнови список."));
       value = checked;
       list.innerHTML = runSharedInputsMarkup(value);
@@ -1814,7 +1858,8 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "", guestPr
     for (const key of categories) {
       const paths = row.differences[key];
       if (!Array.isArray(paths) || paths.length > 8 || paths.length > (row.counts?.[key] ?? 0) || paths.some(path =>
-        !bounded(path, 512) || !/^(mods|config|defaultconfigs|scripts|kubejs)\//.test(path) || /[\\:]/.test(path) ||
+        !bounded(path, 512) || !(/^(mods|config|defaultconfigs|scripts|kubejs)\//.test(path) ||
+          hasRunSharedDatapacks() && runSharedDatapackPath(path)) || /[\\:]/.test(path) ||
         path.split("/").some(part => !part || part === "." || part === ".."))) bad();
       if (!row.detailsTruncated && paths.length !== (row.counts?.[key] ?? 0)) bad();
     }

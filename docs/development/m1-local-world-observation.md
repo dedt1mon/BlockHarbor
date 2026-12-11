@@ -14,6 +14,14 @@ M1j связывает наблюдаемую локальную игровую 
 
 ## Пользовательское поведение
 
+### Состояние выданного M1j
+
+Выдан `2.7.14 · Development 86aad2efbcbe`, source `fe7cdb1543f7730c941bcbbe4f6021097876a253`, PR merge/build `86aad2efbcbe1792f3d1d3f8a7814b5e762fea39`. [Validation #103](https://github.com/dedt1mon/BlockHarbor/actions/runs/48668934306), [Security #114](https://github.com/dedt1mon/BlockHarbor/actions/runs/48668934329) и [Focused #63](https://github.com/dedt1mon/BlockHarbor/actions/runs/48668934297) завершились успешно. Все 82 новых Python cases прошли на Linux и Windows; Java contracts — 300/305, browser composition — 121×2 на каждой ОС. Настоящий Minecraft в CI не запускался.
+
+**11 декабря 2026 года, Москва**, владелец подтвердил общую работоспособность M1j и разрешил продолжение (**USER_REPORTED**). Отдельные ручные пункты ниже не получают автоматически PASS. Следующий инкремент — [M1k: выбранные общие ZIP-датапаки](m1-global-datapack-inputs.md).
+
+### Состояния
+
 | Состояние | Что подтверждено |
 | --- | --- |
 | `menu` | Поддержанный игровой процесс находится на проверенном начальном экране без локального мира |

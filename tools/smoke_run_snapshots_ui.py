@@ -66,6 +66,8 @@ class RunSnapshotFixture(FixtureAPI):
         self.candidate_copy_enabled = False
         self.catalog_copy_enabled = False
         self.shared_inputs_enabled = False
+        self.shared_datapacks_enabled = False
+        self.shared_input_language = "ru"
         self.guest_enabled = False
         self.guest_available = True
         self.guest_items = []
@@ -130,6 +132,9 @@ class RunSnapshotFixture(FixtureAPI):
             value["runSnapshots"]["catalogCopy"] = "modrinth-selected-inputs-v1"
         if self.shared_inputs_enabled:
             value["runSnapshots"]["sharedInputs"] = "explicit-shared-inputs-v1"
+            if self.shared_datapacks_enabled:
+                value["runSnapshots"]["sharedDatapacks"] = "explicit-global-datapack-zips-v1"
+                value["language"] = self.shared_input_language
         if self.guest_enabled:
             value["runSnapshots"]["guestPreparation"] = "durable-local-v1"
         if self.world_enabled:
@@ -223,6 +228,11 @@ class RunSnapshotFixture(FixtureAPI):
                 assert data["revision"] == result["revision"] and not self.job["busy"]
                 assert data["paths"] == sorted(set(data["paths"]))
                 assert all(path in {row["path"] for row in self.shared_input_files} for path in data["paths"])
+                selected = [row for row in self.shared_input_files if row["path"] in data["paths"]]
+                assert len(selected) <= 128
+                assert sum(row["size"] for row in selected if row["kind"] != "datapack") <= 32 * 1024**2
+                assert sum(row["kind"] == "datapack" for row in selected) <= 32
+                assert sum(row["size"] for row in selected if row["kind"] == "datapack") <= 256 * 1024**2
                 self.shared_input_choices[data["profileId"]] = list(data["paths"])
                 self.shared_input_revision += 1
                 result = self.shared_input_state(data["profileId"])
@@ -393,7 +403,7 @@ class RunSnapshotFixture(FixtureAPI):
         if not cancelled:
             self.job.update(preparedProfile=self.job["profileId"], installedId="neoforge-21.1.267")
 
-    def finish_candidates(self, *, cancelled=False, empty=False, zero_exact=False):
+    def finish_candidates(self, *, cancelled=False, empty=False, zero_exact=False, datapacks=False):
         assert self.job["kind"] == "run-snapshot-candidates" and self.job["busy"]
         runtime = copy.deepcopy(self.runs[0]["runtime"])
 
@@ -418,6 +428,10 @@ class RunSnapshotFixture(FixtureAPI):
         ]
         if zero_exact:
             rows = [item for item in rows if item["compositionMatch"] != "exact"]
+        if datapacks and rows:
+            changed = next(item for item in rows if item["compositionMatch"] == "different")
+            changed["counts"]["changed"] += 1
+            changed["differences"]["changed"].append("datapacks/recipes & loot.zip")
         self.job.update(busy=False, cancellable=False, ok=not cancelled, cancelled=cancelled,
                         message="Поиск местных сборок отменён." if cancelled else "Проверка местных сборок завершена.")
         if not cancelled:
@@ -529,7 +543,8 @@ class RunSnapshotFixture(FixtureAPI):
 
     def shared_input_state(self, profile_id):
         profile = next(row for row in self.state()["profiles"] if row["id"] == profile_id)
-        return {"format": "BlockHarborSharedInputs/1", "profileId": profile_id, "name": profile["name"],
+        return {"format": "BlockHarborSharedInputs/2" if self.shared_datapacks_enabled else "BlockHarborSharedInputs/1",
+                "profileId": profile_id, "name": profile["name"],
                 "revision": f"{self.shared_input_revision:064x}",
                 "selected": list(self.shared_input_choices.get(profile_id, [])),
                 "files": copy.deepcopy(self.shared_input_files), "truncated": False}
@@ -1849,6 +1864,151 @@ def run_case(browser, output, width, height, scale):
         assert page.locator('[data-act="runSharedInputsUI"]').count() == 0
         check("shared-inputs-stable-hidden")
 
+
+        # M1k keeps whole selected ZIPs separate from raw settings. These API
+        # fixtures contain metadata only, not ZIP bodies or a real world.
+        datapack_start = len(api.actions)
+        api.development = True
+        api.shared_datapacks_enabled = True
+        api.active_copy = PROFILE_IDS[0]
+        api.shared_input_choices[PROFILE_IDS[0]] = []
+        raw_files = copy.deepcopy(api.shared_input_files)
+        pack_files = [
+            {"path": "config/paxi/datapacks/recipes & loot.zip", "kind": "datapack", "size": 64 * 1024**2},
+            {"path": "datapacks/terrain.zip", "kind": "datapack", "size": 8 * 1024**2},
+        ]
+        api.shared_input_files = [*raw_files, *pack_files]
+        api.shared_input_revision += 1
+        page.evaluate("refresh()")
+        wait_for_ui(page, "state.runSnapshots.sharedDatapacks === 'explicit-global-datapack-zips-v1' && "
+                    "document.querySelector('[data-act=runSharedInputsUI]')")
+        assert not any(row.get("action") == "getRunSharedInputs" for row in api.actions[datapack_start:])
+        check("datapacks-capability-without-scan")
+        form = open_shared_inputs()
+        assert form.locator('[data-shared-input-path]').count() == len(api.shared_input_files)
+        assert "Архивы сохраняются целиком" in form.inner_text()
+        assert "Выбор ZIP не устанавливает Paxi" in form.inner_text()
+        assert "64 МиБ каждый и 256 МиБ вместе" in form.inner_text()
+        assert "Датапак ZIP" in form.inner_text()
+        assert form.locator('img,script,[onerror]').count() == 0
+        assert not any(row.get("action") == "saveRunSharedInputs" for row in api.actions[datapack_start:])
+        check("datapacks-whole-zip-list", dialog=True)
+        screenshot("datapacks-list")
+
+        for item in pack_files:
+            form.locator('input[value="' + item["path"] + '"]').check()
+        assert form.locator('[type=submit]').is_enabled()
+        assert "Датапаки: 2 из 32" in form.locator('[data-shared-input-count]').inner_text()
+        assert "Выбрано файлов: 2 из 128" in form.locator('[data-shared-input-count]').inner_text()
+        check("datapacks-separate-size-counter", dialog=True)
+        expected_revision = f"{api.shared_input_revision:064x}"
+        form.locator('[type=submit]').click()
+        wait_for_ui(page, "document.querySelector('[data-shared-input-status]')?.textContent.includes('Выбор сохранён.') && "
+                    "!runSharedInputsSubmission")
+        assert api.actions[-1] == {"action": "saveRunSharedInputs", "profileId": PROFILE_IDS[0],
+                                  "revision": expected_revision, "paths": [item["path"] for item in pack_files]}
+        assert api.active_copy == PROFILE_IDS[0]
+        check("datapacks-explicit-whole-zip-save", dialog=True)
+        screenshot("datapacks-saved")
+
+        # A larger ZIP allowance must not weaken the raw-file allowance.
+        budget_files = [
+            *[{"path": f"config/budget-{index}.toml", "kind": "config", "size": 4 * 1024**2} for index in range(9)],
+            *[{"path": f"datapacks/budget-{index}.zip", "kind": "datapack", "size": 64 * 1024**2} for index in range(5)],
+        ]
+        api.shared_input_files = budget_files
+        api.shared_input_choices[PROFILE_IDS[0]] = []
+        api.shared_input_revision += 1
+        form.locator('[data-shared-input-reload]').click()
+        wait_for_ui(page, "document.querySelectorAll('#runSharedInputsForm [data-shared-input-path]').length === 14 && "
+                    "!document.querySelector('[data-shared-input-reload]').disabled")
+        saves_before_budget = sum(row.get("action") == "saveRunSharedInputs" for row in api.actions)
+        for index in range(4):
+            form.locator('input[value="datapacks/budget-' + str(index) + '.zip"]').check()
+        for index in range(8):
+            form.locator('input[value="config/budget-' + str(index) + '.toml"]').check()
+        assert form.locator('[type=submit]').is_enabled()
+        form.locator('input[value="datapacks/budget-4.zip"]').check()
+        assert form.locator('[type=submit]').is_disabled()
+        form.locator('input[value="datapacks/budget-4.zip"]').uncheck()
+        form.locator('input[value="config/budget-8.toml"]').check()
+        assert form.locator('[type=submit]').is_disabled()
+        assert sum(row.get("action") == "saveRunSharedInputs" for row in api.actions) == saves_before_budget
+        check("datapacks-independent-budget-limits", dialog=True)
+        screenshot("datapacks-budgets")
+
+        missing_packs = ["datapacks/missing.zip", "config/paxi/datapacks/old.zip.disabled",
+                         "config/paxi/datapacks/loose/pack.mcmeta"]
+        api.shared_input_files = [*raw_files, *pack_files]
+        api.shared_input_choices[PROFILE_IDS[0]] = missing_packs
+        api.shared_input_revision += 1
+        form.locator('[data-shared-input-reload]').click()
+        wait_for_ui(page, "document.querySelector('#runSharedInputsForm input[value=\"datapacks/missing.zip\"]')?.checked && "
+                    "!document.querySelector('[data-shared-input-reload]').disabled")
+        assert form.locator('[type=submit]').is_disabled()
+        for path in missing_packs:
+            assert form.locator('input[value="' + path + '"]').is_checked()
+        assert form.inner_text().count("Файл сейчас недоступен") == 3
+        check("datapacks-missing-legacy-choices-retained", dialog=True)
+        screenshot("datapacks-missing")
+        for path in missing_packs:
+            form.locator('input[value="' + path + '"]').uncheck()
+        form.locator('input[value="datapacks/terrain.zip"]').check()
+        assert form.locator('[type=submit]').is_enabled()
+
+        api.hold_shared_input = True
+        form.locator('[type=submit]').click()
+        wait_for_shared_save()
+        assert api.held_shared_input[1]["paths"] == ["datapacks/terrain.zip"]
+        check("datapacks-pending-save", dialog=True, pending_shared_save=True)
+        page.locator('#dialogClose').click()
+        page.evaluate("modal('Другой диалог', '<p id=datapackNewDialog>Новый выбор</p>')")
+        api.release_shared_input()
+        wait_for_ui(page, "!runSharedInputsSubmission && window.__pendingRequests === 0")
+        assert page.locator('#datapackNewDialog').inner_text() == "Новый выбор"
+        assert api.shared_input_choices[PROFILE_IDS[0]] == ["datapacks/terrain.zip"]
+        assert api.active_copy == PROFILE_IDS[0]
+        check("datapacks-late-save-keeps-dialog", dialog=True)
+        page.locator('#dialogClose').click()
+
+        for language, direction in (("en", "ltr"), ("ar", "rtl"), ("ru", "ltr")):
+            api.shared_input_language = language
+            page.evaluate("refresh()")
+            assert page.locator("html").get_attribute("lang") == language
+            assert page.locator("html").get_attribute("dir") == direction
+            form = open_shared_inputs()
+            expected_label = {"en": "ZIP datapack", "ar": "حزمة بيانات ZIP", "ru": "Датапак ZIP"}[language]
+            assert expected_label in form.inner_text()
+            assert "Paxi" in form.inner_text()
+            assert "64" in form.inner_text() and "256" in form.inner_text()
+            assert form.locator('input[value="datapacks/terrain.zip"]').is_checked()
+            check("datapacks-live-language-" + language, dialog=True)
+            screenshot("datapacks-" + language)
+            page.locator("#dialogClose").click()
+
+        # Exercise the new path through the existing asynchronous search UI.
+        api.runs = [captured(0)]
+        page.evaluate("refresh()")
+        wait_for_ui(page, "document.querySelector('[data-run-candidates]:enabled')")
+        page.locator('[data-run-candidates]').click()
+        wait_for_ui(page, "state.job.kind === 'run-snapshot-candidates' && state.job.busy")
+        api.finish_candidates(datapacks=True)
+        page.evaluate("tick(true)")
+        wait_for_ui(page, "!state.job.busy && !pendingRunSnapshotCandidates && "
+                    "document.querySelector('.run-candidate-details')")
+        page.locator(".run-candidate-details summary").click()
+        assert "datapacks/recipes & loot.zip" in page.locator(".run-candidate-details").inner_text()
+        assert page.locator("#runSnapshotCandidatesForm img, #runSnapshotCandidatesForm script, [onerror]").count() == 0
+        check("datapacks-candidate-differences", dialog=True)
+        screenshot("datapacks-differences")
+        page.locator("#dialogClose").click()
+        datapack_end = len(api.actions)
+        datapack_mutations = [row for row in api.actions[datapack_start:datapack_end] if row.get("action") in
+                              {"play", "prepareRunSnapshotCopy", "createRunSnapshotCopy", "createRunSnapshotSearchCopy",
+                               "startRunGuestPreparation", "resumeRunGuestPreparation", "select"}]
+        assert datapack_mutations == []
+
+
         # M2h retains the operation independently of this page, its selected
         # profile and its source game. The API fixture owns every stage.
         guest_start = len(api.actions)
@@ -2193,6 +2353,10 @@ def run_case(browser, output, width, height, scale):
                 "sharedInputRequests": [row for row in api.actions[shared_start:] if row.get("action") in ("getRunSharedInputs", "saveRunSharedInputs")],
                 "sharedInputSelections": copy.deepcopy(api.shared_input_choices),
                 "sharedInputExpectedErrors": api.expected_errors[len(earlier_expected_errors):],
+                "sharedDatapackChecks": [phase for phase in checks if phase.startswith("datapacks-")],
+                "sharedDatapackRequests": [row for row in api.actions[datapack_start:datapack_end] if row.get("action") in
+                    {"getRunSharedInputs", "saveRunSharedInputs"}],
+                "sharedDatapackMutations": datapack_mutations,
                 "guestPreparationRequests": [row for row in api.actions[guest_start:] if row.get("action") in
                     {"startRunGuestPreparation", "resumeRunGuestPreparation", "cancelRunGuestPreparation", "select", "play"}],
                 "guestPreparations": copy.deepcopy(api.guest_items),

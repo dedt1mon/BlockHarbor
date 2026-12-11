@@ -55,6 +55,7 @@ class _Donor:
     stamp: tuple
     projected: bool = False
     shared: bool = False
+    shared_maximum: int | None = None
 
 
 class InputSources:
@@ -70,6 +71,7 @@ class InputSources:
         self.entries = {}
         self.projected = False
         self.shared_paths = ()
+        self.datapack_paths = ()
         self.reads = self.read_bytes = self.visited = 0
         self.cache_files = self.local_files = self.catalog_files = self.existing_files = 0
         self._donors = None
@@ -85,6 +87,7 @@ class InputSources:
         self.entries = {entry["path"]: entry for entry in value["files"]}
         self.projected = execution_configs.projected_manifest(value)
         self.shared_paths = run_shared_inputs.manifest_paths(value)
+        self.datapack_paths = run_shared_inputs.manifest_datapack_paths(value)
 
     def _entry(self, entry):
         value = run_manifest._file(entry)
@@ -165,7 +168,7 @@ class InputSources:
         info = self._profile_bound(donor)
         if donor.projected and info.st_size > execution_configs.MAX_SOURCE_BYTES:
             raise ValueError(CHANGED)
-        if donor.shared and info.st_size > run_shared_inputs.MAX_FILE_BYTES:
+        if donor.shared and (donor.shared_maximum is None or info.st_size > donor.shared_maximum):
             raise ValueError(CHANGED)
         self.reserve_read(info.st_size)
         retained = io.BytesIO() if donor.projected else None
@@ -181,10 +184,10 @@ class InputSources:
                 output.write(data)
         return hashes
 
-    def _donor(self, profile, path, *, projected=False, shared=False):
+    def _donor(self, profile, path, *, projected=False, shared=False, shared_maximum=None):
         parents = self._parents(path)
         info = run_manifest._ordinary(path, private=True)
-        return _Donor(profile, path, parents, run_manifest._stamp(info), projected, shared)
+        return _Donor(profile, path, parents, run_manifest._stamp(info), projected, shared, shared_maximum)
 
     def _scan(self):
         if self._donors is not None:
@@ -249,7 +252,9 @@ class InputSources:
                     if _key(entry) in donors:
                         continue
                     try:
-                        donor = self._donor(profile, folder.joinpath(*relative.split("/")), shared=True)
+                        maximum = run_shared_inputs.file_limit(relative, datapacks=self.datapack_paths)
+                        donor = self._donor(profile, folder.joinpath(*relative.split("/")), shared=True,
+                                            shared_maximum=maximum)
                         if donor.stamp[2] != entry["size"]:
                             continue
                         hashes = self._read_donor(donor)

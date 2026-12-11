@@ -28,6 +28,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
@@ -113,6 +114,63 @@ public final class ResourceReloadProbe {
 
     public static ServiceRunner supplier() { return ResourceReloadProbe::run; }
 
+    /** Diagnostic only: retain each original deadline and genuine future. */
+    private static <T> T awaited(String stage, CompletableFuture<T> future, long seconds) throws Exception {
+        long started = System.nanoTime(), deadline = started + TimeUnit.SECONDS.toNanos(seconds);
+        progress(stage, "begin", started, seconds, future);
+        for (;;) {
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                timeoutThreads(stage);
+                String detail = progress(stage, "timeout", started, seconds, future);
+                throw new TimeoutException("Resource fixture wait: " + detail);
+            }
+            try {
+                T result = future.get(Math.min(remaining, TimeUnit.SECONDS.toNanos(10)), TimeUnit.NANOSECONDS);
+                progress(stage, "completed", started, seconds, future);
+                return result;
+            } catch (TimeoutException pending) {
+                if (System.nanoTime() < deadline) progress(stage, "pending", started, seconds, future);
+            } catch (Exception failure) {
+                progress(stage, "failed-" + failure.getClass().getSimpleName(), started, seconds, future);
+                throw failure;
+            }
+        }
+    }
+
+    private static String progress(String stage, String outcome, long started, long seconds, CompletableFuture<?> future) {
+        String detail = "stage=" + stage + " outcome=" + outcome
+                + " elapsedMs=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                + " deadlineSeconds=" + seconds + " futureDone=" + future.isDone()
+                + " blobs=" + privateCount("blobs") + " catalogs=" + privateCount("catalogs");
+        System.err.println("RESOURCE_FIXTURE " + detail);
+        return detail;
+    }
+
+    private static String privateCount(String child) {
+        // Enumerate names only. Do not query producer monitors while its reload
+        // callback is running, and do not read or alter any guarded contents.
+        try (var entries = Files.newDirectoryStream(root.resolve("resources").resolve(child))) {
+            int count = 0;
+            for (Path ignored : entries) if (++count > 65536) return "over-limit";
+            return Integer.toString(count);
+        } catch (Exception unavailable) { return unavailable.getClass().getSimpleName(); }
+    }
+
+    private static void timeoutThreads(String stage) {
+        var threads = new ArrayList<>(Thread.getAllStackTraces().entrySet());
+        threads.sort(java.util.Comparator.comparing(entry -> entry.getKey().getName()));
+        int count = 0;
+        for (var entry : threads) {
+            Thread thread = entry.getKey();
+            if (thread != Thread.currentThread() && !thread.getName().startsWith("pool-")) continue;
+            if (++count > 16) break;
+            System.err.println("RESOURCE_FIXTURE_THREAD stage=" + stage + " name=" + thread.getName() + " state=" + thread.getState());
+            StackTraceElement[] frames = entry.getValue();
+            for (int i = 0; i < Math.min(frames.length, 32); i++) System.err.println("  at " + frames[i]);
+        }
+    }
+
     private static void run() throws Throwable {
         root = Path.of(System.getProperty("proof.root")).toRealPath();
         instance = Path.of(System.getProperty("proof.instance")).toRealPath();
@@ -145,10 +203,10 @@ public final class ResourceReloadProbe {
             CompletableFuture<?> first = worldLoad(repository, defaults, commandsType, commands, tasks);
             pending(first, baseline, 0, 0, 0);
             baseline.release.complete(null);
-            Loaded loaded = (Loaded) first.get(90, TimeUnit.SECONDS);
+            Loaded loaded = (Loaded) awaited("baseline/world-loader", first, 90);
             require(!first.isCompletedExceptionally() && loaded.resources() == baseline.resources,
                     "successful WorldLoader outer future preserves actual RSR identity");
-            baseline.done.get(30, TimeUnit.SECONDS);
+            awaited("baseline/owned-listener", baseline.done, 30);
             tasks.drain();
             observation(1, 0, 0);
             try {
@@ -233,7 +291,7 @@ public final class ResourceReloadProbe {
                         observation(successes, failures, cancellations);
                         unchangedInputs();
                         control.release.complete(null);
-                        control.done.get(30, TimeUnit.SECONDS);
+                        awaited(mode + "/cancelled-owned-listener", control.done, 30);
                         tasks.drain();
                         require(future.isCancelled() && control.applied.get() == 1,
                                 "outer remains cancelled after genuine inner tasks drain");
@@ -242,7 +300,7 @@ public final class ResourceReloadProbe {
                     } else {
                         control.release.complete(null);
                         if (mode.equals("fail")) {
-                            try { future.get(40, TimeUnit.SECONDS); throw new AssertionError("failed listener became successful"); }
+                            try { awaited(mode + "/reload", future, 40); throw new AssertionError("failed listener became successful"); }
                             catch (ExecutionException expected) {
                                 Throwable cause = expected;
                                 while (cause.getCause() != null) cause = cause.getCause();
@@ -250,16 +308,16 @@ public final class ResourceReloadProbe {
                                         "actual failing listener reaches returned outer future");
                             }
                             require(future.isCompletedExceptionally() && !future.isCancelled(), "failure differs from cancellation");
-                            control.done.get(30, TimeUnit.SECONDS);
+                            awaited(mode + "/failed-owned-listener", control.done, 30);
                             tasks.drain();
                             require(control.applied.get() == 0, "failing listener did not reach successful apply");
                             failures++;
                             observation(successes, failures, cancellations);
                             unchangedInputs();
                         } else {
-                            Object resources = future.get(40, TimeUnit.SECONDS);
+                            Object resources = awaited(mode + "/reload", future, 40);
                             require(resources == control.resources && resources != loaded.resources(), "fresh genuine RSR result identity");
-                            control.done.get(30, TimeUnit.SECONDS);
+                            awaited(mode + "/owned-listener", control.done, 30);
                             tasks.drain();
                             List<String> compiled = function(resources, expectedBytes);
                             if (mode.equals("shadow")) shadowCommands = compiled;
@@ -348,8 +406,8 @@ public final class ResourceReloadProbe {
             current = new Control("vanilla");
             CompletableFuture<?> first = worldLoad(vanilla, defaults, commandsType, commands, tasks);
             pending(first, current, 0, 0, 0); current.release.complete(null);
-            Loaded loaded = (Loaded) first.get(90, TimeUnit.SECONDS);
-            current.done.get(30, TimeUnit.SECONDS); tasks.drain(); observation(1, 0, 0);
+            Loaded loaded = (Loaded) awaited("vanilla/world-loader", first, 90);
+            awaited("vanilla/owned-listener", current.done, 30); tasks.drain(); observation(1, 0, 0);
             snapshots.put("vanilla", effectiveSnapshot()); closeManager(loaded.manager());
             int successes = 1;
             for (String mode : List.of("world", "reverse", "fresh")) {
@@ -388,9 +446,9 @@ public final class ResourceReloadProbe {
                             type("net.minecraft.world.flag.FeatureFlagSet"), commandsType, int.class, Executor.class, Executor.class)
                             .invoke(null, manager, loaded.registries(), flags, commands, 2, tasks.prepare, tasks.apply);
                     pending(future, control, successes, 0, 0); control.release.complete(null);
-                    Object result = future.get(60, TimeUnit.SECONDS);
+                    Object result = awaited(mode + "/general-reload", future, 60);
                     require(result == control.resources, "genuine world resource result identity");
-                    control.done.get(30, TimeUnit.SECONDS); tasks.drain(); observation(++successes, 0, 0);
+                    awaited(mode + "/general-owned-listener", control.done, 30); tasks.drain(); observation(++successes, 0, 0);
                     compiled.put(mode, function(result, expected)); snapshots.put(mode, effectiveSnapshot());
                 } finally { control.release.complete(null); tasks.drain(); closeManager(manager); }
             }

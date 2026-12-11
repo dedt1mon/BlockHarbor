@@ -152,6 +152,7 @@ public final class WorldOriginHarness {
                           "redirected-original-member-refused");
             refused("duplicate-resource-refused", () -> OriginGuard.entry(root.resolve("duplicate-resource.jar"), OriginGuard.RESOURCE, 1024));
             refused("oversized-resource-refused", () -> OriginGuard.entry(root.resolve("oversized-resource.jar"), OriginGuard.RESOURCE, 1024));
+            fmlContracts(root, config, descriptor, selected, retained, unionType, producer);
             overlap(selected, root);
             String report = "{\"schema\":1,\"status\":\"passed\",\"checks\":" + CHECKS.size()
                     + ",\"secureClassProofs\":" + PROOFS.size() + ",\"cases\":[\"" + String.join("\",\"", CHECKS)
@@ -160,6 +161,50 @@ public final class WorldOriginHarness {
             System.out.println("PASS: " + CHECKS.size() + " production world-origin contracts");
         } finally {
             for (int i = retained.size() - 1; i >= 0; i--) retained.get(i).close();
+        }
+    }
+
+    private static void fmlContracts(Path root, Path config, String original, WorldDescriptor legacy,
+                                     List<GuardedRead> retained, Class<?> unionType, Path producer) throws Exception {
+        Path fml = root.resolve("inputs/j/0002/loader-4.0.45.jar");
+        retained.add(WorldBridge.retainVerified(fml, WorldDescriptor.FML_SHA, 4L * 1024 * 1024));
+        String text = original.replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/4")
+                + "datapackAgentSHA=none\ndatapackConfigSHA=none\nfml=" + encoded(fml)
+                + "\nfmlSHA=" + WorldDescriptor.FML_SHA + "\n";
+        Files.writeString(config, text, StandardCharsets.US_ASCII);
+        WorldDescriptor descriptor = WorldDescriptor.read("config64/1:" + encoded(config));
+        OriginGuard guard = new OriginGuard(descriptor, instrumentation, WorldOriginHarness::accepted, retained);
+        guard.secure(unionType.getModule(), unionType.getProtectionDomain());
+        Module fmlModule = module("fml_loader"), wrong = module("neoforge");
+        String resource = "net/neoforged/fml/config/ModConfig.class";
+        try (JarContents actual = JarContents.of(fml)) {
+            ProtectionDomain domain = domain(actual, resource);
+            guard.fml(fmlModule, domain); passed("single-fml-union-accepted");
+            refused("wrong-fml-module-refused", () -> guard.fml(wrong, domain));
+            refused("plain-fml-file-origin-refused", () -> guard.fml(fmlModule, direct(fml)));
+        }
+        Path foreign = root.resolve("foreign-same-fml.jar");
+        Files.copy(fml, foreign);
+        try (JarContents other = JarContents.of(foreign)) {
+            refused("foreign-same-bytes-fml-refused", () -> guard.fml(fmlModule, domain(other, resource)));
+        }
+        try (JarContents extra = JarContents.of(List.of(fml, producer))) {
+            refused("additional-fml-union-member-refused", () -> guard.fml(fmlModule, domain(extra, resource)));
+        }
+        OriginGuard untrusted = new OriginGuard(descriptor, instrumentation, ignored -> false, retained);
+        untrusted.secure(unionType.getModule(), unionType.getProtectionDomain());
+        try (JarContents actual = JarContents.of(fml)) {
+            refused("unobserved-fml-union-provider-refused", () -> untrusted.fml(fmlModule, domain(actual, resource)));
+        }
+        Path alias = root.resolve("redirected-fml-folder");
+        redirect(alias, fml.getParent());
+        try (JarContents redirected = JarContents.of(alias.resolve(fml.getFileName()))) {
+            refused("redirected-fml-member-refused", () -> guard.fml(fmlModule, domain(redirected, resource)));
+        }
+        OriginGuard old = new OriginGuard(legacy, instrumentation, WorldOriginHarness::accepted, retained);
+        old.secure(unionType.getModule(), unionType.getProtectionDomain());
+        try (JarContents actual = JarContents.of(fml)) {
+            refused("legacy-fml-authority-refused", () -> old.fml(fmlModule, domain(actual, resource)));
         }
     }
 

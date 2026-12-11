@@ -51,6 +51,7 @@ public final class WorldBridge implements ClassFileTransformer {
     private final ReportWriter writer;
     private final ResourceObservation resources;
     private final InputOriginObservation inputOrigins;
+    private final ServerConfigObservation serverConfigs;
     private final AtomicLong acceptedCallbacks = new AtomicLong(), rejectedCallbacks = new AtomicLong();
     private volatile boolean disabled, producerBound, clientBound;
     private volatile ClassLoader gameLoader;
@@ -64,6 +65,7 @@ public final class WorldBridge implements ClassFileTransformer {
         this.writer = new ReportWriter(descriptor);
         this.resources = new ResourceObservation(this, descriptor);
         this.inputOrigins = new InputOriginObservation(this, descriptor, resources.state);
+        this.serverConfigs = new ServerConfigObservation(this, descriptor);
     }
 
     public static void start(String option, Instrumentation instrumentation, Path agent) {
@@ -93,16 +95,20 @@ public final class WorldBridge implements ClassFileTransformer {
                 if (ResourceObservation.PINS.containsKey(type.getName().replace('.', '/'))) bridge.resources.late();
             }
             bridge.inputOrigins.loadedClasses(instrumentation.getAllLoadedClasses());
+            bridge.serverConfigs.loadedClasses(instrumentation.getAllLoadedClasses());
             active = bridge;
             instrumentation.addTransformer(bridge, false);
             bridge.inputOrigins.loadedClasses(instrumentation.getAllLoadedClasses());
+            bridge.serverConfigs.loadedClasses(instrumentation.getAllLoadedClasses());
             bridge.writer.publish(bridge.state.snapshot(), System.nanoTime(), true);
             retained = true;
         } catch (Throwable error) { quiet(); }
         finally {
             if (!retained) {
                 WorldBridge bridge = active;
-                if (bridge != null) { bridge.disabled = true; bridge.inputOrigins.close(); }
+                if (bridge != null) {
+                    bridge.disabled = true; bridge.inputOrigins.close(); bridge.serverConfigs.close();
+                }
                 for (GuardedRead guard : guards) try { guard.close(); } catch (Throwable ignored) { }
             }
         }
@@ -112,14 +118,27 @@ public final class WorldBridge implements ClassFileTransformer {
     public byte[] transform(Module module, ClassLoader loader, String name, Class<?> redefined,
                             ProtectionDomain domain, byte[] bytes) {
         if (name == null) return null;
+        // Optional consumers independently see the original JVM bytes. The
+        // sole shared lifecycle target is pinned by both and patched by
+        // neither; a future double rewrite is refused instead of composed
+        // against another observer's unverified transformed input.
+        byte[] configBytes = null;
+        if (ServerConfigObservation.PINS.containsKey(name) && !disabled) {
+            configBytes = serverConfigs.transform(module, loader, name, redefined, domain, bytes);
+        }
         if (inputOrigins.handles(name)) {
             if (!disabled) inputOrigins.transform(module, loader, name, redefined, domain, bytes);
-            return null;
+            return configBytes;
         }
         if (ResourceObservation.PINS.containsKey(name)) {
-            return disabled ? null : resources.transform(module, loader, name, redefined, domain, bytes);
+            byte[] resourceBytes = disabled ? null : resources.transform(module, loader, name, redefined, domain, bytes);
+            if (resourceBytes != null && configBytes != null) {
+                resources.disable("overlapping-rewrite"); serverConfigs.disable("overlapping-rewrite");
+                return null;
+            }
+            return resourceBytes != null ? resourceBytes : configBytes;
         }
-        if (!PINS.containsKey(name) && !MINECRAFT.equals(name)) return null;
+        if (!PINS.containsKey(name) && !MINECRAFT.equals(name)) return configBytes;
         if (disabled) return null;
         try {
             if (redefined != null || !attempted.add(name) || bytes == null) throw invalid();
@@ -193,22 +212,55 @@ public final class WorldBridge implements ClassFileTransformer {
         access(module, Set.of(name.substring(0, name.lastIndexOf('/')).replace('/', '.')));
         accepted.put(name, proof(module, loader, domain));
     }
+    void acceptServerConfigClass(Module module, ClassLoader loader, String name, ProtectionDomain domain) throws Exception {
+        loaderShape(loader);
+        if (name.startsWith("net/neoforged/fml/")) {
+            origins.fml(module, domain);
+        } else if (name.startsWith("net/neoforged/neoforge/")) {
+            origins.producer(module, domain);
+            if (!serverConfigLoaderCompatible(loader)) throw invalid();
+        } else throw invalid();
+        openServerConfigPackage(module, name.substring(0, name.lastIndexOf('/')).replace('/', '.'));
+        accepted.put(name, proof(module, loader, domain));
+    }
+    void openServerConfigPackage(Module module, String packageName) {
+        access(module, Set.of(packageName));
+    }
     synchronized void matchInputLoader(ClassLoader loader) {
         if (loader == null || gameLoader != null && gameLoader != loader) throw invalid();
     }
     synchronized boolean selectedLoader(ClassLoader loader) { return gameLoader != null && gameLoader == loader; }
+    boolean serverConfigLoaderCompatible(ClassLoader loader) {
+        // Config callbacks hold their own observer lock; client ticks hold
+        // this bridge before consulting that observer. A single volatile
+        // snapshot avoids the reverse lock order and cannot bind a loader.
+        ClassLoader selected = gameLoader;
+        return loader != null && (selected == null || selected == loader);
+    }
     boolean acceptedResourceClass(Class<?> type) { return acceptedClass(type); }
     SelectedInputs selectedInputs(Object manager) { return inputOrigins.capture(manager); }
     static ResourceObservation resourceObservation() {
         WorldBridge bridge = active;
         return bridge == null || bridge.disabled ? null : bridge.resources;
     }
+    static ServerConfigObservation serverConfigObservation() {
+        WorldBridge bridge = active;
+        return bridge == null || bridge.disabled ? null : bridge.serverConfigs;
+    }
     private WorldState.Snapshot observation(long now) {
         WorldState.Snapshot basic = state.snapshot();
         resources.world(state.binding(), now);
         if (basic.state().equals("open")) inputOrigins.health();
         ResourceState.Snapshot applied = basic.state().equals("open") ? resources.snapshot() : ResourceState.UNAVAILABLE;
-        return new WorldState.Snapshot(basic.state(), basic.worldSessionId(), applied);
+        ServerConfigState.Snapshot config;
+        try {
+            config = serverConfigs.snapshot(state.binding());
+            if (!ServerConfigState.valid(config)
+                    || !basic.state().equals("open") && !ServerConfigState.UNAVAILABLE.equals(config)) throw invalid();
+        } catch (Throwable ignored) {
+            serverConfigs.disable("snapshot"); config = ServerConfigState.UNAVAILABLE;
+        }
+        return new WorldState.Snapshot(basic.state(), basic.worldSessionId(), applied, config);
     }
 
     public static void login(Object connection) {
@@ -299,6 +351,7 @@ public final class WorldBridge implements ClassFileTransformer {
         disabled = true; state.unavailable();
         resources.disable("world-observer");
         inputOrigins.disable("world-observer");
+        serverConfigs.disable("world-observer");
         try { writer.publish(state.snapshot(), System.nanoTime(), true); } catch (Throwable ignored) { }
         quiet();
     }
@@ -313,6 +366,7 @@ public final class WorldBridge implements ClassFileTransformer {
                 "rejectedCallbacks", bridge.rejectedCallbacks.get(), "sequence", bridge.writer.sequence()));
         result.putAll(bridge.resources.diagnostics());
         result.putAll(bridge.inputOrigins.diagnostics());
+        result.putAll(bridge.serverConfigs.diagnostics());
         return java.util.Collections.unmodifiableMap(result);
     }
 

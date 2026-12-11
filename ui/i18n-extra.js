@@ -4,6 +4,28 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Серверные настройки NeoForge приняты": {
+    "en": "NeoForge server settings accepted",
+    "de": "NeoForge-Servereinstellungen übernommen",
+    "es": "Ajustes del servidor NeoForge aceptados",
+    "fr": "Paramètres du serveur NeoForge acceptés",
+    "pt-BR": "Configurações do servidor NeoForge aceitas",
+    "pl": "Ustawienia serwera NeoForge przyjęte",
+    "zh-CN": "NeoForge 服务器设置已接受",
+    "ja": "NeoForge サーバー設定を受け付けました",
+    "ar": "تم قبول إعدادات خادم NeoForge"
+  },
+  "Серверные настройки NeoForge не подтверждены": {
+    "en": "NeoForge server settings are unconfirmed",
+    "de": "NeoForge-Servereinstellungen sind nicht bestätigt",
+    "es": "Los ajustes del servidor NeoForge no están confirmados",
+    "fr": "Les paramètres du serveur NeoForge ne sont pas confirmés",
+    "pt-BR": "As configurações do servidor NeoForge não estão confirmadas",
+    "pl": "Ustawienia serwera NeoForge nie są potwierdzone",
+    "zh-CN": "NeoForge 服务器设置尚未确认",
+    "ja": "NeoForge サーバー設定は未確認です",
+    "ar": "لم يتم تأكيد إعدادات خادم NeoForge"
+  },
   "Подтверждено сохранённых ZIP: {count}": {
     "en": "Verified retained ZIPs: {count}",
     "de": "Bestätigte gesicherte ZIPs: {count}",

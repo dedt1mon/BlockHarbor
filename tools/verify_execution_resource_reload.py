@@ -13,6 +13,9 @@ outside that subset. This is not a digest of effective resources or winners.
 Manual empty FML lists, event-bus start, descriptor construction and GAME layer
 setup are explicit fixture boundaries. The same-name Paxi game-root collision
 also proves why a selected pack id cannot establish retained content origin.
+The SERVER consumer additionally uses the real FML tracker/spec/watcher and
+constructor-free IntegratedServer objects as controlled identities. Its manual
+world binding is an explicit fixture boundary, never a live-world acceptance.
 No upstream game/provider binaries are included in distributable outputs.
 """
 
@@ -44,6 +47,14 @@ from tools.smoke_execution_revision import _digest, _json, _run
 FIXTURES = ROOT / "java/execution_resource_reload"
 MAIN = "blockharbor.reload.probe.ResourceReloadProbe"
 MEMBER = "data/blockharbor_m1n/function/probe.mcfunction"
+AT_NAMES = ("accesstransformers-10.0.1.jar", "at-modlauncher-10.0.1.jar", "antlr4-runtime-4.13.1.jar")
+AT_RULES = {"size": 70086, "sha256": "e5f6e279a19e7333507d90ab23a3ee6ba479dcbac5512b6122e0a082f38fabee"}
+AT_FILES = {
+    "accesstransformers-10.0.1.jar": (67234, "89fb0dc3d68f8a5961f309ee110dad7d2c1094ba204595602b71e02e104838a1"),
+    "at-modlauncher-10.0.1.jar": (2347, "2a4b447c6944a2b89e383c1eed9a26bb5cc60330a5bb26ef0a912a38d52df935"),
+    "antlr4-runtime-4.13.1.jar": (326305, "54665d2838cc66458343468efc539e454fc95b46a8a04b13c6ac43fc9be63505"),
+    "slf4j-api-2.0.9.jar": (64579, "0818930dc8d7debb403204611691da58e49d42c50b6ffcfdce02dadb7c3c2b6c"),
+}
 CLASS_PINS = {
     "net/minecraft/server/MinecraftServer.class": "3f1b7a260a249ae836d9d71bf0a0fe7575b62aff48f2b8fac10dd06aaa9efd2f",
     "net/minecraft/server/WorldLoader.class": "706dfbf7217a4879c8839e5d52e15dd0069f46db31c0a9c833b5feed2355a88e",
@@ -62,6 +73,13 @@ CLASS_PINS = {
     "net/minecraft/server/packs/CompositePackResources.class": "5c6f0676c18c9bdeea92045f26d19c94108ab0672cc84d27e14c75242700aa2e",
     "net/minecraft/server/packs/PathPackResources.class": "1d0b738208e41941575b3c811fe0e61cca3dfeec5853cc2c178fa3fe55506e71",
     "net/minecraft/server/packs/PathPackResources$PathResourcesSupplier.class": "8f033c048740287106457808bfa36fc564d93c5009f0a24dcb6273f246137e75",
+    "net/neoforged/fml/config/ModConfig.class": "f808464e312f83e2548c728c21b8911a188e8c9f1457f4aed8177d84ae4a15eb",
+    "net/neoforged/fml/config/LoadedConfig.class": "3826338c5a0c5b001e78da258600610e1f0f05761a96b4054509d1409b4c8451",
+    "net/neoforged/fml/config/IConfigSpec$ILoadedConfig.class": "382eb119d89be3605a7541a7937740065ce1462bdf68bb388875a1cb0d2cc586",
+    "net/neoforged/neoforge/common/NeoForgeConfig.class": "dc6eb1c536846294d6ee8e986a85491f93d4d241b6166ff014f54c6ba259e23c",
+    "net/neoforged/neoforge/common/NeoForgeConfig$Server.class": "d4a6f48c52818489b237e05fd72f7a1fd21de0e2575e5c812c2520068b21eb3b",
+    "net/neoforged/neoforge/common/ModConfigSpec.class": "7edd46a6754ef61d80804bb4a239883dd5c53bc0173cf3ba545f0e42770e0d36",
+    "net/neoforged/neoforge/server/ServerLifecycleHooks.class": "8e5b9a6cd4af5b98bff2106b03dd2386090718026ca7f5bc959167246a634549",
 }
 CHECKS = (
     "authenticated-official-client-processing", "genuine-reload-and-discovery-class-pins", "both-owned-agent-rebuilds-match",
@@ -82,6 +100,14 @@ CHECKS = (
     "closed-zip-handle-cannot-confirm-retained-origin",
     "failed-cancelled-and-spoofed-loads-do-not-replace-provenance",
     "guarded-origin-api-is-read-only-and-bound-to-exact-code-and-config",
+    "genuine-server-spec-acceptance-independent-from-common",
+    "genuine-server-base-world-override-and-default-correction",
+    "genuine-server-config-watcher-generation-and-original-events",
+    "genuine-server-acceptance-failure-preserves-original-exception",
+    "server-config-wrong-world-close-and-unaccepted-mutation-rejected",
+    "server-config-accepted-values-do-not-claim-world-restart-effects",
+    "server-fixture-controlled-identity-and-manual-world-binding-explicit",
+    "genuine-official-access-transformer-plugin-and-full-rules-before-game-definition",
 )
 
 
@@ -91,10 +117,29 @@ def _sources():
             *sorted((discovery.FIXTURES / "service").rglob("*.java")), *sorted(FIXTURES.rglob("*.java"))]
 
 
+def _official_at(upstream):
+    with zipfile.ZipFile(upstream["paths"][consumer.UNIVERSAL]) as archive:
+        rules = archive.read("META-INF/accesstransformer.cfg")
+    if {"size": len(rules), "sha256": hashlib.sha256(rules).hexdigest()} != AT_RULES:
+        raise ValueError("Official NeoForge access transformer rules changed")
+    files = []
+    for name, (size, sha256) in AT_FILES.items():
+        matches = [(key, path) for key, path in upstream["paths"].items() if Path(key).name == name]
+        if len(matches) != 1 or matches[0][1].stat().st_size != size or _digest(matches[0][1]) != sha256:
+            raise ValueError("Official access transformer runtime changed: " + name)
+        files.append({"path": matches[0][0], "size": size, "sha256": sha256})
+    return {"rules": {"origin": consumer.UNIVERSAL, "member": "META-INF/accesstransformer.cfg", **AT_RULES},
+            "runtimeFiles": files, "allOfficialRulesLoaded": True, "loadedBeforeGameClasses": True,
+            "launchPlugin": "net.neoforged.accesstransformer.ml.AccessTransformerService"}
+
+
 def _class_pins(upstream):
     evidence = []
+    fml = [name for name in upstream["paths"] if Path(name).name == "loader-4.0.45.jar"]
+    if len(fml) != 1:
+        raise ValueError("Missing exact FML SERVER consumer origin")
     for name, digest in CLASS_PINS.items():
-        for origin in (consumer.PATCHED, consumer.EXTRA, consumer.SRG, consumer.UNIVERSAL):
+        for origin in (consumer.PATCHED, consumer.EXTRA, consumer.SRG, consumer.UNIVERSAL, fml[0]):
             with zipfile.ZipFile(upstream["paths"][origin]) as archive:
                 entries = [item for item in archive.infolist() if item.filename == name]
                 if not entries:
@@ -115,13 +160,16 @@ def _compile(java, work, upstream):
     named = discovery._paths(upstream)
     modulepath = os.pathsep.join(str(consumer._copy(named[name], work / "compiler-inputs" / name)) for name in discovery.BOOT_NAMES)
     jars = {}
-    for part, sources in (("service", discovery.FIXTURES / "service"), ("probe", FIXTURES / "probe")):
+    for part, sources in (("service", FIXTURES / "service"), ("probe", FIXTURES / "probe")):
         classes = work / (part + "-classes")
         classes.mkdir()
         command = [java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "--release", "21", "-proc:none", "-g:none",
                    "-encoding", "UTF-8", "-Xlint:all,-requires-automatic", "-Werror", "--module-path", modulepath]
         if part == "probe":
-            command += ["--add-modules", "ALL-MODULE-PATH"]
+            classpath = os.pathsep.join(str(consumer._copy(source, work / "compiler-inputs" / name))
+                                       for name, source in [*((name, named[name]) for name in discovery.GAME_NAMES),
+                                                            (Path(consumer.UNIVERSAL).name, upstream["paths"][consumer.UNIVERSAL])])
+            command += ["--add-modules", "ALL-MODULE-PATH", "-classpath", classpath]
         _run([*command, "-d", classes, *sorted(sources.rglob("*.java"))], timeout=60)
         jars[part] = discovery._jar(classes, work / (part + ".jar"))
     return jars
@@ -148,6 +196,20 @@ def _pack(path, commands, overlay_commands=None):
 
 def _prepare(work, upstream, agents, fixtures, instance, slot):
     prepared = discovery._prepare(work, upstream, agents["datapack"], fixtures, instance, slot)
+    for index, name in enumerate(AT_NAMES, 9000):
+        sources = [path for key, path in upstream["paths"].items() if Path(key).name == name]
+        if len(sources) != 1:
+            raise ValueError("Missing official access transformer dependency: " + name)
+        prepared["mapped"][name] = consumer._copy(sources[0], prepared["inputs"] / f"j/{index:04d}" / name)
+    with zipfile.ZipFile(upstream["paths"][consumer.UNIVERSAL]) as archive:
+        rules = archive.read("META-INF/accesstransformer.cfg")
+    prepared["officialAT"] = prepared["root"] / "official-neoforge-at.cfg"
+    prepared["officialAT"].write_bytes(rules)
+    # AT lives in the launch-plugin layer and therefore needs SLF4J in that
+    # parent. The GAME layer reuses that actual module instead of duplicating it.
+    game_lines = prepared["game"].read_text("utf-8").splitlines()
+    game_lines = [line for line in game_lines if line != "-|" + str(prepared["mapped"]["slf4j-api-2.0.9.jar"])]
+    prepared["game"].write_bytes(("\n".join(game_lines) + "\n").encode("utf-8"))
     encode = lambda value: base64.b64encode(str(value).encode("utf-8")).decode("ascii")
     lines = prepared["config"].read_bytes().decode("ascii").splitlines()
     snapshot = hashlib.sha256((str(slot) + "-m1n-owned").encode("ascii")).hexdigest()
@@ -166,13 +228,15 @@ def _prepare(work, upstream, agents, fixtures, instance, slot):
     prepared["worldReport"] = prepared["root"] / "world-observation.json"
     binding = {"runId": lines[1].removeprefix("run="), "profileId": lines[2].removeprefix("profile="),
                "slot": slot, "snapshotId": snapshot, "nonce": hashlib.sha256((str(slot) + "-m1n-nonce").encode("ascii")).hexdigest()}
-    rows = ["BlockHarborExecutionWorld/3", lines[1], lines[2], lines[3], lines[4], "nonce=" + binding["nonce"]]
+    rows = ["BlockHarborExecutionWorld/4", lines[1], lines[2], lines[3], lines[4], "nonce=" + binding["nonce"]]
     for prefix, name in (("producer", consumer.UNIVERSAL), ("client", consumer.PATCHED),
                          ("clientSrg", consumer.SRG), ("clientExtra", consumer.EXTRA)):
         path = prepared["mapped"][name]
         rows += [prefix + "=" + encode(path), prefix + "SHA=" + _digest(path)]
     rows.append("report=" + encode(prepared["worldReport"]))
     rows += ["datapackAgentSHA=" + _digest(prepared["agent"]), "datapackConfigSHA=" + _digest(prepared["config"])]
+    fml = prepared["mapped"]["loader-4.0.45.jar"]
+    rows += ["fml=" + encode(fml), "fmlSHA=" + _digest(fml)]
     prepared["worldConfig"].write_bytes(("\n".join(rows) + "\n").encode("ascii"))
     prepared["binding"] = binding
     return prepared
@@ -180,6 +244,10 @@ def _prepare(work, upstream, agents, fixtures, instance, slot):
 
 def _command(java, work, prepared, fixtures):
     command = discovery._command(java, work, prepared, fixtures)
+    classpath = command.index("-cp") + 1
+    command[classpath] += os.pathsep + os.pathsep.join(native._native_under(work, prepared["mapped"][name])
+                                                     for name in (*AT_NAMES, "slf4j-api-2.0.9.jar"))
+    command.insert(2, "-Dproof.official.at=" + native._native_under(work, prepared["officialAT"]))
     index = command.index("-Dtest.harness.callable=" + discovery.MAIN)
     command[index] = "-Dtest.harness.callable=" + MAIN
     option = "config64/1:" + base64.b64encode(str(prepared["worldConfig"]).encode("utf-8")).decode("ascii")
@@ -227,6 +295,7 @@ def _result(value, selected_order, slot):
                                         "reloadStarts": 0, "appliedReloads": 0, "failedReloads": 0, "initialCandidates": 0,
                                         "appliedResources": {"status": "unavailable", "generation": None},
                                         "lastSuccessfulLoadSelectedInputs": snapshots["closed"]},
+                "serverConfigConsumer": _server_result(value.get("serverConfigConsumer") if isinstance(value, dict) else None),
                 "minecraftMainInvoked": False, "worldOpened": False, "fullServerApply": False,
                 "fullFmlLifecycle": False, "emptyMinecraftStubs": False}
     if not _exact(value, expected):
@@ -234,10 +303,43 @@ def _result(value, selected_order, slot):
     return value
 
 
+def _server_digest(values):
+    keys = ("removeErroringBlockEntities", "removeErroringEntities", "fullBoundingBoxLadders",
+            "permissionHandler", "advertiseDedicatedServerToLan")
+    raw = "BlockHarborNeoForgeServerValues/1\n" + "".join(
+        key + "=" + (str(value).lower() if type(value) is bool else value) + "\n" for key, value in zip(keys, values))
+    return hashlib.sha256(raw.encode("ascii")).hexdigest()
+
+
+def _server_result(value):
+    generations = value.get("generations") if isinstance(value, dict) else None
+    if (not isinstance(generations, list) or len(generations) != 4
+            or any(type(number) is not int or not 0 < number <= 9_007_199_254_740_991 for number in generations)
+            or any(left >= right for left, right in zip(generations, generations[1:]))):
+        raise AssertionError("SERVER consumer lacks independent successful acceptance generations")
+    expected = {"status": "passed", "policy": "neoforge-server-accepted-values-v1", "settingCount": 5,
+                "fmlModule": "fml_loader", "consumerModule": "neoforge",
+                "serverIdentityClass": "net.minecraft.client.server.IntegratedServer",
+                "baseDigest": _server_digest((False, False, False, "neoforge:default_handler", False)),
+                "correctedDigest": _server_digest((True, False, False, "neoforge:default_handler", True)),
+                "reloadedDigest": _server_digest((False, True, True, "fixture:custom_handler", False)),
+                "generations": generations, "minecraftMainInvoked": False, "worldOpened": False, "serverThreadStarted": False}
+    expected.update(dict.fromkeys(("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
+                                  "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved",
+                                  "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",
+                                  "independentFromCommon", "worldRestartEffectsNotClaimed", "controlledConstructorFreeIdentity",
+                                  "manualWorldBinding", "officialAccessTransformersApplied", "levelResourceConstructorPublic",
+                                  "clearedServerAcceptanceRefused"), True))
+    if not _exact(value, expected):
+        raise AssertionError("SERVER consumer lacks exact accepted values, genuine FML outcomes or explicit fixture boundaries")
+    return value
+
+
 def _world_result(value, binding):
-    expected = {"format": "BlockHarborWorldObservation/3", **binding, "state": "unavailable", "worldSessionId": None,
+    expected = {"format": "BlockHarborWorldObservation/4", **binding, "state": "unavailable", "worldSessionId": None,
                 "appliedResources": {"status": "unavailable", "generation": None,
-                                     "selectedInputs": {"status": "unavailable", "indices": None}}}
+                                     "selectedInputs": {"status": "unavailable", "indices": None}},
+                "serverConfig": {"status": "unavailable", "generation": None, "digest": None}}
     if (not isinstance(value, dict) or set(value) != {*expected, "pid", "sequence"}
             or not _exact({key: value.get(key) for key in expected}, expected)
             or any(type(value.get(key)) is not int or not 0 < value[key] <= 9_007_199_254_740_991 for key in ("pid", "sequence"))):
@@ -293,14 +395,15 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
     output = Path(output).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     report = {"schema": 1, "status": "failed", "sourceCommit": os.environ.get("GITHUB_SHA"),
-              "scope": "Genuine WorldLoader/ReloadableServerResources pipeline and semantic function outcomes; no world/server application",
+              "scope": "Genuine resource outcomes and FML SERVER accepted values with official AT; controlled server identity/manual binding, no world/server application",
               "sourceSha256": {path.relative_to(ROOT).as_posix(): _digest(path) for path in _sources()},
               "minecraftLaunched": False, "worldOpened": False, "fullServerApply": False, "fullFmlLifecycle": False,
               "manualEmptyFmlLists": True, "manualEventBusStarted": True, "manualDescriptorFixture": True,
               "manualAdditionalPackProviders": True, "manualOverlayMetadata": True,
               "productionCaptureExercised": False, "processLeaseExercised": False,
               "resourceReloadListenersExercised": True, "liveWorldAcceptance": "NOT_RUN",
-              "serverConfigCoverage": "NOT_EXERCISED", "runtimeConsumptionReceipt": "not-provided",
+              "serverConfigCoverage": "accepted-five-value-projection", "runtimeConsumptionReceipt": "not-provided",
+              "manualConstructorFreeServerIdentity": True, "manualWorldBinding": True, "serverThreadStarted": False,
               "originCoverageClaimed": False}
     temporary = None
     try:
@@ -311,6 +414,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         work.mkdir()
         upstream = consumer._upstream(java, work, Path(artifact_cache).absolute(), output.parent / "official-client-processors.log")
         report.update({key: upstream[key] for key in ("upstream", "processed", "classes", "installer")})
+        report["accessTransformers"] = _official_at(upstream)
         report["reloadClasses"] = _class_pins(upstream)
         report["discoveryClasses"] = discovery._class_pins(upstream)
         fixtures = _compile(java, work, upstream)
@@ -346,6 +450,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         report.update(status="passed", checks=list(CHECKS), runs=results, worldObservations=observations,
                       actualPipelineOutcomesConfirmed=True, actualFunctionSemanticsConfirmed=True,
                       retainedManagerInputsConfirmed=True,
+                      actualServerConfigAcceptanceConfirmed=True,
                       twoIndependentPrivateCopies=True, authorPackInputsUnchanged=True,
                       serverApplyObservation="unavailable", worldSessionId=None)
     except Exception as error:

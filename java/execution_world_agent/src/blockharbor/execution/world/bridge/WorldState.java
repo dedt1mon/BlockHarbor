@@ -62,9 +62,13 @@ public final class WorldState {
     }
 
     public record Binding(Object server, String worldSessionId) { }
-    public record Snapshot(String state, String worldSessionId, ResourceState.Snapshot appliedResources) {
+    public record Snapshot(String state, String worldSessionId, ResourceState.Snapshot appliedResources,
+                           ServerConfigState.Snapshot serverConfig) {
         public Snapshot(String state, String worldSessionId) {
-            this(state, worldSessionId, ResourceState.UNAVAILABLE);
+            this(state, worldSessionId, ResourceState.UNAVAILABLE, ServerConfigState.UNAVAILABLE);
+        }
+        public Snapshot(String state, String worldSessionId, ResourceState.Snapshot appliedResources) {
+            this(state, worldSessionId, appliedResources, ServerConfigState.UNAVAILABLE);
         }
     }
     public record View(boolean title, Object level, Object player, Object playerLevel,

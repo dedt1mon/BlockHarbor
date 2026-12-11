@@ -103,7 +103,7 @@ public final class InputOriginHarness {
         WorldDescriptor version3 = new WorldDescriptor(original.file(), original.inputs(), original.lease(), original.runId(),
                 original.profileId(), original.slot(), original.snapshotId(), original.nonce(), original.producer(), original.producerSHA(),
                 original.client(), original.clientSHA(), original.clientSrg(), original.clientSrgSHA(), original.clientExtra(), original.clientExtraSHA(),
-                original.report(), 3, "e".repeat(64), "f".repeat(64));
+                original.report(), 3, "e".repeat(64), "f".repeat(64), null, null);
         try (InputOriginObservation missing = new InputOriginObservation(null, version3, state)) {
             check(Boolean.FALSE.equals(missing.diagnostics().get("inputOriginsEnabled")), "Missing optional guarded authority remained active");
             check(state.snapshot().equals(new ResourceState.Snapshot("applied", 1L)), "Optional origin failure disabled the applied resource generation");
@@ -131,10 +131,28 @@ public final class InputOriginHarness {
         check(binding.get(bridge) == null, "Optional input definitions chose the base game loader");
         check(!bridge.selectedLoader(first) && !bridge.selectedLoader(other) && !bridge.selectedLoader(null),
                 "Optional input definitions acquired authority before the base producer");
+        check(bridge.serverConfigLoaderCompatible(first) && bridge.serverConfigLoaderCompatible(other)
+                && !bridge.serverConfigLoaderCompatible(null) && binding.get(bridge) == null,
+                "Optional config compatibility selected a base loader or accepted null");
         reject(() -> bridge.matchInputLoader(null), "Absent optional loader passed binding comparison");
         binding.set(bridge, first);
         bridge.matchInputLoader(first);
         check(bridge.selectedLoader(first) && !bridge.selectedLoader(other), "Actual base loader did not own input capture");
+        check(bridge.serverConfigLoaderCompatible(first) && !bridge.serverConfigLoaderCompatible(other),
+                "SERVER callback compatibility ignored the observed base loader");
+        java.util.concurrent.CountDownLatch completed = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean result = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread callback = new Thread(() -> {
+            result.set(bridge.serverConfigLoaderCompatible(first)); completed.countDown();
+        }, "owned-server-config-lock-order");
+        boolean nonblocking;
+        synchronized (bridge) {
+            callback.start();
+            nonblocking = completed.await(2, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        callback.join(2000);
+        check(nonblocking && result.get() && !callback.isAlive(),
+                "SERVER callback waited for the bridge monitor held by the client observation");
         reject(() -> bridge.matchInputLoader(other), "Another allowed-loader identity overrode the base binding");
         check(binding.get(bridge) == first && !Files.exists(descriptor.report()), "Optional mismatch changed the prior binding or published a world report");
     }

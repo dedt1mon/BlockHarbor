@@ -161,7 +161,7 @@ class ExecutionWorldAgentSourceTests(unittest.TestCase):
         self.assertEqual(report["jvmContractDetails"], details)
 
     def test_contract_output_requires_explicit_matching_platform_guard_evidence(self):
-        for windows, status, count in ((True, "passed", 633), (False, "not-applicable", 628)):
+        for windows, status, count in ((True, "passed", 961), (False, "not-applicable", 956)):
             text = f"PASS: {count} owned world-observer contracts; nativeWindowsReadGuard=" + status + "\n"
             self.assertEqual(builder._contract_result(text, windows=windows),
                              {"checks": count, "nativeWindowsReadGuard": status})
@@ -174,6 +174,10 @@ class ExecutionWorldAgentSourceTests(unittest.TestCase):
                               ("PASS: 29 owned world-observer contracts; nativeWindowsReadGuard=not-applicable\n", False),
                               ("PASS: 627 owned world-observer contracts; nativeWindowsReadGuard=not-applicable\n", False),
                               ("PASS: 632 owned world-observer contracts; nativeWindowsReadGuard=passed\n", True),
+                              ("PASS: 775 owned world-observer contracts; nativeWindowsReadGuard=not-applicable\n", False),
+                              ("PASS: 780 owned world-observer contracts; nativeWindowsReadGuard=passed\n", True),
+                              ("PASS: 955 owned world-observer contracts; nativeWindowsReadGuard=not-applicable\n", False),
+                              ("PASS: 960 owned world-observer contracts; nativeWindowsReadGuard=passed\n", True),
                               ("warning\nPASS: 1000 owned world-observer contracts; nativeWindowsReadGuard=passed\n", True)):
             with self.subTest(text=text, windows=windows):
                 with self.assertRaises(ValueError):

@@ -35,13 +35,7 @@ public final class ReportWriter {
     }
 
     public synchronized boolean publish(WorldState.Snapshot value, long now, boolean force) throws Exception {
-        if (value == null || !Set.of("menu", "open", "closed", "unavailable").contains(value.state())
-                || value.state().equals("open") != (value.worldSessionId() != null)
-                || value.worldSessionId() != null && !value.worldSessionId().matches("[0-9a-f]{32}")
-                || !ResourceState.valid(value.appliedResources())
-                || descriptor.protocolVersion() < 3 && !SelectedInputs.UNAVAILABLE.equals(value.appliedResources().selectedInputs())
-                || (!value.state().equals("open") || descriptor.protocolVersion() == 1)
-                    && !ResourceState.UNAVAILABLE.equals(value.appliedResources())) throw invalid();
+        validate(descriptor, value);
         boolean same = value.equals(previous);
         if (!force && same && now - lastNanos < HEARTBEAT_NANOS) return false;
         if (sequence >= 9_007_199_254_740_991L) throw invalid();
@@ -85,6 +79,19 @@ public final class ReportWriter {
         return true;
     }
 
+    private static void validate(WorldDescriptor descriptor, WorldState.Snapshot value) {
+        if (value == null || !Set.of("menu", "open", "closed", "unavailable").contains(value.state())
+                || value.state().equals("open") != (value.worldSessionId() != null)
+                || value.worldSessionId() != null && !value.worldSessionId().matches("[0-9a-f]{32}")
+                || !ResourceState.valid(value.appliedResources())
+                || descriptor.protocolVersion() < 3 && !SelectedInputs.UNAVAILABLE.equals(value.appliedResources().selectedInputs())
+                || (!value.state().equals("open") || descriptor.protocolVersion() == 1)
+                    && !ResourceState.UNAVAILABLE.equals(value.appliedResources())
+                || !ServerConfigState.valid(value.serverConfig())
+                || (!value.state().equals("open") || descriptor.protocolVersion() != 4)
+                    && !ServerConfigState.UNAVAILABLE.equals(value.serverConfig())) throw invalid();
+    }
+
     private void checkPrevious() throws Exception {
         if (previousBytes == null) {
             if (Files.exists(descriptor.report(), LinkOption.NOFOLLOW_LINKS)) throw invalid();
@@ -107,23 +114,30 @@ public final class ReportWriter {
     }
 
     public static byte[] encode(WorldDescriptor d, long pid, long sequence, WorldState.Snapshot state) {
+        validate(d, state);
         String session = state.worldSessionId() == null ? "null" : "\"" + state.worldSessionId() + "\"";
         String text = "{\"format\":\"BlockHarborWorldObservation/" + d.protocolVersion() + "\",\"runId\":\"" + d.runId()
                 + "\",\"profileId\":\"" + d.profileId() + "\",\"slot\":" + d.slot()
                 + ",\"snapshotId\":\"" + d.snapshotId() + "\",\"nonce\":\"" + d.nonce()
                 + "\",\"pid\":" + pid + ",\"sequence\":" + sequence + ",\"state\":\"" + state.state()
                 + "\",\"worldSessionId\":" + session;
-        if (d.protocolVersion() == 2 || d.protocolVersion() == 3) {
+        if (d.protocolVersion() >= 2 && d.protocolVersion() <= 4) {
             ResourceState.Snapshot resources = state.appliedResources();
             if (!ResourceState.valid(resources) || !state.state().equals("open")
                     && !ResourceState.UNAVAILABLE.equals(resources)) throw invalid();
             if (d.protocolVersion() == 2 && !SelectedInputs.UNAVAILABLE.equals(resources.selectedInputs())) throw invalid();
             text += ",\"appliedResources\":{\"status\":\"" + resources.status()
                     + "\",\"generation\":" + resources.generation();
-            if (d.protocolVersion() == 3) text += ",\"selectedInputs\":{\"status\":\"" + resources.selectedInputs().status()
+            if (d.protocolVersion() >= 3) text += ",\"selectedInputs\":{\"status\":\"" + resources.selectedInputs().status()
                     + "\",\"indices\":" + resources.selectedInputs().indices() + "}";
             text += "}";
         } else if (d.protocolVersion() != 1) throw invalid();
+        if (d.protocolVersion() == 4) {
+            ServerConfigState.Snapshot config = state.serverConfig();
+            String digest = config.digest() == null ? "null" : "\"" + config.digest() + "\"";
+            text += ",\"serverConfig\":{\"status\":\"" + config.status()
+                    + "\",\"generation\":" + config.generation() + ",\"digest\":" + digest + "}";
+        }
         text += "}\n";
         byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
         if (bytes.length > MAX_REPORT) throw invalid();

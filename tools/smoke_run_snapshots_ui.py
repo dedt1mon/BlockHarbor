@@ -76,6 +76,7 @@ class RunSnapshotFixture(FixtureAPI):
         self.world_enabled = False
         self.world_resources_enabled = False
         self.world_inputs_enabled = False
+        self.world_config_enabled = False
         self.world_include = True
         self.world_payload = {"format": "BlockHarborWorldObservations/1", "items": []}
         self.world_language = "ru"
@@ -140,7 +141,8 @@ class RunSnapshotFixture(FixtureAPI):
         if self.guest_enabled:
             value["runSnapshots"]["guestPreparation"] = "durable-local-v1"
         if self.world_enabled:
-            value["runSnapshots"]["worldObservation"] = ("neoforge-local-world-v3" if self.world_inputs_enabled
+            value["runSnapshots"]["worldObservation"] = ("neoforge-local-world-v4" if self.world_config_enabled
+                else "neoforge-local-world-v3" if self.world_inputs_enabled
                 else "neoforge-local-world-v2" if self.world_resources_enabled else "neoforge-local-world-v1")
             value["language"] = self.world_language
             value["gameRunning"] = bool(self.job.get("gameRunning"))
@@ -2503,6 +2505,106 @@ def run_case(browser, output, width, height, scale):
             assert not any(token in input_text() for token in ("d" * 64, "indices", "generation", "{count}"))
             check("inputs-live-language-" + language)
         screenshot("retained-input-observation")
+        # SERVER consumer status shares the world lease, with an independent
+        # configuration generation. This UI fixture does not execute FML.
+        api.world_config_enabled = True
+
+        def config_states(first="observed", second="unavailable", generation=2, resource="applied"):
+            input_states(first=resource, second="applied", generation=18)
+            api.world_payload["format"] = "BlockHarborWorldObservations/4"
+            for item, status in zip(api.world_payload["items"], (first, second)):
+                item["serverConfig"] = {"status": status,
+                    "generation": generation if status == "observed" else None,
+                    "digest": "f" * 64 if status == "observed" else None}
+
+        def config_state(index=0):
+            return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').get_attribute("data-server-config-state")
+
+        config_states()
+        page.evaluate("refresh()")
+        assert config_state(0) == "observed" and config_state(1) == "unavailable"
+        assert "Серверные настройки NeoForge приняты" in input_text()
+        assert "Серверные настройки NeoForge не подтверждены" in input_text(1)
+        assert "f" * 64 not in page.locator('.run-snapshots').inner_text()
+        check("server-config-independent-slots")
+
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open")
+        page.locator('#dialogClose').focus()
+        page.evaluate("window.__configCardBefore = document.querySelector('.run-snapshot-card'); "
+                      "window.__configFocusBefore = document.activeElement")
+        config_states(generation=3, resource="pending")
+        page.evaluate("tick(true)")
+        assert config_state() == "observed" and resource_state() == "pending"
+        assert page.evaluate("document.querySelector('.run-snapshot-card') === window.__configCardBefore && "
+                             "document.activeElement === window.__configFocusBefore")
+        check("server-config-resource-independence-and-focus", dialog=True)
+        page.locator('#dialogClose').click()
+
+        config_states(first="unavailable")
+        page.evaluate("tick(true)")
+        assert config_state() == "unavailable" and resource_state() == "applied"
+        check("server-config-unavailable-preserves-resources")
+
+        config_states(generation=4)
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        config_states(first="unavailable")
+        page.evaluate("refresh()")
+        assert config_state() == "unavailable"
+        release_world_poll()
+        assert config_state() == "unavailable"
+        check("server-config-late-proof-cannot-restore")
+
+        config_states(generation=5)
+        api.world_payload["items"][0]["serverConfig"]["values"] = {"permissionHandler": "PRIVATE_SERVER_CONFIG"}
+        page.evaluate("tick(true)")
+        assert world_state() == "unavailable" and config_state() is None
+        assert "PRIVATE_SERVER_CONFIG" not in page.locator('.run-snapshots').inner_text()
+        check("server-config-private-values-rejected")
+
+        config_states(generation=6)
+        api.world_payload["items"][0]["snapshotId"] = "0" * 64
+        page.evaluate("tick(true)")
+        assert config_state(0) is None and config_state(1) == "unavailable"
+        check("server-config-wrong-snapshot-cannot-borrow")
+
+        config_states(generation=7)
+        page.evaluate("tick(true)")
+        item = api.world_payload["items"][0]
+        item.update(state="closed", worldSessionId=None,
+                    serverConfig={"status": "unavailable", "generation": None, "digest": None},
+                    appliedResources={"status": "unavailable", "generation": None,
+                        "selectedInputs": {"status": "unavailable", "verifiedCount": None,
+                                           "unverifiedPackCount": None, "digest": None}})
+        page.evaluate("tick(true)")
+        assert world_state() == "closed" and config_state() is None
+        assert "NeoForge" not in input_text()
+        check("server-config-close-clears-proof")
+
+        config_states(generation=8)
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        wait_for_ui(page, "performance.now() - window.__worldHeldStarted >= 5050 && "
+                    "document.querySelector('[data-run-world]').dataset.worldState === 'unavailable'", timeout=10000)
+        assert config_state() is None
+        release_world_poll()
+        assert config_state() is None
+        check("server-config-stalled-and-expired-proof-hidden")
+
+        config_states(generation=9)
+        for language, direction, expected in (
+                ("en", "ltr", "NeoForge server settings accepted"),
+                ("ar", "rtl", "تم قبول إعدادات خادم NeoForge"),
+                ("ru", "ltr", "Серверные настройки NeoForge приняты")):
+            api.world_language = language
+            page.evaluate("refresh()")
+            assert page.locator('html').get_attribute('lang') == language
+            assert page.locator('html').get_attribute('dir') == direction
+            assert config_state() == "observed" and expected in input_text()
+            assert not any(token in input_text() for token in ("f" * 64, "permissionHandler", "generation"))
+            check("server-config-live-language-" + language)
+        screenshot("server-config-observation")
         world_mutations = [row for row in api.actions[world_start:] if row.get("action") in
                            {"play", "select", "startRunGuestPreparation", "resumeRunGuestPreparation",
                             "createRunSnapshotCopy", "createRunSnapshotSearchCopy", "prepareRunSnapshotCopy"}]
@@ -2544,6 +2646,7 @@ def run_case(browser, output, width, height, scale):
                 "worldObservationChecks": [phase for phase in checks if phase.startswith("world-")],
                 "resourceObservationChecks": [phase for phase in checks if phase.startswith("resource-")],
                 "selectedInputObservationChecks": [phase for phase in checks if phase.startswith("inputs-")],
+                "serverConfigObservationChecks": [phase for phase in checks if phase.startswith("server-config-")],
                 "worldObservationJobReads": api.world_job_reads,
                 "worldObservationMutations": world_mutations,
                 "expectedErrors": legacy_expected_errors}

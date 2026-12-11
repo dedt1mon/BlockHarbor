@@ -8,7 +8,7 @@ uses this service's monotonic clock; an old file is only a baseline on restart.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import base64
 import hashlib
 import itertools
@@ -25,7 +25,7 @@ from . import execution_revision as revisions, execution_world_route as route
 from . import execution_datapack_route as datapacks, run_datapack_inputs as packs
 from . import lifecycle, run_manifest, sessions
 
-FORMAT = "BlockHarborWorldObservations/3"
+FORMAT = "BlockHarborWorldObservations/4"
 TTL_SECONDS = 5.0
 MAX_RUNS = 128
 MAX_SEQUENCE = 2**53 - 1
@@ -47,6 +47,10 @@ _SELECTED_FIELDS = {"status", "indices"}
 
 def _unavailable_inputs():
     return {"status": "unavailable", "verifiedCount": None, "unverifiedPackCount": None, "digest": None}
+
+
+def _unavailable_server():
+    return {"status": "unavailable", "generation": None, "digest": None}
 
 
 class _Budget:
@@ -152,6 +156,8 @@ class _Binding:
     selected_rows: dict
     datapack: object
     selected: object = None
+    fml_row: object = None
+    server: object = None
 
     def check(self):
         route._check_parents(self.parents)
@@ -230,6 +236,8 @@ def _binding(directory, owner, budget, owned_agent):
                      or row["sourcePath"] in {datapacks.SECURE, datapacks.MODLAUNCHER}}
     binding = _Binding(directory, dict(info), nonce, summary["revisionId"], tuple(checks),
                        tuple(parents.items()), selected_rows, datapack)
+    if info["policy"] == route.SERVER_CONFIG_POLICY:
+        binding.fml_row = rows.get(info["fmlLoader"])
     binding.check()
     return binding
 
@@ -254,7 +262,7 @@ def _selected_binding(binding, budget):
     ordinary-file fingerprints preserve the existing local same-user boundary.
     """
     info, selected, rows = binding.info, binding.datapack, binding.selected_rows
-    if info["policy"] != route.PROVENANCE_POLICY or info["datapackAgentSha256"] is None:
+    if info["policy"] not in route.PROVENANCE_POLICIES or info["datapackAgentSha256"] is None:
         raise route._error()
     fields = {"policy", "agent", "configuration", "producer", "producerSha256", "dependency",
               "dependencySha256", "runId", "profileId", "slot", "snapshotId", "files",
@@ -370,6 +378,8 @@ def _report(binding, process, budget):
     info = binding.info
     legacy = info["policy"] == route.LEGACY_POLICY
     fields = _REPORT_FIELDS if legacy else _REPORT_FIELDS | {"appliedResources"}
+    if info["policy"] == route.SERVER_CONFIG_POLICY:
+        fields |= {"serverConfig"}
     if (set(value) != fields or value["format"] != route._REPORT_FORMATS[info["policy"]]
             or any(value[key] != info[key] for key in ("runId", "profileId", "slot", "snapshotId"))
             or type(value["slot"]) is not int
@@ -382,7 +392,7 @@ def _report(binding, process, budget):
         raise route._error()
     if not legacy:
         resource = value["appliedResources"]
-        applied_fields = _APPLIED_FIELDS | ({"selectedInputs"} if info["policy"] == route.PROVENANCE_POLICY else set())
+        applied_fields = _APPLIED_FIELDS | ({"selectedInputs"} if info["policy"] in route.PROVENANCE_POLICIES else set())
         if (not isinstance(resource, dict) or set(resource) != applied_fields
                 or not isinstance(resource["status"], str) or resource["status"] not in _APPLIED_STATUSES
                 or (resource["generation"] is not None if resource["status"] == "unavailable"
@@ -394,7 +404,7 @@ def _report(binding, process, budget):
 
 
 def _selected_signature(report):
-    if report["format"] != route.REPORT_FORMAT:
+    if report["format"] not in {route.PROVENANCE_REPORT_FORMAT, route.REPORT_FORMAT}:
         return "unavailable", None
     resource = report["appliedResources"]
     value = resource["selectedInputs"]
@@ -446,6 +456,71 @@ def _resources(report, selected=None):
             "selectedInputs": dict(selected) if selected is not None else _unavailable_inputs()}
 
 
+def _server_signature(report):
+    """The optional consumer never grants authority through a legacy report."""
+    if report["format"] != route.REPORT_FORMAT:
+        return "unavailable", None, None
+    value = report.get("serverConfig")
+    if not isinstance(value, dict) or set(value) != {"status", "generation", "digest"}:
+        return "invalid", None, None
+    if value == _unavailable_server():
+        return "unavailable", None, None
+    if (report["state"] != "open" or value["status"] != "observed"
+            or type(value["generation"]) is not int or not 1 <= value["generation"] <= MAX_SEQUENCE
+            or not isinstance(value["digest"], str) or not _HASH.fullmatch(value["digest"])):
+        return "invalid", None, None
+    return "observed", value["generation"], value["digest"]
+
+
+@dataclass
+class _ServerBinding:
+    files: tuple
+    parents: tuple
+
+    def check(self):
+        route._check_parents(self.parents)
+        if any(_fingerprint(path) != stamp for path, stamp in self.files):
+            raise route._error()
+
+
+def _server_binding(binding, budget):
+    """Authenticate the optional FML consumer independently of world/resource proof."""
+    row, info = binding.fml_row, binding.info
+    from . import execution_mod_route as mods
+    if (info["policy"] != route.SERVER_CONFIG_POLICY or not isinstance(row, dict)
+            or row["path"] != info["fmlLoader"] or row["sourcePath"] != mods.LOADER
+            or row["kind"] != "library" or not 0 < row["size"] <= route.MAX_FML
+            or row["sha256"] != info["fmlLoaderSha256"] or row["sha256"] != mods.LOADER_SHA256):
+        raise route._error()
+    path = run_manifest._inside(binding.directory / revisions.INPUTS, row["path"])
+    before = _fingerprint(path)
+    _, hashes = route._bytes(path, row["size"], budget=budget)
+    if not route._hash_matches(hashes, row) or _fingerprint(path) != before:
+        raise route._error()
+    result = _ServerBinding(((path, before),), route._parents(path))
+    result.check()
+    return result
+
+
+def _qualify_server(binding, report, budget):
+    status, generation, digest = _server_signature(report)
+    if status != "observed":
+        return None
+    try:
+        if binding.server is None:
+            binding.server = _server_binding(binding, budget)
+        binding.server.check()
+        public = hashlib.sha256(revisions._canonical({"format": "BlockHarborAcceptedServerConfig/1",
+            "revisionId": binding.revision_id, "snapshotId": binding.info["snapshotId"],
+            "worldSessionId": report["worldSessionId"], "generation": generation,
+            "valuesDigest": digest})).hexdigest()
+        return {"status": "observed", "generation": generation, "digest": public}
+    except lifecycle.OperationCancelled:
+        raise
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+        return None
+
+
 def _payload(report):
     resource = _resources(report)
     return (report["state"], report["worldSessionId"], resource["status"], resource["generation"],
@@ -485,6 +560,73 @@ def _report_bytes(path, budget):
 
 
 @dataclass
+class _ServerProgress:
+    """Independent consumer generations; resource reloads confer no config authority."""
+    world: str | None = None
+    generation: int | None = None
+    digest: str | None = None
+    sequence: int | None = None
+    signature: tuple | None = None
+    tainted: bool = False
+    confirmed: bool = False
+    needs_baseline: bool = False
+    baseline: int | None = None
+
+    def invalidate_freshness(self):
+        self.confirmed = False
+        self.needs_baseline = True
+
+    def accept(self, report, qualified, fresh):
+        signature = _server_signature(report)
+        current = report["sequence"]
+        if report["state"] != "open":
+            # Closing the world cannot reset the old session's high-water mark.
+            # Only a genuinely new world binding may start its own generations.
+            if self.generation is not None:
+                self.tainted = True
+            self.confirmed = False
+            self.sequence, self.signature = current, signature
+            return None
+        if report["worldSessionId"] != self.world:
+            self.world = report["worldSessionId"]
+            self.generation = self.digest = self.sequence = self.signature = None
+            self.tainted = self.confirmed = self.needs_baseline = False
+            self.baseline = None
+        changed_sequence = (self.sequence is not None and (current < self.sequence
+            or current == self.sequence and signature != self.signature))
+        status, generation, digest = signature
+        if status != "observed":
+            if self.generation is not None:
+                self.tainted = True
+            self.confirmed = False
+        elif self.generation is None or generation > self.generation:
+            self.generation, self.digest = generation, digest
+            self.tainted = False
+            self.confirmed = False
+            self.baseline = None
+        elif generation < self.generation or digest != self.digest:
+            self.tainted = True
+        if changed_sequence:
+            self.tainted = True
+        self.sequence, self.signature = current, signature
+        if status != "observed" or self.tainted:
+            return None
+        if qualified is None:
+            self.invalidate_freshness()
+            return None
+        if self.needs_baseline:
+            self.baseline = current
+            self.confirmed = False
+            self.needs_baseline = False
+            return None
+        if self.baseline is None:
+            self.baseline, self.confirmed = current, fresh
+        elif current > self.baseline:
+            self.baseline, self.confirmed = current, True
+        return qualified if fresh and self.confirmed else None
+
+
+@dataclass
 class _Progress:
     sequence: int
     payload: tuple
@@ -503,6 +645,7 @@ class _Progress:
     selected_sequence: int | None = None
     selected_confirmed: bool = False
     selected_needs_baseline: bool = False
+    server_progress: _ServerProgress = field(default_factory=_ServerProgress)
 
     def __post_init__(self):
         self._advance_resources(self.payload)
@@ -515,6 +658,7 @@ class _Progress:
         self.needs_baseline = True
         self.selected_confirmed = False
         self.selected_needs_baseline = True
+        self.server_progress.invalidate_freshness()
 
     def _reset_selected(self):
         self.selected_proof = self.selected_sequence = None
@@ -580,6 +724,7 @@ class _Progress:
             self.needs_baseline = False
             self.selected_confirmed = False
             self.selected_needs_baseline = True
+            self.server_progress.invalidate_freshness()
             return False
         if current > self.sequence:
             self.sequence, self.payload, self.advanced, self.confirmed = current, payload, now, True
@@ -752,10 +897,12 @@ class WorldObservations:
                 item = {"runId": info["runId"], "profileId": info["profileId"], "slot": info["slot"],
                         "snapshotId": info["snapshotId"], "state": "unavailable", "worldSessionId": None,
                         "appliedResources": {"status": "unavailable", "generation": None,
-                                             "selectedInputs": _unavailable_inputs()}}
+                                             "selectedInputs": _unavailable_inputs()},
+                        "serverConfig": _unavailable_server()}
                 result["items"].append(item)
                 report = _report(binding, run["process"], budget)
                 qualified = _qualify_selected(binding, report, budget)
+                qualified_server = _qualify_server(binding, report, budget)
                 binding.check()
                 if _owner(directory, budget) != owner or leases._probe(run["process"]) != "alive":
                     raise route._error()
@@ -768,9 +915,11 @@ class WorldObservations:
                 else:
                     fresh = progress.accept(report, now)
                 selected = progress.selected(report, qualified, fresh)
+                server = progress.server_progress.accept(report, qualified_server, fresh)
                 if fresh:
                     item.update(state=report["state"], worldSessionId=report["worldSessionId"],
-                                appliedResources=_resources(report, selected))
+                                appliedResources=_resources(report, selected),
+                                serverConfig=server if server is not None else _unavailable_server())
             except lifecycle.OperationCancelled:
                 raise
             except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):

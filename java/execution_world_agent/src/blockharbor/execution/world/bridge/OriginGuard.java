@@ -70,6 +70,14 @@ final class OriginGuard {
         verifyUnion(union, List.of(descriptor.producer()), descriptor.producer());
     }
 
+    /** FML is a distinct bootstrap module and never selects the game loader. */
+    void fml(Module module, ProtectionDomain domain) throws Exception {
+        if (descriptor.protocolVersion() != 4 || descriptor.fml() == null
+                || module == null || !"fml_loader".equals(module.getName())) throw invalid();
+        Path union = unionPath(domain);
+        verifyUnion(union, List.of(descriptor.fml()), descriptor.fml());
+    }
+
     void client(Module module, ProtectionDomain domain) throws Exception {
         if (module == null || !"minecraft".equals(module.getName())) throw invalid();
         Path union = unionPath(domain);

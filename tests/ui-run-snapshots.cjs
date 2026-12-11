@@ -3144,3 +3144,120 @@ test('selected source labels translate in every locale and never publish raw pro
     }
   } finally {i18n.setLanguage('ru');}
 });
+
+function serverConfigSummary(status = 'observed', generation = 1) {
+  return {status, generation: status === 'observed' ? generation : null,
+    digest: status === 'observed' ? 'f'.repeat(64) : null};
+}
+function serverConfigEnvelope(config = serverConfigSummary(), changes = {}, resources = 'applied') {
+  const envelope = inputEnvelope(resources === 'applied' ? inputSummary() : inputSummary('unavailable'),
+    resources, resources === 'unavailable' ? null : 12);
+  envelope.format = 'BlockHarborWorldObservations/4';
+  Object.assign(envelope.items[0], {serverConfig: config}, changes);
+  return envelope;
+}
+function serverConfigHarness() {
+  const h = inputHarness();
+  h.state.runSnapshots.worldObservation = 'neoforge-local-world-v4';
+  h.config = () => h.run('runWorldServerConfig(runSnapshotRows()[0])');
+  return h;
+}
+
+test('accepted server settings require v4 and remain independent of resource reload outcomes', async () => {
+  const h = serverConfigHarness();
+  for (const resource of ['applied', 'pending', 'failed', 'unavailable']) {
+    await h.read(serverConfigEnvelope(serverConfigSummary('observed', 3), {}, resource));
+    assert.equal(h.value(), 'open'); assert.equal(h.resource(), resource);
+    assert.equal(h.config().generation, 3);
+    assert.equal(h.worldNodes[0].dataset.serverConfigState, 'observed');
+    assert.match(h.worldNodes[0].textContent, /Серверные настройки NeoForge приняты/);
+  }
+  for (const legacy of [worldHarness(), resourceHarness(), inputHarness()]) {
+    await legacy.read(serverConfigEnvelope()); assert.equal(legacy.value(), 'unavailable');
+  }
+  for (const envelope of [worldEnvelope(), resourceEnvelope(), inputEnvelope()]) {
+    await h.poll(envelope); assert.equal(h.config(), null);
+  }
+});
+
+test('server settings reject unsafe or inherited values, private contents and false world bindings', () => {
+  const h = serverConfigHarness();
+  const invalid = [null, [], {}, {status: 'observed'},
+    ...[null, 0, -1, true, '1', 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1].map(generation => ({...serverConfigSummary(), generation})),
+    ...[null, '', 'F'.repeat(64), 'f'.repeat(63), 'f'.repeat(65), '<img src=x>'].map(digest => ({...serverConfigSummary(), digest})),
+    {...serverConfigSummary(), status: 'applied'}, {...serverConfigSummary(), values: {permissionHandler: 'PRIVATE'}},
+    {...serverConfigSummary(), path: 'C:/PRIVATE_WORLD/serverconfig'},
+    {...serverConfigSummary('unavailable'), generation: 1}, {...serverConfigSummary('unavailable'), digest: 'f'.repeat(64)},
+    Object.assign(Object.create({digest: 'f'.repeat(64)}), {status: 'observed', generation: 1})];
+  for (const config of invalid) {
+    h.context.badConfig = serverConfigEnvelope(config);
+    assert.equal(h.run('decodeRunWorldObservations(badConfig)'), null, JSON.stringify(config));
+  }
+  for (const state of ['menu', 'closed', 'unavailable']) {
+    h.context.badConfig = serverConfigEnvelope(serverConfigSummary(), {state, worldSessionId: null}, 'unavailable');
+    assert.equal(h.run('decodeRunWorldObservations(badConfig)'), null);
+  }
+  h.context.badConfig = serverConfigEnvelope();
+  delete h.context.badConfig.items[0].serverConfig;
+  Object.setPrototypeOf(h.context.badConfig.items[0], {serverConfig: serverConfigSummary()});
+  assert.equal(h.run('decodeRunWorldObservations(badConfig)'), null);
+});
+
+test('unconfirmed config preserves valid world/resource proof, closing clears settings status', async () => {
+  const h = serverConfigHarness();
+  await h.read(serverConfigEnvelope());
+  await h.poll(serverConfigEnvelope(serverConfigSummary('unavailable')));
+  assert.equal(h.value(), 'open'); assert.equal(h.resource(), 'applied');
+  assert.equal(h.config().status, 'unavailable');
+  assert.match(h.worldNodes[0].textContent, /Серверные настройки NeoForge не подтверждены/);
+  for (const state of ['menu', 'closed', 'unavailable']) {
+    await h.read(serverConfigEnvelope());
+    await h.poll(serverConfigEnvelope(serverConfigSummary('unavailable'), {state, worldSessionId: null}, 'unavailable'));
+    assert.equal(h.config(), null); assert.equal(h.worldNodes[0].dataset.serverConfigState, undefined);
+    assert.doesNotMatch(h.worldNodes[0].textContent, /NeoForge/);
+  }
+  assert.equal(h.requests.filter(item => item.data).length, 0);
+});
+
+test('server config proof is deeply copied and its generation or digest never reach markup', async () => {
+  const h = serverConfigHarness(), envelope = serverConfigEnvelope();
+  await h.read(envelope);
+  envelope.items[0].serverConfig.status = 'unavailable';
+  envelope.items[0].serverConfig.digest = 'e'.repeat(64);
+  h.run('updateRunWorldObservationLines()');
+  assert.equal(h.config().status, 'observed'); assert.equal(h.config().digest, 'f'.repeat(64));
+  const markup = h.run('runWorldObservationMarkup(runSnapshotRows()[0])');
+  assert.match(markup, /Серверные настройки NeoForge приняты/);
+  assert.doesNotMatch(markup, /f{64}|e{64}|generation|digest|permissionHandler|serverconfig/);
+});
+
+test('server config is bound to the exact run and expires with the shared monotonic lease', async () => {
+  for (const changes of [{runId: ids[1]}, {profileId: profiles[1]}, {slot: 1}, {snapshotId: hashes[1]}]) {
+    const h = serverConfigHarness(); await h.read(serverConfigEnvelope(serverConfigSummary(), changes));
+    assert.equal(h.config(), null); assert.doesNotMatch(h.worldNodes[0].textContent, /NeoForge/);
+  }
+  const h = serverConfigHarness(); await h.read(serverConfigEnvelope());
+  h.advance(5000);
+  assert.equal(h.config(), null); assert.equal(h.worldNodes[0].dataset.serverConfigState, undefined);
+  await h.read(serverConfigEnvelope());
+  const old = h.startPoll();
+  await h.read(serverConfigEnvelope(serverConfigSummary('unavailable')));
+  old.request.resolve({busy: false, worldObservations: serverConfigEnvelope()}); await old.task;
+  assert.equal(h.config().status, 'unavailable');
+});
+
+test('accepted settings labels translate in every locale without exposing private proof', async () => {
+  const h = serverConfigHarness();
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      for (const config of [serverConfigSummary(), serverConfigSummary('unavailable')]) {
+        await h.read(serverConfigEnvelope(config), {language: code});
+        const text = h.worldNodes[0].textContent;
+        assert.ok(text.includes('NeoForge'));
+        assert.doesNotMatch(text, /f{64}|digest|generation|permissionHandler/);
+        if (code !== 'ru') assert.doesNotMatch(text, /[А-Яа-яЁё]/, code);
+      }
+    }
+  } finally {i18n.setLanguage('ru');}
+});

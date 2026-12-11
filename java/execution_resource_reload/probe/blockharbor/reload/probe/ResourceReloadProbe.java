@@ -308,6 +308,7 @@ public final class ResourceReloadProbe {
         result.put("originCollision", Map.of("samePackId", true, "distinctResourceBytes", true,
                 "selectedRootShadow", true, "coveredRetainedOrigin", false));
         result.put("producerObservation", observation(5, 1, 1));
+        result.put("serverConfigConsumer", ServerConfigProbe.run(root, instance, loader));
         for (String key : List.of("minecraftMainInvoked", "worldOpened", "fullServerApply", "fullFmlLifecycle", "emptyMinecraftStubs"))
             result.put(key, false);
         Files.writeString(root.resolve("result.json"), new GsonBuilder().serializeNulls().create().toJson(result) + "\n", StandardCharsets.UTF_8);

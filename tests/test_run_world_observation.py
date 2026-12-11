@@ -59,13 +59,13 @@ class WorldObservationTests(fixture.WorldFixture):
     def test_applied_resources_require_a_bound_fresh_open_world_session(self):
         resource = {"status": "applied", "generation": 1}
         self.report(self.revision, state="open", world="d" * 32,
-                    format="BlockHarborWorldObservation/3", appliedResources=resource)
+                    format=route.REPORT_FORMAT, appliedResources=resource)
         self.assertUnavailable(self.state())
         self.now += .2
         self.report(self.revision, sequence=2, state="open", world="d" * 32,
-                    format="BlockHarborWorldObservation/3", appliedResources=resource)
+                    format=route.REPORT_FORMAT, appliedResources=resource)
         result = self.state()
-        self.assertEqual(result["format"], "BlockHarborWorldObservations/3")
+        self.assertEqual(result["format"], worlds.FORMAT)
         self.assertEqual(result["items"][0]["state"], "open")
         self.assertEqual(result["items"][0]["appliedResources"], {**resource, "selectedInputs": fixture.unavailable_inputs()})
         self.assertEqual(result["items"][0]["worldSessionId"], "d" * 32)
@@ -354,7 +354,8 @@ class WorldObservationTests(fixture.WorldFixture):
     def test_public_schema_has_only_bound_world_and_resource_status_fields(self):
         result = self.live()
         item = result["items"][0]
-        self.assertEqual(set(item), {"runId", "profileId", "slot", "snapshotId", "state", "worldSessionId", "appliedResources"})
+        self.assertEqual(set(item), {"runId", "profileId", "slot", "snapshotId", "state", "worldSessionId", "appliedResources", "serverConfig"})
+        self.assertEqual(item["serverConfig"], {"status": "unavailable", "generation": None, "digest": None})
         self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs()})
         self.assertEqual(item["snapshotId"], self.revision.manifest["modInputs"]["snapshotId"])
         self.assertEqual(item["profileId"], self.profile)

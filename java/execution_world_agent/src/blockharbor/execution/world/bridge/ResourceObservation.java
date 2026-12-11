@@ -25,6 +25,15 @@ final class ResourceObservation {
             Map.entry(LIFECYCLE, "8e5b9a6cd4af5b98bff2106b03dd2386090718026ca7f5bc959167246a634549"),
             Map.entry(ResourcePatcher.STARTED, "7b769996d7eb8a21061afe07ec4086ef6f660745e677d976f3ecb4e899941afb"),
             Map.entry(ResourcePatcher.STOPPED, "3aa7c7517bd3f535bd01c5a2cbfa7791dbeedbf7ffd3c363fcfff4b6853bb798"));
+    // Definitions emitted by the official 10.0.1 AT engine with NeoForge
+    // 21.1.267's complete rules (cfg SHA e5f6e279a19e7333507d90ab23a3ee6ba479dcbac5512b6122e0a082f38fabee).
+    // Archive member authority remains the original PINS above. These exact
+    // alternate definitions admit the supported runtime's own access pass;
+    // arbitrary mod transformations and merely similar class shapes do not.
+    static final Map<String, String> ACCESS_TRANSFORMED_PINS = Map.of(
+            ResourcePatcher.SERVER, "fd451d3afeb09f3736e88bb2510aa5aeca7e736f86e0982d40d72c2a03414947",
+            BUNDLE, "33e9e5155e257958fa8e3c091bef495cdaf2b7de0f266380540eac65c41681b2",
+            LOOP, "35357b589a7af02f939699b86822b98694dd7bed56ef0233b1532b7f6e259071");
     private static final Set<String> PATCHES = Set.of(ResourcePatcher.SERVER, ResourcePatcher.LOAD,
             ResourcePatcher.STARTED, ResourcePatcher.STOPPED);
     private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
@@ -58,7 +67,7 @@ final class ResourceObservation {
         if (!enabled) return null;
         try {
             if (redefined != null || !attempted.add(name) || bytes == null
-                    || !PINS.get(name).equals(WorldBridge.sha256(bytes))) {
+                    || !acceptsDefinition(name, WorldBridge.sha256(bytes))) {
                 disable("class-pin:" + name); return null;
             }
             bridge.acceptResource(module, loader, name, domain);
@@ -66,6 +75,13 @@ final class ResourceObservation {
             accepted.add(name);
             return result;
         } catch (Throwable ignored) { disable("class-shape-origin:" + name); return null; }
+    }
+
+    static boolean acceptsDefinition(String name, String digest) {
+        if (name == null || digest == null) return false;
+        String original = PINS.get(name);
+        return original != null && (original.equals(digest)
+                || digest.equals(ACCESS_TRANSFORMED_PINS.get(name)));
     }
 
     void disable(String reason) {

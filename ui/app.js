@@ -798,7 +798,7 @@ function runSnapshotRows() {
   });
 }
 function hasRunWorldObservations() {
-  return hasRunSnapshots() && ["neoforge-local-world-v1", "neoforge-local-world-v2", "neoforge-local-world-v3"].includes(state.runSnapshots.worldObservation);
+  return hasRunSnapshots() && ["neoforge-local-world-v1", "neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4"].includes(state.runSnapshots.worldObservation);
 }
 function runWorldObservationNow() {
   // An unavailable monotonic clock cannot establish a fresh observation.
@@ -811,15 +811,16 @@ function decodeRunWorldObservations(value) {
   const object = item => item && typeof item === "object" && !Array.isArray(item);
   const hex = (item, size) => typeof item === "string" && new RegExp("^[a-f0-9]{" + size + "}$").test(item);
   const capability = state?.runSnapshots?.worldObservation;
-  const selected = capability === "neoforge-local-world-v3";
+  const configs = capability === "neoforge-local-world-v4";
+  const selected = configs || capability === "neoforge-local-world-v3";
   const resources = selected || capability === "neoforge-local-world-v2";
-  const format = "BlockHarborWorldObservations/" + (selected ? "3" : resources ? "2" : "1");
+  const format = "BlockHarborWorldObservations/" + (configs ? "4" : selected ? "3" : resources ? "2" : "1");
   if (!object(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value, "format") || !Object.hasOwn(value, "items") ||
       !hasRunWorldObservations() || value.format !== format ||
       !Array.isArray(value.items) || value.items.length > 128) return null;
   const items = new Map();
   for (const item of value.items) {
-    if (!object(item) || Object.keys(item).length !== (resources ? 7 : 6) ||
+    if (!object(item) || Object.keys(item).length !== (configs ? 8 : resources ? 7 : 6) ||
         !["runId", "profileId", "slot", "snapshotId", "state", "worldSessionId"].every(key => Object.hasOwn(item, key)) ||
         !hex(item.runId, 32) || !hex(item.profileId, 32) ||
         !hex(item.snapshotId, 64) || !Number.isInteger(item.slot) || item.slot < 0 || item.slot > 127 ||
@@ -847,6 +848,15 @@ function decodeRunWorldObservations(value) {
         items.set(item.runId, {...item, appliedResources: {...applied, selectedInputs: {...inputs}}});
       } else items.set(item.runId, {...item, appliedResources: {...applied}});
     } else items.set(item.runId, {...item});
+    if (configs) {
+      const config = item.serverConfig;
+      if (!Object.hasOwn(item, "serverConfig") || !object(config) || Object.keys(config).length !== 3 ||
+          !["status", "generation", "digest"].every(key => Object.hasOwn(config, key)) ||
+          !["unavailable", "observed"].includes(config.status) ||
+          (config.status === "unavailable" ? config.generation !== null || config.digest !== null :
+            item.state !== "open" || !Number.isSafeInteger(config.generation) || config.generation < 1 || !hex(config.digest, 64))) return null;
+      items.set(item.runId, {...items.get(item.runId), serverConfig: {...config}});
+    }
   }
   return items;
 }
@@ -913,7 +923,7 @@ function runWorldObservationState(row) {
   return runWorldObservationItem(row)?.state ?? "unavailable";
 }
 function runWorldAppliedResourcesState(row) {
-  if (!["neoforge-local-world-v2", "neoforge-local-world-v3"].includes(state?.runSnapshots?.worldObservation)) return null;
+  if (!["neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4"].includes(state?.runSnapshots?.worldObservation)) return null;
   const item = runWorldObservationItem(row);
   return item?.state === "open" ? item.appliedResources?.status ?? "unavailable" : null;
 }
@@ -924,7 +934,7 @@ function runWorldAppliedResourcesText(value) {
   return bhAppText("Применение ресурсов мира не подтверждено");
 }
 function runWorldSelectedInputs(row) {
-  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v3") return null;
+  if (!["neoforge-local-world-v3", "neoforge-local-world-v4"].includes(state?.runSnapshots?.worldObservation)) return null;
   const item = runWorldObservationItem(row);
   return item?.state === "open" && item.appliedResources?.status === "applied"
     ? item.appliedResources.selectedInputs : null;
@@ -934,21 +944,32 @@ function runWorldSelectedInputsText(inputs) {
   return bhAppText("Подтверждено сохранённых ZIP: {count}").replace("{count}", String(inputs.verifiedCount)) + " · " +
     bhAppText("Пакетов с неподтверждённым источником: {count}").replace("{count}", String(inputs.unverifiedPackCount));
 }
-function runWorldObservationText(value, resources = null, inputs = null) {
+function runWorldServerConfig(row) {
+  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v4") return null;
+  const item = runWorldObservationItem(row);
+  return item?.state === "open" ? item.serverConfig : null;
+}
+function runWorldServerConfigText(config) {
+  return bhAppText(config.status === "observed" ? "Серверные настройки NeoForge приняты" : "Серверные настройки NeoForge не подтверждены");
+}
+function runWorldObservationText(value, resources = null, inputs = null, config = null) {
   if (value === "menu") return bhAppText("Локальный мир: меню игры");
   if (value === "open") return bhAppText("Локальный мир открыт") +
     (resources === null ? "" : " · " + runWorldAppliedResourcesText(resources)) +
-    (inputs === null ? "" : " · " + runWorldSelectedInputsText(inputs));
+    (inputs === null ? "" : " · " + runWorldSelectedInputsText(inputs)) +
+    (config === null ? "" : " · " + runWorldServerConfigText(config));
   if (value === "closed") return bhAppText("Локальный мир закрыт");
   return bhAppText("Наблюдение локального мира недоступно");
 }
 function runWorldObservationMarkup(row) {
   if (!hasRunWorldObservations()) return "";
   const value = runWorldObservationState(row), resources = runWorldAppliedResourcesState(row), inputs = runWorldSelectedInputs(row);
+  const config = runWorldServerConfig(row);
   return '<p data-run-world="' + row.runId + '" data-run-world-binding="' + runWorldObservationBinding(row) +
     '" data-world-state="' + value + '"' + (resources === null ? '' : ' data-resource-state="' + resources + '"') +
     (inputs === null ? '' : ' data-selected-input-state="' + inputs.status + '"') +
-    ' role="status">' + esc(runWorldObservationText(value, resources, inputs)) + '</p>';
+    (config === null ? '' : ' data-server-config-state="' + config.status + '"') +
+    ' role="status">' + esc(runWorldObservationText(value, resources, inputs, config)) + '</p>';
 }
 function updateRunWorldObservationLines() {
   const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
@@ -958,13 +979,16 @@ function updateRunWorldObservationLines() {
     const value = bound ? runWorldObservationState(row) : "unavailable";
     const resources = bound ? runWorldAppliedResourcesState(row) : null;
     const inputs = bound ? runWorldSelectedInputs(row) : null;
-    const text = runWorldObservationText(value, resources, inputs);
+    const config = bound ? runWorldServerConfig(row) : null;
+    const text = runWorldObservationText(value, resources, inputs, config);
     node.hidden = !hasRunWorldObservations();
     if (node.dataset.worldState !== value) node.dataset.worldState = value;
     if (resources === null) delete node.dataset.resourceState;
     else if (node.dataset.resourceState !== resources) node.dataset.resourceState = resources;
     if (inputs === null) delete node.dataset.selectedInputState;
     else if (node.dataset.selectedInputState !== inputs.status) node.dataset.selectedInputState = inputs.status;
+    if (config === null) delete node.dataset.serverConfigState;
+    else if (node.dataset.serverConfigState !== config.status) node.dataset.serverConfigState = config.status;
     if (node.textContent !== text) node.textContent = text;
   }
 }

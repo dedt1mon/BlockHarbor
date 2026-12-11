@@ -127,9 +127,11 @@ class WorldFixture(unittest.TestCase):
                  "state": state, "worldSessionId": world}
         if info["policy"] != route.LEGACY_POLICY:
             value["appliedResources"] = {"status": "unavailable", "generation": None}
+        if info["policy"] == route.SERVER_CONFIG_POLICY:
+            value["serverConfig"] = {"status": "unavailable", "generation": None, "digest": None}
         value.update(changes)
         resource = value.get("appliedResources")
-        if (info["policy"] == route.PROVENANCE_POLICY and isinstance(resource, dict)
+        if (info["policy"] in route.PROVENANCE_POLICIES and isinstance(resource, dict)
                 and set(resource) == {"status", "generation"}):
             value["appliedResources"] = {**resource, "selectedInputs": {"status": "unavailable", "indices": None}}
         path = revision.directory / route.REPORT
@@ -140,17 +142,20 @@ class WorldFixture(unittest.TestCase):
 
 
 class WorldRouteTests(WorldFixture):
-    def test_v3_descriptor_explicitly_disables_unavailable_datapack_authority(self):
+    def test_v4_descriptor_explicitly_disables_unavailable_datapack_authority(self):
         revision = self.prepare()
         info = revision.manifest["worldObservation"]
-        self.assertEqual(info["policy"], "neoforge-local-world-v3")
+        self.assertEqual(info["policy"], route.SERVER_CONFIG_POLICY)
         self.assertIsNone(info["datapackAgentSha256"])
         self.assertIsNone(info["datapackConfigSha256"])
         lines = (revision.directory / "inputs" / route.CONFIG).read_bytes().split(b"\n")
-        self.assertEqual(len(lines), 18)
-        self.assertEqual(lines[0], b"BlockHarborExecutionWorld/3")
+        self.assertEqual(len(lines), 20)
+        self.assertEqual(lines[0], route.FORMAT.encode("ascii"))
         self.assertTrue(lines[14].startswith(b"report="))
-        self.assertEqual(lines[15:], [b"datapackAgentSHA=none", b"datapackConfigSHA=none", b""])
+        self.assertEqual(lines[15:17], [b"datapackAgentSHA=none", b"datapackConfigSHA=none"])
+        self.assertEqual(lines[17], b"fml=" + base64.b64encode(str(revision.directory / "inputs" / info["fmlLoader"]).encode("utf-8")))
+        self.assertEqual(lines[18], b"fmlSHA=" + info["fmlLoaderSha256"].encode("ascii"))
+        self.assertEqual(lines[19], b"")
 
     def test_real_revision_contains_observer_and_canonical_descriptor(self):
         revision = self.prepare()
@@ -193,8 +198,8 @@ class WorldRouteTests(WorldFixture):
                 self.assertEqual(rows[info[name]]["sourcePath"], source)
                 self.assertEqual(info[digest], rows[info[name]]["sha256"])
         config = (revision.directory / "inputs" / route.CONFIG).read_bytes()
-        self.assertEqual(len(config.decode("ascii").split("\n")), 18)
-        self.assertEqual(config.splitlines()[0], b"BlockHarborExecutionWorld/3")
+        self.assertEqual(len(config.decode("ascii").split("\n")), 20)
+        self.assertEqual(config.splitlines()[0], route.FORMAT.encode("ascii"))
         self.assertEqual(config.splitlines()[14].split(b"=", 1)[0], b"report")
 
     def test_legacy_and_current_policy_require_their_exact_descriptor_version(self):
@@ -203,9 +208,10 @@ class WorldRouteTests(WorldFixture):
         current = (revision.directory / "inputs" / route.CONFIG).read_bytes()
         nonce = route.decode_config(revision.directory, current, info)
         versions = []
-        for policy in (route.LEGACY_POLICY, route.RESOURCE_POLICY, route.PROVENANCE_POLICY):
+        for policy in (route.LEGACY_POLICY, route.RESOURCE_POLICY, route.PROVENANCE_POLICY, route.SERVER_CONFIG_POLICY):
             selected = {key: value for key, value in info.items()
-                        if policy == route.PROVENANCE_POLICY or key not in route._DATAPACK_FIELDS}
+                        if (policy in route.PROVENANCE_POLICIES or key not in route._DATAPACK_FIELDS)
+                        and (policy == route.SERVER_CONFIG_POLICY or key not in route._SERVER_CONFIG_FIELDS)}
             selected["policy"] = policy
             raw = route._config(revision.directory, selected, nonce)
             versions.append((raw, selected))
@@ -215,11 +221,11 @@ class WorldRouteTests(WorldFixture):
                 if raw != other:
                     with self.subTest(policy=selected["policy"]), self.assertRaises(ValueError):
                         route.decode_config(revision.directory, other, selected)
-        for policy in ("neoforge-local-world-v4", None, [], 2):
+        for policy in ("neoforge-local-world-v5", None, [], 2):
             with self.subTest(policy=policy), self.assertRaises(ValueError):
                 route._info({**info, "policy": policy})
 
-    def test_v3_descriptor_hashes_the_same_private_datapack_agent_and_descriptor(self):
+    def test_current_descriptor_hashes_the_same_private_datapack_agent_and_descriptor(self):
         from launcher import execution_datapack_route as datapacks
         self.enable_datapacks(ordered=True)
         revision = self.prepare()

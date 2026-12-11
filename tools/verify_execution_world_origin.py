@@ -36,6 +36,7 @@ SECURE = "libraries/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8.jar"
 ASM = "libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar"
 TREE = "libraries/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar"
 PRODUCER = "libraries/net/neoforged/neoforge/21.1.267/neoforge-21.1.267-universal.jar"
+FML = "libraries/net/neoforged/fancymodloader/loader/4.0.45/loader-4.0.45.jar"
 CASES = (
     "production-private-module-layout-accepted", "external-secure-provider-refused",
     "legacy-loader-layout-refused", "wrong-secure-basename-refused",
@@ -45,7 +46,10 @@ CASES = (
     "plain-file-origin-refused", "unobserved-provider-classes-refused", "wrong-overlay-order-refused",
     "wrong-primary-refused", "missing-union-member-refused", "foreign-same-bytes-member-refused",
     "filtered-resource-fallback-refused", "redirected-original-member-refused", "duplicate-resource-refused",
-    "oversized-resource-refused", "python-reader-atomic-writer-overlap",
+    "oversized-resource-refused", "single-fml-union-accepted", "wrong-fml-module-refused",
+    "plain-fml-file-origin-refused", "foreign-same-bytes-fml-refused", "additional-fml-union-member-refused",
+    "unobserved-fml-union-provider-refused", "redirected-fml-member-refused", "legacy-fml-authority-refused",
+    "python-reader-atomic-writer-overlap",
 )
 
 
@@ -53,6 +57,7 @@ def _private_input(inputs, name):
     # Match the production execution_neoforge recipe for this boot/module JAR.
     # It is not a loader-generated Maven input and must not use the l/ layout.
     return (inputs / "j/0001/securejarhandler-3.0.8.jar" if name == SECURE
+            else inputs / "j/0002/loader-4.0.45.jar" if name == FML
             else inputs / "l" / name.removeprefix("libraries/"))
 
 
@@ -64,7 +69,7 @@ def _upstream(cache):
     entries = {"libraries/" + row["path"]: row for row in manifest["files"] if row["kind"] == "library"}
     bundle = ROOT / "bundled" / manifest["directory"]
     paths, evidence = {}, []
-    for name in (SECURE, ASM, TREE, PRODUCER):
+    for name in (SECURE, ASM, TREE, PRODUCER, FML):
         row = entries[name]
         paths[name] = neo._fetch(row, cache, bundle)
         evidence.append({"path": name, **{key: row[key] for key in ("url", "size", "sha256", "sha1")}})

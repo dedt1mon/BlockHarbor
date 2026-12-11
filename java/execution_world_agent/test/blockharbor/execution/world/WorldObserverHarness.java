@@ -2,9 +2,11 @@ package blockharbor.execution.world;
 
 import blockharbor.execution.world.bridge.ClassPatcher;
 import blockharbor.execution.world.bridge.ReadGuardHarness;
+import blockharbor.execution.world.bridge.DefinitionPinHarness;
 import blockharbor.execution.world.bridge.ReportWriter;
 import blockharbor.execution.world.bridge.ResourceState;
 import blockharbor.execution.world.bridge.SelectedInputs;
+import blockharbor.execution.world.bridge.ServerConfigState;
 import blockharbor.execution.world.bridge.InputOriginHarness;
 import blockharbor.execution.world.bridge.WorldBridge;
 import blockharbor.execution.world.bridge.WorldDescriptor;
@@ -40,12 +42,16 @@ public final class WorldObserverHarness {
         Path root = Path.of(args[0]).toRealPath(), artifact = Path.of(args[1]).toRealPath();
         stateContracts();
         checks += ResourceContractHarness.run();
+        checks += ServerConfigHarness.run();
+        checks += DefinitionPinHarness.run();
         patcherContracts();
         nativePathContracts(root, artifact);
         descriptorContracts(root);
         writerContracts(root);
         resourceWriterContracts(root);
         inputWriterContracts(root);
+        serverDescriptorContracts(root);
+        serverWriterContracts(root);
         checks += InputOriginHarness.run(root, WorldDescriptor.read(descriptor(root.resolve("input-authority-shape")).option()));
         transformerBoundaryContracts(root);
         var guard = ReadGuardHarness.run(root);
@@ -275,6 +281,117 @@ public final class WorldObserverHarness {
         return new DescriptorFixture(file, report, "config64/1:" + encode(file), text);
     }
 
+    private static DescriptorFixture serverDescriptor(Path lease) throws Exception {
+        DescriptorFixture original = descriptor(lease);
+        Path fml = lease.resolve("inputs/j/0042/loader-4.0.45.jar");
+        Files.createDirectories(fml.getParent());
+        Files.writeString(fml, "owned non-executable FML descriptor fixture", StandardCharsets.US_ASCII);
+        String text = original.text().replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/4")
+                + "datapackAgentSHA=none\ndatapackConfigSHA=none\nfml=" + encode(fml)
+                + "\nfmlSHA=" + WorldDescriptor.FML_SHA + "\n";
+        Files.writeString(original.file(), text, StandardCharsets.US_ASCII);
+        return new DescriptorFixture(original.file(), original.report(), original.option(), text);
+    }
+
+    private static void serverDescriptorContracts(Path root) throws Exception {
+        DescriptorFixture fixture = serverDescriptor(root.resolve("server-authority"));
+        WorldDescriptor fourth = WorldDescriptor.read(fixture.option());
+        check(fourth.protocolVersion() == 4 && fourth.fmlSHA().equals(WorldDescriptor.FML_SHA),
+                "Exact SERVER consumer descriptor version/hash absent");
+        check(fourth.fml().equals(fourth.inputs().resolve("j/0042/loader-4.0.45.jar")),
+                "SERVER consumer authority was not the selected private FML input");
+        check(fourth.datapackAgentSHA() == null && fourth.datapackConfigSHA() == null,
+                "SERVER consumer incorrectly requires a selected datapack route");
+        for (String text : List.of(
+                fixture.text().replace("/4\n", "/3\n"), fixture.text().replace("/4\n", "/2\n"),
+                fixture.text().replace("/4\n", "/1\n"), fixture.text().replace("/4\n", "/5\n"),
+                fixture.text().replace("fmlSHA=" + WorldDescriptor.FML_SHA, "fmlSHA=" + "0".repeat(64)),
+                fixture.text().replace("fmlSHA=" + WorldDescriptor.FML_SHA, "fmlSHA=" + WorldDescriptor.FML_SHA.toUpperCase(Locale.ROOT)),
+                fixture.text().replace("fml=" + encode(fourth.fml()), "fml=" + encode(root.resolve("loader-4.0.45.jar"))),
+                fixture.text().replace("fml=" + encode(fourth.fml()), "fml=" + encode(fourth.inputs().resolve("l/loader-4.0.45.jar"))),
+                fixture.text().replace("fml=" + encode(fourth.fml()), "fml=" + encode(fourth.inputs().resolve("j/004x/loader-4.0.45.jar"))),
+                fixture.text().replace("fml=" + encode(fourth.fml()), "fml=" + encode(fourth.inputs().resolve("j/0042/loader-4.0.44.jar"))),
+                fixture.text().replace("fml=" + encode(fourth.fml()), "fml=none"),
+                fixture.text().replace("fmlSHA=" + WorldDescriptor.FML_SHA + "\n", ""),
+                fixture.text() + "unknown=none\n", fixture.text() + "\n")) {
+            Files.writeString(fixture.file(), text, StandardCharsets.US_ASCII);
+            reject(() -> WorldDescriptor.read(fixture.option()), "Malformed or unbound SERVER descriptor accepted");
+        }
+        Files.writeString(fixture.file(), fixture.text(), StandardCharsets.US_ASCII);
+        check(WorldDescriptor.read(fixture.option()).fml().equals(fourth.fml()), "Restored SERVER descriptor was not readable");
+        for (int version = 1; version <= 3; version++) {
+            DescriptorFixture old = descriptor(root.resolve("legacy-without-server-" + version));
+            String text = old.text().replace("/1\n", "/" + version + "\n");
+            if (version == 3) text += "datapackAgentSHA=none\ndatapackConfigSHA=none\n";
+            Files.writeString(old.file(), text, StandardCharsets.US_ASCII);
+            WorldDescriptor legacy = WorldDescriptor.read(old.option());
+            check(legacy.fml() == null && legacy.fmlSHA() == null && legacy.protocolVersion() == version,
+                    "Legacy descriptor gained SERVER authority");
+        }
+    }
+
+    private static void serverWriterContracts(Path root) throws Exception {
+        DescriptorFixture fixture = serverDescriptor(root.resolve("server-status-writer"));
+        WorldDescriptor descriptor = WorldDescriptor.read(fixture.option());
+        ReportWriter writer = new ReportWriter(descriptor);
+        long now = 1_000_000_000L;
+        check(writer.publish(new WorldState.Snapshot("menu", null), now, true), "Version 4 initial state absent");
+        String initial = Files.readString(fixture.report(), StandardCharsets.US_ASCII);
+        check(initial.contains("\"format\":\"BlockHarborWorldObservation/4\"")
+                && initial.contains("\"serverConfig\":{\"status\":\"unavailable\",\"generation\":null,\"digest\":null}"),
+                "Version 4 absence differs from its strict SERVER projection schema");
+        String session = identifier(19);
+        ServerConfigState.Snapshot accepted = new ServerConfigState.Snapshot("observed", 17L, "e".repeat(64));
+        for (ResourceState.Snapshot resources : List.of(ResourceState.UNAVAILABLE,
+                new ResourceState.Snapshot("pending", 3L), new ResourceState.Snapshot("failed", 4L),
+                new ResourceState.Snapshot("applied", 5L, new SelectedInputs("observed", List.of(-1, 0, 0))))) {
+            WorldState.Snapshot observed = new WorldState.Snapshot("open", session, resources, accepted);
+            check(writer.publish(observed, ++now, false), "SERVER projection was coupled to resource generation/status");
+            String text = Files.readString(fixture.report(), StandardCharsets.US_ASCII);
+            check(text.contains("\"serverConfig\":{\"status\":\"observed\",\"generation\":17,\"digest\":\"" + "e".repeat(64) + "\"}"),
+                    "Accepted SERVER projection changed its independent generation or digest");
+            check(text.contains("\"worldSessionId\":\"" + session + "\"")
+                    && !text.contains("permissionHandler") && !text.contains("serverconfig") && !text.contains(root.toString()),
+                    "SERVER report leaked values/paths or lost the current world binding");
+        }
+        check(writer.publish(new WorldState.Snapshot("open", session, new ResourceState.Snapshot("applied", 5L)), ++now, false),
+                "Lost SERVER proof was not published immediately");
+        check(Files.readString(fixture.report()).contains("\"serverConfig\":{\"status\":\"unavailable\",\"generation\":null,\"digest\":null}"),
+                "Unavailable SERVER proof retained a positive value");
+        long unchanged = writer.sequence(), later = now + ReportWriter.HEARTBEAT_NANOS;
+        for (ServerConfigState.Snapshot bad : new ServerConfigState.Snapshot[] {null,
+                new ServerConfigState.Snapshot("accepted", 1L, "a".repeat(64)),
+                new ServerConfigState.Snapshot("observed", null, "a".repeat(64)),
+                new ServerConfigState.Snapshot("observed", 0L, "a".repeat(64)),
+                new ServerConfigState.Snapshot("observed", ServerConfigState.MAX_GENERATION + 1, "a".repeat(64)),
+                new ServerConfigState.Snapshot("observed", 1L, "A".repeat(64)),
+                new ServerConfigState.Snapshot("observed", 1L, "PRIVATE_WORLD_<img>"),
+                new ServerConfigState.Snapshot("observed", 1L, null),
+                new ServerConfigState.Snapshot("unavailable", 1L, "a".repeat(64))}) {
+            WorldState.Snapshot badState = new WorldState.Snapshot("open", session, ResourceState.UNAVAILABLE, bad);
+            reject(() -> writer.publish(badState, later, true), "Malformed SERVER projection serialized");
+            reject(() -> ReportWriter.encode(descriptor, 1, 1, badState), "Direct encoding bypassed SERVER validation");
+        }
+        for (String state : List.of("menu", "closed", "unavailable")) {
+            reject(() -> writer.publish(new WorldState.Snapshot(state, null, ResourceState.UNAVAILABLE, accepted), later, true),
+                    "SERVER projection escaped an open current world");
+        }
+        check(writer.sequence() == unchanged, "Rejected SERVER observations advanced sequence");
+        for (int version = 1; version <= 3; version++) {
+            DescriptorFixture old = descriptor(root.resolve("legacy-server-writer-" + version));
+            String text = old.text().replace("/1\n", "/" + version + "\n");
+            if (version == 3) text += "datapackAgentSHA=none\ndatapackConfigSHA=none\n";
+            Files.writeString(old.file(), text, StandardCharsets.US_ASCII);
+            WorldDescriptor legacy = WorldDescriptor.read(old.option());
+            WorldState.Snapshot ordinary = new WorldState.Snapshot("open", session);
+            check(!new String(ReportWriter.encode(legacy, 1, 1, ordinary), StandardCharsets.US_ASCII).contains("serverConfig"),
+                    "Legacy producer shape changed");
+            reject(() -> ReportWriter.encode(legacy, 1, 1,
+                    new WorldState.Snapshot("open", session, ResourceState.UNAVAILABLE, accepted)),
+                    "Legacy protocol gained SERVER proof");
+        }
+    }
+
     private static void writerContracts(Path root) throws Exception {
         DescriptorFixture fixture = descriptor(root.resolve("status-writer"));
         WorldDescriptor descriptor = WorldDescriptor.read(fixture.option());
@@ -439,6 +556,20 @@ public final class WorldObserverHarness {
         check(preserved.state().equals("open") && preserved.worldSessionId() != null
                 && preserved.appliedResources().equals(ResourceState.UNAVAILABLE),
                 "Resource-only rejection removed the M1j world state");
+
+        DescriptorFixture serverOptional = serverDescriptor(root.resolve("server-transformer-boundary"));
+        WorldBridge configRetained = constructor.newInstance(WorldDescriptor.read(serverOptional.option()), null, List.of());
+        check(configRetained.transform(null, null, "net/neoforged/fml/config/ModConfig", null, null, new byte[] {0}) == null,
+                "Unsupported optional config class escaped its boundary");
+        check(!disabled.getBoolean(configRetained) && !Files.exists(serverOptional.report()),
+                "SERVER-only authority failure disabled or refreshed the world observer");
+        WorldState configWorld = (WorldState) stateField.get(configRetained);
+        Object configConnection = new Object();
+        configWorld.login(configConnection); configWorld.observe(view(configConnection, new Object(), new Object()));
+        WorldState.Snapshot configPreserved = (WorldState.Snapshot) observation.invoke(configRetained, System.nanoTime());
+        check(configPreserved.state().equals("open") && configPreserved.worldSessionId() != null
+                && configPreserved.serverConfig().equals(ServerConfigState.UNAVAILABLE),
+                "SERVER-only rejection removed the existing world state or claimed config proof");
     }
 
     private static void resourceWriterContracts(Path root) throws Exception {

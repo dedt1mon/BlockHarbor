@@ -78,7 +78,7 @@ jobs:
       - name: Verify retained Paxi order input through genuine discovery and resource selection
         timeout-minutes: 10
         run: python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json
-      - name: Verify genuine resource loading, retained origins and failure boundaries
+      - name: Verify genuine resource loading, accepted SERVER config and failure boundaries
         timeout-minutes: 10
         run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
       - name: Python regressions and authenticated HTTP integration
@@ -251,7 +251,7 @@ jobs:
       - name: Verify retained Paxi order input through genuine discovery and resource selection on Windows
         timeout-minutes: 10
         run: python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json
-      - name: Verify genuine resource loading, retained origins and failure boundaries
+      - name: Verify genuine resource loading, accepted SERVER config and failure boundaries
         timeout-minutes: 10
         run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
       - name: Save Windows execution evidence immediately
@@ -439,7 +439,7 @@ jobs:
           Соответствие собственного адаптера датапаков исходникам и проверки его строгого контракта: execution-datapack-agent.json.
           Чтение выбранных сохранённых ZIP настоящими классами Paxi и Minecraft: execution-datapack-consumer.json. Этот отчёт не подтверждает запуск игры, включение датапака в мире или совместимость работающего мира.
           Чтение сохранённого порядка и выбор ресурсов настоящими Paxi Mixins и PackRepository: execution-datapack-discovery.json. Это отдельный стенд с подготовленным descriptor; полный запуск Minecraft, регистрация модов FML и работающий мир им не проверяются.
-          Настоящая загрузка серверных ресурсов и семантический результат: execution-resource-reload.json. Проверяются WorldLoader/ReloadableServerResources, функция из выбранного пака, реальное происхождение участвующих сохранённых ZIP, неизвестные providers, сбой и отмена. Это не digest всех эффективных ресурсов; full GameMain, запуск integrated server и игровой мир этим стендом не подтверждаются.
+          Настоящая загрузка серверных ресурсов и принятие SERVER-настроек: execution-resource-reload.json. Проверяются WorldLoader/ReloadableServerResources, функция из выбранного пака, происхождение участвующих сохранённых ZIP, неизвестные providers, сбой и отмена, а также настоящий FML serverSpec с контролируемой identity сервера. Это не digest всех эффективных ресурсов; full GameMain, нормальный запуск integrated server и игровой мир этим стендом не подтверждаются.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics

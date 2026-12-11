@@ -1,6 +1,7 @@
 """Reject misleading pipeline evidence and preserve private Windows runtime ownership."""
 
 import copy
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -50,13 +51,33 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                                         "reloadStarts": 0, "appliedReloads": 0, "failedReloads": 0, "initialCandidates": 0,
                                         "appliedResources": {"status": "unavailable", "generation": None},
                                         "lastSuccessfulLoadSelectedInputs": {"status": "observed", "indices": [-1, -1, -1, -1]}},
+                "serverConfigConsumer": ResourceReloadEvidenceTests.server_evidence(),
                 "minecraftMainInvoked": False, "worldOpened": False, "fullServerApply": False,
                 "fullFmlLifecycle": False, "emptyMinecraftStubs": False}
 
+    @staticmethod
+    def server_evidence():
+        value = {"status": "passed", "policy": "neoforge-server-accepted-values-v1", "settingCount": 5,
+                 "fmlModule": "fml_loader", "consumerModule": "neoforge",
+                 "serverIdentityClass": "net.minecraft.client.server.IntegratedServer",
+                 "baseDigest": reload._server_digest((False, False, False, "neoforge:default_handler", False)),
+                 "correctedDigest": reload._server_digest((True, False, False, "neoforge:default_handler", True)),
+                 "reloadedDigest": reload._server_digest((False, True, True, "fixture:custom_handler", False)),
+                 "generations": [1, 3, 4, 6], "minecraftMainInvoked": False, "worldOpened": False, "serverThreadStarted": False}
+        value.update(dict.fromkeys(("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
+                                   "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved",
+                                   "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",
+                                   "independentFromCommon", "worldRestartEffectsNotClaimed", "controlledConstructorFreeIdentity",
+                                   "manualWorldBinding", "officialAccessTransformersApplied", "levelResourceConstructorPublic",
+                                   "clearedServerAcceptanceRefused"), True))
+        return value
+
     def test_strict_descriptors_and_function_inputs_survive_windows_text_translation(self):
         source = self.root / "owned-input.bin"
-        source.write_bytes(b"non-executable owned fixture")
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("META-INF/accesstransformer.cfg", b"public owned.nonexecuted.Fixture field\n")
         names = {*reload.discovery.BOOT_NAMES, *reload.discovery.GAME_NAMES,
+                 *reload.AT_NAMES,
                  reload.consumer.UNIVERSAL, reload.consumer.SRG, reload.consumer.EXTRA,
                  reload.consumer.PATCHED, reload.consumer.PAXI, reload.consumer.YUNG}
         upstream = {"paths": dict.fromkeys(names, source)}
@@ -76,11 +97,15 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         for field in ("config", "worldConfig", "order"):
             self.assertNotIn(b"\r", prepared[field].read_bytes())
         self.assertTrue(prepared["config"].read_bytes().startswith(b"BlockHarborExecutionDatapacks/2\n"))
-        self.assertTrue(prepared["worldConfig"].read_bytes().startswith(b"BlockHarborExecutionWorld/3\n"))
+        self.assertTrue(prepared["worldConfig"].read_bytes().startswith(b"BlockHarborExecutionWorld/4\n"))
         world_rows = prepared["worldConfig"].read_bytes().split(b"\n")
-        self.assertEqual(len(world_rows), 18)
+        self.assertEqual(len(world_rows), 20)
         self.assertEqual(world_rows[15], ("datapackAgentSHA=" + hashlib.sha256(prepared["agent"].read_bytes()).hexdigest()).encode("ascii"))
         self.assertEqual(world_rows[16], ("datapackConfigSHA=" + hashlib.sha256(prepared["config"].read_bytes()).hexdigest()).encode("ascii"))
+        fml = prepared["mapped"]["loader-4.0.45.jar"]
+        self.assertEqual(base64.b64decode(world_rows[17].removeprefix(b"fml=")), str(fml).encode("utf-8"))
+        self.assertEqual(world_rows[18], ("fmlSHA=" + hashlib.sha256(fml.read_bytes()).hexdigest()).encode("ascii"))
+        self.assertEqual(fml.relative_to(prepared["inputs"]).parts[0], "j")
         rows = prepared["config"].read_bytes().decode("ascii").splitlines()
         for index, (path, name, count) in enumerate(zip(prepared["packs"], ("alpha", "beta"), (1, 2))):
             with zipfile.ZipFile(path) as archive:
@@ -150,9 +175,10 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
 
     def test_published_world_report_requires_exact_run_and_unavailable_generation(self):
         binding = {"runId": "a" * 32, "profileId": "b" * 32, "slot": 0, "snapshotId": "c" * 64, "nonce": "d" * 64}
-        complete = {"format": "BlockHarborWorldObservation/3", **binding, "pid": 42, "sequence": 1,
+        complete = {"format": "BlockHarborWorldObservation/4", **binding, "pid": 42, "sequence": 1,
                     "state": "unavailable", "worldSessionId": None, "appliedResources": {"status": "unavailable", "generation": None,
-                        "selectedInputs": {"status": "unavailable", "indices": None}}}
+                        "selectedInputs": {"status": "unavailable", "indices": None}},
+                    "serverConfig": {"status": "unavailable", "generation": None, "digest": None}}
         self.assertEqual(reload._world_result(complete, binding), complete)
         for field, altered in (("nonce", "e" * 64), ("pid", True), ("format", "BlockHarborWorldObservation/1"),
                                ("worldSessionId", "f" * 32), ("appliedResources", {"status": "applied", "generation": 1})):
@@ -164,6 +190,30 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         complete["appliedResources"]["selectedInputs"] = {"status": "observed", "indices": [-1, -1, 1, 0]}
         with self.assertRaisesRegex(AssertionError, "world/application claim"):
             reload._world_result(complete, binding)
+
+    def test_server_consumer_receipt_requires_actual_values_generations_and_explicit_fixture_scope(self):
+        complete = self.server_evidence()
+        self.assertEqual(reload._server_result(complete), complete)
+        mutations = (
+            lambda value: value.update(generations=[True, 3, 4, 6]),
+            lambda value: value.update(generations=[1, 3, 3, 6]),
+            lambda value: value.update(generations=[1, 3, 4, 9_007_199_254_740_992]),
+            lambda value: value.update(baseDigest=value["correctedDigest"]),
+            lambda value: value.update(actualWatcherReload=False),
+            lambda value: value.update(sameOriginalExceptionPreserved=False),
+            lambda value: value.update(worldRestartEffectsNotClaimed=False),
+            lambda value: value.update(manualWorldBinding=False),
+            lambda value: value.update(serverThreadStarted=True),
+            lambda value: value.update(worldOpened=True),
+            lambda value: value.update(consumerModule="owned-fake-spec"),
+            lambda value: value.update(settingCount=True),
+        )
+        for index, mutate in enumerate(mutations):
+            with self.subTest(index=index):
+                invalid = copy.deepcopy(complete)
+                mutate(invalid)
+                with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+                    reload._server_result(invalid)
 
     def test_sequential_windows_reload_helpers_preserve_existing_shared_runtime_image(self):
         # Exercise the actual eager-mkdir managed-image implementation, not a
@@ -207,6 +257,7 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                 patch.object(reload.sys, "platform", "win32"), \
                 patch.object(execution_java, "catalog", return_value=catalog), \
                 patch.object(reload.consumer, "_upstream", return_value=upstream), \
+                patch.object(reload, "_official_at", return_value={}), \
                 patch.object(reload, "_class_pins", return_value=[]), \
                 patch.object(reload.discovery, "_class_pins", return_value=[]), \
                 patch.object(reload, "_compile", return_value={}), \

@@ -29,6 +29,11 @@ final class InputOriginObservation implements AutoCloseable {
             FILE, "2b72b2e1bdf5b6192f642ff69c3fd9488a42f8bb74203e2f04ec971e260e1953",
             SHARED, "d0fd339f0715eceef2b8dfe9a80b0c5377f2cb4eaf6a3719a9b9951e45e21766",
             COMPOSITE, "5c6f0676c18c9bdeea92045f26d19c94108ab0672cc84d27e14c75242700aa2e");
+    // The full official NeoForge 21.1.267 AT pass changes these definitions.
+    // Keep on-disk JAR member pins separate from exact runtime alternatives.
+    static final Map<String, String> ACCESS_TRANSFORMED_PINS = Map.of(
+            FILE, "f409bc3ce524d40f3fb5c4c7c29111edc99a9a7c8a6dc053e577a66dc5cde035",
+            SHARED, "1fb0c86e9bad203c1deabcf65573833a2ad12cc17f33d2e05709c02565e877d3");
     private final WorldBridge bridge;
     private final WorldDescriptor descriptor;
     private final ResourceState state;
@@ -42,7 +47,7 @@ final class InputOriginObservation implements AutoCloseable {
 
     InputOriginObservation(WorldBridge bridge, WorldDescriptor descriptor, ResourceState state) {
         this.bridge = bridge; this.descriptor = descriptor; this.state = state;
-        enabled = descriptor.protocolVersion() == 3 && descriptor.datapackAgentSHA() != null;
+        enabled = descriptor.protocolVersion() >= 3 && descriptor.datapackAgentSHA() != null;
         if (!enabled) return;
         try {
             if (Runtime.version().feature() != 21) throw invalid();
@@ -81,11 +86,18 @@ final class InputOriginObservation implements AutoCloseable {
                         || !WorldBridge.sha256(bytes).equals(helperPins.get(name))) throw invalid();
                 helperDefinitions.put(name, module);
             } else {
-                if (!WorldBridge.sha256(bytes).equals(PINS.get(name))) throw invalid();
+                if (!acceptsDefinition(name, WorldBridge.sha256(bytes))) throw invalid();
                 bridge.acceptInputResource(module, loader, name, domain);
                 accepted.add(name);
             }
         } catch (Throwable ignored) { disable("definition-origin"); }
+    }
+
+    static boolean acceptsDefinition(String name, String digest) {
+        if (name == null || digest == null) return false;
+        String original = PINS.get(name);
+        return original != null && (original.equals(digest)
+                || digest.equals(ACCESS_TRANSFORMED_PINS.get(name)));
     }
 
     private boolean acceptedType(Class<?> type) {

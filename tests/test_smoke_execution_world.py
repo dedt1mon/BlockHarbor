@@ -50,7 +50,7 @@ class WorldSmokeReportingTests(unittest.TestCase):
                 (smoke, "_command", {"side_effect": lambda java, p, fixtures, result, mode="producer": [str(p["binding"]["slot"])]}),
                 (smoke.agent, "build", {"side_effect": build}),
                 (smoke.agent, "contract_test", {"return_value": {
-                    "checks": 633 if sys.platform == "win32" else 628,
+                    "checks": 961 if sys.platform == "win32" else 956,
                     "nativeWindowsReadGuard": "passed" if sys.platform == "win32" else "not-applicable"}}),
                 (smoke.agent, "ARTIFACT", {"new": self.artifact}),
                 (smoke.agent, "METADATA", {"new": metadata_path}),
@@ -70,11 +70,12 @@ class WorldSmokeReportingTests(unittest.TestCase):
         binding = {"runId": f"{index + 1:032x}", "profileId": "b" * 32, "slot": index,
                    "snapshotId": "c" * 64, "nonce": f"{index + 10:064x}"}
         report = root / "world-observation.json"
-        report.write_text(json.dumps({"format": "BlockHarborWorldObservation/3", **binding,
+        report.write_text(json.dumps({"format": "BlockHarborWorldObservation/4", **binding,
                                       "pid": 30_000 + index, "sequence": 1, "state": "unavailable",
                                       "worldSessionId": None,
                                       "appliedResources": {"status": "unavailable", "generation": None,
-                                                           "selectedInputs": {"status": "unavailable", "indices": None}}}), encoding="utf-8")
+                                                           "selectedInputs": {"status": "unavailable", "indices": None}},
+                                      "serverConfig": {"status": "unavailable", "generation": None, "digest": None}}), encoding="utf-8")
         result = {"status": "passed", "actualPinnedEventDefinitions": 3, "rejectedCallbacks": 7,
                   "acceptedCallbacks": 0, "sequence": 1, "minecraft": "NOT_RUN",
                   "startupAgentOrder": ["world", "config", "mod"], "configCompanionActive": True,
@@ -127,6 +128,7 @@ class WorldSmokeReportingTests(unittest.TestCase):
     def test_producer_cannot_claim_applied_resources_or_use_legacy_report(self):
         for change in ({"format": "BlockHarborWorldObservation/1"},
                        {"format": "BlockHarborWorldObservation/2"},
+                       {"format": "BlockHarborWorldObservation/3"},
                        {"appliedResources": {"status": "applied", "generation": 1}},
                        {"appliedResources": {"status": "unavailable", "generation": None}},
                        {"appliedResources": {"status": "unavailable", "generation": 1}},
@@ -134,7 +136,10 @@ class WorldSmokeReportingTests(unittest.TestCase):
                        {"appliedResources": {"status": "unavailable", "generation": None,
                                              "selectedInputs": {"status": "observed", "indices": [0]}}},
                        {"appliedResources": {"status": "unavailable", "generation": None,
-                                             "selectedInputs": {"status": "unavailable", "indices": None, "extra": True}}}):
+                                             "selectedInputs": {"status": "unavailable", "indices": None, "extra": True}}},
+                       {"serverConfig": {"status": "observed", "generation": 1, "digest": "a" * 64}},
+                       {"serverConfig": {"status": "unavailable", "generation": 1, "digest": None}},
+                       {"serverConfig": {"status": "unavailable", "generation": None, "digest": None, "extra": True}}):
             with self.subTest(change=change):
                 def changed(*args):
                     result = self.prepare(*args)

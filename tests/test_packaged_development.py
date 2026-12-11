@@ -90,6 +90,9 @@ class PackagedDevelopmentTests(unittest.TestCase):
             "java/execution_datapack_discovery/service/blockharbor/discovery/service/DiscoveryResources.java",
             "java/execution_datapack_discovery/service/module-info.java",
             "java/execution_resource_reload/probe/blockharbor/reload/probe/ResourceReloadProbe.java",
+            "java/execution_resource_reload/probe/blockharbor/reload/probe/ServerConfigProbe.java",
+            "java/execution_resource_reload/service/blockharbor/reload/service/ReloadResources.java",
+            "java/execution_resource_reload/service/module-info.java",
         )
         self.assertEqual({path.relative_to(project).as_posix()
                           for folder in ("execution_datapack_discovery", "execution_resource_reload")

@@ -1700,6 +1700,17 @@
     "ja": "設定とゲームワールドはまだ固定されていません。",
     "ar": "لم يتم تثبيت الإعدادات وعالم اللعبة بعد."
   },
+  "Результат проверки относится к текущему локальному запуску. Передача файлов и совместимость для игры с друзьями пока не подтверждены.": {
+    "en": "The check result applies to the current local run. File transfer and compatibility for playing with friends are not confirmed yet.",
+    "de": "Das Prüfergebnis gilt für den aktuellen lokalen Start. Dateiübertragung und Kompatibilität zum Spielen mit Freunden sind noch nicht bestätigt.",
+    "es": "El resultado de la comprobación corresponde a la ejecución local actual. La transferencia de archivos y la compatibilidad para jugar con amigos aún no están confirmadas.",
+    "fr": "Le résultat de la vérification concerne la session locale actuelle. Le transfert de fichiers et la compatibilité pour jouer entre amis ne sont pas encore confirmés.",
+    "pt-BR": "O resultado da verificação se aplica à execução local atual. A transferência de arquivos e a compatibilidade para jogar com amigos ainda não foram confirmadas.",
+    "pl": "Wynik sprawdzenia dotyczy bieżącego lokalnego uruchomienia. Przesyłanie plików i zgodność do gry ze znajomymi nie są jeszcze potwierdzone.",
+    "zh-CN": "检查结果适用于当前本地运行。文件传输及与好友联机游戏的兼容性尚未确认。",
+    "ja": "確認結果は現在のローカル実行に適用されます。ファイル転送とフレンドとのマルチプレイの互換性はまだ確認されていません。",
+    "ar": "تنطبق نتيجة الفحص على التشغيل المحلي الحالي. لم يتم تأكيد نقل الملفات والتوافق للعب مع الأصدقاء بعد."
+  },
   "Запуск Java не подтверждён. Подготовленные файлы сохранены.": {
     "en": "Java startup could not be confirmed. The prepared files have been retained.",
     "de": "Der Java-Start konnte nicht bestätigt werden. Die vorbereiteten Dateien wurden aufbewahrt.",

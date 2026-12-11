@@ -365,17 +365,20 @@ def _catalog(prepared, receipt):
     if len(raw) > 16 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != receipt["digest"]:
         raise AssertionError("Effective catalog hash/size mismatch")
     value = json.loads(raw)
-    if (set(value) != {"format", "policy", "providers", "resources"}
-            or value["format"] != "BlockHarborEffectiveResources/1"
+    if (type(value) is not dict or set(value) != {"blobs", "containers", "format", "policy", "providers", "resources"}
+            or value["format"] != "BlockHarborEffectiveResources/2"
             or value["policy"] != "minecraft-1.21.1-neoforge-21.1.267-server-data-v1"
             or raw != (json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")):
         raise AssertionError("Noncanonical effective catalog")
     providers, resources = value["providers"], value["resources"]
-    if len(providers) != receipt["providerCount"] or len(resources) != receipt["resourceCount"]:
+    if (type(providers) is not list or type(resources) is not list
+            or len(providers) > 256 or len(resources) > 32768
+            or len(providers) != receipt["providerCount"] or len(resources) != receipt["resourceCount"]):
         raise AssertionError("Effective counts do not match authenticated catalog")
     kinds = {"vanilla", "retained-archive", "retained-global", "copied-zip", "copied-directory", "empty", "unknown"}
     for provider in providers:
-        if (set(provider) != {"kind", "digest"} or provider["kind"] not in kinds
+        if (type(provider) is not dict or set(provider) != {"kind", "digest"}
+                or not isinstance(provider["kind"], str) or provider["kind"] not in kinds
                 or (provider["kind"] == "unknown" and provider["digest"] is not None)
                 or (provider["kind"] != "unknown" and (not isinstance(provider["digest"], str)
                     or re.fullmatch("[0-9a-f]{64}", provider["digest"]) is None))):
@@ -383,34 +386,76 @@ def _catalog(prepared, receipt):
     unknown = sum(provider["kind"] == "unknown" for provider in providers)
     if unknown != receipt["unknownProviders"] or unknown and resources:
         raise AssertionError("Unknown providers cannot authorize effective fallback assertions")
-    blobs, ordered, stacks = {}, {}, 0
+    containers, physical_bytes = {}, 0
+    if type(value["containers"]) is not list or len(value["containers"]) > 65536:
+        raise AssertionError("Invalid effective carrier inventory")
+    for carrier in value["containers"]:
+        if (type(carrier) is not dict or set(carrier) != {"sha256", "size"}
+                or not isinstance(carrier["sha256"], str) or re.fullmatch("[0-9a-f]{64}", carrier["sha256"]) is None
+                or type(carrier["size"]) is not int or not 0 <= carrier["size"] <= 8 * 1024 * 1024
+                or carrier["sha256"] in containers):
+            raise AssertionError("Invalid effective carrier identity/size")
+        physical_bytes += carrier["size"]
+        if physical_bytes > 256 * 1024 * 1024:
+            raise AssertionError("Effective carrier byte limit exceeded")
+        with (directory / "containers" / (carrier["sha256"] + ".bin")).open("rb") as stream:
+            data = stream.read(carrier["size"] + 1)
+        if len(data) != carrier["size"] or hashlib.sha256(data).hexdigest() != carrier["sha256"]:
+            raise AssertionError("Effective source carrier hash/size mismatch")
+        containers[carrier["sha256"]] = data
+    if list(containers) != sorted(containers):
+        raise AssertionError("Effective carrier inventory is not sorted")
+    blobs, locations, logical_bytes = {}, {}, 0
+    if type(value["blobs"]) is not list or len(value["blobs"]) > 65536:
+        raise AssertionError("Invalid effective blob inventory")
+    for blob in value["blobs"]:
+        if (type(blob) is not dict or set(blob) != {"containerSha256", "offset", "sha256", "size"}
+                or not isinstance(blob["sha256"], str) or re.fullmatch("[0-9a-f]{64}", blob["sha256"]) is None
+                or not isinstance(blob["containerSha256"], str) or blob["containerSha256"] not in containers
+                or type(blob["offset"]) is not int or not 0 <= blob["offset"] <= 8 * 1024 * 1024
+                or type(blob["size"]) is not int or not 0 <= blob["size"] <= 8 * 1024 * 1024
+                or blob["sha256"] in blobs):
+            raise AssertionError("Invalid effective blob location/size")
+        carrier = containers[blob["containerSha256"]]
+        if blob["offset"] + blob["size"] > len(carrier):
+            raise AssertionError("Effective blob slice exceeds its carrier")
+        logical_bytes += blob["size"]
+        if logical_bytes > 256 * 1024 * 1024:
+            raise AssertionError("Effective logical blob byte limit exceeded")
+        data = carrier[blob["offset"]:blob["offset"] + blob["size"]]
+        if len(data) != blob["size"] or hashlib.sha256(data).hexdigest() != blob["sha256"]:
+            raise AssertionError("Effective source blob hash/size mismatch")
+        blobs[blob["sha256"]] = data
+        locations[blob["sha256"]] = blob
+    if (list(blobs) != sorted(blobs)
+            or {blob["containerSha256"] for blob in locations.values()} != containers.keys()):
+        raise AssertionError("Effective packed inventory ordering/reference mismatch")
+    ordered, stacks, references = {}, 0, set()
     for row in resources:
-        if (set(row) != {"key", "stack", "winner"} or not isinstance(row["key"], str)
+        if (type(row) is not dict or set(row) != {"key", "stack", "winner"} or not isinstance(row["key"], str)
                 or re.fullmatch("[a-z0-9_.-]+:[a-z0-9_./-]+", row["key"]) is None
-                or len(row["key"]) > 1024 or row["key"] in ordered or not row["stack"]):
+                or len(row["key"]) > 1024 or row["key"] in ordered
+                or type(row["stack"]) is not list or not 1 <= len(row["stack"]) <= 256):
             raise AssertionError("Invalid effective resource key/stack")
         stack = row["stack"]
         indices = []
         for content in [*stack, row["winner"]]:
-            if (set(content) != {"provider", "sha256", "size"} or type(content["provider"]) is not int
+            if (type(content) is not dict or set(content) != {"provider", "sha256", "size"} or type(content["provider"]) is not int
                     or not 0 <= content["provider"] < len(providers) or type(content["size"]) is not int
                     or not 0 <= content["size"] <= 8 * 1024 * 1024 or not isinstance(content["sha256"], str)
                     or re.fullmatch("[0-9a-f]{64}", content["sha256"]) is None):
                 raise AssertionError("Invalid effective source bytes")
             digest = content["sha256"]
-            if digest not in blobs:
-                data = (directory / "blobs" / digest).read_bytes()
-                if len(data) != content["size"] or hashlib.sha256(data).hexdigest() != digest:
-                    raise AssertionError("Effective source blob hash/size mismatch")
-                blobs[digest] = data
-            elif len(blobs[digest]) != content["size"]:
+            if digest not in blobs or len(blobs[digest]) != content["size"]:
                 raise AssertionError("One effective blob has conflicting sizes")
+            references.add(digest)
         indices = [content["provider"] for content in stack]
         if sorted(set(indices)) != indices or row["winner"] != stack[-1]:
             raise AssertionError("Actual stack order and actual lookup winner disagree")
         ordered[row["key"]] = row
         stacks += len(stack)
-    if (list(ordered) != sorted(ordered) or stacks != receipt["stackCount"]
+    if (list(ordered) != sorted(ordered) or stacks != receipt["stackCount"] or stacks > 131072
+            or references != blobs.keys()
             or len(blobs) > 65536 or sum(map(len, blobs.values())) > 256 * 1024 * 1024):
         raise AssertionError("Effective catalog ordering/count/bounds mismatch")
     return value, ordered, blobs
@@ -450,7 +495,9 @@ def _catalog_evidence(prepared, receipts, general=False):
                 raise AssertionError("Independent effective bytes do not match genuine compiled winner and stack: " + mode)
         rows[mode] = {"catalogSha256": receipt["digest"], "providerKinds": kinds, "resourceCount": len(resources),
                       "stackCount": receipt["stackCount"], "uniqueBlobs": len(blobs), "uniqueBytes": sum(map(len, blobs.values())),
-                      "allCatalogAndBlobHashesVerified": True}
+                      "allCatalogAndBlobHashesVerified": True, "catalogFormat": value["format"],
+                      "containers": len(value["containers"]), "containerBytes": sum(row["size"] for row in value["containers"]),
+                      "allContainerHashesVerified": True}
     if general:
         saved = prepared["instance"] / "saves/fixture"
         if any((saved / name).read_bytes() != b"OWNED-SAVE-SENTINEL-MUST-NOT-BE-COPIED\n" for name in ("level.dat", "region/r.0.0.mca")):

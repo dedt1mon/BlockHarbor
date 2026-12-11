@@ -49,6 +49,10 @@ public final class ReadGuardHarness {
             guard.verifyUnchanged();
             checks++;
             if (windows) {
+                // Confirm the exact provider capability used to avoid an
+                // otherwise unused volume query in every private blob check.
+                require(!Files.getFileStore(source).supportsFileAttributeView("unix"));
+                checks++;
                 // A separate JVM must still read the file, but must not write
                 // or replace it while the parent's native handle is held.
                 Path java = Path.of(System.getProperty("java.home")).resolve("bin/java.exe");

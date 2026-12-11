@@ -1044,10 +1044,12 @@ function runWorldCompositionText(value) {
   return bhAppText("Состав запуска подтверждён частично") + (missing.length ? ": " + missing.join(" · ") : "");
 }
 function runWorldObservationText(value, resources = null, inputs = null, config = null, effective = null, composition = null) {
+  const showSelectedInputs = inputs !== null &&
+    (effective === null || effective.status === "unavailable" && inputs.status === "observed");
   if (value === "menu") return bhAppText("Локальный мир: меню игры");
   if (value === "open") return bhAppText("Локальный мир открыт") +
     (resources === null ? "" : " · " + runWorldAppliedResourcesText(resources)) +
-    (inputs === null || effective !== null && inputs.status !== "observed" ? "" : " · " + runWorldSelectedInputsText(inputs)) +
+    (showSelectedInputs ? " · " + runWorldSelectedInputsText(inputs) : "") +
     (effective === null ? "" : " · " + runWorldEffectiveResourcesText(effective)) +
     (config === null ? "" : " · " + runWorldServerConfigText(config)) +
     (composition === null ? "" : " · " + runWorldCompositionText(composition));
@@ -1735,6 +1737,8 @@ function updateRunSnapshotCopyButtons() {
   }
 }
 function runSnapshotNotice() {
+  if (state?.runSnapshots?.worldObservation === "neoforge-local-world-v5")
+    return bhAppText("Результат проверки относится к текущему локальному запуску. Передача файлов и совместимость для игры с друзьями пока не подтверждены.");
   return bhAppText("Здесь показаны запуски на этом компьютере. Совпадение выбранных файлов не подтверждает совместимость мира и работающей игры или возможность подключения друзей.");
 }
 function runSnapshotsPanel() {
@@ -1774,7 +1778,7 @@ function runSnapshotsPanel() {
     '<div data-run-copy-recovery-root>' + runSnapshotRecoveryMarkup() + '</div>' +
     (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
       esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
-    '<p class="note">' + esc(runSnapshotNotice()) + (rows.length ? ' ' +
+    '<p class="note">' + esc(runSnapshotNotice()) + (rows.length && state?.runSnapshots?.worldObservation !== "neoforge-local-world-v5" ? ' ' +
       esc(bhAppText("Настройки и мир игры пока не закреплены.")) : '') + '</p></section>';
 }
 

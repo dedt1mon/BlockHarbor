@@ -471,7 +471,10 @@ public final class WorldBridge implements ClassFileTransformer {
                     || !current.toRealPath().equals(current.toRealPath(LinkOption.NOFOLLOW_LINKS))) throw invalid();
         }
         if (result == null || !path.toRealPath().equals(path)) throw invalid();
-        if (!directory && Files.getFileStore(path).supportsFileAttributeView("unix")) {
+        // The pinned Windows provider never exposes the Unix nlink view. Avoid
+        // probing the volume for every retained blob; all prefix/canonical
+        // checks above and the native no-write/no-delete handles still apply.
+        if (!directory && !GuardedRead.windowsProvider() && Files.getFileStore(path).supportsFileAttributeView("unix")) {
             Object links = Files.getAttribute(path, "unix:nlink", LinkOption.NOFOLLOW_LINKS);
             if (!(links instanceof Number count) || count.longValue() != 1) throw invalid();
         }

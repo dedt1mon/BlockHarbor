@@ -26,10 +26,10 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 MAX_ARCHIVE = 1024 * 1024
 MAX_METADATA = 16384
-# The reviewed /5 observer contains 66 compiled classes plus its manifest and
+# The reviewed /5 observer contains 69 compiled classes plus its manifest and
 # license. This is only an intake bound: every member and the complete archive
 # must still equal the independently rebuilt owned sources below.
-MAX_MEMBERS = 68
+MAX_MEMBERS = 71
 
 
 def archive_members(path):

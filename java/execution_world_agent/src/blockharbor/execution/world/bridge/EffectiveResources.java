@@ -6,9 +6,10 @@ import java.util.Set;
 /** A bounded reference to one immutable effective SERVER_DATA catalog. */
 public record EffectiveResources(String status, String digest, Integer resourceCount, Integer stackCount,
                                  Integer providerCount, Integer unknownProviders) {
-    public static final String FORMAT = "BlockHarborEffectiveResources/1";
+    public static final String FORMAT = "BlockHarborEffectiveResources/2";
     public static final String POLICY = "minecraft-1.21.1-neoforge-21.1.267-server-data-v1";
     public static final int MAX_PROVIDERS = 256, MAX_RESOURCES = 32768, MAX_STACKS = 131072;
+    public static final int MAX_BLOBS = 65536, MAX_CONTAINER_BYTES = 8 * 1024 * 1024;
     public static final int MAX_RESOURCE_BYTES = 8 * 1024 * 1024, MAX_CATALOG_BYTES = 16 * 1024 * 1024;
     public static final long MAX_CONTENT_BYTES = 256L * 1024 * 1024;
     public static final EffectiveResources UNAVAILABLE = new EffectiveResources("unavailable", null, null, null, null, null);

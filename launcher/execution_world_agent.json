@@ -2,9 +2,9 @@
   "file": "bundled/execution/blockharbor-world-observer.jar",
   "format": "BlockHarborExecutionWorldAgent/1",
   "javaRelease": 21,
-  "sha256": "ba38a72ac75d8ab472e877a1798859a4ce1d08d702c616e5fe1c0590ec90576b",
-  "sha512": "500e295c6ee5a5ac23f220e25d0acef62962f295f1150677c3f0af2e0118c144a16c3dc59ee888cfbf366b2b83de9aa072cae110a79890fe90f600c708ca9dc8",
-  "size": 348170,
+  "sha256": "522020f1b595ce5bea89d053bce3e379806e958ac8e088f22e7dd6aa92ecc3e2",
+  "sha512": "482f8d4ee911e4e09bb87ce11bf9ad517929edfbb02adcfcc4d51c272bfe6229135eb74688a736b546c61b3c104b2d3048d8c6e95218403579503b0ea41baaf6",
+  "size": 348204,
   "sourceSha256": {
     "LICENSE": "fb1d7c67a760e58e454ef74bad9e5e7e1cfe1ad396cfbcb6409229e194b9557d",
     "java/execution_world_agent/src/blockharbor/execution/world/WorldObservationAgent.java": "fb75974081cda60705bc6910c62315e705fba4b75c5306c2db5a65b88712cb84",
@@ -31,7 +31,7 @@
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/ServerConfigPatcher.java": "b323151bd92ff1c2a4f75573ff65c03fbdf0bac92afaeebe2eb49d6a32ab450a",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/ServerConfigState.java": "60a632e07aad6dcdaeeba807b3ee70cd7f2e123c38fbf31b50ff30c1d02f31b4",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldAccess.java": "dd9e0c52086e0c549eb6cfe9b43cbf2b415d6f2f02902b5b24bc7bebbcd23d33",
-    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldBridge.java": "e9506b5823187c4070e26dab9d3485d1af718c53fa99440e7728658e1a896f1f",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldBridge.java": "85e049f13a6a5fe05d2e279a3d50cdf2072fecb449ae0729701ac812b64aa52e",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldDescriptor.java": "56734101e0b5ca77b6d210e4b8ff171a58a8fdf04838d2a1c0b430ecdd0fd93f",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldState.java": "0d72ccaa8301d136a6e3901395e083ebe26b7abe44fd4d854371d64bfb5096ba",
     "tools/build_execution_world_agent.py": "a691225e4f50833830ef709821bbfb565c0eb282faa958a54c1cf32a65ccb4fa"

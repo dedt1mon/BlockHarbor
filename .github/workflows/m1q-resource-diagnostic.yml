@@ -14,7 +14,7 @@ concurrency:
 jobs:
   resource-diagnosis:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -29,9 +29,17 @@ jobs:
           java-version: '21.0.13+100000002.0.LTS'
       - name: Install pinned application dependencies
         run: python -m pip install -r requirements.txt
+      - name: Verify the exact world JAR and native Windows capability invariant
+        run: python -u tools/verify_execution_world_agent_source.py --output artifacts/m1q-resource-diagnostic/world-source.json
       - name: Diagnose genuine resource capture with unchanged deadlines
         timeout-minutes: 10
-        run: python -u tools/verify_execution_resource_reload.py --output artifacts/m1q-resource-diagnostic/report.json
+        run: python -u tools/verify_execution_resource_reload.py --output artifacts/m1q-resource-diagnostic/resources/report.json
+      - name: Verify selected configs with the optimized world agent
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_selected_configs.py --output artifacts/m1q-resource-diagnostic/selected-configs/report.json
+      - name: Verify KubeJS and Rhino with the optimized world agent
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_script_consumer.py --output artifacts/m1q-resource-diagnostic/scripts/report.json
       - name: Save actual stage logs and report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -50,7 +50,7 @@ class WorldSmokeReportingTests(unittest.TestCase):
                 (smoke, "_command", {"side_effect": lambda java, p, fixtures, result, mode="producer": [str(p["binding"]["slot"])]}),
                 (smoke.agent, "build", {"side_effect": build}),
                 (smoke.agent, "contract_test", {"return_value": {
-                    "checks": 314 if sys.platform == "win32" else 309,
+                    "checks": 452 if sys.platform == "win32" else 447,
                     "nativeWindowsReadGuard": "passed" if sys.platform == "win32" else "not-applicable"}}),
                 (smoke.agent, "ARTIFACT", {"new": self.artifact}),
                 (smoke.agent, "METADATA", {"new": metadata_path}),
@@ -70,9 +70,10 @@ class WorldSmokeReportingTests(unittest.TestCase):
         binding = {"runId": f"{index + 1:032x}", "profileId": "b" * 32, "slot": index,
                    "snapshotId": "c" * 64, "nonce": f"{index + 10:064x}"}
         report = root / "world-observation.json"
-        report.write_text(json.dumps({"format": "BlockHarborWorldObservation/1", **binding,
+        report.write_text(json.dumps({"format": "BlockHarborWorldObservation/2", **binding,
                                       "pid": 30_000 + index, "sequence": 1, "state": "unavailable",
-                                      "worldSessionId": None}), encoding="utf-8")
+                                      "worldSessionId": None,
+                                      "appliedResources": {"status": "unavailable", "generation": None}}), encoding="utf-8")
         result = {"status": "passed", "actualPinnedEventDefinitions": 3, "rejectedCallbacks": 7,
                   "acceptedCallbacks": 0, "sequence": 1, "minecraft": "NOT_RUN",
                   "startupAgentOrder": ["world", "config", "mod"], "configCompanionActive": True,
@@ -121,6 +122,25 @@ class WorldSmokeReportingTests(unittest.TestCase):
         self.assertEqual(report["status"], "passed")
         self.assertNotIn("failure", report)
         smoke._completed(report)
+
+    def test_producer_cannot_claim_applied_resources_or_use_legacy_report(self):
+        for change in ({"format": "BlockHarborWorldObservation/1"},
+                       {"appliedResources": {"status": "applied", "generation": 1}},
+                       {"appliedResources": {"status": "unavailable", "generation": 1}},
+                       {"appliedResources": {"status": "unavailable", "generation": None, "extra": True}}):
+            with self.subTest(change=change):
+                def changed(*args):
+                    result = self.prepare(*args)
+                    status = json.loads(result["report"].read_text(encoding="utf-8"))
+                    status.update(change)
+                    result["report"].write_text(json.dumps(status), encoding="utf-8")
+                    return result
+
+                with patch.object(smoke, "_prepare", side_effect=changed):
+                    self.assertIs(smoke.verify(sys.executable, self.output, self.root / "cache"), False)
+                report = json.loads(self.output.read_text(encoding="utf-8"))
+                self.assertEqual(report["status"], "failed")
+                self.assertIn("unobserved world", report["failure"]["message"])
 
 
 if __name__ == "__main__":

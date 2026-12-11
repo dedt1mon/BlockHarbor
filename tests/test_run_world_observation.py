@@ -29,15 +29,21 @@ class WorldObservationTests(fixture.WorldFixture):
         for item in result["items"]:
             self.assertEqual(item["state"], "unavailable")
             self.assertIsNone(item["worldSessionId"])
+            self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None})
 
-    def live(self, *, state="open", world="d" * 32):
-        self.report(self.revision, sequence=1, state=state, world=world)
+    def live(self, *, state="open", world="d" * 32, resources=None):
+        values = {"appliedResources": resources} if resources is not None else {}
+        self.report(self.revision, sequence=1, state=state, world=world, **values)
         self.assertUnavailable(self.state())
         self.now += .2
-        self.report(self.revision, sequence=2, state=state, world=world)
+        self.report(self.revision, sequence=2, state=state, world=world, **values)
         result = self.state()
         self.assertEqual(result["items"][0]["state"], state)
         return result
+
+    def resource_report(self, sequence, status, generation, *, world="d" * 32):
+        return self.report(self.revision, sequence=sequence, state="open", world=world,
+                           appliedResources={"status": status, "generation": generation})
 
     def test_initial_report_is_only_baseline_then_fresh_tick_confirms_menu(self):
         self.report(self.revision)
@@ -47,10 +53,279 @@ class WorldObservationTests(fixture.WorldFixture):
         self.report(self.revision, sequence=2)
         self.assertEqual(self.state()["items"][0]["state"], "menu")
 
-    def test_public_schema_has_only_bound_six_fields(self):
+    def test_applied_resources_require_a_bound_fresh_open_world_session(self):
+        resource = {"status": "applied", "generation": 1}
+        self.report(self.revision, state="open", world="d" * 32,
+                    format="BlockHarborWorldObservation/2", appliedResources=resource)
+        self.assertUnavailable(self.state())
+        self.now += .2
+        self.report(self.revision, sequence=2, state="open", world="d" * 32,
+                    format="BlockHarborWorldObservation/2", appliedResources=resource)
+        result = self.state()
+        self.assertEqual(result["format"], "BlockHarborWorldObservations/2")
+        self.assertEqual(result["items"][0]["state"], "open")
+        self.assertEqual(result["items"][0]["appliedResources"], resource)
+        self.assertEqual(result["items"][0]["worldSessionId"], "d" * 32)
+        self.assertFalse(self.revision.manifest["coverage"]["complete"])
+        self.assertFalse(self.revision.manifest["shareable"])
+        self.assertEqual(self.revision.manifest["compatibility"], "unconfirmed")
+
+    def test_reload_status_replaces_prior_success_without_changing_world_session(self):
+        self.live(resources={"status": "applied", "generation": 1})
+        for sequence, status, generation in ((3, "pending", 2), (4, "failed", 2),
+                                              (5, "pending", 3), (6, "applied", 3)):
+            with self.subTest(status=status, generation=generation):
+                self.resource_report(sequence, status, generation)
+                item = self.state()["items"][0]
+                self.assertEqual(item["state"], "open")
+                self.assertEqual(item["worldSessionId"], "d" * 32)
+                self.assertEqual(item["appliedResources"], {"status": status, "generation": generation})
+
+    def test_poll_can_skip_generations_but_accepts_only_safe_integer_generation(self):
+        self.live(resources={"status": "pending", "generation": 1})
+        self.resource_report(3, "applied", worlds.MAX_SEQUENCE)
+        self.assertEqual(self.state()["items"][0]["appliedResources"],
+                         {"status": "applied", "generation": worlds.MAX_SEQUENCE})
+
+    def test_legacy_private_report_has_no_resource_authority_in_public_v2(self):
+        self.next_run()
+        with patch.object(route, "POLICY", route.LEGACY_POLICY):
+            self.revision = self.prepare()
+        self.bind(self.revision)
+        item = self.live()["items"][0]
+        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None})
+        raw = json.loads((self.revision.directory / route.REPORT).read_bytes())
+        self.assertEqual(raw["format"], route.LEGACY_REPORT_FORMAT)
+        self.assertNotIn("appliedResources", raw)
+        for report_format in (route.LEGACY_REPORT_FORMAT, route.REPORT_FORMAT):
+            with self.subTest(report_format=report_format):
+                self.report(self.revision, sequence=3, state="open", world="d" * 32,
+                            format=report_format, appliedResources={"status": "applied", "generation": 1})
+                self.assertUnavailable(self.state())
+                self.assertTrue(all(not progress.confirmed and progress.needs_baseline
+                                    for progress in self.service._progress.values()))
+
+    def test_v2_descriptor_rejects_a_downgraded_or_incomplete_report(self):
+        for report_format in (route.LEGACY_REPORT_FORMAT, route.REPORT_FORMAT):
+            with self.subTest(report_format=report_format):
+                value = self.report(self.revision, state="open", world="d" * 32, format=report_format)
+                value.pop("appliedResources")
+                leases.atomic_json(self.revision.directory / route.REPORT, value)
+                self.assertUnavailable(self.state())
+                self.assertFalse(self.service._progress)
+
+    def test_resource_schema_rejects_unproven_claims_types_and_extra_fields(self):
+        invalid = [None, [], {}, {"status": "applied"}, {"generation": 1},
+                   {"status": "pipeline-complete", "generation": 1},
+                   {"status": True, "generation": 1},
+                   *({"status": "applied", "generation": value}
+                     for value in (None, True, 0, -1, 1.0, "1", worlds.MAX_SEQUENCE + 1)),
+                   {"status": "unavailable", "generation": 1},
+                   {"status": "applied", "generation": 1, "packCount": 3},
+                   {"status": "applied", "generation": 1, "originDigest": "a" * 64}]
+        for resource in invalid:
+            with self.subTest(resource=resource):
+                self.report(self.revision, state="open", world="d" * 32, appliedResources=resource)
+                self.assertUnavailable(self.state())
+                self.assertFalse(self.service._progress)
+
+    def test_resource_status_requires_open_world_even_when_other_binding_is_valid(self):
+        for state in ("menu", "closed", "unavailable"):
+            for status in ("pending", "applied", "failed"):
+                with self.subTest(state=state, status=status):
+                    self.report(self.revision, state=state,
+                                appliedResources={"status": status, "generation": 1})
+                    self.assertUnavailable(self.state())
+                    self.assertFalse(self.service._progress)
+
+    def test_duplicate_nested_generation_is_rejected(self):
+        value = self.resource_report(1, "applied", 1)
+        raw = json.dumps(value).replace('"generation": 1', '"generation": 1, "generation": 2')
+        (self.revision.directory / route.REPORT).write_text(raw, encoding="utf-8")
+        self.assertUnavailable(self.state())
+        self.assertFalse(self.service._progress)
+
+    def test_same_sequence_cannot_change_resource_state_or_generation(self):
+        for status, generation in (("pending", 2), ("failed", 1), ("applied", 2), ("unavailable", None)):
+            with self.subTest(status=status, generation=generation):
+                self.service = worlds.WorldObservations(self.root)
+                self.live(resources={"status": "applied", "generation": 1})
+                self.resource_report(2, status, generation)
+                self.assertUnavailable(self.state())
+                self.resource_report(3, "applied", 2)
+                self.assertUnavailable(self.state())
+
+    def test_later_sequence_cannot_replay_superseded_or_failed_generation(self):
+        for previous, status, generation in (("pending", "applied", 2), ("failed", "applied", 3),
+                                             ("applied", "pending", 3), ("applied", "failed", 3)):
+            with self.subTest(previous=previous, status=status, generation=generation):
+                self.service = worlds.WorldObservations(self.root)
+                self.live(resources={"status": previous, "generation": 3})
+                self.resource_report(3, status, generation)
+                self.assertUnavailable(self.state())
+                self.resource_report(4, "applied", 4)
+                self.assertUnavailable(self.state())
+
+    def test_unavailable_does_not_erase_failed_or_superseded_generation(self):
+        for previous, state, generation in (("failed", "open", 3), ("failed", "unavailable", 3),
+                                            ("pending", "open", 2)):
+            with self.subTest(previous=previous, state=state, generation=generation):
+                self.service = worlds.WorldObservations(self.root)
+                self.live(resources={"status": previous, "generation": 3})
+                self.report(self.revision, sequence=3, state=state,
+                            world="d" * 32 if state == "open" else None)
+                item = self.state()["items"][0]
+                self.assertEqual(item["state"], state)
+                self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None})
+                self.resource_report(4, "applied", generation)
+                self.assertUnavailable(self.state())
+
+    def test_malformed_gap_cannot_replay_failed_or_superseded_resource_generation(self):
+        for generation in (6, 7):
+            with self.subTest(generation=generation):
+                self.service = worlds.WorldObservations(self.root)
+                self.live(resources={"status": "failed", "generation": 7})
+                (self.revision.directory / route.REPORT).write_bytes(b"not a report")
+                self.assertUnavailable(self.state())
+                self.resource_report(3, "applied", generation)
+                self.assertUnavailable(self.state())
+                self.resource_report(4, "applied", generation)
+                self.assertUnavailable(self.state())
+
+    def test_duplicate_coordinator_gap_cannot_resurrect_failed_resource_generation(self):
+        self.live(resources={"status": "failed", "generation": 7})
+        self.assertEqual(self.state([self.active, copy.deepcopy(self.active)])["items"], [])
+        self.resource_report(3, "applied", 7)
+        self.assertUnavailable(self.state())
+        self.resource_report(4, "applied", 7)
+        self.assertUnavailable(self.state())
+
+    def test_recognizable_invalid_coordinator_gap_keeps_existing_resource_history(self):
+        for change in ({"process": {"pid": 12345, "birth": "unknown"}},
+                       {"stage": "preparing"}, {"session": None}):
+            with self.subTest(change=change):
+                self.service = worlds.WorldObservations(self.root)
+                self.live(resources={"status": "failed", "generation": 7})
+                self.assertEqual(self.state([{**self.active, **change}])["items"], [])
+                self.resource_report(3, "applied", 6)
+                self.assertUnavailable(self.state())
+                self.resource_report(4, "applied", 6)
+                self.assertUnavailable(self.state())
+
+    def test_coordinator_ambiguity_requires_new_baseline_but_allows_new_generation(self):
+        for rows in ([self.active, copy.deepcopy(self.active)],
+                     [self.active, {**self.active, "process": {"pid": 12345, "birth": "unknown"}}]):
+            with self.subTest(rows=rows):
+                self.service = worlds.WorldObservations(self.root)
+                self.live(resources={"status": "failed", "generation": 7})
+                self.assertEqual(self.state(rows)["items"], [])
+                self.resource_report(3, "pending", 8)
+                self.assertUnavailable(self.state())
+                self.assertUnavailable(self.state())
+                self.resource_report(4, "applied", 8)
+                self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 8})
+
+    def test_unrelated_unsupported_coordinator_rows_do_not_hide_live_resources_or_create_history(self):
+        self.live(resources={"status": "applied", "generation": 7})
+        foreign = {**self.active, "runId": "f" * 32, "profile": "e" * 32, "slot": 1,
+                   "process": {"pid": 23456, "birth": "unknown"}}
+        rows = [self.active, *[copy.deepcopy(foreign) for _ in range(worlds.MAX_RUNS - 1)]]
+        item = self.state(rows)["items"][0]
+        self.assertEqual(item["runId"], self.active["runId"])
+        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 7})
+        self.assertEqual(len(self.service._progress), 1)
+
+    def test_temporary_binding_or_catalog_failure_keeps_resource_terminal_history(self):
+        altered_owner = copy.deepcopy(leases._read(self.revision.directory))
+        altered_owner["revision"]["revisionId"] = "f" * 64
+        failures = (
+            (worlds, "_report_bytes", {"side_effect": OSError("temporary report read")}),
+            (worlds, "_owner", {"side_effect": OSError("temporary owner read")}),
+            (worlds, "_owner", {"return_value": altered_owner}),
+            (worlds._Binding, "check", {"side_effect": OSError("temporary immutable read")}),
+            (self.service, "_directories", {"side_effect": OSError("temporary directory read")}),
+            (self.service, "_directories", {"return_value": {}}),
+            (self.service, "_owned_agent", {"side_effect": OSError("temporary agent catalog read")}),
+        )
+        for target, name, change in failures:
+            with self.subTest(target=type(target).__name__, name=name, change=change):
+                # Reset only the independent test case, never the live service
+                # between its failure and attempted replay.
+                self.service._bindings.clear()
+                self.service._progress.clear()
+                self.live(resources={"status": "failed", "generation": 7})
+                with patch.object(target, name, **change):
+                    self.assertUnavailable(self.state())
+                self.resource_report(3, "applied", 7)
+                self.assertUnavailable(self.state())
+                self.resource_report(4, "applied", 7)
+                self.assertUnavailable(self.state())
+
+    def test_malformed_gap_keeps_existing_sequence_and_resource_rollback_taint(self):
+        for sequence, generation in ((1, 7), (3, 6)):
+            with self.subTest(sequence=sequence, generation=generation):
+                self.service = worlds.WorldObservations(self.root)
+                self.live(resources={"status": "applied", "generation": 7})
+                self.resource_report(sequence, "applied", generation)
+                self.assertUnavailable(self.state())
+                (self.revision.directory / route.REPORT).write_bytes(b"not a report")
+                self.assertUnavailable(self.state())
+                self.resource_report(4, "applied", 8)
+                self.assertUnavailable(self.state())
+                self.resource_report(5, "applied", 8)
+                self.assertUnavailable(self.state())
+
+    def test_valid_new_generation_after_unreadable_report_needs_baseline_and_progress(self):
+        self.live(resources={"status": "failed", "generation": 7})
+        (self.revision.directory / route.REPORT).unlink()
+        self.assertUnavailable(self.state())
+        self.resource_report(3, "pending", 8)
+        self.assertUnavailable(self.state())
+        self.assertUnavailable(self.state())
+        self.resource_report(4, "pending", 8)
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "pending", "generation": 8})
+        self.resource_report(5, "applied", 8)
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 8})
+
+    def test_new_world_after_read_failure_has_its_own_resource_generation(self):
+        self.live(resources={"status": "failed", "generation": 7})
+        self.assertUnavailable(self.service.state(None))
+        self.resource_report(3, "pending", 1, world="e" * 32)
+        self.assertUnavailable(self.state())
+        self.resource_report(4, "applied", 1, world="e" * 32)
+        item = self.state()["items"][0]
+        self.assertEqual(item["worldSessionId"], "e" * 32)
+        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 1})
+
+    def test_new_world_session_can_start_generation_one_after_close(self):
+        self.live(resources={"status": "applied", "generation": 7})
+        self.report(self.revision, sequence=3, state="closed")
+        item = self.state()["items"][0]
+        self.assertEqual(item["state"], "closed")
+        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None})
+        self.resource_report(4, "pending", 1, world="e" * 32)
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "pending", "generation": 1})
+        self.resource_report(5, "applied", 1, world="e" * 32)
+        item = self.state()["items"][0]
+        self.assertEqual(item["worldSessionId"], "e" * 32)
+        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 1})
+
+    def test_resource_success_expires_and_restart_needs_new_report_progress(self):
+        self.live(resources={"status": "applied", "generation": 2})
+        self.now += worlds.TTL_SECONDS + .1
+        self.assertUnavailable(self.state())
+        self.service = worlds.WorldObservations(self.root)
+        self.assertUnavailable(self.state())
+        self.assertUnavailable(self.state())
+        self.now += .1
+        self.resource_report(3, "applied", 2)
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 2})
+
+    def test_public_schema_has_only_bound_world_and_resource_status_fields(self):
         result = self.live()
         item = result["items"][0]
-        self.assertEqual(set(item), {"runId", "profileId", "slot", "snapshotId", "state", "worldSessionId"})
+        self.assertEqual(set(item), {"runId", "profileId", "slot", "snapshotId", "state", "worldSessionId", "appliedResources"})
+        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None})
         self.assertEqual(item["snapshotId"], self.revision.manifest["modInputs"]["snapshotId"])
         self.assertEqual(item["profileId"], self.profile)
         for secret in (str(self.root), '"nonce"', '"pid"', '"birth"', "PrivatePlayer", "PrivateToken"):
@@ -152,7 +427,7 @@ class WorldObservationTests(fixture.WorldFixture):
         self.assertEqual(self.state()["items"][0]["state"], "open")
 
     def test_malformed_report_never_leaks_raw_values(self):
-        self.live()
+        self.live(resources={"status": "applied", "generation": 1})
         (self.revision.directory / route.REPORT).write_text('{"SECRET_PATH":"' + str(self.root) + '"}')
         self.assertUnavailable(self.state())
         self.assertNotIn("SECRET_PATH", json.dumps(self.state()))
@@ -178,7 +453,7 @@ class WorldObservationTests(fixture.WorldFixture):
                 self.assertFalse(self.service._progress)
 
     def test_process_death_before_or_after_report_clears_claim(self):
-        self.live()
+        self.live(resources={"status": "applied", "generation": 1})
         with patch.object(leases, "_probe", return_value="dead"):
             self.assertUnavailable(self.state())
         self.report(self.revision, sequence=3, state="open", world="d" * 32)
@@ -188,7 +463,7 @@ class WorldObservationTests(fixture.WorldFixture):
             self.assertUnavailable(self.state())
 
     def test_reused_pid_with_different_birth_has_no_authority(self):
-        self.live()
+        self.live(resources={"status": "applied", "generation": 1})
         altered = {**self.active, "process": {**self.active["process"], "birth": "98765"}}
         self.assertUnavailable(self.state([altered]))
         self.assertFalse(self.service._progress)
@@ -242,7 +517,9 @@ class WorldObservationTests(fixture.WorldFixture):
             inputs.assert_not_called()
             report.assert_not_called()
             self.assertFalse(self.service._bindings)
-            self.assertFalse(self.service._progress)
+            self.assertTrue(self.service._progress)
+            self.assertTrue(all(not progress.confirmed and progress.needs_baseline
+                                for progress in self.service._progress.values()))
         finally:
             detached.rename(directory)
         self.assertUnavailable(self.state())
@@ -257,7 +534,9 @@ class WorldObservationTests(fixture.WorldFixture):
         value["worldObservation"]["snapshotId"] = "f" * 64
         path.write_bytes(revisions._canonical(value))
         self.assertUnavailable(self.state())
-        self.assertFalse(self.service._progress)
+        self.assertTrue(self.service._progress)
+        self.assertTrue(all(not progress.confirmed and progress.needs_baseline
+                            for progress in self.service._progress.values()))
 
     def test_mutated_immutable_agent_client_or_producer_is_rejected(self):
         self.live()
@@ -299,7 +578,7 @@ class WorldObservationTests(fixture.WorldFixture):
         opened.assert_not_called()
 
     def test_report_replacement_during_read_is_unavailable(self):
-        self.live()
+        self.live(resources={"status": "applied", "generation": 1})
         path = self.revision.directory / route.REPORT
         original = worlds._report_bytes
         def read(selected, budget):
@@ -313,29 +592,39 @@ class WorldObservationTests(fixture.WorldFixture):
 
     def test_two_windows_keep_independent_freshness_and_sessions(self):
         first_revision, first_active = self.revision, self.active
-        self.live()
+        self.live(resources={"status": "applied", "generation": 7})
         self.next_run()
         second_revision = self.prepare()
         second_active = self.bind(second_revision, pid=23456, birth="65432")
-        self.report(second_revision, state="open", world="e" * 32)
+        self.report(second_revision, state="open", world="e" * 32,
+                    appliedResources={"status": "pending", "generation": 1})
         result = self.state([first_active, second_active])
         self.assertEqual({row["runId"]: row["state"] for row in result["items"]},
                          {first_active["runId"]: "open", second_active["runId"]: "unavailable"})
-        self.report(second_revision, sequence=2, state="open", world="e" * 32)
+        self.report(second_revision, sequence=2, state="open", world="e" * 32,
+                    appliedResources={"status": "pending", "generation": 1})
         result = self.state([first_active, second_active])
         self.assertEqual({row["worldSessionId"] for row in result["items"]}, {"d" * 32, "e" * 32})
+        self.assertEqual({row["runId"]: row["appliedResources"] for row in result["items"]},
+                         {first_active["runId"]: {"status": "applied", "generation": 7},
+                          second_active["runId"]: {"status": "pending", "generation": 1}})
         self.now += 6
-        self.report(second_revision, sequence=3, state="open", world="e" * 32)
+        self.report(second_revision, sequence=3, state="open", world="e" * 32,
+                    appliedResources={"status": "applied", "generation": 1})
         result = self.state([first_active, second_active])
         self.assertEqual({row["runId"]: row["state"] for row in result["items"]},
                          {first_active["runId"]: "unavailable", second_active["runId"]: "unavailable"})
-        self.report(second_revision, sequence=4, state="open", world="e" * 32)
+        self.report(second_revision, sequence=4, state="open", world="e" * 32,
+                    appliedResources={"status": "applied", "generation": 1})
         result = self.state([first_active, second_active])
         self.assertEqual({row["runId"]: row["state"] for row in result["items"]},
                          {first_active["runId"]: "unavailable", second_active["runId"]: "open"})
+        self.assertEqual({row["runId"]: row["appliedResources"] for row in result["items"]},
+                         {first_active["runId"]: {"status": "unavailable", "generation": None},
+                          second_active["runId"]: {"status": "applied", "generation": 1}})
 
     def test_empty_active_set_drops_cached_identity_and_freshness(self):
-        self.live()
+        self.live(resources={"status": "failed", "generation": 7})
         self.assertEqual(self.state([]), {"format": worlds.FORMAT, "items": []})
         self.assertFalse(self.service._bindings)
         self.assertFalse(self.service._progress)

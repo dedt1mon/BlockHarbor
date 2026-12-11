@@ -1,0 +1,203 @@
+"""Reject misleading pipeline evidence and preserve private Windows runtime ownership."""
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from launcher import execution_java
+from tools import smoke_execution_runtime as runtime
+from tools import verify_execution_resource_reload as reload
+
+
+class ResourceReloadEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+
+    @staticmethod
+    def evidence():
+        # A complete one-run receipt. Tampering retains aggregate success/counts
+        # so rejection depends on semantic, origin, type and scope evidence.
+        return {"status": "passed", "genuineWorldLoader": True, "genuineReloadableServerResources": True,
+                "genuineFunctionLibrary": True, "genuineServerDataEvent": True, "genuineAccessorMixin": True,
+                "genuineRepositoryMixin": True, "mixinsBootstrapped": True, "sameTransformingLoader": True,
+                "preCompletionObserved": True, "cancelledAfterDrain": True,
+                "minecraftModule": "minecraft", "paxiModule": "paxi", "worldLoaderOuterFuture": "completed",
+                "genuineServerReloadWrapperDefined": True, "serverReloadWrapperInvoked": False,
+                "successOuterFutures": 2, "failureOuterFutures": 1, "cancelledOuterFutures": 1, "ownedReloadEvents": 4,
+                "directLoadSpoofsRefused": 3, "directSpoofReceiptUnchanged": True,
+                "failedListenerCause": "owned-M1N-listener-failure", "selectedOrder": ["beta.zip", "alpha.zip"], "winnerPack": "alpha.zip",
+                "repositorySelectedOrder": ["vanilla", "mod_data", "beta.zip", "alpha.zip"],
+                "retainedFunctionCommands": ["say BLOCKHARBOR-M1N-0-ALPHA"],
+                "shadowFunctionCommands": ["say BLOCKHARBOR-M1N-0-SHADOW"] * 3,
+                "originCollision": {"samePackId": True, "distinctResourceBytes": True, "selectedRootShadow": True, "coveredRetainedOrigin": False},
+                "producerObservation": {"resourcesEnabled": True, "successfulLoads": 2, "failedLoads": 1, "cancelledLoads": 1,
+                                        "reloadStarts": 0, "appliedReloads": 0, "failedReloads": 0, "initialCandidates": 0,
+                                        "appliedResources": {"status": "unavailable", "generation": None}},
+                "minecraftMainInvoked": False, "worldOpened": False, "fullServerApply": False,
+                "fullFmlLifecycle": False, "emptyMinecraftStubs": False}
+
+    def test_strict_descriptors_and_function_inputs_survive_windows_text_translation(self):
+        source = self.root / "owned-input.bin"
+        source.write_bytes(b"non-executable owned fixture")
+        names = {*reload.discovery.BOOT_NAMES, *reload.discovery.GAME_NAMES,
+                 reload.consumer.UNIVERSAL, reload.consumer.SRG, reload.consumer.EXTRA,
+                 reload.consumer.PATCHED, reload.consumer.PAXI, reload.consumer.YUNG}
+        upstream = {"paths": dict.fromkeys(names, source)}
+        instance = self.root / "instance"
+        instance.mkdir()
+
+        def translated(path, data, encoding=None, errors=None, newline=None):
+            with path.open("w", encoding=encoding, errors=errors, newline="\r\n" if newline is None else newline) as stream:
+                return stream.write(data)
+
+        with patch.object(Path, "write_text", translated):
+            control = self.root / "control.txt"
+            control.write_text("control\n", encoding="ascii")
+            self.assertEqual(control.read_bytes(), b"control\r\n")
+            prepared = reload._prepare(self.root / "work", upstream, {"datapack": source, "world": source},
+                                       {"service": source, "probe": source}, instance, 0)
+        for field in ("config", "worldConfig", "order"):
+            self.assertNotIn(b"\r", prepared[field].read_bytes())
+        self.assertTrue(prepared["config"].read_bytes().startswith(b"BlockHarborExecutionDatapacks/2\n"))
+        self.assertTrue(prepared["worldConfig"].read_bytes().startswith(b"BlockHarborExecutionWorld/2\n"))
+        self.assertEqual(len(prepared["worldConfig"].read_bytes().split(b"\n")), 16)
+        rows = prepared["config"].read_bytes().decode("ascii").splitlines()
+        for index, (path, name, count) in enumerate(zip(prepared["packs"], ("alpha", "beta"), (1, 2))):
+            with zipfile.ZipFile(path) as archive:
+                member = archive.read(reload.MEMBER)
+            self.assertEqual(member, ("say BLOCKHARBOR-M1N-0-" + name.upper() + "\n").encode("ascii") * count)
+            self.assertEqual(member, (prepared["root"] / ("expected-" + name + ".txt")).read_bytes())
+            self.assertEqual(rows[11 + index].split("|")[1:], [str(path.stat().st_size), hashlib.sha256(path.read_bytes()).hexdigest()])
+        self.assertEqual((prepared["root"] / "expected-shadow.txt").read_bytes(), b"say BLOCKHARBOR-M1N-0-SHADOW\n" * 3)
+        self.assertEqual(json.loads(prepared["order"].read_bytes()), {"loadOrder": ["beta.zip", "alpha.zip"]})
+
+    def test_success_and_counts_cannot_replace_actual_semantic_or_outer_future_evidence(self):
+        complete = self.evidence()
+        self.assertEqual(reload._result(complete, ["beta.zip", "alpha.zip"], 0), complete)
+        for field, altered in (("retainedFunctionCommands", ["say AUTHOR-0-ALPHA"]),
+                               ("shadowFunctionCommands", ["say BLOCKHARBOR-M1N-0-ALPHA"] * 3),
+                               ("worldLoaderOuterFuture", "pending"), ("preCompletionObserved", False),
+                               ("cancelledAfterDrain", False), ("failedListenerCause", "unrelated-error"),
+                               ("directSpoofReceiptUnchanged", False), ("genuineServerReloadWrapperDefined", False),
+                               ("serverReloadWrapperInvoked", True)):
+            with self.subTest(field=field):
+                value = copy.deepcopy(complete)
+                value[field] = altered
+                with self.assertRaisesRegex(AssertionError, "exact semantic"):
+                    reload._result(value, ["beta.zip", "alpha.zip"], 0)
+
+    def test_same_pack_id_does_not_authorize_coverage_or_world_application(self):
+        complete = self.evidence()
+        mutations = (
+            lambda value: value["originCollision"].update(coveredRetainedOrigin=True),
+            lambda value: value["originCollision"].update(distinctResourceBytes=False),
+            lambda value: value["producerObservation"].update(cancelledLoads=True),
+            lambda value: value["producerObservation"].update(appliedResources={"status": "applied", "generation": 1}),
+            lambda value: value.update(worldOpened=True),
+            lambda value: value.update(fullServerApply=True),
+        )
+        for index, mutate in enumerate(mutations):
+            with self.subTest(index=index):
+                value = copy.deepcopy(complete)
+                mutate(value)
+                with self.assertRaisesRegex(AssertionError, "non-world evidence"):
+                    reload._result(value, ["beta.zip", "alpha.zip"], 0)
+
+    def test_published_world_report_requires_exact_run_and_unavailable_generation(self):
+        binding = {"runId": "a" * 32, "profileId": "b" * 32, "slot": 0, "snapshotId": "c" * 64, "nonce": "d" * 64}
+        complete = {"format": "BlockHarborWorldObservation/2", **binding, "pid": 42, "sequence": 1,
+                    "state": "unavailable", "worldSessionId": None, "appliedResources": {"status": "unavailable", "generation": None}}
+        self.assertEqual(reload._world_result(complete, binding), complete)
+        for field, altered in (("nonce", "e" * 64), ("pid", True), ("format", "BlockHarborWorldObservation/1"),
+                               ("worldSessionId", "f" * 32), ("appliedResources", {"status": "applied", "generation": 1})):
+            with self.subTest(field=field):
+                value = copy.deepcopy(complete)
+                value[field] = altered
+                with self.assertRaisesRegex(AssertionError, "invalid run binding"):
+                    reload._world_result(value, binding)
+
+    def test_sequential_windows_reload_helpers_preserve_existing_shared_runtime_image(self):
+        # Exercise the actual eager-mkdir managed-image implementation, not a
+        # fake runtime factory. Reusing TEMP/runtime-cache reproduces Win183 on
+        # any host; each invocation must instead own a separate container/w.
+        parent = self.root / "TEMP"
+        parent.mkdir()
+        artifacts = self.root / "runtime-artifacts"
+        artifacts.mkdir()
+        raw = b"owned non-executable runtime fixture"
+        sha1 = hashlib.sha1(raw, usedforsecurity=False).hexdigest()
+        sha256 = hashlib.sha256(raw).hexdigest()
+        (artifacts / sha256).write_bytes(raw)
+        catalog = {"root": "runtime/java-runtime-delta/windows-x64/java-runtime-delta", "version": "owned-fixture",
+                   "platform": "windows-x64", "manifest": "owned-fixture", "executable": "bin/java.exe",
+                   "directories": ["bin"], "files": [{"path": "bin/java.exe", "size": len(raw), "sha1": sha1,
+                      "sha256": sha256, "url": "https://piston-data.mojang.com/v1/objects/" + sha1 + "/java.exe"}]}
+        previous = runtime._managed_image(parent / "runtime-cache", artifacts, catalog)
+        marker = previous / "earlier-helper.txt"
+        marker.write_bytes(b"preserve earlier helper")
+        original_temporary = tempfile.TemporaryDirectory
+        original_runtime = reload.native._runtime
+        containers, images = [], []
+
+        def temporary(*args, **kwargs):
+            kwargs["dir"] = parent
+            value = original_temporary(*args, **kwargs)
+            containers.append(Path(value.name).resolve())
+            return value
+
+        def prepare(java, work, cache, supplied):
+            executable, _details = original_runtime(java, work, cache, supplied)
+            image = Path(executable).parent.parent
+            self.assertEqual(work, containers[-1] / "w")
+            self.assertEqual(image, containers[-1] / "runtime-cache" / catalog["root"])
+            images.append(image)
+            raise RuntimeError("stop after actual owned runtime preparation")
+
+        upstream = {key: [] for key in ("upstream", "processed", "classes", "installer")}
+        with patch.object(reload.tempfile, "TemporaryDirectory", side_effect=temporary), \
+                patch.object(reload.sys, "platform", "win32"), \
+                patch.object(execution_java, "catalog", return_value=catalog), \
+                patch.object(reload.consumer, "_upstream", return_value=upstream), \
+                patch.object(reload, "_class_pins", return_value=[]), \
+                patch.object(reload.discovery, "_class_pins", return_value=[]), \
+                patch.object(reload, "_compile", return_value={}), \
+                patch.object(reload, "_agents", return_value=({}, {})), \
+                patch.object(reload.native, "_runtime", side_effect=prepare):
+            for index in range(2):
+                with self.assertRaisesRegex(RuntimeError, "actual owned runtime preparation"):
+                    reload.verify("unused-compiler", self.root / f"report-{index}.json", self.root / "unused-inputs",
+                                  runtime_artifact_cache=artifacts)
+                self.assertEqual(marker.read_bytes(), b"preserve earlier helper")
+                self.assertFalse(containers[-1].exists())
+        self.assertEqual(len(images), 2)
+        self.assertNotEqual(images[0], images[1])
+        self.assertFalse(any(path.exists() for path in images))
+        self.assertEqual((previous / "bin/java.exe").read_bytes(), raw)
+
+    def test_supplied_runtime_is_measured_separately_and_never_reported_as_private_cache(self):
+        work = self.root / "container/w"
+        work.mkdir(parents=True)
+        external = self.root / "supplied-image"
+        executable = external / "bin/java.exe"
+        executable.parent.mkdir(parents=True)
+        executable.write_bytes(b"non-executable path fixture")
+        placement = {"kind": "supplied-ascii-root", "canonicalImageRoot": str(external), "canonicalExecutable": str(executable)}
+        evidence = reload._path_bounds(work, {"kind": "pinned-managed-image", "placement": placement}, executable)
+        self.assertFalse(evidence["privateRuntimeCacheParent"])
+        self.assertTrue(evidence["runtime"]["boundsChecked"])
+        self.assertEqual(evidence["runtime"]["placement"], "supplied-ascii-root")
+        self.assertEqual(evidence["runtime"]["maximumFileUtf16"], len(str(executable).encode("utf-16-le")) // 2)
+        self.assertEqual(evidence["workspace"]["maximumFileUtf16"], 0)
+        (work.parent / "runtime-cache").mkdir()
+        placement["kind"] = "ascii-sibling-temporary-root"
+        with self.assertRaisesRegex(AssertionError, "actual verified image"):
+            reload._path_bounds(work, {"kind": "pinned-managed-image", "placement": placement}, executable)
+
+
+if __name__ == "__main__":
+    unittest.main()

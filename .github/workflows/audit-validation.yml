@@ -78,6 +78,9 @@ jobs:
       - name: Verify retained Paxi order input through genuine discovery and resource selection
         timeout-minutes: 10
         run: python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json
+      - name: Verify genuine server-resource loading, completion and failure boundaries
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -170,6 +173,7 @@ jobs:
             artifacts/execution-datapack-agent.json
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -247,6 +251,9 @@ jobs:
       - name: Verify retained Paxi order input through genuine discovery and resource selection on Windows
         timeout-minutes: 10
         run: python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json
+      - name: Verify genuine server-resource loading, completion and failure boundaries
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
       - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -262,6 +269,7 @@ jobs:
             artifacts/execution-datapack-agent.json
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -363,6 +371,7 @@ jobs:
           Copy-Item artifacts/execution-datapack-agent.json (Join-Path $devArtifact 'execution-datapack-agent.json')
           Copy-Item artifacts/execution-datapack-consumer/report.json (Join-Path $devArtifact 'execution-datapack-consumer.json')
           Copy-Item artifacts/execution-datapack-discovery/report.json (Join-Path $devArtifact 'execution-datapack-discovery.json')
+          Copy-Item artifacts/execution-resource-reload/report.json (Join-Path $devArtifact 'execution-resource-reload.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -386,6 +395,8 @@ jobs:
           Во вкладке Друзья Development доступна проверка состава местных запусков.
           Для поддержанного Minecraft 1.21.1 / NeoForge 21.1.267 карточка каждого окна также показывает состояние локального мира.
           Без свежего подтверждения состояние мира становится недоступным; наблюдение не копирует сохранение и не открывает комнату друзей.
+          В поддержанном открытом мире дополнительно наблюдается применение серверных ресурсов: ожидание, подтверждённое завершение или ошибка перезагрузки. Без доказанной привязки применение остаётся неподтверждённым.
+          Эта отметка не закрепляет полный состав мира и не подтверждает совместимость сборок.
           Из поддержанного снимка можно создать отдельную локальную сборку с сохранёнными файлами.
           Миры и личные настройки исходной сборки не копируются; новая сборка запускается обычной кнопкой Играть.
           Совпадение выбранных файлов пока не подтверждает совместимость работающего мира.
@@ -428,6 +439,7 @@ jobs:
           Соответствие собственного адаптера датапаков исходникам и проверки его строгого контракта: execution-datapack-agent.json.
           Чтение выбранных сохранённых ZIP настоящими классами Paxi и Minecraft: execution-datapack-consumer.json. Этот отчёт не подтверждает запуск игры, включение датапака в мире или совместимость работающего мира.
           Чтение сохранённого порядка и выбор ресурсов настоящими Paxi Mixins и PackRepository: execution-datapack-discovery.json. Это отдельный стенд с подготовленным descriptor; полный запуск Minecraft, регистрация модов FML и работающий мир им не проверяются.
+          Настоящая загрузка серверных ресурсов и семантический результат: execution-resource-reload.json. Проверяются WorldLoader/ReloadableServerResources, функция из выбранного пака, сбой и отмена; full GameMain, запуск integrated server и игровой мир этим стендом не подтверждаются.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -448,6 +460,7 @@ jobs:
             artifacts/execution-datapack-agent.json
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -542,6 +555,7 @@ jobs:
             artifacts/execution-datapack-agent.json
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

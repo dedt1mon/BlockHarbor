@@ -19,9 +19,14 @@ import zipfile
 
 from . import execution_mod_route as mods, execution_neoforge, lifecycle, run_manifest
 
-FORMAT = "BlockHarborExecutionWorld/1"
-REPORT_FORMAT = "BlockHarborWorldObservation/1"
-POLICY = "neoforge-local-world-v1"
+LEGACY_FORMAT = "BlockHarborExecutionWorld/1"
+LEGACY_REPORT_FORMAT = "BlockHarborWorldObservation/1"
+LEGACY_POLICY = "neoforge-local-world-v1"
+FORMAT = "BlockHarborExecutionWorld/2"
+REPORT_FORMAT = "BlockHarborWorldObservation/2"
+POLICY = "neoforge-local-world-v2"
+_DESCRIPTOR_FORMATS = {LEGACY_POLICY: LEGACY_FORMAT, POLICY: FORMAT}
+_REPORT_FORMATS = {LEGACY_POLICY: LEGACY_REPORT_FORMAT, POLICY: REPORT_FORMAT}
 AGENT = "a/world-observer.jar"
 CONFIG = "a/world-observer.conf"
 REPORT = "world-observation.json"
@@ -137,7 +142,7 @@ def _selected(rows, source):
 
 def _config(directory, info, nonce):
     inputs = directory / "inputs"
-    return (FORMAT + "\nrun=" + info["runId"] + "\nprofile=" + info["profileId"]
+    return (_DESCRIPTOR_FORMATS[info["policy"]] + "\nrun=" + info["runId"] + "\nprofile=" + info["profileId"]
             + "\nslot=" + str(info["slot"]) + "\nsnapshot=" + info["snapshotId"]
             + "\nnonce=" + nonce + "\nproducer=" + mods._encode(inputs / info["producer"])
             + "\nproducerSHA=" + info["producerSha256"]
@@ -152,7 +157,8 @@ def _config(directory, info, nonce):
 
 def _info(info):
     if (not isinstance(info, dict) or set(info) != _INFO_FIELDS
-            or info["policy"] != POLICY or info["agent"] != AGENT or info["configuration"] != CONFIG
+            or not isinstance(info["policy"], str) or info["policy"] not in _DESCRIPTOR_FORMATS
+            or info["agent"] != AGENT or info["configuration"] != CONFIG
             or info["report"] != REPORT or info["producerSha256"] != PRODUCER_SHA256
             or info["producerClassSha256"] != PRODUCER_CLASS_SHA256
             or any(not isinstance(info[key], str) or not _ID.fullmatch(info[key]) for key in ("runId", "profileId"))

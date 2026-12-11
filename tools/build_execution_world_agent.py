@@ -98,7 +98,7 @@ def contract_test(java, artifact):
 
 def _contract_result(stdout, *, windows):
     match = re.fullmatch(r"PASS: ([0-9]+) owned world-observer contracts; nativeWindowsReadGuard=(passed|not-applicable)\s*", stdout)
-    if not match or int(match[1]) < (314 if windows else 309) or match[2] != ("passed" if windows else "not-applicable"):
+    if not match or int(match[1]) < (452 if windows else 447) or match[2] != ("passed" if windows else "not-applicable"):
         raise ValueError("Missing mandatory owned world-observer/read-guard evidence")
     return {"checks": int(match[1]), "nativeWindowsReadGuard": match[2]}
 

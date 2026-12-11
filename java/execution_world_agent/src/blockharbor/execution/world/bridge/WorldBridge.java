@@ -49,6 +49,7 @@ public final class WorldBridge implements ClassFileTransformer {
     private final Set<String> patched = ConcurrentHashMap.newKeySet();
     private final WorldState state = new WorldState();
     private final ReportWriter writer;
+    private final ResourceObservation resources;
     private final AtomicLong acceptedCallbacks = new AtomicLong(), rejectedCallbacks = new AtomicLong();
     private volatile boolean disabled, producerBound, clientBound;
     private volatile ClassLoader gameLoader;
@@ -60,6 +61,7 @@ public final class WorldBridge implements ClassFileTransformer {
         this.descriptor = descriptor; this.instrumentation = instrumentation; this.guards = guards;
         this.origins = new OriginGuard(descriptor, instrumentation, this::acceptedClass, guards);
         this.writer = new ReportWriter(descriptor);
+        this.resources = new ResourceObservation(this, descriptor);
     }
 
     public static void start(String option, Instrumentation instrumentation, Path agent) {
@@ -85,6 +87,9 @@ public final class WorldBridge implements ClassFileTransformer {
                 }
             }
             WorldBridge bridge = new WorldBridge(d, instrumentation, guards);
+            if (d.protocolVersion() == 2) for (Class<?> type : instrumentation.getAllLoadedClasses()) {
+                if (ResourceObservation.PINS.containsKey(type.getName().replace('.', '/'))) bridge.resources.late();
+            }
             active = bridge;
             instrumentation.addTransformer(bridge, false);
             bridge.writer.publish(bridge.state.snapshot(), System.nanoTime(), true);
@@ -103,6 +108,9 @@ public final class WorldBridge implements ClassFileTransformer {
     public byte[] transform(Module module, ClassLoader loader, String name, Class<?> redefined,
                             ProtectionDomain domain, byte[] bytes) {
         if (name == null) return null;
+        if (ResourceObservation.PINS.containsKey(name)) {
+            return disabled ? null : resources.transform(module, loader, name, redefined, domain, bytes);
+        }
         if (!PINS.containsKey(name) && !MINECRAFT.equals(name)) return null;
         if (disabled) return null;
         try {
@@ -157,6 +165,25 @@ public final class WorldBridge implements ClassFileTransformer {
                 "net.minecraft.server", "net.minecraft.util.thread"));
     }
 
+    void acceptResource(Module module, ClassLoader loader, String name, ProtectionDomain domain) throws Exception {
+        if (name.startsWith("net/minecraft/")) origins.client(module, domain);
+        else origins.producer(module, domain);
+        bindLoader(loader);
+        access(module, Set.of(name.substring(0, name.lastIndexOf('/')).replace('/', '.')));
+        accepted.put(name, proof(module, loader, domain));
+    }
+    boolean acceptedResourceClass(Class<?> type) { return acceptedClass(type); }
+    static ResourceObservation resourceObservation() {
+        WorldBridge bridge = active;
+        return bridge == null || bridge.disabled ? null : bridge.resources;
+    }
+    private WorldState.Snapshot observation(long now) {
+        WorldState.Snapshot basic = state.snapshot();
+        resources.world(state.binding(), now);
+        ResourceState.Snapshot applied = basic.state().equals("open") ? resources.snapshot() : ResourceState.UNAVAILABLE;
+        return new WorldState.Snapshot(basic.state(), basic.worldSessionId(), applied);
+    }
+
     public static void login(Object connection) {
         WorldBridge bridge = active;
         if (bridge == null || bridge.disabled) return;
@@ -164,7 +191,8 @@ public final class WorldBridge implements ClassFileTransformer {
             if (!bridge.caller(LOGIN, "firePlayerLogin", "net.minecraft.client.multiplayer.ClientPacketListener", "handleLogin")) return;
             synchronized (bridge) {
                 if (bridge.disabled) return;
-                bridge.state.login(connection); bridge.writer.publish(bridge.state.snapshot(), System.nanoTime(), true);
+                bridge.state.login(connection);
+                long now = System.nanoTime(); bridge.writer.publish(bridge.observation(now), now, true);
             }
         } catch (Throwable error) { bridge.disable(); }
     }
@@ -176,7 +204,8 @@ public final class WorldBridge implements ClassFileTransformer {
             if (!bridge.caller(LOGOUT, "firePlayerLogout", "net.minecraft.client.Minecraft", null)) return;
             synchronized (bridge) {
                 if (bridge.disabled) return;
-                bridge.state.logout(); bridge.writer.publish(bridge.state.snapshot(), System.nanoTime(), true);
+                bridge.state.logout();
+                long now = System.nanoTime(); bridge.writer.publish(bridge.observation(now), now, true);
             }
         } catch (Throwable error) { bridge.disable(); }
     }
@@ -193,7 +222,7 @@ public final class WorldBridge implements ClassFileTransformer {
                 if (bridge.disabled) return;
                 if (view == null) { bridge.rejectedCallbacks.incrementAndGet(); return; }
                 bridge.state.observe(view);
-                bridge.writer.publish(bridge.state.snapshot(), System.nanoTime(), false);
+                long now = System.nanoTime(); bridge.writer.publish(bridge.observation(now), now, false);
             }
         } catch (Throwable error) { bridge.disable(); }
     }
@@ -241,6 +270,7 @@ public final class WorldBridge implements ClassFileTransformer {
     private synchronized void disable() {
         if (disabled) return;
         disabled = true; state.unavailable();
+        resources.disable("world-observer");
         try { writer.publish(state.snapshot(), System.nanoTime(), true); } catch (Throwable ignored) { }
         quiet();
     }
@@ -249,10 +279,12 @@ public final class WorldBridge implements ClassFileTransformer {
     public static Map<String, Object> diagnostics() {
         WorldBridge bridge = active;
         if (bridge == null) return Map.of("started", false, "disabled", true);
-        return Map.of("started", true, "disabled", bridge.disabled, "producerBound", bridge.producerBound,
+        Map<String, Object> result = new java.util.LinkedHashMap<>(Map.of("started", true, "disabled", bridge.disabled, "producerBound", bridge.producerBound,
                 "clientBound", bridge.clientBound, "secureClasses", bridge.accepted.keySet().stream().filter(n -> n.startsWith("cpw/")).count(),
                 "patchedClasses", bridge.patched.size(), "acceptedCallbacks", bridge.acceptedCallbacks.get(),
-                "rejectedCallbacks", bridge.rejectedCallbacks.get(), "sequence", bridge.writer.sequence());
+                "rejectedCallbacks", bridge.rejectedCallbacks.get(), "sequence", bridge.writer.sequence()));
+        result.putAll(bridge.resources.diagnostics());
+        return java.util.Collections.unmodifiableMap(result);
     }
 
     static GuardedRead retainVerified(Path path, String expected, long maximum) throws Exception {

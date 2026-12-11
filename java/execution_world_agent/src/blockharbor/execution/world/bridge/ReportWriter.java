@@ -37,7 +37,10 @@ public final class ReportWriter {
     public synchronized boolean publish(WorldState.Snapshot value, long now, boolean force) throws Exception {
         if (value == null || !Set.of("menu", "open", "closed", "unavailable").contains(value.state())
                 || value.state().equals("open") != (value.worldSessionId() != null)
-                || value.worldSessionId() != null && !value.worldSessionId().matches("[0-9a-f]{32}")) throw invalid();
+                || value.worldSessionId() != null && !value.worldSessionId().matches("[0-9a-f]{32}")
+                || !ResourceState.valid(value.appliedResources())
+                || (!value.state().equals("open") || descriptor.protocolVersion() == 1)
+                    && !ResourceState.UNAVAILABLE.equals(value.appliedResources())) throw invalid();
         boolean same = value.equals(previous);
         if (!force && same && now - lastNanos < HEARTBEAT_NANOS) return false;
         if (sequence >= 9_007_199_254_740_991L) throw invalid();
@@ -104,11 +107,19 @@ public final class ReportWriter {
 
     public static byte[] encode(WorldDescriptor d, long pid, long sequence, WorldState.Snapshot state) {
         String session = state.worldSessionId() == null ? "null" : "\"" + state.worldSessionId() + "\"";
-        String text = "{\"format\":\"BlockHarborWorldObservation/1\",\"runId\":\"" + d.runId()
+        String text = "{\"format\":\"BlockHarborWorldObservation/" + d.protocolVersion() + "\",\"runId\":\"" + d.runId()
                 + "\",\"profileId\":\"" + d.profileId() + "\",\"slot\":" + d.slot()
                 + ",\"snapshotId\":\"" + d.snapshotId() + "\",\"nonce\":\"" + d.nonce()
                 + "\",\"pid\":" + pid + ",\"sequence\":" + sequence + ",\"state\":\"" + state.state()
-                + "\",\"worldSessionId\":" + session + "}\n";
+                + "\",\"worldSessionId\":" + session;
+        if (d.protocolVersion() == 2) {
+            ResourceState.Snapshot resources = state.appliedResources();
+            if (!ResourceState.valid(resources) || !state.state().equals("open")
+                    && !ResourceState.UNAVAILABLE.equals(resources)) throw invalid();
+            text += ",\"appliedResources\":{\"status\":\"" + resources.status()
+                    + "\",\"generation\":" + resources.generation() + "}";
+        } else if (d.protocolVersion() != 1) throw invalid();
+        text += "}\n";
         byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
         if (bytes.length > MAX_REPORT) throw invalid();
         return bytes;

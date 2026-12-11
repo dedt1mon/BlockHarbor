@@ -74,6 +74,7 @@ class RunSnapshotFixture(FixtureAPI):
         self.guest_claims = {}
         self.guest_counter = 0
         self.world_enabled = False
+        self.world_resources_enabled = False
         self.world_include = True
         self.world_payload = {"format": "BlockHarborWorldObservations/1", "items": []}
         self.world_language = "ru"
@@ -138,7 +139,8 @@ class RunSnapshotFixture(FixtureAPI):
         if self.guest_enabled:
             value["runSnapshots"]["guestPreparation"] = "durable-local-v1"
         if self.world_enabled:
-            value["runSnapshots"]["worldObservation"] = "neoforge-local-world-v1"
+            value["runSnapshots"]["worldObservation"] = ("neoforge-local-world-v2" if self.world_resources_enabled
+                                                         else "neoforge-local-world-v1")
             value["language"] = self.world_language
             value["gameRunning"] = bool(self.job.get("gameRunning"))
             value["runningProfiles"] = copy.deepcopy(self.job.get("runningProfiles", []))
@@ -2322,6 +2324,74 @@ def run_case(browser, output, width, height, scale):
             assert page.locator('[data-run-world]').first.inner_text() == expected
             check("world-live-language-" + language)
         screenshot("world-observation")
+
+        # M1n uses the same bounded world receipt and existing status line.
+        # These are deterministic API fixtures, not a game/server reload.
+        api.world_resources_enabled = True
+
+        def resource_states(first="applied", second="pending", generation=1):
+            items = [world_item(0), world_item(1)]
+            for item, status in zip(items, (first, second)):
+                item["appliedResources"] = {"status": status,
+                                            "generation": None if status == "unavailable" else generation}
+            api.world_payload = {"format": "BlockHarborWorldObservations/2", "items": items}
+
+        def resource_state(index=0):
+            return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').get_attribute("data-resource-state")
+
+        resource_states()
+        page.evaluate("refresh()")
+        assert resource_state(0) == "applied" and resource_state(1) == "pending"
+        assert page.locator('[data-run-world]').first.inner_text().endswith("Ресурсы мира применены")
+        check("resource-independent-slots")
+
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open")
+        page.locator('#dialogClose').focus()
+        page.evaluate("window.__resourceCardBefore = document.querySelector('.run-snapshot-card'); "
+                      "window.__resourceFocusBefore = document.activeElement")
+        resource_states("pending", "applied", generation=2)
+        page.evaluate("tick(true)")
+        assert resource_state(0) == "pending" and resource_state(1) == "applied"
+        assert page.evaluate("document.querySelector('.run-snapshot-card') === window.__resourceCardBefore && "
+                             "document.activeElement === window.__resourceFocusBefore")
+        check("resource-pending-preserves-card-dialog-focus", dialog=True)
+        page.locator('#dialogClose').click()
+
+        resource_states("applied", "pending", generation=3)
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        resource_states("failed", "unavailable", generation=4)
+        page.evaluate("refresh()")
+        assert resource_state() == "failed"
+        check("resource-failed-replaces-applied", pending_world_job=True)
+        release_world_poll()
+        assert resource_state() == "failed" and resource_state(1) == "unavailable"
+        check("resource-late-applied-cannot-replace-failed")
+
+        resource_states(generation=5)
+        api.world_payload["items"][0]["appliedResources"]["worldPath"] = 'SECRET_<img src=x onerror="alert(1)">'
+        page.evaluate("tick(true)")
+        assert world_state() == "unavailable" and resource_state() is None
+        assert "SECRET_" not in page.locator('.run-snapshots').inner_text()
+        assert page.locator('[data-run-world] img, [data-run-world] script').count() == 0
+        check("resource-malformed-private-payload-clears-proof")
+
+        resource_states(generation=6)
+        for language, direction, expected in (
+                ("en", "ltr", "World resources applied"),
+                ("ar", "rtl", "تم تطبيق موارد العالم"),
+                ("ru", "ltr", "Ресурсы мира применены")):
+            api.world_language = language
+            page.evaluate("refresh()")
+            assert page.locator('html').get_attribute('lang') == language
+            assert page.locator('html').get_attribute('dir') == direction
+            assert resource_state() == "applied"
+            assert page.locator('[data-run-world]').first.inner_text().endswith(expected)
+            assert not any(token in page.locator('[data-run-world]').first.inner_text()
+                           for token in ("generation", "8" * 32, "9" * 32))
+            check("resource-live-language-" + language)
+        screenshot("resource-observation")
         world_mutations = [row for row in api.actions[world_start:] if row.get("action") in
                            {"play", "select", "startRunGuestPreparation", "resumeRunGuestPreparation",
                             "createRunSnapshotCopy", "createRunSnapshotSearchCopy", "prepareRunSnapshotCopy"}]
@@ -2361,6 +2431,7 @@ def run_case(browser, output, width, height, scale):
                     {"startRunGuestPreparation", "resumeRunGuestPreparation", "cancelRunGuestPreparation", "select", "play"}],
                 "guestPreparations": copy.deepcopy(api.guest_items),
                 "worldObservationChecks": [phase for phase in checks if phase.startswith("world-")],
+                "resourceObservationChecks": [phase for phase in checks if phase.startswith("resource-")],
                 "worldObservationJobReads": api.world_job_reads,
                 "worldObservationMutations": world_mutations,
                 "expectedErrors": legacy_expected_errors}

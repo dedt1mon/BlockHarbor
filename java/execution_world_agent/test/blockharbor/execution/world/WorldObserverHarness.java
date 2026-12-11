@@ -3,6 +3,7 @@ package blockharbor.execution.world;
 import blockharbor.execution.world.bridge.ClassPatcher;
 import blockharbor.execution.world.bridge.ReadGuardHarness;
 import blockharbor.execution.world.bridge.ReportWriter;
+import blockharbor.execution.world.bridge.ResourceState;
 import blockharbor.execution.world.bridge.WorldBridge;
 import blockharbor.execution.world.bridge.WorldDescriptor;
 import blockharbor.execution.world.bridge.WorldState;
@@ -36,10 +37,12 @@ public final class WorldObserverHarness {
         if (args.length != 2) throw new AssertionError("Expected a temporary root and the bundled owned JAR");
         Path root = Path.of(args[0]).toRealPath(), artifact = Path.of(args[1]).toRealPath();
         stateContracts();
+        checks += ResourceContractHarness.run();
         patcherContracts();
         nativePathContracts(root, artifact);
         descriptorContracts(root);
         writerContracts(root);
+        resourceWriterContracts(root);
         transformerBoundaryContracts(root);
         var guard = ReadGuardHarness.run(root);
         checks += guard.checks();
@@ -182,7 +185,7 @@ public final class WorldObserverHarness {
         String[] invalid = {
             original + "unknown=value\n", original + "run=" + "a".repeat(32) + "\n", original + "\n",
             original.substring(0, original.length() - 1), original.replace("\n", "\r\n"),
-            original.replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2"),
+            original.replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/3"),
             original.replace("run=" + "a".repeat(32), "run=" + "A".repeat(32)),
             original.replace("profile=" + "b".repeat(32), "profile=" + "b".repeat(31)),
             original.replace("slot=0", "slot=00"), original.replace("slot=0", "slot=-1"),
@@ -212,6 +215,9 @@ public final class WorldObserverHarness {
         check(Files.readString(fixture.report()).equals("unknown existing report"), "Unknown report was altered");
         Files.delete(fixture.report());
         check(WorldDescriptor.read(fixture.option()).nonce().equals(value.nonce()), "Restored descriptor did not validate");
+        check(value.protocolVersion() == 1, "Legacy descriptor version changed");
+        Files.writeString(fixture.file(), original.replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2"), StandardCharsets.US_ASCII);
+        check(WorldDescriptor.read(fixture.option()).protocolVersion() == 2, "Explicit semantic /2 with existing encoding was rejected");
     }
 
     private static DescriptorFixture descriptor(Path lease) throws Exception {
@@ -384,6 +390,70 @@ public final class WorldObserverHarness {
                 "Rejected producer did not disable observation");
         check(bridge.transform(null, null, WorldBridge.POST, null, null, null) == null,
                 "Disabled observer accepted another transform");
+
+        DescriptorFixture optional = descriptor(root.resolve("resource-transformer-boundary"));
+        Files.writeString(optional.file(), optional.text().replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2"),
+                StandardCharsets.US_ASCII);
+        WorldBridge retained = constructor.newInstance(WorldDescriptor.read(optional.option()), null, List.of());
+        check(retained.transform(null, null, "net/minecraft/server/MinecraftServer", null, null, new byte[] {0}) == null,
+                "Unsupported resource class escaped its optional boundary");
+        var disabled = WorldBridge.class.getDeclaredField("disabled"); disabled.setAccessible(true);
+        check(!disabled.getBoolean(retained) && !Files.exists(optional.report()),
+                "Resource-only failure disabled or refreshed the existing world observer");
+        var stateField = WorldBridge.class.getDeclaredField("state"); stateField.setAccessible(true);
+        WorldState world = (WorldState) stateField.get(retained);
+        Object connection = new Object(); world.login(connection); world.observe(view(connection, new Object(), new Object()));
+        var observation = WorldBridge.class.getDeclaredMethod("observation", long.class); observation.setAccessible(true);
+        WorldState.Snapshot preserved = (WorldState.Snapshot) observation.invoke(retained, System.nanoTime());
+        check(preserved.state().equals("open") && preserved.worldSessionId() != null
+                && preserved.appliedResources().equals(ResourceState.UNAVAILABLE),
+                "Resource-only rejection removed the M1j world state");
+    }
+
+    private static void resourceWriterContracts(Path root) throws Exception {
+        DescriptorFixture fixture = descriptor(root.resolve("resource-status-writer"));
+        Files.writeString(fixture.file(), fixture.text().replace("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2"),
+                StandardCharsets.US_ASCII);
+        WorldDescriptor descriptor = WorldDescriptor.read(fixture.option());
+        ReportWriter writer = new ReportWriter(descriptor);
+        long now = 1_000_000_000L;
+        check(writer.publish(new WorldState.Snapshot("menu", null), now, true), "Version 2 initial state absent");
+        String initial = Files.readString(fixture.report(), StandardCharsets.US_ASCII);
+        check(initial.contains("\"format\":\"BlockHarborWorldObservation/2\"")
+                && initial.contains("\"appliedResources\":{\"status\":\"unavailable\",\"generation\":null}"),
+                "Version 2 output differs from its explicit bounded schema");
+        String session = identifier(8);
+        for (ResourceState.Snapshot value : List.of(new ResourceState.Snapshot("applied", 1L),
+                new ResourceState.Snapshot("pending", 2L), new ResourceState.Snapshot("failed", 2L),
+                ResourceState.UNAVAILABLE, new ResourceState.Snapshot("applied", 3L))) {
+            check(writer.publish(new WorldState.Snapshot("open", session, value), ++now, false),
+                    "Resource-state transition was hidden by heartbeat throttling");
+            String text = Files.readString(fixture.report(), StandardCharsets.US_ASCII);
+            check(text.contains("\"worldSessionId\":\"" + session + "\"")
+                    && text.contains("\"appliedResources\":{\"status\":\"" + value.status()
+                            + "\",\"generation\":" + value.generation() + "}"),
+                    "Resource observation changed its world session or bounded values");
+            check(Files.size(fixture.report()) <= ReportWriter.MAX_REPORT, "Version 2 report exceeded the existing byte cap");
+        }
+        long sequence = writer.sequence(), later = now + ReportWriter.HEARTBEAT_NANOS;
+        for (ResourceState.Snapshot invalid : new ResourceState.Snapshot[] {null,
+                new ResourceState.Snapshot("unavailable", 1L), new ResourceState.Snapshot("applied", null),
+                new ResourceState.Snapshot("pending", 0L), new ResourceState.Snapshot("failed", -1L),
+                new ResourceState.Snapshot("applied", ResourceState.MAX_GENERATION + 1),
+                new ResourceState.Snapshot("save-name\"", 1L)}) {
+            reject(() -> writer.publish(new WorldState.Snapshot("open", session, invalid), later, true),
+                    "Malformed resource report escaped strict encoding");
+        }
+        for (String closed : List.of("menu", "closed", "unavailable")) {
+            reject(() -> writer.publish(new WorldState.Snapshot(closed, null, new ResourceState.Snapshot("applied", 1L)), later, true),
+                    "A non-open world retained an applied-resource claim");
+        }
+        check(writer.sequence() == sequence, "Invalid resource report refreshed sequence");
+        DescriptorFixture old = descriptor(root.resolve("legacy-resource-status"));
+        ReportWriter legacy = new ReportWriter(WorldDescriptor.read(old.option()));
+        reject(() -> legacy.publish(new WorldState.Snapshot("open", session, new ResourceState.Snapshot("applied", 1L)), later, true),
+                "Legacy report silently acquired version 2 fields");
+        check(!Files.exists(old.report()), "Version 1 rejection wrote an unsolicited report");
     }
 
     // Minimal synthetic bytes are deliberately assembled in the owned harness;

@@ -21,7 +21,7 @@ from . import execution_lifecycle as leases, execution_mods, execution_neoforge
 from . import execution_revision as revisions, execution_world_route as route
 from . import lifecycle, run_manifest, sessions
 
-FORMAT = "BlockHarborWorldObservations/1"
+FORMAT = "BlockHarborWorldObservations/2"
 TTL_SECONDS = 5.0
 MAX_RUNS = 128
 MAX_SEQUENCE = 2**53 - 1
@@ -35,6 +35,8 @@ _HASH512 = re.compile(r"[a-f0-9]{128}\Z")
 _SESSION = re.compile(r"[a-f0-9]{24}\Z")
 _REPORT_FIELDS = {"format", "runId", "profileId", "slot", "snapshotId", "nonce", "pid",
                   "sequence", "state", "worldSessionId"}
+_APPLIED_FIELDS = {"status", "generation"}
+_APPLIED_STATUSES = {"unavailable", "pending", "applied", "failed"}
 
 
 class _Budget:
@@ -71,11 +73,17 @@ def _owner(directory, budget):
     return row
 
 
-def _run(run):
+def _short_key(run):
     if (not isinstance(run, dict)
             or any(not isinstance(run.get(key), str) or not _ID.fullmatch(run[key])
                    for key in ("runId", "profile"))
-            or type(run.get("slot")) is not int or not 0 <= run["slot"] < MAX_RUNS
+            or type(run.get("slot")) is not int or not 0 <= run["slot"] < MAX_RUNS):
+        return None
+    return run["runId"], run["profile"], run["slot"]
+
+
+def _run(run):
+    if (_short_key(run) is None
             or run.get("stage") != "game" or run.get("processAlive") is not True
             or not leases._windows_identity(run.get("process"))
             or not isinstance(run.get("session"), str) or not _SESSION.fullmatch(run["session"])):
@@ -209,7 +217,9 @@ def _report(binding, process, budget):
     raw = _report_bytes(binding.directory / route.REPORT, budget)
     value = revisions._json(raw)
     info = binding.info
-    if (set(value) != _REPORT_FIELDS or value["format"] != route.REPORT_FORMAT
+    legacy = info["policy"] == route.LEGACY_POLICY
+    fields = _REPORT_FIELDS if legacy else _REPORT_FIELDS | {"appliedResources"}
+    if (set(value) != fields or value["format"] != route._REPORT_FORMATS[info["policy"]]
             or any(value[key] != info[key] for key in ("runId", "profileId", "slot", "snapshotId"))
             or type(value["slot"]) is not int
             or value["nonce"] != binding.nonce
@@ -219,7 +229,27 @@ def _report(binding, process, budget):
             or ((not isinstance(value["worldSessionId"], str) or not _ID.fullmatch(value["worldSessionId"]))
                 if value.get("state") == "open" else value.get("worldSessionId") is not None)):
         raise route._error()
+    if not legacy:
+        resource = value["appliedResources"]
+        if (not isinstance(resource, dict) or set(resource) != _APPLIED_FIELDS
+                or not isinstance(resource["status"], str) or resource["status"] not in _APPLIED_STATUSES
+                or (resource["generation"] is not None if resource["status"] == "unavailable"
+                    else type(resource["generation"]) is not int
+                    or not 1 <= resource["generation"] <= MAX_SEQUENCE)
+                or value["state"] != "open" and resource["status"] != "unavailable"):
+            raise route._error()
     return value
+
+
+def _resources(report):
+    # A legacy producer proves only the world state. It cannot inherit a
+    # resource claim from another report, process or retained revision.
+    return report.get("appliedResources", {"status": "unavailable", "generation": None})
+
+
+def _payload(report):
+    resource = _resources(report)
+    return report["state"], report["worldSessionId"], resource["status"], resource["generation"]
 
 
 def _report_reader(path):
@@ -262,23 +292,61 @@ class _Progress:
     observed: float
     confirmed: bool = False
     invalid: bool = False
+    revision_id: str = ""
+    needs_baseline: bool = False
+    resource_world: str | None = None
+    resource_generation: int | None = None
+    resource_status: str | None = None
+
+    def __post_init__(self):
+        self._advance_resources(self.payload)
+
+    def invalidate_freshness(self):
+        # A failed read is not evidence that the process or immutable binding
+        # changed. Keep sequence taint and terminal resource history while
+        # requiring a new baseline plus later progress before another claim.
+        self.confirmed = False
+        self.needs_baseline = True
+
+    def _advance_resources(self, payload):
+        state, world, status, generation = payload
+        if state != "open":
+            return True
+        if world != self.resource_world:
+            self.resource_world = world
+            self.resource_generation = self.resource_status = None
+        if generation is None:
+            return True
+        # A temporary unavailable observation hides the claim, not the latest
+        # accepted generation. Failed/superseded work cannot become applied
+        # later merely by publishing a higher heartbeat sequence.
+        if self.resource_generation is not None and (
+                generation < self.resource_generation
+                or generation == self.resource_generation
+                and self.resource_status in {"applied", "failed"} and status != self.resource_status):
+            return False
+        self.resource_generation, self.resource_status = generation, status
+        return True
 
     def accept(self, report, now):
         current = report["sequence"]
-        payload = report["state"], report["worldSessionId"]
+        payload = _payload(report)
         if current < self.sequence or current == self.sequence and payload != self.payload:
+            self.invalid = True
+        if not self.invalid and not self._advance_resources(payload):
             self.invalid = True
         if self.invalid:
             return False
         gap = now - self.observed
         self.observed = now
-        if not 0 <= gap <= TTL_SECONDS:
+        if self.needs_baseline or not 0 <= gap <= TTL_SECONDS:
             # An unread report may have been written at any point while this
             # service was not observing. Even a higher sequence is only a new
             # baseline after a long gap, never evidence of a currently ticking
             # client. Rollback taint above deliberately survives this reset.
             self.sequence, self.payload, self.advanced = current, payload, now
             self.confirmed = False
+            self.needs_baseline = False
             return False
         if current > self.sequence:
             self.sequence, self.payload, self.advanced, self.confirmed = current, payload, now, True
@@ -295,6 +363,12 @@ class WorldObservations:
         self._lock = threading.RLock()
         self._cursor = 0
 
+    def _invalidate_freshness(self, key=None):
+        values = self._progress.values() if key is None else (self._progress.get(key),)
+        for value in values:
+            if value is not None:
+                value.invalidate_freshness()
+
     def _owned_agent(self, budget):
         root = Path(route.__file__).absolute().parent.parent
         files = (root / "launcher/execution_world_agent.json", root / route.AGENT_SOURCE)
@@ -304,7 +378,7 @@ class WorldObservations:
             self._agent = None
             self._agent_files = ()
             self._bindings.clear()
-            self._progress.clear()
+            self._invalidate_freshness()
         before = tuple((path, _fingerprint(path)) for path in files)
         # _owned_agent performs its own opens after this boundary. Reserve its
         # fixed maximums, not an earlier mutable stat size.
@@ -344,41 +418,54 @@ class WorldObservations:
         result = {"format": FORMAT, "items": []}
         if not isinstance(active_runs, (list, tuple)):
             self._bindings.clear()
-            self._progress.clear()
+            self._invalidate_freshness()
             return result
-        runs, duplicate = {}, set()
+        runs, duplicate, seen, uncertain = {}, set(), set(), set()
         for value in active_runs[:MAX_RUNS]:
             try:
                 run = _run(value)
-                key = run["runId"], run["profile"], run["slot"]
+                key = _short_key(run)
+                seen.add(_key(run))
                 if key in runs:
                     duplicate.add(key)
                 runs[key] = run
             except (ValueError, TypeError, KeyError):
+                key = _short_key(value)
+                if key is not None:
+                    uncertain.add(key)
                 continue
-        for key in duplicate:
+        for key in duplicate | uncertain:
             runs.pop(key, None)
         wanted = {_key(run) for run in runs.values()}
+        # Ambiguity is not proof that the old child exited. Retain only already
+        # known history, without publishing or creating authority for these
+        # rows. A valid absent/replaced identity is still pruned normally.
+        retained = [key for key in self._progress if key not in wanted
+                    and (key[:3] in uncertain or key[:3] in duplicate and key in seen)]
+        retained = retained[:MAX_RUNS - len(wanted)]
+        history = wanted | set(retained)
         self._bindings = {key: value for key, value in self._bindings.items() if key in wanted}
-        self._progress = {key: value for key, value in self._progress.items() if key in wanted}
+        self._progress = {key: value for key, value in self._progress.items() if key in history}
+        for key in retained:
+            self._invalidate_freshness(key)
         if not runs:
             return result
         try:
             directories = self._directories(set(runs))
         except (OSError, ValueError):
             self._bindings.clear()
-            self._progress.clear()
+            self._invalidate_freshness()
             return result
         if not directories:
             self._bindings.clear()
-            self._progress.clear()
+            self._invalidate_freshness()
             return result
         budget = _Budget()
         try:
             owned_agent = self._owned_agent(budget)
         except (OSError, ValueError, TypeError, KeyError, UnicodeError):
             self._bindings.clear()
-            self._progress.clear()
+            self._invalidate_freshness()
             return result
         ordered = list(runs.items())
         offset = self._cursor % len(ordered)
@@ -397,21 +484,22 @@ class WorldObservations:
                 if binding is not None:
                     if binding.directory != directory or binding.revision_id != owner["revision"]["revisionId"]:
                         self._bindings.pop(key, None)
-                        self._progress.pop(key, None)
+                        self._invalidate_freshness(key)
                         binding = None
                     else:
                         try:
                             binding.check()
                         except (OSError, ValueError):
                             self._bindings.pop(key, None)
-                            self._progress.pop(key, None)
+                            self._invalidate_freshness(key)
                             binding = None
                 if binding is None:
                     binding = _binding(directory, owner, budget, owned_agent)
                     self._bindings[key] = binding
                 info = binding.info
                 item = {"runId": info["runId"], "profileId": info["profileId"], "slot": info["slot"],
-                        "snapshotId": info["snapshotId"], "state": "unavailable", "worldSessionId": None}
+                        "snapshotId": info["snapshotId"], "state": "unavailable", "worldSessionId": None,
+                        "appliedResources": {"status": "unavailable", "generation": None}}
                 result["items"].append(item)
                 report = _report(binding, run["process"], budget)
                 binding.check()
@@ -419,15 +507,16 @@ class WorldObservations:
                     raise route._error()
                 now = time.monotonic()
                 progress = self._progress.get(key)
-                if progress is None:
+                if progress is None or progress.revision_id != binding.revision_id:
                     self._progress[key] = _Progress(report["sequence"],
-                                                   (report["state"], report["worldSessionId"]), now, now)
+                                                   _payload(report), now, now, revision_id=binding.revision_id)
                 elif progress.accept(report, now):
-                    item.update(state=report["state"], worldSessionId=report["worldSessionId"])
+                    item.update(state=report["state"], worldSessionId=report["worldSessionId"],
+                                appliedResources=dict(_resources(report)))
             except lifecycle.OperationCancelled:
                 raise
             except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
                 # An unreadable/changed report must not leave a warm live claim.
-                self._progress.pop(key, None)
+                self._invalidate_freshness(key)
         result["items"].sort(key=lambda row: (row["profileId"], row["slot"], row["runId"]))
         return result

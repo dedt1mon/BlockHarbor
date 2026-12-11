@@ -83,15 +83,17 @@ class PackagedDevelopmentTests(unittest.TestCase):
         self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
         self.assert_runtime_untouched(root)
 
-    def test_owned_datapack_discovery_fixture_restores_all_three_actual_sources(self):
+    def test_owned_resource_fixtures_restore_all_actual_sources(self):
         project = Path(__file__).resolve().parents[1]
         sources = (
             "java/execution_datapack_discovery/probe/blockharbor/discovery/probe/DiscoveryProbe.java",
             "java/execution_datapack_discovery/service/blockharbor/discovery/service/DiscoveryResources.java",
             "java/execution_datapack_discovery/service/module-info.java",
+            "java/execution_resource_reload/probe/blockharbor/reload/probe/ResourceReloadProbe.java",
         )
         self.assertEqual({path.relative_to(project).as_posix()
-                          for path in (project / "java/execution_datapack_discovery").rglob("*.java")},
+                          for folder in ("execution_datapack_discovery", "execution_resource_reload")
+                          for path in (project / "java" / folder).rglob("*.java")},
                          set(sources))
         extra = [(name, (project / name).read_bytes(), stat.S_IFREG | 0o644) for name in sources]
         root, receipt = self.package(extra)
@@ -174,7 +176,14 @@ class PackagedDevelopmentTests(unittest.TestCase):
                  "java/execution_datapack_discovery/../unknown/Source.java",
                  "java/execution_datapack_discovery//Source.java",
                  r"java/execution_datapack_discovery\Source.java",
-                 "java/execution_datapack_discovery/.private/token")
+                 "java/execution_datapack_discovery/.private/token",
+                 "java/execution_resource_reload", "java/execution_resource_reload_other/Source.java",
+                 "java/EXECUTION_RESOURCE_RELOAD/Source.java",
+                 "java/execution_resource_reload/../../main.py",
+                 "java/execution_resource_reload/../unknown/Source.java",
+                 "java/execution_resource_reload//Source.java",
+                 r"java/execution_resource_reload\Source.java",
+                 "java/execution_resource_reload/.private/token")
         for name in names:
             with self.subTest(name=name):
                 root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])

@@ -4,6 +4,50 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Ресурсы мира загружаются": {
+    "en": "Loading world resources",
+    "de": "Weltressourcen werden geladen",
+    "es": "Cargando recursos del mundo",
+    "fr": "Chargement des ressources du monde",
+    "pt-BR": "Carregando recursos do mundo",
+    "pl": "Wczytywanie zasobów świata",
+    "zh-CN": "正在加载世界资源",
+    "ja": "ワールドのリソースを読み込み中",
+    "ar": "جارٍ تحميل موارد العالم"
+  },
+  "Ресурсы мира применены": {
+    "en": "World resources applied",
+    "de": "Weltressourcen angewendet",
+    "es": "Recursos del mundo aplicados",
+    "fr": "Ressources du monde appliquées",
+    "pt-BR": "Recursos do mundo aplicados",
+    "pl": "Zasoby świata zastosowane",
+    "zh-CN": "世界资源已应用",
+    "ja": "ワールドのリソースを適用しました",
+    "ar": "تم تطبيق موارد العالم"
+  },
+  "Ошибка перезагрузки ресурсов мира": {
+    "en": "World resource reload failed",
+    "de": "Neuladen der Weltressourcen fehlgeschlagen",
+    "es": "Error al recargar los recursos del mundo",
+    "fr": "Échec du rechargement des ressources du monde",
+    "pt-BR": "Falha ao recarregar os recursos do mundo",
+    "pl": "Nie udało się ponownie wczytać zasobów świata",
+    "zh-CN": "世界资源重新加载失败",
+    "ja": "ワールドのリソースの再読み込みに失敗しました",
+    "ar": "فشلت إعادة تحميل موارد العالم"
+  },
+  "Применение ресурсов мира не подтверждено": {
+    "en": "World resource application is unconfirmed",
+    "de": "Anwendung der Weltressourcen nicht bestätigt",
+    "es": "La aplicación de los recursos del mundo no está confirmada",
+    "fr": "L’application des ressources du monde n’est pas confirmée",
+    "pt-BR": "A aplicação dos recursos do mundo não está confirmada",
+    "pl": "Zastosowanie zasobów świata nie jest potwierdzone",
+    "zh-CN": "世界资源的应用尚未确认",
+    "ja": "ワールドのリソースの適用は未確認です",
+    "ar": "لم يتم تأكيد تطبيق موارد العالم"
+  },
   "Локальный мир: меню игры": {
     "en": "Local world: game menu",
     "de": "Lokale Welt: Spielmenü",

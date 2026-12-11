@@ -2,20 +2,25 @@
   "file": "bundled/execution/blockharbor-world-observer.jar",
   "format": "BlockHarborExecutionWorldAgent/1",
   "javaRelease": 21,
-  "sha256": "d159a7c445a66f0fab6de5a0fb521761f5a7fb391be35f4f4f44bc8e7749633d",
-  "sha512": "612a8baee6857bd0381633ba398b52f013477e26a2fee541e4c435ff387b52eded6c0719361ae9f7acced615439be5a48d20f914a7aeeeb981db3ab0310ca3c5",
-  "size": 78564,
+  "sha256": "ed275b19b6b56e0fde98db0d59bc741ba7bef97696fc10b8869b2defacbb1ed2",
+  "sha512": "67784a55091226f1b5fb6bcff1b7744059e36a6de2f2ab2ac402f40b090bf42316ac10eebd289483b323752d96e2b9bbbca1eba0dc870f986d6003eb9e4c7dd3",
+  "size": 160092,
   "sourceSha256": {
     "LICENSE": "fb1d7c67a760e58e454ef74bad9e5e7e1cfe1ad396cfbcb6409229e194b9557d",
     "java/execution_world_agent/src/blockharbor/execution/world/WorldObservationAgent.java": "fb75974081cda60705bc6910c62315e705fba4b75c5306c2db5a65b88712cb84",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/ClassPatcher.java": "9aa7e9b8fd20a432cb12f449fe4a5eb4360d16e0cf2c3ab6df4ec15a29c791e0",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/GuardedRead.java": "0114bb9e23b91b4020e06024112795be7380a1c6bf7dea2b5b3d0fd98f01255b",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/ObservedReload.java": "c8ed0ac06d525801263199c05eaf859833ce9f8581d10e52aee35d7f8db9fc2e",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/OriginGuard.java": "56a6f4a58d9f5c78177ba79d030fef2a05ab97174786d043c417ce602d5128bd",
-    "java/execution_world_agent/src/blockharbor/execution/world/bridge/ReportWriter.java": "08fe3f3f62b4244c62ac5348c8dd7193b930ab1d03f7d9aee1ad993fa05cdc7a",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/ReportWriter.java": "831f3bfca18fc84b0beba1be7e66ca933c78da75de8475274ca074a02dcd69bc",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/ResourceHooks.java": "df1c0b9827d94eab2be2dea4eadb486278f1d01b7a65a1aca0e0101187d3ff54",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/ResourceObservation.java": "ac0768c7f5b0dac76312c7c3e8426a4082760488b1aa23d62d2c6c7834cdbb2d",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/ResourcePatcher.java": "f94d621d5d61ed32099bcaf7b4c99d2fffcbbcb1ea6b811ba25134f9efd436bf",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/ResourceState.java": "1bc90ba4d04aafbf63c724625f5b25a419eaa40b5f12a302185cd4bfba2e3be0",
     "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldAccess.java": "dd9e0c52086e0c549eb6cfe9b43cbf2b415d6f2f02902b5b24bc7bebbcd23d33",
-    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldBridge.java": "09435b5c7881ed7fb2ac423e05729aa61edf03aa8cc283bb2f05d9de08dacdfb",
-    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldDescriptor.java": "59ba7635b2dd9329115d18ab71ea2822da2616d39f7451ece32c8b356fbf9435",
-    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldState.java": "0fa8cd6cfa48c44cf24d0a0b0f8fd0e3ee0d9ae34467e5bae30a25b3c08cdf36",
-    "tools/build_execution_world_agent.py": "cc54b37b61baa16bf9d75f39c2f80abaad9fb2d95fb51b9402bbd49d43b8e210"
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldBridge.java": "7e584af39ae421a60dce8a2cb0587e2b67f219a049138c9a3d2c14265b25f337",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldDescriptor.java": "5a9d66a9f055b433d2aa3badbb67dd6ffc689864d22ff6e4012d4913eabba480",
+    "java/execution_world_agent/src/blockharbor/execution/world/bridge/WorldState.java": "4d1d0e896b753ceeb7e4564f0da3c21e59747ec6422a1edfb360fb394738b08b",
+    "tools/build_execution_world_agent.py": "6440c7680e1b32da83a57679a57ec6e551b2221c05905929eceda25c47acbf4c"
   }
 }

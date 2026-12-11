@@ -2880,3 +2880,128 @@ test('all four world labels translate in every supported locale while no world c
     }
   } finally {i18n.setLanguage('ru');}
 });
+
+function resourceEnvelope(status = 'applied', generation = 1, changes = {}) {
+  return {format: 'BlockHarborWorldObservations/2', items: [worldItem(0, {
+    appliedResources: {status, generation}, ...changes})]};
+}
+function resourceHarness() {
+  const h = worldHarness();
+  h.state.runSnapshots.worldObservation = 'neoforge-local-world-v2';
+  h.resource = () => h.run('runWorldAppliedResourcesState(runSnapshotRows()[0])');
+  return h;
+}
+
+test('resource receipts require the matching v2 capability and never grant new claims to legacy v1', async () => {
+  const h = resourceHarness();
+  await h.read(resourceEnvelope());
+  assert.equal(h.value(), 'open'); assert.equal(h.resource(), 'applied');
+  assert.match(h.worldNodes[0].textContent, /Ресурсы мира применены/);
+  await h.poll(worldEnvelope());
+  assert.equal(h.value(), 'unavailable'); assert.equal(h.resource(), null);
+  const legacy = worldHarness();
+  await legacy.read(resourceEnvelope()); assert.equal(legacy.value(), 'unavailable');
+  await legacy.read(worldEnvelope()); assert.equal(legacy.value(), 'open');
+  assert.doesNotMatch(legacy.worldNodes[0].textContent, /ресурс|Ресурс/);
+  await legacy.poll(worldEnvelope([worldItem(0, {appliedResources: {status: 'applied', generation: 1}})]));
+  assert.equal(legacy.value(), 'unavailable');
+});
+
+test('resource schema rejects unsafe generations, wrong state bindings and private or inherited data', () => {
+  const h = resourceHarness();
+  const badResources = [null, [], {}, {status: 'applied', generation: null},
+    ...[0, -1, 0.5, '1', true, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity].map(generation => ({status: 'applied', generation})),
+    {status: 'unavailable', generation: 1}, {status: 'pending', generation: null},
+    {status: 'failed', generation: null}, {status: 'APPLIED', generation: 1},
+    {status: '<img src=x onerror=bad>', generation: 1}, {status: 'applied', generation: 1, worldPath: 'C:/save'},
+    Object.assign(Object.create({generation: 1}), {status: 'applied'})];
+  for (const appliedResources of badResources) {
+    h.context.badResource = resourceEnvelope('applied', 1, {appliedResources});
+    assert.equal(h.run('decodeRunWorldObservations(badResource)'), null, JSON.stringify(appliedResources));
+  }
+  for (const state of ['menu', 'closed', 'unavailable']) {
+    for (const status of ['pending', 'applied', 'failed']) {
+      h.context.badResource = resourceEnvelope(status, 1, {state, worldSessionId: null});
+      assert.equal(h.run('decodeRunWorldObservations(badResource)'), null);
+    }
+    h.context.validResource = resourceEnvelope('unavailable', null, {state, worldSessionId: null});
+    assert.equal(h.run('decodeRunWorldObservations(validResource).size'), 1);
+  }
+  h.context.validResource = resourceEnvelope('applied', Number.MAX_SAFE_INTEGER);
+  assert.equal(h.run('decodeRunWorldObservations(validResource).size'), 1);
+  h.context.badResource = resourceEnvelope(); delete h.context.badResource.items[0].appliedResources;
+  Object.setPrototypeOf(h.context.badResource.items[0], {appliedResources: {status: 'applied', generation: 1}});
+  assert.equal(h.run('decodeRunWorldObservations(badResource)'), null);
+});
+
+test('pending, failed and unavailable resource updates replace applied without changing the open world', async () => {
+  const h = resourceHarness();
+  for (const [status, generation] of [['applied', 1], ['pending', 2], ['failed', 2], ['unavailable', null], ['applied', 3]]) {
+    await h.poll(resourceEnvelope(status, generation));
+    assert.equal(h.value(), 'open'); assert.equal(h.resource(), status);
+    assert.equal(h.worldNodes[0].dataset.resourceState, status);
+    assert.equal(/Ресурсы мира применены/.test(h.worldNodes[0].textContent), status === 'applied');
+    assert.doesNotMatch(h.worldNodes[0].textContent, /generation|worldSession|[a-f0-9]{32}/);
+  }
+  await h.poll(resourceEnvelope('unavailable', null, {state: 'closed', worldSessionId: null}));
+  assert.equal(h.resource(), null); assert.equal(h.worldNodes[0].dataset.resourceState, undefined);
+  assert.doesNotMatch(h.worldNodes[0].textContent, /ресурс|Ресурс/);
+  assert.equal(h.requests.filter(item => item.data).length, 0);
+});
+
+test('resource evidence is copied at receipt and later payload mutation cannot publish applied', async () => {
+  const h = resourceHarness(), payload = resourceEnvelope('pending', 1);
+  await h.read(payload);
+  payload.items[0].appliedResources.status = 'applied';
+  payload.items[0].appliedResources.generation = 2;
+  h.run('updateRunWorldObservationLines()');
+  assert.equal(h.resource(), 'pending');
+  assert.doesNotMatch(h.worldNodes[0].textContent, /Ресурсы мира применены/);
+});
+
+test('late applied responses cannot replace a current failure, reopened world or expired resource lease', async () => {
+  const h = resourceHarness();
+  await h.read(resourceEnvelope());
+  const old = h.startPoll();
+  await h.read(resourceEnvelope('failed', 2));
+  old.request.resolve({busy: false, worldObservations: resourceEnvelope('applied', 1)}); await old.task;
+  assert.equal(h.resource(), 'failed');
+  await h.read(resourceEnvelope('unavailable', null, {state: 'closed', worldSessionId: null}));
+  await h.read(resourceEnvelope('pending', 1, {worldSessionId: 'e'.repeat(32)}));
+  assert.equal(h.resource(), 'pending');
+  h.advance(5000);
+  assert.equal(h.value(), 'unavailable'); assert.equal(h.resource(), null);
+  assert.equal(h.worldNodes[0].dataset.resourceState, undefined);
+  assert.doesNotMatch(h.worldNodes[0].textContent, /Ресурсы мира применены/);
+});
+
+test('applied resource labels stay bound to the exact run and preserve unsupported capture actions', async () => {
+  for (const changes of [{runId: ids[1]}, {profileId: profiles[1]}, {slot: 1}, {snapshotId: hashes[1]}]) {
+    const h = resourceHarness(); await h.read(resourceEnvelope('applied', 1, changes));
+    assert.equal(h.resource(), null);
+    assert.doesNotMatch(h.run('runSnapshotsPanel()'), /Ресурсы мира применены/);
+  }
+  const h = resourceHarness(); h.state.runSnapshots.preparation = 'local-copy-v1';
+  h.state.runSnapshots.runs[0].runtime.loader = 'fabric';
+  await h.read(resourceEnvelope());
+  assert.equal(h.resource(), null);
+  const markup = h.run('runSnapshotsPanel()');
+  assert.match(markup, /Зафиксировано перед запуском/); assert.match(markup, /data-run-snapshot-copy=/);
+  assert.doesNotMatch(markup, /Ресурсы мира применены/);
+});
+
+test('resource labels translate in every supported locale without exposing generation or world data', async () => {
+  const h = resourceHarness();
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      for (const status of ['unavailable', 'pending', 'applied', 'failed']) {
+        await h.read(resourceEnvelope(status, status === 'unavailable' ? null : 123456789), {language: code});
+        const text = h.worldNodes[0].textContent;
+        assert.ok(text.length > 0);
+        assert.doesNotMatch(text, /123456789|[a-f0-9]{32}|generation/);
+        if (code !== 'ru') assert.doesNotMatch(text, /[А-Яа-яЁё]/, code);
+      }
+    }
+  } finally {i18n.setLanguage('ru');}
+});

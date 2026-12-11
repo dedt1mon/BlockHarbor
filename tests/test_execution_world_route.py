@@ -67,11 +67,13 @@ class WorldFixture(unittest.TestCase):
     def report(self, revision, *, sequence=1, state="menu", world=None, **changes):
         info = revision.manifest["worldObservation"]
         config = (revision.directory / "inputs" / route.CONFIG).read_bytes()
-        value = {"format": route.REPORT_FORMAT, "runId": info["runId"], "profileId": info["profileId"],
+        value = {"format": route._REPORT_FORMATS[info["policy"]], "runId": info["runId"], "profileId": info["profileId"],
                  "slot": info["slot"], "snapshotId": info["snapshotId"],
                  "nonce": route.decode_config(revision.directory, config, info),
                  "pid": self.active["process"]["pid"], "sequence": sequence,
                  "state": state, "worldSessionId": world}
+        if info["policy"] != route.LEGACY_POLICY:
+            value["appliedResources"] = {"status": "unavailable", "generation": None}
         value.update(changes)
         path = revision.directory / route.REPORT
         temporary = path.with_name(path.name + ".test-tmp")
@@ -123,7 +125,23 @@ class WorldRouteTests(WorldFixture):
                 self.assertEqual(info[digest], rows[info[name]]["sha256"])
         config = (revision.directory / "inputs" / route.CONFIG).read_bytes()
         self.assertEqual(len(config.decode("ascii").split("\n")), 16)
+        self.assertEqual(config.splitlines()[0], b"BlockHarborExecutionWorld/2")
         self.assertEqual(config.splitlines()[-1].split(b"=", 1)[0], b"report")
+
+    def test_legacy_and_current_policy_require_their_exact_descriptor_version(self):
+        revision = self.prepare()
+        info = revision.manifest["worldObservation"]
+        current = (revision.directory / "inputs" / route.CONFIG).read_bytes()
+        legacy = current.replace(b"BlockHarborExecutionWorld/2\n", b"BlockHarborExecutionWorld/1\n", 1)
+        legacy_info = {**info, "policy": route.LEGACY_POLICY}
+        self.assertEqual(route.decode_config(revision.directory, current, info),
+                         route.decode_config(revision.directory, legacy, legacy_info))
+        for raw, selected in ((legacy, info), (current, legacy_info)):
+            with self.subTest(policy=selected["policy"]), self.assertRaises(ValueError):
+                route.decode_config(revision.directory, raw, selected)
+        for policy in ("neoforge-local-world-v3", None, [], 2):
+            with self.subTest(policy=policy), self.assertRaises(ValueError):
+                route._info({**info, "policy": policy})
 
     def test_default_revision_does_not_add_observer(self):
         revision = self.prepare(observe_world=False)
@@ -262,12 +280,17 @@ class WorldAgentInventoryTests(unittest.TestCase):
         service = observations.WorldObservations(self.root)
         old = service._owned_agent(observations._Budget())
         service._bindings["old"] = object()
-        service._progress["old"] = object()
+        history = observations._Progress(2, ("open", "d" * 32, "failed", 7), 100.0, 100.0,
+                                         confirmed=True, revision_id="f" * 64)
+        service._progress["old"] = history
         self.write_agent(b"new independently checked owned observer")
         new = service._owned_agent(observations._Budget())
         self.assertNotEqual(new, old)
         self.assertEqual(service._bindings, {})
-        self.assertEqual(service._progress, {})
+        self.assertIs(service._progress["old"], history)
+        self.assertFalse(history.confirmed)
+        self.assertTrue(history.needs_baseline)
+        self.assertEqual((history.resource_generation, history.resource_status), (7, "failed"))
 
     def test_read_growth_cannot_exceed_the_initial_budget_reservation(self):
         path = self.root / "growing-file"

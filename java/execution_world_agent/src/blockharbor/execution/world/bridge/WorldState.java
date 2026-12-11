@@ -56,7 +56,17 @@ public final class WorldState {
         return new Snapshot(state, state.equals("open") ? session : null);
     }
 
-    public record Snapshot(String state, String worldSessionId) { }
+    /** Only the existing local-world authority supplies this private identity. */
+    public synchronized Binding binding() {
+        return state.equals("open") ? new Binding(server, session) : new Binding(null, null);
+    }
+
+    public record Binding(Object server, String worldSessionId) { }
+    public record Snapshot(String state, String worldSessionId, ResourceState.Snapshot appliedResources) {
+        public Snapshot(String state, String worldSessionId) {
+            this(state, worldSessionId, ResourceState.UNAVAILABLE);
+        }
+    }
     public record View(boolean title, Object level, Object player, Object playerLevel,
                        Object listener, Object playerListener, Object connection, Object server,
                        boolean local, boolean connected) { }

@@ -798,7 +798,7 @@ function runSnapshotRows() {
   });
 }
 function hasRunWorldObservations() {
-  return hasRunSnapshots() && state.runSnapshots.worldObservation === "neoforge-local-world-v1";
+  return hasRunSnapshots() && ["neoforge-local-world-v1", "neoforge-local-world-v2"].includes(state.runSnapshots.worldObservation);
 }
 function runWorldObservationNow() {
   // An unavailable monotonic clock cannot establish a fresh observation.
@@ -810,18 +810,29 @@ function beginRunWorldObservationRequest() {
 function decodeRunWorldObservations(value) {
   const object = item => item && typeof item === "object" && !Array.isArray(item);
   const hex = (item, size) => typeof item === "string" && new RegExp("^[a-f0-9]{" + size + "}$").test(item);
+  const resources = state?.runSnapshots?.worldObservation === "neoforge-local-world-v2";
+  const format = resources ? "BlockHarborWorldObservations/2" : "BlockHarborWorldObservations/1";
   if (!object(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value, "format") || !Object.hasOwn(value, "items") ||
-      value.format !== "BlockHarborWorldObservations/1" ||
+      !hasRunWorldObservations() || value.format !== format ||
       !Array.isArray(value.items) || value.items.length > 128) return null;
   const items = new Map();
   for (const item of value.items) {
-    if (!object(item) || Object.keys(item).length !== 6 ||
+    if (!object(item) || Object.keys(item).length !== (resources ? 7 : 6) ||
         !["runId", "profileId", "slot", "snapshotId", "state", "worldSessionId"].every(key => Object.hasOwn(item, key)) ||
         !hex(item.runId, 32) || !hex(item.profileId, 32) ||
         !hex(item.snapshotId, 64) || !Number.isInteger(item.slot) || item.slot < 0 || item.slot > 127 ||
         !["menu", "open", "closed", "unavailable"].includes(item.state) || items.has(item.runId) ||
         (item.state === "open" ? !hex(item.worldSessionId, 32) : item.worldSessionId !== null)) return null;
-    items.set(item.runId, {...item});
+    if (resources) {
+      const applied = item.appliedResources;
+      if (!Object.hasOwn(item, "appliedResources") || !object(applied) || Object.keys(applied).length !== 2 ||
+          !["status", "generation"].every(key => Object.hasOwn(applied, key)) ||
+          !["unavailable", "pending", "applied", "failed"].includes(applied.status) ||
+          (applied.status === "unavailable" ? applied.generation !== null :
+            !Number.isSafeInteger(applied.generation) || applied.generation < 1) ||
+          (item.state !== "open" && applied.status !== "unavailable")) return null;
+      items.set(item.runId, {...item, appliedResources: {...applied}});
+    } else items.set(item.runId, {...item});
   }
   return items;
 }
@@ -874,37 +885,56 @@ function runWorldObservationBinding(row) {
   return row.profile + ":" + row.slot + ":" +
     (typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId) ? row.snapshotId : "");
 }
-function runWorldObservationState(row) {
+function runWorldObservationItem(row) {
   const lease = runWorldObservationLease, now = runWorldObservationNow();
   if (!hasRunWorldObservations() || document.hidden || !row || !lease || !Number.isFinite(now) ||
       now < lease.started || now >= lease.expires || row.capture !== "captured-before-start" ||
       row.runtime?.minecraft !== "1.21.1" || row.runtime?.loader !== "neoforge" || row.runtime?.loaderVersion !== "21.1.267")
-    return "unavailable";
+    return null;
   const item = lease.items.get(row.runId);
   return item && item.profileId === row.profile && item.slot === row.slot && item.snapshotId === row.snapshotId
-    ? item.state : "unavailable";
+    ? item : null;
 }
-function runWorldObservationText(value) {
+function runWorldObservationState(row) {
+  return runWorldObservationItem(row)?.state ?? "unavailable";
+}
+function runWorldAppliedResourcesState(row) {
+  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v2") return null;
+  const item = runWorldObservationItem(row);
+  return item?.state === "open" ? item.appliedResources?.status ?? "unavailable" : null;
+}
+function runWorldAppliedResourcesText(value) {
+  if (value === "pending") return bhAppText("Ресурсы мира загружаются");
+  if (value === "applied") return bhAppText("Ресурсы мира применены");
+  if (value === "failed") return bhAppText("Ошибка перезагрузки ресурсов мира");
+  return bhAppText("Применение ресурсов мира не подтверждено");
+}
+function runWorldObservationText(value, resources = null) {
   if (value === "menu") return bhAppText("Локальный мир: меню игры");
-  if (value === "open") return bhAppText("Локальный мир открыт");
+  if (value === "open") return bhAppText("Локальный мир открыт") +
+    (resources === null ? "" : " · " + runWorldAppliedResourcesText(resources));
   if (value === "closed") return bhAppText("Локальный мир закрыт");
   return bhAppText("Наблюдение локального мира недоступно");
 }
 function runWorldObservationMarkup(row) {
   if (!hasRunWorldObservations()) return "";
-  const value = runWorldObservationState(row);
+  const value = runWorldObservationState(row), resources = runWorldAppliedResourcesState(row);
   return '<p data-run-world="' + row.runId + '" data-run-world-binding="' + runWorldObservationBinding(row) +
-    '" data-world-state="' + value + '" role="status">' + esc(runWorldObservationText(value)) + '</p>';
+    '" data-world-state="' + value + '"' + (resources === null ? '' : ' data-resource-state="' + resources + '"') +
+    ' role="status">' + esc(runWorldObservationText(value, resources)) + '</p>';
 }
 function updateRunWorldObservationLines() {
   const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
   for (const node of document.querySelectorAll('[data-run-world]')) {
     const row = rows.get(node.dataset.runWorld);
-    const value = row && node.dataset.runWorldBinding === runWorldObservationBinding(row)
-      ? runWorldObservationState(row) : "unavailable";
-    const text = runWorldObservationText(value);
+    const bound = row && node.dataset.runWorldBinding === runWorldObservationBinding(row);
+    const value = bound ? runWorldObservationState(row) : "unavailable";
+    const resources = bound ? runWorldAppliedResourcesState(row) : null;
+    const text = runWorldObservationText(value, resources);
     node.hidden = !hasRunWorldObservations();
     if (node.dataset.worldState !== value) node.dataset.worldState = value;
+    if (resources === null) delete node.dataset.resourceState;
+    else if (node.dataset.resourceState !== resources) node.dataset.resourceState = resources;
     if (node.textContent !== text) node.textContent = text;
   }
 }

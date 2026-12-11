@@ -82,12 +82,28 @@ class ExecutionWorldAgentSourceTests(unittest.TestCase):
         with patch.object(verifier, "MAX_ARCHIVE", 16):
             with self.assertRaisesRegex(ValueError, "Invalid"):
                 self.compare()
-        self.write(self.bundled, {f"owned/{index}.class": b"" for index in range(65)})
+        self.write(self.bundled, {f"owned/{index}.class": b"" for index in range(verifier.MAX_MEMBERS + 1)})
         with self.assertRaisesRegex(ValueError, "size"):
             self.compare()
         self.bundled.write_bytes(b"")
         with self.assertRaisesRegex(ValueError, "Invalid"):
             self.compare()
+
+    def test_actual_bundled_observer_fits_its_reviewed_finite_member_bound(self):
+        # Exercise the actual CI archive reader, not only the builder or a
+        # two-member mock. The /5 observer added classes past the old bound.
+        members = verifier.archive_members(builder.ARTIFACT)
+        self.assertEqual(len(members), 68)
+        self.assertEqual(sum(name.endswith(".class") for name in members), 66)
+        self.assertEqual({name for name in members if not name.endswith(".class")},
+                         {"META-INF/MANIFEST.MF", "META-INF/LICENSE"})
+        self.assertEqual(verifier.MAX_MEMBERS, 68)
+        self.assertLessEqual(sum(map(len, members.values())), verifier.MAX_ARCHIVE)
+        self.bundled.write_bytes(builder.ARTIFACT.read_bytes())
+        with ZipFile(self.bundled, "a") as archive:
+            archive.writestr("unexpected-extra-resource", b"extra")
+        with self.assertRaisesRegex(ValueError, "size"):
+            verifier.archive_members(self.bundled)
 
     def test_missing_classes_wrong_java_version_and_late_attach_manifest_are_rejected(self):
         name = "blockharbor/execution/world/OwnedFixture.class"

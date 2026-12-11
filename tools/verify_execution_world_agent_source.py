@@ -26,6 +26,10 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 MAX_ARCHIVE = 1024 * 1024
 MAX_METADATA = 16384
+# The reviewed /5 observer contains 66 compiled classes plus its manifest and
+# license. This is only an intake bound: every member and the complete archive
+# must still equal the independently rebuilt owned sources below.
+MAX_MEMBERS = 68
 
 
 def archive_members(path):
@@ -35,7 +39,7 @@ def archive_members(path):
     members, folded = {}, set()
     with ZipFile(path) as archive:
         infos = archive.infolist()
-        if not 1 <= len(infos) <= 64 or sum(info.file_size for info in infos) > MAX_ARCHIVE:
+        if not 1 <= len(infos) <= MAX_MEMBERS or sum(info.file_size for info in infos) > MAX_ARCHIVE:
             raise ValueError("Unexpected execution world observer JAR size")
         for info in infos:
             name = info.filename

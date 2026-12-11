@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // The language flag changes presentation only. It never selects a data path,
 // skips a guard, or changes the meaning of a cleanup result. Low-level Windows
 // and filesystem diagnostic details retain their original text for support.
@@ -91,10 +93,14 @@ var cleanupTranslations = map[string]cleanupCopy{
 }
 
 func cleanupLanguage(language string) cleanupCopy {
-	if messages, ok := cleanupTranslations[language]; ok {
-		return messages
+	messages, ok := cleanupTranslations[language]
+	if !ok {
+		messages = cleanupTranslations["en"]
 	}
-	return cleanupTranslations["en"]
+	for _, value := range []*string{&messages.title, &messages.invalid, &messages.notStarted, &messages.partial, &messages.guidance, &messages.details} {
+		*value = strings.ReplaceAll(*value, "BlockHarbor", productDisplayName)
+	}
+	return messages
 }
 
 func cleanupMessageFlags(errorMessage bool, language string) uintptr {

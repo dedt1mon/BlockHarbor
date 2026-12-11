@@ -1,0 +1,270 @@
+{
+  "format": "BlockHarborExecutionModLibraries/1",
+  "runtime": {
+    "minecraft": "1.21.1",
+    "loader": "neoforge",
+    "loaderVersion": "21.1.267",
+    "installedId": "neoforge-21.1.267"
+  },
+  "provenance": {
+    "minecraft": {
+      "url": "https://piston-meta.mojang.com/v1/packages/4ff15ed09cdf54e6fc68fed9f24ac0b6a5cad437/1.21.1.json",
+      "sha1": "4ff15ed09cdf54e6fc68fed9f24ac0b6a5cad437",
+      "sha256": "41ffb7479ad33680d8c0f0bdba31c45cd0ab418cf6bfa91cce07f5497866abf1",
+      "size": 38472
+    },
+    "neoforge": {
+      "installerSha256": "25bbe66e82205abeccdfd23bdac61e6a8e9ff1333885f3c9f31d392a5ec97e60",
+      "member": "version.json",
+      "memberSha256": "cba7cf63090340ba32670ac337652581a031168effee00b4a629039484ebfd34"
+    }
+  },
+  "files": [
+    {
+      "path": "libraries/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
+      "size": 283367,
+      "sha1": "b3add478d4382b78ea20b1671390a858002feb6c",
+      "sha256": "4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593"
+    },
+    {
+      "path": "libraries/commons-io/commons-io/2.15.1/commons-io-2.15.1.jar",
+      "size": 501218,
+      "sha1": "f11560da189ab563a5c8e351941415430e9304ea",
+      "sha256": "a58af12ee1b68cfd2ebb0c27caef164f084381a00ec81a48cc275fd7ea54e154"
+    },
+    {
+      "path": "libraries/org/apache/commons/commons-compress/1.26.0/commons-compress-1.26.0.jar",
+      "size": 1078328,
+      "sha1": "659feffdd12280201c8aacb8f7be94f9a883c824",
+      "sha256": "051aceb8bbcc62d0f5b2b8ac72c53767f9c59bfbd050151e65bef6f51c8ed9c9"
+    },
+    {
+      "path": "libraries/org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.jar",
+      "size": 657952,
+      "sha1": "1ed471194b02f2c6cb734a0cd6f6f107c673afae",
+      "sha256": "7b96bf3ee68949abb5bc465559ac270e0551596fa34523fddf890ec418dde13c"
+    },
+    {
+      "path": "libraries/org/apache/logging/log4j/log4j-api/2.22.1/log4j-api-2.22.1.jar",
+      "size": 335001,
+      "sha1": "bea6fede6328fabafd7e68363161a7ea6605abd1",
+      "sha256": "5d7beae7ff15d8516d6517121d7f12a79a6ac180df64b5fcec55d5be21056e53"
+    },
+    {
+      "path": "libraries/org/apache/logging/log4j/log4j-core/2.22.1/log4j-core-2.22.1.jar",
+      "size": 1900022,
+      "sha1": "7183a25510a02ad00cc6a95d3b3d2a7d3c5a8dc4",
+      "sha256": "46dccecac556623d8e2ce8648496824a82951d139062a4e61148aff1a25ed18d"
+    },
+    {
+      "path": "libraries/org/apache/logging/log4j/log4j-slf4j2-impl/2.22.1/log4j-slf4j2-impl-2.22.1.jar",
+      "size": 27364,
+      "sha1": "d7e6693c2606cb7e7335047d7bb96dec52db5665",
+      "sha256": "1920cd69d8682c7ef249bb407a3d0685723aa1785867cf4c53258da6bf14da97"
+    },
+    {
+      "path": "libraries/org/joml/joml/1.10.5/joml-1.10.5.jar",
+      "size": 712082,
+      "sha1": "22566d58af70ad3d72308bab63b8339906deb649",
+      "sha256": "cac9f22f83a7aa33eebda73c16ff5261e3cb4911b6bafcf4c79ea486099d0c9a"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-windows-arm64.jar",
+      "size": 886068,
+      "sha1": "82028265a0a2ff33523ca75137ada7dc176e5210",
+      "sha256": "b589983ec143ff09acd8d9a215b4ef3f80750855646c1b96279066ea5e44f40c"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-windows-x86.jar",
+      "size": 877480,
+      "sha1": "15a8c1de7f51d07a92eae7ce1222557073a0c0c3",
+      "sha256": "75a798a5f492e1376d05dc637a9105198e71d06f38a11e9bce1c5072e0d60b3a"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-windows.jar",
+      "size": 1035586,
+      "sha1": "81091b006dbb43fab04c8c638e9ac87c51b4096d",
+      "sha256": "022e59514b1ecb45249413ae62ad094971d7ac88c0dce9a32c627d06a3c01a1f"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3.jar",
+      "size": 450896,
+      "sha1": "a0db6c84a8becc8ca05f9dbfa985edc348a824c7",
+      "sha256": "e1a7ab07106349d9a8a68f6860b7b73b353c502b81e662aca77f931c6fdd3de8"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-windows-arm64.jar",
+      "size": 141970,
+      "sha1": "f27018dc74f6289574502b46cce55d52817554e2",
+      "sha256": "70ca9db0d2764cb9dbc8fb5fd425318c5af597173b134d03259e2030652e94b5"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-windows-x86.jar",
+      "size": 157123,
+      "sha1": "32334f3fd5270a59bad9939a93115acb6de36dcf",
+      "sha256": "9646555d405f0d2a3a9576b506f57c1632af64f69a8ae58cb0448ae04a9c7824"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-windows.jar",
+      "size": 166368,
+      "sha1": "e449e28b4891fc423c54c85fbc5bb0b9efece67a",
+      "sha256": "98155b451dfc6f585089dec77a12f9c05789c4dceb8da472f9d308160101a70d"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar",
+      "size": 135546,
+      "sha1": "efa1eb78c5ccd840e9f329717109b5e892d72f8e",
+      "sha256": "bedc757fd2b1b255146db26b74b9cbd1fcf5644b89b47b104fa721c741604259"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-windows-arm64.jar",
+      "size": 154415,
+      "sha1": "ba1f3fed0ee4be0217eaa41c5bbfb4b9b1383c33",
+      "sha256": "1f204ace18e3512765003d83b9a853856f65dda70b63b9722638483f2d5d34c2"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-windows-x86.jar",
+      "size": 148612,
+      "sha1": "f6063b6e0f23be483c5c88d84ce51b39dc69126c",
+      "sha256": "d9b4e06e2a84205583fb05440d2238385a91cb01a060ddb1d376223ae225f14a"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3-natives-windows.jar",
+      "size": 180344,
+      "sha1": "426222fc027602a5f21b9c0fe79cde6a4c7a011f",
+      "sha256": "9949c8e49998bd0c878d842884011f1383e2851005091e0b2bcf7b7671b848eb"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar",
+      "size": 43896,
+      "sha1": "b543467b7ff3c6920539a88ee602d34098628be5",
+      "sha256": "e99e31269e6678a4bfc62ef24c50a481c01cbdd004861ece9a59ba12768c6516"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-windows-arm64.jar",
+      "size": 630410,
+      "sha1": "8e0615235116b9e4160dfe87bec90f5f6378bf72",
+      "sha256": "875f81451731df2cac48bbe3c4559834a94d36fc15f461c933e4d4acdd2f1f26"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-windows-x86.jar",
+      "size": 638424,
+      "sha1": "87b8d5050e3adb46bb58fe1cb2669a4a48fce10d",
+      "sha256": "852ca4e36b1fdfdd3efb6ce42f08b7d0f957b04c4bcfbd78057b0c799f399231"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3-natives-windows.jar",
+      "size": 698720,
+      "sha1": "cf83862ae95d98496b26915024c7e666d8ab1c8f",
+      "sha256": "e3da7c3db25c81db8d425ef1e3dbfa15000b040d669f008b0813c94333ac96c8"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-openal/3.3.3/lwjgl-openal-3.3.3.jar",
+      "size": 110586,
+      "sha1": "daada81ceb5fc0c291fbfdd4433cb8d9423577f2",
+      "sha256": "ae0e82767cacf08921f578fba9d84753ddeb00ceada0510a2b4a882be28fbf95"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-windows-arm64.jar",
+      "size": 83095,
+      "sha1": "65e956d3735a1abdc82eff4baec1b61174697d4b",
+      "sha256": "68c8dbc41436e421ff0b3927e62d2aa533552d8f02d73de3fd928d7a51fd797a"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-windows-x86.jar",
+      "size": 88612,
+      "sha1": "0d32d833dcaa2f355a886eaf21f0408b5f03241d",
+      "sha256": "9d99d203de4e31286cae753a1dfb981367c93734f1944644ba71be521b3af2cc"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3-natives-windows.jar",
+      "size": 101535,
+      "sha1": "e6c1eec8be8a71951b830a4d69efc01c6531900c",
+      "sha256": "f45e5f60596b03b2e3d8b98a123c855ebd0b5154c8155dc2a56b890ccc907477"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar",
+      "size": 929192,
+      "sha1": "02f6b0147078396a58979125a4c947664e98293a",
+      "sha256": "5062da750e5f7ec89e27e8b67b7d40fa8c4b16890159e35f828116ce6c8eca1e"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-windows-arm64.jar",
+      "size": 219511,
+      "sha1": "a584ab44de569708871f0a79561f4d8c37487f2c",
+      "sha256": "3d1454dfbad9e1b8a7da25e2928c16a4a63a14050b27da1912c3be0c60b02e7c"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-windows-x86.jar",
+      "size": 227800,
+      "sha1": "b5c874687b9aac1a936501d4ed2c49567fd1b575",
+      "sha256": "46424e45459733b26c4a7b0dd2695209cb6938dafa3a9012c6a5682c94a2c40e"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3-natives-windows.jar",
+      "size": 261297,
+      "sha1": "1d9facdf6541de114b0f963be33505b7679c78cb",
+      "sha256": "d12ab866fe1169e924ac5b4d6bb7767ae7842a9fc8652798682c0069bb73fcf2"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-stb/3.3.3/lwjgl-stb-3.3.3.jar",
+      "size": 120283,
+      "sha1": "25dd6161988d7e65f71d5065c99902402ee32746",
+      "sha256": "0cff7aa46ea9d70fcc20857015293ea80fbf21adcac34600c84da9b81a44ca93"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-windows-arm64.jar",
+      "size": 110867,
+      "sha1": "a88c494f3006eb91a7433b12a3a55a9a6c20788b",
+      "sha256": "71076fc5c01788577719f4b1983473026b2eb8cbb02d3dc736f8b5724a49fd8c"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-windows-x86.jar",
+      "size": 111797,
+      "sha1": "c336c84ee88cccb495c6ffa112395509e7378e8a",
+      "sha256": "43c9264f0661087b06ae29d78aab98121dfad69efe3202424e3419738d5e9994"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3-natives-windows.jar",
+      "size": 130253,
+      "sha1": "a6697981b0449a5087c1d546fc08b4f73e8f98c9",
+      "sha256": "02285911f1c881735fa4d0eb141ffeaafd9a2bb9349d98f7c1fb8a9cb49c0f58"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl-tinyfd/3.3.3/lwjgl-tinyfd-3.3.3.jar",
+      "size": 13400,
+      "sha1": "82d755ca94b102e9ca77283b9e2dc46d1b15fbe5",
+      "sha256": "ee0515054ee19a3f4088426fee9d879eb2ee657b07e5064e4e2c851f6adcf14b"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows-arm64.jar",
+      "size": 133378,
+      "sha1": "e9aca8c5479b520a2a7f0d542a118140e812c5e8",
+      "sha256": "d35582ca7edff59d4a5c8f4a0edec779caea4ca8e26c9aff8244710049bb4350"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows-x86.jar",
+      "size": 139653,
+      "sha1": "9e670718e050aeaeea0c2d5b907cffb142f2e58f",
+      "sha256": "22a22338262554eb5e133c8441deeedac84da082eb3bac84d032da4faf369749"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar",
+      "size": 165442,
+      "sha1": "a5ed18a2b82fc91b81f40d717cb1f64c9dcb0540",
+      "sha256": "5ee63a19187efe5bb8747fd24f7b13257db348df5ad641113a3695e43f213959"
+    },
+    {
+      "path": "libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+      "size": 785029,
+      "sha1": "29589b5f87ed335a6c7e7ee6a5775f81f97ecb84",
+      "sha256": "dc9c7b2d48e8396d68895f8902ffa01e46253de44dfe927533ff09457ebfeec4"
+    },
+    {
+      "path": "libraries/org/slf4j/slf4j-api/2.0.9/slf4j-api-2.0.9.jar",
+      "size": 64579,
+      "sha1": "7cf2726fdcfbc8610f9a71fb3ed639871f315340",
+      "sha256": "0818930dc8d7debb403204611691da58e49d42c50b6ffcfdce02dadb7c3c2b6c"
+    }
+  ]
+}

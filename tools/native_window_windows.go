@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	windowClass     = "BlockHarborWindow"
-	windowTitle     = "BlockHarbor"
+	windowClass     = productWindowClass
+	windowTitle     = productDisplayName
 	wmCreate        = 0x0001
 	wmDestroy       = 0x0002
 	wmMove          = 0x0003
@@ -903,7 +903,7 @@ func runHost() int {
 	} // COINIT_APARTMENTTHREADED
 	defer coUninitialize.Call()
 	setDPIAwareness.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
-	appID := wide("BlockHarbor.Launcher")
+	appID := wide(productAppUserModelID)
 	setAppID.Call(uintptr(unsafe.Pointer(&appID[0])))
 	h := &host{address: address, profile: profile, diagnostics: diagnostics}
 	activeHost = h

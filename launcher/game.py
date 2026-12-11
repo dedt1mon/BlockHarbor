@@ -18,6 +18,7 @@ import time
 import webbrowser
 import zipfile
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -142,6 +143,69 @@ def _record(instance: Path) -> dict:
     if not isinstance(data, dict):
         raise ValueError("Повреждена запись об установке сборки.")
     return data
+
+
+@dataclass(frozen=True)
+class PreparedLaunch:
+    """One completed installation choice shared by cosmetics and Java startup.
+
+    This freezes identities, not the mutable game/cache files. Only the small
+    runtime_identity() projection belongs in a captured run manifest; paths and
+    launch credentials must never be added to that projection.
+    """
+
+    cache: Path
+    instance: Path
+    installed: str
+    version: str
+    loader: str
+    loader_version: str | None
+    java: str | None = None
+    cleanroom_recipe: str | None = None
+    java_version: str | None = None
+
+    def runtime_identity(self) -> dict:
+        return {
+            "minecraft": self.version,
+            "loader": self.loader,
+            "loaderVersion": self.loader_version,
+            "installedId": self.installed,
+        }
+
+
+def prepare_launch(
+    cache: Path,
+    instance: Path,
+    *,
+    expected_installed: str,
+    expected_version: str,
+    expected_loader: str,
+) -> PreparedLaunch:
+    """Read the exact completed install once, without consulting a catalogue."""
+    lifecycle.check()
+    cache, instance = Path(cache).resolve(), Path(instance).resolve()
+    installed, version = _version_id(expected_installed), _version_id(expected_version)
+    if not isinstance(expected_loader, str) or expected_loader not in LOADERS:
+        raise ValueError("Неизвестный загрузчик подготовленной сборки.")
+    loader = _check(version, expected_loader)
+    record = _record(instance)
+    if (record.get("cache") != str(cache) or record.get("id") != installed
+            or record.get("version") != version or record.get("loader") != loader):
+        raise ValueError("Запись подготовленной сборки изменилась. Повтори запуск Minecraft.")
+    pin = record.get("loader_version")
+    if pin is not None:
+        # A missing pin remains explicit incomplete evidence. Never replace it
+        # with a planned or current catalogue version when describing a run.
+        _version_id(pin)
+    java = record.get("java")
+    if java is not None and (not isinstance(java, str) or not java or len(java) > 32768
+                             or any(ord(char) < 32 for char in java)):
+        raise ValueError("Некорректный путь Java в подготовленной сборке.")
+    recipe, java_version = record.get("cleanroomRecipe"), record.get("javaVersion")
+    for value in (recipe, java_version):
+        if value is not None:
+            _version_id(value)
+    return PreparedLaunch(cache, instance, installed, version, loader, pin, java, recipe, java_version)
 
 
 def _manifest_path(cache: Path, version: str) -> Path:
@@ -779,6 +843,20 @@ def _install_forge(provider, version, coordinate, cache, java, callbacks, metada
     raise AssertionError("unreachable")
 
 
+def _required_install_pin(loader: str, value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = _version_id(value)
+    if loader not in {*META, "forge", "neoforge"}:
+        raise ValueError("Закреплённая версия поддерживается только для Fabric, Quilt, Forge и NeoForge.")
+    return value
+
+
+def _require_install_identity(required, pin, installed, expected) -> None:
+    if required is not None and (pin != required or installed != expected):
+        raise ValueError("Метаданные загрузчика не совпали с выбранной версией.")
+
+
 def _install(
     version: str,
     loader: str,
@@ -786,16 +864,24 @@ def _install(
     instance: Path,
     status: Status,
     official: bool,
+    *,
+    required_loader_version: str | None = None,
 ) -> str:
+    required = _required_install_pin(loader, required_loader_version)
     preparation.cleanup_interrupted_downloads(cache)
     previous = _record(instance)
     same = previous.get("version") == version and previous.get("loader") == loader
+    # An explicitly selected recipe is independent of a missing or modified
+    # instance stamp. Only the legacy path may choose a planned/catalogue pin.
     pin = previous.get("loader_version") if same else None
+    if required is not None:
+        pin = required
     if not pin:
         pin = builtin_mods.planned_pin(instance, version, loader)
     pinned = bool(pin)
     callbacks = _callback(status)
     installed = version
+    required_installed = None
     shared_verified = False
     status(f"Подготовка Minecraft {version} · {loader}")
     if loader == "vanilla" and official:
@@ -808,13 +894,18 @@ def _install(
                 f"Версия {version} отсутствует в официальном списке релизов Minecraft."
             )
     elif loader in META:
+        if required is not None:
+            required_installed = _version_id(f"{loader}-loader-{required}-{version}")
         installed, pin = _meta_profile(cache, version, loader, pin)
+        _require_install_identity(required, pin, installed, required_installed)
     elif loader != "vanilla":
         import minecraft_launcher_lib as mc
 
         provider = mc.mod_loader.get_mod_loader(loader)
         # Keep installed pins usable offline, including imported loader builds.
         pinned_id = _version_id(provider.get_installed_version(version, pin)) if pin else None
+        if required is not None:
+            required_installed = pinned_id
         pinned_ready = bool(
             same and previous.get("cache") == str(cache)
             and previous.get("id") == pinned_id and pinned_id
@@ -844,8 +935,13 @@ def _install(
                 pin = loader_catalog.latest_neoforge(cache, version)
             elif not pinned_ready and loader_catalog._neo_minecraft(pin) != version:
                 raise ValueError(f"NeoForge {pin} несовместим с Minecraft {version}.")
+        # A catalogue/coordinate resolver must not replace the requested pin,
+        # even before any installer or version-specific file is prepared.
+        if required is not None and pin != required:
+            raise ValueError("Метаданные загрузчика не совпали с выбранной версией.")
         pin = _version_id(pin)
         installed = _version_id(provider.get_installed_version(version, pin))
+        _require_install_identity(required, pin, installed, required_installed)
         if not pinned_ready:
             # ZIPs can carry publisher-verified installer inputs. Recheck their
             # authority locally before seeding the shared download cache; never
@@ -892,6 +988,7 @@ def _install(
                     else:
                         provider._base.install(version, str(cache), loader_version=pin, java=str(java), callback=callbacks)
                     lifecycle.check()
+                    _require_install_identity(required, pin, installed, required_installed)
                 except subprocess.CalledProcessError as exc:
                     task = ""
                     if isinstance(exc.cmd, (tuple, list)) and "--task" in exc.cmd:
@@ -941,6 +1038,11 @@ def _install(
                     f"Загрузка не завершена. Не найден или повреждён файл {missing}. "
                     "Проверь интернет и снова нажми «Играть»."
                 )
+    _require_install_identity(required, pin, installed, required_installed)
+    if required is not None and _cached_loader_profile(cache, installed, version) is None:
+        # A returned ID alone is insufficient: the local profile must describe
+        # that exact installation before a full instance stamp is published.
+        raise ValueError("Метаданные загрузчика не совпали с выбранной версией.")
     java_override = None
     if not official:
         metadata = json.loads(
@@ -967,10 +1069,17 @@ def _install(
 
 
 def install(
-    version: str, loader: str, cache: Path, instance: Path, status: Status = _quiet
+    version: str, loader: str, cache: Path, instance: Path, status: Status = _quiet,
+    *, required_loader_version: str | None = None,
 ) -> str:
+    """Prepare a local installation, optionally requiring one exact loader pin.
+
+    An explicit pin authorizes no fallback to instance, built-in or catalogue
+    choices. The default retains the existing launch preparation behaviour.
+    """
     lifecycle.check()
     loader = _check(version, loader)
+    required = _required_install_pin(loader, required_loader_version)
     cache = Path(cache).resolve()
     # Reviewed special profiles provide their own complete, pinned recipe.
     # They are never passed to a generic Forge or MultiMC interpreter.
@@ -981,6 +1090,13 @@ def install(
         from . import cleanroom
         return cleanroom.prepare(cache, Path(instance).resolve(), status)["id"]
     with _install_lock(cache), preparation.job(status, cache=cache) as progress:
+        if required is not None:
+            return _install(
+                version, loader, cache, Path(instance).resolve(), progress, official=False,
+                required_loader_version=required,
+            )
+        # Preserve the exact legacy call shape for existing integrations and
+        # official-launcher callers when no required pin was requested.
         return _install(
             version, loader, cache, Path(instance).resolve(), progress, official=False
         )
@@ -1313,7 +1429,8 @@ def launch(
     nickname: str = "",
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
+    observe_world=False,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1325,7 +1442,9 @@ def launch(
             "Для прямого запуска сначала войди в Microsoft с Minecraft Java."
         )
     if nickname and nickname != session["name"]:
-        return launch_local(cache, instance, nickname, memory_mb, status, before_start=before_start)
+        return launch_local(cache, instance, nickname, memory_mb, status,
+                            before_start=before_start, prepared=prepared, capture=capture,
+                            execution_factory=execution_factory, observe_world=observe_world)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1347,6 +1466,10 @@ def launch(
         memory_mb,
         status,
         before_start=before_start,
+        prepared=prepared,
+        capture=capture,
+        execution_factory=execution_factory,
+        observe_world=observe_world,
     )
 
 
@@ -1356,7 +1479,8 @@ def launch_local(
     nickname: str,
     memory_mb: int = 4096,
     status: Status = _quiet,
-    *, before_start=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
+    observe_world=False,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1376,7 +1500,42 @@ def launch_local(
         memory_mb,
         status,
         before_start=before_start,
+        prepared=prepared,
+        capture=capture,
+        execution_factory=execution_factory,
+        observe_world=observe_world,
     )
+
+
+def _execution_command(installed, original_cache, frozen_metadata, options):
+    """Build from frozen version JSON and select the original managed Java.
+
+    The selected launch adapter maps classpath, module and loader-library paths
+    from this private metadata root to its retained inputs. A reviewed Java
+    image may then be copied by the revision preparer. Instance files and
+    per-run natives keep their owners; --assetsDir uses the shared asset cache.
+    """
+    import minecraft_launcher_lib as mc
+
+    options = {**options, "jvmArguments": list(options["jvmArguments"])}
+    if not options.get("executablePath"):
+        metadata = _launch_metadata(frozen_metadata, installed)
+        component = (metadata.get("javaVersion") or {}).get("component")
+        options["executablePath"] = (
+            mc.runtime.get_executable_path(component, original_cache) if component else None
+        ) or options.get("defaultExecutablePath", "java")
+    return _minecraft_command(installed, frozen_metadata, options)
+
+
+def _execution_spawner(command, instance, environment, stderr):
+    """Prepare the optional Windows handoff before any child can exist."""
+    from . import windows_spawn
+    try:
+        return windows_spawn.prepare(command, cwd=instance, env=environment, stderr=stderr)
+    except windows_spawn.UnsupportedHandoff:
+        # No native creation was attempted. The caller will arm the old /1
+        # journal before ordinary Popen, never run it under /2 pending.
+        return None
 
 
 def _start_java(
@@ -1389,14 +1548,29 @@ def _start_java(
     xuid: str,
     memory_mb: int,
     status: Status,
-    *, before_start=None,
+    *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
+    observe_world=False,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
     lifecycle.check()
+    if type(observe_world) is not bool:
+        raise ValueError("Некорректный выбор наблюдения локального мира.")
 
     cache, instance = Path(cache).resolve(), Path(instance).resolve()
-    record = _record(instance)
+    if prepared is not None:
+        if (not isinstance(prepared, PreparedLaunch)
+                or prepared.cache != cache or prepared.instance != instance):
+            raise ValueError("Подготовленный запуск относится к другой папке сборки.")
+        record = {
+            "id": prepared.installed, "version": prepared.version, "loader": prepared.loader,
+            "loader_version": prepared.loader_version, "cache": str(prepared.cache), "java": prepared.java,
+            "cleanroomRecipe": prepared.cleanroom_recipe, "javaVersion": prepared.java_version,
+        }
+    else:
+        if capture is not None or execution_factory is not None or observe_world:
+            raise ValueError("Для снимка запуска нужна запись завершённой подготовки сборки.")
+        record = _record(instance)
     if record.get("cache") != str(cache) or not record.get("id"):
         raise ValueError("Сначала установи файлы этой сборки для прямого запуска.")
     installed = _version_id(record["id"])
@@ -1429,41 +1603,176 @@ def _start_java(
     if record.get("loader") == "cleanroom":
         from . import cleanroom
         options["jvmArguments"].extend(cleanroom.launch_options(record))
-    try:
-        command = _minecraft_command(installed, cache, options)
-    except BaseException:
+    lease = revision = None
+    child_environment = None
+    captured = None
+    capture_done = False
+
+    def capture_inputs():
+        nonlocal captured, capture_done
+        if capture_done or capture is None:
+            return captured
+        # Libraries keep their earlier freeze boundary. For a supported mod
+        # route this callback runs inside revision preparation, after those
+        # copies and before publishing the single complete manifest.
+        if before_start is not None:
+            before_start()
+        builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
+        captured = capture(prepared)
+        if before_start is not None:
+            before_start()
+        if captured is not None:
+            captured.recheck()
+        lifecycle.check()
+        capture_done = True
+        return captured
+
+    def selected_mod_inputs():
+        attempt = capture_inputs()
+        if attempt is None or not callable(getattr(attempt, "require_mod_inputs", None)):
+            raise ValueError("Не удалось подтвердить снимок модов для отдельного запуска.")
+        return attempt.require_mod_inputs(prepared)
+
+    def discard_unstarted():
+        if lease is not None and not (lease.abort_before_spawn() or lease.discard_finished()):
+            # A refused abort also protects DLLs outside the revision tree.
+            # process=None alone is not proof that native creation never ran.
+            return False
         shutil.rmtree(natives, ignore_errors=True)
+        return True
+
+    try:
+        if execution_factory is not None:
+            from . import execution_revision
+            status("Подготавливаются отдельные файлы запуска…")
+            lease = execution_factory()
+            # These exact environment values are also passed to Popen. A later
+            # process-global environment change cannot inject a new classpath.
+            child_environment = dict(os.environ)
+            def revision_command(frozen):
+                # Validate the final Windows command length, including runtime
+                # credentials, without storing those arguments in the manifest.
+                return [arg.replace("${clientid}", client_id).replace("${auth_xuid}", xuid)
+                        for arg in _execution_command(installed, cache, frozen, options)]
+            try:
+                # Serialize the complete read/copy against our managed runtime
+                # updater. The retained copies, not this lock, protect a JVM
+                # after preparation and after launcher exit.
+                with _install_lock(cache):
+                    revision = execution_revision.prepare(
+                        lease.directory, cache, revision_command,
+                        runtime=prepared.runtime_identity(), environment=child_environment,
+                        managed_java=not bool(record.get("java")),
+                        mod_capture=selected_mod_inputs if capture is not None else None,
+                        observe_world=observe_world,
+                    )
+            except execution_revision.UnsupportedExecutionRevision:
+                # Unsupported command forms retain ordinary Play. Corrupt
+                # inputs and I/O failures deliberately do not enter this path.
+                lease.abort_before_spawn()
+                lease = None
+                child_environment = None
+                status("Этот способ запуска использует обычные библиотеки.")
+        command = revision.command if revision is not None else _minecraft_command(installed, cache, options)
+    except BaseException:
+        discard_unstarted()
         raise
     # Launcher-lib 8 leaves these placeholders unresolved in modern release metadata.
     command = [
         arg.replace("${clientid}", client_id).replace("${auth_xuid}", xuid)
         for arg in command
     ]
-    status("Запускается Minecraft…")
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        status("Запускается Minecraft…")
+        capture_inputs()
+        if revision is not None:
+            revision.verify()
+            revision.recheck_mod_sources()
+    except BaseException:
+        discard_unstarted()
+        raise
     # The game writes logs/latest.log. Never log the command line which includes a token.
+    process = None
+    cleanup_safe = True
     try:
         from .diagnostics import game_stderr
         with game_stderr(instance) as stderr, lifecycle.guard():
+            # Full input recheck can also take time: respect privacy revoked
+            # during that read at the actual spawn boundary. Development M1a
+            # captures mods only; this idempotent hook changes private
+            # CustomSkinLoader settings outside that policy. Broader future
+            # capture policies must invalidate/reconcile any included settings.
             if before_start is not None:
                 before_start()
+            # Capture failure can deliberately fall back to ordinary play. It
+            # must not bypass the last compatibility guard for a built-in mod
+            # changed during capture/recheck, even when its snapshot is lost.
             builtin_mods.require_loader(instance, record.get("version"), record.get("loader"), record.get("loader_version"))
-            process = subprocess.Popen(
-                command,
-                cwd=instance,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=stderr,
-                creationflags=flags,
-            )
+            if revision is not None:
+                # Only membership and saved file identities are checked here;
+                # full hashing stays outside the short cancellation barrier.
+                revision.check_mod_sources_unchanged()
+            starter = (_execution_spawner(command, instance, child_environment, stderr)
+                       if lease is not None else None)
+            with starter if starter is not None else nullcontext():
+                if starter is not None:
+                    from .windows_spawn import SpawnFailure
+                    lease.arm_suspended(revision, runtime_image=revision.runtime_image,
+                                        mod_inputs=revision.mod_inputs, config_inputs=revision.config_inputs)
+                    # Any unclassified exception after this boundary retains
+                    # inputs and natives. Native startup supplies explicit
+                    # proof only when no child exists or its owned handle exited.
+                    cleanup_safe = False
+                    try:
+                        process = starter.start(bind=lease.bind_suspended)
+                    except SpawnFailure as error:
+                        cleanup_safe = error.cleanup_safe is True
+                        if error.process is not None:
+                            lease.attach(error.process)
+                        if cleanup_safe and error.process is None and getattr(error, "winerror", None) in {2, 3}:
+                            # Preserve the ordinary launcher's actionable
+                            # missing-Java message, without exposing its command.
+                            raise FileNotFoundError("Java") from None
+                        raise
+                else:
+                    if lease is not None:
+                        lease.arm(revision)
+                        # Popen can raise after CreateProcess already returned
+                        # a child (for example while closing inherited pipe
+                        # handles). No returned Python object is not no-child
+                        # proof. Keep the /1 pending and all owned inputs.
+                        cleanup_safe = False
+                    process = subprocess.Popen(
+                        command,
+                        cwd=instance,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=stderr,
+                        creationflags=flags,
+                        **({"env": child_environment} if revision is not None else {}),
+                    )
+            if lease is not None:
+                # attach never checks cancellation or raises on journal I/O:
+                # the durable pending record already protects the live child.
+                lease.attach(process)
     except FileNotFoundError:
-        shutil.rmtree(natives, ignore_errors=True)
-        raise RuntimeError(
-            "Исполняемый файл Java не найден. Проверь подключение и снова нажми «Играть» для восстановления файлов."
-        ) from None
+        if process is None:
+            if cleanup_safe:
+                discard_unstarted()
+            else:
+                raise RuntimeError("Запуск Java не подтверждён. Подготовленные файлы сохранены.") from None
+            raise RuntimeError(
+                "Исполняемый файл Java не найден. Проверь подключение и снова нажми «Играть» для восстановления файлов."
+            ) from None
     except BaseException:
-        shutil.rmtree(natives, ignore_errors=True)
-        raise
+        if process is None:
+            if cleanup_safe:
+                discard_unstarted()
+            raise
+        # A returned child must reach the caller even if a context finalizer
+        # fails. Pending ownership already retains its inputs; do not remove
+        # its natives or lose the only Popen handle after a successful spawn.
     scope = lifecycle.current_scope()
     def clean_natives():
         while process.poll() is None:
@@ -1476,11 +1785,20 @@ def _start_java(
             return
         if natives.resolve().parent == native_root.resolve() and not natives.is_symlink():
             shutil.rmtree(natives, ignore_errors=True)
-    threading.Thread(target=clean_natives, daemon=True, name="blockharbor-native-files").start()
+    try:
+        threading.Thread(target=clean_natives, daemon=True, name="blockharbor-native-files").start()
+    except RuntimeError:
+        # Failure to start optional cleanup cannot hide an already running
+        # child. The next idle launch can clean these private native files.
+        pass
     try:
         exit_code = process.wait(timeout=1.25)
     except subprocess.TimeoutExpired:
         return process
+    if lease is not None:
+        # A child may exit before its birth time can be observed. The exact
+        # Popen handle now proves it finished, resolving a pending handoff.
+        lease.attach(process)
     if isinstance(exit_code, int) and exit_code != 0:
         log = instance / "logs" / "latest.log"
         detail = (

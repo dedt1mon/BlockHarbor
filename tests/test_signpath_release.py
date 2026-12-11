@@ -1,6 +1,7 @@
 """SignPath may add a verified signature, never substitute a different build."""
 
 from pathlib import Path
+import json
 import os
 import struct
 import sys
@@ -178,6 +179,14 @@ class SignPathArtifactPolicyTests(unittest.TestCase):
             setup, portable = root / "Setup.exe", root / "BlockHarbor.exe"
             setup.write_bytes(b"setup fixture")
             portable.write_bytes(b"verified portable fixture")
+            fresh_install = smoke.test_fresh_install
+            output = root / "fresh-install.json"
+
+            def isolated_fresh_install(setup, portable, version, _output, *, signer):
+                # Run the real main orchestration without overwriting the native
+                # CI smoke receipt produced before unittest discovery.
+                return fresh_install(setup, portable, version, output, signer=signer)
+
             for inline in (False, True):
                 signer = Mock(enabled=True, inline=inline, mode="artifact" if inline else "signpath")
 
@@ -197,6 +206,9 @@ class SignPathArtifactPolicyTests(unittest.TestCase):
                         patch.dict(os.environ, {"RUNNER_TEMP": str(root)}), \
                         patch.object(smoke, "ensure_ci"), patch.object(smoke.Signer, "from_environment", return_value=signer), \
                         patch.object(smoke, "install", side_effect=install), patch.object(smoke, "check_registry"), \
+                        patch.object(smoke, "test_fresh_install", side_effect=isolated_fresh_install), \
+                        patch.object(smoke, "wait_for_installer_readiness",
+                                     side_effect=lambda _path, receipt: receipt.update(status="passed")) as readiness, \
                         patch.object(smoke, "test_runtime"), patch.object(smoke, "uninstall_owned", side_effect=uninstall), \
                         patch("builtins.print"):
                     smoke.main()
@@ -205,6 +217,9 @@ class SignPathArtifactPolicyTests(unittest.TestCase):
                 self.assertEqual(verified[2].name, "BlockHarbor.exe")
                 self.assertNotEqual(verified[2], portable.resolve())
                 self.assertEqual([p.name for p in verified[3:]], ["Uninstall.exe", "Uninstall.exe"] if inline else [])
+                readiness.assert_called_once()
+                self.assertEqual(Path(readiness.call_args.args[0]).resolve(), verified[2])
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["status"], "passed")
 
 
 if __name__ == "__main__":

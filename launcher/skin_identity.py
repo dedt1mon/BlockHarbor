@@ -19,6 +19,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from . import product
+
 _TOKEN = re.compile(r"[a-f0-9]{64}\Z")
 _MAX_KEYS = 8
 _MAX_BACKUPS = 24
@@ -62,7 +64,7 @@ class WindowsCredentials:
             raise ValueError("Неверный адрес сервиса скинов.")
         if not re.fullmatch(r"[a-z0-9_]{3,16}", name):
             raise ValueError("Неверное имя ключа скина.")
-        return "BlockHarbor/SharedSkin/v1/" + hashlib.sha256(origin.encode()).hexdigest() + "/" + name
+        return product.profile().credential_prefix + hashlib.sha256(origin.encode()).hexdigest() + "/" + name
 
     def read(self, origin, name):
         target = self.target(origin, name)
@@ -123,7 +125,7 @@ class WindowsCredentials:
 def vault_for(store):
     # Development/custom data roots must not share or overwrite the installed
     # player's credentials. Their SQLite backups remain usable for recovery.
-    if os.name != "nt" or not os.environ.get("LOCALAPPDATA"):
+    if product.profile().development or os.name != "nt" or not os.environ.get("LOCALAPPDATA"):
         return None
     default = Path(os.environ["LOCALAPPDATA"]) / "BlockHarbor"
     if os.path.normcase(str(Path(store.root).resolve())) != os.path.normcase(str(default.resolve())):

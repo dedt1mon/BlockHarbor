@@ -230,7 +230,7 @@ func TestWindowsLegacyByteLockMatchesLauncher(t *testing.T) {
 
 func TestWindowsRootPinsAndJunctionRemoval(t *testing.T) {
 	dir := t.TempDir()
-	data := filepath.Join(dir, "BlockHarbor")
+	data := filepath.Join(dir, productDataDirectory)
 	outside := t.TempDir()
 	if err := os.Mkdir(data, 0700); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestWindowsRootPinsAndJunctionRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pin.close()
-	root, err := parent.OpenRoot("BlockHarbor")
+	root, err := parent.OpenRoot(productDataDirectory)
 	if err != nil {
 		t.Fatal("Root's sharing is incompatible with DELETE pin:", err)
 	}
@@ -294,7 +294,7 @@ func shortPathFixture(t *testing.T, name string) string {
 func TestWindowsDirectoryPinsAcceptShortAncestorAndKeepIdentity(t *testing.T) {
 	base := t.TempDir()
 	parentName := filepath.Join(base, "Directory pin parent with spaces")
-	data := filepath.Join(parentName, "BlockHarbor")
+	data := filepath.Join(parentName, productDataDirectory)
 	if err := os.MkdirAll(data, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -302,14 +302,14 @@ func TestWindowsDirectoryPinsAcceptShortAncestorAndKeepIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = filepath.Join(parentName, "BlockHarbor")
+	data = filepath.Join(parentName, productDataDirectory)
 	shortParent := shortPathFixture(t, parentName)
 	parent, err := pinDirectory(shortParent, false, false)
 	if err != nil {
 		t.Fatal("short ancestor rejected:", err)
 	}
 	defer parent.close()
-	pin, err := pinDirectory(filepath.Join(shortParent, "BlockHarbor"), false, true)
+	pin, err := pinDirectory(filepath.Join(shortParent, productDataDirectory), false, true)
 	if err != nil {
 		t.Fatal("directory under short ancestor rejected:", err)
 	}
@@ -349,7 +349,7 @@ func TestWindowsDirectoryPinsRejectLeafAndAncestorJunctions(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
-	child := filepath.Join(outside, "BlockHarbor")
+	child := filepath.Join(outside, productDataDirectory)
 	if err := os.Mkdir(child, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestWindowsDirectoryPinsRejectLeafAndAncestorJunctions(t *testing.T) {
 	for _, item := range []struct {
 		name      string
 		allowLink bool
-	}{{link, false}, {filepath.Join(link, "BlockHarbor"), false}, {filepath.Join(link, "BlockHarbor"), true}} {
+	}{{link, false}, {filepath.Join(link, productDataDirectory), false}, {filepath.Join(link, productDataDirectory), true}} {
 		pin, err := pinDirectory(item.name, item.allowLink, false)
 		if err == nil {
 			pin.close()

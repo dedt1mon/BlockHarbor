@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+from contextlib import ExitStack, contextmanager
 from pathlib import Path, PureWindowsPath
 import sqlite3
 import subprocess
@@ -240,6 +241,19 @@ class OwnedRuntimeShutdownTests(unittest.TestCase):
             self.assertEqual(receipt["attempts"], attempts)
             self.assertEqual(receipt["finalWin32Error"], error)
 
+    def test_native_close_failure_is_a_terminal_failed_probe_receipt(self):
+        receipt = {}
+        error = OSError("owned handle close failed")
+        error.winerror = 6
+        with patch.object(release, "exclusive_launcher_error", side_effect=error), \
+                patch.object(release.time, "sleep") as sleep:
+            with self.assertRaises(OSError):
+                release.wait_for_owned_launcher_release(Path("owned.exe"), receipt)
+        sleep.assert_not_called()
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["attempts"], 1)
+        self.assertEqual(receipt["finalWin32Error"], 6)
+
     def test_only_owned_process_tree_is_stopped_and_handle_closed_before_probe(self):
         receipt, events = {}, []
         process = Mock(pid=321, poll=Mock(return_value=None))
@@ -326,6 +340,194 @@ class UpgradeProgressReceiptTests(unittest.TestCase):
             self.assertEqual(report["stage"], "preserve-worlds")
             self.assertEqual(report["setupExitCode"], exit_code)
             self.assertIsNone(report["diagnosticGuard"])
+
+
+class InstallerReadinessTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.installed = self.root / "BlockHarbor.exe"
+        self.installed.write_bytes(b"owned launcher")
+        self.lock = self.root / "BlockHarbor" / "activation-fixture" / ".session" / "owner.lock"
+        self.lock.parent.mkdir(parents=True)
+        self.lock.write_bytes(b"session bytes must remain unchanged")
+        self.clock = 0.0
+        self.sleeps = []
+        self.stack = self.enterContext(ExitStack())
+        self.stack.enter_context(patch.object(desktop, "known_local_app_data", return_value=self.root))
+        self.stack.enter_context(patch.object(release.time, "monotonic", side_effect=lambda: self.clock))
+        self.stack.enter_context(patch.object(release.time, "sleep", side_effect=self.advance))
+
+    def advance(self, delay):
+        self.sleeps.append(delay)
+        self.clock += delay
+
+    def test_executable_and_knownfolder_owner_lock_share_one_read_only_readiness_check(self):
+        receipt = {}
+        with patch.dict(release.os.environ, {"LOCALAPPDATA": str(self.root / "different-child-data")}), \
+                patch.object(release, "exclusive_launcher_error", side_effect=[32, None, 33, None, None]) as probe, \
+                patch.object(release.subprocess, "run") as native_command:
+            release.wait_for_installer_readiness(self.installed, receipt)
+        self.assertEqual([call.args[0] for call in probe.call_args_list],
+                         [self.installed, self.installed, self.lock, self.installed, self.lock])
+        native_command.assert_not_called()
+        self.assertEqual(self.lock.read_bytes(), b"session bytes must remain unchanged")
+        self.assertEqual(receipt["status"], "passed")
+        self.assertEqual(receipt["win32Errors"], [32, 33])
+        self.assertEqual(receipt["activationLocks"], 1)
+        self.assertEqual(receipt["filesProbed"], 5)
+        self.assertEqual(receipt["elapsedSeconds"], 0.2)
+        self.assertFalse(receipt["alreadyFree"])
+
+    def test_executable_wait_cannot_grant_a_fresh_timeout_to_the_activation_lock(self):
+        receipt = {}
+        with patch.object(release, "exclusive_launcher_error", side_effect=[32, None, 33, None, 33]):
+            with self.assertRaisesRegex(RuntimeError, "activation-owner-lock.*Win32 error 33"):
+                release.wait_for_installer_readiness(self.installed, receipt, timeout=0.15)
+        self.assertAlmostEqual(sum(self.sleeps), 0.15)
+        self.assertEqual(receipt["attempts"], 3)
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["lastProbePath"], str(self.lock))
+
+    def test_non_lock_errors_and_close_failure_are_not_retried(self):
+        close_error = OSError("native close failed")
+        close_error.winerror = 6
+        for result in (2, 5, close_error):
+            receipt = {}
+            with self.subTest(result=result), \
+                    patch.object(release, "exclusive_launcher_error", side_effect=[result]) as probe:
+                with self.assertRaises((RuntimeError, OSError)):
+                    release.wait_for_installer_readiness(self.installed, receipt)
+            self.assertEqual(probe.call_count, 1)
+            self.assertEqual(receipt["status"], "failed")
+            self.assertEqual(receipt["finalWin32Error"], getattr(result, "winerror", result))
+        self.assertEqual(self.sleeps, [])
+
+    def test_excessive_activation_enumeration_fails_before_any_probe_or_setup(self):
+        receipt = {}
+        with patch.object(Path, "glob", return_value=iter([self.lock] * 257)), \
+                patch.object(release, "exclusive_launcher_error") as probe, \
+                patch.object(release, "install") as install:
+            with self.assertRaisesRegex(RuntimeError, "256 activation locks"):
+                release.wait_for_installer_readiness(self.installed, receipt)
+        probe.assert_not_called()
+        install.assert_not_called()
+        self.assertEqual(receipt["status"], "failed")
+
+
+class FreshInstallProgressTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.output = self.root / "reports" / "fresh-install.json"
+        self.portable = self.root / "portable.exe"
+        self.portable.write_bytes(b"verified portable bytes")
+        self.upgrade_error = None
+        self.stack = self.enterContext(ExitStack())
+        self.stack.enter_context(patch.dict(release.os.environ, {"RUNNER_TEMP": str(self.root)}))
+        self.stack.enter_context(patch.object(desktop, "known_local_app_data", return_value=self.root))
+        self.probe = self.stack.enter_context(patch.object(release, "exclusive_launcher_error", return_value=None))
+        self.install = self.stack.enter_context(patch.object(release, "install", side_effect=self.install_fixture))
+        self.stack.enter_context(patch.object(release, "check_registry"))
+        self.runtime = self.stack.enter_context(patch.object(release, "test_runtime", side_effect=self.runtime_fixture))
+        self.uninstall = self.stack.enter_context(patch.object(release, "uninstall_owned", side_effect=self.uninstall_fixture))
+
+    def report(self):
+        return json.loads(self.output.read_text(encoding="utf-8"))
+
+    def install_fixture(self, setup, folder, *, upgrade=False):
+        if upgrade:
+            report = self.report()
+            self.assertEqual(report["stage"], "same-version-upgrade")
+            self.assertEqual(report["preUpgradeReadiness"]["status"], "passed")
+            if self.upgrade_error is not None:
+                raise self.upgrade_error
+        folder.mkdir(exist_ok=True)
+        (folder / "BlockHarbor.exe").write_bytes(self.portable.read_bytes())
+        (folder / "Uninstall.exe").write_bytes(b"owned uninstaller")
+
+    def runtime_fixture(self, installed, root, version, *, shutdowns, on_shutdown):
+        shutdowns.append({"status": "passed", "processHandleClosed": True})
+        on_shutdown()
+
+    def uninstall_fixture(self, uninstaller, folder):
+        self.assertTrue(self.report()["runtimeShutdowns"][0]["processHandleClosed"])
+        (folder / "BlockHarbor.exe").unlink()
+        uninstaller.unlink()
+
+    def run_fixture(self):
+        release.test_fresh_install(Path("owned-setup.exe"), self.portable, "2.7.14", self.output,
+                                   signer=Mock(enabled=False, inline=False))
+
+    def test_success_records_readiness_before_one_upgrade_and_shutdown_before_uninstall(self):
+        self.run_fixture()
+        self.assertEqual([call.kwargs for call in self.install.call_args_list], [{}, {"upgrade": True}])
+        self.assertEqual(self.report()["status"], "passed")
+        self.assertEqual(self.report()["stage"], "complete")
+        self.assertTrue(self.report()["preUpgradeReadiness"]["alreadyFree"])
+        self.uninstall.assert_called_once()
+
+    def test_passed_readiness_never_retries_a_later_nsis_busy_rejection(self):
+        self.upgrade_error = subprocess.CalledProcessError(41, "owned-setup")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_fixture()
+        report = self.report()
+        self.assertEqual(self.install.call_count, 2)
+        self.assertEqual(report["stage"], "same-version-upgrade")
+        self.assertEqual(report["preUpgradeReadiness"]["status"], "passed")
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["diagnosticGuard"], "launcher-busy")
+        self.assertEqual(report["setupExitCode"], 41)
+        self.runtime.assert_not_called()
+        self.uninstall.assert_not_called()
+
+    def test_failed_readiness_never_invokes_autoupdate(self):
+        self.probe.return_value = 5
+        with self.assertRaisesRegex(RuntimeError, "Win32 error 5"):
+            self.run_fixture()
+        self.install.assert_called_once()
+        self.assertEqual(self.report()["stage"], "pre-upgrade-readiness")
+        self.assertEqual(self.report()["preUpgradeReadiness"]["status"], "failed")
+        self.runtime.assert_not_called()
+
+    def test_temp_cleanup_error_cannot_erase_the_primary_busy_guard_receipt(self):
+        real_temporary_directory = tempfile.TemporaryDirectory
+        @contextmanager
+        def failed_cleanup(**kwargs):
+            with real_temporary_directory(**kwargs) as temporary:
+                try:
+                    yield temporary
+                finally:
+                    raise PermissionError("fixture cleanup remained locked")
+        self.upgrade_error = subprocess.CalledProcessError(41, "owned-setup")
+        with patch.object(release.tempfile, "TemporaryDirectory", side_effect=failed_cleanup):
+            with self.assertRaisesRegex(PermissionError, "cleanup remained locked"):
+                self.run_fixture()
+        self.assertEqual(self.report()["setupExitCode"], 41)
+        self.assertEqual(self.report()["diagnosticGuard"], "launcher-busy")
+        self.assertEqual(self.report()["stage"], "same-version-upgrade")
+
+
+class FreshRuntimeShutdownTests(unittest.TestCase):
+    def test_even_early_runtime_failure_closes_owned_handle_and_persists_shutdown_receipt(self):
+        shutdowns, persisted = [], []
+        process = Mock(pid=321, poll=Mock(return_value=0), wait=Mock(return_value=0))
+        with tempfile.TemporaryDirectory() as temporary:
+            installed, root = Path(temporary) / "BlockHarbor.exe", Path(temporary)
+            with patch.dict(release.os.environ, {"SystemRoot": str(root)}), \
+                    patch.object(release.subprocess, "Popen", return_value=process), \
+                    patch.object(release.subprocess, "run") as kill, \
+                    patch.object(release, "wait_for_owned_launcher_release") as probe:
+                with self.assertRaisesRegex(RuntimeError, "exited before serving"):
+                    release.test_runtime(installed, root, "2.7.14", shutdowns=shutdowns,
+                                         on_shutdown=lambda: persisted.append(dict(shutdowns[0])))
+        kill.assert_not_called()
+        process._handle.Close.assert_called_once_with()
+        probe.assert_called_once()
+        self.assertEqual(persisted[0]["status"], "passed")
+        self.assertTrue(persisted[0]["processHandleClosed"])
 
 
 class OwnedUninstallerTests(unittest.TestCase):

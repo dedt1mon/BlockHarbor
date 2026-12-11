@@ -37,6 +37,10 @@ APP_REG = r"Software\BlockHarbor"
 UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
 DEVELOPMENT_ARCHIVE = "source/BlockHarbor-development.zip"
 DEVELOPMENT_ROOTS = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
+DEVELOPMENT_SUBTREES = frozenset({("java", "execution_mod_agent"), ("java", "execution_config_agent"),
+                                  ("java", "execution_world_agent"), ("java", "execution_datapack_agent"),
+                                  ("java", "execution_datapack_discovery"), ("java", "execution_resource_reload"),
+                                  ("java", "execution_script_agent"), ("java", "execution_selected_configs")})
 REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
@@ -170,7 +174,7 @@ def download_previous_setup(path):
 
 
 def exclusive_launcher_error(installed):
-    """Probe the owned EXE with exactly the sharing mode used by NSIS."""
+    """Probe a fixture file with exactly the sharing mode used by NSIS."""
     if sys.platform != "win32":
         raise RuntimeError("The owned runtime release probe requires Windows")
     from ctypes import wintypes
@@ -195,8 +199,14 @@ def wait_for_owned_launcher_release(installed, receipt, *, timeout=15):
     receipt.update(status="waiting", attempts=0, elapsedSeconds=0, alreadyFree=False,
                    win32Errors=[], finalWin32Error=None)
     while True:
-        error = exclusive_launcher_error(installed)
         receipt["attempts"] += 1
+        try:
+            error = exclusive_launcher_error(installed)
+        except BaseException as error:
+            receipt.update(status="failed", elapsedSeconds=round(time.monotonic() - started, 3),
+                           finalWin32Error=getattr(error, "winerror", None),
+                           errorType=type(error).__name__, error=str(error))
+            raise
         elapsed = time.monotonic() - started
         receipt["elapsedSeconds"] = round(elapsed, 3)
         receipt["finalWin32Error"] = 0 if error is None else error
@@ -211,6 +221,59 @@ def wait_for_owned_launcher_release(installed, receipt, *, timeout=15):
             raise RuntimeError(f"Owned runtime EXE release probe failed: Win32 error {error}; "
                                f"{receipt['attempts']} attempts in {elapsed:.3f}s")
         time.sleep(min(0.1, timeout - elapsed))
+
+
+def wait_for_installer_readiness(installed, receipt, *, timeout=15):
+    """Observe the fresh fixture's NSIS busy guards before one setup invocation.
+
+    The read-only probe never removes sessions or terminates their owners. It
+    cannot eliminate a later race; NSIS remains the final authority and is never
+    retried if its own protected probe rejects the update.
+    """
+    started = time.monotonic()
+    receipt.update(status="waiting", attempts=0, elapsedSeconds=0, alreadyFree=False,
+                   filesProbed=0, activationLocks=0, win32Errors=[], finalWin32Error=None,
+                   lastProbeKind=None, lastProbePath=None)
+    try:
+        if __package__:
+            from .smoke_windows_desktop import known_local_app_data
+        else:
+            from smoke_windows_desktop import known_local_app_data
+        # NSIS uses the current KnownFolder, not the child's redirected
+        # LOCALAPPDATA environment used by our isolated runtime fixtures.
+        data = known_local_app_data() / "BlockHarbor"
+        while True:
+            receipt["attempts"] += 1
+            paths = [("launcher-executable", installed)]
+            for lock in data.glob("activation-*/.session/owner.lock"):
+                if len(paths) >= 257:
+                    raise RuntimeError("Installer readiness exceeded 256 activation locks")
+                paths.append(("activation-owner-lock", lock))
+            receipt["activationLocks"] = len(paths) - 1
+            error = None
+            for kind, path in paths:
+                receipt.update(lastProbeKind=kind, lastProbePath=str(path))
+                receipt["filesProbed"] += 1
+                error = exclusive_launcher_error(path)
+                if error is not None:
+                    break
+            elapsed = time.monotonic() - started
+            receipt.update(elapsedSeconds=round(elapsed, 3),
+                           finalWin32Error=0 if error is None else error)
+            if error is None:
+                receipt.update(status="passed", alreadyFree=receipt["attempts"] == 1)
+                return
+            receipt["win32Errors"].append(error)
+            if error not in (32, 33) or elapsed >= timeout:
+                raise RuntimeError(f"Installer readiness failed for {receipt['lastProbeKind']}: "
+                                   f"Win32 error {error}; {receipt['attempts']} attempts in {elapsed:.3f}s")
+            time.sleep(min(0.1, timeout - elapsed))
+    except BaseException as error:
+        receipt.update(status="failed", elapsedSeconds=round(time.monotonic() - started, 3),
+                       errorType=type(error).__name__, error=str(error))
+        if getattr(error, "winerror", None) is not None:
+            receipt["finalWin32Error"] = error.winerror
+        raise
 
 
 def stop_upgrade_runtime(process, installed, receipt):
@@ -528,7 +591,9 @@ def extract_development_sources(packaged, receipt):
             path = PurePosixPath(member.filename)
             parts = path.parts
             if (len(parts) < 2 or member.orig_filename != member.filename
-                    or path.as_posix() != member.filename or parts[0] not in DEVELOPMENT_ROOTS
+                    or path.as_posix() != member.filename
+                    or (parts[0] not in DEVELOPMENT_ROOTS
+                        and (len(parts) < 3 or parts[:2] not in DEVELOPMENT_SUBTREES))
                     or re.search(r'[\\:<>|?*\x00-\x1f]', member.filename)
                     or any(part.startswith(".") or part.rstrip(" .") != part
                            or part.casefold() in {"artifacts", "__pycache__"}
@@ -569,7 +634,7 @@ def extract_development_sources(packaged, receipt):
     return len(members)
 
 
-def test_runtime(installed, root, version):
+def test_runtime(installed, root, version, *, shutdowns=None, on_shutdown=None):
     local = root / "local"
     local.mkdir()
     data = root / "data"
@@ -681,6 +746,18 @@ def test_runtime(installed, root, version):
         print("PASS: actual public runtime includes the e4steam catalog; separate native helper remains excluded; live two-client acceptance NOT_RUN")
         restored = extract_development_sources(packaged, receipt)
         print(f"PASS: restored {restored} verified development files for packaged CI acceptance only")
+        # A checkout-only native smoke cannot prove the publisher catalog was
+        # included in the EXE. Load and hash it through this installed payload's
+        # own interpreter, while checking that imports came from its directory.
+        subprocess.run([
+            str(packaged / "runtime" / "python.exe"), "-B", "-X", "utf8", "-c",
+            "from pathlib import Path; from launcher import execution_java as java; "
+            "assert Path(java.__file__).resolve().is_relative_to(Path.cwd().resolve()); "
+            "spec=java.catalog(); assert spec['version']=='21.0.13.1-1'; "
+            "assert len(spec['files'])==402; "
+            "assert sum(row['size'] for row in spec['files'])==100488844",
+        ], check=True, timeout=30, cwd=packaged, env=environment)
+        print("PASS: actual installed runtime includes and verifies the complete managed Java catalog")
         # Exercise the actual Windows path resolver and its missing-parent race
         # in the packaged runtime before any network-dependent preparation.
         subprocess.run([
@@ -759,11 +836,72 @@ def test_runtime(installed, root, version):
         assert full_report["phases"][2]["networkDeniedAttempts"] == 0
         print("PASS: actual release imports an old ZIP with both NeoForge origins blocked, verifies 52 shipped files, transfers prepared inputs and replays offline")
     finally:
-        if process.poll() is None:
-            # This is our isolated CI test process tree only.
-            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                           timeout=15, check=False, stdout=subprocess.DEVNULL)
-            process.wait(timeout=20)
+        receipt = {}
+        try:
+            stop_upgrade_runtime(process, installed, receipt)
+        finally:
+            if shutdowns is not None:
+                shutdowns.append(receipt)
+            if on_shutdown is not None:
+                on_shutdown()
+
+
+def test_fresh_install(setup, portable, version, output, *, signer):
+    report = {"schema": 1, "status": "failed", "targetVersion": version,
+              "minecraftLaunched": False, "stage": None, "completedStages": [],
+              "preUpgradeReadiness": {"status": "not-run"}, "runtimeShutdowns": []}
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="bh-release-smoke-", dir=os.environ["RUNNER_TEMP"]) as tmp:
+        try:
+            root = Path(tmp)
+            folder = root / "Проверка установки"
+            upgrade_checkpoint(output, report, "fresh-install")
+            install(setup, folder)
+            installed = folder / "BlockHarbor.exe"
+            uninstaller = folder / "Uninstall.exe"
+            assert installed.is_file() and uninstaller.is_file()
+            assert digest(installed) == digest(portable)
+            if signer.enabled:
+                signer.verify(installed)
+                if signer.inline:
+                    signer.verify(uninstaller)
+                print("PASS: publisher identity, trust chain and timestamp of setup and installed launcher")
+                if signer.inline:
+                    print("PASS: publisher identity, trust chain and timestamp of installed uninstaller")
+            check_registry(folder, version)
+            print("PASS: actual silent NSIS installation to a Unicode path and registry metadata")
+            keep = folder / "preserve-test.txt"
+            keep.write_text("preserve", encoding="utf-8")
+            upgrade_checkpoint(output, report, "pre-upgrade-readiness")
+            wait_for_installer_readiness(installed, report["preUpgradeReadiness"])
+            # Persist the completed readiness receipt before the only AUTOUPDATE.
+            # Its success does not override a later failure of NSIS RequireClosed.
+            upgrade_checkpoint(output, report, "same-version-upgrade")
+            install(setup, folder, upgrade=True)
+            assert digest(installed) == digest(portable)
+            if signer.inline:
+                signer.verify(uninstaller)
+            assert keep.read_text(encoding="utf-8") == "preserve"
+            check_registry(folder, version)
+            print("PASS: actual silent upgrade preserves unrelated files")
+            upgrade_checkpoint(output, report, "installed-runtime")
+            test_runtime(installed, root, version, shutdowns=report["runtimeShutdowns"],
+                         on_shutdown=lambda: write_upgrade_report(output, report))
+            upgrade_checkpoint(output, report, "app-only-uninstall")
+            uninstall_owned(uninstaller, folder)
+            deadline = time.monotonic() + 30
+            while installed.exists() and time.monotonic() < deadline:
+                time.sleep(0.25)
+            assert not installed.exists(), "Uninstall did not remove launcher"
+            assert keep.is_file(), "Uninstall removed unrelated file"
+            print("PASS: actual silent uninstall preserves unrelated files")
+            upgrade_checkpoint(output, report, "complete", status="passed")
+        except BaseException as error:
+            record_upgrade_failure(report, error)
+            raise
+        finally:
+            # Keep the failure even if cleaning a still-locked temp file raises.
+            write_upgrade_report(output, report)
 
 
 def main():
@@ -790,40 +928,8 @@ def main():
         test_previous_upgrade(args.previous_setup, setup, portable, args.version,
                               Path("artifacts/windows-release-smoke/previous-version-upgrade.json").resolve())
         ensure_ci()
-    with tempfile.TemporaryDirectory(prefix="bh-release-smoke-", dir=os.environ["RUNNER_TEMP"]) as tmp:
-        root = Path(tmp)
-        folder = root / "Проверка установки"
-        install(setup, folder)
-        installed = folder / "BlockHarbor.exe"
-        uninstaller = folder / "Uninstall.exe"
-        assert installed.is_file() and uninstaller.is_file()
-        assert digest(installed) == digest(portable)
-        if signer.enabled:
-            signer.verify(installed)
-            if signer.inline:
-                signer.verify(uninstaller)
-            print("PASS: publisher identity, trust chain and timestamp of setup and installed launcher")
-            if signer.inline:
-                print("PASS: publisher identity, trust chain and timestamp of installed uninstaller")
-        check_registry(folder, args.version)
-        print("PASS: actual silent NSIS installation to a Unicode path and registry metadata")
-        keep = folder / "preserve-test.txt"
-        keep.write_text("preserve", encoding="utf-8")
-        install(setup, folder, upgrade=True)
-        assert digest(installed) == digest(portable)
-        if signer.inline:
-            signer.verify(uninstaller)
-        assert keep.read_text(encoding="utf-8") == "preserve"
-        check_registry(folder, args.version)
-        print("PASS: actual silent upgrade preserves unrelated files")
-        test_runtime(installed, root, args.version)
-        uninstall_owned(uninstaller, folder)
-        deadline = time.monotonic() + 30
-        while installed.exists() and time.monotonic() < deadline:
-            time.sleep(0.25)
-        assert not installed.exists(), "Uninstall did not remove launcher"
-        assert keep.is_file(), "Uninstall removed unrelated file"
-        print("PASS: actual silent uninstall preserves unrelated files")
+    test_fresh_install(setup, portable, args.version,
+                       Path("artifacts/windows-release-smoke/fresh-install.json").resolve(), signer=signer)
 
 
 if __name__ == "__main__":

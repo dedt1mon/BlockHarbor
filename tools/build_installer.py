@@ -10,6 +10,7 @@ import argparse
 import codecs
 import os
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -21,6 +22,7 @@ try:
     from .installer_artwork import generate as generate_artwork
     from .installer_diagnostics import NSIS_FAILURE_DEFINES
     from .installer_localization import stage_include as stage_localization
+    from .product_identity import get_profile, read_packaged_identity, write_go_identity
     from .windows_payload import read_payload
     from .windows_signing import Signer
 except ImportError:
@@ -29,6 +31,7 @@ except ImportError:
     from installer_artwork import generate as generate_artwork
     from installer_diagnostics import NSIS_FAILURE_DEFINES
     from installer_localization import stage_include as stage_localization
+    from product_identity import get_profile, read_packaged_identity, write_go_identity
     from windows_payload import read_payload
     from windows_signing import Signer
 
@@ -36,8 +39,11 @@ TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
 
 
-def verify_launcher(path):
-    read_payload(path)
+def verify_launcher(path, profile="stable"):
+    selected = get_profile(profile)
+    identity = read_packaged_identity(path)
+    if identity.profile != selected:
+        raise ValueError("The launcher product profile does not match the installer profile")
     return path.stat().st_size
 
 
@@ -63,7 +69,7 @@ def stage_unicode_script(source, target):
     return target
 
 
-def build_cleanup(go, output):
+def build_cleanup(go, output, profile="stable"):
     """Compile the standalone uninstaller helper outside the deleted runtime.
 
     os.Root.RemoveAll requires Go 1.25+. It is deliberately built from its own
@@ -79,21 +85,32 @@ def build_cleanup(go, output):
         GOWORK="off",
         GOFLAGS="",
     )
-    subprocess.run(
-        [
-            str(go),
-            "build",
-            "-trimpath",
-            "-buildvcs=false",
-            "-ldflags=-H=windowsgui -s -w -buildid=",
-            "-o",
-            str(output),
-            ".",
-        ],
-        check=True,
-        cwd=TOOLS / "data_cleanup",
-        env=environment,
-    )
+    selected = get_profile(profile)
+    # Build identities are fixed source constants, never runtime flags or
+    # environment overrides. Concurrent stable/development builds must not
+    # mutate the checkout or borrow the other product's cleanup identity.
+    with tempfile.TemporaryDirectory(prefix="blockharbor-cleanup-") as temporary:
+        source = Path(temporary)
+        for member in (TOOLS / "data_cleanup").iterdir():
+            if member.name == "go.mod" or member.suffix == ".go":
+                if member.name != "product_identity.go":
+                    shutil.copyfile(member, source / member.name)
+        write_go_identity(source / "product_identity.go", selected)
+        subprocess.run(
+            [
+                str(go),
+                "build",
+                "-trimpath",
+                "-buildvcs=false",
+                "-ldflags=-H=windowsgui -s -w -buildid=",
+                "-o",
+                str(output.resolve()),
+                ".",
+            ],
+            check=True,
+            cwd=source,
+            env=environment,
+        )
     built = output.read_bytes()
     if len(built) < 128 or built[:2] != b"MZ":
         raise ValueError("The data cleanup helper is not a Windows executable")
@@ -129,6 +146,7 @@ def main():
     parser.add_argument("--launcher", type=Path, required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--version", default="2.6.26")
+    parser.add_argument("--profile", choices=("stable", "development"), default="stable")
     parser.add_argument("--makensis", default="makensis", help="NSIS 3.13+ compiler")
     parser.add_argument("--go", default="go", help="Go 1.25+ compiler for the safe data cleanup helper")
     parser.add_argument("--cc", default="gcc", help="GNU compatible Windows x64 C compiler (MSYS2 clang64 clang.exe on Windows)")
@@ -139,6 +157,7 @@ def main():
     parser.add_argument("--diagnostic-failure-codes", action="store_true",
                         help="Audit builds only: distinguish existing failure guards by exit code; ordinary builds retain exit 2")
     args = parser.parse_args()
+    profile = get_profile(args.profile)
     if not re.fullmatch(
         r"(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}", args.version
     ):
@@ -148,13 +167,13 @@ def main():
         if url.scheme != "https" or not url.hostname or url.username or url.password:
             parser.error("--project-url must be a public HTTPS URL without credentials")
     launcher = args.launcher.resolve()
-    size = verify_launcher(launcher)
+    size = verify_launcher(launcher, args.profile)
     signer = Signer.from_environment()
     if signer.enabled:
         # The exact signed portable must be embedded, not signed after packing.
         signer.verify(launcher)
     output = (
-        args.output or PROJECT.parent / f"BlockHarbor-Setup-{args.version}.exe"
+        args.output or PROJECT.parent / f"{profile.data_directory}-Setup-{args.version}.exe"
     ).resolve()
     if output == launcher or PROJECT == output.parent or PROJECT in output.parents:
         parser.error(
@@ -167,7 +186,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         staged = Path(temp) / output.name
         cleanup = Path(temp) / "BlockHarborDataCleanup.exe"
-        build_cleanup(args.go, cleanup)
+        build_cleanup(args.go, cleanup, args.profile)
         if signer.inline:
             signer.sign(cleanup)
         theme = Path(temp) / "BlockHarborTheme.dll"
@@ -176,6 +195,13 @@ def main():
             signer.sign(theme)
         defines = {
             "APP_VERSION": args.version,
+            "PRODUCT_NAME": profile.display_name,
+            "PRODUCT_DIRECTORY": profile.data_directory,
+            "APP_REG": profile.app_registry_key,
+            "UNINSTALL_REG": profile.uninstall_registry_key,
+            "PRODUCT_SHORTCUT": profile.shortcut_name,
+            "PRODUCT_SHORTCUT_GROUP": profile.shortcut_group,
+            "PRODUCT_INSTALLER_MUTEX": profile.installer_mutex,
             "LAUNCHER_EXE": launcher,
             "CLEANUP_EXE": cleanup,
             "THEME_DLL": theme,
@@ -183,7 +209,7 @@ def main():
             "OUT_FILE": staged,
             "PROJECT_URL": args.project_url,
             "APP_SIZE": (size + cleanup.stat().st_size + theme.stat().st_size + 1023) // 1024 + 256,
-            "LOCALE_INCLUDE": stage_localization(Path(temp) / "installer-locales.nsh"),
+            "LOCALE_INCLUDE": stage_localization(Path(temp) / "installer-locales.nsh", profile=args.profile),
         }
         defines.update(NSIS_FAILURE_DEFINES)
         if args.diagnostic_failure_codes:

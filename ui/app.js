@@ -112,10 +112,16 @@ let state,
   refreshAfterPlay = false,
   pollError = "",
   selectingBuild = false,
+  buildSelectionIntent = 0,
   playSubmission = false,
   pendingPlayJob = "",
   navigationRequest = 0,
   loadedSkin = 0;
+const runWorldObservationLifetime = 5000;
+let runWorldObservationEpoch = 0,
+  runWorldObservationRequest = 0,
+  runWorldObservationLease = null,
+  runWorldObservationTimer = 0;
 const active = () => state.profiles.find((p) => p.id === state.active);
 // A confirmed file mutation supersedes any full snapshot requested before it.
 // Keep the other rows (and their decoded artwork) in place while toggling mods.
@@ -232,6 +238,28 @@ async function flushBackgroundNotices() {
 }
 function observeProgress(job) {
   observeBuildRequests(job);
+  updateRunSnapshotRecoveryState(job);
+  updateRunSnapshotPreparationState(job);
+  updateRunGuestPreparationsState(job);
+  if (pendingRunGuestPreparation && job?.id && job.id !== pendingRunGuestPreparation.id) pendingRunGuestPreparation = null;
+  if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) {
+    const previous = pendingRunSnapshotCopy;
+    pendingRunSnapshotCopy = null;
+    if (previous.operation === "search") previous.finish(null, previous).catch(() => {});
+  }
+  if (pendingRunSnapshotPreparation && job?.id && job.id !== pendingRunSnapshotPreparation.id) pendingRunSnapshotPreparation = null;
+  if (pendingRunSnapshotCandidateRecheck && job?.id && job.id !== pendingRunSnapshotCandidateRecheck.id) {
+    const previous = pendingRunSnapshotCandidateRecheck;
+    pendingRunSnapshotCandidateRecheck = null;
+    previous.finish(null, previous).catch(() => {});
+    releaseRunSnapshotCandidateRecheckForm(previous);
+  }
+  if (pendingRunSnapshotCandidates && job?.id && job.id !== pendingRunSnapshotCandidates.id) {
+    const previous = pendingRunSnapshotCandidates;
+    pendingRunSnapshotCandidates = null;
+    previous.finish(null);
+  }
+  updateRunSnapshotCopyButtons();
   window.DownloadProgressUI?.observe(job);
   // A completed app update already includes preparing its embedded components.
   const startup = job.updater?.startupResult ? null : job.startupNotice;
@@ -287,6 +315,7 @@ const act = (action, data = {}) =>
 async function updateAppState(isCurrent = () => true) {
   const request = ++appRequestSequence;
   const generation = acceptedJobGeneration;
+  const worldRequest = beginRunWorldObservationRequest();
   const mayApply = () => generation === acceptedJobGeneration && request >= appliedAppSequence && isCurrent();
   try {
     const current = await api("/api/state");
@@ -299,11 +328,13 @@ async function updateAppState(isCurrent = () => true) {
           ...(Object.hasOwn(current, "notificationLatest") ? {notificationLatest: current.notificationLatest} : {})}}
       : current;
     globalThis.BlockHarborI18n?.setLanguage(state.language || "ru");
+    acceptRunWorldObservations(current, request, generation, worldRequest);
     return true;
   } catch (error) {
     // An obsolete full-state request must not replace a newer operation's
     // notice. Current failures still reach the caller's ordinary error UI.
     if (!mayApply()) return false;
+    failRunWorldObservations(request, generation, worldRequest);
     throw error;
   }
 }
@@ -752,6 +783,1630 @@ async function showSteamCheck() {
   modal((bhAppText("Проверка игры по сети")), body);
 }
 
+function hasRunSnapshots() {
+  return state?.buildProfile === "development" && state?.runSnapshots?.phase === "M1a";
+}
+function runSnapshotRows() {
+  if (!hasRunSnapshots() || !Array.isArray(state.runSnapshots.runs)) return [];
+  const ids = new Set();
+  return state.runSnapshots.runs.slice(0, 128).filter(row => {
+    if (!row || !/^[a-f0-9]{32}$/.test(row.runId) || !/^[a-f0-9]{32}$/.test(row.profile) ||
+        !Number.isInteger(row.slot) || row.slot < 0 || row.slot > 127 || ids.has(row.runId) ||
+        !["captured-before-start", "unavailable", "preparing"].includes(row.capture)) return false;
+    ids.add(row.runId);
+    return true;
+  });
+}
+function hasRunWorldObservations() {
+  return hasRunSnapshots() && ["neoforge-local-world-v1", "neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state.runSnapshots.worldObservation);
+}
+function runWorldObservationNow() {
+  // An unavailable monotonic clock cannot establish a fresh observation.
+  return globalThis.performance?.now?.() ?? NaN;
+}
+function beginRunWorldObservationRequest() {
+  return {epoch: runWorldObservationEpoch, started: runWorldObservationNow()};
+}
+function decodeRunWorldObservations(value) {
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const hex = (item, size) => typeof item === "string" && new RegExp("^[a-f0-9]{" + size + "}$").test(item);
+  const capability = state?.runSnapshots?.worldObservation;
+  const effective = capability === "neoforge-local-world-v5";
+  const configs = effective || capability === "neoforge-local-world-v4";
+  const selected = configs || capability === "neoforge-local-world-v3";
+  const resources = selected || capability === "neoforge-local-world-v2";
+  const format = "BlockHarborWorldObservations/" + (effective ? "5" : configs ? "4" : selected ? "3" : resources ? "2" : "1");
+  if (!object(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value, "format") || !Object.hasOwn(value, "items") ||
+      !hasRunWorldObservations() || value.format !== format ||
+      !Array.isArray(value.items) || value.items.length > 128) return null;
+  const items = new Map();
+  for (const item of value.items) {
+    if (!object(item) || Object.keys(item).length !== (effective ? 9 : configs ? 8 : resources ? 7 : 6) ||
+        !["runId", "profileId", "slot", "snapshotId", "state", "worldSessionId"].every(key => Object.hasOwn(item, key)) ||
+        !hex(item.runId, 32) || !hex(item.profileId, 32) ||
+        !hex(item.snapshotId, 64) || !Number.isInteger(item.slot) || item.slot < 0 || item.slot > 127 ||
+        !["menu", "open", "closed", "unavailable"].includes(item.state) || items.has(item.runId) ||
+        (item.state === "open" ? !hex(item.worldSessionId, 32) : item.worldSessionId !== null)) return null;
+    if (resources) {
+      const applied = item.appliedResources;
+      if (!Object.hasOwn(item, "appliedResources") || !object(applied) || Object.keys(applied).length !== (effective ? 4 : selected ? 3 : 2) ||
+          !["status", "generation"].every(key => Object.hasOwn(applied, key)) ||
+          !["unavailable", "pending", "applied", "failed"].includes(applied.status) ||
+          (applied.status === "unavailable" ? applied.generation !== null :
+            !Number.isSafeInteger(applied.generation) || applied.generation < 1) ||
+          (item.state !== "open" && applied.status !== "unavailable")) return null;
+      if (selected) {
+        const inputs = applied.selectedInputs;
+        if (!Object.hasOwn(applied, "selectedInputs") || !object(inputs) || Object.keys(inputs).length !== 4 ||
+            !["status", "verifiedCount", "unverifiedPackCount", "digest"].every(key => Object.hasOwn(inputs, key)) ||
+            !["unavailable", "observed"].includes(inputs.status) ||
+            (inputs.status === "unavailable" ?
+              inputs.verifiedCount !== null || inputs.unverifiedPackCount !== null || inputs.digest !== null :
+              applied.status !== "applied" || !Number.isInteger(inputs.verifiedCount) ||
+              inputs.verifiedCount < 0 || inputs.verifiedCount > 32 || !Number.isInteger(inputs.unverifiedPackCount) ||
+              inputs.unverifiedPackCount < 0 || inputs.unverifiedPackCount > 128 ||
+              inputs.verifiedCount + inputs.unverifiedPackCount > 128 || !hex(inputs.digest, 64))) return null;
+        items.set(item.runId, {...item, appliedResources: {...applied, selectedInputs: {...inputs}}});
+      } else items.set(item.runId, {...item, appliedResources: {...applied}});
+    } else items.set(item.runId, {...item});
+    if (effective) {
+      const current = item.appliedResources.effectiveResources;
+      const fields = ["status", "digest", "resourceCount", "stackCount", "providerCount", "unknownProviders"];
+      const count = (value, limit) => Number.isInteger(value) && value >= 0 && value <= limit;
+      if (!Object.hasOwn(item.appliedResources, "effectiveResources") || !object(current) ||
+          Object.keys(current).length !== fields.length || !fields.every(key => Object.hasOwn(current, key)) ||
+          !["unavailable", "observed", "partial"].includes(current.status) ||
+          (current.status === "unavailable" ? fields.slice(1).some(key => current[key] !== null) :
+            item.state !== "open" || item.appliedResources.status !== "applied" || !hex(current.digest, 64) ||
+            !count(current.resourceCount, 32768) || !count(current.stackCount, 131072) ||
+            current.stackCount < current.resourceCount || !count(current.providerCount, 256) ||
+            !count(current.unknownProviders, current.providerCount) ||
+            (current.status === "observed") !== (current.unknownProviders === 0) ||
+            current.status === "partial" && (current.resourceCount !== 0 || current.stackCount !== 0))) return null;
+      const composition = decodeRunComposition(item.composition, item);
+      if (!Object.hasOwn(item, "composition") || composition === null) return null;
+      items.set(item.runId, {...items.get(item.runId), composition,
+        appliedResources: {...items.get(item.runId).appliedResources, effectiveResources: {...current}}});
+    }
+    if (configs) {
+      const config = item.serverConfig;
+      if (!Object.hasOwn(item, "serverConfig") || !object(config) || Object.keys(config).length !== 3 ||
+          !["status", "generation", "digest"].every(key => Object.hasOwn(config, key)) ||
+          !["unavailable", "observed"].includes(config.status) ||
+          (config.status === "unavailable" ? config.generation !== null || config.digest !== null :
+            item.state !== "open" || !Number.isSafeInteger(config.generation) || config.generation < 1 || !hex(config.digest, 64))) return null;
+      items.set(item.runId, {...items.get(item.runId), serverConfig: {...config}});
+    }
+  }
+  return items;
+}
+function decodeRunComposition(value, item) {
+  const object = row => row && typeof row === "object" && !Array.isArray(row);
+  const fields = ["format", "policy", "status", "runId", "profileId", "slot", "snapshotId", "revisionId",
+    "worldSessionId", "sequence", "digest", "components", "generations", "reasons", "shareable", "compatibility"];
+  const names = ["execution", "sharedConfigs", "scripts", "serverConfig", "worldResources"];
+  const absent = {execution: "execution-unconfirmed", sharedConfigs: "configs-unconfirmed", scripts: "scripts-unconfirmed",
+    serverConfig: "server-config-unconfirmed", worldResources: "resources-unconfirmed"};
+  const exact = (row, keys) => object(row) && Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key));
+  if (!exact(value, fields) || value.format !== "BlockHarborRunComposition/1" ||
+      value.policy !== "minecraft-1.21.1-neoforge-21.1.267-local-v1" ||
+      !["unavailable", "partial", "complete"].includes(value.status) || value.shareable !== false ||
+      value.compatibility !== "unconfirmed" || !exact(value.components, names) ||
+      !exact(value.generations, names.slice(1)) || !Array.isArray(value.reasons) || value.reasons.length > 5) return null;
+  if (value.status === "unavailable") {
+    if (fields.slice(3, 11).some(key => value[key] !== null) ||
+        names.some(key => value.components[key] !== "unavailable") ||
+        names.slice(1).some(key => value.generations[key] !== null) ||
+        value.reasons.length !== 1 || value.reasons[0] !== "world-unavailable") return null;
+  } else {
+    if (item.state !== "open" || ["runId", "profileId", "slot", "snapshotId", "worldSessionId"].some(key => value[key] !== item[key]) ||
+        typeof value.revisionId !== "string" || !/^[a-f0-9]{64}$/.test(value.revisionId) ||
+        typeof value.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.digest) ||
+        !Number.isSafeInteger(value.sequence) || value.sequence < 1) return null;
+    const reasons = [];
+    for (const name of names) {
+      const status = value.components[name];
+      if (!["observed", "partial", "unavailable", "not-required"].includes(status) ||
+          status === "not-required" && name !== "scripts" || name === "execution" && status === "partial") return null;
+      if (name !== "execution" && (status === "unavailable" ? value.generations[name] !== null :
+          !Number.isSafeInteger(value.generations[name]) || value.generations[name] < 1)) return null;
+      if (status === "unavailable") reasons.push(absent[name]);
+      if (status === "partial") reasons.push(name + "-partial");
+    }
+    reasons.sort();
+    if (value.status !== (reasons.length ? "partial" : "complete") ||
+        value.reasons.length !== reasons.length || reasons.some((reason, index) => value.reasons[index] !== reason)) return null;
+    if (value.components.serverConfig === "observed" &&
+        (item.serverConfig?.status !== "observed" || value.generations.serverConfig !== item.serverConfig.generation)) return null;
+    if (["observed", "partial"].includes(value.components.worldResources) &&
+        (item.appliedResources.status !== "applied" || value.generations.worldResources !== item.appliedResources.generation ||
+         value.components.worldResources !== item.appliedResources.effectiveResources.status)) return null;
+  }
+  return {...value, components: {...value.components}, generations: {...value.generations}, reasons: [...value.reasons]};
+}
+function clearRunWorldObservationLease() {
+  clearTimeout(runWorldObservationTimer);
+  runWorldObservationTimer = 0;
+  runWorldObservationLease = null;
+}
+function invalidateRunWorldObservations() {
+  // Focus/visibility changes fence requests that began in the previous view.
+  runWorldObservationEpoch++;
+  clearRunWorldObservationLease();
+  updateRunWorldObservationLines();
+}
+function currentRunWorldObservationRequest(request, generation, proof) {
+  return proof.epoch === runWorldObservationEpoch && generation === acceptedJobGeneration &&
+    request >= appliedAppSequence && request >= runWorldObservationRequest;
+}
+function acceptRunWorldObservations(payload, request, generation, proof) {
+  if (!currentRunWorldObservationRequest(request, generation, proof)) return;
+  runWorldObservationRequest = request;
+  clearRunWorldObservationLease();
+  const now = runWorldObservationNow(), expires = proof.started + runWorldObservationLifetime;
+  const items = decodeRunWorldObservations(payload?.worldObservations);
+  if (hasRunWorldObservations() && !document.hidden && items && Number.isFinite(proof.started) &&
+      Number.isFinite(now) && now >= proof.started && now < expires) {
+    // The lease belongs to this request's start, never to response arrival or
+    // a later render of the same state/job. Raw cached payloads cannot renew it.
+    const lease = {items, started: proof.started, expires};
+    runWorldObservationLease = lease;
+    const expire = () => {
+      if (runWorldObservationLease !== lease) return;
+      const current = runWorldObservationNow(), remaining = lease.expires - current;
+      if (!Number.isFinite(current) || current < lease.started || remaining <= 0) {
+        clearRunWorldObservationLease();
+        updateRunWorldObservationLines();
+      } else runWorldObservationTimer = setTimeout(expire, remaining);
+    };
+    expire();
+  }
+  updateRunWorldObservationLines();
+}
+function failRunWorldObservations(request, generation, proof) {
+  if (!currentRunWorldObservationRequest(request, generation, proof)) return;
+  runWorldObservationRequest = request;
+  clearRunWorldObservationLease();
+  updateRunWorldObservationLines();
+}
+function runWorldObservationBinding(row) {
+  return row.profile + ":" + row.slot + ":" +
+    (typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId) ? row.snapshotId : "");
+}
+function runWorldObservationItem(row) {
+  const lease = runWorldObservationLease, now = runWorldObservationNow();
+  if (!hasRunWorldObservations() || document.hidden || !row || !lease || !Number.isFinite(now) ||
+      now < lease.started || now >= lease.expires || row.capture !== "captured-before-start" ||
+      row.runtime?.minecraft !== "1.21.1" || row.runtime?.loader !== "neoforge" || row.runtime?.loaderVersion !== "21.1.267")
+    return null;
+  const item = lease.items.get(row.runId);
+  if (!item || item.profileId !== row.profile || item.slot !== row.slot || item.snapshotId !== row.snapshotId) return null;
+  if (state.runSnapshots.worldObservation === "neoforge-local-world-v5" &&
+      item.composition.status !== "unavailable" && item.composition.components.execution === "observed" &&
+      (row.execution?.status !== "isolated" || row.execution?.scope !== "classpath-java-mods" ||
+       row.execution?.revisionId !== item.composition.revisionId)) return null;
+  return item;
+}
+function runWorldObservationState(row) {
+  return runWorldObservationItem(row)?.state ?? "unavailable";
+}
+function runWorldAppliedResourcesState(row) {
+  if (!["neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state?.runSnapshots?.worldObservation)) return null;
+  const item = runWorldObservationItem(row);
+  return item?.state === "open" ? item.appliedResources?.status ?? "unavailable" : null;
+}
+function runWorldAppliedResourcesText(value) {
+  if (value === "pending") return bhAppText("Ресурсы мира загружаются");
+  if (value === "applied") return bhAppText("Ресурсы мира применены");
+  if (value === "failed") return bhAppText("Ошибка перезагрузки ресурсов мира");
+  return bhAppText("Применение ресурсов мира не подтверждено");
+}
+function runWorldSelectedInputs(row) {
+  if (!["neoforge-local-world-v3", "neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state?.runSnapshots?.worldObservation)) return null;
+  const item = runWorldObservationItem(row);
+  return item?.state === "open" && item.appliedResources?.status === "applied"
+    ? item.appliedResources.selectedInputs : null;
+}
+function runWorldSelectedInputsText(inputs) {
+  if (inputs.status !== "observed") return bhAppText("Источники пакетов не подтверждены");
+  return bhAppText("Подтверждено сохранённых ZIP: {count}").replace("{count}", String(inputs.verifiedCount)) + " · " +
+    bhAppText("Пакетов с неподтверждённым источником: {count}").replace("{count}", String(inputs.unverifiedPackCount));
+}
+function runWorldServerConfig(row) {
+  if (!["neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state?.runSnapshots?.worldObservation)) return null;
+  const item = runWorldObservationItem(row);
+  return item?.state === "open" ? item.serverConfig : null;
+}
+function runWorldServerConfigText(config) {
+  return bhAppText(config.status === "observed" ? "Серверные настройки NeoForge приняты" : "Серверные настройки NeoForge не подтверждены");
+}
+function runWorldEffectiveResources(row) {
+  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v5") return null;
+  const item = runWorldObservationItem(row);
+  return item?.state === "open" ? item.appliedResources.effectiveResources : null;
+}
+function runWorldComposition(row) {
+  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v5") return null;
+  return runWorldObservationItem(row)?.composition ?? null;
+}
+function runWorldEffectiveResourcesText(value) {
+  if (value.status === "observed") return bhAppText("Итоговые ресурсы мира подтверждены: {count}").replace("{count}", String(value.resourceCount));
+  if (value.status === "partial") return bhAppText("В ресурсах мира есть неподтверждённые источники");
+  return bhAppText("Итоговый состав ресурсов мира не подтверждён");
+}
+function runWorldCompositionText(value) {
+  if (!value || value.status === "unavailable") return bhAppText("Проверка состава недоступна");
+  if (value.status === "complete") return bhAppText("Состав запуска подтверждён");
+  const labels = {execution: "Среда запуска", sharedConfigs: "Общие настройки", scripts: "Скрипты",
+    serverConfig: "Серверные настройки", worldResources: "Ресурсы мира"};
+  const missing = Object.entries(labels).filter(([key]) => ["partial", "unavailable"].includes(value.components[key]))
+    .map(([, text]) => bhAppText(text));
+  return bhAppText("Состав запуска подтверждён частично") + (missing.length ? ": " + missing.join(" · ") : "");
+}
+function runWorldObservationText(value, resources = null, inputs = null, config = null, effective = null, composition = null) {
+  const showSelectedInputs = inputs !== null &&
+    (effective === null || effective.status === "unavailable" && inputs.status === "observed");
+  if (value === "menu") return bhAppText("Локальный мир: меню игры");
+  if (value === "open") return bhAppText("Локальный мир открыт") +
+    (resources === null ? "" : " · " + runWorldAppliedResourcesText(resources)) +
+    (showSelectedInputs ? " · " + runWorldSelectedInputsText(inputs) : "") +
+    (effective === null ? "" : " · " + runWorldEffectiveResourcesText(effective)) +
+    (config === null ? "" : " · " + runWorldServerConfigText(config)) +
+    (composition === null ? "" : " · " + runWorldCompositionText(composition));
+  if (value === "closed") return bhAppText("Локальный мир закрыт");
+  return bhAppText("Наблюдение локального мира недоступно");
+}
+function runWorldObservationMarkup(row) {
+  if (!hasRunWorldObservations()) return "";
+  const value = runWorldObservationState(row), resources = runWorldAppliedResourcesState(row), inputs = runWorldSelectedInputs(row);
+  const config = runWorldServerConfig(row);
+  const effective = runWorldEffectiveResources(row), composition = runWorldComposition(row);
+  return '<p data-run-world="' + row.runId + '" data-run-world-binding="' + runWorldObservationBinding(row) +
+    '" data-world-state="' + value + '"' + (resources === null ? '' : ' data-resource-state="' + resources + '"') +
+    (inputs === null ? '' : ' data-selected-input-state="' + inputs.status + '"') +
+    (config === null ? '' : ' data-server-config-state="' + config.status + '"') +
+    (effective === null ? '' : ' data-effective-resource-state="' + effective.status + '"') +
+    (composition === null ? '' : ' data-composition-state="' + composition.status + '"') +
+    ' role="status">' + esc(runWorldObservationText(value, resources, inputs, config, effective, composition)) + '</p>';
+}
+function updateRunWorldObservationLines() {
+  const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
+  for (const node of document.querySelectorAll('[data-run-world]')) {
+    const row = rows.get(node.dataset.runWorld);
+    const bound = row && node.dataset.runWorldBinding === runWorldObservationBinding(row);
+    const value = bound ? runWorldObservationState(row) : "unavailable";
+    const resources = bound ? runWorldAppliedResourcesState(row) : null;
+    const inputs = bound ? runWorldSelectedInputs(row) : null;
+    const config = bound ? runWorldServerConfig(row) : null;
+    const effective = bound ? runWorldEffectiveResources(row) : null;
+    const composition = bound ? runWorldComposition(row) : null;
+    const text = runWorldObservationText(value, resources, inputs, config, effective, composition);
+    node.hidden = !hasRunWorldObservations();
+    if (node.dataset.worldState !== value) node.dataset.worldState = value;
+    if (resources === null) delete node.dataset.resourceState;
+    else if (node.dataset.resourceState !== resources) node.dataset.resourceState = resources;
+    if (inputs === null) delete node.dataset.selectedInputState;
+    else if (node.dataset.selectedInputState !== inputs.status) node.dataset.selectedInputState = inputs.status;
+    if (config === null) delete node.dataset.serverConfigState;
+    else if (node.dataset.serverConfigState !== config.status) node.dataset.serverConfigState = config.status;
+    if (effective === null) delete node.dataset.effectiveResourceState;
+    else if (node.dataset.effectiveResourceState !== effective.status) node.dataset.effectiveResourceState = effective.status;
+    if (composition === null) delete node.dataset.compositionState;
+    else if (node.dataset.compositionState !== composition.status) node.dataset.compositionState = composition.status;
+    if (node.textContent !== text) node.textContent = text;
+  }
+}
+function runSnapshotLabel(row) {
+  const profile = state.profiles?.find(value => value.id === row.profile);
+  return (profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Окно") + " " + (row.slot + 1);
+}
+function runSnapshotRuntime(row) {
+  const runtime = row.runtime;
+  if (!runtime || typeof runtime.minecraft !== "string" || typeof runtime.loader !== "string")
+    return bhAppText("Версия запуска не зафиксирована");
+  const loader = Object.hasOwn(loaders, runtime.loader) ? loaders[runtime.loader] : runtime.loader;
+  const pin = typeof runtime.loaderVersion === "string" ? " " + runtime.loaderVersion.slice(0, 150)
+    : runtime.loader === "vanilla" ? "" : " · " + bhAppText("Версия загрузчика неизвестна");
+  return "Minecraft " + runtime.minecraft.slice(0, 150) + " · " + String(loader).slice(0, 150) + pin;
+}
+function runSnapshotExecution(row) {
+  if (row.capture === "preparing") return "";
+  const value = row.execution;
+  const object = value && typeof value === "object" && !Array.isArray(value);
+  const initialConfig = object && Object.hasOwn(value, "initialConfig");
+  const isolated = object && Object.keys(value).length === (initialConfig ? 6 : 5) &&
+    value.status === "isolated" && ["classpath", "classpath-java", "classpath-java-mods"].includes(value.scope) &&
+    (!initialConfig || value.initialConfig === "neoforge-common-v1" && value.scope === "classpath-java-mods") &&
+    typeof value.revisionId === "string" && /^[a-f0-9]{64}$/.test(value.revisionId) &&
+    Number.isInteger(value.fileCount) && value.fileCount >= 1 && value.fileCount <= 4096 &&
+    Number.isSafeInteger(value.byteCount) && value.byteCount >= 0 && value.byteCount <= 8 * 1024 ** 3;
+  const label = isolated ? bhAppText(value.scope === "classpath-java-mods"
+    ? "Отдельные Java, библиотеки и моды" : value.scope === "classpath-java"
+      ? "Отдельные Java и библиотеки" : "Отдельные библиотеки запуска") : bhAppText("Изоляция библиотек не подтверждена");
+  const settings = isolated && initialConfig ? '<p class="note" data-run-initial-config="neoforge-common-v1">' +
+    esc(bhAppText("Начальные общие настройки NeoForge сохранены")) + '</p>' : '';
+  return '<p class="note" data-run-execution="' + (isolated ? 'isolated' : 'unconfirmed') + '">' + esc(label) + '</p>' + settings;
+}
+function capturedRunSnapshots() {
+  return runSnapshotRows().filter(row => row.capture === "captured-before-start" &&
+    typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId));
+}
+let runSnapshotCopySubmission = false, pendingRunSnapshotCopy = null;
+let runSnapshotSearchCopySubmission = false;
+let runSnapshotCandidatesSubmission = false, pendingRunSnapshotCandidates = null;
+let runSnapshotPreparationSubmission = false, pendingRunSnapshotPreparation = null;
+let runSnapshotCandidateRecheckSubmission = false, pendingRunSnapshotCandidateRecheck = null;
+let runSnapshotRecoverySignature = "";
+let runSnapshotPreparationSignature = "";
+let runGuestPreparationSubmission = false, pendingRunGuestPreparation = null;
+let runGuestPreparationSignature = "";
+function hasRunGuestPreparations() {
+  return hasRunSnapshots() && state.runSnapshots.guestPreparation === "durable-local-v1";
+}
+function runGuestPreparationCapability(value) {
+  return hasRunGuestPreparations() && value && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length === 2 && typeof value.available === "boolean" &&
+    typeof value.message === "string" && Array.from(value.message).length <= 300 &&
+    !/[\u0000-\u001f\u007f]/.test(value.message) ? value : null;
+}
+function runGuestPreparationsValue(value = state?.runGuestPreparations) {
+  const empty = {format: "BlockHarborGuestPreparations/1", busy: false, items: []};
+  if (!hasRunGuestPreparations() || value === undefined) return empty;
+  const bad = () => ({...empty, busy: true, error: true});
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const keys = (item, names) => object(item) && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key));
+  const text = (item, limit, minimum = 0) => typeof item === "string" && Array.from(item).length >= minimum &&
+    Array.from(item).length <= limit && !/[\u0000-\u001f\u007f]/.test(item);
+  const id = item => typeof item === "string" && /^[a-f0-9]{32}$/.test(item);
+  if (!keys(value, ["format", "busy", "items"]) || value.format !== empty.format || typeof value.busy !== "boolean" ||
+      !Array.isArray(value.items) || value.items.length > 32) return bad();
+  const seen = new Set();
+  for (const item of value.items) {
+    if (!keys(item, ["operationId", "profileId", "name", "sourceSnapshotId", "runtime", "mode", "stage", "status",
+      "canResume", "canCancel", "canLaunch", "allowCatalog", "message"]) || !id(item.operationId) || seen.has(item.operationId) ||
+      !id(item.profileId) || !text(item.name, 48, 1) || !item.name.trim() ||
+      typeof item.sourceSnapshotId !== "string" || !/^[a-f0-9]{64}$/.test(item.sourceSnapshotId) ||
+      !["existing", "copy"].includes(item.mode) || !["reserved", "copying", "preparing", "verifying", "ready", "cancelled"].includes(item.stage) ||
+      !["pending", "busy", "cancelling", "blocked", "ready", "cancelled"].includes(item.status) ||
+      ![item.canResume, item.canCancel, item.canLaunch, item.allowCatalog].every(flag => typeof flag === "boolean") ||
+      item.mode === "existing" && item.allowCatalog || !text(item.message, 300) ||
+      !keys(item.runtime, ["minecraft", "loader", "loaderVersion", "installedId"]) || !text(item.runtime.minecraft, 150, 1) ||
+      !["vanilla", "fabric", "quilt", "forge", "neoforge"].includes(item.runtime.loader) || !text(item.runtime.installedId, 150, 1) ||
+      !(text(item.runtime.loaderVersion, 150, 1) || item.runtime.loader === "vanilla" && item.runtime.loaderVersion === null) ||
+      item.canLaunch && (item.status !== "ready" || item.stage !== "ready" || !id(item.profileId)) ||
+      item.status === "ready" && (item.stage !== "ready" || item.canResume || item.canCancel) ||
+      item.status === "cancelled" && (item.stage !== "cancelled" || item.canResume || item.canCancel || item.canLaunch) ||
+      item.status === "cancelling" && item.canResume) return bad();
+    seen.add(item.operationId);
+  }
+  return value;
+}
+function runGuestPreparationBusy() {
+  return runGuestPreparationSubmission || Boolean(pendingRunGuestPreparation);
+}
+function runGuestPreparationsMarkup(preparations = runGuestPreparationsValue()) {
+  if (preparations.error) return '<p class="note" role="status">' + esc(bhAppText("Не удалось прочитать состояние подготовки гостевых сборок.")) + '</p>';
+  if (!preparations.items.length) return "";
+  const stageLabels = {reserved: "Подготовка ожидает продолжения", copying: "Подготавливаем выбранные файлы", preparing: "Подготавливаем Minecraft",
+    verifying: "Проверяем готовую сборку", ready: "Подготовка завершена", cancelled: "Подготовка отменена"};
+  const statusLabels = {pending: "Можно продолжить подготовку", busy: "Подготовка выполняется", cancelling: "Отмена не завершена",
+    blocked: "Нужна проверка данных", ready: "Выбранные файлы проверены", cancelled: "Подготовка отменена"};
+  return '<section class="run-guest-preparations" aria-labelledby="runGuestPreparationsTitle"><h4 id="runGuestPreparationsTitle">' +
+    esc(bhAppText("Подготовка гостевых сборок")) + '</h4>' + preparations.items.map(item => {
+      const waiting = runGuestPreparationSubmission || Boolean(state.job?.busy && state.job.operationId !== item.operationId);
+      const cancelling = state.job?.busy && state.job.operationId === item.operationId && state.job.cancelRequested;
+      const ready = item.canLaunch && state.profiles?.some(profile => profile.id === item.profileId);
+      const launchDisabled = waiting || preparations.busy || state.job?.busy || selectingBuild || playSubmission || pendingPlayJob ||
+        state.preparingProfiles?.includes(item.profileId) || runGuestPreparationBusy();
+      return '<article class="run-copy-recovery-item run-guest-preparation" data-run-guest-operation="' + item.operationId + '"><strong>' +
+        esc(item.name) + '</strong><p class="run-snapshot-meta">' + esc(runSnapshotRuntime(item)) + '</p><p><strong>' +
+        esc(bhAppText(stageLabels[item.stage])) + '</strong> · ' + esc(bhAppText(statusLabels[item.status])) + '</p>' +
+        (item.message ? '<p class="note" role="status">' + esc(bhAppText(item.message)) + '</p>' : '') +
+        (item.mode === "copy" ? '<p class="note">' + esc(bhAppText(item.allowCatalog ? "Продолжение может получить недостающие моды с Modrinth."
+          : "Подготовка использует местные файлы модов.")) + '</p>' : '') +
+        (ready ? '<p class="note">' + esc(bhAppText("«Запустить с проверкой» ещё раз сверит выбранный состав перед запуском Minecraft. Обычная кнопка «Играть» сохраняет прежний режим.")) + '</p>' : '') +
+        '<div class="actions">' + (item.canResume ? '<button type="button" class="btn" data-run-guest-resume="' + item.operationId + '"' +
+          (waiting || preparations.busy || state.job?.busy || runGuestPreparationBusy() ? ' disabled' : '') + '>' + ic("play") + esc(bhAppText("Продолжить")) + '</button>' : '') +
+        (item.canCancel ? '<button type="button" class="btn" data-run-guest-cancel="' + item.operationId + '"' + (waiting || cancelling ? ' disabled' : '') + '>' +
+          ic("close") + esc(bhAppText(item.status === "cancelling" ? "Завершить отмену" : "Отменить подготовку")) + '</button>' : '') +
+        (ready ? '<button type="button" class="btn" data-run-guest-select="' + item.operationId + '"' +
+          (launchDisabled || state.active === item.profileId ? ' disabled' : '') + '>' + ic("check") + esc(bhAppText(state.active === item.profileId ? "Сборка выбрана" : "Выбрать сборку")) +
+          '</button><button type="button" class="btn main" data-run-guest-play="' + item.operationId + '"' + (launchDisabled ? ' disabled' : '') + '>' +
+          ic("play") + esc(bhAppText("Запустить с проверкой")) + '</button>' : '') + '</div></article>';
+    }).join("") + '</section>';
+}
+function updateRunGuestPreparationsState(job) {
+  if (!hasRunGuestPreparations()) return;
+  if (job && Object.hasOwn(job, "runGuestPreparations")) state.runGuestPreparations = job.runGuestPreparations;
+  const preparations = runGuestPreparationsValue();
+  const signature = JSON.stringify([preparations, state.active, state.job?.id, state.job?.busy, state.job?.operationId, state.job?.cancelRequested,
+    selectingBuild, playSubmission, pendingPlayJob, runGuestPreparationSubmission, pendingRunGuestPreparation?.id,
+    state.profiles?.map(profile => profile.id), state.preparingProfiles]);
+  if (signature === runGuestPreparationSignature) return;
+  runGuestPreparationSignature = signature;
+  const host = document.querySelector('[data-run-guest-preparations-root]');
+  if (view === "friends" && host) host.innerHTML = runGuestPreparationsMarkup(preparations);
+}
+async function requestRunGuestPreparation(action, data, ui = {}) {
+  if (!hasRunGuestPreparations() || runGuestPreparationBusy() || state.job?.busy || selectingBuild ||
+      runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      pendingRunSnapshotCopy || pendingRunSnapshotCandidates) return;
+  runGuestPreparationSubmission = true;
+  updateRunSnapshotCopyButtons();
+  try { return await runJob(action, data, ui); }
+  finally { runGuestPreparationSubmission = false; updateRunSnapshotCopyButtons(); }
+}
+async function resumeRunGuestPreparation(operationId) {
+  const value = runGuestPreparationsValue(), item = value.items.find(row => row.operationId === operationId);
+  if (value.busy || !item?.canResume) return;
+  try { await requestRunGuestPreparation("resumeRunGuestPreparation", {operationId}); }
+  catch (error) { notice(error.message || bhAppText("Не удалось продолжить подготовку гостевой сборки."), true); }
+}
+async function cancelRunGuestPreparation(operationId) {
+  const item = runGuestPreparationsValue().items.find(row => row.operationId === operationId);
+  if (!hasRunGuestPreparations() || !item?.canCancel || runGuestPreparationSubmission ||
+      state.job?.busy && (state.job.operationId !== operationId || state.job.cancelRequested)) return;
+  runGuestPreparationSubmission = true;
+  updateRunSnapshotCopyButtons();
+  const generation = acceptedJobGeneration;
+  try {
+    const reply = await act("cancelRunGuestPreparation", {operationId});
+    if (!reply || Array.isArray(reply) || reply.operationId !== operationId || typeof reply.cancelRequested !== "boolean" ||
+        Object.keys(reply).length !== 2 + Number(Object.hasOwn(reply, "job")) + Number(Object.hasOwn(reply, "ok")) ||
+        Object.keys(reply).some(key => !["operationId", "job", "cancelRequested", "ok"].includes(key)) ||
+        Object.hasOwn(reply, "ok") && reply.ok !== true ||
+        Object.hasOwn(reply, "job") && (!reply.cancelRequested || typeof reply.job !== "string" || !/^[a-f0-9]{10}$/.test(reply.job)))
+      throw Error(bhAppText("Не удалось отменить подготовку гостевой сборки."));
+    if (generation !== acceptedJobGeneration) return;
+    if (reply.job) {
+      acceptedJobGeneration++;
+      lastJob = reply.job;
+      pendingRunGuestPreparation = {id: reply.job, operationId};
+      window.DownloadProgressUI?.remember(reply.job, "cancelRunGuestPreparation");
+    }
+    await refresh();
+    await tick();
+  } catch (error) { notice(error.message || bhAppText("Не удалось отменить подготовку гостевой сборки."), true); }
+  finally { runGuestPreparationSubmission = false; updateRunSnapshotCopyButtons(); }
+}
+async function useRunGuestPreparation(operationId, play = false) {
+  const preparations = runGuestPreparationsValue(), item = preparations.items.find(row => row.operationId === operationId);
+  if (!item?.canLaunch || preparations.busy || state.job?.busy || runGuestPreparationBusy() || selectingBuild || playSubmission || pendingPlayJob ||
+      !state.profiles?.some(profile => profile.id === item.profileId)) return;
+  const profileId = item.profileId, snapshotId = item.sourceSnapshotId, navigation = navigationRequest, selected = state.active;
+  const intent = ++buildSelectionIntent;
+  const current = () => hasRunGuestPreparations() && view === "friends" && navigationRequest === navigation && buildSelectionIntent === intent &&
+    !$("#dialog").open && !state.job?.busy && !selectingBuild && !runGuestPreparationsValue().busy &&
+    state.active === selected && runGuestPreparationsValue().items.some(row => row.operationId === operationId && row.profileId === profileId &&
+      row.sourceSnapshotId === snapshotId && row.canLaunch);
+  if (play) return startPlayRequest(profileId, {guestPreparationId: operationId, isCurrent: current});
+  selectingBuild = true;
+  updatePlayButtons();
+  updateRunSnapshotCopyButtons();
+  try { await act("select", {id: profileId}); await refresh(); }
+  catch (error) { notice(error.message || bhAppText("Не удалось выбрать сборку."), true); }
+  finally { selectingBuild = false; updatePlayButtons(); updateRunSnapshotCopyButtons(); }
+}
+function showRunGuestCopy(searchJob, snapshotId, sourceRow) {
+  if (!hasRunGuestPreparations() || state.job?.busy || runGuestPreparationBusy()) return;
+  const profile = state.profiles?.find(value => value.id === sourceRow.profile);
+  const name = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
+  modal(bhAppText("Подготовка гостевой сборки"), '<form id="runGuestCopyForm" class="stack run-snapshot-copy"><p>' +
+    esc(runSnapshotLabel(sourceRow)) + '<br>' + esc(runSnapshotRuntime(sourceRow)) + '</p><label>' + esc(bhAppText("Название сборки")) +
+    '<input name="copyName" class="field" maxlength="48" required value="' + esc(name) + '"></label><p class="note">' + esc(runSnapshotCopyNotice()) +
+    '</p><p class="note">' + esc(bhAppText("Будут созданы отдельная сборка и файлы Minecraft. Игра сама не запустится.")) + '</p>' +
+    runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' + ic("download") +
+    esc(bhAppText("Создать и подготовить")) + '</button></div><p data-run-guest-status role="status" aria-live="polite"></p></form>', {contentSized: true});
+  const form = $("#runGuestCopyForm"), dialog = $("#dialog"), navigation = navigationRequest;
+  const input = form.querySelector('[name="copyName"]'), consent = form.querySelector('[name="allowCatalog"]');
+  const submit = form.querySelector('[type="submit"]'), output = form.querySelector('[data-run-guest-status]');
+  let accepted = false;
+  const current = () => hasRunGuestPreparations() && form.isConnected && dialog.open && $("#runGuestCopyForm") === form &&
+    navigationRequest === navigation && view === "friends";
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || accepted || submit.disabled || runGuestPreparationBusy()) return;
+    const chosenName = input.value.trim(), allowCatalog = consent?.checked === true;
+    try {
+      if (!chosenName || Array.from(chosenName).length > 48 || /[\u0000-\u001f\u007f]/.test(chosenName))
+        throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
+      if (allowCatalog && !hasRunSnapshotCatalogCopy()) throw Error(bhAppText("Загрузка с Modrinth недоступна. Обнови список запусков."));
+      submit.disabled = true; input.disabled = true; if (consent) consent.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      await requestRunGuestPreparation("startRunGuestPreparation", {searchJob, snapshotId, mode: "copy", name: chosenName, allowCatalog}, {
+        accepted: () => { accepted = true; if (current()) output.textContent = bhAppText("Подготовка сохранена. Её состояние показано во «Друзьях»."); },
+      });
+    } catch (error) { if (current()) output.textContent = error.message || bhAppText("Не удалось начать подготовку гостевой сборки."); }
+    finally {
+      if (current()) { submit.disabled = accepted; input.disabled = accepted; if (consent) consent.disabled = accepted; submit.removeAttribute("aria-busy"); }
+    }
+  });
+}
+function hasRunSnapshotCopies() {
+  return hasRunSnapshots() && state.runSnapshots.preparation === "local-copy-v1";
+}
+function hasRunSnapshotCatalogCopy() {
+  return hasRunSnapshotCopies() && state.runSnapshots.catalogCopy === "modrinth-selected-inputs-v1";
+}
+function runSnapshotCatalogChoice() {
+  return hasRunSnapshotCatalogCopy() ? '<label class="run-snapshot-catalog-choice"><input name="allowCatalog" type="checkbox"><span>' +
+    esc(bhAppText("Скачать недостающие моды с Modrinth")) + '<small>' +
+    esc(bhAppText("Сначала используются местные файлы. В каталог отправляются только контрольные суммы недостающих модов.")) + '</small></span></label>' : '';
+}
+let runSharedInputsSubmission = false;
+function hasRunSharedInputs() {
+  return hasRunSnapshots() && state.runSnapshots.sharedInputs === "explicit-shared-inputs-v1";
+}
+function hasRunSharedDatapacks() {
+  return hasRunSharedInputs() && state.runSnapshots.sharedDatapacks === "explicit-global-datapack-zips-v1";
+}
+function runSharedDatapackPath(value) {
+  if (typeof value !== "string" || Array.from(value).length > 512 ||
+      !/^(?:config\/paxi\/datapacks|datapacks)\/[^/]+\.zip$/.test(value)) return false;
+  const name = value.split("/").at(-1);
+  return Array.from(name).length <= 180 && !name.startsWith(".") && !/[ .]$/.test(name) &&
+    !/[<>:"\\|?*\u0000-\u001f\u007f]/.test(name) && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name);
+}
+function runSharedRawPath(value) {
+  return typeof value === "string" && Array.from(value).length <= 512 &&
+    /^(config|defaultconfigs|scripts|kubejs)\//.test(value) && !/[\\:\u0000-\u001f\u007f]/.test(value) &&
+    value.split("/").every(part => part && part !== "." && part !== "..");
+}
+function runSharedInputKind(path, datapacks) {
+  if (datapacks && runSharedDatapackPath(path)) return "datapack";
+  // A legacy selected loose/disabled pack can remain visible as missing, but
+  // a v2 inventory cannot offer it as a raw configuration file.
+  if (datapacks && /^(?:datapacks|config\/paxi\/datapacks)(?:\/|$)/i.test(path)) return null;
+  return runSharedRawPath(path) ? (/^(config|defaultconfigs)\//.test(path) ? "config" : "script") : null;
+}
+function runSharedInputsValue(value, profileId) {
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const keys = (item, names) => object(item) && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key));
+  const datapacks = value?.format === "BlockHarborSharedInputs/2" && hasRunSharedDatapacks();
+  const path = item => runSharedRawPath(item) || datapacks && runSharedDatapackPath(item);
+  if (!keys(value, ["format", "profileId", "name", "revision", "selected", "files", "truncated"]) ||
+      !(value.format === "BlockHarborSharedInputs/1" || datapacks) || value.profileId !== profileId ||
+      !/^[a-f0-9]{32}$/.test(value.profileId) || typeof value.revision !== "string" || !/^[a-f0-9]{64}$/.test(value.revision) ||
+      typeof value.name !== "string" || !value.name.trim() || Array.from(value.name).length > 48 || /[\u0000-\u001f\u007f]/.test(value.name) ||
+      typeof value.truncated !== "boolean" || !Array.isArray(value.selected) || value.selected.length > 128 ||
+      !value.selected.every(path) || new Set(value.selected).size !== value.selected.length ||
+      !Array.isArray(value.files) || value.files.length > 512 || value.files.some(file =>
+        !keys(file, ["path", "kind", "size"]) || !path(file.path) ||
+        !["config", "script", ...(datapacks ? ["datapack"] : [])].includes(file.kind) ||
+        file.kind !== runSharedInputKind(file.path, datapacks) ||
+        !Number.isInteger(file.size) || file.size < 0 || file.size > (file.kind === "datapack" ? 64 : 4) * 1024 ** 2) ||
+      new Set(value.files.map(file => file.path)).size !== value.files.length) return null;
+  return value;
+}
+function runSharedInputsSelection(value, chosen) {
+  const available = new Map((value?.files || []).map(file => [file.path, file]));
+  let rawBytes = 0, datapackBytes = 0, datapackCount = 0;
+  const present = chosen.every(path => available.has(path));
+  for (const path of chosen) {
+    const file = available.get(path);
+    if (file?.kind === "datapack") { datapackBytes += file.size; datapackCount++; }
+    else rawBytes += file?.size || 0;
+  }
+  return {bytes: rawBytes + datapackBytes, rawBytes, datapackBytes, datapackCount,
+    valid: present && chosen.length <= 128 && new Set(chosen).size === chosen.length && rawBytes <= 32 * 1024 ** 2 &&
+      datapackCount <= 32 && datapackBytes <= 256 * 1024 ** 2};
+}
+function runSharedInputsMarkup(value) {
+  const files = new Map(value.files.map(file => [file.path, file]));
+  const selected = new Set(value.selected);
+  const paths = [...new Set([...value.selected, ...files.keys()])].sort();
+  return (value.truncated ? '<p class="note">' + esc(bhAppText("Показана доступная часть списка. Скрытые и недоступные файлы не выбираются автоматически.")) + '</p>' : '') +
+    (paths.length ? '<div class="run-shared-input-choices">' + paths.map(path => {
+      const file = files.get(path);
+      return '<label class="run-shared-input-choice"><input type="checkbox" data-shared-input-path value="' + esc(path) + '"' +
+        (selected.has(path) ? ' checked' : '') + '><span><strong>' + esc(path) + '</strong><small>' +
+        esc(file ? bhAppText(file.kind === "datapack" ? "Датапак ZIP" : file.kind === "config" ? "Настройки" : "Скрипт") + ' · ' + fmt(file.size)
+          : bhAppText("Файл сейчас недоступен. Сними отметку, чтобы убрать его из выбора.")) + '</small></span></label>';
+    }).join("") + '</div>' : '<p class="note">' + esc(bhAppText(value.format === "BlockHarborSharedInputs/2"
+      ? "В этой сборке пока нет доступных общих настроек, скриптов или ZIP-датапаков."
+      : "В этой сборке пока нет доступных общих настроек или скриптов.")) + '</p>');
+}
+async function showRunSharedInputs() {
+  const profileId = state?.active;
+  const profile = state?.profiles?.find(item => item.id === profileId);
+  if (!hasRunSharedInputs() || !profile || !/^[a-f0-9]{32}$/.test(profileId) || runSharedInputsSubmission) return;
+  if (state.job?.busy) return notice(bhAppText("Дождись завершения текущей операции."), true);
+  const navigation = navigationRequest, selection = buildSelectionIntent;
+  const datapacks = hasRunSharedDatapacks();
+  modal(bhAppText("Общие файлы сборки"), '<form id="runSharedInputsForm" class="stack run-shared-inputs"><strong>' +
+    esc(profile.name) + '</strong><p class="note">' +
+    esc(bhAppText(datapacks
+      ? "Выбери нужные настройки, скрипты и ZIP-датапаки сборки. Архивы сохраняются целиком в снимках и отдельных копиях. Проверь, что в выбранных файлах нет личных данных."
+      : "Выбери нужные настройки и скрипты. Они попадут в снимки и отдельные копии сборки. Проверь, что в них нет личных данных.")) + '</p><p class="note">' +
+    esc(bhAppText("Моды добавляются автоматически. Выбор общих файлов применяется со следующего запуска; текущие снимки не меняются.")) +
+    '</p>' + (datapacks ? '<p class="note">' + esc(bhAppText("Выбор ZIP не устанавливает Paxi и не подтверждает, какие датапаки использует открытый мир.")) + '</p>' : '') +
+    '<p class="note">' + esc(bhAppText(datapacks
+      ? "До 128 файлов всего. Настройки и скрипты: до 4 МиБ каждый и 32 МиБ вместе. Датапаки: до 32 ZIP, 64 МиБ каждый и 256 МиБ вместе."
+      : "До 128 файлов, не более 4 МиБ каждый и 32 МиБ всего.")) +
+    '</p><div data-shared-input-list></div><p data-shared-input-count role="status"></p><p data-shared-input-status role="status" aria-live="polite"></p>' +
+    '<div class="dialog-actions"><button type="button" class="btn" data-shared-input-reload>' + ic("refresh") +
+    esc(bhAppText("Обновить список")) + '</button><button type="submit" class="btn main" disabled>' +
+    ic("check") + esc(bhAppText("Сохранить выбор")) + '</button></div></form>', {contentSized: true});
+  const form = $("#runSharedInputsForm"), dialog = $("#dialog");
+  const list = form.querySelector('[data-shared-input-list]'), output = form.querySelector('[data-shared-input-status]');
+  const count = form.querySelector('[data-shared-input-count]'), submit = form.querySelector('[type="submit"]');
+  const reload = form.querySelector('[data-shared-input-reload]');
+  let value = null, pending = false;
+  const current = () => hasRunSharedInputs() && hasRunSharedDatapacks() === datapacks && form.isConnected && dialog.open && $("#runSharedInputsForm") === form &&
+    state.active === profileId && state.profiles?.some(item => item.id === profileId) &&
+    navigationRequest === navigation && buildSelectionIntent === selection;
+  const choices = () => [...form.querySelectorAll('[data-shared-input-path]')];
+  const paths = () => choices().filter(input => input.checked).map(input => input.value).sort();
+  const sizeText = size => size === 0 ? "0 " + bhAppText("КБ") : fmt(size);
+  const controls = () => {
+    const chosen = paths(), usage = runSharedInputsSelection(value, chosen);
+    count.textContent = value ? bhAppText(value.format === "BlockHarborSharedInputs/2"
+      ? "Выбрано файлов: {count} из 128. Настройки и скрипты: {rawSize} из 32 МиБ. Датапаки: {packs} из 32, {packSize} из 256 МиБ."
+      : "Выбрано файлов: {count} из 128. Общий объём: {size}.")
+      .replace("{count}", String(chosen.length)).replace("{size}", sizeText(usage.bytes))
+      .replace("{rawSize}", sizeText(usage.rawBytes)).replace("{packs}", String(usage.datapackCount)).replace("{packSize}", sizeText(usage.datapackBytes)) : "";
+    submit.disabled = pending || !value || !usage.valid || !current() || Boolean(state.job?.busy);
+    reload.disabled = pending;
+    for (const input of choices()) input.disabled = pending;
+    if (pending) submit.setAttribute("aria-busy", "true");
+    else submit.removeAttribute("aria-busy");
+  };
+  const load = async () => {
+    if (pending || !current()) return;
+    pending = true;
+    output.textContent = bhAppText("Читаем список общих файлов…");
+    controls();
+    try {
+      const result = await act("getRunSharedInputs", {profileId});
+      if (!current()) return;
+      const checked = runSharedInputsValue(result, profileId);
+      if (!checked) throw Error(bhAppText("Не удалось прочитать список общих файлов."));
+      value = checked;
+      list.innerHTML = runSharedInputsMarkup(value);
+      output.textContent = "";
+    } catch (error) {
+      if (current()) {
+        value = null;
+        output.textContent = error.message || bhAppText("Не удалось прочитать список общих файлов.");
+      }
+    } finally {
+      pending = false;
+      if (current()) controls();
+    }
+  };
+  reload.addEventListener("click", load);
+  form.addEventListener("change", () => { if (!pending && current()) { output.textContent = ""; controls(); } });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || pending || runSharedInputsSubmission || !value || submit.disabled || state.job?.busy) return;
+    const selected = paths(), revision = value.revision, format = value.format;
+    if (!runSharedInputsSelection(value, selected).valid) return;
+    pending = true;
+    runSharedInputsSubmission = true;
+    output.textContent = bhAppText("Сохраняем выбор общих файлов…");
+    controls();
+    try {
+      const result = await act("saveRunSharedInputs", {profileId, revision, paths: selected});
+      if (!current()) return;
+      const checked = runSharedInputsValue(result, profileId);
+      if (!checked || format === "BlockHarborSharedInputs/2" && checked.format !== format ||
+          JSON.stringify([...checked.selected].sort()) !== JSON.stringify(selected))
+        throw Error(bhAppText("Не удалось подтвердить сохранение выбора. Обнови список."));
+      value = checked;
+      list.innerHTML = runSharedInputsMarkup(value);
+      output.textContent = bhAppText("Выбор сохранён. Он будет использован при следующем запуске этой сборки.");
+    } catch (error) {
+      if (current()) output.textContent = error.message || bhAppText("Не удалось подтвердить сохранение выбора. Обнови список.");
+    } finally {
+      pending = false;
+      runSharedInputsSubmission = false;
+      if (current()) controls();
+    }
+  });
+  await load();
+}
+function runSnapshotPreparationBusy() {
+  return runSnapshotPreparationSubmission || Boolean(pendingRunSnapshotPreparation) || runGuestPreparationBusy();
+}
+function runSnapshotCandidateRecheckBusy() {
+  return runSnapshotCandidateRecheckSubmission || Boolean(pendingRunSnapshotCandidateRecheck);
+}
+function cancelRunSnapshotCandidateRecheckIntent(jobId) {
+  // Cancel is also an explicit refusal to switch builds. Record it before the
+  // request finishes, including when a fast worker's acknowledgement is late.
+  if (pendingRunSnapshotCandidateRecheck?.id === jobId || runSnapshotCandidateRecheckSubmission) buildSelectionIntent++;
+}
+function cancelRunSnapshotSearchCopyIntent(jobId) {
+  if (pendingRunSnapshotCopy?.operation === "search" && pendingRunSnapshotCopy.id === jobId || runSnapshotSearchCopySubmission)
+    buildSelectionIntent++;
+}
+function runSnapshotPreparationValue(value = state?.runSnapshotPreparation) {
+  const empty = {format: "BlockHarborSnapshotPreparation/1", item: null};
+  if (!hasRunSnapshotCopies() || value === undefined) return empty;
+  const bad = () => ({...empty, error: true});
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const keys = (item, names) => object(item) && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key));
+  const text = (item, limit, minimum = 0) => typeof item === "string" && Array.from(item).length >= minimum &&
+    Array.from(item).length <= limit && !/[\u0000-\u001f\u007f]/.test(item);
+  if (!keys(value, ["format", "item"]) || value.format !== empty.format) return bad();
+  if (value.item === null) return empty;
+  const item = value.item;
+  if (!keys(item, ["profileId", "name", "snapshotId", "runtime", "canPrepare", "message"]) ||
+      typeof item.profileId !== "string" || !/^[a-f0-9]{32}$/.test(item.profileId) ||
+      typeof item.snapshotId !== "string" || !/^[a-f0-9]{64}$/.test(item.snapshotId) ||
+      !text(item.name, 48, 1) || !item.name.trim() || typeof item.canPrepare !== "boolean" || !text(item.message, 300) ||
+      !keys(item.runtime, ["minecraft", "loader", "loaderVersion"]) || !text(item.runtime.minecraft, 150, 1) ||
+      !["vanilla", "fabric", "quilt", "forge", "neoforge", "bta", "cleanroom"].includes(item.runtime.loader) ||
+      !(text(item.runtime.loaderVersion, 150, 1) || item.runtime.loader === "vanilla" && item.runtime.loaderVersion === null)) return bad();
+  // A job poll may still describe the former selection while a user changes
+  // the profile selector. It must never put its action onto the new profile.
+  return item.profileId === state.active ? value : empty;
+}
+function runSnapshotPreparationMarkup(preparation = runSnapshotPreparationValue()) {
+  if (preparation.error) return '<p class="note" role="status">' + esc(bhAppText("Не удалось прочитать состояние подготовки Minecraft.")) + '</p>';
+  const item = preparation.item;
+  if (!item) return "";
+  const disabled = !item.canPrepare || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+    Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
+  return '<section class="run-snapshot-preparation" aria-labelledby="runSnapshotPreparationTitle"><h4 id="runSnapshotPreparationTitle">' +
+    esc(bhAppText("Подготовка выбранной копии")) + '</h4><strong>' + esc(item.name) + '</strong><p class="run-snapshot-meta">' +
+    esc(runSnapshotRuntime(item)) + '</p>' + (item.message ? '<p class="note">' + esc(bhAppText(item.message)) + '</p>' : '') +
+    '<div class="actions"><button type="button" class="btn" data-run-snapshot-prepare="' + item.profileId +
+    '" data-snapshot-id="' + item.snapshotId + '"' + (disabled ? ' disabled' : '') + '>' +
+    ic("download") + esc(bhAppText("Подготовить Minecraft")) + '</button></div></section>';
+}
+function updateRunSnapshotPreparationState(job) {
+  if (!hasRunSnapshotCopies()) return;
+  if (job && Object.hasOwn(job, "runSnapshotPreparation")) state.runSnapshotPreparation = job.runSnapshotPreparation;
+  const preparation = runSnapshotPreparationValue(), signature = JSON.stringify(preparation);
+  if (signature === runSnapshotPreparationSignature) return;
+  runSnapshotPreparationSignature = signature;
+  const host = document.querySelector('[data-run-snapshot-preparation-root]');
+  if (view === "friends" && host) host.innerHTML = runSnapshotPreparationMarkup(preparation);
+}
+async function prepareRunSnapshotCopy(profileId, snapshotId) {
+  const item = runSnapshotPreparationValue().item;
+  if (!item || !item.canPrepare || item.profileId !== profileId || item.snapshotId !== snapshotId ||
+      runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      pendingRunSnapshotCopy || pendingRunSnapshotCandidates || state.job?.busy) return;
+  runSnapshotPreparationSubmission = true;
+  updateRunSnapshotCopyButtons();
+  try {
+    await runJob("prepareRunSnapshotCopy", {profileId, snapshotId});
+  } catch (error) {
+    notice(error.message || bhAppText("Не удалось начать подготовку Minecraft."), true);
+  } finally {
+    runSnapshotPreparationSubmission = false;
+    updateRunSnapshotCopyButtons();
+  }
+}
+function finishRunSnapshotPreparation(job) {
+  if (pendingRunSnapshotPreparation?.id === job.id) pendingRunSnapshotPreparation = null;
+}
+function runSnapshotPendingCopies(value = state?.runSnapshotCopies) {
+  const empty = {format: "BlockHarborPendingCopies/1", busy: false, items: [], message: ""};
+  if (!hasRunSnapshotCopies() || value === undefined) return empty;
+  const bad = () => ({...empty, busy: true, message: bhAppText("Не удалось прочитать список незавершённых копий.")});
+  const object = item => item && typeof item === "object" && !Array.isArray(item);
+  const text = (item, limit, minimum = 0) => typeof item === "string" && Array.from(item).length >= minimum &&
+    Array.from(item).length <= limit && !/[\u0000-\u001f\u007f]/.test(item);
+  if (!object(value) || value.format !== empty.format || typeof value.busy !== "boolean" ||
+      !Array.isArray(value.items) || value.items.length > 32 ||
+      Object.keys(value).some(key => !["format", "busy", "items", "message"].includes(key)) ||
+      (Object.hasOwn(value, "message") && !text(value.message, 300))) return bad();
+  const seen = new Set(), keys = ["id", "name", "snapshotId", "state", "fileCount", "byteCount", "canResume", "canCancel", "message"];
+  for (const item of value.items) {
+    if (!object(item) || Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key)) ||
+        typeof item.id !== "string" || !/^[a-f0-9]{32}$/.test(item.id) || seen.has(item.id) ||
+        !text(item.name, 48, 1) || !item.name.trim() || typeof item.snapshotId !== "string" || !/^[a-f0-9]{64}$/.test(item.snapshotId) ||
+        !["interrupted", "cancelling", "blocked"].includes(item.state) ||
+        !Number.isInteger(item.fileCount) || item.fileCount < 0 || item.fileCount > 4000 ||
+        !Number.isInteger(item.byteCount) || item.byteCount < 0 || item.byteCount > 8 * 1024 ** 3 ||
+        typeof item.canResume !== "boolean" || typeof item.canCancel !== "boolean" || !text(item.message, 300) ||
+        item.state === "cancelling" && item.canResume) return bad();
+    seen.add(item.id);
+  }
+  return {...value, message: value.message || ""};
+}
+function runSnapshotRecoveryMarkup(pending = runSnapshotPendingCopies()) {
+  if (!pending.items.length && !pending.message) return "";
+  const disabled = pending.busy || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+    Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
+  const states = {interrupted: "Создание прервано", cancelling: "Отмена не завершена", blocked: "Нужна проверка данных"};
+  return '<section class="run-copy-recovery" aria-labelledby="runCopyRecoveryTitle"><h4 id="runCopyRecoveryTitle">' +
+    esc(bhAppText("Незавершённое создание сборок")) + '</h4>' +
+    (hasRunSnapshotCatalogCopy() ? '<p class="note">' + esc(bhAppText("Продолжение сохраняет выбранный при создании режим загрузки с Modrinth.")) + '</p>' : '') +
+    (pending.message ? '<p class="note" role="status">' + esc(bhAppText(pending.message)) + '</p>' : '') +
+    pending.items.map(item => '<article class="run-copy-recovery-item"><strong>' + esc(item.name) + '</strong>' +
+      '<p class="run-snapshot-meta"><span>' + esc(bhAppText(pending.busy ? "Дождись завершения текущей операции." : states[item.state])) + '</span><span>' +
+      esc(bhAppText("Выбранных файлов:")) + ' ' + item.fileCount + '</span></p>' +
+      (!pending.busy && item.message ? '<p class="note">' + esc(bhAppText(item.message)) + '</p>' : '') +
+      '<div class="actions"><button type="button" class="btn" data-run-copy-resume="' + item.id + '"' +
+      (disabled || !item.canResume ? ' disabled' : '') + '>' + ic("play") + esc(bhAppText("Продолжить")) + '</button>' +
+      '<button type="button" class="btn" data-run-copy-discard="' + item.id + '"' +
+      (disabled || !item.canCancel ? ' disabled' : '') + '>' + ic("close") +
+      esc(bhAppText(item.state === "cancelling" ? "Завершить отмену" : "Отменить создание")) + '</button></div></article>').join("") + '</section>';
+}
+function updateRunSnapshotRecoveryState(job) {
+  if (!hasRunSnapshotCopies()) return;
+  if (job && Object.hasOwn(job, "runSnapshotCopies")) state.runSnapshotCopies = job.runSnapshotCopies;
+  const pending = runSnapshotPendingCopies(), signature = JSON.stringify(pending);
+  if (signature === runSnapshotRecoverySignature) return;
+  runSnapshotRecoverySignature = signature;
+  const host = document.querySelector('[data-run-copy-recovery-root]');
+  if (view === "friends" && host) host.innerHTML = runSnapshotRecoveryMarkup(pending);
+}
+async function recoverRunSnapshotCopy(copyId, discard = false) {
+  if (!hasRunSnapshotCopies() || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      pendingRunSnapshotCopy || pendingRunSnapshotCandidates || state.job?.busy) return;
+  const pending = runSnapshotPendingCopies(), item = pending.items.find(row => row.id === copyId);
+  if (pending.busy || !item || !(discard ? item.canCancel : item.canResume)) return;
+  runSnapshotCopySubmission = true;
+  updateRunSnapshotCopyButtons();
+  try {
+    await runJob(discard ? "discardRunSnapshotCopy" : "resumeRunSnapshotCopy", {copyId}, {snapshotId: item.snapshotId});
+  } catch (error) {
+    notice(error.message || bhAppText("Не удалось начать создание сборки."), true);
+  } finally {
+    runSnapshotCopySubmission = false;
+    updateRunSnapshotCopyButtons();
+  }
+}
+function runSnapshotCanCopy(row) {
+  return hasRunSnapshotCopies() && row?.capture === "captured-before-start" &&
+    typeof row.snapshotId === "string" && /^[a-f0-9]{64}$/.test(row.snapshotId) &&
+    row.copy?.available === true && row.copy.reason === null &&
+    typeof row.runtime?.minecraft === "string" && row.runtime.minecraft.length > 0 &&
+    ["vanilla", "fabric", "quilt", "forge", "neoforge"].includes(row.runtime.loader) &&
+    (row.runtime.loader === "vanilla" || typeof row.runtime.loaderVersion === "string" && row.runtime.loaderVersion.length > 0);
+}
+function runSnapshotCopyReason(row) {
+  if (row.copy?.reason === "unsupported-runtime")
+    return bhAppText("Для этой версии игры создание копии пока недоступно.");
+  if (row.copy?.reason === "missing-loader-version" || row.runtime && row.runtime.loader !== "vanilla" && !row.runtime.loaderVersion)
+    return bhAppText("Для копии нужна точная версия загрузчика.");
+  if (["invalid-snapshot", "unsupported-policy", "unsupported-coverage", "incomplete-inputs"].includes(row.copy?.reason))
+    return bhAppText("Состав снимка неполный или не поддерживается для копирования.");
+  return bhAppText("Снимок недоступен. Обнови список запусков.");
+}
+function runSnapshotCopySourcesText(job) {
+  const value = job?.inputSources;
+  const catalog = value?.format === "BlockHarborCopyInputs/2";
+  const keys = catalog ? ["cacheFiles", "localFiles", "catalogFiles", "existingFiles"] : ["cacheFiles", "localFiles", "existingFiles"];
+  if (!hasRunSnapshotCopies() || job?.kind !== "run-snapshot-copy" || job.ok !== true || job.busy !== false || job.cancelled ||
+      typeof job.createdProfile !== "string" || !/^[a-f0-9]{32}$/.test(job.createdProfile) ||
+      !Number.isInteger(job.fileCount) || job.fileCount < 0 || job.fileCount > 4000 ||
+      !value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== keys.length + 1 ||
+      (catalog ? !hasRunSnapshotCatalogCopy() : value.format !== "BlockHarborCopyInputs/1") ||
+      !keys.every(key => Object.hasOwn(value, key) &&
+        Number.isInteger(value[key]) && value[key] >= 0 && value[key] <= 4000) ||
+      keys.reduce((sum, key) => sum + value[key], 0) !== job.fileCount) return "";
+  return bhAppText(catalog ? "Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; из Modrinth — {catalog}; уже готовые — {existing}."
+    : "Файлы в этой попытке: из кэша — {cache}; из местных сборок — {local}; уже готовые — {existing}.")
+    .replace("{cache}", String(value.cacheFiles)).replace("{local}", String(value.localFiles))
+    .replace("{catalog}", String(value.catalogFiles)).replace("{existing}", String(value.existingFiles));
+}
+function runSnapshotCopyMessage(job, message) {
+  const summary = runSnapshotCopySourcesText(job);
+  return summary ? message + " " + summary : message;
+}
+function runSnapshotCopyNotice() {
+  return bhAppText("В новую сборку попадут моды и явно выбранные общие файлы. Миры не переносятся. Полная совместимость игры не подтверждена.");
+}
+function updateRunSnapshotCopyButtons() {
+  updateRunGuestPreparationsState();
+  for (const button of document.querySelectorAll('[data-run-guest-copy], [data-run-guest-existing]')) {
+    button.disabled = button.dataset.runGuestAccepted === "1" || !hasRunGuestPreparations() || selectingBuild ||
+      runSnapshotPreparationBusy() || runSnapshotCandidateRecheckBusy() || runSnapshotCopySubmission ||
+      runSnapshotCandidatesSubmission || Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state.job?.busy);
+  }
+  const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
+  for (const button of document.querySelectorAll('[data-run-snapshot-copy]')) {
+    const row = rows.get(button.dataset.runSnapshotCopy);
+    button.disabled = runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || Boolean(pendingRunSnapshotCopy) || Boolean(state?.job?.busy) ||
+      !runSnapshotCanCopy(row) || row.snapshotId !== button.dataset.snapshotId;
+  }
+  for (const button of document.querySelectorAll('[data-run-candidates]')) {
+    const row = rows.get(button.dataset.runCandidates);
+    button.disabled = runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || runSnapshotCopySubmission || Boolean(pendingRunSnapshotCandidates) ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(state?.job?.busy) || !hasRunSnapshotCandidates() ||
+      !runSnapshotCanCopy(row) || row.snapshotId !== button.dataset.snapshotId;
+  }
+  const pending = runSnapshotPendingCopies(), copies = new Map(pending.items.map(item => [item.id, item]));
+  for (const button of document.querySelectorAll('[data-run-copy-resume], [data-run-copy-discard]')) {
+    const discard = Boolean(button.dataset.runCopyDiscard), item = copies.get(discard ? button.dataset.runCopyDiscard : button.dataset.runCopyResume);
+    button.disabled = pending.busy || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy) ||
+      !item || !(discard ? item.canCancel : item.canResume);
+  }
+  const preparation = runSnapshotPreparationValue().item;
+  for (const button of document.querySelectorAll('[data-run-snapshot-prepare]')) {
+    button.disabled = runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy) ||
+      !preparation?.canPrepare || preparation.profileId !== button.dataset.runSnapshotPrepare || preparation.snapshotId !== button.dataset.snapshotId;
+  }
+  for (const button of document.querySelectorAll('[data-run-candidate-select]')) {
+    button.disabled = !hasRunSnapshotCandidateSelection() || selectingBuild || runSnapshotCandidateRecheckBusy() ||
+      runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
+  }
+  for (const button of document.querySelectorAll('[data-run-search-copy]')) {
+    button.disabled = !hasRunSnapshotCandidateCopy() || selectingBuild || runSnapshotCandidateRecheckBusy() ||
+      runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+      Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates) || Boolean(state?.job?.busy);
+  }
+}
+function runSnapshotNotice() {
+  if (state?.runSnapshots?.worldObservation === "neoforge-local-world-v5")
+    return bhAppText("Результат проверки относится к текущему локальному запуску. Передача файлов и совместимость для игры с друзьями пока не подтверждены.");
+  return bhAppText("Здесь показаны запуски на этом компьютере. Совпадение выбранных файлов не подтверждает совместимость мира и работающей игры или возможность подключения друзей.");
+}
+function runSnapshotsPanel() {
+  if (!hasRunSnapshots()) return "";
+  const rows = runSnapshotRows();
+  const cards = rows.map(row => {
+    const label = row.capture === "captured-before-start" ? bhAppText("Зафиксировано перед запуском")
+      : row.capture === "preparing" ? bhAppText("Подготовка…") : bhAppText("Снимок недоступен");
+    const count = row.capture === "captured-before-start" && Number.isInteger(row.fileCount) && row.fileCount >= 0 && row.fileCount <= 4000
+      ? '<span>' + esc(bhAppText("Выбранных файлов:")) + " " + row.fileCount + '</span>' : "";
+    const canCopy = runSnapshotCanCopy(row), reasonId = "runSnapshotCopyReason-" + row.runId;
+    const copy = hasRunSnapshotCopies() ? '<div class="run-snapshot-copy-actions"><button type="button" class="btn" data-run-snapshot-copy="' +
+      row.runId + '" data-snapshot-id="' + (canCopy ? row.snapshotId : '') + '"' +
+      (canCopy ? '' : ' aria-describedby="' + reasonId + '"') +
+      (!canCopy || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || state.job?.busy ? ' disabled' : '') + '>' +
+      ic("copy") + esc(bhAppText("Создать отдельную сборку")) + '</button>' +
+      (hasRunSnapshotCandidates() ? '<button type="button" class="btn" data-run-candidates="' + row.runId +
+        '" data-snapshot-id="' + (canCopy ? row.snapshotId : '') + '"' +
+        (!canCopy || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || runSnapshotCopySubmission || pendingRunSnapshotCandidates ||
+          pendingRunSnapshotCopy || state.job?.busy ? ' disabled' : '') + '>' + ic("search") +
+        esc(bhAppText("Найти среди моих сборок")) + '</button>' : '') +
+      (canCopy ? '' : '<p class="note" id="' + reasonId + '">' + esc(runSnapshotCopyReason(row)) + '</p>') + '</div>' : '';
+    return '<li class="run-snapshot-card"><strong>' + esc(runSnapshotLabel(row)) + '</strong><p>' +
+      esc(runSnapshotRuntime(row)) + '</p><div class="run-snapshot-meta"><span>' + esc(label) + '</span>' + count + '</div>' +
+      runSnapshotExecution(row) + runWorldObservationMarkup(row) + copy + '</li>';
+  }).join("");
+  return '<section class="panel run-snapshots" aria-labelledby="runSnapshotsTitle"><div class="run-snapshot-heading"><div>' +
+    '<h3 id="runSnapshotsTitle">' + esc(bhAppText("Проверка состава запуска")) + '</h3><span class="run-snapshot-badge">Development</span></div>' +
+    '<div class="actions">' + btn("refreshRunSnapshots", esc(bhAppText("Обновить")), "refresh") +
+    '<button type="button" class="btn" data-act="compareRunSnapshotsUI"' + (capturedRunSnapshots().length < 2 ? ' disabled' : '') + '>' +
+    ic("layers") + esc(bhAppText("Сравнить запуски")) + '</button>' +
+    (hasRunSharedInputs() && state.profiles?.some(profile => profile.id === state.active) ?
+      '<button type="button" class="btn" data-act="runSharedInputsUI"' + (state.job?.busy ? ' disabled' : '') + '>' +
+      ic("folder") + esc(bhAppText("Общие файлы сборки")) + '</button>' : '') + '</div></div>' +
+    '<div data-run-snapshot-preparation-root>' + runSnapshotPreparationMarkup() + '</div>' +
+    '<div data-run-guest-preparations-root>' + runGuestPreparationsMarkup() + '</div>' +
+    '<div data-run-copy-recovery-root>' + runSnapshotRecoveryMarkup() + '</div>' +
+    (cards ? '<ul class="run-snapshot-list">' + cards + '</ul>' : '<p class="run-snapshot-empty">' +
+      esc(bhAppText("Запусти Minecraft в Development, чтобы проверить состав запуска.")) + '</p>') +
+    '<p class="note">' + esc(runSnapshotNotice()) + (rows.length && state?.runSnapshots?.worldObservation !== "neoforge-local-world-v5" ? ' ' +
+      esc(bhAppText("Настройки и мир игры пока не закреплены.")) : '') + '</p></section>';
+}
+
+function showRunSnapshotCopy(runId, snapshotId) {
+  if (!hasRunSnapshotCopies() || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy) return;
+  const row = runSnapshotRows().find(value => value.runId === runId);
+  if (!runSnapshotCanCopy(row) || row.snapshotId !== snapshotId)
+    return notice(bhAppText("Запуск или его снимок изменился. Обнови список запусков."), true);
+  if (state.job?.busy) return notice(bhAppText("Дождись завершения текущей операции."), true);
+  const profile = state.profiles?.find(value => value.id === row.profile);
+  const defaultName = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
+  modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
+    esc(runSnapshotLabel(row)) + '<br>' + esc(runSnapshotRuntime(row)) + '</p><label>' + esc(bhAppText("Название сборки")) +
+    '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
+    esc(runSnapshotCopyNotice()) + '</p>' + runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' +
+    ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-snapshot-copy-status role="status" aria-live="polite" hidden></p></form>',
+    {contentSized: true});
+  const form = $("#runSnapshotCopyForm"), dialog = $("#dialog");
+  const input = form.querySelector('[name="copyName"]'), submit = form.querySelector('[type="submit"]');
+  const catalogChoice = form.querySelector('[name="allowCatalog"]');
+  const output = form.querySelector('[data-run-snapshot-copy-status]');
+  const current = () => hasRunSnapshotCopies() && form.isConnected && dialog.open && $("#runSnapshotCopyForm") === form;
+  const sameCapture = () => {
+    const latest = runSnapshotRows().find(value => value.runId === runId);
+    return runSnapshotCanCopy(latest) && latest.snapshotId === snapshotId;
+  };
+  form.addEventListener("input", () => {
+    if (runSnapshotCopySubmission) return;
+    output.hidden = true;
+    output.textContent = "";
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission || pendingRunSnapshotCopy || submit.disabled || !current()) return;
+    output.hidden = true;
+    output.textContent = "";
+    const name = input.value.trim(), navigation = navigationRequest;
+    const allowCatalog = catalogChoice?.checked === true;
+    try {
+      if (!sameCapture()) throw Error(bhAppText("Запуск или его снимок изменился. Обнови список запусков."));
+      if (state.job?.busy) throw Error(bhAppText("Дождись завершения текущей операции."));
+      if (allowCatalog && !hasRunSnapshotCatalogCopy()) throw Error(bhAppText("Загрузка с Modrinth недоступна. Обнови список запусков."));
+      if (!name || Array.from(name).length > 48 || /[\u0000-\u001f\u007f]/.test(name))
+        throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
+      runSnapshotCopySubmission = true;
+      input.disabled = true;
+      if (catalogChoice) catalogChoice.disabled = true;
+      submit.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      updateRunSnapshotCopyButtons();
+      await runJob("createRunSnapshotCopy", {runId, snapshotId, name, ...(allowCatalog ? {allowCatalog: true} : {})}, {
+        origin: form, navigation, isCurrent: () => current() && sameCapture() && navigation === navigationRequest && input.value.trim() === name &&
+          (catalogChoice?.checked === true) === allowCatalog && (!allowCatalog || hasRunSnapshotCatalogCopy()),
+      });
+    } catch (error) {
+      if (current()) {
+        output.textContent = error.message || bhAppText("Не удалось начать создание сборки.");
+        output.hidden = false;
+      }
+    } finally {
+      runSnapshotCopySubmission = false;
+      updateRunSnapshotCopyButtons();
+      if (current()) {
+        input.disabled = false;
+        if (catalogChoice) catalogChoice.disabled = false;
+        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
+      }
+    }
+  });
+}
+
+async function finishRunSnapshotCopy(job) {
+  if (pendingRunSnapshotCopy?.id !== job.id) return;
+  const target = pendingRunSnapshotCopy;
+  if (target.operation === "search") {
+    if (target.finishing) return;
+    target.finishing = true;
+    try {
+      if (state.job?.id === job.id && !state.job.busy) {
+        // Copy publication has finished. Its cancellation UI must disappear
+        // before the separate, ordinary profile selection request starts.
+        window.DownloadProgressUI?.observe(job);
+        await target.finish(job, target);
+      }
+      if (pendingRunSnapshotCopy === target) pendingRunSnapshotCopy = null;
+    } finally {
+      // Preserve a selected flag when only the following state refresh fails.
+      target.finishing = false;
+      updateRunSnapshotCopyButtons();
+    }
+    return;
+  }
+  pendingRunSnapshotCopy = null;
+  if (hasRunSnapshotCopies() && job.ok && !job.cancelled && job.kind === "run-snapshot-copy" && job.sourceSnapshotId === target.snapshotId &&
+      target.follow && target.navigation === navigationRequest && view === "friends" && !$("#dialog").open &&
+      state.job?.id === job.id && !state.job.busy &&
+      typeof job.createdProfile === "string" && /^[a-f0-9]{32}$/.test(job.createdProfile) &&
+      state.profiles?.some(profile => profile.id === job.createdProfile)) {
+    navigate("builds");
+    document.querySelector('[data-pick="' + job.createdProfile + '"]')?.focus({preventScroll: true});
+  }
+}
+function hasRunSnapshotCandidates() {
+  return hasRunSnapshotCopies() && state.runSnapshots.candidates === "local-profiles-v1";
+}
+function hasRunSnapshotCandidateSelection() {
+  return hasRunSnapshotCandidates() && state.runSnapshots.candidateSelection === "rechecked-local-v1";
+}
+function hasRunSnapshotCandidateCopy() {
+  return hasRunSnapshotCandidates() && state.runSnapshots.candidateCopy === "search-bound-local-v1";
+}
+function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
+  if (!hasRunSnapshotCandidateCopy() || typeof searchJob !== "string" || typeof snapshotId !== "string" ||
+      !/^[a-f0-9]{10}$/.test(searchJob) || !/^[a-f0-9]{64}$/.test(snapshotId) ||
+      selectingBuild || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCopySubmission ||
+      runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || pendingRunSnapshotCandidates || state.job?.busy) return;
+  const profile = state.profiles?.find(value => value.id === sourceRow.profile);
+  const defaultName = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
+  modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotSearchCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
+    esc(runSnapshotLabel(sourceRow)) + '<br>' + esc(runSnapshotRuntime(sourceRow)) + '</p><label>' + esc(bhAppText("Название сборки")) +
+    '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
+    esc(runSnapshotCopyNotice()) + '</p>' + runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' +
+    ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-search-copy-status role="status" aria-live="polite" hidden></p></form>',
+    {contentSized: true});
+  const form = $("#runSnapshotSearchCopyForm"), dialog = $("#dialog"), navigation = navigationRequest;
+  const input = form.querySelector('[name="copyName"]'), submit = form.querySelector('[type="submit"]');
+  const catalogChoice = form.querySelector('[name="allowCatalog"]');
+  const output = form.querySelector('[data-run-search-copy-status]');
+  let accepted = false;
+  const current = () => hasRunSnapshotCandidateCopy() && form.isConnected && dialog.open &&
+    $("#runSnapshotSearchCopyForm") === form && navigation === navigationRequest && view === "friends";
+  const message = text => { if (current()) { output.textContent = text; output.hidden = false; } };
+  form.addEventListener("input", () => {
+    if (runSnapshotCopySubmission || accepted) return;
+    output.hidden = true;
+    output.textContent = "";
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || accepted || submit.disabled || selectingBuild || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() ||
+        runSnapshotCopySubmission || runSnapshotCandidatesSubmission || pendingRunSnapshotCopy || pendingRunSnapshotCandidates) return;
+    const name = input.value.trim(), selected = state.active, intent = ++buildSelectionIntent;
+    const allowCatalog = catalogChoice?.checked === true;
+    const sameCatalogIntent = () => (catalogChoice?.checked === true) === allowCatalog && (!allowCatalog || hasRunSnapshotCatalogCopy());
+    const followsIntent = () => current() && buildSelectionIntent === intent && state.active === selected && !selectingBuild &&
+      input.value.trim() === name && sameCatalogIntent();
+    const finish = async (job, pending) => {
+      if (!current()) return;
+      if (!job || job.id !== pending.id || job.kind !== "run-snapshot-copy" || job.copyOperation !== "search" || job.busy !== false ||
+          job.sourceSnapshotId !== snapshotId || job.searchJob !== searchJob || job.copyId !== pending.copyId) {
+        message(bhAppText("Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."));
+        return;
+      }
+      if (job.ok !== true || job.cancelled) {
+        message(typeof job.message === "string" && job.message.length <= 2048 ? job.message : bhAppText("Не удалось начать создание сборки."));
+        return;
+      }
+      if (job.createdProfile !== pending.copyId || !Number.isInteger(job.fileCount) || job.fileCount < 0 || job.fileCount > 4000 ||
+          !Number.isSafeInteger(job.byteCount) || job.byteCount < 0 || job.byteCount > 8 * 1024 ** 3) {
+        message(bhAppText("Не удалось прочитать результат создания сборки."));
+        return;
+      }
+      if (!pending.follow || job.cancelRequested || !hasRunSnapshotCandidateCopy() || !sameCatalogIntent() || buildSelectionIntent !== intent || selectingBuild ||
+          state.active !== selected && !(pending.selected && state.active === pending.copyId) ||
+          !state.profiles?.some(profile => profile.id === pending.copyId)) {
+        message(runSnapshotCopyMessage(job, bhAppText("Сборка создана. Текущий выбор сборки сохранён.")));
+        return;
+      }
+      selectingBuild = true;
+      updatePlayButtons();
+      updateRunSnapshotCopyButtons();
+      try {
+        if (!pending.selected) {
+          try { await act("select", {id: pending.copyId}); }
+          catch (error) { message(error.message || bhAppText("Не удалось выбрать сборку.")); return; }
+          pending.selected = true;
+        }
+        await refresh();
+        if (current() && buildSelectionIntent === intent)
+          message(runSnapshotCopyMessage(job, bhAppText(state.active === pending.copyId ? "Сборка создана и выбрана. Запусти её кнопкой «Играть»."
+            : "Сборка создана. Текущий выбор сборки сохранён.")));
+      } finally {
+        selectingBuild = false;
+        updatePlayButtons();
+      }
+    };
+    try {
+      if (state.job?.busy) throw Error(bhAppText("Дождись завершения текущей операции."));
+      if (allowCatalog && !hasRunSnapshotCatalogCopy()) throw Error(bhAppText("Загрузка с Modrinth недоступна. Обнови список запусков."));
+      if (!name || Array.from(name).length > 48 || /[\u0000-\u001f\u007f]/.test(name))
+        throw Error(bhAppText("Укажи название сборки от 1 до 48 символов."));
+      runSnapshotCopySubmission = true;
+      runSnapshotSearchCopySubmission = true;
+      input.disabled = true;
+      if (catalogChoice) catalogChoice.disabled = true;
+      submit.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      message(bhAppText("Создаём отдельную сборку из сохранённых файлов…"));
+      updateRunSnapshotCopyButtons();
+      await runJob("createRunSnapshotSearchCopy", {searchJob, snapshotId, name, ...(allowCatalog ? {allowCatalog: true} : {})}, {
+        origin: form, navigation, isCurrent: followsIntent, finish,
+        accepted: () => { accepted = true; },
+        replayed: async () => {
+          message(bhAppText("Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."));
+          if (current()) await refresh();
+        },
+      });
+    } catch (error) { message(error.message || bhAppText("Не удалось начать создание сборки.")); }
+    finally {
+      runSnapshotCopySubmission = false;
+      runSnapshotSearchCopySubmission = false;
+      if (current()) {
+        input.disabled = accepted;
+        if (catalogChoice) catalogChoice.disabled = accepted;
+        submit.disabled = accepted;
+        submit.removeAttribute("aria-busy");
+      }
+      updateRunSnapshotCopyButtons();
+    }
+  });
+}
+function runSnapshotCandidatesNotice() {
+  return bhAppText("Проверяются текущие выбранные файлы местных сборок. Результат относится к моменту проверки; полная совместимость игры и мира не подтверждена.");
+}
+function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "", guestPreparation = null) {
+  const bad = () => { throw Error(bhAppText("Не удалось прочитать результат поиска сборок.")); };
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+  const keys = (value, names) => object(value) && Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value, name));
+  const bounded = (value, maximum) => typeof value === "string" && Array.from(value).length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
+  const fields = ["minecraft", "loader", "loaderVersion", "installedId"];
+  if (!keys(report, ["format", "sourceSnapshotId", "inspection", "scope", "compatibility", "shareable", "complete", "profileCount", "rows"]) ||
+      report.format !== "BlockHarborLocalCandidates/1" || report.sourceSnapshotId !== snapshotId ||
+      !/^[a-f0-9]{64}$/.test(snapshotId) || report.inspection !== "current-profile" || report.scope !== "selected-inputs" ||
+      report.compatibility !== "unconfirmed" || report.shareable !== false || report.complete !== false ||
+      !Number.isInteger(report.profileCount) || report.profileCount < 0 || report.profileCount > 512 ||
+      !Array.isArray(report.rows) || report.rows.length !== report.profileCount) bad();
+  if (searchJob !== "" && (typeof searchJob !== "string" || !/^[a-f0-9]{10}$/.test(searchJob))) bad();
+  const canSelect = hasRunSnapshotCandidateSelection() && searchJob !== "";
+  const canGuest = Boolean(searchJob && runGuestPreparationCapability(guestPreparation)?.available);
+  const ids = new Set(), categories = ["missing", "extra", "changed"];
+  const captions = {missing: bhAppText("Недостающих файлов"), extra: bhAppText("Лишних файлов"), changed: bhAppText("Изменённых файлов")};
+  const runtimeLabels = {minecraft: "Minecraft", loader: bhAppText("Загрузчик"),
+    loaderVersion: bhAppText("Версия загрузчика"), installedId: bhAppText("Установленная версия")};
+  const reasonText = row => {
+    if (row.reasons.includes("profile-busy")) return bhAppText("Сборка занята игрой или подготовкой. Повтори поиск после их завершения.");
+    if (row.reasons.includes("inputs-changed")) return bhAppText("Файлы сборки изменились во время проверки. Повтори поиск.");
+    if (row.reasons.includes("selected-input-unavailable")) return bhAppText("Выбранные общие файлы недоступны для проверки.");
+    if (row.reasons.includes("installation-unconfirmed")) return bhAppText("Точная установленная версия ещё не подтверждена.");
+    if (row.reasons.includes("config-unavailable")) return bhAppText("Выбранные общие настройки недоступны для проверки.");
+    return bhAppText("Не все файлы или сведения о версии загрузчика доступны для проверки.");
+  };
+  const rows = report.rows.map(row => {
+    if (!keys(row, ["profileId", "name", "runtime", "compositionMatch", "counts", "differences", "detailsTruncated", "runtimeDifferences", "reasons"]) ||
+        typeof row.profileId !== "string" || !/^[a-f0-9]{32}$/.test(row.profileId) || ids.has(row.profileId) ||
+        !bounded(row.name, 48) || !row.name.trim() ||
+        !["exact", "different", "unknown", "unavailable"].includes(row.compositionMatch) ||
+        !keys(row.differences, categories) || typeof row.detailsTruncated !== "boolean" ||
+        !Array.isArray(row.runtimeDifferences) || row.runtimeDifferences.length > 4 ||
+        row.runtimeDifferences.some(field => !fields.includes(field)) || new Set(row.runtimeDifferences).size !== row.runtimeDifferences.length ||
+        !Array.isArray(row.reasons) || row.reasons.length > 160 || row.reasons.some(reason => !bounded(reason, 160))) bad();
+    ids.add(row.profileId);
+    if (row.runtime !== null && (!keys(row.runtime, fields) || !bounded(row.runtime.minecraft, 150) || !row.runtime.minecraft ||
+        !bounded(row.runtime.loader, 64) || !Object.hasOwn(loaders, row.runtime.loader) ||
+        ![row.runtime.loaderVersion, row.runtime.installedId].every(value => value === null || bounded(value, 150) && value.length))) bad();
+    if (row.counts !== null && (!keys(row.counts, categories) || categories.some(key =>
+      !Number.isInteger(row.counts[key]) || row.counts[key] < 0 || row.counts[key] > 4000))) bad();
+    for (const key of categories) {
+      const paths = row.differences[key];
+      if (!Array.isArray(paths) || paths.length > 8 || paths.length > (row.counts?.[key] ?? 0) || paths.some(path =>
+        !bounded(path, 512) || !(/^(mods|config|defaultconfigs|scripts|kubejs)\//.test(path) ||
+          hasRunSharedDatapacks() && runSharedDatapackPath(path)) || /[\\:]/.test(path) ||
+        path.split("/").some(part => !part || part === "." || part === ".."))) bad();
+      if (!row.detailsTruncated && paths.length !== (row.counts?.[key] ?? 0)) bad();
+    }
+    if (row.compositionMatch === "exact" && (!row.counts || !row.runtime?.installedId ||
+        row.runtime.loader !== "vanilla" && !row.runtime.loaderVersion ||
+        categories.some(key => row.counts[key]) || row.runtimeDifferences.length || row.reasons.length || row.detailsTruncated)) bad();
+    if (row.compositionMatch === "unavailable" && (row.counts !== null || !row.reasons.length)) bad();
+    const title = row.compositionMatch === "exact" ? bhAppText("Выбранные файлы совпадают")
+      : row.compositionMatch === "different" ? bhAppText("Состав отличается")
+        : row.compositionMatch === "unknown" ? bhAppText("Сравнение неполное") : bhAppText("Не удалось проверить");
+    const counts = row.counts ? '<dl class="run-snapshot-counts">' + categories.map(key =>
+      '<div><dt>' + esc(captions[key]) + '</dt><dd>' + row.counts[key] + '</dd></div>').join("") + '</dl>' : '';
+    const details = categories.filter(key => row.differences[key].length).map(key =>
+      '<div><h4>' + esc(captions[key]) + '</h4><ul>' + row.differences[key].map(path => '<li>' + esc(path) + '</li>').join("") + '</ul></div>').join("");
+    return '<li class="run-candidate" data-composition="' + row.compositionMatch + '"><header><h3>' + esc(row.name) +
+      '</h3><span class="run-candidate-status">' + esc(title) + '</span></header>' +
+      (row.runtime ? '<p class="note">' + esc(runSnapshotRuntime(row)) + '</p>' : '') + counts +
+      (row.runtimeDifferences.length ? '<p>' + esc(bhAppText("Отличаются сведения о версии:")) + ' ' +
+        row.runtimeDifferences.map(field => esc(runtimeLabels[field])).join(", ") + '</p>' : '') +
+      (row.reasons.some(reason => reason.includes(":")) || ["unknown", "unavailable"].includes(row.compositionMatch) ||
+        row.reasons.some(reason => ["installation-unconfirmed", "config-unavailable", "selected-input-unavailable", "inputs-changed"].includes(reason))
+        ? '<p class="note">' + esc(reasonText(row)) + '</p>' : '') +
+      (details ? '<details class="run-candidate-details"><summary>' + esc(bhAppText("Показать различия файлов")) +
+        '</summary>' + details + (row.detailsTruncated ? '<p class="note">' + esc(bhAppText("Показана часть имён. Числа учитывают все найденные различия.")) + '</p>' : '') + '</details>'
+        : row.detailsTruncated ? '<p class="note">' + esc(bhAppText("Показана часть имён. Числа учитывают все найденные различия.")) + '</p>' : '') +
+      ((canSelect || canGuest) && row.compositionMatch === "exact" ? '<div class="actions run-candidate-actions"><button type="button" class="btn" ' +
+        (canGuest ? 'data-run-guest-existing' : 'data-run-candidate-select') + '="' +
+        row.profileId + '" data-search-job="' + searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("check") +
+        esc(bhAppText(canGuest ? "Подготовить к запуску" : "Проверить и выбрать")) + '</button></div>' : '') + '</li>';
+  }).join("");
+  const matches = report.rows.filter(row => row.compositionMatch === "exact").length;
+  return '<div class="run-candidates-summary"><span>' + esc(bhAppText("Проверено сборок:")) + ' <strong>' + report.profileCount +
+    '</strong></span><span>' + esc(bhAppText("Совпадений выбранных файлов:")) + ' <strong>' + matches + '</strong></span></div>' +
+    (!matches && searchJob && (hasRunSnapshotCandidateCopy() || canGuest) ? '<div class="actions run-candidate-actions"><button type="button" class="btn" ' +
+      (canGuest ? 'data-run-guest-copy' : 'data-run-search-copy') + '="1" data-search-job="' +
+      searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("copy") + esc(bhAppText(canGuest ? "Создать и подготовить" : "Создать отдельную сборку")) + '</button></div>' : '') +
+    (runGuestPreparationCapability(guestPreparation)?.message ? '<p class="note">' + esc(bhAppText(guestPreparation.message)) + '</p>' : '') +
+    (rows ? '<ul class="run-candidate-list">' + rows + '</ul>' : '<p>' + esc(bhAppText("Местных сборок пока нет.")) + '</p>');
+}
+function runSnapshotCandidateRecheckValue(job, pending) {
+  const bad = () => { throw Error(bhAppText("Не удалось прочитать результат проверки выбранной сборки.")); };
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+  const keys = (value, names) => object(value) && Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value, name));
+  const text = (value, maximum) => typeof value === "string" && Array.from(value).length > 0 &&
+    Array.from(value).length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
+  const value = job?.candidateRecheck;
+  if (!job || job.id !== pending.id || job.kind !== "run-snapshot-candidate-recheck" || job.busy !== false ||
+      job.ok !== true || job.cancelled || job.cancelRequested || job.sourceSnapshotId !== pending.snapshotId ||
+      job.profileId !== pending.profileId || job.searchJob !== pending.searchJob ||
+      !keys(value, ["format", "sourceSnapshotId", "profileId", "name", "runtime", "compositionMatch", "scope", "compatibility", "shareable", "complete"]) ||
+      value.format !== "BlockHarborCandidateRecheck/1" || value.sourceSnapshotId !== pending.snapshotId || value.profileId !== pending.profileId ||
+      !text(value.name, 48) || !value.name.trim() || value.compositionMatch !== "exact" || value.scope !== "selected-inputs" ||
+      value.compatibility !== "unconfirmed" || value.shareable !== false || value.complete !== false ||
+      !keys(value.runtime, ["minecraft", "loader", "loaderVersion", "installedId"]) || !text(value.runtime.minecraft, 150) ||
+      !["vanilla", "fabric", "quilt", "forge", "neoforge"].includes(value.runtime.loader) || !text(value.runtime.installedId, 150) ||
+      !(text(value.runtime.loaderVersion, 150) || value.runtime.loader === "vanilla" && value.runtime.loaderVersion === null)) bad();
+  return value;
+}
+function showRunSnapshotCandidates(runId, snapshotId) {
+  if (!hasRunSnapshotCandidates() || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || pendingRunSnapshotCandidates || runSnapshotCopySubmission || pendingRunSnapshotCopy) return;
+  const row = runSnapshotRows().find(value => value.runId === runId);
+  if (!runSnapshotCanCopy(row) || row.snapshotId !== snapshotId)
+    return notice(bhAppText("Запуск или его снимок изменился. Обнови список запусков."), true);
+  if (state.job?.busy) return notice(bhAppText("Дождись завершения текущей операции."), true);
+  modal(bhAppText("Местные сборки"), '<form id="runSnapshotCandidatesForm" class="stack run-candidates"><p class="run-snapshot-copy-source">' +
+    esc(runSnapshotLabel(row)) + '<br>' + esc(runSnapshotRuntime(row)) + '</p><p class="note">' + esc(runSnapshotCandidatesNotice()) +
+    '</p><div class="dialog-actions"><button type="submit" class="btn">' + ic("refresh") + esc(bhAppText("Повторить поиск")) +
+    '</button></div><p data-run-candidates-status role="status" aria-live="polite"></p><section data-run-candidates-results hidden></section></form>',
+    {size: "large", contentSized: true});
+  const form = $("#runSnapshotCandidatesForm"), dialog = $("#dialog");
+  const submit = form.querySelector('[type="submit"]'), status = form.querySelector('[data-run-candidates-status]');
+  const output = form.querySelector('[data-run-candidates-results]'), navigation = navigationRequest;
+  let searchResult = null;
+  const current = () => hasRunSnapshotCandidates() && form.isConnected && dialog.open &&
+    $("#runSnapshotCandidatesForm") === form && navigation === navigationRequest && view === "friends";
+  const sameCapture = () => {
+    const latest = runSnapshotRows().find(value => value.runId === runId);
+    return runSnapshotCanCopy(latest) && latest.snapshotId === snapshotId;
+  };
+  const finish = job => {
+    if (!current()) return;
+    submit.disabled = false;
+    submit.removeAttribute("aria-busy");
+    status.hidden = false;
+    output.hidden = true;
+    output.textContent = "";
+    searchResult = null;
+    try {
+      if (!job || typeof job.id !== "string" || !/^[a-f0-9]{10}$/.test(job.id) || job.sourceSnapshotId !== snapshotId || job.kind !== "run-snapshot-candidates")
+        throw Error(bhAppText("Результат поиска устарел. Повтори поиск."));
+      if (!job.ok || job.cancelled || job.cancelRequested) {
+        status.textContent = job.message || bhAppText("Поиск сборок отменён.");
+        return;
+      }
+      output.innerHTML = runSnapshotCandidatesMarkup(job.candidateSearch, snapshotId, job.id, job.guestPreparation);
+      searchResult = {job: job.id, exact: new Set(job.candidateSearch.rows.filter(value => value.compositionMatch === "exact").map(value => value.profileId)),
+        guest: runGuestPreparationCapability(job.guestPreparation)?.available === true, accepted: false};
+      output.hidden = false;
+      status.textContent = bhAppText("Поиск сборок завершён.");
+    } catch (error) { status.textContent = error.message; }
+  };
+  const search = async event => {
+    event?.preventDefault();
+    if (!current() || submit.disabled || runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission || pendingRunSnapshotCandidates) return;
+    status.hidden = false;
+    output.hidden = true;
+    output.textContent = "";
+    searchResult = null;
+    try {
+      if (!sameCapture()) throw Error(bhAppText("Запуск или его снимок изменился. Обнови список запусков."));
+      if (state.job?.busy) throw Error(bhAppText("Дождись завершения текущей операции."));
+      runSnapshotCandidatesSubmission = true;
+      submit.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      status.textContent = bhAppText("Проверяем местные сборки…");
+      updateRunSnapshotCopyButtons();
+      await runJob("findRunSnapshotCandidates", {runId, snapshotId}, {origin: form, navigation,
+        // The worker owns the selected saved bytes before its acknowledgement
+        // arrives. The source game may already have ended at this boundary.
+        isCurrent: current, finish});
+    } catch (error) {
+      if (current()) {
+        status.textContent = error.message || bhAppText("Не удалось начать поиск сборок.");
+        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
+      }
+    } finally {
+      runSnapshotCandidatesSubmission = false;
+      updateRunSnapshotCopyButtons();
+    }
+  };
+  form.addEventListener("submit", search);
+  form.addEventListener("click", async event => {
+    const guest = event.target.closest('[data-run-guest-copy], [data-run-guest-existing]');
+    if (guest && (guest.dataset.runGuestCopy || guest.dataset.runGuestExisting)) {
+      event.preventDefault();
+      if (guest.disabled || !current() || !searchResult?.guest || searchResult.accepted || runSnapshotPreparationBusy() ||
+          state.job?.busy || selectingBuild || guest.dataset.searchJob !== searchResult.job || guest.dataset.snapshotId !== snapshotId) return;
+      if (guest.dataset.runGuestCopy === "1") {
+        if (!searchResult.exact.size) showRunGuestCopy(searchResult.job, snapshotId, row);
+        return;
+      }
+      const profileId = guest.dataset.runGuestExisting;
+      if (!searchResult.exact.has(profileId)) return;
+      const boundSearch = searchResult;
+      guest.disabled = true;
+      try {
+        await requestRunGuestPreparation("startRunGuestPreparation", {searchJob: boundSearch.job, snapshotId, mode: "existing", profileId}, {
+          accepted: () => { boundSearch.accepted = true; if (current() && searchResult === boundSearch) {
+            guest.dataset.runGuestAccepted = "1";
+            status.textContent = bhAppText("Подготовка сохранена. Её состояние показано во «Друзьях».");
+          } },
+        });
+      } catch (error) { if (current()) status.textContent = error.message || bhAppText("Не удалось начать подготовку гостевой сборки."); }
+      finally { if (current() && searchResult === boundSearch) guest.disabled = boundSearch.accepted; }
+      return;
+    }
+    const copy = event.target.closest('[data-run-search-copy]');
+    if (copy?.dataset.runSearchCopy === "1") {
+      event.preventDefault();
+      if (!copy.disabled && current() && hasRunSnapshotCandidateCopy() && searchResult && !searchResult.exact.size &&
+          copy.dataset.searchJob === searchResult.job && copy.dataset.snapshotId === snapshotId)
+        showRunSnapshotSearchCopy(searchResult.job, snapshotId, row);
+      return;
+    }
+    const button = event.target.closest('[data-run-candidate-select]');
+    if (!button || button.disabled || !current() || !hasRunSnapshotCandidateSelection() || selectingBuild ||
+        runSnapshotCandidateRecheckBusy() || runSnapshotPreparationBusy() || runSnapshotCandidatesSubmission ||
+        pendingRunSnapshotCandidates || runSnapshotCopySubmission || pendingRunSnapshotCopy || state.job?.busy) return;
+    event.preventDefault();
+    const profileId = button.dataset.runCandidateSelect, searchJob = button.dataset.searchJob;
+    if (!searchResult || searchJob !== searchResult.job || button.dataset.snapshotId !== snapshotId || !searchResult.exact.has(profileId)) return;
+    const selected = state.active, intent = ++buildSelectionIntent;
+    const followsIntent = () => current() && hasRunSnapshotCandidateSelection() && buildSelectionIntent === intent && state.active === selected && !selectingBuild;
+    const finishRecheck = async (job, pending) => {
+      if (!current()) return;
+      status.hidden = false;
+      if (!job || job.id !== pending.id || job.kind !== "run-snapshot-candidate-recheck" || job.busy !== false ||
+          job.sourceSnapshotId !== snapshotId || job.profileId !== profileId || job.searchJob !== searchJob) {
+        status.textContent = bhAppText("Результат проверки устарел. Повтори поиск.");
+        return;
+      }
+      if (job.ok !== true || job.cancelled || job.cancelRequested) {
+        status.textContent = typeof job.message === "string" && job.message.length <= 2048
+          ? job.message : bhAppText("Проверка выбранной сборки отменена.");
+        return;
+      }
+      try { runSnapshotCandidateRecheckValue(job, pending); }
+      catch (error) { status.textContent = error.message; return; }
+      if (!pending.follow || !hasRunSnapshotCandidateSelection() || buildSelectionIntent !== intent || selectingBuild ||
+          state.active !== selected && !(pending.selected && state.active === profileId)) {
+        status.textContent = bhAppText("Проверка завершена. Текущий выбор сборки сохранён.");
+        return;
+      }
+      selectingBuild = true;
+      updatePlayButtons();
+      updateRunSnapshotCopyButtons();
+      try {
+        if (!pending.selected) {
+          // Commit once. An accepted select followed by a failed state read
+          // may retry the read, but it must never submit the choice again.
+          try { await act("select", {id: profileId}); }
+          catch (error) { if (current()) status.textContent = error.message || bhAppText("Не удалось выбрать сборку."); return; }
+          pending.selected = true;
+        }
+        await refresh();
+        if (current() && buildSelectionIntent === intent)
+          status.textContent = state.active === profileId ? bhAppText("Сборка выбрана. Запусти её кнопкой «Играть».")
+            : bhAppText("Проверка завершена. Текущий выбор сборки сохранён.");
+      } finally {
+        selectingBuild = false;
+        updatePlayButtons();
+      }
+    };
+    runSnapshotCandidateRecheckSubmission = true;
+    submit.disabled = true;
+    status.hidden = false;
+    status.textContent = bhAppText("Проверяем выбранную сборку…");
+    updateRunSnapshotCopyButtons();
+    try {
+      await runJob("recheckRunSnapshotCandidate", {searchJob, snapshotId, profileId},
+        {origin: form, navigation, isCurrent: followsIntent, finish: finishRecheck});
+    } catch (error) {
+      if (followsIntent()) status.textContent = error.message || bhAppText("Не удалось начать проверку выбранной сборки.");
+    } finally {
+      runSnapshotCandidateRecheckSubmission = false;
+      if (current() && !pendingRunSnapshotCandidateRecheck) submit.disabled = false;
+      updateRunSnapshotCopyButtons();
+    }
+  });
+  return search();
+}
+function finishRunSnapshotCandidates(job) {
+  if (pendingRunSnapshotCandidates?.id !== job.id) return;
+  const pending = pendingRunSnapshotCandidates;
+  pendingRunSnapshotCandidates = null;
+  if (pending.follow && state.job?.id === job.id && !state.job.busy) pending.finish(job);
+  updateRunSnapshotCopyButtons();
+}
+function releaseRunSnapshotCandidateRecheckForm(pending) {
+  const form = $("#runSnapshotCandidatesForm");
+  if (!pendingRunSnapshotCandidateRecheck && form === pending.origin && form?.isConnected) {
+    const submit = form.querySelector('[type="submit"]');
+    if (submit) submit.disabled = false;
+  }
+}
+async function finishRunSnapshotCandidateRecheck(job) {
+  const pending = pendingRunSnapshotCandidateRecheck;
+  if (!pending || pending.id !== job.id || pending.finishing) return;
+  pending.finishing = true;
+  try {
+    if (state.job?.id === job.id && !state.job.busy) {
+      // Verification has ended. Remove its Cancel control before the separate
+      // ordinary selection request can begin; that request is not cancellable.
+      window.DownloadProgressUI?.observe(job);
+      await pending.finish(job, pending);
+    }
+    if (pendingRunSnapshotCandidateRecheck === pending) pendingRunSnapshotCandidateRecheck = null;
+  } finally {
+    // A refresh error retains this exact terminal job and the selected flag.
+    pending.finishing = false;
+    releaseRunSnapshotCandidateRecheckForm(pending);
+    updateRunSnapshotCopyButtons();
+  }
+}
+function runSnapshotComparisonMarkup(result) {
+  if (!result || !["exact", "different", "unknown"].includes(result.compositionMatch) ||
+      result.compatibility !== "unconfirmed" || result.shareable !== false ||
+      !["missing", "extra", "changed", "runtimeDifferences", "reasons"].every(key => Array.isArray(result[key])) ||
+      result.missing.length > 4000 || result.extra.length > 4000 || result.changed.length > 4000 ||
+      result.runtimeDifferences.length > 4 || result.reasons.length > 160 ||
+      result.compositionMatch === "exact" && (result.missing.length || result.extra.length || result.changed.length ||
+        result.runtimeDifferences.length || result.reasons.length))
+    throw new Error(bhAppText("Не удалось прочитать результат сравнения."));
+  const title = result.compositionMatch === "exact" ? bhAppText("Выбранные файлы совпадают")
+    : result.compositionMatch === "different" ? bhAppText("Состав запусков отличается") : bhAppText("Сравнение неполное");
+  const names = {minecraft: "Minecraft", loader: bhAppText("Загрузчик"),
+    loaderVersion: bhAppText("Версия загрузчика"), installedId: bhAppText("Установленная версия")};
+  const changes = result.runtimeDifferences.map(row => {
+    if (!row || !Object.hasOwn(names, row.field) ||
+        ![row.required, row.candidate].every(value => value === null || typeof value === "string" && value.length <= 150))
+      throw new Error(bhAppText("Не удалось прочитать результат сравнения."));
+    return '<li><strong>' + esc(names[row.field]) + ':</strong> ' + esc(row.required ?? "—") + ' → ' + esc(row.candidate ?? "—") + '</li>';
+  }).join("");
+  return '<div class="run-snapshot-result" data-composition="' + result.compositionMatch + '"><h3>' + esc(title) + '</h3>' +
+    '<dl class="run-snapshot-counts"><div><dt>' + esc(bhAppText("Нет во втором запуске")) + '</dt><dd>' + result.missing.length + '</dd></div>' +
+    '<div><dt>' + esc(bhAppText("Лишних во втором запуске")) + '</dt><dd>' + result.extra.length + '</dd></div>' +
+    '<div><dt>' + esc(bhAppText("Изменённых файлов")) + '</dt><dd>' + result.changed.length + '</dd></div></dl>' +
+    (changes ? '<ul class="run-snapshot-differences">' + changes + '</ul>' : '') +
+    (result.reasons.some(reason => typeof reason === "string" && reason.includes(":")) || result.compositionMatch === "unknown"
+      ? '<p>' + esc(bhAppText("Не все файлы или сведения о версии загрузчика доступны для проверки.")) + '</p>' : '') +
+    '<p class="note">' + esc(runSnapshotNotice()) + '</p></div>';
+}
+function showRunSnapshotCompare() {
+  if (!hasRunSnapshots()) return;
+  const rows = capturedRunSnapshots();
+  if (rows.length < 2) return notice(bhAppText("Для сравнения нужны два запущенных окна Minecraft со снимками состава."), true);
+  const options = selected => rows.map((row, index) => '<option value="' + esc(row.runId) + '"' + (index === selected ? ' selected' : '') + '>' +
+    esc(runSnapshotLabel(row) + " · " + runSnapshotRuntime(row)) + '</option>').join("");
+  modal(bhAppText("Сравнить запуски"), '<form id="runSnapshotCompareForm" class="run-snapshot-compare"><div class="run-snapshot-selects">' +
+    '<label>' + esc(bhAppText("Первый запуск")) + '<select name="requiredRunId" class="field">' + options(0) + '</select></label>' +
+    '<label>' + esc(bhAppText("Второй запуск")) + '<select name="candidateRunId" class="field">' + options(1) + '</select></label></div>' +
+    '<p class="note">' + esc(runSnapshotNotice()) + '</p><div class="dialog-actions"><button type="submit" class="btn main">' +
+    esc(bhAppText("Сравнить")) + '</button></div><section data-run-snapshot-result role="status" aria-live="polite" hidden></section></form>',
+    {size: "large", contentSized: true});
+  const form = $("#runSnapshotCompareForm"), dialog = $("#dialog");
+  const first = form.querySelector('[name="requiredRunId"]'), second = form.querySelector('[name="candidateRunId"]');
+  const submit = form.querySelector('[type="submit"]'), output = form.querySelector('[data-run-snapshot-result]');
+  let revision = 0;
+  const current = () => hasRunSnapshots() && form.isConnected && dialog.open && $("#runSnapshotCompareForm") === form;
+  const reset = () => {
+    revision++;
+    output.hidden = true;
+    output.textContent = "";
+    submit.disabled = false;
+    submit.removeAttribute("aria-busy");
+  };
+  form.addEventListener("change", reset);
+  whenDialogClosed(dialog, form, () => { revision++; });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submit.disabled || !current()) return;
+    const requiredRunId = first.value, candidateRunId = second.value, request = ++revision;
+    const isCurrent = () => current() && request === revision && first.value === requiredRunId && second.value === candidateRunId;
+    output.hidden = true;
+    output.textContent = "";
+    submit.disabled = true;
+    submit.setAttribute("aria-busy", "true");
+    try {
+      if (requiredRunId === candidateRunId)
+        throw new Error(bhAppText("Выбери два разных запуска."));
+      const available = new Map(capturedRunSnapshots().map(row => [row.runId, row]));
+      if (!available.has(requiredRunId) || !available.has(candidateRunId))
+        throw new Error(bhAppText("Один из запусков завершился. Обнови список запусков."));
+      const result = await act("compareRunSnapshots", {requiredRunId, candidateRunId});
+      if (!isCurrent()) return;
+      const latest = new Map(capturedRunSnapshots().map(row => [row.runId, row]));
+      if ([requiredRunId, candidateRunId].some(id => !latest.has(id) || latest.get(id).snapshotId !== available.get(id).snapshotId))
+        throw new Error(bhAppText("Один из запусков завершился. Обнови список запусков."));
+      if (!result || result.requiredSnapshotId !== available.get(requiredRunId).snapshotId || result.candidateSnapshotId !== available.get(candidateRunId).snapshotId)
+        throw new Error(bhAppText("Не удалось прочитать результат сравнения."));
+      output.innerHTML = runSnapshotComparisonMarkup(result);
+      output.hidden = false;
+    } catch (error) {
+      if (!isCurrent()) return;
+      output.textContent = error.message || bhAppText("Не удалось прочитать результат сравнения.");
+      output.hidden = false;
+    } finally {
+      if (isCurrent()) {
+        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
+      }
+    }
+  });
+}
+
 function friendsView() {
   const profile = active();
   const steam = state.steam || {};
@@ -767,6 +2422,7 @@ function friendsView() {
           (bhAppText(" Доступны одиночная игра, обычные серверы и другие способы подключения."));
   return (
     head((bhAppText("Игра через Steam")), homeBuildPicker()) +
+    runSnapshotsPanel() +
     '<div class="friends-panels"><section class="panel"><div class="line">' +
     ic("cube") +
     "<h3>" +
@@ -1252,12 +2908,91 @@ function createBox(preferredLoader = "forge") {
   loadBuildSteamNote(form);
   loadReleases();
 }
+async function startPlayRequest(id, {guestPreparationId = null, isCurrent = () => state.active === id && view === "home"} = {}) {
+  if (playSubmission || pendingPlayJob || selectingBuild || state.job?.busy || state.preparingProfiles?.includes(id) ||
+      !state.profiles?.some(profile => profile.id === id) || !isCurrent()) return;
+  playSubmission = true;
+  updatePlayButtons();
+  updateRunSnapshotCopyButtons();
+  try {
+    await window.LanguageUI?.flushPending();
+    await window.SettingsUI?.flushSettings();
+    await window.ProfileUI?.flushProfile();
+    if (!isCurrent()) return;
+    const confirmation = await confirmSteamCompatibility({id}, {isCurrent});
+    if (!confirmation || !isCurrent()) return;
+    return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam,
+      ...(guestPreparationId ? {guestPreparationId} : {})});
+  } finally { playSubmission = false; updatePlayButtons(); updateRunSnapshotCopyButtons(); }
+}
 async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
+  const requestGeneration = acceptedJobGeneration;
   const j = await act(action, data);
+  const guestPreparation = ["startRunGuestPreparation", "resumeRunGuestPreparation"].includes(action);
+  if (guestPreparation) {
+    if (!j || Array.isArray(j) || Object.keys(j).length !== 3 ||
+        typeof j.operationId !== "string" || !/^[a-f0-9]{32}$/.test(j.operationId) ||
+        !(j.job === null || typeof j.job === "string" && /^[a-f0-9]{10}$/.test(j.job)) || typeof j.replayed !== "boolean" ||
+        action === "resumeRunGuestPreparation" && j.operationId !== data.operationId)
+      throw Error(bhAppText("Не удалось начать подготовку гостевой сборки."));
+    ui.accepted?.(j);
+    if (requestGeneration !== acceptedJobGeneration) return j.job;
+    // The intent survives even when its worker was not accepted. Replay and
+    // a null job only refresh durable cards; they never resume the work.
+    if (j.replayed || j.job === null) { await refresh(); return j.job; }
+  }
+  if (action === "createRunSnapshotSearchCopy") {
+    if (!j || Array.isArray(j) || Object.keys(j).length !== 3 ||
+        typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job) ||
+        typeof j.copyId !== "string" || !/^[a-f0-9]{32}$/.test(j.copyId) || typeof j.replayed !== "boolean")
+      throw Error(bhAppText("Не удалось начать создание сборки."));
+    ui.accepted?.(j);
+    if (requestGeneration !== acceptedJobGeneration) {
+      await ui.finish?.(null, {id: j.job, copyId: j.copyId});
+      return j.job;
+    }
+    if (j.replayed) {
+      await ui.replayed?.(j);
+      return j.job;
+    }
+  }
+  if (["createRunSnapshotCopy", "resumeRunSnapshotCopy", "discardRunSnapshotCopy", "prepareRunSnapshotCopy", "findRunSnapshotCandidates", "recheckRunSnapshotCandidate"].includes(action) &&
+      (!j || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job)))
+    throw Error(action === "findRunSnapshotCandidates" ? bhAppText("Не удалось начать поиск сборок.")
+      : action === "recheckRunSnapshotCandidate" ? bhAppText("Не удалось начать проверку выбранной сборки.")
+      : action === "prepareRunSnapshotCopy" ? bhAppText("Не удалось начать подготовку Minecraft.") : bhAppText("Не удалось начать создание сборки."));
+  // A late acknowledgement cannot claim a newer job or revive an abandoned
+  // selection after another operation has already been accepted.
+  if (action === "recheckRunSnapshotCandidate" && requestGeneration !== acceptedJobGeneration) {
+    await ui.finish?.(null, {id: j.job});
+    return j.job;
+  }
   acceptedJobGeneration++;
   lastJob = j.job;
+  pendingRunGuestPreparation = guestPreparation ? {id: j.job, operationId: j.operationId} : null;
   window.DownloadProgressUI?.remember(j.job, action);
+  if (action === "createRunSnapshotSearchCopy") {
+    pendingRunSnapshotCopy = {id: j.job, copyId: j.copyId, snapshotId: data.snapshotId, searchJob: data.searchJob,
+      operation: "search", origin, navigation: ui.navigation, follow: Boolean(ui.isCurrent?.()),
+      finish: ui.finish, finishing: false, selected: false};
+  } else if (action === "createRunSnapshotCopy") {
+    const follow = Boolean(ui.isCurrent?.());
+    pendingRunSnapshotCopy = {id: j.job, snapshotId: data.snapshotId, navigation: ui.navigation, follow};
+    if (follow) closeDialog();
+  } else if (["resumeRunSnapshotCopy", "discardRunSnapshotCopy"].includes(action)) {
+    // Recovery comes from a persisted operation, not a live run selection.
+    // Keep the current view and any dialog opened while acceptance was pending.
+    pendingRunSnapshotCopy = {id: j.job, snapshotId: ui.snapshotId, copyId: data.copyId, follow: false};
+  } else pendingRunSnapshotCopy = null;
+  pendingRunSnapshotPreparation = action === "prepareRunSnapshotCopy"
+    ? {id: j.job, profileId: data.profileId, snapshotId: data.snapshotId} : null;
+  if (action === "findRunSnapshotCandidates") {
+    pendingRunSnapshotCandidates = {id: j.job, snapshotId: data.snapshotId, follow: Boolean(ui.isCurrent?.()), finish: ui.finish};
+  } else pendingRunSnapshotCandidates = null;
+  pendingRunSnapshotCandidateRecheck = action === "recheckRunSnapshotCandidate"
+    ? {id: j.job, snapshotId: data.snapshotId, profileId: data.profileId, searchJob: data.searchJob,
+      origin, follow: Boolean(ui.isCurrent?.()), finish: ui.finish, finishing: false, selected: false} : null;
   if (action === "purgeBuild") buildPurgeJobs.set(data.id, j.job);
   if (action === "play") {
     lastPlayJob = j.job;
@@ -1321,6 +3056,7 @@ async function tick(wake = false) {
   activePoll = true;
   const generation = acceptedJobGeneration;
   const request = ++appRequestSequence;
+  const worldRequest = beginRunWorldObservationRequest();
   let pollApplied = false;
   try {
     const j = await api("/api/job");
@@ -1330,6 +3066,7 @@ async function tick(wake = false) {
     appliedAppSequence = request;
     pollApplied = true;
     pollError = "";
+    acceptRunWorldObservations(j, request, generation, worldRequest);
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
     if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
@@ -1352,7 +3089,10 @@ async function tick(wake = false) {
     if (j.busy) {
       lastJob = j.id;
       notice(j.message, false, true);
-    } else if (j.id && lastJob === j.id) {
+    } else if (j.id && (lastJob === j.id || pendingRunSnapshotCopy?.id === j.id || pendingRunSnapshotCandidates?.id === j.id || pendingRunSnapshotPreparation?.id === j.id || pendingRunSnapshotCandidateRecheck?.id === j.id || pendingRunGuestPreparation?.id === j.id)) {
+      // Keep a completed copy pending until its full profile refresh succeeds.
+      // A transient /api/state failure must be retryable on the next job poll.
+      const firstCompletion = lastJob === j.id;
       lastJob = "";
       if (j.id === profileJob) {
         if (j.ok && profileSubmission) {
@@ -1375,11 +3115,16 @@ async function tick(wake = false) {
         j.id === lastPlayJob &&
         !j.gameRunning &&
         j.message.startsWith("Запущен Minecraft");
-      notice(ended ? (bhAppText("Игра завершена.")) : j.message, !j.ok);
+      if (firstCompletion) notice(ended ? (bhAppText("Игра завершена.")) : runSnapshotCopyMessage(j, j.message), !j.ok);
       if (j.id === lastPlayJob && j.ok && j.gameRunning)
         refreshAfterPlay = true;
       else await refresh();
       if (generation !== acceptedJobGeneration) return;
+      await finishRunSnapshotCopy(j);
+      finishRunSnapshotCandidates(j);
+      finishRunSnapshotPreparation(j);
+      await finishRunSnapshotCandidateRecheck(j);
+      if (pendingRunGuestPreparation?.id === j.id) pendingRunGuestPreparation = null;
       if (pendingBuild && j.id === pendingBuild.id) {
         const { form, destination } = pendingBuild;
         pendingBuild = null;
@@ -1400,6 +3145,7 @@ async function tick(wake = false) {
     observeProgress(current);
   } catch (e) {
     if (generation !== acceptedJobGeneration || (!pollApplied && request < appliedAppSequence)) return;
+    failRunWorldObservations(request, generation, worldRequest);
     if (!e.connection && !window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
     pollError = e.message;
   } finally {
@@ -1429,6 +3175,13 @@ async function dispatch(action) {
     if (extension?.dispatch && await extension.dispatch(action)) return;
   }
   switch (action) {
+    case "refreshRunSnapshots":
+      if (hasRunSnapshots()) await refresh();
+      return;
+    case "compareRunSnapshotsUI":
+      return showRunSnapshotCompare();
+    case "runSharedInputsUI":
+      return showRunSharedInputs();
     case "openDownloads":
       return act("openDownloads");
     case "reconnect":
@@ -1456,24 +3209,7 @@ async function dispatch(action) {
     case "openMods":
       kind = "mods";
       return navigateFresh("addons");
-    case "play": {
-      if (playSubmission || pendingPlayJob || selectingBuild || state.job?.busy ||
-          state.preparingProfiles?.includes(state.active)) return;
-      const id = state.active;
-      playSubmission = true;
-      updatePlayButtons();
-      try {
-        await window.LanguageUI?.flushPending();
-        await window.SettingsUI?.flushSettings();
-        await window.ProfileUI?.flushProfile();
-        const confirmation = await confirmSteamCompatibility({id}, {isCurrent: () => view === "home" && state.active === id});
-        if (!confirmation) return;
-        return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam});
-      } finally {
-        playSubmission = false;
-        updatePlayButtons();
-      }
-    }
+    case "play": return startPlayRequest(state.active);
     case "versions":
       return loadReleases(true);
     case "useVanilla": {
@@ -1777,6 +3513,7 @@ document.addEventListener("change", async (event) => {
 document.addEventListener("change", async (e) => {
   if (e.target.id === "mode") return updateModeHelp();
   if (e.target.id !== "homeBuild" || selectingBuild) return;
+  buildSelectionIntent++;
   const selection = e.target;
   selectingBuild = true;
   selection.disabled = true;
@@ -1804,6 +3541,15 @@ document.addEventListener("click", async (e) => {
       kind = el.dataset.kind;
       return await navigateFresh("addons");
     }
+    if (el.dataset.runSnapshotCopy) return showRunSnapshotCopy(el.dataset.runSnapshotCopy, el.dataset.snapshotId);
+    if (el.dataset.runGuestResume) return await resumeRunGuestPreparation(el.dataset.runGuestResume);
+    if (el.dataset.runGuestCancel) return await cancelRunGuestPreparation(el.dataset.runGuestCancel);
+    if (el.dataset.runGuestSelect) return await useRunGuestPreparation(el.dataset.runGuestSelect);
+    if (el.dataset.runGuestPlay) return await useRunGuestPreparation(el.dataset.runGuestPlay, true);
+    if (el.dataset.runSnapshotPrepare) return await prepareRunSnapshotCopy(el.dataset.runSnapshotPrepare, el.dataset.snapshotId);
+    if (el.dataset.runCopyResume) return await recoverRunSnapshotCopy(el.dataset.runCopyResume);
+    if (el.dataset.runCopyDiscard) return await recoverRunSnapshotCopy(el.dataset.runCopyDiscard, true);
+    if (el.dataset.runCandidates) return showRunSnapshotCandidates(el.dataset.runCandidates, el.dataset.snapshotId);
     if (el.dataset.favoriteBuild) {
       const id = el.dataset.favoriteBuild;
       const build = state.profiles.find((p) => p.id === id);
@@ -1833,6 +3579,7 @@ document.addEventListener("click", async (e) => {
     }
     if (el.dataset.pick || el.dataset.buildSettings) {
       if (selectingBuild) return;
+      buildSelectionIntent++;
       selectingBuild = true;
       try {
         const id = el.dataset.pick || el.dataset.buildSettings;
@@ -2093,11 +3840,15 @@ async function connect() {
 }
 connect();
 document.addEventListener("visibilitychange", () => {
+  invalidateRunWorldObservations();
   if (document.hidden) schedulePoll();
   else if (state) tick(true);
 });
 window.addEventListener("focus", () => {
-  if (state && !document.hidden) tick(true);
+  if (state && !document.hidden) {
+    invalidateRunWorldObservations();
+    tick(true);
+  }
 });
 
 window.addEventListener("load", () => { if (state) render(); });

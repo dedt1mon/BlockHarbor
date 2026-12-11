@@ -51,7 +51,7 @@ def download_api():
                 if attempt == 3:
                     print(f"Official Maven HTTP {error.code}: all 3 compile-only API attempts failed.", file=sys.stderr, flush=True)
                     raise
-                delay = (5, 15)[attempt - 1]
+                delay = ((30, 60) if error.code == 429 else (5, 15))[attempt - 1]
                 retry_after = (error.headers.get("Retry-After", "") if error.headers else "").strip()
                 if retry_after.isascii() and retry_after.isdecimal():
                     delay = float(retry_after)
@@ -62,7 +62,7 @@ def download_api():
                             when = when.replace(tzinfo=timezone.utc)
                         delay = max(0, when.timestamp() - time.time())
                     except (ValueError, TypeError, OverflowError):
-                        pass  # An invalid header does not replace the short default backoff.
+                        pass  # An invalid header does not replace the bounded default backoff.
                 remaining = deadline - time.monotonic()
                 if delay >= remaining:
                     raise TimeoutError("Official Maven HTTP " + str(error.code)

@@ -38,7 +38,8 @@ UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbo
 DEVELOPMENT_ARCHIVE = "source/BlockHarbor-development.zip"
 DEVELOPMENT_ROOTS = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
 DEVELOPMENT_SUBTREES = frozenset({("java", "execution_mod_agent"), ("java", "execution_config_agent"),
-                                  ("java", "execution_world_agent"), ("java", "execution_datapack_agent")})
+                                  ("java", "execution_world_agent"), ("java", "execution_datapack_agent"),
+                                  ("java", "execution_datapack_discovery")})
 REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",

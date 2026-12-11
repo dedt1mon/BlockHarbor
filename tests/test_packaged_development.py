@@ -83,6 +83,26 @@ class PackagedDevelopmentTests(unittest.TestCase):
         self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
         self.assert_runtime_untouched(root)
 
+    def test_owned_datapack_discovery_fixture_restores_all_three_actual_sources(self):
+        project = Path(__file__).resolve().parents[1]
+        sources = (
+            "java/execution_datapack_discovery/probe/blockharbor/discovery/probe/DiscoveryProbe.java",
+            "java/execution_datapack_discovery/service/blockharbor/discovery/service/DiscoveryResources.java",
+            "java/execution_datapack_discovery/service/module-info.java",
+        )
+        self.assertEqual({path.relative_to(project).as_posix()
+                          for path in (project / "java/execution_datapack_discovery").rglob("*.java")},
+                         set(sources))
+        extra = [(name, (project / name).read_bytes(), stat.S_IFREG | 0o644) for name in sources]
+        root, receipt = self.package(extra)
+        original = (root / smoke.DEVELOPMENT_ARCHIVE).read_bytes()
+        self.assertEqual(smoke.extract_development_sources(root, receipt),
+                         len(smoke.REQUIRED_DEVELOPMENT) + len(sources))
+        for name, contents, _ in extra:
+            self.assertEqual((root / name).read_bytes(), contents)
+        self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
+        self.assert_runtime_untouched(root)
+
     def test_absent_archive_or_missing_required_script_never_skips_the_gate(self):
         root, receipt = self.package()
         (root / smoke.DEVELOPMENT_ARCHIVE).unlink()
@@ -147,7 +167,14 @@ class PackagedDevelopmentTests(unittest.TestCase):
                  "java/execution_datapack_agent/../unknown/Source.java",
                  "java/execution_datapack_agent//Source.java",
                  r"java/execution_datapack_agent\Source.java",
-                 "java/execution_datapack_agent/.private/token")
+                 "java/execution_datapack_agent/.private/token",
+                 "java/execution_datapack_discovery", "java/execution_datapack_discovery_other/Source.java",
+                 "java/EXECUTION_DATAPACK_DISCOVERY/Source.java",
+                 "java/execution_datapack_discovery/../../main.py",
+                 "java/execution_datapack_discovery/../unknown/Source.java",
+                 "java/execution_datapack_discovery//Source.java",
+                 r"java/execution_datapack_discovery\Source.java",
+                 "java/execution_datapack_discovery/.private/token")
         for name in names:
             with self.subTest(name=name):
                 root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])
@@ -159,20 +186,27 @@ class PackagedDevelopmentTests(unittest.TestCase):
 
     def test_symlinks_devices_and_directory_entries_are_rejected(self):
         for mode in (stat.S_IFLNK | 0o777, stat.S_IFCHR | 0o600, stat.S_IFDIR | 0o755):
-            with self.subTest(mode=mode):
-                root, receipt = self.package([("tools/redirect", b"../main.py", mode)])
-                with self.assertRaisesRegex(RuntimeError, "Unsafe"):
-                    smoke.extract_development_sources(root, receipt)
-                self.assertFalse((root / "tools").exists())
-                self.assert_runtime_untouched(root)
+            for name in ("tools/redirect", "java/execution_datapack_discovery/service/module-info.java"):
+                with self.subTest(mode=mode, name=name):
+                    root, receipt = self.package([(name, b"../main.py", mode)])
+                    with self.assertRaisesRegex(RuntimeError, "Unsafe"):
+                        smoke.extract_development_sources(root, receipt)
+                    self.assertFalse((root / "tools").exists())
+                    self.assertFalse((root / "java").exists())
+                    self.assert_runtime_untouched(root)
 
     def test_case_duplicates_and_file_directory_conflicts_fail_before_writes(self):
-        for names in (("tools/FILE.py", "tools/file.py"), ("tools/parent", "tools/parent/child.py")):
+        for names in (("tools/FILE.py", "tools/file.py"), ("tools/parent", "tools/parent/child.py"),
+                      ("java/execution_datapack_discovery/service/FILE.java",
+                       "java/execution_datapack_discovery/service/file.java"),
+                      ("java/execution_datapack_discovery/service/parent",
+                       "java/execution_datapack_discovery/service/parent/child.java")):
             with self.subTest(names=names):
                 root, receipt = self.package([(name, b"source", stat.S_IFREG | 0o644) for name in names])
                 with self.assertRaisesRegex(RuntimeError, "Duplicate|Conflicting"):
                     smoke.extract_development_sources(root, receipt)
                 self.assertFalse((root / "tools").exists())
+                self.assertFalse((root / "java").exists())
                 self.assert_runtime_untouched(root)
 
     def test_existing_destination_is_never_overwritten(self):
@@ -181,6 +215,8 @@ class PackagedDevelopmentTests(unittest.TestCase):
                 root, receipt = self.package([
                     ("java/execution_mod_agent/src/blockharbor/execution/ModRouteAgent.java",
                      b"agent source", stat.S_IFREG | 0o644),
+                    ("java/execution_datapack_discovery/service/module-info.java",
+                     b"discovery source", stat.S_IFREG | 0o644),
                 ])
                 existing = root / destination
                 existing.mkdir()

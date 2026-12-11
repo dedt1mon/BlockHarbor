@@ -198,4 +198,73 @@ class SelectedReceiptTests(unittest.TestCase):
         (self.root/route.RECEIPT).write_text('{"format":"x","format":"y"}',encoding='utf-8')
         self.assertEqual(self.reader.read(None,now=0).status,'unavailable');self.assertTrue(self.reader.rejected)
 
+
+class SelectedConsumerRegressionGateTests(unittest.TestCase):
+    """The genuine fixture gate must reject the actual Windows downgrade shape."""
+
+    def setUp(self):
+        from tools import verify_execution_selected_configs as verifier
+        self.verifier=verifier
+        self.info=info(4)
+        initial=receipt(self.info,generation=11)
+        rows=initial['registrations']
+        for index,(scope,generation) in enumerate(zip(('COMMON','CLIENT','STARTUP','SERVER'),(10,11,6,None))):
+            row=rows[index]
+            row.update(id=index+1,scope=scope,generation=generation)
+            if index in (1,2):row['valuesDigest']=verifier._number_digest(22 if index==1 else 33)
+            if index==3:row.update(status='pending',valuesDigest=None,sourceMode='unavailable')
+            initial['entries'][index].update(registration=index+1,**{key:row[key] for key in
+                ('status','generation','valuesDigest','scope','sourceMode','worldSessionId')})
+        rows.insert(0,{'id':0,'identity':'8'*64,'entry':None,'scope':'COMMON','origin':0,
+            'role':'builtin-common-accepted','status':'observed','generation':9,'valuesDigest':'a'*64,
+            'sourceMode':'builtin-common','worldSessionId':None})
+        rows.append({'id':5,'identity':'9'*64,'entry':None,'scope':'CLIENT','origin':0,'role':'unselected',
+            'status':'unsupported','generation':None,'valuesDigest':None,'sourceMode':'unavailable','worldSessionId':None})
+        initial['registryGeneration']=6
+        self.snapshots={phase:{**copy.deepcopy(initial),'sequence':1+5*index}
+                        for index,phase in enumerate(verifier.PHASES)}
+        for value in self.snapshots.values():evidence.validate_receipt(value,self.info,100)
+        self.contention={'sharedConfigCount':6,'heldByOtherThread':True,'manualHeartbeatCalls':2,
+            'sequenceBefore':2,'sequenceAfterDeferred':2,'generationBefore':11,'generationAfterDeferred':11,
+            'sequenceAfterRelease':3,'generationAfterRelease':11,'acceptedGenerationsBefore':[9,10,11,6],
+            'acceptedGenerationsAfter':[9,10,11,6],'registrationStateUnchanged':True}
+
+    def test_exact_unchanged_scopes_and_nonadvancing_busy_heartbeat_are_accepted(self):
+        self.verifier._stable_acceptance(self.snapshots)
+        self.verifier._lock_contention(self.contention,self.snapshots)
+
+    def test_actual_windows_same_generation_downgrade_is_rejected_at_every_phase(self):
+        for phase in self.verifier.PHASES[1:]:
+            for index in (0,2,3):
+                candidate=copy.deepcopy(self.snapshots);value=candidate[phase]
+                value['registrations'][index].update(status='unavailable',valuesDigest=None)
+                if index:value['entries'][index-1].update(status='unavailable',valuesDigest=None)
+                # This is valid receipt syntax, but invalid evidence for this fixture.
+                evidence.validate_receipt(value,self.info,100)
+                with self.subTest(phase=phase,registration=index),self.assertRaises(AssertionError):
+                    self.verifier._stable_acceptance(candidate)
+
+    def test_observed_label_cannot_hide_changed_client_or_startup_values(self):
+        for index in (1,2):
+            candidate=copy.deepcopy(self.snapshots);value=candidate['serverSeed']
+            value['entries'][index]['valuesDigest']=self.verifier._number_digest(99)
+            value['registrations'][index+1]['valuesDigest']=self.verifier._number_digest(99)
+            evidence.validate_receipt(value,self.info,100)
+            with self.subTest(entry=index),self.assertRaises(AssertionError):
+                self.verifier._stable_acceptance(candidate)
+
+    def test_busy_heartbeat_cannot_advance_sequence_or_acceptance_generation(self):
+        for changes in ({'sequenceAfterDeferred':3},{'generationAfterDeferred':12},
+                        {'generationAfterRelease':12},{'manualHeartbeatCalls':True},{'manualHeartbeatCalls':1},
+                        {'sharedConfigCount':5},{'heldByOtherThread':False},{'registrationStateUnchanged':False},
+                        {'acceptedGenerationsAfter':[9,10,12,6]}):
+            with self.subTest(changes=changes),self.assertRaises(AssertionError):
+                self.verifier._lock_contention({**self.contention,**changes},self.snapshots)
+
+    def test_busy_receipt_cannot_be_substituted_for_another_fixture_phase(self):
+        for changes in ({'sequenceBefore':0,'sequenceAfterDeferred':0},{'sequenceAfterRelease':6},
+                        {'acceptedGenerationsBefore':[10,11,12,7],'acceptedGenerationsAfter':[10,11,12,7]}):
+            with self.subTest(changes=changes),self.assertRaises(AssertionError):
+                self.verifier._lock_contention({**self.contention,**changes},self.snapshots)
+
 if __name__=='__main__':unittest.main()

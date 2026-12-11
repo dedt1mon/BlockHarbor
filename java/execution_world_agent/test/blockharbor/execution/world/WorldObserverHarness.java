@@ -50,6 +50,7 @@ public final class WorldObserverHarness {
         nativePathContracts(root, artifact);
         descriptorContracts(root);
         writerContracts(root);
+        deferredPublicationContracts(root);
         resourceWriterContracts(root);
         inputWriterContracts(root);
         serverDescriptorContracts(root);
@@ -60,6 +61,36 @@ public final class WorldObserverHarness {
         checks += guard.checks();
         System.out.println("PASS: " + checks + " owned world-observer contracts; nativeWindowsReadGuard="
                 + guard.nativeWindowsReadGuard());
+    }
+
+    private static void deferredPublicationContracts(Path root) throws Exception {
+        DescriptorFixture fixture = descriptor(root.resolve("deferred-status-writer"));
+        WorldDescriptor descriptor = WorldDescriptor.read(fixture.option());
+        var constructor = WorldBridge.class.getDeclaredConstructor(WorldDescriptor.class, Instrumentation.class, List.class);
+        constructor.setAccessible(true);
+        WorldBridge bridge = constructor.newInstance(descriptor, null, List.of());
+        var field = WorldBridge.class.getDeclaredField("writer"); field.setAccessible(true);
+        ReportWriter writer = (ReportWriter) field.get(bridge);
+        var publish = WorldBridge.class.getDeclaredMethod("publishObservation", WorldState.Snapshot.class, long.class, boolean.class);
+        publish.setAccessible(true);
+        long now = 1_000_000_000L;
+        publish.invoke(bridge, null, now, true);
+        check(writer.sequence() == 0 && !Files.exists(descriptor.report()), "deferred initial heartbeat published a state");
+        WorldState.Snapshot menu = new WorldState.Snapshot("menu", null);
+        publish.invoke(bridge, menu, now, true);
+        check(writer.sequence() == 1, "ready heartbeat did not publish");
+        byte[] before = Files.readAllBytes(descriptor.report());
+        var identity = Files.getLastModifiedTime(descriptor.report());
+        publish.invoke(bridge, null, now + 5 * ReportWriter.HEARTBEAT_NANOS, false);
+        publish.invoke(bridge, null, now + 6 * ReportWriter.HEARTBEAT_NANOS, true);
+        check(writer.sequence() == 1 && Arrays.equals(before, Files.readAllBytes(descriptor.report()))
+                && identity.equals(Files.getLastModifiedTime(descriptor.report())), "deferred heartbeat refreshed file or sequence");
+        reject(() -> writer.publish(null, now, true), "null became a valid public world state");
+        reject(() -> publish.invoke(bridge, new WorldState.Snapshot("invalid", null), now, true), "defer helper bypassed report validation");
+        check(writer.sequence() == 1, "invalid public state refreshed a deferred heartbeat");
+        publish.invoke(bridge, menu, now + 7 * ReportWriter.HEARTBEAT_NANOS, false);
+        check(writer.sequence() == 2 && !Arrays.equals(before, Files.readAllBytes(descriptor.report())),
+                "new verified heartbeat failed to resume after a polling gap");
     }
 
     private static void stateContracts() throws Exception {

@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -35,12 +36,72 @@ CHECKS=(
     'genuine-official-at-before-game-classes','genuine-modlauncher-loader','actual-modinfo-modfile-container-identity',
     'foreign-tracker-same-name-not-routed','actual-common-client-startup-private-paths','actual-selected-values-not-live-sources',
     'builtin-common-current-acceptance-matches-actual-route','legacy-common-initial-receipt-coexists-only-when-configured',
-    'registry-counts-unselected-without-values','unselected-values-never-captured','original-save-and-watcher-stay-private',
+    'registry-counts-unselected-without-values','unselected-values-never-captured',
+    'genuine-config-lock-shared-across-scopes','shared-config-lock-defers-whole-heartbeat',
+    'unchanged-configs-preserved-after-lock-release','original-save-and-watcher-stay-private',
     'same-generation-revert-cannot-revive','genuine-spec-correction-written-by-fml','genuine-parser-recovery-correction-preserved',
     'original-fml-callback-exception-identity-preserved','original-loading-reloading-events-preserved',
     'server-without-override-consumes-independent-seed','server-override-choice-and-source-mode-preserved',
-    'old-world-proof-cannot-revive','fresh-current-world-bound-server-receipt','original-unloading-events-preserved',
+    'old-world-proof-cannot-revive','fresh-current-world-bound-server-receipt',
+    'unrelated-config-acceptance-survives-all-phases','original-unloading-events-preserved',
 )
+PHASES=('initial','failure','serverSeed','serverOverride','wrongWorld','serverNext','closed')
+
+
+def _number_digest(number):
+    return hashlib.sha256(b'\x06'+struct.pack('>I',1)+struct.pack('>I',5)+b'value\x03'+struct.pack('>q',number)).hexdigest()
+
+
+def _stable_acceptance(snapshots):
+    """The Windows regression must not hide behind success of another scope."""
+    if not isinstance(snapshots,dict) or set(snapshots)!=set(PHASES):
+        raise AssertionError('Missing actual selected-config receipt phases')
+    first=snapshots['initial']
+    roles=['builtin-common-accepted','selected','selected','selected','selected','unselected']
+    scopes=['COMMON','COMMON','CLIENT','STARTUP','SERVER','CLIENT']
+    identities=[row['identity'] for row in first['registrations']]
+    for phase in PHASES:
+        value=snapshots[phase]
+        rows=value['registrations']
+        if ([row['role'] for row in rows]!=roles or [row['scope'] for row in rows]!=scopes
+                or [row['identity'] for row in rows]!=identities
+                or any(row['origin']!=0 for row in rows)
+                or rows[5]['status']!='unsupported' or rows[5]['valuesDigest'] is not None):
+            raise AssertionError('Actual selected registry identities or unselected privacy changed: '+phase)
+        for index in (0,2,3):
+            row,initial=rows[index],first['registrations'][index]
+            if (row['status']!='observed' or row['generation']!=initial['generation']
+                    or row['valuesDigest']!=initial['valuesDigest']):
+                raise AssertionError('Unchanged builtin/CLIENT/STARTUP acceptance was lost: '+phase)
+        for index,number in ((1,22),(2,33)):
+            entry=value['entries'][index]
+            if entry['status']!='observed' or entry['valuesDigest']!=_number_digest(number):
+                raise AssertionError('Actual selected CLIENT/STARTUP accepted value changed: '+phase)
+
+
+def _lock_contention(value,snapshots):
+    fields={'sharedConfigCount','heldByOtherThread','manualHeartbeatCalls','sequenceBefore','sequenceAfterDeferred',
+            'generationBefore','generationAfterDeferred','sequenceAfterRelease','generationAfterRelease',
+            'acceptedGenerationsBefore','acceptedGenerationsAfter','registrationStateUnchanged'}
+    numbers=('sequenceBefore','sequenceAfterDeferred','generationBefore','generationAfterDeferred',
+             'sequenceAfterRelease','generationAfterRelease')
+    if (not isinstance(value,dict) or set(value)!=fields or type(value['sharedConfigCount']) is not int
+            or value['sharedConfigCount']!=6 or value['heldByOtherThread'] is not True
+            or type(value['manualHeartbeatCalls']) is not int or value['manualHeartbeatCalls']!=2
+            or value['registrationStateUnchanged'] is not True
+            or any(type(value[key]) is not int or not 1<=value[key]<=9_007_199_254_740_991 for key in numbers)
+            or value['sequenceBefore']!=value['sequenceAfterDeferred']
+            or value['generationBefore']!=value['generationAfterDeferred']
+            or value['generationBefore']!=value['generationAfterRelease']
+            or not snapshots['initial']['sequence']<=value['sequenceBefore']<value['sequenceAfterRelease']<snapshots['failure']['sequence']):
+        raise AssertionError('Actual shared FML lock did not defer the complete heartbeat')
+    for key in ('acceptedGenerationsBefore','acceptedGenerationsAfter'):
+        if (not isinstance(value[key],list) or len(value[key])!=4
+                or any(type(number) is not int or not 1<=number<=9_007_199_254_740_991 for number in value[key])):
+            raise AssertionError('Missing accepted config generations around shared-lock contention')
+    if (value['acceptedGenerationsBefore']!=value['acceptedGenerationsAfter']
+            or value['acceptedGenerationsBefore']!=[row['generation'] for row in snapshots['initial']['registrations'][:4]]):
+        raise AssertionError('Shared FML lock changed an accepted config generation')
 
 
 def _compile(java,work,upstream):
@@ -152,10 +213,12 @@ def verify(java,output,artifact_cache,runtime_java=None,runtime_artifact_cache=N
                         or value.get('checks')!=list(CHECKS)):
                     raise AssertionError('Incomplete selected-config semantic evidence')
                 snapshots=value['receiptSnapshots']
-                if set(snapshots)!={'initial','failure','serverSeed','serverOverride','wrongWorld','serverNext','closed'}:
+                if set(snapshots)!=set(PHASES):
                     raise AssertionError('Missing actual selected-config receipt phases')
                 for snapshot in snapshots.values():
                     evidence.validate_receipt(snapshot,p['selectedInfo'],child.pid)
+                _stable_acceptance(snapshots)
+                _lock_contention(value.get('lockContention'),snapshots)
                 for name,status in (('initial','observed'),('failure','unavailable')):
                     if snapshots[name]['entries'][0]['status'] != status:
                         raise AssertionError('Actual selected acceptance/failure did not reach strict Python reader schema')

@@ -62,6 +62,9 @@ public final class SelectedConfigBridge implements AutoCloseable {
         Token(Registration row,long generation) {this.row=row;this.generation=generation;}
     }
     private record Capture(Object loaded,Path path,String digest,Object server) { }
+    // Busy is not evidence that an already accepted config changed. FML shares
+    // this lock across every config of a mod, including other config scopes.
+    private static final Capture LOCK_BUSY=new Capture(null,null,null,null);
 
     private SelectedConfigBridge(SelectedConfigDescriptor descriptor,Instrumentation instrumentation)throws Exception {
         this.descriptor=descriptor;this.origins=new SelectedConfigOrigins(descriptor,instrumentation);
@@ -195,7 +198,7 @@ public final class SelectedConfigBridge implements AutoCloseable {
                 Token token=bridge.tokens.get().peek();
                 if(token==null||token.row.config!=config||token.row.generation!=token.generation)return;
                 Capture capture=bridge.capture(token.row);
-                if(capture==null||capture.loaded()!=loaded)throw SelectedConfigDescriptor.invalid();token.capture=capture;
+                if(capture==null||capture==LOCK_BUSY||capture.loaded()!=loaded)throw SelectedConfigDescriptor.invalid();token.capture=capture;
             }
         }catch(Throwable ignored) { /* wrapper return commits failure explicitly */ }
     }
@@ -217,7 +220,7 @@ public final class SelectedConfigBridge implements AutoCloseable {
     }
     private Capture capture(Registration row)throws Exception {
         identity(row);Lock lock=(Lock)field(row.config.getClass(),"lock").get(row.config);
-        if(!lock.tryLock())return null;
+        if(!lock.tryLock())return LOCK_BUSY;
         try {
             Object loaded=field(row.config.getClass(),"loadedConfig").get(row.config);
             if(loaded==null)return null;checked(loaded,FML+"config.LoadedConfig");
@@ -281,12 +284,20 @@ public final class SelectedConfigBridge implements AutoCloseable {
             if(global!=tracker || !(map instanceof Map<?,?> configs) || configs.size()>512)throw SelectedConfigDescriptor.invalid();
             registryReady=configs.size()==order.size();
             if(registryReady)for(Object config:configs.values())if(!registrations.containsKey(config)){registryReady=false;break;}
-            // File content remains mutable. Only a fresh successful acceptance
-            // can recover an invalidated digest; changing it back does not.
+            boolean deferred=false;
             for(Registration row:order)if(row.status.equals("observed")) {
                 Capture current=capture(row);
+                // Never wait for FML while holding this monitor: an FML
+                // callback may hold the shared mod lock and need our monitor.
+                // Busy alone changes no row. Defer the complete publication;
+                // the receiver's ordinary freshness limit still applies.
+                if(current==LOCK_BUSY){deferred=true;continue;}
+                // Do retain a real invalidation observed for another mod even
+                // if publication is deferred. Its later revert cannot recover
+                // the same accepted generation.
                 if(current==null||current.loaded()!=row.loaded||!current.path().equals(row.path)||!current.digest().equals(row.digest)||current.server()!=row.server)invalidate(row);
             }
+            if(deferred)return;
         }
         if(sequence==SAFE)throw SelectedConfigDescriptor.invalid();sequence++;
         String currentWorld=worldSession;

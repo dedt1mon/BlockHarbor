@@ -79,7 +79,9 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                                    "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",
                                    "independentFromCommon", "worldRestartEffectsNotClaimed", "controlledConstructorFreeIdentity",
                                    "manualWorldBinding", "officialAccessTransformersApplied", "levelResourceConstructorPublic",
-                                   "clearedServerAcceptanceRefused"), True))
+                                   "clearedServerAcceptanceRefused", "genuineSharedModLock", "busySnapshotDeferred",
+                                   "busyWorldHeartbeatUnchanged", "sameGenerationAfterLockRelease", "closureDuringContentionRevokes",
+                                   "mutationDuringContentionInvalidates"), True))
         return value
 
     def test_strict_descriptors_and_function_inputs_survive_windows_text_translation(self):
@@ -338,6 +340,12 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
             lambda value: value.update(worldOpened=True),
             lambda value: value.update(consumerModule="owned-fake-spec"),
             lambda value: value.update(settingCount=True),
+            lambda value: value.update(genuineSharedModLock=False),
+            lambda value: value.update(busySnapshotDeferred=False),
+            lambda value: value.update(busyWorldHeartbeatUnchanged=False),
+            lambda value: value.update(sameGenerationAfterLockRelease=False),
+            lambda value: value.update(closureDuringContentionRevokes=False),
+            lambda value: value.update(mutationDuringContentionInvalidates=False),
         )
         for index, mutate in enumerate(mutations):
             with self.subTest(index=index):

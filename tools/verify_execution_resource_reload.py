@@ -130,6 +130,10 @@ CHECKS = (
     "general-resources-without-paxi-module-agent-or-binding",
     "world-pack-copy-excludes-save-level-and-region-content",
     "raw-resource-metadata-bytes-present-in-effective-catalog",
+    "genuine-server-shared-mod-lock-nonblocking-defer",
+    "server-config-busy-does-not-refresh-world-heartbeat",
+    "server-config-unchanged-generation-resumes-after-lock-release",
+    "server-config-close-and-mutation-under-contention-remain-terminal",
 )
 
 
@@ -599,7 +603,9 @@ def _server_result(value):
                                   "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",
                                   "independentFromCommon", "worldRestartEffectsNotClaimed", "controlledConstructorFreeIdentity",
                                   "manualWorldBinding", "officialAccessTransformersApplied", "levelResourceConstructorPublic",
-                                  "clearedServerAcceptanceRefused"), True))
+                                  "clearedServerAcceptanceRefused", "genuineSharedModLock", "busySnapshotDeferred",
+                                  "busyWorldHeartbeatUnchanged", "sameGenerationAfterLockRelease", "closureDuringContentionRevokes",
+                                  "mutationDuringContentionInvalidates"), True))
     if not _exact(value, expected):
         raise AssertionError("SERVER consumer lacks exact accepted values, genuine FML outcomes or explicit fixture boundaries")
     return value

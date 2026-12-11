@@ -45,6 +45,7 @@ public final class ServerConfigObservation implements AutoCloseable {
     private volatile String reason = "not-started";
     private Object acceptedLoaded;
     private long acceptedCallbacks, rejectedCallbacks;
+    private static final Projection LOCK_BUSY = new Projection(null, null);
 
     public ServerConfigObservation(WorldBridge bridge, WorldDescriptor descriptor) {
         this.bridge = bridge; this.descriptor = descriptor;
@@ -101,7 +102,7 @@ public final class ServerConfigObservation implements AutoCloseable {
         if (!caller(14) || token.config() != config) { rejectedCallbacks++; state.failed(token); return; }
         try {
             Projection projection = capture(config, loaded, token.server());
-            if (projection == null) { state.failed(token); return; }
+            if (projection == null || projection == LOCK_BUSY) { state.failed(token); return; }
             if (state.accepted(token, projection.digest())) {
                 acceptedLoaded = projection.loaded(); acceptedCallbacks++; reason = "accepted";
             }
@@ -114,6 +115,7 @@ public final class ServerConfigObservation implements AutoCloseable {
         state.failed(token); acceptedLoaded = null; reason = "acceptance-failed";
     }
 
+    /** Null defers the complete world heartbeat; it is never a report state. */
     public synchronized ServerConfigState.Snapshot snapshot(WorldState.Binding binding) {
         if (disabled) return ServerConfigState.UNAVAILABLE;
         ServerConfigState.Snapshot result = state.snapshot(binding);
@@ -122,6 +124,9 @@ public final class ServerConfigObservation implements AutoCloseable {
         try {
             guard.verifyUnchanged();
             Projection current = token == null ? null : capture(token.config(), acceptedLoaded, token.server());
+            // FML shares locks by mod across scopes. Contention during an
+            // unrelated acceptance is not evidence that these bytes changed.
+            if (current == LOCK_BUSY) return null;
             if (current == null) {
                 state.failed(token); acceptedLoaded = null; reason = "consumer-unavailable";
                 return ServerConfigState.UNAVAILABLE;
@@ -143,7 +148,8 @@ public final class ServerConfigObservation implements AutoCloseable {
         if (currentServer(owner.getClassLoader()) != server) return null;
         Field field = config.getClass().getDeclaredField("lock"); field.setAccessible(true);
         Object raw = field.get(config);
-        if (!(raw instanceof Lock lock) || !lock.tryLock()) return null;
+        if (!(raw instanceof Lock lock)) return null;
+        if (!lock.tryLock()) return LOCK_BUSY;
         try {
             Object loaded = call(config, "getLoadedConfig");
             if (loaded != expectedLoaded || !LOADED_CONFIG.equals(loaded.getClass().getName().replace('.', '/'))

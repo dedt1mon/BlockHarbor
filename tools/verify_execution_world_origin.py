@@ -37,6 +37,9 @@ ASM = "libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar"
 TREE = "libraries/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar"
 PRODUCER = "libraries/net/neoforged/neoforge/21.1.267/neoforge-21.1.267-universal.jar"
 CASES = (
+    "production-private-module-layout-accepted", "external-secure-provider-refused",
+    "legacy-loader-layout-refused", "wrong-secure-basename-refused",
+    "wrong-secure-index-refused", "wrong-secure-bytes-refused",
     "single-producer-union-accepted", "exact-client-union-accepted", "production-primary-is-srg",
     "patched-resource-wins-union-lookup", "wrong-client-module-refused", "wrong-producer-module-refused",
     "plain-file-origin-refused", "unobserved-provider-classes-refused", "wrong-overlay-order-refused",
@@ -44,6 +47,13 @@ CASES = (
     "filtered-resource-fallback-refused", "redirected-original-member-refused", "duplicate-resource-refused",
     "oversized-resource-refused", "python-reader-atomic-writer-overlap",
 )
+
+
+def _private_input(inputs, name):
+    # Match the production execution_neoforge recipe for this boot/module JAR.
+    # It is not a loader-generated Maven input and must not use the l/ layout.
+    return (inputs / "j/0001/securejarhandler-3.0.8.jar" if name == SECURE
+            else inputs / "l" / name.removeprefix("libraries/"))
 
 
 def _upstream(cache):
@@ -103,10 +113,10 @@ def verify(java, output, artifact_cache, *, agent_path=None, runtime_java=None):
             data = work / "lease"
             inputs = data / "inputs"
             for name, source in upstream["paths"].items():
-                target = inputs / "l" / name.removeprefix("libraries/")
+                target = _private_input(inputs, name)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
-            boot = [inputs / "l" / name.removeprefix("libraries/") for name in upstream["boot"]]
+            boot = [_private_input(inputs, name) for name in upstream["boot"]]
             classes = work / "classes"
             classes.mkdir()
             _compile(java, classes, agent, boot)
@@ -122,7 +132,7 @@ def verify(java, output, artifact_cache, *, agent_path=None, runtime_java=None):
                     archive.writestr("net/minecraft/client/Minecraft.class", b"owned-second")
             _write_jar(data / "oversized-resource.jar", {"net/minecraft/client/Minecraft.class": b"x" * 1025})
             result = work / "result.json"
-            secure = inputs / "l" / SECURE.removeprefix("libraries/")
+            secure = _private_input(inputs, SECURE)
             options = base64.b64encode(str(secure).encode("utf-8")).decode("ascii")
             command = [native._native_java(runtime_java or java), "-javaagent:" + native._native_under(work, harness) + "=" + options,
                        "--module-path", os.pathsep.join(native._native_under(work, path) for path in boot),

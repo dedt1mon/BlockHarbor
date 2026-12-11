@@ -122,7 +122,7 @@ def _prepare(root, index, upstream, fixtures, built, game):
     for name, source in upstream["paths"].items():
         if not name.startswith("libraries/"):
             raise ValueError("Unexpected origin-fixture library path")
-        target = inputs / "l" / name[len("libraries/"):]
+        target = origins._private_input(inputs, name)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
     for name, source in ((CLIENT, fixtures["client"]), (SRG, fixtures["srg"]), (EXTRA, fixtures["extra"])):
@@ -160,7 +160,7 @@ def _prepare(root, index, upstream, fixtures, built, game):
     return {"root": root, "inputs": inputs, "agent": inputs / "a/world-observer.jar", "config": config,
             "report": report, "binding": binding,
             "configRoute": config_route, "modRoute": mod_route,
-            "boot": [inputs / "l" / name[len("libraries/"):] for name in upstream["boot"]]}
+            "boot": [origins._private_input(inputs, name) for name in upstream["boot"]]}
 
 
 def _command(java, prepared, fixtures, result, mode="producer"):
@@ -188,7 +188,7 @@ def _completed(report):
             or len(report.get("runs", [])) != 2 or any(row.get("exitCode") != 0 for row in report["runs"])
             or report.get("origin", {}).get("status") != "passed"
             or report["origin"].get("details", {}).get("cases") != list(origins.CASES)
-            or report["origin"].get("details", {}).get("checks") != 17
+            or report["origin"].get("details", {}).get("checks") != len(origins.CASES)
             or report["origin"].get("details", {}).get("minecraft") != "NOT_RUN"
             or report["origin"].get("nativeReaderWriterOverlap", {}).get("status") != "passed"):
         raise ValueError("World-observer acceptance is missing mandatory scoped evidence")

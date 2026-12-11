@@ -1,0 +1,20 @@
+{
+  "file": "bundled/execution/blockharbor-datapack-route.jar",
+  "format": "BlockHarborExecutionDatapackAgent/1",
+  "javaRelease": 21,
+  "sha256": "10ee0fb8a6889faf238866cad3e5d59904169e5ac1226c14558569dee3563d48",
+  "sha512": "12791f7479ebaf94ca51c747baed82461843659e5a83dce75bff9619ed5b642318d8d1318f7d2a8cb2fc2b93f592996c44903f5599a6a837f54685ae0caa0eee",
+  "size": 59906,
+  "sourceSha256": {
+    "LICENSE": "fb1d7c67a760e58e454ef74bad9e5e7e1cfe1ad396cfbcb6409229e194b9557d",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/DatapackRouteAgent.java": "9d5a31fc3015ee44347d614f10a39aa9565b1af92d04cef0f42d7ec52bd2dc26",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/ClassPatcher.java": "142234c59f7366cdb64fb42f5e2328d4c7d890d01acf13db9a049c9f09010016",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/DatapackBridge.java": "c3bcaa937ee652e0a8309be0de4017a968d2cf59035fc051be54e29b7aba953e",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/DatapackDescriptor.java": "2f3b9e3045ad4892eb59dccba51807a3b3659b010b834c7805a357cfd3b31fca",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/GuardedRead.java": "bc81b6b2a140fab7448e827812082623d8af5ec3a5a75f8bc8257e9a84463d9c",
+    "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/OriginGuard.java": "8a0543ff3cac0c6091c1cb4180e9fe41a02b51381e6b41973f551f9bb293291e",
+    "java/execution_datapack_agent/test/blockharbor/execution/datapack/DatapackRouteHarness.java": "728a5cf44ef484bc7d98cdbbc40c0430f0f2f9c05113b793695e81a16a155504",
+    "java/execution_datapack_agent/test/blockharbor/execution/datapack/bridge/ReadGuardHarness.java": "4eef6842ef44d5e3f894ee4ec9500f78f304486464e7a2c7b6b5f94e5d182108",
+    "tools/build_execution_datapack_agent.py": "9dc1138b2992022138da83da6b9b29685cc42be21a9cbfc20c67e93f74e60367"
+  }
+}

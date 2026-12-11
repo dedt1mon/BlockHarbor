@@ -100,6 +100,20 @@ public final class WorldOriginHarness {
             OriginGuard guard = new OriginGuard(selected, instrumentation, WorldOriginHarness::accepted, retained);
             Class<?> unionType = Class.forName("cpw.mods.niofs.union.UnionFileSystem");
             guard.secure(unionType.getModule(), unionType.getProtectionDomain());
+            require(securePath.equals(inputs.resolve("j/0001/securejarhandler-3.0.8.jar")),
+                    "The actual SecureJarHandler module must use the production j layout");
+            passed("production-private-module-layout-accepted");
+            rejectedSecure(selected, retained, unionType.getModule(), root.resolve("foreign-secure.jar"),
+                    "external-secure-provider-refused", false);
+            rejectedSecure(selected, retained, unionType.getModule(),
+                    inputs.resolve("l/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8.jar"),
+                    "legacy-loader-layout-refused", false);
+            rejectedSecure(selected, retained, unionType.getModule(), inputs.resolve("j/0042/other.jar"),
+                    "wrong-secure-basename-refused", false);
+            rejectedSecure(selected, retained, unionType.getModule(), inputs.resolve("j/000x/securejarhandler-3.0.8.jar"),
+                    "wrong-secure-index-refused", false);
+            rejectedSecure(selected, retained, unionType.getModule(), inputs.resolve("j/0043/securejarhandler-3.0.8.jar"),
+                    "wrong-secure-bytes-refused", true);
             try (JarContents union = JarContents.of(List.of(srg, extra, client));
                  JarContents neo = JarContents.of(producer)) {
                 ProtectionDomain clientDomain = domain(union, OriginGuard.RESOURCE);
@@ -147,6 +161,18 @@ public final class WorldOriginHarness {
         } finally {
             for (int i = retained.size() - 1; i >= 0; i--) retained.get(i).close();
         }
+    }
+
+    private static void rejectedSecure(WorldDescriptor descriptor, List<GuardedRead> retained, Module module,
+                                       Path path, String name, boolean corrupt) throws Exception {
+        Files.createDirectories(path.getParent());
+        byte[] bytes = Files.readAllBytes(securePath);
+        if (corrupt) bytes[bytes.length - 1] ^= 1;
+        Files.write(path, bytes);
+        // A fresh guard ensures rejection proves the layout/hash check, not
+        // merely disagreement with an already bound first provider path.
+        OriginGuard guard = new OriginGuard(descriptor, instrumentation, WorldOriginHarness::accepted, retained);
+        refused(name, () -> guard.secure(module, direct(path)));
     }
 
     private static void overlap(WorldDescriptor descriptor, Path root) throws Exception {

@@ -46,12 +46,22 @@ final class OriginGuard {
         URI location = location(domain);
         if (!"file".equals(location.getScheme())) throw invalid();
         Path path = canonical(Path.of(location));
-        if (!path.equals(descriptor.inputs().resolve(
-                "l/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8.jar"))) throw invalid();
+        // SecureJarHandler is an ordinary selected classpath/module input,
+        // not one of execution_neoforge's selected Maven loader inputs. The
+        // real private recipe places it under j/<classpath index>/<basename>.
+        if (!privateSecurePath(path, descriptor.inputs())) throw invalid();
         if (secureSource == null) {
             guards.add(WorldBridge.retainVerified(path, SECURE_SHA, 1024 * 1024));
             secureSource = path; secureModule = module;
         } else if (!secureSource.equals(path) || secureModule != module) throw invalid();
+    }
+
+    static boolean privateSecurePath(Path path, Path inputs) {
+        if (!path.startsWith(inputs)) return false;
+        Path relative = inputs.relativize(path);
+        return relative.getNameCount() == 3 && relative.getName(0).toString().equals("j")
+                && relative.getName(1).toString().matches("[0-9]{4}")
+                && relative.getName(2).toString().equals("securejarhandler-3.0.8.jar");
     }
 
     void producer(Module module, ProtectionDomain domain) throws Exception {

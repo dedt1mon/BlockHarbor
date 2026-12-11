@@ -52,6 +52,8 @@ jobs:
         run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
       - name: Rebuild the owned local-world observer from source with the pinned JDK
         run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
+      - name: Rebuild the owned datapack-route agent from source with the pinned JDK
+        run: python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json
       - name: Verify the official Windows library selection and mod discovery policy
         timeout-minutes: 6
         run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
@@ -70,6 +72,9 @@ jobs:
       - name: Verify the pinned world-observer producer and synthetic lifecycle with real JVMs
         timeout-minutes: 8
         run: python -u tools/smoke_execution_world.py --output artifacts/execution-world/report.json
+      - name: Verify retained datapack ZIP reads through the pinned Paxi and Minecraft consumers
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_datapack_consumer.py --output artifacts/execution-datapack-consumer/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -159,6 +164,8 @@ jobs:
             artifacts/execution-config-agent-source.json
             artifacts/execution-world-agent-source.json
             artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -204,6 +211,8 @@ jobs:
         run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
       - name: Rebuild the owned local-world observer on the pinned Windows JDK
         run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
+      - name: Rebuild the owned datapack-route agent on the pinned Windows JDK
+        run: python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json
       - name: Verify pinned stock modules and reject extra library discovery routes
         timeout-minutes: 6
         run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
@@ -228,7 +237,10 @@ jobs:
       - name: Verify the pinned world-observer producer and synthetic lifecycle on Windows
         timeout-minutes: 8
         run: python -u tools/smoke_execution_world.py --output artifacts/execution-world/report.json
-      - name: Save Windows mod and initial-config evidence immediately
+      - name: Verify retained datapack ZIP reads through the pinned Paxi and Minecraft consumers on Windows
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_datapack_consumer.py --output artifacts/execution-datapack-consumer/report.json
+      - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -240,6 +252,8 @@ jobs:
             artifacts/execution-config-agent-source.json
             artifacts/execution-world-agent-source.json
             artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -338,6 +352,8 @@ jobs:
           Copy-Item artifacts/execution-config-agent-source.json (Join-Path $devArtifact 'execution-config-agent-source.json')
           Copy-Item artifacts/execution-world/report.json (Join-Path $devArtifact 'execution-world.json')
           Copy-Item artifacts/execution-world-agent-source.json (Join-Path $devArtifact 'execution-world-agent-source.json')
+          Copy-Item artifacts/execution-datapack-agent.json (Join-Path $devArtifact 'execution-datapack-agent.json')
+          Copy-Item artifacts/execution-datapack-consumer/report.json (Join-Path $devArtifact 'execution-datapack-consumer.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -377,7 +393,9 @@ jobs:
           Строка «Начальные общие настройки NeoForge сохранены» появляется после подтверждённого чтения отдельной рабочей копии самим FML.
           Игра может менять эту копию. После подтверждённого завершения Java перед возвратом известных полей повторно проверяется исходный файл; обнаруженный конфликт сохраняет его и отдельный результат.
           При одновременной записи после последней проверки фактически вытесненная версия сохраняется в частной резервной копии; обе версии остаются доступными, результат отмечается как конфликт.
-          Все настройки целиком, скрипты, миры, общие игровые ресурсы и произвольные файлы, открываемые кодом модов, не закрепляются.
+          Для точных Paxi 5.1.3 и YUNG's API 5.1.9 явно выбранные ZIP из config/paxi/datapacks открываются штатным поставщиком Paxi из отдельных сохранённых копий.
+          Обнаружение и порядок датапаков, их включение в мире и совместимость работающего мира этим маршрутом не подтверждаются.
+          Настройки целиком, скрипты, миры и прочие произвольные файлы, открываемые кодом модов, не закрепляются.
           При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
           Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
           Поддержанные новые запуски Windows записывают точный процесс до разрешения Java выполнять код.
@@ -397,6 +415,8 @@ jobs:
           Соответствие собственного адаптера начальных настроек исходникам: execution-config-agent-source.json.
           Наблюдение локального мира: execution-world.json. Проверены точный producer NeoForge и собственные lifecycle fixtures; это не запуск настоящего мира Minecraft.
           Соответствие собственного наблюдателя исходникам: execution-world-agent-source.json.
+          Соответствие собственного адаптера датапаков исходникам и проверки его строгого контракта: execution-datapack-agent.json.
+          Чтение выбранных сохранённых ZIP настоящими классами Paxi и Minecraft: execution-datapack-consumer.json. Этот отчёт не подтверждает запуск игры, включение датапака в мире или совместимость работающего мира.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -414,6 +434,8 @@ jobs:
             artifacts/execution-config-agent-source.json
             artifacts/execution-world-agent-source.json
             artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -505,6 +527,8 @@ jobs:
             artifacts/execution-config-agent-source.json
             artifacts/execution-world-agent-source.json
             artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

@@ -37,7 +37,7 @@ class WorldSmokeReportingTests(unittest.TestCase):
             return self.metadata.copy()
 
         upstream = {"evidence": []}
-        origin = {"status": "passed", "details": {"checks": 17, "cases": list(smoke.origins.CASES),
+        origin = {"status": "passed", "details": {"checks": len(smoke.origins.CASES), "cases": list(smoke.origins.CASES),
                                                     "minecraft": "NOT_RUN"},
                   "nativeReaderWriterOverlap": {"status": "passed"}}
         for target, name, options in (
@@ -49,7 +49,9 @@ class WorldSmokeReportingTests(unittest.TestCase):
                 (smoke, "_prepare", {"side_effect": self.prepare}),
                 (smoke, "_command", {"side_effect": lambda java, p, fixtures, result, mode="producer": [str(p["binding"]["slot"])]}),
                 (smoke.agent, "build", {"side_effect": build}),
-                (smoke.agent, "contract_test", {"return_value": {"checks": 300, "nativeWindowsReadGuard": "not-applicable"}}),
+                (smoke.agent, "contract_test", {"return_value": {
+                    "checks": 314 if sys.platform == "win32" else 309,
+                    "nativeWindowsReadGuard": "passed" if sys.platform == "win32" else "not-applicable"}}),
                 (smoke.agent, "ARTIFACT", {"new": self.artifact}),
                 (smoke.agent, "METADATA", {"new": metadata_path}),
                 (smoke.mods, "_native_java", {"side_effect": str}),

@@ -26,6 +26,20 @@ public final class ReadGuardHarness {
         require(!GuardedRead.same(new Attributes(20, 100, 90, "one"), new Attributes(20, 100, 90, "two"), true));
         require(GuardedRead.same(new Attributes(20, 100, 90, "key"), new Attributes(20, 100, 90, "key"), false));
         int checks = 8;
+        Path inputs = root.resolve("inputs");
+        require(OriginGuard.privateSecurePath(inputs.resolve("j/0001/securejarhandler-3.0.8.jar"), inputs));
+        require(OriginGuard.privateSecurePath(inputs.resolve("j/0042/securejarhandler-3.0.8.jar"), inputs));
+        for (Path invalid : new Path[] {
+                root.resolve("securejarhandler-3.0.8.jar"),
+                root.resolve("inputs-other/j/0001/securejarhandler-3.0.8.jar"),
+                inputs.resolve("l/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8.jar"),
+                inputs.resolve("j/001/securejarhandler-3.0.8.jar"),
+                inputs.resolve("j/000x/securejarhandler-3.0.8.jar"),
+                inputs.resolve("j/0001/other.jar"),
+                inputs.resolve("j/0001/nested/securejarhandler-3.0.8.jar")}) {
+            require(!OriginGuard.privateSecurePath(invalid, inputs));
+        }
+        checks += 9;
         Path source = root.resolve("guarded-input.bin"), replacement = root.resolve("replacement-input.bin");
         Files.write(source, ORIGINAL);
         Files.write(replacement, "replacement".getBytes(StandardCharsets.US_ASCII));

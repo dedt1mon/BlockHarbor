@@ -463,6 +463,7 @@ class PreparedRevision:
     _mod_plan: object = field(default=None, repr=False, compare=False)
     _config_plan: object = field(default=None, repr=False, compare=False)
     _world_plan: object = field(default=None, repr=False, compare=False)
+    _datapack_plan: object = field(default=None, repr=False, compare=False)
 
     @property
     def manifest(self):
@@ -480,6 +481,11 @@ class PreparedRevision:
     @property
     def config_inputs(self):
         return self._config_plan is not None
+
+    @property
+    def datapack_inputs(self):
+        """Prepared supplier inputs; this does not assert world consumption."""
+        return self._datapack_plan is not None
 
     def recheck_mod_sources(self):
         if self._mod_plan is not None:
@@ -633,7 +639,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
             total += row["size"]
         if java_plan is not None:
             java_plan.recheck_source()
-        mod_plan = config_plan = world_plan = None
+        mod_plan = config_plan = world_plan = datapack_plan = None
         if mod_capture is not None and java_plan is not None:
             from . import execution_mod_route, execution_mods
             if (execution_mod_route.eligible(runtime, inputs, command, rows)
@@ -661,11 +667,23 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
                     command = route.command
                     coverage["mods"] = "independent-neoforge-folder"
                     extra["modInputs"] = {**mod_plan.manifest, **route.manifest}
+                    from . import execution_datapack_route
+                    datapack_plan = execution_datapack_route.plan(capability, inputs, command, rows)
+                    if datapack_plan is not None:
+                        if (len(rows) + datapack_plan.file_count > MAX_FILES
+                                or sum(row["size"] for row in rows) + datapack_plan.byte_count > MAX_TOTAL):
+                            raise _error("выбранные ZIP Paxi превышают лимит ревизии.")
+                        if datapack_plan.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
+                            raise _error("недостаточно места для отдельных ZIP Paxi.")
+                        _windows_command(datapack_plan.command)
+                        rows.extend(datapack_plan.copy())
+                        command = datapack_plan.command
+                        extra["datapackInputs"] = datapack_plan.manifest
                     from . import execution_config_route
                     config_plan = execution_config_route.plan(capability, inputs, command, rows)
                     if config_plan is not None:
-                        if (len(rows) + 3 > MAX_FILES or total + mod_plan.byte_count
-                                + route.byte_count + config_plan.byte_count > MAX_TOTAL):
+                        if (len(rows) + 3 > MAX_FILES or sum(row["size"] for row in rows)
+                                + config_plan.byte_count > MAX_TOTAL):
                             raise _error("общие настройки превышают лимит ревизии.")
                         if config_plan.byte_count + 128 * 1024 > shutil.disk_usage(directory).free:
                             raise _error("недостаточно места для отдельных общих настроек.")
@@ -712,7 +730,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         _ordinary(record, private=True)
         result = PreparedRevision(directory, command, hashlib.sha256(raw).hexdigest(), raw,
                                   (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino),
-                                  mod_plan, config_plan, world_plan)
+                                  mod_plan, config_plan, world_plan, datapack_plan)
         result.verify()
         return result
     except BaseException:

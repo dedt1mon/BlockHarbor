@@ -170,6 +170,28 @@ class WorkflowTrustTests(unittest.TestCase):
         self.assertNotIn("repository:", publish)
         self.assertNotIn("publish-sarif", needs(job(workflow("security-audit.yml"), "security-gate")))
 
+    def test_datapack_source_and_genuine_consumer_proofs_are_mandatory_on_both_platforms(self):
+        source = workflow("audit-validation.yml")
+        commands = (
+            "python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json",
+            "python -u tools/verify_execution_datapack_consumer.py --output artifacts/execution-datapack-consumer/report.json",
+        )
+        for platform in ("linux", "windows"):
+            with self.subTest(platform=platform):
+                validation = job(source, platform)
+                self.assertIn("java-version: '21.0.13+100000002.0.LTS'", validation)
+                steps = re.split(r"(?m)^      - ", validation)
+                for command in commands:
+                    matching = [step for step in steps if "        run: " + command + "\n" in step]
+                    self.assertEqual(len(matching), 1)
+                    self.assertNotRegex(matching[0], r"(?m)^        (?:if|continue-on-error):")
+                for report in ("artifacts/execution-datapack-agent.json",
+                               "artifacts/execution-datapack-consumer/report.json"):
+                    self.assertIn("            " + report + "\n", validation)
+        windows = job(source, "windows")
+        self.assertIn("Copy-Item artifacts/execution-datapack-agent.json (Join-Path $devArtifact 'execution-datapack-agent.json')", windows)
+        self.assertIn("Copy-Item artifacts/execution-datapack-consumer/report.json (Join-Path $devArtifact 'execution-datapack-consumer.json')", windows)
+
     def test_no_privileged_pr_trigger_unpinned_action_or_fail_open_override_is_added(self):
         for filename in ("security-audit.yml", "security-analysis.yml", "release.yml", "audit-validation.yml"):
             with self.subTest(workflow=filename):

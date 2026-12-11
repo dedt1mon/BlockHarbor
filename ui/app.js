@@ -1249,13 +1249,14 @@ async function showRunSharedInputs() {
     navigationRequest === navigation && buildSelectionIntent === selection;
   const choices = () => [...form.querySelectorAll('[data-shared-input-path]')];
   const paths = () => choices().filter(input => input.checked).map(input => input.value).sort();
+  const sizeText = size => size === 0 ? "0 " + bhAppText("КБ") : fmt(size);
   const controls = () => {
     const chosen = paths(), usage = runSharedInputsSelection(value, chosen);
     count.textContent = value ? bhAppText(value.format === "BlockHarborSharedInputs/2"
       ? "Выбрано файлов: {count} из 128. Настройки и скрипты: {rawSize} из 32 МиБ. Датапаки: {packs} из 32, {packSize} из 256 МиБ."
       : "Выбрано файлов: {count} из 128. Общий объём: {size}.")
-      .replace("{count}", String(chosen.length)).replace("{size}", fmt(usage.bytes))
-      .replace("{rawSize}", fmt(usage.rawBytes)).replace("{packs}", String(usage.datapackCount)).replace("{packSize}", fmt(usage.datapackBytes)) : "";
+      .replace("{count}", String(chosen.length)).replace("{size}", sizeText(usage.bytes))
+      .replace("{rawSize}", sizeText(usage.rawBytes)).replace("{packs}", String(usage.datapackCount)).replace("{packSize}", sizeText(usage.datapackBytes)) : "";
     submit.disabled = pending || !value || !usage.valid || !current() || Boolean(state.job?.busy);
     reload.disabled = pending;
     for (const input of choices()) input.disabled = pending;

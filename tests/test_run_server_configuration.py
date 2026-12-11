@@ -73,7 +73,7 @@ class ServerConfigurationObservationTests(fixture.WorldFixture):
 
     def test_server_proof_needs_fresh_tick_and_exposes_only_derived_digest(self):
         item = self.live()
-        self.assertEqual(self.state()["format"], "BlockHarborWorldObservations/4")
+        self.assertEqual(self.state()["format"], "BlockHarborWorldObservations/5")
         digest = self.assertObserved(item)
         self.assertNotEqual(digest, RAW_DIGEST)
         self.assertEqual(self.assertObserved(self.publish(3, observed())), digest)

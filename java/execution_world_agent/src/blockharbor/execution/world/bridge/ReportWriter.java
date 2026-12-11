@@ -85,10 +85,11 @@ public final class ReportWriter {
                 || value.worldSessionId() != null && !value.worldSessionId().matches("[0-9a-f]{32}")
                 || !ResourceState.valid(value.appliedResources())
                 || descriptor.protocolVersion() < 3 && !SelectedInputs.UNAVAILABLE.equals(value.appliedResources().selectedInputs())
+                || descriptor.protocolVersion() < 5 && !EffectiveResources.UNAVAILABLE.equals(value.appliedResources().effectiveResources())
                 || (!value.state().equals("open") || descriptor.protocolVersion() == 1)
                     && !ResourceState.UNAVAILABLE.equals(value.appliedResources())
                 || !ServerConfigState.valid(value.serverConfig())
-                || (!value.state().equals("open") || descriptor.protocolVersion() != 4)
+                || (!value.state().equals("open") || descriptor.protocolVersion() < 4)
                     && !ServerConfigState.UNAVAILABLE.equals(value.serverConfig())) throw invalid();
     }
 
@@ -121,7 +122,7 @@ public final class ReportWriter {
                 + ",\"snapshotId\":\"" + d.snapshotId() + "\",\"nonce\":\"" + d.nonce()
                 + "\",\"pid\":" + pid + ",\"sequence\":" + sequence + ",\"state\":\"" + state.state()
                 + "\",\"worldSessionId\":" + session;
-        if (d.protocolVersion() >= 2 && d.protocolVersion() <= 4) {
+        if (d.protocolVersion() >= 2 && d.protocolVersion() <= 5) {
             ResourceState.Snapshot resources = state.appliedResources();
             if (!ResourceState.valid(resources) || !state.state().equals("open")
                     && !ResourceState.UNAVAILABLE.equals(resources)) throw invalid();
@@ -130,9 +131,17 @@ public final class ReportWriter {
                     + "\",\"generation\":" + resources.generation();
             if (d.protocolVersion() >= 3) text += ",\"selectedInputs\":{\"status\":\"" + resources.selectedInputs().status()
                     + "\",\"indices\":" + resources.selectedInputs().indices() + "}";
+            if (d.protocolVersion() >= 5) {
+                EffectiveResources effective = resources.effectiveResources();
+                String hash = effective.digest() == null ? "null" : "\"" + effective.digest() + "\"";
+                text += ",\"effectiveResources\":{\"status\":\"" + effective.status()
+                        + "\",\"digest\":" + hash + ",\"resourceCount\":" + effective.resourceCount()
+                        + ",\"stackCount\":" + effective.stackCount() + ",\"providerCount\":" + effective.providerCount()
+                        + ",\"unknownProviders\":" + effective.unknownProviders() + "}";
+            }
             text += "}";
         } else if (d.protocolVersion() != 1) throw invalid();
-        if (d.protocolVersion() == 4) {
+        if (d.protocolVersion() >= 4) {
             ServerConfigState.Snapshot config = state.serverConfig();
             String digest = config.digest() == null ? "null" : "\"" + config.digest() + "\"";
             text += ",\"serverConfig\":{\"status\":\"" + config.status()

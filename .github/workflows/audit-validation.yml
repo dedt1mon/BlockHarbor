@@ -17,7 +17,7 @@ concurrency:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -52,6 +52,8 @@ jobs:
         run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
       - name: Rebuild the owned local-world observer from source with the pinned JDK
         run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
+      - name: Rebuild the owned selected-script agent and verify strict consumer contracts
+        run: python -u tools/verify_execution_script_agent.py --output artifacts/execution-script-agent.json
       - name: Rebuild the owned datapack-route agent from source with the pinned JDK
         run: python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json
       - name: Verify the official Windows library selection and mod discovery policy
@@ -81,6 +83,12 @@ jobs:
       - name: Verify genuine resource loading, accepted SERVER config and failure boundaries
         timeout-minutes: 10
         run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
+      - name: Verify genuine selected FML configs and retained working results
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_selected_configs.py --output artifacts/execution-selected-configs/report.json
+      - name: Verify genuine selected KubeJS and Rhino consumers
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_script_consumer.py --output artifacts/execution-script-consumer/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -174,6 +182,9 @@ jobs:
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
             artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -219,6 +230,8 @@ jobs:
         run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
       - name: Rebuild the owned local-world observer on the pinned Windows JDK
         run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
+      - name: Rebuild the owned selected-script agent and verify strict consumer contracts
+        run: python -u tools/verify_execution_script_agent.py --output artifacts/execution-script-agent.json
       - name: Rebuild the owned datapack-route agent on the pinned Windows JDK
         run: python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json
       - name: Verify pinned stock modules and reject extra library discovery routes
@@ -254,6 +267,12 @@ jobs:
       - name: Verify genuine resource loading, accepted SERVER config and failure boundaries
         timeout-minutes: 10
         run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
+      - name: Verify genuine selected FML configs and retained working results
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_selected_configs.py --output artifacts/execution-selected-configs/report.json
+      - name: Verify genuine selected KubeJS and Rhino consumers
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_script_consumer.py --output artifacts/execution-script-consumer/report.json
       - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -270,6 +289,9 @@ jobs:
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
             artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -372,6 +394,9 @@ jobs:
           Copy-Item artifacts/execution-datapack-consumer/report.json (Join-Path $devArtifact 'execution-datapack-consumer.json')
           Copy-Item artifacts/execution-datapack-discovery/report.json (Join-Path $devArtifact 'execution-datapack-discovery.json')
           Copy-Item artifacts/execution-resource-reload/report.json (Join-Path $devArtifact 'execution-resource-reload.json')
+          Copy-Item artifacts/execution-selected-configs/report.json (Join-Path $devArtifact 'execution-selected-configs.json')
+          Copy-Item artifacts/execution-script-agent.json (Join-Path $devArtifact 'execution-script-agent.json')
+          Copy-Item artifacts/execution-script-consumer/report.json (Join-Path $devArtifact 'execution-script-consumer.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -416,7 +441,12 @@ jobs:
           Для точных Paxi 5.1.3 и YUNG's API 5.1.9 явно выбранные ZIP из config/paxi/datapacks открываются штатным поставщиком Paxi из отдельных сохранённых копий.
           Явно выбранный корректный config/paxi/datapack_load_order.json со списком выбранных ZIP также читается из сохранённой копии. Авторский файл не переписывается.
           Обнаружение и порядок датапаков, их включение в мире и совместимость работающего мира этим маршрутом не подтверждаются.
-          Настройки целиком, скрипты, миры и прочие произвольные файлы, открываемые кодом модов, не закрепляются.
+          Выбранные обычные TOML-настройки поддержанного FML читаются из отдельных рабочих копий; SERVER world override наблюдается после принятия самим FML.
+          Изменённые рабочие настройки сохраняются после завершения точного процесса в .blockharbor-config-backups; произвольные поля автоматически не сливаются с оригиналом.
+          Выбранные startup/client/server-скрипты точного KubeJS 2101.7.2-build.381 и Rhino 2101.2.7-build.81 читаются из сохранённых входов. Другие engines, плагины и неизвестные discovered scripts остаются частичным наблюдением.
+          Обычные ZIP и папки ресурсов мира получают собственные входы; учитываются порядок, фильтры, overlays, реальные стеки и победители. Неизвестные и динамические providers сохраняют частичный статус.
+          Единый статус состава связывает сохранённый запуск, общие настройки, скрипты, SERVER-настройки и ресурсы конкретного мира. Он не разрешает передачу файлов и не подтверждает сетевую совместимость.
+          Миры целиком, произвольные файлы модов и состояние всей операционной системы не закрепляются.
           При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
           Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
           Поддержанные новые запуски Windows записывают точный процесс до разрешения Java выполнять код.
@@ -439,7 +469,9 @@ jobs:
           Соответствие собственного адаптера датапаков исходникам и проверки его строгого контракта: execution-datapack-agent.json.
           Чтение выбранных сохранённых ZIP настоящими классами Paxi и Minecraft: execution-datapack-consumer.json. Этот отчёт не подтверждает запуск игры, включение датапака в мире или совместимость работающего мира.
           Чтение сохранённого порядка и выбор ресурсов настоящими Paxi Mixins и PackRepository: execution-datapack-discovery.json. Это отдельный стенд с подготовленным descriptor; полный запуск Minecraft, регистрация модов FML и работающий мир им не проверяются.
-          Настоящая загрузка серверных ресурсов и принятие SERVER-настроек: execution-resource-reload.json. Проверяются WorldLoader/ReloadableServerResources, функция из выбранного пака, происхождение участвующих сохранённых ZIP, неизвестные providers, сбой и отмена, а также настоящий FML serverSpec с контролируемой identity сервера. Это не digest всех эффективных ресурсов; full GameMain, нормальный запуск integrated server и игровой мир этим стендом не подтверждаются.
+          Настоящая загрузка и каталог ресурсов, ZIP/папки мира и SERVER-настройки: execution-resource-reload.json. Проверяются реальные Minecraft resource managers, стеки и победители, порядок/фильтры/overlays, независимые байты, неизвестные providers, сбой/отмена и настоящий FML serverSpec с контролируемой identity сервера. Full GameMain и игровой мир этим стендом не подтверждаются.
+          Выбранные настройки и актуальная регистрация FML: execution-selected-configs.json.
+          Исходники script-agent и настоящие KubeJS/Rhino consumer paths: execution-script-agent.json и execution-script-consumer.json. Границы controlled fixtures указаны в отчётах; ручной игровой PASS они не заменяют.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -461,6 +493,9 @@ jobs:
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
             artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -556,6 +591,9 @@ jobs:
             artifacts/execution-datapack-consumer/report.json
             artifacts/execution-datapack-discovery/report.json
             artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

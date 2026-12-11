@@ -4,6 +4,96 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Итоговые ресурсы мира подтверждены: {count}": {
+    "en": "Verified effective world resources: {count}",
+    "de": "Bestätigte wirksame Weltressourcen: {count}",
+    "es": "Recursos efectivos del mundo verificados: {count}",
+    "fr": "Ressources effectives du monde vérifiées : {count}",
+    "pt-BR": "Recursos efetivos do mundo verificados: {count}",
+    "pl": "Potwierdzone wynikowe zasoby świata: {count}",
+    "zh-CN": "已确认的最终世界资源：{count}",
+    "ja": "確認済みの有効なワールドリソース：{count}",
+    "ar": "موارد العالم الفعلية المؤكدة: {count}"
+  },
+  "В ресурсах мира есть неподтверждённые источники": {
+    "en": "World resources include unverified sources",
+    "de": "Weltressourcen enthalten unbestätigte Quellen",
+    "es": "Los recursos del mundo incluyen fuentes sin verificar",
+    "fr": "Les ressources du monde contiennent des sources non vérifiées",
+    "pt-BR": "Os recursos do mundo incluem origens não verificadas",
+    "pl": "Zasoby świata zawierają niepotwierdzone źródła",
+    "zh-CN": "世界资源包含尚未确认的来源",
+    "ja": "ワールドリソースに未確認の提供元があります",
+    "ar": "تتضمن موارد العالم مصادر غير مؤكدة"
+  },
+  "Итоговый состав ресурсов мира не подтверждён": {
+    "en": "The effective world resource composition is unconfirmed",
+    "de": "Die wirksame Zusammensetzung der Weltressourcen ist nicht bestätigt",
+    "es": "La composición efectiva de recursos del mundo no está confirmada",
+    "fr": "La composition effective des ressources du monde n’est pas confirmée",
+    "pt-BR": "A composição efetiva dos recursos do mundo não está confirmada",
+    "pl": "Wynikowy skład zasobów świata nie jest potwierdzony",
+    "zh-CN": "最终世界资源组成尚未确认",
+    "ja": "有効なワールドリソースの構成は未確認です",
+    "ar": "لم يتم تأكيد التكوين الفعلي لموارد العالم"
+  },
+  "Проверка состава недоступна": {
+    "en": "Composition verification is unavailable",
+    "de": "Die Überprüfung der Zusammensetzung ist nicht verfügbar",
+    "es": "La verificación de la composición no está disponible",
+    "fr": "La vérification de la composition est indisponible",
+    "pt-BR": "A verificação da composição está indisponível",
+    "pl": "Weryfikacja składu jest niedostępna",
+    "zh-CN": "组成验证不可用",
+    "ja": "構成を確認できません",
+    "ar": "التحقق من التكوين غير متاح"
+  },
+  "Состав запуска подтверждён": {
+    "en": "Run composition verified",
+    "de": "Zusammensetzung des Spielstarts bestätigt",
+    "es": "Composición de la ejecución verificada",
+    "fr": "Composition de l’exécution vérifiée",
+    "pt-BR": "Composição da execução verificada",
+    "pl": "Skład uruchomienia potwierdzony",
+    "zh-CN": "运行组成已确认",
+    "ja": "起動構成を確認しました",
+    "ar": "تم تأكيد تكوين التشغيل"
+  },
+  "Состав запуска подтверждён частично": {
+    "en": "Run composition partially verified",
+    "de": "Zusammensetzung des Spielstarts teilweise bestätigt",
+    "es": "Composición de la ejecución verificada parcialmente",
+    "fr": "Composition de l’exécution partiellement vérifiée",
+    "pt-BR": "Composição da execução parcialmente verificada",
+    "pl": "Skład uruchomienia potwierdzony częściowo",
+    "zh-CN": "运行组成已部分确认",
+    "ja": "起動構成の一部を確認しました",
+    "ar": "تم تأكيد تكوين التشغيل جزئيًا"
+  },
+  "Среда запуска": {
+    "en": "Runtime environment", "de": "Laufzeitumgebung", "es": "Entorno de ejecución",
+    "fr": "Environnement d’exécution", "pt-BR": "Ambiente de execução", "pl": "Środowisko uruchomieniowe",
+    "zh-CN": "运行环境", "ja": "実行環境", "ar": "بيئة التشغيل"
+  },
+  "Общие настройки": {
+    "en": "Shared settings", "de": "Gemeinsame Einstellungen", "es": "Ajustes compartidos",
+    "fr": "Paramètres partagés", "pt-BR": "Configurações compartilhadas", "pl": "Wspólne ustawienia",
+    "zh-CN": "共享设置", "ja": "共有設定", "ar": "الإعدادات المشتركة"
+  },
+  "Скрипты": {
+    "en": "Scripts", "de": "Skripte", "es": "Scripts", "fr": "Scripts", "pt-BR": "Scripts",
+    "pl": "Skrypty", "zh-CN": "脚本", "ja": "スクリプト", "ar": "البرامج النصية"
+  },
+  "Серверные настройки": {
+    "en": "Server settings", "de": "Servereinstellungen", "es": "Ajustes del servidor",
+    "fr": "Paramètres du serveur", "pt-BR": "Configurações do servidor", "pl": "Ustawienia serwera",
+    "zh-CN": "服务器设置", "ja": "サーバー設定", "ar": "إعدادات الخادم"
+  },
+  "Ресурсы мира": {
+    "en": "World resources", "de": "Weltressourcen", "es": "Recursos del mundo",
+    "fr": "Ressources du monde", "pt-BR": "Recursos do mundo", "pl": "Zasoby świata",
+    "zh-CN": "世界资源", "ja": "ワールドリソース", "ar": "موارد العالم"
+  },
   "Серверные настройки NeoForge приняты": {
     "en": "NeoForge server settings accepted",
     "de": "NeoForge-Servereinstellungen übernommen",

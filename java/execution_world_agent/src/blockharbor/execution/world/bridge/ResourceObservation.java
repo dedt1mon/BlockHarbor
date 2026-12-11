@@ -66,12 +66,13 @@ final class ResourceObservation {
                      ProtectionDomain domain, byte[] bytes) {
         if (!enabled) return null;
         try {
+            boolean kube = bytes != null && KubeClassIdentity.accepts(bridge, name, bytes);
             if (redefined != null || !attempted.add(name) || bytes == null
-                    || !acceptsDefinition(name, WorldBridge.sha256(bytes))) {
+                    || !acceptsDefinition(name, WorldBridge.sha256(bytes)) && !kube) {
                 disable("class-pin:" + name); return null;
             }
             bridge.acceptResource(module, loader, name, domain);
-            byte[] result = PATCHES.contains(name) ? ResourcePatcher.rewrite(bytes, name) : null;
+            byte[] result = PATCHES.contains(name) ? ResourcePatcher.rewrite(bytes, name, kube) : null;
             accepted.add(name);
             return result;
         } catch (Throwable ignored) { disable("class-shape-origin:" + name); return null; }
@@ -159,7 +160,7 @@ final class ResourceObservation {
                     else {
                         if (managers == null || !managers.getClass().getName().replace('.', '/').equals(ResourcePatcher.LOAD)
                                 || !trusted(managers.getClass())) throw invalid();
-                        state.loaded(manager, managers, bridge.selectedInputs(manager), System.nanoTime());
+                        state.loaded(manager, managers, bridge.selectedInputs(manager), bridge.effectiveResources(manager), System.nanoTime());
                     }
                 } catch (Throwable ignored) { disable(); }
             });

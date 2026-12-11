@@ -127,13 +127,17 @@ class WorldFixture(unittest.TestCase):
                  "state": state, "worldSessionId": world}
         if info["policy"] != route.LEGACY_POLICY:
             value["appliedResources"] = {"status": "unavailable", "generation": None}
-        if info["policy"] == route.SERVER_CONFIG_POLICY:
+        if info["policy"] in route.SERVER_CONFIG_POLICIES:
             value["serverConfig"] = {"status": "unavailable", "generation": None, "digest": None}
         value.update(changes)
         resource = value.get("appliedResources")
         if (info["policy"] in route.PROVENANCE_POLICIES and isinstance(resource, dict)
                 and set(resource) == {"status", "generation"}):
             value["appliedResources"] = {**resource, "selectedInputs": {"status": "unavailable", "indices": None}}
+        resource = value.get("appliedResources")
+        if info["policy"] == route.EFFECTIVE_POLICY and isinstance(resource, dict) and "effectiveResources" not in resource:
+            value["appliedResources"] = {**resource, "effectiveResources": {"status": "unavailable", "digest": None,
+                "resourceCount": None, "stackCount": None, "providerCount": None, "unknownProviders": None}}
         path = revision.directory / route.REPORT
         temporary = path.with_name(path.name + ".test-tmp")
         temporary.write_text(json.dumps(value), encoding="utf-8")
@@ -142,20 +146,22 @@ class WorldFixture(unittest.TestCase):
 
 
 class WorldRouteTests(WorldFixture):
-    def test_v4_descriptor_explicitly_disables_unavailable_datapack_authority(self):
+    def test_v5_descriptor_explicitly_disables_unavailable_datapack_authority(self):
         revision = self.prepare()
         info = revision.manifest["worldObservation"]
-        self.assertEqual(info["policy"], route.SERVER_CONFIG_POLICY)
+        self.assertEqual(info["policy"], route.EFFECTIVE_POLICY)
         self.assertIsNone(info["datapackAgentSha256"])
         self.assertIsNone(info["datapackConfigSha256"])
         lines = (revision.directory / "inputs" / route.CONFIG).read_bytes().split(b"\n")
-        self.assertEqual(len(lines), 20)
-        self.assertEqual(lines[0], route.FORMAT.encode("ascii"))
+        self.assertEqual(len(lines), 22)
+        self.assertEqual(lines[0], route.EFFECTIVE_FORMAT.encode("ascii"))
         self.assertTrue(lines[14].startswith(b"report="))
         self.assertEqual(lines[15:17], [b"datapackAgentSHA=none", b"datapackConfigSHA=none"])
         self.assertEqual(lines[17], b"fml=" + base64.b64encode(str(revision.directory / "inputs" / info["fmlLoader"]).encode("utf-8")))
         self.assertEqual(lines[18], b"fmlSHA=" + info["fmlLoaderSha256"].encode("ascii"))
-        self.assertEqual(lines[19], b"")
+        self.assertEqual(lines[19], b"resourceSources=" + base64.b64encode(str(revision.directory / "inputs" / route.SOURCES).encode("utf-8")))
+        self.assertEqual(lines[20], b"resourceSourcesSHA=" + info["resourceSourcesSha256"].encode("ascii"))
+        self.assertEqual(lines[21], b"")
 
     def test_real_revision_contains_observer_and_canonical_descriptor(self):
         revision = self.prepare()
@@ -198,8 +204,8 @@ class WorldRouteTests(WorldFixture):
                 self.assertEqual(rows[info[name]]["sourcePath"], source)
                 self.assertEqual(info[digest], rows[info[name]]["sha256"])
         config = (revision.directory / "inputs" / route.CONFIG).read_bytes()
-        self.assertEqual(len(config.decode("ascii").split("\n")), 20)
-        self.assertEqual(config.splitlines()[0], route.FORMAT.encode("ascii"))
+        self.assertEqual(len(config.decode("ascii").split("\n")), 22)
+        self.assertEqual(config.splitlines()[0], route.EFFECTIVE_FORMAT.encode("ascii"))
         self.assertEqual(config.splitlines()[14].split(b"=", 1)[0], b"report")
 
     def test_legacy_and_current_policy_require_their_exact_descriptor_version(self):
@@ -208,10 +214,11 @@ class WorldRouteTests(WorldFixture):
         current = (revision.directory / "inputs" / route.CONFIG).read_bytes()
         nonce = route.decode_config(revision.directory, current, info)
         versions = []
-        for policy in (route.LEGACY_POLICY, route.RESOURCE_POLICY, route.PROVENANCE_POLICY, route.SERVER_CONFIG_POLICY):
+        for policy in (route.LEGACY_POLICY, route.RESOURCE_POLICY, route.PROVENANCE_POLICY, route.SERVER_CONFIG_POLICY, route.EFFECTIVE_POLICY):
             selected = {key: value for key, value in info.items()
                         if (policy in route.PROVENANCE_POLICIES or key not in route._DATAPACK_FIELDS)
-                        and (policy == route.SERVER_CONFIG_POLICY or key not in route._SERVER_CONFIG_FIELDS)}
+                        and (policy in route.SERVER_CONFIG_POLICIES or key not in route._SERVER_CONFIG_FIELDS)
+                        and (policy == route.EFFECTIVE_POLICY or key not in route._EFFECTIVE_FIELDS)}
             selected["policy"] = policy
             raw = route._config(revision.directory, selected, nonce)
             versions.append((raw, selected))
@@ -221,7 +228,7 @@ class WorldRouteTests(WorldFixture):
                 if raw != other:
                     with self.subTest(policy=selected["policy"]), self.assertRaises(ValueError):
                         route.decode_config(revision.directory, other, selected)
-        for policy in ("neoforge-local-world-v5", None, [], 2):
+        for policy in ("neoforge-local-world-v6", None, [], 2):
             with self.subTest(policy=policy), self.assertRaises(ValueError):
                 route._info({**info, "policy": policy})
 
@@ -252,6 +259,54 @@ class WorldRouteTests(WorldFixture):
                        {"policy": route.LEGACY_POLICY}, {"policy": route.RESOURCE_POLICY}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 route._info({**info, **change})
+
+    def test_effective_source_authority_exactly_lists_retained_archive_inputs(self):
+        revision = self.prepare()
+        rows = revision.manifest["files"]
+        info = revision.manifest["worldObservation"]
+        raw = (revision.directory / "inputs" / route.SOURCES).read_bytes()
+        self.assertEqual(raw, route._source_authority(rows))
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), info["resourceSourcesSha256"])
+        entry = next(row for row in rows if row["path"] == route.SOURCES)
+        self.assertEqual(entry["kind"], "world-resource-sources")
+        names = [base64.b64decode(line.split(b"|", 1)[0]).decode("utf-8") for line in raw.splitlines()[1:]]
+        self.assertEqual(names, sorted(names))
+        self.assertTrue(all(name.startswith(("m/", "j/", "l/")) and name.endswith(".jar") for name in names))
+        self.assertNotIn(str(self.instance), raw.decode("ascii"))
+
+    def test_effective_source_authority_tampering_invalidates_before_spawn(self):
+        revision = self.prepare()
+        path = revision.directory / "inputs" / route.SOURCES
+        original = path.read_bytes()
+        path.write_bytes(original.replace(b"BlockHarborResourceSources/1", b"BlockHarborResourceSources/2"))
+        with self.assertRaises(ValueError):
+            revision.verify()
+
+    def test_optional_source_inventory_bounds_preserve_legacy_world_route(self):
+        for bound in ("MAX_SOURCE_ARCHIVE", "MAX_SOURCE_COUNT", "MAX_SOURCES"):
+            with self.subTest(bound=bound), patch.object(route, bound, 1):
+                revision = self.prepare()
+                info = revision.manifest["worldObservation"]
+                self.assertEqual(info["policy"], route.SERVER_CONFIG_POLICY)
+                self.assertNotIn("resourceSources", info)
+                self.assertFalse((revision.directory / "inputs" / route.SOURCES).exists())
+                self.assertTrue((revision.directory / "inputs" / route.CONFIG).read_bytes().startswith(b"BlockHarborExecutionWorld/4\n"))
+                revision.verify()
+            self.next_run()
+
+    def test_source_inventory_malformed_rows_never_become_capacity_fallback(self):
+        good = {"path": "m/owned.jar", "size": route.MAX_SOURCE_ARCHIVE + 1, "sha256": "a" * 64}
+        for malformed in ({**good, "sha256": "A" * 64}, {**good, "size": True}, {**good, "path": "m/../bad.jar"}):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError) as raised:
+                route._source_authority([good, malformed])
+            self.assertNotIsInstance(raised.exception, route._SourceInventoryLimit)
+        original = route._source_authority
+
+        def malformed(rows):
+            return original([*rows, {"path": "m/invalid.jar", "size": 1, "sha256": "wrong"}])
+
+        with patch.object(route, "_source_authority", side_effect=malformed), self.assertRaises(ValueError):
+            self.prepare()
 
     def test_default_revision_does_not_add_observer(self):
         revision = self.prepare(observe_world=False)

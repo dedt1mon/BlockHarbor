@@ -16,7 +16,18 @@ public record WorldDescriptor(Path file, Path inputs, Path lease, String runId, 
                               String snapshotId, String nonce, Path producer, String producerSHA,
                               Path client, String clientSHA, Path clientSrg, String clientSrgSHA,
                               Path clientExtra, String clientExtraSHA, Path report, int protocolVersion,
-                              String datapackAgentSHA, String datapackConfigSHA, Path fml, String fmlSHA) {
+                              String datapackAgentSHA, String datapackConfigSHA, Path fml, String fmlSHA,
+                              Path resourceSources, String resourceSourcesSHA) {
+    public WorldDescriptor(Path file, Path inputs, Path lease, String runId, String profileId, int slot,
+                           String snapshotId, String nonce, Path producer, String producerSHA,
+                           Path client, String clientSHA, Path clientSrg, String clientSrgSHA,
+                           Path clientExtra, String clientExtraSHA, Path report, int protocolVersion,
+                           String datapackAgentSHA, String datapackConfigSHA, Path fml, String fmlSHA) {
+        this(file, inputs, lease, runId, profileId, slot, snapshotId, nonce, producer, producerSHA,
+                client, clientSHA, clientSrg, clientSrgSHA, clientExtra, clientExtraSHA, report,
+                protocolVersion, datapackAgentSHA, datapackConfigSHA, fml, fmlSHA, null, null);
+    }
+
     public static final String PRODUCER_SHA = "db3e0033ba1375f15f322b7a386a41f414441567e593d03e917080a427410121";
     public static final String FML_SHA = "8390398e67df23e72d85ed809685be2752c8ec545b7cbb6ad4b70fdc81e4dcd4";
     public static final int MAX_CONFIG = 32768;
@@ -29,10 +40,10 @@ public record WorldDescriptor(Path file, Path inputs, Path lease, String runId, 
         for (byte value : bytes) if (value < 0 || value == 13 || value == 0) throw invalid();
         String[] lines = new String(bytes, StandardCharsets.US_ASCII).split("\n", -1);
         if (lines.length < 1 || !List.of("BlockHarborExecutionWorld/1", "BlockHarborExecutionWorld/2", "BlockHarborExecutionWorld/3",
-                "BlockHarborExecutionWorld/4")
+                "BlockHarborExecutionWorld/4", "BlockHarborExecutionWorld/5")
                 .contains(lines[0])) throw invalid();
         int version = Integer.parseInt(lines[0].substring(lines[0].length() - 1));
-        if (lines.length != (version == 4 ? 20 : version == 3 ? 18 : 16) || !lines[lines.length - 1].isEmpty()) throw invalid();
+        if (lines.length != (version == 5 ? 22 : version == 4 ? 20 : version == 3 ? 18 : 16) || !lines[lines.length - 1].isEmpty()) throw invalid();
         String datapackAgentSHA = version >= 3 ? optionalHash(lines[15], "datapackAgentSHA=") : null;
         String datapackConfigSHA = version >= 3 ? optionalHash(lines[16], "datapackConfigSHA=") : null;
         if ((datapackAgentSHA == null) != (datapackConfigSHA == null)) throw invalid();
@@ -46,8 +57,10 @@ public record WorldDescriptor(Path file, Path inputs, Path lease, String runId, 
         Path srg = path(lines[10], "clientSrg="); String srgSHA = hex(lines[11], "clientSrgSHA=", 64);
         Path extra = path(lines[12], "clientExtra="); String extraSHA = hex(lines[13], "clientExtraSHA=", 64);
         Path report = path(lines[14], "report=");
-        Path fml = version == 4 ? path(lines[17], "fml=") : null;
-        String fmlSHA = version == 4 ? hex(lines[18], "fmlSHA=", 64) : null;
+        Path fml = version >= 4 ? path(lines[17], "fml=") : null;
+        String fmlSHA = version >= 4 ? hex(lines[18], "fmlSHA=", 64) : null;
+        Path sources = version == 5 ? path(lines[19], "resourceSources=") : null;
+        String sourcesSHA = version == 5 ? hex(lines[20], "resourceSourcesSHA=", 64) : null;
         Path agent = file.getParent(), inputs = agent == null ? null : agent.getParent();
         Path lease = inputs == null ? null : inputs.getParent();
         if (lease == null || !file.getFileName().toString().equals("world-observer.conf")
@@ -58,15 +71,17 @@ public record WorldDescriptor(Path file, Path inputs, Path lease, String runId, 
                 || !library(srg, inputs, "client-1.21.1-20240808.144430-srg.jar")
                 || !library(extra, inputs, "client-1.21.1-20240808.144430-extra.jar")
                 || new HashSet<>(List.of(producer, client, srg, extra)).size() != 4
-                || version == 4 && (!FML_SHA.equals(fmlSHA) || !fmlLibrary(fml, inputs))) throw invalid();
+                || version >= 4 && (!FML_SHA.equals(fmlSHA) || !fmlLibrary(fml, inputs))
+                || version == 5 && !sources.equals(inputs.resolve("a/resource-sources.conf"))) throw invalid();
         WorldBridge.ordinary(lease, true);
         WorldBridge.ordinary(inputs, true);
         for (Path input : List.of(producer, client, srg, extra)) WorldBridge.ordinary(input, false);
         if (fml != null) WorldBridge.ordinary(fml, false);
+        if (sources != null) WorldBridge.ordinary(sources, false);
         if (Files.exists(report, LinkOption.NOFOLLOW_LINKS)) throw invalid();
         return new WorldDescriptor(file, inputs, lease, run, profile, slot, snapshot, nonce,
                 producer, producerSHA, client, clientSHA, srg, srgSHA, extra, extraSHA, report, version,
-                datapackAgentSHA, datapackConfigSHA, fml, fmlSHA);
+                datapackAgentSHA, datapackConfigSHA, fml, fmlSHA, sources, sourcesSHA);
     }
 
     public List<Path> clientSearchOrder() { return List.of(client, clientExtra, clientSrg); }

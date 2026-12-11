@@ -158,6 +158,17 @@ final class InputOriginObservation implements AutoCloseable {
         } catch (Throwable ignored) { disable("live-authority"); }
     }
 
+    Map<String, Object> retained(Path path) {
+        if (!enabled) return Map.of();
+        try {
+            verifyGuards(); Map<?, ?> value = lookup(classifier(), path);
+            if (!value.keySet().equals(Set.of("ordinal", "size", "sha256"))) return Map.of();
+            Map<String, Object> result = new HashMap<>();
+            for (Map.Entry<?, ?> entry : value.entrySet()) result.put((String) entry.getKey(), entry.getValue());
+            return Map.copyOf(result);
+        } catch (Throwable ignored) { return Map.of(); }
+    }
+
     private Method classifier() throws Exception {
         Class<?> type = Class.forName(BRIDGE.replace('/', '.'), false, null);
         if (!acceptedType(type)) throw invalid();

@@ -71,6 +71,9 @@ class PackagedDevelopmentTests(unittest.TestCase):
             "java/execution_world_agent/test/blockharbor/execution/world/WorldObserverHarness.java",
             "java/execution_datapack_agent/src/blockharbor/execution/datapack/DatapackRouteAgent.java",
             "java/execution_datapack_agent/src/blockharbor/execution/datapack/bridge/DatapackBridge.java",
+            "java/execution_script_agent/src/blockharbor/execution/script/ScriptRouteAgent.java",
+            "java/execution_script_agent/src/blockharbor/execution/script/bridge/ScriptBridge.java",
+            "java/execution_selected_configs/probe/blockharbor/selectedconfig/probe/SelectedConfigProbe.java",
         )
         extra = [(name, ("// " + name + "\n").encode("utf-8"), stat.S_IFREG | 0o644)
                  for name in sources]
@@ -186,7 +189,13 @@ class PackagedDevelopmentTests(unittest.TestCase):
                  "java/execution_resource_reload/../unknown/Source.java",
                  "java/execution_resource_reload//Source.java",
                  r"java/execution_resource_reload\Source.java",
-                 "java/execution_resource_reload/.private/token")
+                 "java/execution_resource_reload/.private/token",
+                 "java/execution_script_agent", "java/execution_script_agent_other/Source.java",
+                 "java/execution_script_agent/../../main.py", "java/execution_script_agent//Source.java",
+                 "java/execution_script_agent/.private/token",
+                 "java/execution_selected_configs", "java/execution_selected_configs_other/Source.java",
+                 "java/execution_selected_configs/../../main.py", "java/execution_selected_configs//Source.java",
+                 "java/execution_selected_configs/.private/token")
         for name in names:
             with self.subTest(name=name):
                 root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])

@@ -33,6 +33,10 @@ public final class ResourcePatcher {
     private ResourcePatcher() { }
 
     public static byte[] rewrite(byte[] original, String target) throws Exception {
+        return rewrite(original, target, false);
+    }
+
+    static byte[] rewrite(byte[] original, String target, boolean kube) throws Exception {
         boolean load = target.equals(LOAD), reload = target.equals(SERVER);
         boolean event = target.equals(STARTED) || target.equals(STOPPED);
         if (!load && !reload && !event) throw invalid();
@@ -68,7 +72,7 @@ public final class ResourcePatcher {
                             byte[] changed = eventCode(code.bytes(), pool, target.equals(STARTED) ? "started" : "stopped");
                             methods.add(value.withCode(code.name(), changed));
                         } else {
-                            byte[] changed = delegateCode(code.bytes(), pool, reload);
+                            byte[] changed = delegateCode(code.bytes(), pool, reload, kube);
                             methods.add(new Member(0x1002 | (load ? 8 : 0), pool.utf(delegate), value.descriptor(),
                                     value.withCode(code.name(), changed).attributes()));
                             byte[] wrapper = load ? loadWrapper(pool) : reloadWrapper(pool);
@@ -96,22 +100,36 @@ public final class ResourcePatcher {
         }
     }
 
-    private static byte[] delegateCode(byte[] code, Pool pool, boolean reload) throws Exception {
+    private static byte[] delegateCode(byte[] code, Pool pool, boolean reload, boolean kube) throws Exception {
         byte[] changed = code.clone();
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(code))) {
             int stack = in.readUnsignedShort(), locals = in.readUnsignedShort(), size = in.readInt();
-            if (size != (reload ? 56 : 25) || locals != (reload ? 3 : 7) || stack < (reload ? 3 : 7)) throw invalid();
+            if (size != (reload ? kube ? 62 : 56 : kube ? 39 : 25) || locals != (reload ? 3 : 7)
+                    || stack < (reload ? 3 : kube ? 8 : 7)) throw invalid();
             byte[] instructions = in.readNBytes(size);
             if (instructions.length != size || instructions[size - 1] != (byte) 176) throw invalid();
             if (reload) {
                 if (instructions[28] != (byte) 182 || instructions[31] != 77 || instructions[54] != 44
                         || instructions[36] != (byte) 153 || instructions[37] != 0 || instructions[38] != 18
                         || !pool.method(u2(instructions, 29), FUTURE, "thenAcceptAsync", ACCEPT)) throw invalid();
+                if (kube && (instructions[55] != 42 || instructions[56] != 43 || instructions[57] != 1 || instructions[58] != (byte) 183
+                        || !(pool.method(u2(instructions, 59), SERVER, "handler$zba000$kjs$endResourceReload",
+                                "(Ljava/util/Collection;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V")
+                            || pool.method(u2(instructions, 59), SERVER, "handler$zzp000$kjs$endResourceReload",
+                                "(Ljava/util/Collection;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V")))) throw invalid();
                 int reference = pool.methodRef(HOOK, "thenAccept", OBSERVED_ACCEPT);
                 changed[8 + 28] = (byte) 184;
                 changed[8 + 29] = (byte) (reference >>> 8); changed[8 + 30] = (byte) reference;
-            } else if (instructions[21] != (byte) 182 || !pool.method(u2(instructions, 22), FUTURE, "thenCompose",
-                    "(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;")) throw invalid();
+            } else {
+                int offset = kube ? 35 : 21;
+                if (instructions[offset] != (byte) 182 || !pool.method(u2(instructions, offset + 1), FUTURE, "thenCompose",
+                        "(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;")) throw invalid();
+                String injected = LOAD_DESCRIPTOR.replace(")Ljava/util/concurrent/CompletableFuture;",
+                        "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V");
+                if (kube && (instructions[10] != 1 || instructions[11] != (byte) 184
+                        || !(pool.method(u2(instructions, 12), LOAD, "handler$zbc000$injectKubeJSPacks", injected)
+                            || pool.method(u2(instructions, 12), LOAD, "handler$zbb000$injectKubeJSPacks", injected)))) throw invalid();
+            }
         }
         return changed;
     }

@@ -1,0 +1,192 @@
+"""Exercise selected FML configs in the genuine pinned ModLauncher/AT runtime.
+
+This controls ModContainer/spec registrations and constructor-free server
+identities. It executes real FML correction, save, watcher, parse-failure and
+unload paths, and the production observers; it never opens a Minecraft world.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0,str(ROOT))
+from tools import verify_execution_resource_reload as reload
+from tools import build_execution_config_agent as builder
+from tools.smoke_execution_revision import _digest, _json, _run
+from launcher import execution_selected_config_route as route
+from launcher import execution_selected_configs as evidence
+from tools import smoke_execution_configs as legacy
+
+FIXTURE=ROOT/'java/execution_selected_configs/probe'
+MAIN='blockharbor.selectedconfig.probe.SelectedConfigProbe'
+NAMES=('owned-common.toml','owned-client.toml','owned-startup.toml','owned-server.toml')
+VALUES=(11,22,33,66)
+CHECKS=(
+    'genuine-official-at-before-game-classes','genuine-modlauncher-loader','actual-modinfo-modfile-container-identity',
+    'foreign-tracker-same-name-not-routed','actual-common-client-startup-private-paths','actual-selected-values-not-live-sources',
+    'builtin-common-current-acceptance-matches-actual-route','legacy-common-initial-receipt-coexists-only-when-configured',
+    'registry-counts-unselected-without-values','unselected-values-never-captured','original-save-and-watcher-stay-private',
+    'same-generation-revert-cannot-revive','genuine-spec-correction-written-by-fml','genuine-parser-recovery-correction-preserved',
+    'original-fml-callback-exception-identity-preserved','original-loading-reloading-events-preserved',
+    'server-without-override-consumes-independent-seed','server-override-choice-and-source-mode-preserved',
+    'old-world-proof-cannot-revive','fresh-current-world-bound-server-receipt','original-unloading-events-preserved',
+)
+
+
+def _compile(java,work,upstream):
+    fixtures=reload._compile(java,work,upstream)
+    named=reload.discovery._paths(upstream)
+    modulepath=os.pathsep.join(str(work/'compiler-inputs'/name) for name in reload.discovery.BOOT_NAMES)
+    classpath=os.pathsep.join(str(work/'compiler-inputs'/name) for name in [*reload.discovery.GAME_NAMES,Path(reload.consumer.UNIVERSAL).name])
+    _run([java,'-m','jdk.compiler/com.sun.tools.javac.Main','--release','21','-proc:none','-g:none','-encoding','UTF-8',
+          '-Xlint:all,-requires-automatic','-Werror','--module-path',modulepath,'--add-modules','ALL-MODULE-PATH',
+          '-classpath',classpath,'-d',work/'probe-classes',*sorted(FIXTURE.rglob('*.java'))],timeout=60)
+    fixtures['probe']=reload.discovery._jar(work/'probe-classes',work/'probe.jar')
+    return fixtures
+
+
+def _prepare(work,upstream,agents,fixtures,instance,slot):
+    for name in reload.discovery.PACK_NAMES:
+        reload._pack(instance/'config/paxi/datapacks'/name,'say OWNED-CONFIG-FIXTURE\n')
+    (instance/reload.discovery.ORDER_SOURCE).write_text(json.dumps({'loadOrder':list(reload.discovery.PACK_NAMES)}),encoding='utf-8')
+    p=reload._prepare(work,upstream,agents,fixtures,instance,slot)
+    p['selectedAgent']=reload.consumer._copy(agents['config'],p['inputs']/'a/config-route.jar')
+    (p['inputs']/'qs').mkdir();(p['root']/route.WORK).mkdir()
+    entries=[]
+    for index,(name,value) in enumerate(zip(NAMES,VALUES)):
+        data=f'value = {value}\n'.encode('ascii')
+        entry={'index':index,'path':'config/'+name,'size':len(data),'sha256':hashlib.sha256(data).hexdigest(),
+               'seed':f'qs/{index:04d}.toml','working':f'{route.WORK}/{index:04d}.toml','supported':True}
+        (p['inputs']/entry['seed']).write_bytes(data);(p['root']/entry['working']).write_bytes(data)
+        (instance/'config'/name).write_text('value = 99\n',encoding='utf-8');entries.append(entry)
+    info={'instanceIdentity':[instance.stat().st_dev,instance.stat().st_ino],'format':route.FORMAT,'policy':route.POLICY,**p['binding'],'agent':'a/config-route.jar','configuration':route.CONFIG,
+          'receipt':route.RECEIPT,'loader':p['mapped']['loader-4.0.45.jar'].relative_to(p['inputs']).as_posix(),
+          'consumer':p['mapped'][reload.consumer.UNIVERSAL].relative_to(p['inputs']).as_posix(),
+          'consumerSha256':_digest(p['mapped'][reload.consumer.UNIVERSAL]),
+          'secure':p['mapped']['securejarhandler-3.0.8.jar'].relative_to(p['inputs']).as_posix(),
+          'worldAgent':'a/world-observer.jar','worldAgentSha256':_digest(p['worldAgent']),
+          'origins':[{'path':p['mapped'][reload.consumer.UNIVERSAL].relative_to(p['inputs']).as_posix(),
+                      'sha256':_digest(p['mapped'][reload.consumer.UNIVERSAL])}],
+          'entries':entries,'registryLimit':route.MAX_REGISTRY,'delegated':[]}
+    raw=route.descriptor(p['root'],info,instance);info['descriptorSha256']=hashlib.sha256(raw).hexdigest()
+    p['selectedConfig']=p['inputs']/route.CONFIG;p['selectedConfig'].write_bytes(raw);p['selectedInfo']=info
+    if slot == 1:
+        seed=p['inputs']/'q/neoforge-common.toml';seed.parent.mkdir(exist_ok=True)
+        working=p['root']/'config-work/neoforge-common.toml';working.parent.mkdir()
+        seed.write_bytes(legacy.SEED);working.write_bytes(legacy.SEED)
+        (instance/'config/neoforge-common.toml').write_bytes(legacy.SEED)
+        p['commonConfig']=p['inputs']/'a/config-route.conf'
+        p['commonConfig'].write_bytes(legacy._descriptor(p['mapped']['loader-4.0.45.jar'],p['mapped'][reload.consumer.UNIVERSAL],
+                                                        instance,seed,working,p['root']/'config-route.receipt'))
+    return p
+
+
+def _command(java,work,p,fixtures):
+    command=reload._command(java,work,p,fixtures)
+    command[command.index('-Dtest.harness.callable='+reload.MAIN)]='-Dtest.harness.callable='+MAIN
+    if 'commonConfig' in p:
+        option='config64/1:'+base64.b64encode(str(p['commonConfig']).encode()).decode('ascii')
+        command.insert(1,route.PROPERTY+base64.b64encode(str(p['selectedConfig']).encode()).decode('ascii'))
+        command.insert(1,'-Dproof.selected.commonRoute=true')
+    else:
+        option='selected64/1:'+base64.b64encode(str(p['selectedConfig']).encode()).decode('ascii')
+    command.insert(1,'-javaagent:'+reload.native._native_under(work,p['selectedAgent'])+'='+option)
+    command.insert(2,'-Dproof.selected.consumer='+reload.native._native_under(work,p['mapped'][reload.consumer.UNIVERSAL]))
+    return command
+
+
+def verify(java,output,artifact_cache,runtime_java=None,runtime_artifact_cache=None):
+    output=Path(output).absolute();output.parent.mkdir(parents=True,exist_ok=True)
+    sources=[Path(__file__),Path(reload.__file__),*builder.SOURCES,*sorted(FIXTURE.rglob('*.java')),
+             ROOT/'launcher/execution_selected_config_route.py',ROOT/'launcher/execution_selected_configs.py',
+             ROOT/'launcher/execution_selected_config_output.py']
+    report={'schema':1,'status':'failed','sourceCommit':os.environ.get('GITHUB_SHA'),
+            'sourceSha256':{p.relative_to(ROOT).as_posix():_digest(p) for p in sources},
+            'scope':'selected registered FML config consumers; controlled spec registration/server identity/manual world binding',
+            'fullFmlLifecycle':False,'worldOpened':False,'manualConstructorFreeServerIdentity':True,'manualWorldBinding':True}
+    try:
+        with tempfile.TemporaryDirectory(prefix='bhc-',dir=None if sys.platform=='win32' else output.parent) as temp:
+            work=Path(temp).resolve()/'w';work.mkdir()
+            agents,metadata=reload._agents(java,work)
+            agents['config']=work/'config-agent.jar';metadata['config']=builder.build(java,agents['config'])
+            if agents['config'].read_bytes()!=builder.ARTIFACT.read_bytes() or metadata['config']!=_json(builder.METADATA):
+                raise AssertionError('Selected config agent does not match the shipped owned-source build')
+            report['agents']=metadata
+            upstream=reload.consumer._upstream(java,work,Path(artifact_cache).absolute(),output.parent/'selected-config-processors.log')
+            report.update({key:upstream[key] for key in ('upstream','processed','classes','installer')})
+            report['accessTransformers']=reload._official_at(upstream)
+            fixtures=_compile(java,work,upstream)
+            actual_java,runtime=reload.native._runtime(java,work,Path(runtime_artifact_cache or ROOT/'artifacts/execution-runtime-inputs/java'),runtime_java)
+            report['runtime']=runtime;report['runtimeVersion']=_run([reload.native._native_java(actual_java),'-version'])
+            results=[]
+            for slot in (0,1):
+                instance=work/f'config-source-{slot}'
+                p=_prepare(work,upstream,agents,fixtures,instance,slot)
+                log=output.parent/f'selected-config-{slot}.log'
+                with log.open('wb') as stream:
+                    with subprocess.Popen(_command(actual_java,work,p,fixtures),cwd=p['root'],stdout=stream,stderr=subprocess.STDOUT) as child:
+                        try:
+                            child.wait(timeout=180)
+                        except BaseException:
+                            child.kill()
+                            child.wait(timeout=15)
+                            raise
+                if child.returncode!=0 or not p['result'].is_file():
+                    raise RuntimeError('Selected config genuine JVM failed: '+log.read_text('utf-8',errors='replace')[-16000:])
+                value=_json(p['result'])
+                if (value.get('status')!='passed' or value.get('selectedCount')!=4 or value.get('registryCount')!=6
+                        or value.get('fmlModule')!='fml_loader' or value.get('consumerModule')!='neoforge'
+                        or value.get('controlledSpecRegistration') is not True or value.get('genuineModInfoAndModFile') is not True
+                        or value.get('fullFmlLifecycle') is not False or value.get('worldOpened') is not False
+                        or value.get('legacyCommonConfigured') is not (slot == 1)
+                        or value.get('checks')!=list(CHECKS)):
+                    raise AssertionError('Incomplete selected-config semantic evidence')
+                snapshots=value['receiptSnapshots']
+                if set(snapshots)!={'initial','failure','serverSeed','serverOverride','wrongWorld','serverNext','closed'}:
+                    raise AssertionError('Missing actual selected-config receipt phases')
+                for snapshot in snapshots.values():
+                    evidence.validate_receipt(snapshot,p['selectedInfo'],child.pid)
+                for name,status in (('initial','observed'),('failure','unavailable')):
+                    if snapshots[name]['entries'][0]['status'] != status:
+                        raise AssertionError('Actual selected acceptance/failure did not reach strict Python reader schema')
+                for name,status in (('serverSeed','observed'),('serverOverride','observed'),('wrongWorld','unavailable'),('serverNext','observed'),('closed','unavailable')):
+                    if snapshots[name]['entries'][3]['status'] != status:
+                        raise AssertionError('Actual selected SERVER receipt status differs')
+                if (snapshots['serverSeed']['entries'][3]['sourceMode']!='private-seed'
+                        or snapshots['serverOverride']['entries'][3]['sourceMode']!='world-override'
+                        or snapshots['serverNext']['entries'][3]['worldSessionId']!='b'*32
+                        or not snapshots['serverSeed']['entries'][3]['generation'] < snapshots['serverOverride']['entries'][3]['generation'] < snapshots['serverNext']['entries'][3]['generation']):
+                    raise AssertionError('Actual selected SERVER source/world/generation differs')
+                for name in NAMES:
+                    if (instance/'config'/name).read_text('utf-8')!='value = 99\n':
+                        raise AssertionError('Private selected consumer changed original author config')
+                results.append(value)
+            report['pathBounds']=reload._path_bounds(work,runtime,actual_java)
+            report.update(status='passed',runs=results,twoIndependentPrivateCopies=True,authorConfigInputsUnchanged=True,
+                          actualSelectedConfigConsumerConfirmed=True,actualBuiltinCommonFreshAcceptanceConfirmed=True)
+    except Exception as error:
+        report['failure']=type(error).__name__+': '+str(error);raise
+    finally:
+        output.write_text(json.dumps(report,ensure_ascii=False,sort_keys=True,indent=2)+'\n',encoding='utf-8')
+    print('PASS: genuine registered FML selected config consumers, save/watch/correction and SERVER world binding')
+    return report
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--java',default=shutil.which('java'));p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--artifact-cache',type=Path,default=ROOT/'artifacts/execution-runtime-inputs/consumer');p.add_argument('--runtime-java');p.add_argument('--runtime-artifact-cache',type=Path)
+    args=p.parse_args()
+    if not args.java:p.error('A JDK 21 java executable is required')
+    verify(args.java,args.output,args.artifact_cache,args.runtime_java,args.runtime_artifact_cache)
+
+if __name__=='__main__':main()

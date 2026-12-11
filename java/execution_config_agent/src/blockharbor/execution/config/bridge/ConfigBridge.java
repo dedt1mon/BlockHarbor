@@ -57,13 +57,15 @@ public final class ConfigBridge implements ClassFileTransformer {
 
     private final Descriptor descriptor;
     private final Instrumentation instrumentation;
+    private final SelectedConfigBridge selectedConfigs;
     private final Set<String> defined = new HashSet<>();
     private Object selected;
     private boolean consumed;
 
-    private ConfigBridge(Descriptor descriptor, Instrumentation instrumentation) {
+    private ConfigBridge(Descriptor descriptor, Instrumentation instrumentation, SelectedConfigBridge selectedConfigs) {
         this.descriptor = descriptor;
         this.instrumentation = instrumentation;
+        this.selectedConfigs = selectedConfigs;
     }
 
     public static void start(String options, Instrumentation instrumentation, Path agent) {
@@ -74,14 +76,22 @@ public final class ConfigBridge implements ClassFileTransformer {
                 String name = type.getName().replace('.', '/');
                 if (TARGET.equals(name) || CONSUMER_CLASSES.containsKey(name)) throw failure("LATE");
             }
-            Descriptor descriptor = readDescriptor(options);
-            if (!agent.equals(descriptor.file().getParent().resolve("config-route.jar"))) throw failure("SOURCE");
+            boolean selectedOnly = options != null && options.startsWith("selected64/1:");
+            String companion = System.getProperty("blockharbor.selectedConfigs64");
+            if (selectedOnly && companion != null) throw failure("DUPLICATE");
+            Descriptor descriptor = selectedOnly ? null : readDescriptor(options);
+            if (descriptor != null && !agent.equals(descriptor.file().getParent().resolve("config-route.jar"))) throw failure("SOURCE");
             ordinary(agent, false);
-            verifyFile(descriptor.loader(), LOADER_SHA, 4L * 1024 * 1024);
-            verifyConsumer(descriptor);
-            ConfigBridge bridge = new ConfigBridge(descriptor, instrumentation);
+            if (descriptor != null) {
+                verifyFile(descriptor.loader(), LOADER_SHA, 4L * 1024 * 1024);
+                verifyConsumer(descriptor);
+            }
+            SelectedConfigBridge observer = selectedOnly || companion != null
+                    ? SelectedConfigBridge.start(selectedOnly ? options : "selected64/1:" + companion, instrumentation, agent) : null;
+            ConfigBridge bridge = new ConfigBridge(descriptor, instrumentation, observer);
             active = bridge;
             instrumentation.addTransformer(bridge, false);
+            if (observer != null) observer.beginHeartbeat();
         } catch (Failure error) {
             refuse(error.reason);
         } catch (Throwable error) {
@@ -92,6 +102,14 @@ public final class ConfigBridge implements ClassFileTransformer {
     @Override
     public byte[] transform(Module module, ClassLoader loader, String name, Class<?> redefined,
                             ProtectionDomain domain, byte[] bytes) {
+        if (selectedConfigs != null && selectedConfigs.interested(name)) {
+            selectedConfigs.defined(module, loader, name, redefined, domain, bytes);
+        }
+        if (descriptor == null) {
+            if (!TARGET.equals(name) || selectedConfigs == null || !selectedConfigs.usable()) return null;
+            try { return SelectedConfigPatcher.rewrite(ClassPatcher.rewrite(bytes)); }
+            catch (Throwable ignored) { selectedConfigs.unavailable(); return null; }
+        }
         if (!TARGET.equals(name) && !CONSUMER_CLASSES.containsKey(name)) return null;
         try {
             synchronized (this) {
@@ -105,7 +123,12 @@ public final class ConfigBridge implements ClassFileTransformer {
             if (TARGET.equals(name)) {
                 verifyFile(wanted, LOADER_SHA, 4L * 1024 * 1024);
                 access(module, "net.neoforged.fml.config");
-                return ClassPatcher.rewrite(bytes);
+                byte[] result = ClassPatcher.rewrite(bytes);
+                if (selectedConfigs != null && selectedConfigs.usable()) {
+                    try { result = SelectedConfigPatcher.rewrite(result); }
+                    catch (Throwable ignored) { selectedConfigs.unavailable(); }
+                }
+                return result;
             }
             access(module, "net.neoforged.neoforge.common");
             return null;
@@ -128,6 +151,9 @@ public final class ConfigBridge implements ClassFileTransformer {
         ConfigBridge bridge = active;
         if (bridge == null) return stopped("BOOTSTRAP");
         try {
+            Path selectedPath = SelectedConfigBridge.resolve(base, name, config);
+            if (selectedPath != null) return selectedPath;
+            if (bridge.descriptor == null) return base.resolve(name);
             if (!bridge.isConsumer(config)) return base.resolve(name);
             synchronized (bridge) {
                 Descriptor d = bridge.descriptor;
@@ -159,7 +185,7 @@ public final class ConfigBridge implements ClassFileTransformer {
         if (bridge == null) { refuse("BOOTSTRAP"); return; }
         boolean selected = false;
         try {
-            selected = bridge.isConsumer(config);
+            selected = bridge.descriptor != null && bridge.isConsumer(config);
             if (selected && bridge.selected != config) throw failure("ROUTE");
             Class<?> type = config.getClass();
             if (!MOD_CONFIG.equals(type.getName()) || loaded == null || !LOADED_CONFIG.equals(loaded.getClass().getName())) {
@@ -174,8 +200,9 @@ public final class ConfigBridge implements ClassFileTransformer {
                 Throwable cause = error.getCause();
                 if (cause instanceof Error fatal) throw fatal;
                 if (cause instanceof RuntimeException runtime) throw runtime;
-                throw new IllegalStateException("FML config callback failed", cause);
+                ConfigBridge.<RuntimeException>rethrow(cause);
             }
+            SelectedConfigBridge.accepted(config, loaded);
             if (!selected) return;
             synchronized (bridge) {
                 Descriptor d = bridge.descriptor;
@@ -202,9 +229,13 @@ public final class ConfigBridge implements ClassFileTransformer {
             if (!selected) throw error;
             refuse("LOAD");
         } catch (Throwable error) {
+            if (!selected) ConfigBridge.<RuntimeException>rethrow(error);
             refuse("LOAD");
         }
     }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void rethrow(Throwable error) throws T { throw (T) error; }
 
     private boolean isConsumer(Object config) throws Exception {
         if (config == null || !MOD_CONFIG.equals(config.getClass().getName())) throw failure("TARGET");
@@ -388,7 +419,7 @@ public final class ConfigBridge implements ClassFileTransformer {
         }
     }
 
-    private static byte[] read(Path path, int maximum) throws Exception {
+    static byte[] read(Path path, int maximum) throws Exception {
         try (GuardedRead guarded = GuardedRead.open(path)) {
             BasicFileAttributes before = guarded.before();
             if (before.size() <= 0 || before.size() > maximum) throw failure("CONFIG");
@@ -414,7 +445,7 @@ public final class ConfigBridge implements ClassFileTransformer {
         return result;
     }
 
-    private static Path path(String line, String prefix) throws Exception {
+    static Path path(String line, String prefix) throws Exception {
         if (!line.startsWith(prefix)) throw failure("CONFIG");
         String encoded = line.substring(prefix.length());
         byte[] bytes;
@@ -433,7 +464,7 @@ public final class ConfigBridge implements ClassFileTransformer {
         return line.substring(prefix.length());
     }
 
-    private static String utf8(byte[] bytes) throws Exception {
+    static String utf8(byte[] bytes) throws Exception {
         return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
     }

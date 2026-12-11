@@ -798,7 +798,7 @@ function runSnapshotRows() {
   });
 }
 function hasRunWorldObservations() {
-  return hasRunSnapshots() && ["neoforge-local-world-v1", "neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4"].includes(state.runSnapshots.worldObservation);
+  return hasRunSnapshots() && ["neoforge-local-world-v1", "neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state.runSnapshots.worldObservation);
 }
 function runWorldObservationNow() {
   // An unavailable monotonic clock cannot establish a fresh observation.
@@ -811,16 +811,17 @@ function decodeRunWorldObservations(value) {
   const object = item => item && typeof item === "object" && !Array.isArray(item);
   const hex = (item, size) => typeof item === "string" && new RegExp("^[a-f0-9]{" + size + "}$").test(item);
   const capability = state?.runSnapshots?.worldObservation;
-  const configs = capability === "neoforge-local-world-v4";
+  const effective = capability === "neoforge-local-world-v5";
+  const configs = effective || capability === "neoforge-local-world-v4";
   const selected = configs || capability === "neoforge-local-world-v3";
   const resources = selected || capability === "neoforge-local-world-v2";
-  const format = "BlockHarborWorldObservations/" + (configs ? "4" : selected ? "3" : resources ? "2" : "1");
+  const format = "BlockHarborWorldObservations/" + (effective ? "5" : configs ? "4" : selected ? "3" : resources ? "2" : "1");
   if (!object(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value, "format") || !Object.hasOwn(value, "items") ||
       !hasRunWorldObservations() || value.format !== format ||
       !Array.isArray(value.items) || value.items.length > 128) return null;
   const items = new Map();
   for (const item of value.items) {
-    if (!object(item) || Object.keys(item).length !== (configs ? 8 : resources ? 7 : 6) ||
+    if (!object(item) || Object.keys(item).length !== (effective ? 9 : configs ? 8 : resources ? 7 : 6) ||
         !["runId", "profileId", "slot", "snapshotId", "state", "worldSessionId"].every(key => Object.hasOwn(item, key)) ||
         !hex(item.runId, 32) || !hex(item.profileId, 32) ||
         !hex(item.snapshotId, 64) || !Number.isInteger(item.slot) || item.slot < 0 || item.slot > 127 ||
@@ -828,7 +829,7 @@ function decodeRunWorldObservations(value) {
         (item.state === "open" ? !hex(item.worldSessionId, 32) : item.worldSessionId !== null)) return null;
     if (resources) {
       const applied = item.appliedResources;
-      if (!Object.hasOwn(item, "appliedResources") || !object(applied) || Object.keys(applied).length !== (selected ? 3 : 2) ||
+      if (!Object.hasOwn(item, "appliedResources") || !object(applied) || Object.keys(applied).length !== (effective ? 4 : selected ? 3 : 2) ||
           !["status", "generation"].every(key => Object.hasOwn(applied, key)) ||
           !["unavailable", "pending", "applied", "failed"].includes(applied.status) ||
           (applied.status === "unavailable" ? applied.generation !== null :
@@ -848,6 +849,25 @@ function decodeRunWorldObservations(value) {
         items.set(item.runId, {...item, appliedResources: {...applied, selectedInputs: {...inputs}}});
       } else items.set(item.runId, {...item, appliedResources: {...applied}});
     } else items.set(item.runId, {...item});
+    if (effective) {
+      const current = item.appliedResources.effectiveResources;
+      const fields = ["status", "digest", "resourceCount", "stackCount", "providerCount", "unknownProviders"];
+      const count = (value, limit) => Number.isInteger(value) && value >= 0 && value <= limit;
+      if (!Object.hasOwn(item.appliedResources, "effectiveResources") || !object(current) ||
+          Object.keys(current).length !== fields.length || !fields.every(key => Object.hasOwn(current, key)) ||
+          !["unavailable", "observed", "partial"].includes(current.status) ||
+          (current.status === "unavailable" ? fields.slice(1).some(key => current[key] !== null) :
+            item.state !== "open" || item.appliedResources.status !== "applied" || !hex(current.digest, 64) ||
+            !count(current.resourceCount, 32768) || !count(current.stackCount, 131072) ||
+            current.stackCount < current.resourceCount || !count(current.providerCount, 256) ||
+            !count(current.unknownProviders, current.providerCount) ||
+            (current.status === "observed") !== (current.unknownProviders === 0) ||
+            current.status === "partial" && (current.resourceCount !== 0 || current.stackCount !== 0))) return null;
+      const composition = decodeRunComposition(item.composition, item);
+      if (!Object.hasOwn(item, "composition") || composition === null) return null;
+      items.set(item.runId, {...items.get(item.runId), composition,
+        appliedResources: {...items.get(item.runId).appliedResources, effectiveResources: {...current}}});
+    }
     if (configs) {
       const config = item.serverConfig;
       if (!Object.hasOwn(item, "serverConfig") || !object(config) || Object.keys(config).length !== 3 ||
@@ -859,6 +879,50 @@ function decodeRunWorldObservations(value) {
     }
   }
   return items;
+}
+function decodeRunComposition(value, item) {
+  const object = row => row && typeof row === "object" && !Array.isArray(row);
+  const fields = ["format", "policy", "status", "runId", "profileId", "slot", "snapshotId", "revisionId",
+    "worldSessionId", "sequence", "digest", "components", "generations", "reasons", "shareable", "compatibility"];
+  const names = ["execution", "sharedConfigs", "scripts", "serverConfig", "worldResources"];
+  const absent = {execution: "execution-unconfirmed", sharedConfigs: "configs-unconfirmed", scripts: "scripts-unconfirmed",
+    serverConfig: "server-config-unconfirmed", worldResources: "resources-unconfirmed"};
+  const exact = (row, keys) => object(row) && Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key));
+  if (!exact(value, fields) || value.format !== "BlockHarborRunComposition/1" ||
+      value.policy !== "minecraft-1.21.1-neoforge-21.1.267-local-v1" ||
+      !["unavailable", "partial", "complete"].includes(value.status) || value.shareable !== false ||
+      value.compatibility !== "unconfirmed" || !exact(value.components, names) ||
+      !exact(value.generations, names.slice(1)) || !Array.isArray(value.reasons) || value.reasons.length > 5) return null;
+  if (value.status === "unavailable") {
+    if (fields.slice(3, 11).some(key => value[key] !== null) ||
+        names.some(key => value.components[key] !== "unavailable") ||
+        names.slice(1).some(key => value.generations[key] !== null) ||
+        value.reasons.length !== 1 || value.reasons[0] !== "world-unavailable") return null;
+  } else {
+    if (item.state !== "open" || ["runId", "profileId", "slot", "snapshotId", "worldSessionId"].some(key => value[key] !== item[key]) ||
+        typeof value.revisionId !== "string" || !/^[a-f0-9]{64}$/.test(value.revisionId) ||
+        typeof value.digest !== "string" || !/^[a-f0-9]{64}$/.test(value.digest) ||
+        !Number.isSafeInteger(value.sequence) || value.sequence < 1) return null;
+    const reasons = [];
+    for (const name of names) {
+      const status = value.components[name];
+      if (!["observed", "partial", "unavailable", "not-required"].includes(status) ||
+          status === "not-required" && name !== "scripts" || name === "execution" && status === "partial") return null;
+      if (name !== "execution" && (status === "unavailable" ? value.generations[name] !== null :
+          !Number.isSafeInteger(value.generations[name]) || value.generations[name] < 1)) return null;
+      if (status === "unavailable") reasons.push(absent[name]);
+      if (status === "partial") reasons.push(name + "-partial");
+    }
+    reasons.sort();
+    if (value.status !== (reasons.length ? "partial" : "complete") ||
+        value.reasons.length !== reasons.length || reasons.some((reason, index) => value.reasons[index] !== reason)) return null;
+    if (value.components.serverConfig === "observed" &&
+        (item.serverConfig?.status !== "observed" || value.generations.serverConfig !== item.serverConfig.generation)) return null;
+    if (["observed", "partial"].includes(value.components.worldResources) &&
+        (item.appliedResources.status !== "applied" || value.generations.worldResources !== item.appliedResources.generation ||
+         value.components.worldResources !== item.appliedResources.effectiveResources.status)) return null;
+  }
+  return {...value, components: {...value.components}, generations: {...value.generations}, reasons: [...value.reasons]};
 }
 function clearRunWorldObservationLease() {
   clearTimeout(runWorldObservationTimer);
@@ -916,14 +980,18 @@ function runWorldObservationItem(row) {
       row.runtime?.minecraft !== "1.21.1" || row.runtime?.loader !== "neoforge" || row.runtime?.loaderVersion !== "21.1.267")
     return null;
   const item = lease.items.get(row.runId);
-  return item && item.profileId === row.profile && item.slot === row.slot && item.snapshotId === row.snapshotId
-    ? item : null;
+  if (!item || item.profileId !== row.profile || item.slot !== row.slot || item.snapshotId !== row.snapshotId) return null;
+  if (state.runSnapshots.worldObservation === "neoforge-local-world-v5" &&
+      item.composition.status !== "unavailable" && item.composition.components.execution === "observed" &&
+      (row.execution?.status !== "isolated" || row.execution?.scope !== "classpath-java-mods" ||
+       row.execution?.revisionId !== item.composition.revisionId)) return null;
+  return item;
 }
 function runWorldObservationState(row) {
   return runWorldObservationItem(row)?.state ?? "unavailable";
 }
 function runWorldAppliedResourcesState(row) {
-  if (!["neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4"].includes(state?.runSnapshots?.worldObservation)) return null;
+  if (!["neoforge-local-world-v2", "neoforge-local-world-v3", "neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state?.runSnapshots?.worldObservation)) return null;
   const item = runWorldObservationItem(row);
   return item?.state === "open" ? item.appliedResources?.status ?? "unavailable" : null;
 }
@@ -934,7 +1002,7 @@ function runWorldAppliedResourcesText(value) {
   return bhAppText("Применение ресурсов мира не подтверждено");
 }
 function runWorldSelectedInputs(row) {
-  if (!["neoforge-local-world-v3", "neoforge-local-world-v4"].includes(state?.runSnapshots?.worldObservation)) return null;
+  if (!["neoforge-local-world-v3", "neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state?.runSnapshots?.worldObservation)) return null;
   const item = runWorldObservationItem(row);
   return item?.state === "open" && item.appliedResources?.status === "applied"
     ? item.appliedResources.selectedInputs : null;
@@ -945,19 +1013,44 @@ function runWorldSelectedInputsText(inputs) {
     bhAppText("Пакетов с неподтверждённым источником: {count}").replace("{count}", String(inputs.unverifiedPackCount));
 }
 function runWorldServerConfig(row) {
-  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v4") return null;
+  if (!["neoforge-local-world-v4", "neoforge-local-world-v5"].includes(state?.runSnapshots?.worldObservation)) return null;
   const item = runWorldObservationItem(row);
   return item?.state === "open" ? item.serverConfig : null;
 }
 function runWorldServerConfigText(config) {
   return bhAppText(config.status === "observed" ? "Серверные настройки NeoForge приняты" : "Серверные настройки NeoForge не подтверждены");
 }
-function runWorldObservationText(value, resources = null, inputs = null, config = null) {
+function runWorldEffectiveResources(row) {
+  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v5") return null;
+  const item = runWorldObservationItem(row);
+  return item?.state === "open" ? item.appliedResources.effectiveResources : null;
+}
+function runWorldComposition(row) {
+  if (state?.runSnapshots?.worldObservation !== "neoforge-local-world-v5") return null;
+  return runWorldObservationItem(row)?.composition ?? null;
+}
+function runWorldEffectiveResourcesText(value) {
+  if (value.status === "observed") return bhAppText("Итоговые ресурсы мира подтверждены: {count}").replace("{count}", String(value.resourceCount));
+  if (value.status === "partial") return bhAppText("В ресурсах мира есть неподтверждённые источники");
+  return bhAppText("Итоговый состав ресурсов мира не подтверждён");
+}
+function runWorldCompositionText(value) {
+  if (!value || value.status === "unavailable") return bhAppText("Проверка состава недоступна");
+  if (value.status === "complete") return bhAppText("Состав запуска подтверждён");
+  const labels = {execution: "Среда запуска", sharedConfigs: "Общие настройки", scripts: "Скрипты",
+    serverConfig: "Серверные настройки", worldResources: "Ресурсы мира"};
+  const missing = Object.entries(labels).filter(([key]) => ["partial", "unavailable"].includes(value.components[key]))
+    .map(([, text]) => bhAppText(text));
+  return bhAppText("Состав запуска подтверждён частично") + (missing.length ? ": " + missing.join(" · ") : "");
+}
+function runWorldObservationText(value, resources = null, inputs = null, config = null, effective = null, composition = null) {
   if (value === "menu") return bhAppText("Локальный мир: меню игры");
   if (value === "open") return bhAppText("Локальный мир открыт") +
     (resources === null ? "" : " · " + runWorldAppliedResourcesText(resources)) +
-    (inputs === null ? "" : " · " + runWorldSelectedInputsText(inputs)) +
-    (config === null ? "" : " · " + runWorldServerConfigText(config));
+    (inputs === null || effective !== null && inputs.status !== "observed" ? "" : " · " + runWorldSelectedInputsText(inputs)) +
+    (effective === null ? "" : " · " + runWorldEffectiveResourcesText(effective)) +
+    (config === null ? "" : " · " + runWorldServerConfigText(config)) +
+    (composition === null ? "" : " · " + runWorldCompositionText(composition));
   if (value === "closed") return bhAppText("Локальный мир закрыт");
   return bhAppText("Наблюдение локального мира недоступно");
 }
@@ -965,11 +1058,14 @@ function runWorldObservationMarkup(row) {
   if (!hasRunWorldObservations()) return "";
   const value = runWorldObservationState(row), resources = runWorldAppliedResourcesState(row), inputs = runWorldSelectedInputs(row);
   const config = runWorldServerConfig(row);
+  const effective = runWorldEffectiveResources(row), composition = runWorldComposition(row);
   return '<p data-run-world="' + row.runId + '" data-run-world-binding="' + runWorldObservationBinding(row) +
     '" data-world-state="' + value + '"' + (resources === null ? '' : ' data-resource-state="' + resources + '"') +
     (inputs === null ? '' : ' data-selected-input-state="' + inputs.status + '"') +
     (config === null ? '' : ' data-server-config-state="' + config.status + '"') +
-    ' role="status">' + esc(runWorldObservationText(value, resources, inputs, config)) + '</p>';
+    (effective === null ? '' : ' data-effective-resource-state="' + effective.status + '"') +
+    (composition === null ? '' : ' data-composition-state="' + composition.status + '"') +
+    ' role="status">' + esc(runWorldObservationText(value, resources, inputs, config, effective, composition)) + '</p>';
 }
 function updateRunWorldObservationLines() {
   const rows = new Map(runSnapshotRows().map(row => [row.runId, row]));
@@ -980,7 +1076,9 @@ function updateRunWorldObservationLines() {
     const resources = bound ? runWorldAppliedResourcesState(row) : null;
     const inputs = bound ? runWorldSelectedInputs(row) : null;
     const config = bound ? runWorldServerConfig(row) : null;
-    const text = runWorldObservationText(value, resources, inputs, config);
+    const effective = bound ? runWorldEffectiveResources(row) : null;
+    const composition = bound ? runWorldComposition(row) : null;
+    const text = runWorldObservationText(value, resources, inputs, config, effective, composition);
     node.hidden = !hasRunWorldObservations();
     if (node.dataset.worldState !== value) node.dataset.worldState = value;
     if (resources === null) delete node.dataset.resourceState;
@@ -989,6 +1087,10 @@ function updateRunWorldObservationLines() {
     else if (node.dataset.selectedInputState !== inputs.status) node.dataset.selectedInputState = inputs.status;
     if (config === null) delete node.dataset.serverConfigState;
     else if (node.dataset.serverConfigState !== config.status) node.dataset.serverConfigState = config.status;
+    if (effective === null) delete node.dataset.effectiveResourceState;
+    else if (node.dataset.effectiveResourceState !== effective.status) node.dataset.effectiveResourceState = effective.status;
+    if (composition === null) delete node.dataset.compositionState;
+    else if (node.dataset.compositionState !== composition.status) node.dataset.compositionState = composition.status;
     if (node.textContent !== text) node.textContent = text;
   }
 }

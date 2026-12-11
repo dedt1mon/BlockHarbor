@@ -419,7 +419,8 @@ class RevisionLease:
                 return True
             if self._row["state"] != "finished":
                 return False
-            if self._row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
+            if (self._row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF
+                    or _selected_output_present(self.directory)):
                 # Finalization performs bounded I/O under coordinator.operation,
                 # never in the process-handle attachment or rollback callback.
                 return False
@@ -488,6 +489,13 @@ def _retire_config_output(directory, row):
     return terminal
 
 
+def _selected_output_present(directory):
+    # This is only a conservative cleanup hint. The finalizer authenticates the
+    # descriptor, immutable seeds, revision, owner and exact child exit again.
+    return (os.path.lexists(directory / "inputs/a/selected-configs.conf")
+            or os.path.lexists(directory / "selected-config-work"))
+
+
 def recoverable_config_outputs(root):
     """Bounded read-only hints for a reopened launcher's maintenance worker.
 
@@ -506,7 +514,9 @@ def recoverable_config_outputs(root):
     for directory in entries:
         try:
             row = _read(directory)
-            if row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
+            if _selected_output_present(directory) and _child_exited(row):
+                ready.add(row["leaseId"])
+            elif row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
                 if _child_exited(row):
                     ready.add(row["leaseId"])
             elif (row.get("handoff") == MODS_RUNTIME_SUSPENDED_HANDOFF
@@ -537,11 +547,28 @@ def prune(root, profile_id=None, *, on_config_outcome=None):
             row = _read(directory)
             if profile_id is not None and row["profile"] != profile_id:
                 continue
+            selected_outcome = None
+            if _selected_output_present(directory) and _child_exited(row):
+                from . import execution_selected_config_output
+                if not execution_selected_config_output.finalize(directory, row):
+                    continue
+                if on_config_outcome is not None:
+                    try:
+                        selected_outcome = execution_selected_config_output.outcome(directory, row)
+                    except (OSError, ValueError, KeyError, TypeError):
+                        # The durable result is the cleanup authority; a
+                        # missing presentation hint must not revoke it.
+                        pass
             if row.get("handoff") == CONFIGS_RUNTIME_SUSPENDED_HANDOFF:
                 row = _retire_config_output(directory, row)
                 if row is None:
                     continue
             if _idle(row):
+                if selected_outcome is not None:
+                    try:
+                        on_config_outcome(selected_outcome)
+                    except Exception:
+                        pass
                 if (on_config_outcome is not None and row["state"] == "finished"
                         and row.get("handoff") == MODS_RUNTIME_SUSPENDED_HANDOFF
                         and os.path.lexists(directory / "config-output.json")):

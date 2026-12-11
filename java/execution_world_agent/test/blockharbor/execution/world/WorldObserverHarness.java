@@ -1,6 +1,7 @@
 package blockharbor.execution.world;
 
 import blockharbor.execution.world.bridge.ClassPatcher;
+import blockharbor.execution.world.bridge.EffectiveResourceHarness;
 import blockharbor.execution.world.bridge.ReadGuardHarness;
 import blockharbor.execution.world.bridge.DefinitionPinHarness;
 import blockharbor.execution.world.bridge.ReportWriter;
@@ -43,6 +44,7 @@ public final class WorldObserverHarness {
         stateContracts();
         checks += ResourceContractHarness.run();
         checks += ServerConfigHarness.run();
+        checks += EffectiveResourceHarness.run(root);
         checks += DefinitionPinHarness.run();
         patcherContracts();
         nativePathContracts(root, artifact);

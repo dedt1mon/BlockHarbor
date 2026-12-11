@@ -8,7 +8,12 @@ The production observer must record those load outcomes while keeping applied
 resources unavailable: this fixture never creates a server or applies a world.
 It also captures ordered actual manager-provider identities, authenticates the
 retained ZIP subset, and keeps root shadows, directories and unknown wrappers
-outside that subset. This is not a digest of effective resources or winners.
+outside that legacy subset. A separate bounded effective catalog records real
+manager stacks and lookup winners, with independently verified content blobs.
+Its third JVM has neither Paxi nor its agent: genuine WORLD folder discovery
+opens ZIP/directory packs, overlays and filters, changes original sources only
+after immutable copies were opened, and observes a fresh source generation.
+Unknown providers remain partial and never authorize guessed fallback winners.
 
 Manual empty FML lists, event-bus start, descriptor construction and GAME layer
 setup are explicit fixture boundaries. The same-name Paxi game-root collision
@@ -27,6 +32,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -73,6 +79,11 @@ CLASS_PINS = {
     "net/minecraft/server/packs/CompositePackResources.class": "5c6f0676c18c9bdeea92045f26d19c94108ab0672cc84d27e14c75242700aa2e",
     "net/minecraft/server/packs/PathPackResources.class": "1d0b738208e41941575b3c811fe0e61cca3dfeec5853cc2c178fa3fe55506e71",
     "net/minecraft/server/packs/PathPackResources$PathResourcesSupplier.class": "8f033c048740287106457808bfa36fc564d93c5009f0a24dcb6273f246137e75",
+    "net/minecraft/server/packs/repository/FolderRepositorySource.class": "fce2659c9020c92dd33a3a1f5d07e407448d4b3bfedbbeb72b01b49219cbfc7d",
+    "net/minecraft/world/level/validation/DirectoryValidator.class": "785aacaa8627e47192d7c12cd9fd7ed198838cf0da24cee423f3fd99a55df031",
+    "net/minecraft/server/packs/metadata/pack/PackMetadataSection.class": "b240fe3c4a10f7a1b05cc2c4f21cbffcefe1dbbf3d96a4006a14e8f9e680180f",
+    "net/minecraft/server/packs/OverlayMetadataSection.class": "20cf6173fb1c423eb2e095aa177c5f5485af351ac26d7a76d23c04ecb0a84baf",
+    "net/minecraft/server/packs/resources/ResourceFilterSection.class": "3151fa613687df9f45e6f998035ceaf34b0cb5e1c138a778c11cdabd65440ad0",
     "net/neoforged/fml/config/ModConfig.class": "f808464e312f83e2548c728c21b8911a188e8c9f1457f4aed8177d84ae4a15eb",
     "net/neoforged/fml/config/LoadedConfig.class": "3826338c5a0c5b001e78da258600610e1f0f05761a96b4054509d1409b4c8451",
     "net/neoforged/fml/config/IConfigSpec$ILoadedConfig.class": "382eb119d89be3605a7541a7937740065ce1462bdf68bb388875a1cb0d2cc586",
@@ -108,6 +119,17 @@ CHECKS = (
     "server-config-accepted-values-do-not-claim-world-restart-effects",
     "server-fixture-controlled-identity-and-manual-world-binding-explicit",
     "genuine-official-access-transformer-plugin-and-full-rules-before-game-definition",
+    "real-world-folder-source-discovers-zip-and-directory-packs",
+    "world-resource-copies-opened-before-original-source-edit",
+    "fresh-world-source-generation-does-not-reuse-prior-copy",
+    "genuine-overlay-metadata-selects-directory-layer",
+    "genuine-filter-metadata-changes-resource-availability",
+    "actual-resource-manager-stacks-and-lookup-winners",
+    "every-effective-catalog-and-source-blob-hash-verified",
+    "unknown-provider-remains-partial-without-guessed-winner",
+    "general-resources-without-paxi-module-agent-or-binding",
+    "world-pack-copy-excludes-save-level-and-region-content",
+    "raw-resource-metadata-bytes-present-in-effective-catalog",
 )
 
 
@@ -228,7 +250,7 @@ def _prepare(work, upstream, agents, fixtures, instance, slot):
     prepared["worldReport"] = prepared["root"] / "world-observation.json"
     binding = {"runId": lines[1].removeprefix("run="), "profileId": lines[2].removeprefix("profile="),
                "slot": slot, "snapshotId": snapshot, "nonce": hashlib.sha256((str(slot) + "-m1n-nonce").encode("ascii")).hexdigest()}
-    rows = ["BlockHarborExecutionWorld/4", lines[1], lines[2], lines[3], lines[4], "nonce=" + binding["nonce"]]
+    rows = ["BlockHarborExecutionWorld/5", lines[1], lines[2], lines[3], lines[4], "nonce=" + binding["nonce"]]
     for prefix, name in (("producer", consumer.UNIVERSAL), ("client", consumer.PATCHED),
                          ("clientSrg", consumer.SRG), ("clientExtra", consumer.EXTRA)):
         path = prepared["mapped"][name]
@@ -237,6 +259,13 @@ def _prepare(work, upstream, agents, fixtures, instance, slot):
     rows += ["datapackAgentSHA=" + _digest(prepared["agent"]), "datapackConfigSHA=" + _digest(prepared["config"])]
     fml = prepared["mapped"]["loader-4.0.45.jar"]
     rows += ["fml=" + encode(fml), "fmlSHA=" + _digest(fml)]
+    from launcher import execution_world_route
+    source_rows = [{"path": path.relative_to(prepared["inputs"]).as_posix(), "size": path.stat().st_size, "sha256": _digest(path)}
+                   for path in prepared["inputs"].rglob("*.jar")]
+    source_data = execution_world_route._source_authority(source_rows)
+    source_path = prepared["inputs"] / execution_world_route.SOURCES
+    source_path.write_bytes(source_data)
+    rows += ["resourceSources=" + encode(source_path), "resourceSourcesSHA=" + _digest(source_path)]
     prepared["worldConfig"].write_bytes(("\n".join(rows) + "\n").encode("ascii"))
     prepared["binding"] = binding
     return prepared
@@ -252,7 +281,183 @@ def _command(java, work, prepared, fixtures):
     command[index] = "-Dtest.harness.callable=" + MAIN
     option = "config64/1:" + base64.b64encode(str(prepared["worldConfig"]).encode("utf-8")).decode("ascii")
     command.insert(2, "-javaagent:" + native._native_under(work, prepared["worldAgent"]) + "=" + option)
+    if prepared.get("generalResources"):
+        command = [item for item in command if not item.startswith("-javaagent:" + native._native_under(work, prepared["agent"]) + "=")]
+        index = command.index("--mixin.config")
+        command[index:] = []
+        command.insert(2, "-Dproof.general.resources=true")
     return command
+
+
+def _world_commands(name):
+    return "say BLOCKHARBOR-M1Q-WORLD-" + name.upper() + "\n"
+
+
+def _prepare_general(work, upstream, agents, fixtures, instance):
+    prepared = _prepare(work, upstream, agents, fixtures, instance, 2)
+    prepared["generalResources"] = True
+    lines = prepared["worldConfig"].read_text("ascii").splitlines()
+    lines[15:17] = ["datapackAgentSHA=none", "datapackConfigSHA=none"]
+    prepared["worldConfig"].write_bytes(("\n".join(lines) + "\n").encode("ascii"))
+    game = prepared["game"].read_text("utf-8").splitlines()
+    prepared["game"].write_bytes(("\n".join(line for line in game if not line.startswith(("paxi|", "yungsapi|"))) + "\n").encode("utf-8"))
+    datapacks = instance / "saves/fixture/datapacks"
+    directory = datapacks / "directory"
+    for name in ("zip", "directory", "fresh"):
+        (prepared["root"] / ("expected-world-" + name + ".txt")).write_bytes(_world_commands(name).encode("ascii"))
+    metadata = {"pack": {"pack_format": 48, "description": "Owned world directory"},
+                "overlays": {"entries": [{"formats": 48, "directory": "overlay"}]},
+                "filter": {"block": [{"namespace": "blockharbor_m1q", "path": "function/blocked\\.mcfunction"}]}}
+    members = {"pack.mcmeta": (json.dumps(metadata, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii"),
+               MEMBER: _world_commands("directory-base").encode("ascii"),
+               "overlay/" + MEMBER: _world_commands("directory").encode("ascii"),
+               "data/blockharbor_m1q/function/directory_only.mcfunction": _world_commands("directory-only").encode("ascii"),
+               "data/blockharbor_m1q/function/with_meta.mcfunction": _world_commands("with-meta").encode("ascii"),
+               "data/blockharbor_m1q/function/with_meta.mcfunction.mcmeta": b'{"owned":{"marker":"metadata-source"}}\n'}
+    for name, raw in members.items():
+        target = directory / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+    for target, command in ((datapacks / "archive.zip", "zip"), (prepared["root"] / "world-pack-replacement.zip", "zip-after")):
+        _pack(target, _world_commands(command))
+        with zipfile.ZipFile(target, "a", compression=zipfile.ZIP_STORED) as archive:
+            for name in ("blocked", "zip_only"):
+                info = zipfile.ZipInfo("data/blockharbor_m1q/function/" + name + ".mcfunction", (1980, 1, 1, 0, 0, 0))
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                archive.writestr(info, _world_commands(name).encode("ascii"))
+    for name in ("level.dat", "region/r.0.0.mca"):
+        target = datapacks.parent / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"OWNED-SAVE-SENTINEL-MUST-NOT-BE-COPIED\n")
+    return prepared
+
+
+def _effective_snapshots(value, general=False):
+    modes = ("vanilla", "world", "reverse", "fresh") if general else ("baseline", "shadow", "overlay", "mixed", "closed")
+    if not isinstance(value, dict) or set(value) != set(modes):
+        raise AssertionError("Missing exact effective resource snapshots")
+    for mode in modes:
+        row = value[mode]
+        unknown = int(mode == "mixed")
+        providers = 2 if mode == "vanilla" else 8 if unknown else 4
+        if (not isinstance(row, dict) or set(row) != {"status", "digest", "resourceCount", "stackCount", "providerCount", "unknownProviders"}
+                or row["status"] != ("partial" if unknown else "observed")
+                or not isinstance(row["digest"], str) or re.fullmatch("[0-9a-f]{64}", row["digest"]) is None
+                or any(type(row[key]) is not int for key in ("resourceCount", "stackCount", "providerCount", "unknownProviders"))
+                or row["providerCount"] != providers or row["unknownProviders"] != unknown
+                or (unknown and (row["resourceCount"] != 0 or row["stackCount"] != 0))
+                or (not unknown and not 1000 <= row["resourceCount"] <= row["stackCount"] <= 131072)
+                or row["resourceCount"] > 32768):
+            raise AssertionError("Invalid exact effective resource evidence: " + mode)
+    distinct = modes if general else ("baseline", "shadow", "overlay", "mixed")
+    if len({value[mode]["digest"] for mode in distinct}) != len(distinct):
+        raise AssertionError("Effective resource identity did not change with actual input/order")
+    if not general and value["closed"] != value["shadow"]:
+        raise AssertionError("Closed original handle changed independently retained effective bytes")
+    return value
+
+
+def _catalog(prepared, receipt):
+    directory = prepared["root"] / "resources"
+    path = directory / "catalogs" / (receipt["digest"] + ".json")
+    raw = path.read_bytes()
+    if len(raw) > 16 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != receipt["digest"]:
+        raise AssertionError("Effective catalog hash/size mismatch")
+    value = json.loads(raw)
+    if (set(value) != {"format", "policy", "providers", "resources"}
+            or value["format"] != "BlockHarborEffectiveResources/1"
+            or value["policy"] != "minecraft-1.21.1-neoforge-21.1.267-server-data-v1"
+            or raw != (json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")):
+        raise AssertionError("Noncanonical effective catalog")
+    providers, resources = value["providers"], value["resources"]
+    if len(providers) != receipt["providerCount"] or len(resources) != receipt["resourceCount"]:
+        raise AssertionError("Effective counts do not match authenticated catalog")
+    kinds = {"vanilla", "retained-archive", "retained-global", "copied-zip", "copied-directory", "empty", "unknown"}
+    for provider in providers:
+        if (set(provider) != {"kind", "digest"} or provider["kind"] not in kinds
+                or (provider["kind"] == "unknown" and provider["digest"] is not None)
+                or (provider["kind"] != "unknown" and (not isinstance(provider["digest"], str)
+                    or re.fullmatch("[0-9a-f]{64}", provider["digest"]) is None))):
+            raise AssertionError("Invalid effective provider provenance")
+    unknown = sum(provider["kind"] == "unknown" for provider in providers)
+    if unknown != receipt["unknownProviders"] or unknown and resources:
+        raise AssertionError("Unknown providers cannot authorize effective fallback assertions")
+    blobs, ordered, stacks = {}, {}, 0
+    for row in resources:
+        if (set(row) != {"key", "stack", "winner"} or not isinstance(row["key"], str)
+                or re.fullmatch("[a-z0-9_.-]+:[a-z0-9_./-]+", row["key"]) is None
+                or len(row["key"]) > 1024 or row["key"] in ordered or not row["stack"]):
+            raise AssertionError("Invalid effective resource key/stack")
+        stack = row["stack"]
+        indices = []
+        for content in [*stack, row["winner"]]:
+            if (set(content) != {"provider", "sha256", "size"} or type(content["provider"]) is not int
+                    or not 0 <= content["provider"] < len(providers) or type(content["size"]) is not int
+                    or not 0 <= content["size"] <= 8 * 1024 * 1024 or not isinstance(content["sha256"], str)
+                    or re.fullmatch("[0-9a-f]{64}", content["sha256"]) is None):
+                raise AssertionError("Invalid effective source bytes")
+            digest = content["sha256"]
+            if digest not in blobs:
+                data = (directory / "blobs" / digest).read_bytes()
+                if len(data) != content["size"] or hashlib.sha256(data).hexdigest() != digest:
+                    raise AssertionError("Effective source blob hash/size mismatch")
+                blobs[digest] = data
+            elif len(blobs[digest]) != content["size"]:
+                raise AssertionError("One effective blob has conflicting sizes")
+        indices = [content["provider"] for content in stack]
+        if sorted(set(indices)) != indices or row["winner"] != stack[-1]:
+            raise AssertionError("Actual stack order and actual lookup winner disagree")
+        ordered[row["key"]] = row
+        stacks += len(stack)
+    if (list(ordered) != sorted(ordered) or stacks != receipt["stackCount"]
+            or len(blobs) > 65536 or sum(map(len, blobs.values())) > 256 * 1024 * 1024):
+        raise AssertionError("Effective catalog ordering/count/bounds mismatch")
+    return value, ordered, blobs
+
+
+def _catalog_evidence(prepared, receipts, general=False):
+    rows = {}
+    probe = "blockharbor_m1n:function/probe.mcfunction"
+    for mode, receipt in receipts.items():
+        value, resources, blobs = _catalog(prepared, receipt)
+        kinds = [provider["kind"] for provider in value["providers"]]
+        if mode == "mixed":
+            if kinds.count("unknown") != 1 or resources:
+                raise AssertionError("Unknown provider contaminated partial catalog")
+        elif mode == "vanilla":
+            if probe in resources or kinds != ["vanilla", "empty"]:
+                raise AssertionError("General vanilla resource proof is not independent")
+        else:
+            if general:
+                first, second = (("directory", "zip") if mode == "reverse" else ("zip-after", "fresh") if mode == "fresh" else ("zip", "directory"))
+                expected_bytes = [_world_commands(name).encode("ascii") for name in (first, second)]
+                expected_kinds = ["vanilla", "empty", *( ["copied-directory", "copied-zip"] if mode == "reverse" else ["copied-zip", "copied-directory"])]
+                if ("blockharbor_m1q:function/blocked.mcfunction" in resources) != (mode == "reverse"):
+                    raise AssertionError("Effective catalog ignored actual resource filter")
+                if "blockharbor_m1q:function/with_meta.mcfunction.mcmeta" not in resources:
+                    raise AssertionError("Effective source catalog omitted metadata bytes")
+            else:
+                winner = prepared["selectedOrder"][-1][:-4]
+                other = prepared["selectedOrder"][0][:-4]
+                selected = winner if mode == "baseline" else "overlay-" + winner if mode == "overlay" else "shadow"
+                expected_bytes = [_commands(prepared["binding"]["slot"], name).encode("ascii") for name in (other, selected)]
+                expected_kinds = ["vanilla", "empty", "retained-global", "retained-global" if mode in ("baseline", "overlay") else "copied-zip"]
+            row = resources.get(probe)
+            if (row is None or kinds != expected_kinds or [part["provider"] for part in row["stack"]] != [2, 3]
+                    or [blobs[part["sha256"]] for part in row["stack"]] != expected_bytes
+                    or blobs[row["winner"]["sha256"]] != expected_bytes[-1]):
+                raise AssertionError("Independent effective bytes do not match genuine compiled winner and stack: " + mode)
+        rows[mode] = {"catalogSha256": receipt["digest"], "providerKinds": kinds, "resourceCount": len(resources),
+                      "stackCount": receipt["stackCount"], "uniqueBlobs": len(blobs), "uniqueBytes": sum(map(len, blobs.values())),
+                      "allCatalogAndBlobHashesVerified": True}
+    if general:
+        saved = prepared["instance"] / "saves/fixture"
+        if any((saved / name).read_bytes() != b"OWNED-SAVE-SENTINEL-MUST-NOT-BE-COPIED\n" for name in ("level.dat", "region/r.0.0.mca")):
+            raise AssertionError("World datapack routing changed save content")
+        if any(path.name == "level.dat" or path.suffix == ".mca" for path in (prepared["root"] / "resources").rglob("*")):
+            raise AssertionError("World resource route copied whole save content")
+    return rows
 
 
 def _exact(value, expected):
@@ -287,6 +492,7 @@ def _result(value, selected_order, slot):
                 "overlayFunctionCommands": _commands(slot, "overlay-" + selected_order[-1][:-4]).splitlines(),
                 "mixedFunctionCommands": _commands(slot, discovery.PACK_NAMES[other][:-4]).splitlines(),
                 "retainedManagerInputSnapshots": snapshots,
+                "effectiveResourceSnapshots": _effective_snapshots(value.get("effectiveResourceSnapshots") if isinstance(value, dict) else None),
                 "genuineOverlayComposite": True, "directoryOriginUnverified": True, "wrapperOriginUnverified": True,
                 "mixedCompositeOriginUnverified": True, "closedZipOriginUnverified": True,
                 "duplicateOccurrencesPreserved": True, "failedAndCancelledOriginsUnchanged": True, "readOnlyOriginQueriesDoNotPublish": True,
@@ -300,6 +506,23 @@ def _result(value, selected_order, slot):
                 "fullFmlLifecycle": False, "emptyMinecraftStubs": False}
     if not _exact(value, expected):
         raise AssertionError("Reload probe did not provide exact semantic, future, origin and non-world evidence")
+    return value
+
+
+def _general_result(value):
+    expected = {"status": "passed", "effectiveResourceSnapshots": _effective_snapshots(value.get("effectiveResourceSnapshots"), general=True),
+                "functionCommands": {"world": [_world_commands("directory").strip()], "reverse": [_world_commands("zip").strip()],
+                                     "fresh": [_world_commands("fresh").strip()]},
+                "producerObservation": {"resourcesEnabled": True, "successfulLoads": 4, "failedLoads": 0, "cancelledLoads": 0,
+                                        "reloadStarts": 0, "appliedReloads": 0, "failedReloads": 0, "initialCandidates": 0,
+                                        "appliedResources": {"status": "unavailable", "generation": None},
+                                        "lastSuccessfulLoadSelectedInputs": {"status": "unavailable", "indices": None}}}
+    expected.update(dict.fromkeys(("genuineWorldFolderRepository", "genuineWorldZipAndDirectory", "genuinePackMetadataOverlay",
+                                   "genuineMetadataFilter", "actualStackAndWinner", "sourceMutationAfterOpenBeforeRead", "newSourceGeneration",
+                                   "paxiModuleAbsent", "paxiAgentAbsent", "generalResourcesWithoutPaxiBinding"), True))
+    expected.update(dict.fromkeys(("minecraftMainInvoked", "worldOpened", "fullServerApply", "fullFmlLifecycle"), False))
+    if not _exact(value, expected):
+        raise AssertionError("General resource probe did not provide exact world-pack and no-Paxi scope evidence")
     return value
 
 
@@ -336,9 +559,11 @@ def _server_result(value):
 
 
 def _world_result(value, binding):
-    expected = {"format": "BlockHarborWorldObservation/4", **binding, "state": "unavailable", "worldSessionId": None,
+    expected = {"format": "BlockHarborWorldObservation/5", **binding, "state": "unavailable", "worldSessionId": None,
                 "appliedResources": {"status": "unavailable", "generation": None,
-                                     "selectedInputs": {"status": "unavailable", "indices": None}},
+                                     "selectedInputs": {"status": "unavailable", "indices": None},
+                                     "effectiveResources": {"status": "unavailable", "digest": None, "resourceCount": None,
+                                                            "stackCount": None, "providerCount": None, "unknownProviders": None}},
                 "serverConfig": {"status": "unavailable", "generation": None, "digest": None}}
     if (not isinstance(value, dict) or set(value) != {*expected, "pid", "sequence"}
             or not _exact({key: value.get(key) for key in expected}, expected)
@@ -395,7 +620,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
     output = Path(output).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     report = {"schema": 1, "status": "failed", "sourceCommit": os.environ.get("GITHUB_SHA"),
-              "scope": "Genuine resource outcomes and FML SERVER accepted values with official AT; controlled server identity/manual binding, no world/server application",
+              "scope": "Genuine resource outcomes, immutable world packs, effective bytes/stacks/winners and FML SERVER accepted values with official AT; controlled identities, no world/server application",
               "sourceSha256": {path.relative_to(ROOT).as_posix(): _digest(path) for path in _sources()},
               "minecraftLaunched": False, "worldOpened": False, "fullServerApply": False, "fullFmlLifecycle": False,
               "manualEmptyFmlLists": True, "manualEventBusStarted": True, "manualDescriptorFixture": True,
@@ -403,6 +628,9 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
               "productionCaptureExercised": False, "processLeaseExercised": False,
               "resourceReloadListenersExercised": True, "liveWorldAcceptance": "NOT_RUN",
               "serverConfigCoverage": "accepted-five-value-projection", "runtimeConsumptionReceipt": "not-provided",
+              "effectiveCoverage": "bounded-server-data-bytes-provider-identities-and-manager-stacks",
+              "parsedMetadataValuesClaimed": False, "dynamicGeneratedProvidersClaimed": False,
+              "completeM1Claimed": False,
               "manualConstructorFreeServerIdentity": True, "manualWorldBinding": True, "serverThreadStarted": False,
               "originCoverageClaimed": False}
     temporary = None
@@ -412,17 +640,19 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         # both that image and the short work child, even after earlier helpers.
         work = Path(temporary.name).resolve() / "w"
         work.mkdir()
+        # Capture both reproducibly built agents before long upstream processing;
+        # later fixture JVMs use these immutable copies, not a changing worktree.
+        agents, report["agents"] = _agents(java, work)
         upstream = consumer._upstream(java, work, Path(artifact_cache).absolute(), output.parent / "official-client-processors.log")
         report.update({key: upstream[key] for key in ("upstream", "processed", "classes", "installer")})
         report["accessTransformers"] = _official_at(upstream)
         report["reloadClasses"] = _class_pins(upstream)
         report["discoveryClasses"] = discovery._class_pins(upstream)
         fixtures = _compile(java, work, upstream)
-        agents, report["agents"] = _agents(java, work)
         actual_java, runtime = native._runtime(java, work, Path(runtime_artifact_cache or ROOT / "artifacts/execution-runtime-inputs/java"), runtime_java)
         report["runtime"] = runtime
         report["runtimeVersion"] = _run([native._native_java(actual_java), "-version"])
-        results, observations = [], []
+        results, observations, catalogs = [], [], []
         for slot in (0, 1):
             # Each JVM owns a distinct author root: one run's root-name shadow
             # cannot contaminate the next run's baseline retained-winner proof.
@@ -442,12 +672,29 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
                                          stdout=stream, stderr=subprocess.STDOUT, timeout=180)
             if process.returncode != 0 or not prepared["result"].is_file():
                 raise RuntimeError("Genuine reload JVM failed: " + log.read_text("utf-8", errors="replace")[-16000:])
-            results.append(_result(_json(prepared["result"]), prepared["selectedOrder"], slot))
+            result = _result(_json(prepared["result"]), prepared["selectedOrder"], slot)
+            results.append(result)
+            catalogs.append(_catalog_evidence(prepared, result["effectiveResourceSnapshots"]))
             observations.append(_world_result(_json(prepared["worldReport"]), prepared["binding"]))
             if any(_digest(path) != digest for path, digest in source_before.items()):
                 raise AssertionError("Genuine fixture unexpectedly changed author pack/order inputs")
+        instance = work / "source-world-instance"
+        instance.mkdir()
+        prepared = _prepare_general(work, upstream, agents, fixtures, instance)
+        log = output.parent / "reload-general-world.log"
+        with log.open("wb") as stream:
+            process = subprocess.run(_command(actual_java, work, prepared, fixtures), cwd=prepared["root"],
+                                     stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+        if process.returncode != 0 or not prepared["result"].is_file():
+            raise RuntimeError("Genuine general resource JVM failed: " + log.read_text("utf-8", errors="replace")[-16000:])
+        general = _general_result(_json(prepared["result"]))
+        general_catalogs = _catalog_evidence(prepared, general["effectiveResourceSnapshots"], general=True)
+        observations.append(_world_result(_json(prepared["worldReport"]), prepared["binding"]))
         report["pathBounds"] = _path_bounds(work, runtime, actual_java)
         report.update(status="passed", checks=list(CHECKS), runs=results, worldObservations=observations,
+                      effectiveCatalogs=catalogs, generalWorldPacks=general, generalEffectiveCatalogs=general_catalogs,
+                      actualEffectiveResourceBytesConfirmed=True, generalResourcePathWithoutPaxiConfirmed=True,
+                      worldPackSourceCopiesConfirmed=True, actualResourceFilterAndOverlayConfirmed=True,
                       actualPipelineOutcomesConfirmed=True, actualFunctionSemanticsConfirmed=True,
                       retainedManagerInputsConfirmed=True,
                       actualServerConfigAcceptanceConfirmed=True,

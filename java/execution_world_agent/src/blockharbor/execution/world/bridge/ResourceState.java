@@ -23,15 +23,20 @@ public final class ResourceState {
     private long successfulLoads, failedLoads, cancelledLoads, reloadStarts;
     private long appliedReloads, failedReloads, initialCandidates;
     private SelectedInputs lastSuccessfulInputs = SelectedInputs.UNAVAILABLE;
-    private boolean originsDisabled;
+    private boolean originsDisabled, effectiveDisabled;
+    private EffectiveResources lastSuccessfulEffective = EffectiveResources.UNAVAILABLE;
 
-    public record Snapshot(String status, Long generation, SelectedInputs selectedInputs) {
-        public Snapshot(String status, Long generation) { this(status, generation, SelectedInputs.UNAVAILABLE); }
+    public record Snapshot(String status, Long generation, SelectedInputs selectedInputs, EffectiveResources effectiveResources) {
+        public Snapshot(String status, Long generation) { this(status, generation, SelectedInputs.UNAVAILABLE, EffectiveResources.UNAVAILABLE); }
+        public Snapshot(String status, Long generation, SelectedInputs selectedInputs) {
+            this(status, generation, selectedInputs, EffectiveResources.UNAVAILABLE);
+        }
     }
 
     public static boolean valid(Snapshot value) {
         return value != null && value.status() != null && Set.of("unavailable", "pending", "applied", "failed").contains(value.status())
-                && SelectedInputs.valid(value.selectedInputs())
+                && SelectedInputs.valid(value.selectedInputs()) && EffectiveResources.valid(value.effectiveResources())
+                && (value.status().equals("applied") || value.effectiveResources().equals(EffectiveResources.UNAVAILABLE))
                 && (value.status().equals("applied") || value.selectedInputs().equals(SelectedInputs.UNAVAILABLE))
                 && (value.status().equals("unavailable") ? value.generation() == null
                     : value.generation() != null && value.generation() > 0 && value.generation() <= MAX_GENERATION);
@@ -61,10 +66,11 @@ public final class ResourceState {
         private Candidate initial, proof;
         private Token current;
         private SelectedInputs selectedInputs = SelectedInputs.UNAVAILABLE;
+        private EffectiveResources effective = EffectiveResources.UNAVAILABLE;
         private Server(Object value) { identity = new WeakReference<>(value); }
     }
 
-    private record Load(WeakReference<Object> manager, WeakReference<Object> managers, long when, SelectedInputs selectedInputs) {
+    private record Load(WeakReference<Object> manager, WeakReference<Object> managers, long when, SelectedInputs selectedInputs, EffectiveResources effective) {
         boolean matches(Candidate candidate) {
             return manager.get() != null && manager.get() == candidate.manager().get()
                     && managers.get() != null && managers.get() == candidate.managers().get();
@@ -119,16 +125,22 @@ public final class ResourceState {
     }
 
     public synchronized void loaded(Object manager, Object managers, SelectedInputs selectedInputs, long now) {
+        loaded(manager, managers, selectedInputs, EffectiveResources.UNAVAILABLE, now);
+    }
+
+    public synchronized void loaded(Object manager, Object managers, SelectedInputs selectedInputs, EffectiveResources effective, long now) {
         if (disabled) return;
-        if (manager == null || managers == null || !SelectedInputs.valid(selectedInputs)) throw invalid();
+        if (manager == null || managers == null || !SelectedInputs.valid(selectedInputs) || !EffectiveResources.valid(effective)) throw invalid();
         if (originsDisabled) selectedInputs = SelectedInputs.UNAVAILABLE;
+        if (effectiveDisabled) effective = EffectiveResources.UNAVAILABLE;
+        lastSuccessfulEffective = effective;
         lastSuccessfulInputs = selectedInputs;
         successfulLoads = increment(successfulLoads);
         loads.removeIf(value -> value.manager().get() == null || value.managers().get() == null
                 || now - value.when() < 0 || now - value.when() > LOAD_AGE_NANOS
                 || value.manager().get() == manager && value.managers().get() == managers);
         if (loads.size() == MAX_LOADS) loads.removeFirst();
-        loads.add(new Load(new WeakReference<>(manager), new WeakReference<>(managers), now, selectedInputs));
+        loads.add(new Load(new WeakReference<>(manager), new WeakReference<>(managers), now, selectedInputs, effective));
         for (Server server : servers) {
             initial(server, now);
             commit(server.current);
@@ -163,7 +175,7 @@ public final class ResourceState {
         Load loaded = loaded(value);
         if (active == server && server.live && server.generation == 0 && server.current == null && loaded != null) {
             server.generation = 1; server.status = "applied"; server.proof = value;
-            server.selectedInputs = loaded.selectedInputs();
+            server.selectedInputs = loaded.selectedInputs(); server.effective = loaded.effective();
             server.initialAllowed = false; server.initial = null;
         }
     }
@@ -280,7 +292,7 @@ public final class ResourceState {
         Load loaded = loaded(token.tail);
         if (loaded == null) return;
         token.committed = true; token.server.status = "applied"; token.server.proof = token.tail;
-        token.server.selectedInputs = loaded.selectedInputs();
+        token.server.selectedInputs = loaded.selectedInputs(); token.server.effective = loaded.effective();
         appliedReloads = increment(appliedReloads);
     }
 
@@ -306,13 +318,29 @@ public final class ResourceState {
             return UNAVAILABLE;
         }
         return new Snapshot(active.status, active.generation,
-                active.status.equals("applied") && !originsDisabled ? active.selectedInputs : SelectedInputs.UNAVAILABLE);
+                active.status.equals("applied") && !originsDisabled ? active.selectedInputs : SelectedInputs.UNAVAILABLE,
+                active.status.equals("applied") && !effectiveDisabled ? active.effective : EffectiveResources.UNAVAILABLE);
+    }
+
+    record AppliedIdentity(Object server, String session, Object managers, long generation) { }
+
+    /** The optional script bridge receives only the exact current applied tuple. */
+    synchronized AppliedIdentity appliedIdentity(Snapshot expected) {
+        Snapshot actual = snapshot();
+        if (!actual.equals(expected) || !actual.status().equals("applied") || active == null || active.proof == null) return null;
+        Object server = active.identity.get(), managers = active.proof.managers().get();
+        return server == null || managers == null ? null : new AppliedIdentity(server, active.session, managers, active.generation);
     }
 
     /** Losing this optional authority cannot change the prior applied-world state. */
     public synchronized void originsUnavailable() {
         originsDisabled = true; lastSuccessfulInputs = SelectedInputs.UNAVAILABLE;
         for (Server server : servers) server.selectedInputs = SelectedInputs.UNAVAILABLE;
+    }
+
+    public synchronized void effectiveUnavailable() {
+        effectiveDisabled = true; lastSuccessfulEffective = EffectiveResources.UNAVAILABLE;
+        for (Server server : servers) server.effective = EffectiveResources.UNAVAILABLE;
     }
 
     public synchronized void disable() {
@@ -325,11 +353,13 @@ public final class ResourceState {
         Snapshot value = snapshot();
         Map<String, Object> observation = new LinkedHashMap<>();
         observation.put("status", value.status()); observation.put("generation", value.generation());
-        return Map.of("resourcesEnabled", enabled && !disabled, "successfulLoads", successfulLoads,
+        Map<String, Object> result = new LinkedHashMap<>(Map.of("resourcesEnabled", enabled && !disabled, "successfulLoads", successfulLoads,
                 "failedLoads", failedLoads, "cancelledLoads", cancelledLoads, "reloadStarts", reloadStarts,
                 "appliedReloads", appliedReloads, "failedReloads", failedReloads, "initialCandidates", initialCandidates,
                 "appliedResources", java.util.Collections.unmodifiableMap(observation),
-                "lastSuccessfulLoadSelectedInputs", lastSuccessfulInputs.diagnostic());
+                "lastSuccessfulLoadSelectedInputs", lastSuccessfulInputs.diagnostic()));
+        result.put("lastSuccessfulLoadEffectiveResources", lastSuccessfulEffective.diagnostic());
+        return java.util.Collections.unmodifiableMap(result);
     }
 
     private Server server(Object identity) {

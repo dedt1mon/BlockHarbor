@@ -32,7 +32,7 @@ class WorldObservationTests(fixture.WorldFixture):
         for item in result["items"]:
             self.assertEqual(item["state"], "unavailable")
             self.assertIsNone(item["worldSessionId"])
-            self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs()})
+            self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def live(self, *, state="open", world="d" * 32, resources=None):
         values = {"appliedResources": resources} if resources is not None else {}
@@ -59,15 +59,15 @@ class WorldObservationTests(fixture.WorldFixture):
     def test_applied_resources_require_a_bound_fresh_open_world_session(self):
         resource = {"status": "applied", "generation": 1}
         self.report(self.revision, state="open", world="d" * 32,
-                    format=route.REPORT_FORMAT, appliedResources=resource)
+                    format=route._REPORT_FORMATS[route.POLICY], appliedResources=resource)
         self.assertUnavailable(self.state())
         self.now += .2
         self.report(self.revision, sequence=2, state="open", world="d" * 32,
-                    format=route.REPORT_FORMAT, appliedResources=resource)
+                    format=route._REPORT_FORMATS[route.POLICY], appliedResources=resource)
         result = self.state()
         self.assertEqual(result["format"], worlds.FORMAT)
         self.assertEqual(result["items"][0]["state"], "open")
-        self.assertEqual(result["items"][0]["appliedResources"], {**resource, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(result["items"][0]["appliedResources"], {**resource, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         self.assertEqual(result["items"][0]["worldSessionId"], "d" * 32)
         self.assertFalse(self.revision.manifest["coverage"]["complete"])
         self.assertFalse(self.revision.manifest["shareable"])
@@ -82,13 +82,13 @@ class WorldObservationTests(fixture.WorldFixture):
                 item = self.state()["items"][0]
                 self.assertEqual(item["state"], "open")
                 self.assertEqual(item["worldSessionId"], "d" * 32)
-                self.assertEqual(item["appliedResources"], {"status": status, "generation": generation, "selectedInputs": fixture.unavailable_inputs()})
+                self.assertEqual(item["appliedResources"], {"status": status, "generation": generation, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def test_poll_can_skip_generations_but_accepts_only_safe_integer_generation(self):
         self.live(resources={"status": "pending", "generation": 1})
         self.resource_report(3, "applied", worlds.MAX_SEQUENCE)
         self.assertEqual(self.state()["items"][0]["appliedResources"],
-                         {"status": "applied", "generation": worlds.MAX_SEQUENCE, "selectedInputs": fixture.unavailable_inputs()})
+                         {"status": "applied", "generation": worlds.MAX_SEQUENCE, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def test_legacy_private_report_has_no_resource_authority_in_public_v3(self):
         self.next_run()
@@ -96,7 +96,7 @@ class WorldObservationTests(fixture.WorldFixture):
             self.revision = self.prepare()
         self.bind(self.revision)
         item = self.live()["items"][0]
-        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         raw = json.loads((self.revision.directory / route.REPORT).read_bytes())
         self.assertEqual(raw["format"], route.LEGACY_REPORT_FORMAT)
         self.assertNotIn("appliedResources", raw)
@@ -124,7 +124,7 @@ class WorldObservationTests(fixture.WorldFixture):
         self.bind(self.revision)
         item = self.live(resources={"status": "applied", "generation": 3})["items"][0]
         self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 3,
-                                                   "selectedInputs": fixture.unavailable_inputs()})
+                                                   "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         raw = json.loads((self.revision.directory / route.REPORT).read_bytes())
         self.assertEqual(raw["format"], route.RESOURCE_REPORT_FORMAT)
         self.assertEqual(set(raw["appliedResources"]), {"status", "generation"})
@@ -194,7 +194,7 @@ class WorldObservationTests(fixture.WorldFixture):
                             world="d" * 32 if state == "open" else None)
                 item = self.state()["items"][0]
                 self.assertEqual(item["state"], state)
-                self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs()})
+                self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
                 self.resource_report(4, "applied", generation)
                 self.assertUnavailable(self.state())
 
@@ -253,7 +253,7 @@ class WorldObservationTests(fixture.WorldFixture):
                 self.assertUnavailable(self.state())
                 self.assertUnavailable(self.state())
                 self.resource_report(4, "applied", 8)
-                self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 8, "selectedInputs": fixture.unavailable_inputs()})
+                self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 8, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def test_unrelated_unsupported_coordinator_rows_do_not_hide_live_resources_or_create_history(self):
         self.live(resources={"status": "applied", "generation": 7})
@@ -262,7 +262,7 @@ class WorldObservationTests(fixture.WorldFixture):
         rows = [self.active, *[copy.deepcopy(foreign) for _ in range(worlds.MAX_RUNS - 1)]]
         item = self.state(rows)["items"][0]
         self.assertEqual(item["runId"], self.active["runId"])
-        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 7, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 7, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         self.assertEqual(len(self.service._progress), 1)
 
     def test_temporary_binding_or_catalog_failure_keeps_resource_terminal_history(self):
@@ -313,9 +313,9 @@ class WorldObservationTests(fixture.WorldFixture):
         self.assertUnavailable(self.state())
         self.assertUnavailable(self.state())
         self.resource_report(4, "pending", 8)
-        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "pending", "generation": 8, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "pending", "generation": 8, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         self.resource_report(5, "applied", 8)
-        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 8, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 8, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def test_new_world_after_read_failure_has_its_own_resource_generation(self):
         self.live(resources={"status": "failed", "generation": 7})
@@ -325,20 +325,20 @@ class WorldObservationTests(fixture.WorldFixture):
         self.resource_report(4, "applied", 1, world="e" * 32)
         item = self.state()["items"][0]
         self.assertEqual(item["worldSessionId"], "e" * 32)
-        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 1, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 1, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def test_new_world_session_can_start_generation_one_after_close(self):
         self.live(resources={"status": "applied", "generation": 7})
         self.report(self.revision, sequence=3, state="closed")
         item = self.state()["items"][0]
         self.assertEqual(item["state"], "closed")
-        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         self.resource_report(4, "pending", 1, world="e" * 32)
-        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "pending", "generation": 1, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "pending", "generation": 1, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         self.resource_report(5, "applied", 1, world="e" * 32)
         item = self.state()["items"][0]
         self.assertEqual(item["worldSessionId"], "e" * 32)
-        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 1, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(item["appliedResources"], {"status": "applied", "generation": 1, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def test_resource_success_expires_and_restart_needs_new_report_progress(self):
         self.live(resources={"status": "applied", "generation": 2})
@@ -349,14 +349,14 @@ class WorldObservationTests(fixture.WorldFixture):
         self.assertUnavailable(self.state())
         self.now += .1
         self.resource_report(3, "applied", 2)
-        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 2, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(self.state()["items"][0]["appliedResources"], {"status": "applied", "generation": 2, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def test_public_schema_has_only_bound_world_and_resource_status_fields(self):
         result = self.live()
         item = result["items"][0]
-        self.assertEqual(set(item), {"runId", "profileId", "slot", "snapshotId", "state", "worldSessionId", "appliedResources", "serverConfig"})
+        self.assertEqual(set(item), {"runId", "profileId", "slot", "snapshotId", "state", "worldSessionId", "appliedResources", "serverConfig", "composition"})
         self.assertEqual(item["serverConfig"], {"status": "unavailable", "generation": None, "digest": None})
-        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs()})
+        self.assertEqual(item["appliedResources"], {"status": "unavailable", "generation": None, "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
         self.assertEqual(item["snapshotId"], self.revision.manifest["modInputs"]["snapshotId"])
         self.assertEqual(item["profileId"], self.profile)
         for secret in (str(self.root), '"nonce"', '"pid"', '"birth"', "PrivatePlayer", "PrivateToken"):
@@ -638,9 +638,9 @@ class WorldObservationTests(fixture.WorldFixture):
         self.assertEqual({row["worldSessionId"] for row in result["items"]}, {"d" * 32, "e" * 32})
         self.assertEqual({row["runId"]: row["appliedResources"] for row in result["items"]},
                          {first_active["runId"]: {"status": "applied", "generation": 7,
-                                                 "selectedInputs": fixture.unavailable_inputs()},
+                                                 "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()},
                           second_active["runId"]: {"status": "pending", "generation": 1,
-                                                  "selectedInputs": fixture.unavailable_inputs()}})
+                                                  "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()}})
         self.now += 6
         self.report(second_revision, sequence=3, state="open", world="e" * 32,
                     appliedResources={"status": "applied", "generation": 1})
@@ -654,9 +654,9 @@ class WorldObservationTests(fixture.WorldFixture):
                          {first_active["runId"]: "unavailable", second_active["runId"]: "open"})
         self.assertEqual({row["runId"]: row["appliedResources"] for row in result["items"]},
                          {first_active["runId"]: {"status": "unavailable", "generation": None,
-                                                 "selectedInputs": fixture.unavailable_inputs()},
+                                                 "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()},
                           second_active["runId"]: {"status": "applied", "generation": 1,
-                                                  "selectedInputs": fixture.unavailable_inputs()}})
+                                                  "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()}})
 
     def test_empty_active_set_drops_cached_identity_and_freshness(self):
         self.live(resources={"status": "failed", "generation": 7})
@@ -708,7 +708,7 @@ class WorldObservationTests(fixture.WorldFixture):
                 patch.object(worlds, "_report_bytes", wraps=worlds._report_bytes) as reports:
             self.assertEqual(self.state()["items"][0]["state"], "open")
         self.assertEqual(paths, [])
-        self.assertEqual(reports.call_count, 1)
+        self.assertEqual(reports.call_count, 2)  # Two bounded reads fence the composition vector.
         self.assertEqual(reports.call_args.args[0], self.revision.directory / route.REPORT)
 
 
@@ -740,7 +740,7 @@ class SelectedInputObservationTests(fixture.WorldFixture):
         item = result["items"][0]
         self.assertEqual(item["state"], "open")
         self.assertEqual(item["appliedResources"], {"status": "applied", "generation": generation,
-                                                   "selectedInputs": fixture.unavailable_inputs()})
+                                                   "selectedInputs": fixture.unavailable_inputs(), "effectiveResources": worlds.run_effective_resources.unavailable()})
 
     def reprepare_config(self, transform):
         original = datapacks.plan
@@ -1064,7 +1064,7 @@ class LargeWorldClientTests(fixture.WorldFixture):
                 patch.object(worlds, "_report_bytes", wraps=worlds._report_bytes) as reports:
             self.assertEqual(service.state([self.active])["items"][0]["state"], "open")
         self.assertEqual(paths, [])
-        self.assertEqual(reports.call_count, 1)
+        self.assertEqual(reports.call_count, 2)  # Two bounded reads fence the composition vector.
 
 
 if __name__ == "__main__":

@@ -23,9 +23,11 @@ from types import MappingProxyType
 from . import execution_lifecycle as leases, execution_mods, execution_neoforge
 from . import execution_revision as revisions, execution_world_route as route
 from . import execution_datapack_route as datapacks, run_datapack_inputs as packs
-from . import lifecycle, run_manifest, sessions
+from . import lifecycle, run_composition, run_effective_resources, run_manifest, sessions
 
-FORMAT = "BlockHarborWorldObservations/4"
+FORMAT = "BlockHarborWorldObservations/5"
+EFFECTIVE_POLICY = "neoforge-local-world-v5"
+_SERVER_POLICIES = frozenset({route.SERVER_CONFIG_POLICY, EFFECTIVE_POLICY})
 TTL_SECONDS = 5.0
 MAX_RUNS = 128
 MAX_SEQUENCE = 2**53 - 1
@@ -33,7 +35,10 @@ MAX_MANAGER_INPUTS = 128
 # Includes cold immutable validation and small owner/report reads. Warm polling
 # reads metadata and the <=4KiB report, never the client JAR again. A platform
 # without USN retains the existing local same-user, non-attestation boundary.
-MAX_POLL_BYTES = 384 * 1024**2
+# A first effective-resource receipt checks at most 256MiB of unique bytes;
+# platforms without USN can require a second bounded read. Warm observations
+# reuse the pinned producer's native guards and never reread the content.
+MAX_POLL_BYTES = 768 * 1024**2
 _ID = re.compile(r"[a-f0-9]{32}\Z")
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 _HASH512 = re.compile(r"[a-f0-9]{128}\Z")
@@ -53,13 +58,22 @@ def _unavailable_server():
     return {"status": "unavailable", "generation": None, "digest": None}
 
 
+class _BudgetExceeded(ValueError):
+    """Deferred bounded work, distinct from invalid producer evidence."""
+
+
+_EFFECTIVE_DEFERRED = object()
+
+
 class _Budget:
     def __init__(self):
         self.remaining = MAX_POLL_BYTES
 
     def take(self, count):
-        if type(count) is not int or count < 0 or count > self.remaining:
+        if type(count) is not int or count < 0:
             raise route._error()
+        if count > self.remaining:
+            raise _BudgetExceeded("World observation poll byte budget exhausted.")
         self.remaining -= count
 
 
@@ -102,7 +116,9 @@ def _run(run):
             or not leases._windows_identity(run.get("process"))
             or not isinstance(run.get("session"), str) or not _SESSION.fullmatch(run["session"])):
         raise route._error()
-    return {key: run[key] for key in ("runId", "profile", "slot", "session", "process")}
+    result = {key: run[key] for key in ("runId", "profile", "slot", "session", "process")}
+    result["execution"] = run.get("execution")
+    return result
 
 
 def _key(run):
@@ -158,6 +174,12 @@ class _Binding:
     selected: object = None
     fml_row: object = None
     server: object = None
+    revision: dict = field(default_factory=dict)
+    effective: object = None
+    config_reader: object = None
+    script_reader: object = None
+    snapshot: object = None
+    snapshot_file: object = None
 
     def check(self):
         route._check_parents(self.parents)
@@ -199,6 +221,9 @@ def _binding(directory, owner, budget, owned_agent):
         (info["producer"], route.PRODUCER, "library", route.PRODUCER_SIZE),
         *((info[name], source, "library", route.MAX_CLIENT) for name, _, source in route._CLIENTS),
     )
+    if info["policy"] == EFFECTIVE_POLICY:
+        selections += ((info["resourceSources"], "generated/resource-sources.conf",
+                        "world-resource-sources", 1024 * 1024),)
     if sum(rows.get(info[name], {}).get("size", route.MAX_CLIENT + 1)
            for name, _, _ in route._CLIENTS) > route.MAX_CLIENT:
         raise route._error()
@@ -222,9 +247,14 @@ def _binding(directory, owner, budget, owned_agent):
                 raise route._error()
         else:
             contents[name] = data
+            if info["policy"] == EFFECTIVE_POLICY and name == info["resourceSources"]:
+                if row["sha256"] != info["resourceSourcesSha256"]:
+                    raise route._error()
         checks.append((path, before))
         parents.update(route._parents(path))
     if contents[route.AGENT] != owned_agent:
+        raise route._error()
+    if info["policy"] == EFFECTIVE_POLICY and contents[info["resourceSources"]] != route._source_authority(list(rows.values())):
         raise route._error()
     nonce = route.decode_config(directory, contents[route.CONFIG], info)
     datapack = value.get("datapackInputs")
@@ -236,7 +266,8 @@ def _binding(directory, owner, budget, owned_agent):
                      or row["sourcePath"] in {datapacks.SECURE, datapacks.MODLAUNCHER}}
     binding = _Binding(directory, dict(info), nonce, summary["revisionId"], tuple(checks),
                        tuple(parents.items()), selected_rows, datapack)
-    if info["policy"] == route.SERVER_CONFIG_POLICY:
+    binding.revision = value
+    if info["policy"] in _SERVER_POLICIES:
         binding.fml_row = rows.get(info["fmlLoader"])
     binding.check()
     return binding
@@ -378,7 +409,7 @@ def _report(binding, process, budget):
     info = binding.info
     legacy = info["policy"] == route.LEGACY_POLICY
     fields = _REPORT_FIELDS if legacy else _REPORT_FIELDS | {"appliedResources"}
-    if info["policy"] == route.SERVER_CONFIG_POLICY:
+    if info["policy"] in _SERVER_POLICIES:
         fields |= {"serverConfig"}
     if (set(value) != fields or value["format"] != route._REPORT_FORMATS[info["policy"]]
             or any(value[key] != info[key] for key in ("runId", "profileId", "slot", "snapshotId"))
@@ -393,6 +424,8 @@ def _report(binding, process, budget):
     if not legacy:
         resource = value["appliedResources"]
         applied_fields = _APPLIED_FIELDS | ({"selectedInputs"} if info["policy"] in route.PROVENANCE_POLICIES else set())
+        if info["policy"] == EFFECTIVE_POLICY:
+            applied_fields.add("effectiveResources")
         if (not isinstance(resource, dict) or set(resource) != applied_fields
                 or not isinstance(resource["status"], str) or resource["status"] not in _APPLIED_STATUSES
                 or (resource["generation"] is not None if resource["status"] == "unavailable"
@@ -404,7 +437,7 @@ def _report(binding, process, budget):
 
 
 def _selected_signature(report):
-    if report["format"] not in {route.PROVENANCE_REPORT_FORMAT, route.REPORT_FORMAT}:
+    if report["format"] not in {route._REPORT_FORMATS[policy] for policy in route.PROVENANCE_POLICIES}:
         return "unavailable", None
     resource = report["appliedResources"]
     value = resource["selectedInputs"]
@@ -448,17 +481,18 @@ def _qualify_selected(binding, report, budget):
         return None
 
 
-def _resources(report, selected=None):
+def _resources(report, selected=None, effective=None):
     # A legacy producer proves only the world state. It cannot inherit a
     # resource claim from another report, process or retained revision.
     resource = report.get("appliedResources", {"status": "unavailable", "generation": None})
     return {"status": resource["status"], "generation": resource["generation"],
-            "selectedInputs": dict(selected) if selected is not None else _unavailable_inputs()}
+            "selectedInputs": dict(selected) if selected is not None else _unavailable_inputs(),
+            "effectiveResources": dict(effective) if effective is not None else run_effective_resources.unavailable()}
 
 
 def _server_signature(report):
     """The optional consumer never grants authority through a legacy report."""
-    if report["format"] != route.REPORT_FORMAT:
+    if report["format"] not in {route._REPORT_FORMATS.get(policy) for policy in _SERVER_POLICIES}:
         return "unavailable", None, None
     value = report.get("serverConfig")
     if not isinstance(value, dict) or set(value) != {"status", "generation", "digest"}:
@@ -487,7 +521,7 @@ def _server_binding(binding, budget):
     """Authenticate the optional FML consumer independently of world/resource proof."""
     row, info = binding.fml_row, binding.info
     from . import execution_mod_route as mods
-    if (info["policy"] != route.SERVER_CONFIG_POLICY or not isinstance(row, dict)
+    if (info["policy"] not in _SERVER_POLICIES or not isinstance(row, dict)
             or row["path"] != info["fmlLoader"] or row["sourcePath"] != mods.LOADER
             or row["kind"] != "library" or not 0 < row["size"] <= route.MAX_FML
             or row["sha256"] != info["fmlLoaderSha256"] or row["sha256"] != mods.LOADER_SHA256):
@@ -519,6 +553,233 @@ def _qualify_server(binding, report, budget):
         raise
     except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
         return None
+
+
+def _effective_signature(report):
+    if report["format"] != route._REPORT_FORMATS.get(EFFECTIVE_POLICY):
+        return "unavailable", None, None
+    resource = report.get("appliedResources")
+    if not isinstance(resource, dict) or resource.get("status") != "applied":
+        return "unavailable", None, None
+    value = resource.get("effectiveResources")
+    signature = run_effective_resources.signature(value)
+    if report["state"] != "open" or signature[0] == "invalid":
+        return "invalid", None, None
+    if signature[0] == "unavailable":
+        return "unavailable", None, None
+    # Include every count/state in generation history, not only the file hash.
+    fingerprint = hashlib.sha256(revisions._canonical(value)).hexdigest()
+    return "observed", resource["generation"], fingerprint
+
+
+def _qualify_effective(binding, report, budget):
+    if _effective_signature(report)[0] != "observed":
+        return None
+    try:
+        value = report["appliedResources"]["effectiveResources"]
+        binding.effective = run_effective_resources.read(binding.directory, value, budget, binding.effective)
+        return run_effective_resources.project(value, revision_id=binding.revision_id,
+            snapshot_id=binding.info["snapshotId"], world_session_id=report["worldSessionId"],
+            generation=report["appliedResources"]["generation"])
+    except lifecycle.OperationCancelled:
+        raise
+    except _BudgetExceeded:
+        return _EFFECTIVE_DEFERRED
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+        # A later applied generation may publish the same content again. It
+        # must revalidate fresh handles instead of reusing a broken cache.
+        binding.effective = None
+        return None
+
+
+def _snapshot(binding, budget):
+    if binding.snapshot is not None:
+        path, stamp = binding.snapshot_file
+        if _fingerprint(path) != stamp:
+            raise route._error()
+        return binding.snapshot
+    root = binding.directory.parent.parent
+    # read_manifest verifies the content-addressed identity and exact schema.
+    path = run_manifest.storage_directory(root) / "manifests" / (binding.info["snapshotId"] + ".json")
+    before = _fingerprint(path)
+    budget.take(run_manifest.MAX_MANIFEST + 1)
+    value = run_manifest.read_manifest(root, binding.info["snapshotId"])
+    if value["runtime"] != binding.revision["runtime"] or _fingerprint(path) != before:
+        raise route._error()
+    binding.snapshot, binding.snapshot_file = value, (path, before)
+    return value
+
+
+def _execution_evidence(binding, run):
+    from . import execution_mod_route
+    value = run.get("execution")
+    base = {"status", "scope", "revisionId", "fileCount", "byteCount"}
+    rows = binding.revision["files"]
+    if (not isinstance(value, dict) or set(value) not in (base, base | {"initialConfig"})
+            or value.get("status") != "isolated" or value.get("scope") != "classpath-java-mods"
+            or value.get("revisionId") != binding.revision_id
+            or type(value.get("fileCount")) is not int or value["fileCount"] != len(rows)
+            or type(value.get("byteCount")) is not int or value["byteCount"] != sum(row["size"] for row in rows)
+            or "initialConfig" in value and value["initialConfig"] != "neoforge-common-v1"
+            or not execution_mod_route.confirmed(binding.directory)):
+        return run_composition.unavailable_evidence("execution")
+    return run_composition.Evidence(run_composition.COMPONENT_POLICIES["execution"], "observed", None,
+                                   binding.revision_id, len(rows), len(rows), 0)
+
+
+def _script_policy_evidence(binding, budget, execution):
+    """An absent stock engine needs an exact retained declaration inventory."""
+    from . import execution_script_policy as policy
+    value = binding.revision.get("selectedScriptPolicy")
+    fields = {"format", "policy", "status", "complete", "selectedCount", "routableCount", "engineCount", "unknownCount",
+              "inventoryPolicy", "checkedArchives", "sourceInventoryDigest", "reasons"}
+    if (not isinstance(value, dict) or set(value) != fields or value["format"] != policy.FORMAT
+            or value["policy"] != policy.POLICY or value["complete"] is not False
+            or value["status"] not in {"not-required", "partial"}
+            or value["inventoryPolicy"] != "retained-stock-engine-declarations-v1"
+            or any(type(value[key]) is not int or not 0 <= value[key] <= 131072
+                   for key in ("selectedCount", "routableCount", "engineCount", "unknownCount", "checkedArchives"))
+            or not isinstance(value["sourceInventoryDigest"], str) or not _HASH.fullmatch(value["sourceInventoryDigest"])
+            or not isinstance(value["reasons"], list) or len(value["reasons"]) > 8
+            or any(reason not in {"unsupported-script-path", "unsupported-script-engine", "script-inventory-unavailable",
+                                  "additional-script-plugin", "script-consumer-unconfirmed"} for reason in value["reasons"])):
+        return run_composition.unavailable_evidence("scripts")
+    rows = sorted(({key: row[key] for key in ("path", "kind", "size", "sha256", "sha512")}
+                   for row in binding.revision["files"] if row["kind"] in {"mod", "library"}), key=lambda row: row["path"])
+    if (hashlib.sha256(run_manifest._canonical(rows)).hexdigest() != value["sourceInventoryDigest"]
+            or value["checkedArchives"] < len(rows)
+            or value["selectedCount"] != sum(row["kind"] == "script" for row in _snapshot(binding, budget)["files"])):
+        return run_composition.unavailable_evidence("scripts")
+    digest = hashlib.sha256(revisions._canonical(value)).hexdigest()
+    if value["status"] == "not-required":
+        if (execution.status != "observed" or value["selectedCount"] or value["engineCount"]
+                or value["unknownCount"] or value["routableCount"] or value["reasons"]
+                or binding.revision.get("selectedScriptInputs") is not None):
+            return run_composition.unavailable_evidence("scripts")
+        return run_composition.Evidence(policy.POLICY, "not-required", 1, digest, 0, 0, 0)
+    required = max(1, value["selectedCount"] + value["engineCount"] + value["unknownCount"])
+    return run_composition.Evidence(policy.POLICY, "partial", 1, digest, required, 0, required)
+
+
+def _auxiliary_receipts(binding, report, run):
+    """Keep auxiliary failures local to their own completeness component."""
+    result = {"configs": None, "scripts": None}
+    if binding.info["policy"] != EFFECTIVE_POLICY or report["state"] != "open":
+        return result
+    if "selectedConfigurationInputs" in binding.revision:
+        try:
+            from .execution_selected_configs import SelectedConfigReader
+            if binding.config_reader is None:
+                binding.config_reader = SelectedConfigReader(binding.directory, binding.revision, pid=run["process"]["pid"])
+            result["configs"] = binding.config_reader.read(report["worldSessionId"], now=time.monotonic())
+        except lifecycle.OperationCancelled:
+            raise
+        except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+            pass
+    if "selectedScriptInputs" in binding.revision:
+        try:
+            from . import execution_script_route
+            if binding.script_reader is None:
+                binding.script_reader = execution_script_route.bind(binding.directory, revision=binding.revision,
+                    revision_id=binding.revision_id, pid=run["process"]["pid"])
+            if binding.script_reader is not None:
+                result["scripts"] = binding.script_reader.poll(now=time.monotonic())
+        except lifecycle.OperationCancelled:
+            raise
+        except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+            pass
+    return result
+
+
+def _auxiliary_unchanged(binding, values):
+    result = dict(values)
+    config = values.get("configs")
+    if config is not None and (config.token is None or binding.config_reader.reread_token() != config.token):
+        result["configs"] = None
+    scripts = values.get("scripts")
+    if scripts is not None and not binding.script_reader.unchanged(scripts.get("readToken")):
+        result["scripts"] = None
+    return result
+
+
+def _config_evidence(value):
+    if value is None or value.status == "unavailable":
+        return run_composition.unavailable_evidence("sharedConfigs")
+    # The five safe COMMON values require their own current accepted receipt;
+    # the old M1h initial-config marker is deliberately not substituted here.
+    common = getattr(value, "builtin_common_evidence", None)
+    common_ok = (isinstance(common, dict) and set(common) == {"policy", "status", "generation", "digest",
+                     "required_count", "observed_count", "unknown_count"}
+                 and common["policy"] == "neoforge-common-accepted-values-v1"
+                 and common["status"] == "observed" and isinstance(common["digest"], str) and _HASH.fullmatch(common["digest"])
+                 and type(common["generation"]) is int and 1 <= common["generation"] <= MAX_SEQUENCE
+                 and all(type(common[key]) is int for key in ("required_count", "observed_count", "unknown_count"))
+                 and (common["required_count"], common["observed_count"], common["unknown_count"]) == (1, 1, 0))
+    required = value.required_count + 1
+    observed = value.observed_count + bool(common_ok)
+    digest = hashlib.sha256(revisions._canonical({"policy": run_composition.COMPONENT_POLICIES["sharedConfigs"],
+        "selected": value.digest, "common": {"digest": common["digest"], "generation": common["generation"]} if common_ok else None})).hexdigest()
+    return run_composition.Evidence(run_composition.COMPONENT_POLICIES["sharedConfigs"],
+        "observed" if required == observed else "partial", value.generation, digest,
+        required, observed, required - observed)
+
+
+def _script_evidence(value, policy_evidence, report):
+    if value is None:
+        return policy_evidence
+    scopes = value["scopes"]
+    # Scope-manager boundaries are counted alongside selected files. An engine
+    # can discover zero files and still require proof of its server-world
+    # association. Such a missing association cannot be hidden behind count 0.
+    required = len(scopes) + value["unsupportedCount"]
+    observed = 0
+    semantic = {}
+    world = value["worldBinding"]
+    resources = report["appliedResources"]
+    bound = (world["status"] == "applied" and world["worldSessionId"] == report["worldSessionId"]
+             and resources["status"] == "applied" and world["resourceGeneration"] == resources["generation"]
+             and world["serverGeneration"] == scopes["server"]["generation"])
+    for name, scope in scopes.items():
+        required += scope["selectedCount"] + scope["unknownCount"]
+        actual = scope["status"] in {"observed", "partial"}
+        accepted = min(scope["selectedCount"], scope["evaluatedCount"] + scope["ignoredCount"]) if actual else 0
+        observed += accepted
+        # Server evaluation is current only when the exact manager belongs to
+        # the applied resource object of this still-open world generation.
+        if actual and scope["status"] == "observed" and (name != "server" or bound):
+            observed += 1
+        semantic[name] = {key: scope[key] for key in ("status", "generation", "digest")}
+    digest = hashlib.sha256(revisions._canonical({"policy": run_composition.COMPONENT_POLICIES["scripts"],
+        "scopes": semantic, "unsupportedCount": value["unsupportedCount"], "worldBinding": world})).hexdigest()
+    return run_composition.Evidence(run_composition.COMPONENT_POLICIES["scripts"],
+        "observed" if required == observed else "partial",
+        value["generation"], digest, required, observed, required - observed)
+
+
+def _composition(binding, report, run, budget, *, server, effective, auxiliary):
+    if report["state"] != "open" or binding.info["policy"] != EFFECTIVE_POLICY:
+        return run_composition.unavailable()
+    context = run_composition.Binding(binding.info["runId"], binding.info["profileId"], binding.info["slot"],
+        binding.info["snapshotId"], binding.revision_id, report["worldSessionId"], report["sequence"],
+        run["process"]["pid"], run["process"]["birth"])
+    evidence = {"execution": _execution_evidence(binding, run)}
+    evidence["sharedConfigs"] = _config_evidence(auxiliary.get("configs"))
+    evidence["scripts"] = _script_evidence(auxiliary.get("scripts"),
+        _script_policy_evidence(binding, budget, evidence["execution"]), report)
+    if server is not None:
+        raw = report["serverConfig"]
+        evidence["serverConfig"] = run_composition.Evidence(run_composition.COMPONENT_POLICIES["serverConfig"],
+            "observed", raw["generation"], raw["digest"], 5, 5, 0)
+    if effective is not None:
+        evidence["worldResources"] = effective[1]
+    return run_composition.assemble(context, evidence)
+
+
+def _consistent_report(first, second):
+    """A newer heartbeat may advance time, never silently change this vector."""
+    return (second["sequence"] >= first["sequence"]
+            and {key: value for key, value in first.items() if key != "sequence"}
+            == {key: value for key, value in second.items() if key != "sequence"})
 
 
 def _payload(report):
@@ -576,8 +837,11 @@ class _ServerProgress:
         self.confirmed = False
         self.needs_baseline = True
 
+    def _signature(self, report):
+        return _server_signature(report)
+
     def accept(self, report, qualified, fresh):
-        signature = _server_signature(report)
+        signature = self._signature(report)
         current = report["sequence"]
         if report["state"] != "open":
             # Closing the world cannot reset the old session's high-water mark.
@@ -626,6 +890,33 @@ class _ServerProgress:
         return qualified if fresh and self.confirmed else None
 
 
+class _EffectiveProgress(_ServerProgress):
+    """Catalog identity is terminal within its own applied resource generation."""
+
+    def _signature(self, report):
+        return _effective_signature(report)
+
+    def accept(self, report, qualified, fresh):
+        if qualified is _EFFECTIVE_DEFERRED:
+            # A bounded cold read may be deferred to the next fair poll. Keep
+            # real sequence/digest violations, but do not label a budget miss
+            # as immutable-content corruption. Resumption needs fresh ticks.
+            super().accept(report, None, fresh)
+            return None
+        result = super().accept(report, qualified, fresh)
+        resource = report.get("appliedResources")
+        if (report["state"] == "open" and isinstance(resource, dict)
+                and resource.get("status") == "applied" and qualified is None):
+            generation = resource.get("generation")
+            if type(generation) is int and 1 <= generation <= MAX_SEQUENCE:
+                if self.generation is None or generation > self.generation:
+                    self.generation, self.digest = generation, None
+                # Missing or inconsistent immutable catalog bytes cannot be
+                # repaired into the already-applied generation's old proof.
+                self.tainted, self.confirmed, self.needs_baseline = True, False, False
+        return result
+
+
 @dataclass
 class _Progress:
     sequence: int
@@ -646,6 +937,7 @@ class _Progress:
     selected_confirmed: bool = False
     selected_needs_baseline: bool = False
     server_progress: _ServerProgress = field(default_factory=_ServerProgress)
+    effective_progress: _EffectiveProgress = field(default_factory=_EffectiveProgress)
 
     def __post_init__(self):
         self._advance_resources(self.payload)
@@ -659,6 +951,7 @@ class _Progress:
         self.selected_confirmed = False
         self.selected_needs_baseline = True
         self.server_progress.invalidate_freshness()
+        self.effective_progress.invalidate_freshness()
 
     def _reset_selected(self):
         self.selected_proof = self.selected_sequence = None
@@ -725,6 +1018,7 @@ class _Progress:
             self.selected_confirmed = False
             self.selected_needs_baseline = True
             self.server_progress.invalidate_freshness()
+            self.effective_progress.invalidate_freshness()
             return False
         if current > self.sequence:
             self.sequence, self.payload, self.advanced, self.confirmed = current, payload, now, True
@@ -897,12 +1191,24 @@ class WorldObservations:
                 item = {"runId": info["runId"], "profileId": info["profileId"], "slot": info["slot"],
                         "snapshotId": info["snapshotId"], "state": "unavailable", "worldSessionId": None,
                         "appliedResources": {"status": "unavailable", "generation": None,
-                                             "selectedInputs": _unavailable_inputs()},
-                        "serverConfig": _unavailable_server()}
+                                             "selectedInputs": _unavailable_inputs(),
+                                             "effectiveResources": run_effective_resources.unavailable()},
+                        "serverConfig": _unavailable_server(), "composition": run_composition.unavailable()}
                 result["items"].append(item)
                 report = _report(binding, run["process"], budget)
                 qualified = _qualify_selected(binding, report, budget)
                 qualified_server = _qualify_server(binding, report, budget)
+                auxiliary = _auxiliary_receipts(binding, report, run)
+                qualified_effective = _qualify_effective(binding, report, budget)
+                # Optional catalogs and independently ticking consumers can
+                # take longer on first read. Do not mix their generations
+                # with a world that changed while the bytes were checked.
+                if info["policy"] == EFFECTIVE_POLICY:
+                    latest = _report(binding, run["process"], budget)
+                    if not _consistent_report(report, latest):
+                        raise route._error()
+                    report = latest
+                    auxiliary = _auxiliary_unchanged(binding, auxiliary)
                 binding.check()
                 if _owner(directory, budget) != owner or leases._probe(run["process"]) != "alive":
                     raise route._error()
@@ -916,10 +1222,18 @@ class WorldObservations:
                     fresh = progress.accept(report, now)
                 selected = progress.selected(report, qualified, fresh)
                 server = progress.server_progress.accept(report, qualified_server, fresh)
+                effective = progress.effective_progress.accept(report, qualified_effective, fresh)
                 if fresh:
                     item.update(state=report["state"], worldSessionId=report["worldSessionId"],
-                                appliedResources=_resources(report, selected),
+                                appliedResources=_resources(report, selected, effective[0] if effective is not None else None),
                                 serverConfig=server if server is not None else _unavailable_server())
+                    try:
+                        item["composition"] = _composition(binding, report, run, budget,
+                            server=server, effective=effective, auxiliary=auxiliary)
+                    except lifecycle.OperationCancelled:
+                        raise
+                    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+                        item["composition"] = run_composition.unavailable()
             except lifecycle.OperationCancelled:
                 raise
             except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):

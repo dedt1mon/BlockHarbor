@@ -72,7 +72,7 @@ final class OriginGuard {
 
     /** FML is a distinct bootstrap module and never selects the game loader. */
     void fml(Module module, ProtectionDomain domain) throws Exception {
-        if (descriptor.protocolVersion() != 4 || descriptor.fml() == null
+        if (descriptor.protocolVersion() < 4 || descriptor.fml() == null
                 || module == null || !"fml_loader".equals(module.getName())) throw invalid();
         Path union = unionPath(domain);
         verifyUnion(union, List.of(descriptor.fml()), descriptor.fml());
@@ -119,6 +119,33 @@ final class OriginGuard {
             actual.add(canonical(memberPath));
         }
         if (!actual.equals(expected)) throw invalid();
+    }
+
+    synchronized List<Path> resourcePaths(Path root) throws Exception {
+        FileSystem fs = root.getFileSystem();
+        Class<?> type = fs.getClass(), provider = fs.provider().getClass(), pathType = root.getClass();
+        if (!type.getName().equals(UNION_PACKAGE + ".UnionFileSystem")
+                || !provider.getName().equals(UNION_PACKAGE + ".UnionFileSystemProvider")
+                || !pathType.getName().equals(UNION_PACKAGE + ".UnionPath")
+                || secureModule == null || type.getModule() != secureModule || provider.getModule() != secureModule
+                || pathType.getModule() != secureModule || !accepted.test(type) || !accepted.test(provider)
+                || !accepted.test(pathType)) throw invalid();
+        if (!opened) {
+            Module helper = OriginGuard.class.getModule();
+            instrumentation.redefineModule(secureModule, Set.of(helper), Map.of(UNION_PACKAGE, Set.of(helper)),
+                    Map.of(UNION_PACKAGE, Set.of(helper)), Set.of(), Map.of());
+            opened = true;
+        }
+        Method method = type.getDeclaredMethod("getBasePaths");
+        if (!method.trySetAccessible()) throw invalid();
+        Object raw = method.invoke(fs);
+        if (!(raw instanceof List<?> paths) || paths.isEmpty() || paths.size() > 64) throw invalid();
+        List<Path> result = new ArrayList<>();
+        for (Object value : paths) {
+            if (!(value instanceof Path path)) throw invalid();
+            result.add(canonical(path));
+        }
+        return List.copyOf(result);
     }
 
     private static Path unionPath(ProtectionDomain domain) throws Exception {

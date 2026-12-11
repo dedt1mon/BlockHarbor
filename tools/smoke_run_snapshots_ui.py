@@ -77,6 +77,7 @@ class RunSnapshotFixture(FixtureAPI):
         self.world_resources_enabled = False
         self.world_inputs_enabled = False
         self.world_config_enabled = False
+        self.world_composition_enabled = False
         self.world_include = True
         self.world_payload = {"format": "BlockHarborWorldObservations/1", "items": []}
         self.world_language = "ru"
@@ -141,7 +142,8 @@ class RunSnapshotFixture(FixtureAPI):
         if self.guest_enabled:
             value["runSnapshots"]["guestPreparation"] = "durable-local-v1"
         if self.world_enabled:
-            value["runSnapshots"]["worldObservation"] = ("neoforge-local-world-v4" if self.world_config_enabled
+            value["runSnapshots"]["worldObservation"] = ("neoforge-local-world-v5" if self.world_composition_enabled
+                else "neoforge-local-world-v4" if self.world_config_enabled
                 else "neoforge-local-world-v3" if self.world_inputs_enabled
                 else "neoforge-local-world-v2" if self.world_resources_enabled else "neoforge-local-world-v1")
             value["language"] = self.world_language
@@ -2605,6 +2607,123 @@ def run_case(browser, output, width, height, scale):
             assert not any(token in input_text() for token in ("f" * 64, "permissionHandler", "generation"))
             check("server-config-live-language-" + language)
         screenshot("server-config-observation")
+        # Protocol-only browser fixtures. Actual consumer proofs run in the
+        # separate Java gates; UI must never invent them from a prepared row.
+        api.world_composition_enabled = True
+        for row in api.runs:
+            row["execution"] = {"status": "isolated", "scope": "classpath-java-mods",
+                                "revisionId": "9" * 64, "fileCount": 410, "byteCount": 123456789}
+
+        def composition_states(first="complete", second="partial", generation=20):
+            config_states(first="observed", second="observed", generation=7)
+            api.world_payload["format"] = "BlockHarborWorldObservations/5"
+            for item, status in zip(api.world_payload["items"], (first, second)):
+                partial = status == "partial"
+                item["appliedResources"]["generation"] = generation
+                item["appliedResources"]["effectiveResources"] = {
+                    "status": "partial" if partial else "observed", "digest": "5" * 64,
+                    "resourceCount": 0 if partial else 1234, "stackCount": 0 if partial else 1400,
+                    "providerCount": 3, "unknownProviders": 1 if partial else 0}
+                item["composition"] = {
+                    "format": "BlockHarborRunComposition/1",
+                    "policy": "minecraft-1.21.1-neoforge-21.1.267-local-v1", "status": status,
+                    **{key: item[key] for key in ("runId", "profileId", "slot", "snapshotId", "worldSessionId")},
+                    "revisionId": "9" * 64, "sequence": 10 + generation, "digest": "6" * 64,
+                    "components": {"execution": "observed", "sharedConfigs": "unavailable" if partial else "observed",
+                        "scripts": "not-required", "serverConfig": "observed",
+                        "worldResources": "partial" if partial else "observed"},
+                    "generations": {"sharedConfigs": None if partial else 3, "scripts": 1,
+                        "serverConfig": 7, "worldResources": generation},
+                    "reasons": ["configs-unconfirmed", "worldResources-partial"] if partial else [],
+                    "shareable": False, "compatibility": "unconfirmed"}
+
+        def composition_state(index=0):
+            return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').get_attribute("data-composition-state")
+
+        def effective_state(index=0):
+            return page.locator('[data-run-world="' + RUN_IDS[index] + '"]').get_attribute("data-effective-resource-state")
+
+        composition_states()
+        page.evaluate("refresh()")
+        assert composition_state() == "complete" and composition_state(1) == "partial"
+        assert effective_state() == "observed" and effective_state(1) == "partial"
+        assert "Состав запуска подтверждён" in input_text()
+        assert "В ресурсах мира есть неподтверждённые источники" in input_text(1)
+        assert not any(token in page.locator('.run-snapshots').inner_text() for token in
+                       ("5" * 64, "6" * 64, "configs-unconfirmed", "worldResources-partial"))
+        check("composition-independent-complete-partial-slots")
+
+        page.locator('.notification-bell').click()
+        wait_for_ui(page, "document.querySelector('#dialog').open")
+        page.locator('#dialogClose').focus()
+        page.evaluate("window.__compositionCard = document.querySelector('.run-snapshot-card'); "
+                      "window.__compositionFocus = document.activeElement")
+        composition_states(first="partial", second="complete", generation=21)
+        page.evaluate("tick(true)")
+        assert composition_state() == "partial" and composition_state(1) == "complete"
+        assert page.evaluate("document.querySelector('.run-snapshot-card') === window.__compositionCard && "
+                             "document.activeElement === window.__compositionFocus")
+        check("composition-generation-change-preserves-focus", dialog=True)
+        page.locator('#dialogClose').click()
+
+        composition_states(generation=22)
+        api.world_payload["items"][0]["composition"]["revisionId"] = "8" * 64
+        page.evaluate("tick(true)")
+        assert composition_state() is None and composition_state(1) == "partial"
+        check("composition-wrong-revision-cannot-borrow")
+
+        composition_states(generation=23)
+        api.world_payload["items"][0]["composition"]["worldSessionId"] = "0" * 32
+        page.evaluate("tick(true)")
+        assert world_state() == "unavailable" and composition_state() is None
+        check("composition-wrong-world-rejected")
+
+        composition_states(generation=24)
+        api.world_payload["items"][0]["composition"]["components"]["scripts"] = "unavailable"
+        page.evaluate("tick(true)")
+        assert composition_state() is None
+        check("composition-incomplete-proof-cannot-claim-complete")
+
+        composition_states(generation=25)
+        api.world_payload["items"][0]["appliedResources"]["effectiveResources"]["resources"] = ["PRIVATE_RESOURCE_PATH"]
+        page.evaluate("tick(true)")
+        assert effective_state() is None and composition_state() is None
+        assert "PRIVATE_RESOURCE_PATH" not in page.locator('.run-snapshots').inner_text()
+        check("composition-private-catalog-rejected")
+
+        composition_states(generation=26)
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        composition_states(first="partial", generation=27)
+        page.evaluate("refresh()")
+        release_world_poll()
+        assert composition_state() == "partial"
+        check("composition-late-complete-proof-cannot-restore")
+
+        composition_states(generation=28)
+        page.evaluate("tick(true)")
+        hold_world_poll()
+        wait_for_ui(page, "performance.now() - window.__worldHeldStarted >= 5050 && "
+                    "document.querySelector('[data-run-world]').dataset.worldState === 'unavailable'", timeout=10000)
+        assert composition_state() is None and effective_state() is None
+        release_world_poll()
+        assert composition_state() is None
+        check("composition-stalled-and-expired-proof-hidden")
+
+        composition_states(generation=29)
+        for language, direction, expected in (
+                ("en", "ltr", "Run composition verified"),
+                ("ar", "rtl", "تم تأكيد تكوين التشغيل"),
+                ("ru", "ltr", "Состав запуска подтверждён")):
+            api.world_language = language
+            page.evaluate("refresh()")
+            assert page.locator('html').get_attribute('lang') == language
+            assert page.locator('html').get_attribute('dir') == direction
+            assert composition_state() == "complete" and expected in input_text()
+            assert "{count}" not in input_text()
+            check("composition-live-language-" + language)
+        page.locator('[data-run-world="' + RUN_IDS[0] + '"]').scroll_into_view_if_needed()
+        screenshot("current-composition-observation")
         world_mutations = [row for row in api.actions[world_start:] if row.get("action") in
                            {"play", "select", "startRunGuestPreparation", "resumeRunGuestPreparation",
                             "createRunSnapshotCopy", "createRunSnapshotSearchCopy", "prepareRunSnapshotCopy"}]
@@ -2647,6 +2766,7 @@ def run_case(browser, output, width, height, scale):
                 "resourceObservationChecks": [phase for phase in checks if phase.startswith("resource-")],
                 "selectedInputObservationChecks": [phase for phase in checks if phase.startswith("inputs-")],
                 "serverConfigObservationChecks": [phase for phase in checks if phase.startswith("server-config-")],
+                "compositionObservationChecks": [phase for phase in checks if phase.startswith("composition-")],
                 "worldObservationJobReads": api.world_job_reads,
                 "worldObservationMutations": world_mutations,
                 "expectedErrors": legacy_expected_errors}

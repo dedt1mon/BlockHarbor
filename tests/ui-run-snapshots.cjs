@@ -3261,3 +3261,170 @@ test('accepted settings labels translate in every locale without exposing privat
     }
   } finally {i18n.setLanguage('ru');}
 });
+
+function effectiveSummary(status = 'observed') {
+  if (status === 'unavailable') return {status, digest: null, resourceCount: null, stackCount: null, providerCount: null, unknownProviders: null};
+  return {status, digest: '5'.repeat(64), resourceCount: status === 'observed' ? 1234 : 0,
+    stackCount: status === 'observed' ? 1400 : 0, providerCount: 3, unknownProviders: status === 'observed' ? 0 : 1};
+}
+function compositionSummary(item, status = 'complete') {
+  const unavailable = status === 'unavailable';
+  const components = {execution: 'observed', sharedConfigs: 'observed', scripts: 'not-required',
+    serverConfig: 'observed', worldResources: item.appliedResources.effectiveResources.status};
+  if (unavailable) for (const name of Object.keys(components)) components[name] = 'unavailable';
+  if (status === 'partial') components.sharedConfigs = 'unavailable';
+  const reasons = unavailable ? ['world-unavailable'] : status === 'partial' ? ['configs-unconfirmed'] : [];
+  if (!unavailable && components.worldResources === 'partial') reasons.push('worldResources-partial');
+  if (!unavailable && components.worldResources === 'unavailable') reasons.push('resources-unconfirmed');
+  reasons.sort();
+  return {format: 'BlockHarborRunComposition/1', policy: 'minecraft-1.21.1-neoforge-21.1.267-local-v1',
+    status: unavailable ? 'unavailable' : reasons.length ? 'partial' : 'complete',
+    runId: unavailable ? null : item.runId, profileId: unavailable ? null : item.profileId,
+    slot: unavailable ? null : item.slot, snapshotId: unavailable ? null : item.snapshotId,
+    revisionId: unavailable ? null : '9'.repeat(64), worldSessionId: unavailable ? null : item.worldSessionId,
+    sequence: unavailable ? null : 10, digest: unavailable ? null : '6'.repeat(64), components,
+    generations: {sharedConfigs: unavailable || status === 'partial' ? null : 3, scripts: unavailable ? null : 1,
+      serverConfig: unavailable ? null : item.serverConfig.generation,
+      worldResources: unavailable || components.worldResources === 'unavailable' ? null : item.appliedResources.generation},
+    reasons, shareable: false, compatibility: 'unconfirmed'};
+}
+function compositionEnvelope(status = 'complete', effective = 'observed') {
+  const envelope = serverConfigEnvelope();
+  envelope.format = 'BlockHarborWorldObservations/5';
+  const item = envelope.items[0];
+  item.appliedResources.effectiveResources = effectiveSummary(effective);
+  item.composition = compositionSummary(item, status);
+  return envelope;
+}
+function compositionHarness() {
+  const h = serverConfigHarness();
+  h.state.runSnapshots.worldObservation = 'neoforge-local-world-v5';
+  h.state.runSnapshots.runs.forEach(item => {item.execution = {status: 'isolated', scope: 'classpath-java-mods',
+    revisionId: '9'.repeat(64), fileCount: 12, byteCount: 1024};});
+  h.composition = () => h.run('runWorldComposition(runSnapshotRows()[0])');
+  h.effective = () => h.run('runWorldEffectiveResources(runSnapshotRows()[0])');
+  return h;
+}
+
+test('composition requires v5 and keeps independent current generation vector', async () => {
+  const h = compositionHarness();
+  await h.read(compositionEnvelope());
+  assert.equal(h.value(), 'open');
+  assert.equal(h.composition().status, 'complete');
+  assert.equal(h.effective().resourceCount, 1234);
+  assert.equal(h.worldNodes[0].dataset.compositionState, 'complete');
+  assert.notEqual(h.composition().generations.serverConfig, h.composition().generations.worldResources);
+  assert.equal(h.composition().shareable, false);
+  assert.equal(h.composition().compatibility, 'unconfirmed');
+  const legacy = serverConfigHarness();
+  await legacy.read(compositionEnvelope());
+  assert.equal(legacy.value(), 'unavailable');
+});
+
+test('partial consumers and unknown providers cannot be upgraded by complete text', async () => {
+  const h = compositionHarness();
+  await h.read(compositionEnvelope('partial', 'partial'));
+  assert.equal(h.composition().status, 'partial');
+  assert.equal(h.effective().status, 'partial');
+  assert.match(h.worldNodes[0].textContent, /частично/);
+  const forged = compositionEnvelope('partial', 'partial');
+  forged.items[0].composition.status = 'complete';
+  await h.poll(forged);
+  assert.equal(h.composition(), null);
+  assert.equal(h.value(), 'unavailable');
+});
+
+test('composition schema rejects changed run world snapshot receipt generation and permissions', async () => {
+  const h = compositionHarness();
+  for (const change of [value => {value.runId = 'f'.repeat(32);}, value => {value.worldSessionId = '0'.repeat(32);},
+      value => {value.snapshotId = 'f'.repeat(64);}, value => {value.slot = 3;}, value => {value.shareable = true;},
+      value => {value.compatibility = 'confirmed';}, value => {value.generations.serverConfig = 99;},
+      value => {value.generations.worldResources = 99;}, value => {value.generations.scripts = true;},
+      value => {value.sequence = 0;}, value => {value.sequence = Number.MAX_SAFE_INTEGER + 1;},
+      value => {value.components.sharedConfigs = 'not-required';}, value => {value.reasons = ['unknown-reason'];},
+      value => {value.privateValues = 'PRIVATE_SCRIPT_TOKEN';}]) {
+    const envelope = compositionEnvelope(); change(envelope.items[0].composition);
+    h.context.badComposition = envelope;
+    assert.equal(h.run('decodeRunWorldObservations(badComposition)'), null);
+  }
+});
+
+test('effective catalog schema rejects hidden paths impossible counts and mixed unavailable claims', () => {
+  const h = compositionHarness();
+  for (const change of [{resourceCount: true}, {stackCount: 0}, {providerCount: 257}, {unknownProviders: 1},
+      {status: 'partial'}, {digest: 'F'.repeat(64)}, {catalog: 'C:/PRIVATE_WORLD'},
+      {status: 'unavailable', resourceCount: 1}, {resourceCount: 32769}, {stackCount: 131073}]) {
+    const envelope = compositionEnvelope(); Object.assign(envelope.items[0].appliedResources.effectiveResources, change);
+    h.context.badEffective = envelope;
+    assert.equal(h.run('decodeRunWorldObservations(badEffective)'), null, JSON.stringify(change));
+  }
+});
+
+test('composition deep copies nested state and never displays private hashes', async () => {
+  const h = compositionHarness(), envelope = compositionEnvelope('partial');
+  await h.read(envelope);
+  envelope.items[0].composition.components.sharedConfigs = 'observed';
+  envelope.items[0].composition.reasons.length = 0;
+  envelope.items[0].appliedResources.effectiveResources.resourceCount = 99999;
+  h.run('updateRunWorldObservationLines()');
+  assert.equal(h.composition().status, 'partial');
+  assert.equal(h.composition().components.sharedConfigs, 'unavailable');
+  assert.equal(h.effective().resourceCount, 1234);
+  assert.doesNotMatch(h.worldNodes[0].textContent, /[5-9]{64}|generation|digest|PRIVATE/);
+});
+
+test('composition expires with world lease and delayed old response cannot restore complete', async () => {
+  const h = compositionHarness();
+  await h.read(compositionEnvelope());
+  h.advance(5001);
+  assert.equal(h.composition(), null);
+  assert.equal(h.worldNodes[0].dataset.compositionState, undefined);
+  await h.read(compositionEnvelope());
+  const old = h.startPoll();
+  await h.read(compositionEnvelope('partial'));
+  old.request.resolve({busy: false, worldObservations: compositionEnvelope()}); await old.task;
+  assert.equal(h.composition().status, 'partial');
+});
+
+test('composition requires the same retained execution revision shown by the card', async () => {
+  const h = compositionHarness();
+  const envelope = compositionEnvelope(); envelope.items[0].composition.revisionId = '8'.repeat(64);
+  await h.read(envelope);
+  assert.equal(h.composition(), null);
+  assert.equal(h.value(), 'unavailable');
+  await h.read(compositionEnvelope());
+  h.current().runSnapshots.runs[0].execution = {status: 'unconfirmed'};
+  h.run('updateRunWorldObservationLines()');
+  assert.equal(h.composition(), null);
+});
+
+test('closing a world removes aggregate and effective claims with no DOM replacement', async () => {
+  const h = compositionHarness();
+  await h.read(compositionEnvelope());
+  const node = h.worldNodes[0];
+  const closed = compositionEnvelope('unavailable', 'unavailable');
+  Object.assign(closed.items[0], {state: 'closed', worldSessionId: null, serverConfig: serverConfigSummary('unavailable')});
+  closed.items[0].appliedResources = {status: 'unavailable', generation: null, selectedInputs: inputSummary('unavailable'),
+    effectiveResources: effectiveSummary('unavailable')};
+  await h.poll(closed);
+  assert.equal(h.value(), 'closed');
+  assert.equal(h.composition().status, 'unavailable');
+  assert.equal(h.effective(), null);
+  assert.equal(h.worldNodes[0], node);
+  assert.doesNotMatch(node.textContent, /подтверждён|1234/);
+});
+
+test('composition and effective resource labels translate without raw identities in all locales', async () => {
+  const h = compositionHarness();
+  try {
+    for (const code of i18n.languages.map(item => item.code)) {
+      for (const status of ['complete', 'partial', 'unavailable']) {
+        await h.read(compositionEnvelope(status, status === 'partial' ? 'partial' : 'observed'), {language: code});
+        const text = h.worldNodes[0].textContent;
+        assert.ok(text.length > 0);
+        assert.doesNotMatch(text, /\{count\}|[5-9]{64}|generation|digest/);
+        if (code !== 'ru') assert.doesNotMatch(text, /[А-Яа-яЁё]/, code);
+      }
+    }
+  } finally {i18n.setLanguage('ru');}
+});

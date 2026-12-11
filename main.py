@@ -378,6 +378,14 @@ class App:
                     )
 
     def _configuration_outcome(self, outcome):
+        if outcome.get("kind") == "selected-config" and outcome.get("status") == "retained":
+            self.experience.notify(
+                system_messages.translate(
+                    "Изменённые настройки запуска сохранены в папке сборки: .blockharbor-config-backups.",
+                    localization.current(self.store),
+                ),
+                "info",
+            )
         if outcome.get("status") == "conflict":
             self.experience.notify(
                 "Сохранены разные варианты общих настроек NeoForge. "

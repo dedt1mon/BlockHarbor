@@ -343,7 +343,7 @@ class RunSnapshots:
                 "sharedInputs": "explicit-shared-inputs-v1",
                 "sharedDatapacks": "explicit-global-datapack-zips-v1",
                 "guestPreparation": "durable-local-v1",
-                "worldObservation": "neoforge-local-world-v4",
+                "worldObservation": "neoforge-local-world-v5",
                 "shareable": False, "compatibility": "unconfirmed",
                 "runs": sorted(rows, key=lambda row: (row["profile"], row["slot"], row["runId"]))}
 

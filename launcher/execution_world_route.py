@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import base64
 import io
 import os
 from pathlib import Path
@@ -31,15 +32,24 @@ PROVENANCE_POLICY = "neoforge-local-world-v3"
 FORMAT = "BlockHarborExecutionWorld/4"
 REPORT_FORMAT = "BlockHarborWorldObservation/4"
 SERVER_CONFIG_POLICY = "neoforge-local-world-v4"
-POLICY = SERVER_CONFIG_POLICY
-PROVENANCE_POLICIES = frozenset({PROVENANCE_POLICY, SERVER_CONFIG_POLICY})
+EFFECTIVE_FORMAT = "BlockHarborExecutionWorld/5"
+EFFECTIVE_REPORT_FORMAT = "BlockHarborWorldObservation/5"
+EFFECTIVE_POLICY = "neoforge-local-world-v5"
+POLICY = EFFECTIVE_POLICY
+SERVER_CONFIG_POLICIES = frozenset({SERVER_CONFIG_POLICY, EFFECTIVE_POLICY})
+PROVENANCE_POLICIES = frozenset({PROVENANCE_POLICY, *SERVER_CONFIG_POLICIES})
 _DESCRIPTOR_FORMATS = {LEGACY_POLICY: LEGACY_FORMAT, RESOURCE_POLICY: RESOURCE_FORMAT,
-                       PROVENANCE_POLICY: PROVENANCE_FORMAT, SERVER_CONFIG_POLICY: FORMAT}
+                       PROVENANCE_POLICY: PROVENANCE_FORMAT, SERVER_CONFIG_POLICY: FORMAT, EFFECTIVE_POLICY: EFFECTIVE_FORMAT}
 _REPORT_FORMATS = {LEGACY_POLICY: LEGACY_REPORT_FORMAT, RESOURCE_POLICY: RESOURCE_REPORT_FORMAT,
-                   PROVENANCE_POLICY: PROVENANCE_REPORT_FORMAT, SERVER_CONFIG_POLICY: REPORT_FORMAT}
+                   PROVENANCE_POLICY: PROVENANCE_REPORT_FORMAT, SERVER_CONFIG_POLICY: REPORT_FORMAT, EFFECTIVE_POLICY: EFFECTIVE_REPORT_FORMAT}
 AGENT = "a/world-observer.jar"
 CONFIG = "a/world-observer.conf"
 REPORT = "world-observation.json"
+SOURCES = "a/resource-sources.conf"
+SOURCES_SOURCE = "generated/resource-sources.conf"
+MAX_SOURCES = 1024 * 1024
+MAX_SOURCE_COUNT = 4096
+MAX_SOURCE_ARCHIVE = 256 * 1024**2
 AGENT_SOURCE = "bundled/execution/blockharbor-world-observer.jar"
 CONFIG_SOURCE = "generated/world-observer.conf"
 PRODUCER = "libraries/net/neoforged/neoforge/21.1.267/neoforge-21.1.267-universal.jar"
@@ -65,6 +75,7 @@ _INFO_FIELDS = {"policy", "agent", "configuration", "report", "producer", "produ
                 "slot", "snapshotId"}
 _DATAPACK_FIELDS = {"datapackAgentSha256", "datapackConfigSha256"}
 _SERVER_CONFIG_FIELDS = {"fmlLoader", "fmlLoaderSha256"}
+_EFFECTIVE_FIELDS = {"resourceSources", "resourceSourcesSha256"}
 _CLIENTS = (("client", "clientSha256", CLIENT), ("clientSrg", "clientSrgSha256", CLIENT_SRG),
             ("clientExtra", "clientExtraSha256", CLIENT_EXTRA))
 _ROW_FIELDS = {"path", "sourcePath", "kind", "size", "sha256", "sha512"}
@@ -169,17 +180,21 @@ def _config(directory, info, nonce):
     if info["policy"] in PROVENANCE_POLICIES:
         value += ("\ndatapackAgentSHA=" + (info["datapackAgentSha256"] or "none")
                   + "\ndatapackConfigSHA=" + (info["datapackConfigSha256"] or "none"))
-    if info["policy"] == SERVER_CONFIG_POLICY:
+    if info["policy"] in SERVER_CONFIG_POLICIES:
         value += ("\nfml=" + mods._encode(inputs / info["fmlLoader"])
                   + "\nfmlSHA=" + info["fmlLoaderSha256"])
+    if info["policy"] == EFFECTIVE_POLICY:
+        value += ("\nresourceSources=" + mods._encode(inputs / info["resourceSources"])
+                  + "\nresourceSourcesSHA=" + info["resourceSourcesSha256"])
     return (value + "\n").encode("ascii")
 
 
 def _info(info):
     provenance = isinstance(info, dict) and isinstance(info.get("policy"), str) and info["policy"] in PROVENANCE_POLICIES
-    server = isinstance(info, dict) and info.get("policy") == SERVER_CONFIG_POLICY
+    server = isinstance(info, dict) and isinstance(info.get("policy"), str) and info.get("policy") in SERVER_CONFIG_POLICIES
+    effective = isinstance(info, dict) and info.get("policy") == EFFECTIVE_POLICY
     if (not isinstance(info, dict) or set(info) != _INFO_FIELDS | (_DATAPACK_FIELDS if provenance else set())
-            | (_SERVER_CONFIG_FIELDS if server else set())
+            | (_SERVER_CONFIG_FIELDS if server else set()) | (_EFFECTIVE_FIELDS if effective else set())
             or not isinstance(info["policy"], str) or info["policy"] not in _DESCRIPTOR_FORMATS
             or info["agent"] != AGENT or info["configuration"] != CONFIG
             or info["report"] != REPORT or info["producerSha256"] != PRODUCER_SHA256
@@ -199,6 +214,9 @@ def _info(info):
             or not re.fullmatch(r"j/[0-9]{4}/loader-4\.0\.45\.jar", info["fmlLoader"])
             or info["fmlLoaderSha256"] != mods.LOADER_SHA256):
         raise _error()
+    if effective and (info["resourceSources"] != SOURCES or not isinstance(info["resourceSourcesSha256"], str)
+            or not _HASH.fullmatch(info["resourceSourcesSha256"])):
+        raise _error()
     return info
 
 
@@ -206,7 +224,7 @@ def decode_config(directory, raw, info):
     _info(info)
     try:
         lines = raw.decode("ascii").split("\n")
-        length = 20 if info["policy"] == SERVER_CONFIG_POLICY else 18 if info["policy"] in PROVENANCE_POLICIES else 16
+        length = 22 if info["policy"] == EFFECTIVE_POLICY else 20 if info["policy"] in SERVER_CONFIG_POLICIES else 18 if info["policy"] in PROVENANCE_POLICIES else 16
         if len(lines) != length or not lines[5].startswith("nonce="):
             raise _error()
         nonce = lines[5][len("nonce="):]
@@ -226,10 +244,15 @@ class WorldPlan:
     agent: bytes = field(repr=False)
     config: bytes = field(repr=False)
     _parents: tuple = field(repr=False)
+    sources: bytes = field(default=b"", repr=False)
 
     @property
     def byte_count(self):
-        return len(self.agent) + len(self.config)
+        return len(self.agent) + len(self.config) + len(self.sources)
+
+    @property
+    def file_count(self):
+        return 3 if self.sources else 2
 
     @property
     def manifest(self):
@@ -242,7 +265,9 @@ class WorldPlan:
         rows = []
         for name, source, kind, raw in (
                 (AGENT, AGENT_SOURCE, "world-observer-agent", self.agent),
-                (CONFIG, CONFIG_SOURCE, "world-observer-config", self.config)):
+                (CONFIG, CONFIG_SOURCE, "world-observer-config", self.config),
+                *(((SOURCES, SOURCES_SOURCE, "world-resource-sources", self.sources),) if self.sources else ())):
+
             lifecycle.check()
             _write(_path(self.inputs, name, create=True), raw)
             rows.append({"path": name, "sourcePath": source, "kind": kind, "size": len(raw),
@@ -262,6 +287,39 @@ class WorldPlan:
         if config != self.config:
             raise _error()
         decode_config(self.inputs.parent, config, self._manifest)
+        if self.sources:
+            raw, _ = _bytes(self.inputs / SOURCES, MAX_SOURCES)
+            if raw != self.sources:
+                raise _error()
+
+
+class _SourceInventoryLimit(ValueError):
+    """Ordinary optional-source capacity, distinct from malformed authority."""
+
+
+def _source_authority(rows):
+    selected = sorted((row for row in rows if isinstance(row.get("path"), str)
+                       and row["path"].startswith(("m/", "j/", "l/")) and row["path"].endswith(".jar")),
+                      key=lambda row: row["path"])
+    if not selected:
+        raise _error()
+    exceeds = len(selected) > MAX_SOURCE_COUNT
+    lines = ["BlockHarborResourceSources/1"]
+    seen = set()
+    for row in selected:
+        name = row["path"]
+        if (name in seen or len(name) > 512 or type(row.get("size")) is not int
+                or not 0 < row["size"]
+                or not isinstance(row.get("sha256"), str) or not _HASH.fullmatch(row["sha256"])):
+            raise _error()
+        run_manifest._path(name)
+        exceeds |= row["size"] > MAX_SOURCE_ARCHIVE
+        seen.add(name)
+        lines.append(base64.b64encode(name.encode("utf-8")).decode("ascii") + "|" + str(row["size"]) + "|" + row["sha256"])
+    result = ("\n".join(lines) + "\n").encode("ascii")
+    if exceeds or len(result) > MAX_SOURCES:
+        raise _SourceInventoryLimit("Effective resource source inventory exceeds its optional bounds")
+    return result
 
 
 def plan(capability, inputs, command, rows):
@@ -274,12 +332,12 @@ def plan(capability, inputs, command, rows):
     inputs = Path(inputs).absolute()
     producer = _selected(rows, PRODUCER)
     clients = [(name, digest, _selected(rows, source)) for name, digest, source in _CLIENTS]
-    fml = _selected(rows, mods.LOADER) if POLICY == SERVER_CONFIG_POLICY else None
+    fml = _selected(rows, mods.LOADER) if POLICY in SERVER_CONFIG_POLICIES else None
     if (producer is None or producer["sha256"] != PRODUCER_SHA256 or producer["size"] != PRODUCER_SIZE
             or any(row is None or not 0 < row["size"] <= MAX_CLIENT for _, _, row in clients)
             or sum(row["size"] for _, _, row in clients) > MAX_CLIENT):
         return None
-    if POLICY == SERVER_CONFIG_POLICY and (fml is None or fml["sha256"] != mods.LOADER_SHA256
+    if POLICY in SERVER_CONFIG_POLICIES and (fml is None or fml["sha256"] != mods.LOADER_SHA256
             or not 0 < fml["size"] <= MAX_FML):
         return None
     for row, maximum in ((producer, PRODUCER_SIZE), *((row, MAX_CLIENT) for _, _, row in clients)):
@@ -305,7 +363,14 @@ def plan(capability, inputs, command, rows):
         return None
     if os.path.lexists(inputs.parent / REPORT) or os.path.lexists(inputs.parent / (REPORT + ".tmp")):
         raise _error()
-    info = {"policy": POLICY, "agent": AGENT, "configuration": CONFIG, "report": REPORT,
+    policy, sources = POLICY, b""
+    if policy == EFFECTIVE_POLICY:
+        try:
+            sources = _source_authority(rows)
+            _windows_file(inputs / SOURCES)
+        except (_SourceInventoryLimit, UnsupportedExecutionRevision):
+            policy, sources = SERVER_CONFIG_POLICY, b""
+    info = {"policy": policy, "agent": AGENT, "configuration": CONFIG, "report": REPORT,
             "producer": producer["path"], "producerSha256": PRODUCER_SHA256,
             "producerClassSha256": PRODUCER_CLASS_SHA256,
             "runId": capability.run_id, "profileId": capability.profile_id,
@@ -324,10 +389,12 @@ def plan(capability, inputs, command, rows):
         present = all(row is not None for row in pair)
         info.update(datapackAgentSha256=pair[0]["sha256"] if present else None,
                     datapackConfigSha256=pair[1]["sha256"] if present else None)
-    if info["policy"] == SERVER_CONFIG_POLICY:
+    if info["policy"] in SERVER_CONFIG_POLICIES:
         info.update(fmlLoader=fml["path"], fmlLoaderSha256=fml["sha256"])
     for name, digest, row in clients:
         info.update({name: row["path"], digest: row["sha256"]})
+    if sources:
+        info.update(resourceSources=SOURCES, resourceSourcesSha256=hashlib.sha256(sources).hexdigest())
     _info(info)
     config = _config(inputs.parent, info, secrets.token_hex(32))
     if len(config) > MAX_CONFIG:
@@ -335,4 +402,4 @@ def plan(capability, inputs, command, rows):
     agent, _ = _owned_agent()
     selected = (command[0], "-javaagent:" + str(native / AGENT) + "="
                 + mods.OPTIONS_PREFIX + mods._encode(inputs / CONFIG), *command[1:])
-    return WorldPlan(inputs, capability, selected, info, agent, config, _parents(inputs / CONFIG))
+    return WorldPlan(inputs, capability, selected, info, agent, config, _parents(inputs / CONFIG), sources)

@@ -464,6 +464,8 @@ class PreparedRevision:
     _config_plan: object = field(default=None, repr=False, compare=False)
     _world_plan: object = field(default=None, repr=False, compare=False)
     _datapack_plan: object = field(default=None, repr=False, compare=False)
+    _selected_config_plan: object = field(default=None, repr=False, compare=False)
+    _script_plan: object = field(default=None, repr=False, compare=False)
 
     @property
     def manifest(self):
@@ -523,6 +525,8 @@ class PreparedRevision:
                 self.directory, expected_sha256=self.manifest["configurationInputs"]["outputDescriptorSha256"])
         if self._world_plan is not None:
             self._world_plan.verify()
+        if self._selected_config_plan is not None:
+            self._selected_config_plan.verify()
         lifecycle.check()
 
 
@@ -639,7 +643,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
             total += row["size"]
         if java_plan is not None:
             java_plan.recheck_source()
-        mod_plan = config_plan = world_plan = datapack_plan = None
+        mod_plan = config_plan = world_plan = datapack_plan = selected_config_plan = script_plan = None
         if mod_capture is not None and java_plan is not None:
             from . import execution_mod_route, execution_mods
             if (execution_mod_route.eligible(runtime, inputs, command, rows)
@@ -701,20 +705,50 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
                         extra["configurationInputs"] = {**config_plan.manifest,
                                                          "outputDescriptorSha256": output_hash}
                     if observe_world:
+                        from . import execution_script_policy, execution_script_route
+                        script_assessment = execution_script_policy.assess(capability, inputs, rows)
+                        extra["selectedScriptPolicy"] = script_assessment.public
                         from . import execution_world_route
                         world_plan = execution_world_route.plan(capability, inputs, command, rows)
                         if world_plan is not None:
-                            if (len(rows) + 2 > MAX_FILES or sum(row["size"] for row in rows)
+                            if (len(rows) + world_plan.file_count > MAX_FILES or sum(row["size"] for row in rows)
                                     + world_plan.byte_count > MAX_TOTAL):
                                 raise _error("наблюдатель мира превышает лимит ревизии.")
                             if world_plan.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
                                 raise _error("недостаточно места для наблюдателя мира.")
-                            for name in (execution_world_route.AGENT, execution_world_route.CONFIG):
+                            for name in (execution_world_route.AGENT, execution_world_route.CONFIG,
+                                         *((execution_world_route.SOURCES,) if world_plan.manifest["policy"] == execution_world_route.EFFECTIVE_POLICY else ())):
                                 _windows_file(inputs / name)
                             _windows_command(world_plan.command)
                             rows.extend(world_plan.copy())
                             command = world_plan.command
                             extra["worldObservation"] = world_plan.manifest
+                        script_plan = execution_script_route.plan(capability, inputs, command, rows,
+                                                                  assessment=script_assessment)
+                        if script_plan is not None:
+                            if (len(rows) + script_plan.file_count > MAX_FILES or sum(row["size"] for row in rows)
+                                    + script_plan.byte_count > MAX_TOTAL):
+                                raise _error("выбранные скрипты превышают лимит ревизии.")
+                            if script_plan.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
+                                raise _error("недостаточно места для отдельных скриптов.")
+                            _windows_command(script_plan.command)
+                            rows.extend(script_plan.copy())
+                            command = script_plan.command
+                            extra["selectedScriptInputs"] = script_plan.manifest
+                        from . import execution_selected_config_route
+                        selected_config_plan = execution_selected_config_route.plan(
+                            capability, inputs, command, rows, common_active=config_plan is not None,
+                            datapack_inputs=extra.get("datapackInputs"))
+                        if selected_config_plan is not None:
+                            if (len(rows) + selected_config_plan.file_count > MAX_FILES or sum(row["size"] for row in rows)
+                                    + selected_config_plan.byte_count > MAX_TOTAL):
+                                raise _error("выбранные настройки превышают лимит ревизии.")
+                            if selected_config_plan.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
+                                raise _error("недостаточно места для отдельных выбранных настроек.")
+                            _windows_command(selected_config_plan.command)
+                            rows.extend(selected_config_plan.copy())
+                            command = selected_config_plan.command
+                            extra["selectedConfigurationInputs"] = selected_config_plan.manifest
         run_manifest._validate_paths([row["path"] for row in rows])
         scope = "independent-classpath-and-java" if java_plan is not None else "independent-classpath"
         if mod_plan is not None:
@@ -730,7 +764,8 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         _ordinary(record, private=True)
         result = PreparedRevision(directory, command, hashlib.sha256(raw).hexdigest(), raw,
                                   (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino),
-                                  mod_plan, config_plan, world_plan, datapack_plan)
+                                  mod_plan, config_plan, world_plan, datapack_plan,
+                                  selected_config_plan, script_plan)
         result.verify()
         return result
     except BaseException:

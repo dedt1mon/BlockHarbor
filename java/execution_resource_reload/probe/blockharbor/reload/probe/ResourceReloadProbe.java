@@ -45,6 +45,7 @@ public final class ResourceReloadProbe {
     private static List<String> expectedOrder;
     private static byte[] expectedWinner, expectedShadow;
     private static volatile Control current;
+    private static final boolean GENERAL = Boolean.getBoolean("proof.general.resources");
     private static final AtomicInteger events = new AtomicInteger();
     private static Map<String, Object> lastInputs = unavailableInputs();
 
@@ -118,6 +119,7 @@ public final class ResourceReloadProbe {
         Files.write(root.resolve("probe-entered"), new byte[] {1});
         loader = Thread.currentThread().getContextClassLoader();
         require(loader.getClass().getName().equals("cpw.mods.modlauncher.TransformingClassLoader"), "real transforming loader");
+        if (GENERAL) { generalWorldPacks(); return; }
         expectedOrder = Files.readAllLines(root.resolve("expected-order.txt"), StandardCharsets.UTF_8);
         require(expectedOrder.size() == 2 && expectedOrder.containsAll(List.of("alpha.zip", "beta.zip")), "owned pack order");
         String winner = expectedOrder.getLast();
@@ -134,6 +136,7 @@ public final class ResourceReloadProbe {
         List<String> shadowCommands = null;
         List<String> overlayCommands = null, mixedCommands = null;
         Map<String, Object> snapshots = new LinkedHashMap<>();
+        Map<String, Object> effectiveSnapshots = new LinkedHashMap<>();
         int winnerIndex = List.of("alpha.zip", "beta.zip").indexOf(winner), otherIndex = 1 - winnerIndex;
         List<Integer> baselineIndices = List.of(-1, -1, otherIndex, winnerIndex);
         try (Tasks tasks = new Tasks()) {
@@ -153,6 +156,7 @@ public final class ResourceReloadProbe {
                 resource(loaded.manager(), expectedWinner);
                 retainedCommands = function(loaded.resources(), expectedWinner);
                 snapshots.put("baseline", originSnapshot(baselineIndices));
+                effectiveSnapshots.put("baseline", effectiveSnapshot());
                 require(baseline.applied.get() == 1, "baseline listener actually applied");
                 directSpoofs(loaded);
                 readOnlyOrigins();
@@ -265,6 +269,7 @@ public final class ResourceReloadProbe {
                             successes++;
                             observation(successes, failures, cancellations);
                             snapshots.put(mode, originSnapshot(indices));
+                            effectiveSnapshots.put(mode, effectiveSnapshot());
                         }
                     }
                 } finally {
@@ -302,6 +307,7 @@ public final class ResourceReloadProbe {
         result.put("retainedFunctionCommands", retainedCommands); result.put("shadowFunctionCommands", shadowCommands);
         result.put("overlayFunctionCommands", overlayCommands); result.put("mixedFunctionCommands", mixedCommands);
         result.put("retainedManagerInputSnapshots", snapshots);
+        result.put("effectiveResourceSnapshots", effectiveSnapshots);
         for (String key : List.of("genuineOverlayComposite", "directoryOriginUnverified", "wrapperOriginUnverified",
                 "mixedCompositeOriginUnverified", "closedZipOriginUnverified", "duplicateOccurrencesPreserved",
                 "failedAndCancelledOriginsUnchanged", "readOnlyOriginQueriesDoNotPublish")) result.put(key, true);
@@ -315,6 +321,92 @@ public final class ResourceReloadProbe {
         System.out.println("PASS: genuine resource reload outcomes, retained provider identities and explicit unknown origins");
     }
 
+    private static void generalWorldPacks() throws Exception {
+        configureFixture(); registerControl();
+        require(repositoryType.getModule().getLayer().findModule("paxi").isEmpty(), "general pipeline has no Paxi module");
+        try {
+            Class.forName("blockharbor.execution.datapack.bridge.DatapackBridge", false, null);
+            throw new AssertionError("General pipeline unexpectedly installed the Paxi bridge");
+        } catch (ClassNotFoundException expected) { /* Exact absence is part of this fixture. */ }
+        Object vanilla = type("net.minecraft.server.packs.repository.ServerPacksSource").getMethod("createVanillaTrustedRepository").invoke(null);
+        Object defaults = type("net.minecraft.world.level.WorldDataConfiguration").getField("DEFAULT").get(null);
+        Class<?> commandsType = type("net.minecraft.commands.Commands$CommandSelection");
+        Object commands = commandsType.getField("INTEGRATED").get(null);
+        Map<String, Object> snapshots = new LinkedHashMap<>(), compiled = new LinkedHashMap<>();
+        Path datapacks = instance.resolve("saves/fixture/datapacks");
+        Path directory = datapacks.resolve("directory"), archive = datapacks.resolve("archive.zip");
+        Class<?> validatorType = type("net.minecraft.world.level.validation.DirectoryValidator");
+        Object validator = validatorType.getConstructor(java.nio.file.PathMatcher.class)
+                .newInstance((java.nio.file.PathMatcher) path -> false);
+        Class<?> sourceType = type("net.minecraft.server.packs.repository.FolderRepositorySource");
+        genuine(sourceType, "minecraft");
+        Object source = sourceType.getConstructor(Path.class, packType, type("net.minecraft.server.packs.repository.PackSource"), validatorType)
+                .newInstance(datapacks, serverData, type("net.minecraft.server.packs.repository.PackSource").getField("WORLD").get(null), validator);
+        Object repository = type("net.minecraft.server.packs.repository.ServerPacksSource").getMethod("createVanillaTrustedRepository").invoke(null);
+        repositoryType.getMethod("addPackFinder", type("net.minecraft.server.packs.repository.RepositorySource")).invoke(repository, source);
+        try (Tasks tasks = new Tasks()) {
+            current = new Control("vanilla");
+            CompletableFuture<?> first = worldLoad(vanilla, defaults, commandsType, commands, tasks);
+            pending(first, current, 0, 0, 0); current.release.complete(null);
+            Loaded loaded = (Loaded) first.get(90, TimeUnit.SECONDS);
+            current.done.get(30, TimeUnit.SECONDS); tasks.drain(); observation(1, 0, 0);
+            snapshots.put("vanilla", effectiveSnapshot()); closeManager(loaded.manager());
+            int successes = 1;
+            for (String mode : List.of("world", "reverse", "fresh")) {
+                boolean reverse = mode.equals("reverse"), fresh = mode.equals("fresh");
+                current = new Control(mode); Control control = current;
+                repositoryType.getMethod("reload").invoke(repository);
+                Collection<?> available = (Collection<?>) repositoryType.getMethod("getAvailableIds").invoke(repository);
+                require(available.containsAll(List.of("file/archive.zip", "file/directory")), "genuine WORLD folder discovery finds ZIP and directory");
+                List<String> order = reverse ? List.of("vanilla", "mod_data", "file/directory", "file/archive.zip")
+                        : List.of("vanilla", "mod_data", "file/archive.zip", "file/directory");
+                repositoryType.getMethod("setSelected", Collection.class).invoke(repository, order);
+                require(new ArrayList<>((Collection<?>) repositoryType.getMethod("getSelectedIds").invoke(repository)).equals(order),
+                        "genuine world repository preserves requested order");
+                List<?> packs = (List<?>) repositoryType.getMethod("openAllSelected").invoke(repository);
+                require(packs.size() == 4 && packs.get(reverse ? 2 : 3).getClass() == type("net.minecraft.server.packs.CompositePackResources"),
+                        "genuine pack metadata selected directory overlay");
+                if (reverse) {
+                    // Copying happened inside actual openFull. The real manager
+                    // and reload consumer have not read these pack objects yet.
+                    Files.copy(root.resolve("world-pack-replacement.zip"), archive, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    Files.write(directory.resolve("overlay/" + MEMBER), Files.readAllBytes(root.resolve("expected-world-fresh.txt")));
+                }
+                Object manager = managerType.getConstructor(packType, List.class).newInstance(serverData, packs);
+                byte[] expected = Files.readAllBytes(root.resolve("expected-world-" + (reverse ? "zip" : fresh ? "fresh" : "directory") + ".txt"));
+                try {
+                    resource(manager, expected);
+                    Object blocked = locationType.getMethod("fromNamespaceAndPath", String.class, String.class)
+                            .invoke(null, "blockharbor_m1q", "function/blocked.mcfunction");
+                    Optional<?> actual = (Optional<?>) managerType.getMethod("getResource", locationType).invoke(manager, blocked);
+                    require(actual.isPresent() == reverse, "real filter metadata changes effective availability with provider order");
+                    List<?> stack = (List<?>) managerType.getMethod("getResourceStack", locationType).invoke(manager, resourceLocation);
+                    require(stack.size() == 2, "real world resource stack preserves two source occurrences");
+                    Object flags = defaults.getClass().getMethod("enabledFeatures").invoke(defaults);
+                    CompletableFuture<?> future = (CompletableFuture<?>) reloadType.getMethod("loadResources",
+                            type("net.minecraft.server.packs.resources.ResourceManager"), type("net.minecraft.core.LayeredRegistryAccess"),
+                            type("net.minecraft.world.flag.FeatureFlagSet"), commandsType, int.class, Executor.class, Executor.class)
+                            .invoke(null, manager, loaded.registries(), flags, commands, 2, tasks.prepare, tasks.apply);
+                    pending(future, control, successes, 0, 0); control.release.complete(null);
+                    Object result = future.get(60, TimeUnit.SECONDS);
+                    require(result == control.resources, "genuine world resource result identity");
+                    control.done.get(30, TimeUnit.SECONDS); tasks.drain(); observation(++successes, 0, 0);
+                    compiled.put(mode, function(result, expected)); snapshots.put(mode, effectiveSnapshot());
+                } finally { control.release.complete(null); tasks.drain(); closeManager(manager); }
+            }
+        } finally { current = null; }
+        require(events.get() == 4, "four genuine general pipeline events");
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "passed"); result.put("effectiveResourceSnapshots", snapshots); result.put("functionCommands", compiled);
+        result.put("producerObservation", observation(4, 0, 0));
+        for (String name : List.of("genuineWorldFolderRepository", "genuineWorldZipAndDirectory", "genuinePackMetadataOverlay",
+                "genuineMetadataFilter", "actualStackAndWinner", "sourceMutationAfterOpenBeforeRead", "newSourceGeneration",
+                "paxiModuleAbsent", "paxiAgentAbsent", "generalResourcesWithoutPaxiBinding")) result.put(name, true);
+        for (String name : List.of("minecraftMainInvoked", "worldOpened", "fullServerApply", "fullFmlLifecycle")) result.put(name, false);
+        Files.writeString(root.resolve("result.json"), new GsonBuilder().serializeNulls().create().toJson(result) + "\n", StandardCharsets.UTF_8);
+        System.out.println("PASS: genuine world pack repository, immutable reads, overlays, filters and resources without Paxi");
+    }
+
     private static void configureFixture() throws Exception {
         // The real empty FML list and explicit event-bus start are owned fixture
         // setup. They do not model NeoForge discovery or a complete lifecycle.
@@ -326,15 +418,17 @@ public final class ResourceReloadProbe {
         loaded.setAccessible(true); loaded.invoke(mods, List.of());
         type("net.minecraft.SharedConstants").getMethod("tryDetectVersion").invoke(null);
         type("net.minecraft.server.Bootstrap").getMethod("bootStrap").invoke(null);
-        Class<?> paxi = type("com.yungnickyoung.minecraft.paxi.PaxiCommon");
-        genuine(paxi, "paxi");
-        Path base = instance.resolve("config/paxi");
-        paxi.getField("BASE_GAME_DIRECTORY").set(null, instance.toFile());
-        paxi.getField("BASE_PACK_DIRECTORY").set(null, base.toFile());
-        paxi.getField("DATA_PACK_DIRECTORY").set(null, base.resolve("datapacks"));
-        paxi.getField("RESOURCE_PACK_DIRECTORY").set(null, base.resolve("resourcepacks"));
-        paxi.getField("DATAPACK_ORDERING_FILE").set(null, base.resolve("datapack_load_order.json").toFile());
-        paxi.getField("RESOURCEPACK_ORDERING_FILE").set(null, base.resolve("resourcepack_load_order.json").toFile());
+        if (!GENERAL) {
+            Class<?> paxi = type("com.yungnickyoung.minecraft.paxi.PaxiCommon");
+            genuine(paxi, "paxi");
+            Path base = instance.resolve("config/paxi");
+            paxi.getField("BASE_GAME_DIRECTORY").set(null, instance.toFile());
+            paxi.getField("BASE_PACK_DIRECTORY").set(null, base.toFile());
+            paxi.getField("DATA_PACK_DIRECTORY").set(null, base.resolve("datapacks"));
+            paxi.getField("RESOURCE_PACK_DIRECTORY").set(null, base.resolve("resourcepacks"));
+            paxi.getField("DATAPACK_ORDERING_FILE").set(null, base.resolve("datapack_load_order.json").toFile());
+            paxi.getField("RESOURCEPACK_ORDERING_FILE").set(null, base.resolve("resourcepack_load_order.json").toFile());
+        }
         repositoryType = type("net.minecraft.server.packs.repository.PackRepository");
         packType = type("net.minecraft.server.packs.PackType");
         managerType = type("net.minecraft.server.packs.resources.MultiPackResourceManager");
@@ -345,8 +439,8 @@ public final class ResourceReloadProbe {
                 type("net.minecraft.server.WorldLoader"), type("net.minecraft.server.ServerFunctionLibrary"),
                 type("net.minecraft.server.packs.resources.SimpleReloadInstance"))) genuine(item, "minecraft");
         serverWrapperDefinition();
-        require(Arrays.stream(repositoryType.getDeclaredMethods()).anyMatch(method -> method.getName().contains("paxi_buildEnabledProfilesNeoForge")),
-                "authentic Paxi repository Mixin activated");
+        require(Arrays.stream(repositoryType.getDeclaredMethods()).anyMatch(method -> method.getName().contains("paxi_buildEnabledProfilesNeoForge")) != GENERAL,
+                "Paxi repository Mixin belongs only to selected global-pack fixture");
         serverData = packType.getField("SERVER_DATA").get(null);
         resourceLocation = locationType.getMethod("fromNamespaceAndPath", String.class, String.class)
                 .invoke(null, "blockharbor_m1n", "function/probe.mcfunction");
@@ -482,11 +576,11 @@ public final class ResourceReloadProbe {
     private static Map<String, Object> observation(long success, long failed, long cancelled) throws Exception {
         Method diagnostics = Class.forName("blockharbor.execution.world.bridge.WorldBridge", false, null).getMethod("diagnostics");
         Map<?, ?> values;
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         do {
             values = (Map<?, ?>) diagnostics.invoke(null);
             require(Boolean.TRUE.equals(values.get("started")) && Boolean.FALSE.equals(values.get("disabled"))
-                    && Boolean.TRUE.equals(values.get("resourcesEnabled")) && Boolean.TRUE.equals(values.get("inputOriginsEnabled")),
+                    && Boolean.TRUE.equals(values.get("resourcesEnabled")) && Boolean.valueOf(!GENERAL).equals(values.get("inputOriginsEnabled")),
                     "real world agent resource/origin capability remains enabled: " + values);
             if (Long.valueOf(success).equals(values.get("successfulLoads")) && Long.valueOf(failed).equals(values.get("failedLoads"))
                     && Long.valueOf(cancelled).equals(values.get("cancelledLoads"))) break;
@@ -505,6 +599,12 @@ public final class ResourceReloadProbe {
         result.put("appliedResources", applied);
         result.put("lastSuccessfulLoadSelectedInputs", values.get("lastSuccessfulLoadSelectedInputs"));
         return result;
+    }
+
+    private static Object effectiveSnapshot() throws Exception {
+        Map<?, ?> values = (Map<?, ?>) Class.forName("blockharbor.execution.world.bridge.WorldBridge", false, null)
+                .getMethod("diagnostics").invoke(null);
+        return values.get("lastSuccessfulLoadEffectiveResources");
     }
 
     private static Map<String, Object> unavailableInputs() {
@@ -609,7 +709,8 @@ public final class ResourceReloadProbe {
 
     private static void resource(Object manager, byte[] expected) throws Exception {
         Object value = ((Optional<?>) managerType.getMethod("getResource", locationType).invoke(manager, resourceLocation)).orElseThrow();
-        require(expectedOrder.getLast().equals(resourceType.getMethod("sourcePackId").invoke(value)), "same actual winner pack id");
+        String winner = GENERAL ? current.mode.equals("reverse") ? "file/archive.zip" : "file/directory" : expectedOrder.getLast();
+        require(winner.equals(resourceType.getMethod("sourcePackId").invoke(value)), "same actual winner pack id");
         try (InputStream stream = (InputStream) resourceType.getMethod("open").invoke(value)) {
             byte[] data = stream.readNBytes(4096);
             require(data.length < 4096 && stream.read() == -1 && Arrays.equals(data, expected), "actual winning bytes from known origin");

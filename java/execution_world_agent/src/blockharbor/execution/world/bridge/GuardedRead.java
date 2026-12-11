@@ -63,6 +63,13 @@ final class GuardedRead implements AutoCloseable {
         if (!channel.isOpen() || channel.size() != before.size() || !same(before, after, windowsGuard)) throw changed();
     }
 
+    void verifyRetainedHandle() throws Exception {
+        // The supported Windows handle itself denies writes and replacement.
+        // Parent/directory identities are checked separately by the content store.
+        if (!channel.isOpen()) throw changed();
+        if (!windowsGuard) verifyUnchanged();
+    }
+
     static boolean same(BasicFileAttributes left, BasicFileAttributes right, boolean guardedWindows) {
         if (left.size() != right.size() || !left.lastModifiedTime().equals(right.lastModifiedTime())
                 || !left.creationTime().equals(right.creationTime())) return false;

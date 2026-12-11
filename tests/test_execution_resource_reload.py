@@ -43,6 +43,7 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                     "overlay": {"status": "observed", "indices": [-1, -1, 1, 0]},
                     "mixed": {"status": "observed", "indices": [-1, -1, 1, -1, 1, -1, -1, -1]},
                     "closed": {"status": "observed", "indices": [-1, -1, -1, -1]}},
+                "effectiveResourceSnapshots": ResourceReloadEvidenceTests.effective_evidence(),
                 "genuineOverlayComposite": True, "directoryOriginUnverified": True, "wrapperOriginUnverified": True,
                 "mixedCompositeOriginUnverified": True, "closedZipOriginUnverified": True,
                 "duplicateOccurrencesPreserved": True, "failedAndCancelledOriginsUnchanged": True, "readOnlyOriginQueriesDoNotPublish": True,
@@ -54,6 +55,15 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                 "serverConfigConsumer": ResourceReloadEvidenceTests.server_evidence(),
                 "minecraftMainInvoked": False, "worldOpened": False, "fullServerApply": False,
                 "fullFmlLifecycle": False, "emptyMinecraftStubs": False}
+
+    @staticmethod
+    def effective_evidence():
+        value = {mode: {"status": "partial" if mode == "mixed" else "observed", "digest": str(index + 1) * 64,
+                        "resourceCount": 0 if mode == "mixed" else 1001, "stackCount": 0 if mode == "mixed" else 1002,
+                        "providerCount": 8 if mode == "mixed" else 4, "unknownProviders": int(mode == "mixed")}
+                 for index, mode in enumerate(("baseline", "shadow", "overlay", "mixed"))}
+        value["closed"] = dict(value["shadow"])
+        return value
 
     @staticmethod
     def server_evidence():
@@ -97,15 +107,19 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         for field in ("config", "worldConfig", "order"):
             self.assertNotIn(b"\r", prepared[field].read_bytes())
         self.assertTrue(prepared["config"].read_bytes().startswith(b"BlockHarborExecutionDatapacks/2\n"))
-        self.assertTrue(prepared["worldConfig"].read_bytes().startswith(b"BlockHarborExecutionWorld/4\n"))
+        self.assertTrue(prepared["worldConfig"].read_bytes().startswith(b"BlockHarborExecutionWorld/5\n"))
         world_rows = prepared["worldConfig"].read_bytes().split(b"\n")
-        self.assertEqual(len(world_rows), 20)
+        self.assertEqual(len(world_rows), 22)
         self.assertEqual(world_rows[15], ("datapackAgentSHA=" + hashlib.sha256(prepared["agent"].read_bytes()).hexdigest()).encode("ascii"))
         self.assertEqual(world_rows[16], ("datapackConfigSHA=" + hashlib.sha256(prepared["config"].read_bytes()).hexdigest()).encode("ascii"))
         fml = prepared["mapped"]["loader-4.0.45.jar"]
         self.assertEqual(base64.b64decode(world_rows[17].removeprefix(b"fml=")), str(fml).encode("utf-8"))
         self.assertEqual(world_rows[18], ("fmlSHA=" + hashlib.sha256(fml.read_bytes()).hexdigest()).encode("ascii"))
         self.assertEqual(fml.relative_to(prepared["inputs"]).parts[0], "j")
+        authority = Path(base64.b64decode(world_rows[19].removeprefix(b"resourceSources=")).decode("utf-8"))
+        self.assertEqual(authority, prepared["inputs"] / "a/resource-sources.conf")
+        self.assertEqual(world_rows[20], ("resourceSourcesSHA=" + hashlib.sha256(authority.read_bytes()).hexdigest()).encode("ascii"))
+        self.assertNotIn(b"\r", authority.read_bytes())
         rows = prepared["config"].read_bytes().decode("ascii").splitlines()
         for index, (path, name, count) in enumerate(zip(prepared["packs"], ("alpha", "beta"), (1, 2))):
             with zipfile.ZipFile(path) as archive:
@@ -175,9 +189,11 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
 
     def test_published_world_report_requires_exact_run_and_unavailable_generation(self):
         binding = {"runId": "a" * 32, "profileId": "b" * 32, "slot": 0, "snapshotId": "c" * 64, "nonce": "d" * 64}
-        complete = {"format": "BlockHarborWorldObservation/4", **binding, "pid": 42, "sequence": 1,
+        complete = {"format": "BlockHarborWorldObservation/5", **binding, "pid": 42, "sequence": 1,
                     "state": "unavailable", "worldSessionId": None, "appliedResources": {"status": "unavailable", "generation": None,
-                        "selectedInputs": {"status": "unavailable", "indices": None}},
+                        "selectedInputs": {"status": "unavailable", "indices": None},
+                        "effectiveResources": {"status": "unavailable", "digest": None, "resourceCount": None,
+                                               "stackCount": None, "providerCount": None, "unknownProviders": None}},
                     "serverConfig": {"status": "unavailable", "generation": None, "digest": None}}
         self.assertEqual(reload._world_result(complete, binding), complete)
         for field, altered in (("nonce", "e" * 64), ("pid", True), ("format", "BlockHarborWorldObservation/1"),
@@ -190,6 +206,50 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         complete["appliedResources"]["selectedInputs"] = {"status": "observed", "indices": [-1, -1, 1, 0]}
         with self.assertRaisesRegex(AssertionError, "world/application claim"):
             reload._world_result(complete, binding)
+
+    def test_effective_receipts_require_nonempty_real_resources_and_explicit_unknowns(self):
+        complete = self.effective_evidence()
+        self.assertEqual(reload._effective_snapshots(complete), complete)
+        for mode, field, altered in (("baseline", "resourceCount", 0), ("baseline", "resourceCount", True),
+                                     ("shadow", "unknownProviders", 1), ("mixed", "status", "observed"),
+                                     ("mixed", "resourceCount", 1), ("overlay", "digest", "../bad"),
+                                     ("closed", "digest", "e" * 64), ("baseline", "digest", "2" * 64)):
+            with self.subTest(mode=mode, field=field):
+                value = copy.deepcopy(complete)
+                value[mode][field] = altered
+                with self.assertRaises(AssertionError):
+                    reload._effective_snapshots(value)
+
+    def test_independent_catalog_validation_hashes_actual_bytes_and_unknown_policy(self):
+        directory = self.root / "resources"
+        (directory / "catalogs").mkdir(parents=True)
+        (directory / "blobs").mkdir()
+        content = b"say ACTUAL\n"
+        digest = hashlib.sha256(content).hexdigest()
+        blob = directory / "blobs" / digest
+        blob.write_bytes(content)
+        source = {"provider": 0, "sha256": digest, "size": len(content)}
+        value = {"format": "BlockHarborEffectiveResources/1", "policy": "minecraft-1.21.1-neoforge-21.1.267-server-data-v1",
+                 "providers": [{"kind": "copied-zip", "digest": "b" * 64}],
+                 "resources": [{"key": "owned:function/probe.mcfunction", "stack": [source], "winner": dict(source)}]}
+
+        def publish(catalog):
+            raw = (json.dumps(catalog, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+            hash_value = hashlib.sha256(raw).hexdigest()
+            (directory / "catalogs" / (hash_value + ".json")).write_bytes(raw)
+            return {"status": "observed", "digest": hash_value, "resourceCount": 1, "stackCount": 1, "providerCount": 1, "unknownProviders": 0}
+
+        receipt = publish(value)
+        self.assertEqual(reload._catalog({"root": self.root}, receipt)[2], {digest: content})
+        blob.write_bytes(b"say FORGED\n")
+        with self.assertRaisesRegex(AssertionError, "blob hash/size"):
+            reload._catalog({"root": self.root}, receipt)
+        blob.write_bytes(content)
+        value["providers"][0] = {"kind": "unknown", "digest": None}
+        receipt = publish(value)
+        receipt.update(status="partial", unknownProviders=1)
+        with self.assertRaisesRegex(AssertionError, "Unknown providers"):
+            reload._catalog({"root": self.root}, receipt)
 
     def test_server_consumer_receipt_requires_actual_values_generations_and_explicit_fixture_scope(self):
         complete = self.server_evidence()

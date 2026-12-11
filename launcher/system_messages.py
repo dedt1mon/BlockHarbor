@@ -13,6 +13,17 @@ from __future__ import annotations
 from .presentation_messages import FIXED, reason_text
 
 _CATALOG = {
+    "Изменённые настройки запуска сохранены в папке сборки: .blockharbor-config-backups.": {
+        "en": "Changed launch settings were saved in the instance folder: .blockharbor-config-backups.",
+        "de": "Geänderte Starteinstellungen wurden im Instanzordner gespeichert: .blockharbor-config-backups.",
+        "es": "La configuración modificada se guardó en la carpeta de la instancia: .blockharbor-config-backups.",
+        "fr": "Les paramètres modifiés ont été enregistrés dans le dossier de l’instance : .blockharbor-config-backups.",
+        "pt-BR": "As configurações alteradas foram salvas na pasta da instância: .blockharbor-config-backups.",
+        "pl": "Zmienione ustawienia uruchomienia zapisano w folderze instancji: .blockharbor-config-backups.",
+        "zh-CN": "修改后的启动设置已保存在实例文件夹中：.blockharbor-config-backups。",
+        "ja": "変更した起動設定をインスタンスのフォルダーに保存しました：.blockharbor-config-backups。",
+        "ar": "حُفظت إعدادات التشغيل المعدّلة في مجلد التجميعة: .blockharbor-config-backups."
+    },
     "Не удалось подтвердить наблюдатель мира этого запуска.": {
         "en": "Could not verify the world observer for this launch.",
         "de": "Die Weltbeobachtung für diesen Start konnte nicht bestätigt werden.",

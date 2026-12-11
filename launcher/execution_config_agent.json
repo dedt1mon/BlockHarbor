@@ -2,15 +2,20 @@
   "file": "bundled/execution/blockharbor-config-route.jar",
   "format": "BlockHarborExecutionConfigAgent/1",
   "javaRelease": 21,
-  "sha256": "dde8e830ce798658ab2bf1387c089203b7e781da2e6abc274c4825472c13b986",
-  "sha512": "aad9e7bfc5aaae88ace5db9a3ee75474b05e3aefc6fdf904287439d63a18a022a2d842b8f80190e16d99b6a900bb3e224f9a71ec41c3f9720951433f953ff41e",
-  "size": 43103,
+  "sha256": "2c4c343fd36a11592582b103090b10ebdbd5a13ad887427ca6078d195552fb3e",
+  "sha512": "0827d4c424c510b0da4877442bc4c6e05d5c6c74c51cd3a0866b637236cb386a80d0384b9190b2b5199a07106b423e3832b0f46896064e0139d75b94816521eb",
+  "size": 132118,
   "sourceSha256": {
     "LICENSE": "fb1d7c67a760e58e454ef74bad9e5e7e1cfe1ad396cfbcb6409229e194b9557d",
     "java/execution_config_agent/src/blockharbor/execution/config/ConfigRouteAgent.java": "94ba8d17576fedf65b755e6ad34298ee758b09572339846001562570699ebfcb",
     "java/execution_config_agent/src/blockharbor/execution/config/bridge/ClassPatcher.java": "1ae00c15b39b1f6358603839282380af69c7700f7d3c3dcf1bbd7143c950b620",
-    "java/execution_config_agent/src/blockharbor/execution/config/bridge/ConfigBridge.java": "3f8b09d975465395a01008fb9ecc735fa744adafdb9b20b5011cb350ffa409eb",
+    "java/execution_config_agent/src/blockharbor/execution/config/bridge/ConfigBridge.java": "6caa3f2faddaf4b1eb6c297bbfa5b32bf49a386e45c1f586ad87a40b09651eca",
     "java/execution_config_agent/src/blockharbor/execution/config/bridge/GuardedRead.java": "46f29862218d76025e2f65bab8012b90c1e46af4c63b649f897502844be854ba",
-    "tools/build_execution_config_agent.py": "2f16a69cb26e5ee3715883008173ccb8a7f03179e5b09b3834697ebf7838cdef"
+    "java/execution_config_agent/src/blockharbor/execution/config/bridge/SelectedConfigBridge.java": "e7486db2e19b9d2604efc0c6d0586eeebbbb4ddbb62583e9e8a81a602b2ef021",
+    "java/execution_config_agent/src/blockharbor/execution/config/bridge/SelectedConfigDescriptor.java": "70ecebdf7eeb57fe25c41d4a1dbd6c6d131dcb1df95fa65001f7e007b09249f5",
+    "java/execution_config_agent/src/blockharbor/execution/config/bridge/SelectedConfigOrigins.java": "5235e2cf6e306870037ab6875b03da183eded1d7ec8f29eabee453ab67df1cdc",
+    "java/execution_config_agent/src/blockharbor/execution/config/bridge/SelectedConfigPatcher.java": "e4ba01719025caaf720a204cd1cf51a90624796c070835765feceec5ae3af519",
+    "java/execution_config_agent/src/blockharbor/execution/config/bridge/SelectedConfigValues.java": "3705fa1c9590cf02523b49cb934015002c7871217f303f625dc00b82e175f60d",
+    "tools/build_execution_config_agent.py": "be250041cac1f000aea2f918789c7ba19d19c347fb3f3f5989af7c223d5f1bc1"
   }
 }

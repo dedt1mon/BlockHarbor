@@ -134,6 +134,8 @@ CHECKS = (
     "server-config-busy-does-not-refresh-world-heartbeat",
     "server-config-unchanged-generation-resumes-after-lock-release",
     "server-config-close-and-mutation-under-contention-remain-terminal",
+    "server-fixture-null-only-bounded-snapshot-wait",
+    "server-fixture-deferred-snapshot-wait-resumes-same-generation",
 )
 
 
@@ -597,7 +599,12 @@ def _server_result(value):
                 "baseDigest": _server_digest((False, False, False, "neoforge:default_handler", False)),
                 "correctedDigest": _server_digest((True, False, False, "neoforge:default_handler", True)),
                 "reloadedDigest": _server_digest((False, True, True, "fixture:custom_handler", False)),
-                "generations": generations, "minecraftMainInvoked": False, "worldOpened": False, "serverThreadStarted": False}
+                "generations": generations, "minecraftMainInvoked": False, "worldOpened": False, "serverThreadStarted": False,
+                "snapshotWait": {"lockHeldNullObserved": True, "completedBeforeRelease": False, "nonNullSamples": 1,
+                                 "generationBefore": generations[2], "generationAfter": generations[2]},
+                "snapshotWaitContract": {"nullSamplesBeforeResult": 2, "unavailableAttempts": 1, "digestMismatchAttempts": 1,
+                                         "generationMismatchAttempts": 1, "unexpectedObservedAttempts": 1,
+                                         "nullTimeoutAttempts": 1, "failurePhasePreserved": True}}
     expected.update(dict.fromkeys(("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
                                   "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved",
                                   "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",

@@ -73,7 +73,12 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                  "baseDigest": reload._server_digest((False, False, False, "neoforge:default_handler", False)),
                  "correctedDigest": reload._server_digest((True, False, False, "neoforge:default_handler", True)),
                  "reloadedDigest": reload._server_digest((False, True, True, "fixture:custom_handler", False)),
-                 "generations": [1, 3, 4, 6], "minecraftMainInvoked": False, "worldOpened": False, "serverThreadStarted": False}
+                 "generations": [1, 3, 4, 6], "minecraftMainInvoked": False, "worldOpened": False, "serverThreadStarted": False,
+                 "snapshotWait": {"lockHeldNullObserved": True, "completedBeforeRelease": False, "nonNullSamples": 1,
+                                  "generationBefore": 4, "generationAfter": 4},
+                 "snapshotWaitContract": {"nullSamplesBeforeResult": 2, "unavailableAttempts": 1, "digestMismatchAttempts": 1,
+                                          "generationMismatchAttempts": 1, "unexpectedObservedAttempts": 1,
+                                          "nullTimeoutAttempts": 1, "failurePhasePreserved": True}}
         value.update(dict.fromkeys(("exactServerSpec", "actualFmlPathSelection", "existingWorldOverride", "actualDefaultCorrection",
                                    "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved",
                                    "directCallbackRefused", "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates",
@@ -353,6 +358,35 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
                 mutate(invalid)
                 with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
                     reload._server_result(invalid)
+
+    def test_server_wait_requires_real_null_deferral_and_unchanged_first_non_null_generation(self):
+        complete = self.server_evidence()
+        for field, altered in (("lockHeldNullObserved", False), ("completedBeforeRelease", True),
+                               ("nonNullSamples", 2), ("nonNullSamples", True),
+                               ("generationBefore", 3), ("generationAfter", 6)):
+            with self.subTest(field=field, altered=altered):
+                value = copy.deepcopy(complete)
+                value["snapshotWait"][field] = altered
+                with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+                    reload._server_result(value)
+        complete.pop("snapshotWait")
+        with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+            reload._server_result(complete)
+
+    def test_server_wait_contract_cannot_retry_non_null_states_or_omit_bounded_phase_failure(self):
+        complete = self.server_evidence()
+        for field, altered in (("nullSamplesBeforeResult", 0), ("unavailableAttempts", 2),
+                               ("digestMismatchAttempts", 2), ("generationMismatchAttempts", 2),
+                               ("unexpectedObservedAttempts", 2), ("nullTimeoutAttempts", 0),
+                               ("nullTimeoutAttempts", True), ("failurePhasePreserved", False)):
+            with self.subTest(field=field, altered=altered):
+                value = copy.deepcopy(complete)
+                value["snapshotWaitContract"][field] = altered
+                with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+                    reload._server_result(value)
+        complete.pop("snapshotWaitContract")
+        with self.assertRaisesRegex(AssertionError, "SERVER consumer"):
+            reload._server_result(complete)
 
     def test_sequential_windows_reload_helpers_preserve_existing_shared_runtime_image(self):
         # Exercise the actual eager-mkdir managed-image implementation, not a

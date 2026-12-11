@@ -251,7 +251,11 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
     temporary = None
     try:
         temporary = tempfile.TemporaryDirectory(prefix="bhd-", dir=None if sys.platform == "win32" else output.parent)
-        work = Path(temporary.name).resolve()
+        # _runtime places its pinned image beside work. Own that entire parent
+        # so an earlier consumer's TEMP/runtime-cache is neither reused nor
+        # removed. The short child keeps native Windows paths bounded.
+        work = Path(temporary.name).resolve() / "w"
+        work.mkdir()
         upstream = consumer._upstream(java, work, Path(artifact_cache).absolute(), output.parent / "official-client-processors.log")
         report.update({key: upstream[key] for key in ("upstream", "processed", "classes", "installer")})
         report["discoveryClasses"] = _class_pins(upstream)

@@ -277,6 +277,8 @@ public final class WorldBridge implements ClassFileTransformer {
     private WorldState.Snapshot observation(long now) {
         WorldState.Snapshot basic = state.snapshot();
         WorldState.Binding binding = state.binding();
+        // Keep the factual world binding current for independent observers
+        // even when a config lock defers publication of this world's report.
         resources.world(binding, now);
         selectedConfigWorld(binding);
         if (basic.state().equals("open")) { inputOrigins.health(); effectiveResources.health(); }
@@ -285,12 +287,19 @@ public final class WorldBridge implements ClassFileTransformer {
         ServerConfigState.Snapshot config;
         try {
             config = serverConfigs.snapshot(binding);
+            if (config == null) return null;
             if (!ServerConfigState.valid(config)
                     || !basic.state().equals("open") && !ServerConfigState.UNAVAILABLE.equals(config)) throw invalid();
         } catch (Throwable ignored) {
             serverConfigs.disable("snapshot"); config = ServerConfigState.UNAVAILABLE;
         }
         return new WorldState.Snapshot(basic.state(), basic.worldSessionId(), applied, config);
+    }
+
+    private void publishObservation(WorldState.Snapshot value, long now, boolean force) throws Exception {
+        // A busy genuine config lock defers the whole report without advancing
+        // sequence. The unchanged backend TTL can then expire old evidence.
+        if (value != null) writer.publish(value, now, force);
     }
 
     private void selectedConfigWorld(WorldState.Binding binding) {
@@ -333,7 +342,7 @@ public final class WorldBridge implements ClassFileTransformer {
             synchronized (bridge) {
                 if (bridge.disabled) return;
                 bridge.state.login(connection);
-                long now = System.nanoTime(); bridge.writer.publish(bridge.observation(now), now, true);
+                long now = System.nanoTime(); bridge.publishObservation(bridge.observation(now), now, true);
             }
         } catch (Throwable error) { bridge.disable(); }
     }
@@ -346,7 +355,7 @@ public final class WorldBridge implements ClassFileTransformer {
             synchronized (bridge) {
                 if (bridge.disabled) return;
                 bridge.state.logout();
-                long now = System.nanoTime(); bridge.writer.publish(bridge.observation(now), now, true);
+                long now = System.nanoTime(); bridge.publishObservation(bridge.observation(now), now, true);
             }
         } catch (Throwable error) { bridge.disable(); }
     }
@@ -363,7 +372,7 @@ public final class WorldBridge implements ClassFileTransformer {
                 if (bridge.disabled) return;
                 if (view == null) { bridge.rejectedCallbacks.incrementAndGet(); return; }
                 bridge.state.observe(view);
-                long now = System.nanoTime(); bridge.writer.publish(bridge.observation(now), now, false);
+                long now = System.nanoTime(); bridge.publishObservation(bridge.observation(now), now, false);
             }
         } catch (Throwable error) { bridge.disable(); }
     }

@@ -16,8 +16,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.Lock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import net.neoforged.bus.api.BusBuilder;
@@ -75,7 +78,7 @@ public final class SelectedConfigProbe {
         ModConfig client=tracker.registerConfig(ModConfig.Type.CLIENT,spec(),container,"owned-client.toml");
         ModConfig startup=tracker.registerConfig(ModConfig.Type.STARTUP,spec(),container,"owned-startup.toml");
         ModConfig server=tracker.registerConfig(ModConfig.Type.SERVER,spec(),container,"owned-server.toml");
-        tracker.registerConfig(ModConfig.Type.CLIENT,spec(),container,"unselected-private.toml");
+        ModConfig unselectedConfig=tracker.registerConfig(ModConfig.Type.CLIENT,spec(),container,"unselected-private.toml");
         // A different tracker cannot acquire the real registry's filename/spec authority.
         ConfigTracker foreign=new ConfigTracker();
         ModConfig foreignConfig=foreign.registerConfig(ModConfig.Type.CLIENT,spec(),container,"owned-client.toml");
@@ -97,6 +100,7 @@ public final class SelectedConfigProbe {
         JsonObject unselected=first.getAsJsonArray("registrations").get(5).getAsJsonObject();
         require(unselected.get("role").getAsString().equals("unselected")&&unselected.get("valuesDigest").isJsonNull(),"unselected-values-never-captured");
         snapshots.put("initial",report());
+        Map<String,Object> contention=sharedLockContention(List.of(builtin,common,client,startup,server,unselectedConfig));
         long commonFirst=generation(0);
         drain();common.getLoadedConfig().config().set("value",44);common.getLoadedConfig().save();
         await(()->number(common)==44&&observed(0)&&generation(0)>commonFirst,"actual selected save/watch acceptance");
@@ -158,6 +162,7 @@ public final class SelectedConfigProbe {
         current.set(null,null);tracker.unloadConfigs(ModConfig.Type.SERVER);drain();bind(null,null);
         await(()->status(3).equals("unavailable"),"closed-server-unavailable");
         snapshots.put("closed",report());
+        require(stableSnapshots(),"unrelated-config-acceptance-survives-all-phases");
         tracker.unloadConfigs(ModConfig.Type.COMMON);tracker.unloadConfigs(ModConfig.Type.CLIENT);tracker.unloadConfigs(ModConfig.Type.STARTUP);drain();
         require(unloading.get()>=6,"original-unloading-events-preserved");
         Map<String,Object> result=new LinkedHashMap<>();result.put("status","passed");result.put("checks",checks);
@@ -166,7 +171,7 @@ public final class SelectedConfigProbe {
         result.put("fmlModule",ConfigTracker.class.getModule().getName());result.put("consumerModule",owner.getModule().getName());
         result.put("commonGenerations",List.of(commonFirst,saved,corrected));result.put("serverSeedGeneration",serverSeed);
         result.put("registryCount",6);result.put("selectedCount",4);
-        result.put("legacyCommonConfigured",legacy);result.put("receiptSnapshots",snapshots);
+        result.put("legacyCommonConfigured",legacy);result.put("receiptSnapshots",snapshots);result.put("lockContention",contention);
         Files.writeString(root.resolve("result.json"),new GsonBuilder().serializeNulls().create().toJson(result),StandardCharsets.UTF_8);
     }
     private static ModConfigSpec spec(){ModConfigSpec.Builder b=new ModConfigSpec.Builder();b.defineInRange("value",7,0,100);return b.build();}
@@ -178,6 +183,69 @@ public final class SelectedConfigProbe {
     private static boolean observed(int i){return status(i).equals("observed");}
     private static long generation(int i){try{return entry(i).get("generation").getAsLong();}catch(Exception e){return 0;}}
     private static boolean builtinObserved(){try{for(var row:report().getAsJsonArray("registrations")){var r=row.getAsJsonObject();if(r.get("role").getAsString().equals("builtin-common-accepted"))return r.get("status").getAsString().equals("observed");}return false;}catch(Exception e){return false;}}
+    private static Map<String,Object> sharedLockContention(List<ModConfig> configs)throws Exception {
+        Field lockField=ModConfig.class.getDeclaredField("lock");lockField.setAccessible(true);
+        Lock lock=(Lock)lockField.get(configs.getFirst());boolean shared=true;
+        for(ModConfig config:configs)shared&=lockField.get(config)==lock;
+        require(shared,"genuine-config-lock-shared-across-scopes");
+        Class<?> bridgeType=Class.forName("blockharbor.execution.config.bridge.SelectedConfigBridge",false,null);
+        Field active=bridgeType.getDeclaredField("active");active.setAccessible(true);Object bridge=active.get(null);
+        Method publish=bridgeType.getDeclaredMethod("publish");publish.setAccessible(true);
+        Field sequence=bridgeType.getDeclaredField("sequence"),generation=bridgeType.getDeclaredField("generation");
+        sequence.setAccessible(true);generation.setAccessible(true);
+        drain();synchronized(bridge){publish.invoke(bridge);}
+        CountDownLatch held=new CountDownLatch(1),release=new CountDownLatch(1);
+        AtomicReference<Throwable> failed=new AtomicReference<>();
+        Thread holder=Thread.ofPlatform().name("owned FML mod-lock holder").unstarted(()->{
+            lock.lock();try {held.countDown();if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("lock test release timed out");}
+            catch(Throwable error){failed.set(error);}finally{lock.unlock();}
+        });
+        holder.start();long beforeSequence,beforeGeneration;JsonObject before;
+        try {
+            if(!held.await(10,TimeUnit.SECONDS))throw new AssertionError("lock test did not acquire the genuine shared lock");
+            synchronized(bridge) {
+                beforeSequence=sequence.getLong(bridge);beforeGeneration=generation.getLong(bridge);before=report();
+                byte[] original=Files.readAllBytes(receipt);List<Object> state=registrationState(bridgeType,bridge);
+                publish.invoke(bridge);publish.invoke(bridge);
+                require(sequence.getLong(bridge)==beforeSequence&&generation.getLong(bridge)==beforeGeneration
+                        &&state.equals(registrationState(bridgeType,bridge))&&java.util.Arrays.equals(original,Files.readAllBytes(receipt)),
+                        "shared-config-lock-defers-whole-heartbeat");
+            }
+        } finally {release.countDown();holder.join(10_000);}
+        if(holder.isAlive()||failed.get()!=null)throw new AssertionError("owned lock holder failed",failed.get());
+        JsonObject after;
+        synchronized(bridge){publish.invoke(bridge);after=report();}
+        require(after.get("sequence").getAsLong()>beforeSequence&&after.get("generation").getAsLong()==beforeGeneration
+                &&before.getAsJsonArray("registrations").equals(after.getAsJsonArray("registrations")),
+                "unchanged-configs-preserved-after-lock-release");
+        Map<String,Object> result=new LinkedHashMap<>();result.put("sharedConfigCount",configs.size());
+        result.put("heldByOtherThread",true);result.put("manualHeartbeatCalls",2);
+        result.put("sequenceBefore",beforeSequence);result.put("sequenceAfterDeferred",beforeSequence);
+        result.put("generationBefore",beforeGeneration);result.put("generationAfterDeferred",beforeGeneration);
+        result.put("sequenceAfterRelease",after.get("sequence").getAsLong());result.put("generationAfterRelease",after.get("generation").getAsLong());
+        result.put("acceptedGenerationsBefore",acceptedGenerations(before));result.put("acceptedGenerationsAfter",acceptedGenerations(after));
+        result.put("registrationStateUnchanged",true);return result;
+    }
+    private static List<Object> registrationState(Class<?> bridgeType,Object bridge)throws Exception {
+        Field field=bridgeType.getDeclaredField("order");field.setAccessible(true);List<Object> result=new ArrayList<>();
+        for(Object row:(List<?>)field.get(bridge))for(String name:List.of("generation","status","digest","source","loaded","server","path","publishedWorld")) {
+            Field member=row.getClass().getDeclaredField(name);member.setAccessible(true);result.add(member.get(row));
+        }
+        return result;
+    }
+    private static List<Long> acceptedGenerations(JsonObject value) {
+        List<Long> result=new ArrayList<>();for(int index=0;index<4;index++)result.add(value.getAsJsonArray("registrations").get(index).getAsJsonObject().get("generation").getAsLong());return result;
+    }
+    private static boolean stableSnapshots() {
+        JsonObject first=snapshots.get("initial");
+        for(JsonObject value:snapshots.values())for(int index:new int[]{0,2,3}) {
+            JsonObject before=first.getAsJsonArray("registrations").get(index).getAsJsonObject();
+            JsonObject after=value.getAsJsonArray("registrations").get(index).getAsJsonObject();
+            if(!after.get("status").getAsString().equals("observed")||!after.get("generation").equals(before.get("generation"))
+                    ||!after.get("valuesDigest").equals(before.get("valuesDigest")))return false;
+        }
+        return true;
+    }
     private static void setupBinding()throws Exception {
         Class<?> bridge=Class.forName("blockharbor.execution.world.bridge.WorldBridge",false,null);Field active=bridge.getDeclaredField("active");active.setAccessible(true);worldBridge=active.get(null);
         bindingClass=Class.forName("blockharbor.execution.world.bridge.WorldState$Binding",false,null);

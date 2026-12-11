@@ -12,8 +12,11 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -68,6 +71,11 @@ public final class ServerConfigProbe {
         bus.start();
         ModConfig config = tracker.registerConfig(ModConfig.Type.SERVER, spec, container(bus), "neoforge-server.toml");
         require(config.getSpec() == specField.get(null), "exact official serverSpec identity");
+        ModConfigSpec.Builder siblingBuilder = new ModConfigSpec.Builder(); siblingBuilder.define("ownedLock", true);
+        ModConfig sibling = tracker.registerConfig(ModConfig.Type.COMMON, siblingBuilder.build(), container(bus), "owned-server-lock-common.toml");
+        Field configLock = config.getClass().getDeclaredField("lock"); configLock.setAccessible(true);
+        Lock shared = (Lock) configLock.get(config);
+        require(configLock.get(sibling) == shared, "original FML shares the real mod lock across COMMON and SERVER");
         Path base = instance.resolve("config"), world = instance.resolve("saves/config-fixture/serverconfig");
         Files.createDirectories(base); Files.createDirectories(world);
         Path ordinary = base.resolve("neoforge-server.toml"), override = world.resolve("neoforge-server.toml");
@@ -130,6 +138,10 @@ public final class ServerConfigProbe {
             require(spoof == null, "direct callback cannot create acceptance token");
             require(((Number) observed(snapshot.invoke(observer, binding), digest(changed)).get("generation")).longValue() == reloadGeneration,
                     "direct callback did not change valid proof");
+            Map<String, Object> beforeContention = observed(snapshot.invoke(observer, binding), digest(changed));
+            withSharedLock(shared, () -> { }, () -> { deferredSnapshot(observer, snapshot, binding); return null; });
+            require(observed(snapshot.invoke(observer, binding), digest(changed)).equals(beforeContention),
+                    "unchanged SERVER acceptance resumes at the same generation after shared-lock release");
             RuntimeException failure = new RuntimeException("owned-SERVER-event-failure");
             Function<ModConfig, ModConfigEvent> fail = ignored -> { throw failure; };
             try {
@@ -146,11 +158,15 @@ public final class ServerConfigProbe {
             unavailable(snapshot.invoke(observer, binding), "old-server-after-switch");
             setConfig.invoke(config, config.getLoadedConfig(), reload);
             observed(snapshot.invoke(observer, binding), digest(changed));
-            unavailable(snapshot.invoke(observer, none), "closed-world");
+            withSharedLock(shared, () -> { }, () -> {
+                unavailable(snapshot.invoke(observer, none), "closed-world-while-lock-busy");
+                unavailable(snapshot.invoke(observer, binding), "closed-world-cannot-revive-while-lock-busy"); return null;
+            });
             unavailable(snapshot.invoke(observer, binding), "reopened-without-new-acceptance");
             setConfig.invoke(config, config.getLoadedConfig(), reload);
             observed(snapshot.invoke(observer, binding), digest(changed));
-            config.getLoadedConfig().config().set("advertiseDedicatedServerToLan", true);
+            withSharedLock(shared, () -> config.getLoadedConfig().config().set("advertiseDedicatedServerToLan", true),
+                    () -> { deferredSnapshot(observer, snapshot, binding); return null; });
             unavailable(snapshot.invoke(observer, binding), "silent-mutation");
             config.getLoadedConfig().config().set("advertiseDedicatedServerToLan", false);
             unavailable(snapshot.invoke(observer, binding), "silent-mutation-reverted");
@@ -162,7 +178,6 @@ public final class ServerConfigProbe {
             current.set(null, null);
             setConfig.invoke(config, config.getLoadedConfig(), reload);
             unavailable(snapshot.invoke(observer, binding), "accepted-without-current-server");
-            Field configLock = config.getClass().getDeclaredField("lock"); configLock.setAccessible(true);
             Lock held = (Lock) configLock.get(config);
             held.lock();
             try {
@@ -187,9 +202,53 @@ public final class ServerConfigProbe {
                 "actualWatcherReload", "originalLoadingReloadingUnloadingEvents", "sameOriginalExceptionPreserved", "directCallbackRefused",
                 "wrongWorldRejected", "closedWorldCannotRevive", "silentMutationInvalidates", "independentFromCommon",
                 "worldRestartEffectsNotClaimed", "controlledConstructorFreeIdentity", "manualWorldBinding",
-                "officialAccessTransformersApplied", "levelResourceConstructorPublic", "clearedServerAcceptanceRefused")) result.put(key, true);
+                "officialAccessTransformersApplied", "levelResourceConstructorPublic", "clearedServerAcceptanceRefused",
+                "genuineSharedModLock", "busySnapshotDeferred", "busyWorldHeartbeatUnchanged", "sameGenerationAfterLockRelease",
+                "closureDuringContentionRevokes", "mutationDuringContentionInvalidates")) result.put(key, true);
         result.put("minecraftMainInvoked", false); result.put("worldOpened", false); result.put("serverThreadStarted", false);
         return result;
+    }
+
+    private static void withSharedLock(Lock lock, Runnable mutation, Callable<Void> reader) throws Exception {
+        CountDownLatch acquired = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread holder = new Thread(() -> {
+            lock.lock();
+            try {
+                mutation.run(); acquired.countDown();
+                if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("Owned shared-lock reader blocked until release");
+            } catch (Throwable error) { failure.set(error); acquired.countDown(); }
+            finally { lock.unlock(); }
+        }, "owned-SERVER-shared-mod-lock");
+        holder.setDaemon(true);
+        holder.start();
+        try {
+            require(acquired.await(5, TimeUnit.SECONDS) && failure.get() == null, "genuine shared mod lock acquired by another thread");
+            reader.call();
+            require(holder.isAlive() && failure.get() == null && release.getCount() == 1,
+                    "SERVER observation stayed nonblocking while another scope held the shared lock");
+        } finally {
+            release.countDown(); holder.join(6000);
+            require(!holder.isAlive() && failure.get() == null, "owned shared mod lock released cleanly");
+        }
+    }
+
+    private static void deferredSnapshot(Object observer, Method snapshot, Object binding) throws Exception {
+        Class<?> bridgeType = Class.forName("blockharbor.execution.world.bridge.WorldBridge", false, null);
+        Field active = bridgeType.getDeclaredField("active"); active.setAccessible(true); Object bridge = active.get(null);
+        Field writerField = bridgeType.getDeclaredField("writer"); writerField.setAccessible(true); Object writer = writerField.get(bridge);
+        Method sequence = writer.getClass().getMethod("sequence"); long before = (Long) sequence.invoke(writer);
+        Field descriptorField = bridgeType.getDeclaredField("descriptor"); descriptorField.setAccessible(true);
+        Object descriptor = descriptorField.get(bridge);
+        Path report = (Path) descriptor.getClass().getMethod("report").invoke(descriptor);
+        byte[] bytes = Files.readAllBytes(report); var modified = Files.getLastModifiedTime(report);
+        Object deferred = snapshot.invoke(observer, binding);
+        require(deferred == null, "busy genuine SERVER lock defers rather than publishing or invalidating");
+        Class<?> state = Class.forName("blockharbor.execution.world.bridge.WorldState$Snapshot", false, null);
+        Method publish = bridgeType.getDeclaredMethod("publishObservation", state, long.class, boolean.class); publish.setAccessible(true);
+        publish.invoke(bridge, null, System.nanoTime(), true);
+        require(before == (Long) sequence.invoke(writer) && java.util.Arrays.equals(bytes, Files.readAllBytes(report))
+                && modified.equals(Files.getLastModifiedTime(report)), "deferred SERVER capture does not refresh the genuine world report");
     }
 
     private static ModContainer container(IEventBus bus) {

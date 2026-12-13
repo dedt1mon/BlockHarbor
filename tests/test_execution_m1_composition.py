@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -113,53 +114,71 @@ class M1CompositionEvidenceTests(unittest.TestCase):
                 self.assertEqual(verifier._json(path), {"sequence": 1})
             self.assertEqual(verifier._json(path), {"sequence": 2})
 
-    @unittest.skipUnless(os.name == "nt", "Native Windows Python/JDK atomic publication sharing")
-    def test_native_jdk_atomic_publication_distinguishes_ordinary_and_shared_snapshot_handles(self):
+    @unittest.skipUnless(os.name == "nt", "Native Windows Python/selected-writer publication sharing")
+    def test_native_selected_writer_recovers_after_python_snapshots_and_rejects_terminal_faults(self):
         java = shutil.which("java")
         self.assertIsNotNone(java, "Windows validation supplies the pinned full JDK")
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "AtomicJsonMove.java"
-            source.write_text('''import java.nio.file.*;
-public class AtomicJsonMove {
-    public static void main(String[] args) throws Exception {
-        try {
-            Files.move(Path.of(args[0]), Path.of(args[1]), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            System.out.println("moved");
-        } catch (java.io.IOException error) {
-            System.out.println("refused:" + error.getClass().getName() + ":" + error.getMessage());
-            System.exit(23);
-        }
-    }
-}
-''', encoding="utf-8")
-            path, candidate = root / "owned.json", root / "next.json"
-            old, new = b'{"sequence":1}', b'{"sequence":2}'
-            def move():
-                return subprocess.run([java, str(source), str(candidate), str(path)], capture_output=True,
-                                      text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-            path.write_bytes(old); candidate.write_bytes(new)
-            with path.open("rb") as external:
-                denied = move()
-                self.assertEqual(denied.returncode, 23, denied.stdout + denied.stderr)
-                self.assertTrue(denied.stdout.startswith("refused:java.nio.file."), denied.stdout)
-                self.assertEqual(external.read(), old)
-                self.assertTrue(candidate.exists())
-            published = move()
-            self.assertEqual(published.returncode, 0, published.stdout + published.stderr)
-            self.assertEqual(path.read_bytes(), new)
-            path.write_bytes(old); candidate.write_bytes(new)
+            base = Path(directory).resolve()
+            classes = base / "classes"; classes.mkdir()
+            source = verifier.ROOT / "java/execution_config_agent/test/blockharbor/execution/config/bridge/SelectedConfigPublicationHarness.java"
+            artifact = verifier.config_builder.ARTIFACT
+            verifier.config_builder.compile_sources(java, [source], classes, artifact)
+            classpath = os.pathsep.join((str(classes), str(artifact)))
             original = verifier.sessions._record_reader
-            @contextmanager
-            def publish_while_opened(value):
-                with original(value) as previous:
-                    published = move()
-                    self.assertEqual(published.returncode, 0, published.stdout + published.stderr)
-                    self.assertEqual(published.stdout.strip(), "moved")
-                    yield previous
-            with mock.patch.object(verifier.sessions, "_record_reader", side_effect=publish_while_opened):
-                self.assertEqual(verifier._json(path), {"sequence": 1})
-            self.assertEqual(verifier._json(path), {"sequence": 2})
+            cases = (("ordinary", "recover", lambda path: path.open("rb")),
+                     ("shared", "recover", original), ("persistent", "persistent", original),
+                     ("tamper", "tamper", original))
+            for label, mode, opener in cases:
+                with self.subTest(case=label):
+                    root = base / label; root.mkdir()
+                    log = root / "child.log"
+                    with log.open("wb") as stream:
+                        child = subprocess.Popen([java, "-cp", classpath,
+                            "blockharbor.execution.config.bridge.SelectedConfigPublicationHarness", str(root), mode],
+                            stdout=stream, stderr=subprocess.STDOUT)
+                        def wait_marker(name):
+                            deadline = time.monotonic() + 10
+                            while not (root / name).is_dir() and time.monotonic() < deadline:
+                                self.assertIsNone(child.poll(), log.read_text(encoding="utf-8", errors="replace"))
+                                time.sleep(0.005)
+                            self.assertTrue((root / name).is_dir(), "Missing actual writer handshake: " + name)
+                        try:
+                            wait_marker("ready")
+                            receipt = root / "selected.receipt"
+                            with opener(receipt) as held:
+                                (root / "start").mkdir()
+                                wait_marker("refused")
+                                self.assertEqual(held.read(), b'{"sequence":1}')
+                                if mode == "tamper":
+                                    # Only controlled test setup waits for a brief native read guard.
+                                    # No invalid result or semantic receipt is retried.
+                                    deadline = time.monotonic() + 0.5
+                                    while True:
+                                        self.assertIsNone(child.poll(), "Writer ended before controlled mutation")
+                                        try:
+                                            (root / "selected.receipt.tmp").write_bytes(b"foreign-owned-by-test")
+                                            break
+                                        except PermissionError:
+                                            if time.monotonic() >= deadline:
+                                                raise
+                                            time.sleep(0.001)
+                                if mode == "persistent":
+                                    child.wait(timeout=10)
+                            if mode != "persistent":
+                                child.wait(timeout=10)
+                            text = log.read_text(encoding="utf-8", errors="replace")
+                            self.assertEqual(child.returncode, 0, text)
+                            self.assertRegex(text.strip(), r"^PASS: actual selected publication " + mode + r"; refused=[1-9][0-9]*$")
+                            self.assertEqual(verifier._json(receipt), {"sequence": 2 if mode == "recover" else 1})
+                            if mode == "recover":
+                                self.assertFalse((root / "selected.receipt.tmp").exists())
+                            else:
+                                expected = b"foreign-owned-by-test" if mode == "tamper" else b'{"sequence":2}'
+                                self.assertEqual((root / "selected.receipt.tmp").read_bytes(), expected)
+                        finally:
+                            if child.poll() is None:
+                                child.kill(); child.wait(timeout=10)
 
     def test_failure_diagnostics_preserve_raw_bytes_and_reader_state_without_repolling(self):
         with tempfile.TemporaryDirectory() as directory:

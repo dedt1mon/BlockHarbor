@@ -97,10 +97,12 @@ def contract_test(java, artifact):
 
 
 def _contract_result(stdout, *, windows):
-    match = re.fullmatch(r"PASS: ([0-9]+) owned config-agent contracts; nativeWindowsReadGuard=(passed|not-applicable)\s*", stdout)
-    if not match or int(match[1]) != (80 if windows else 75) or match[2] != ("passed" if windows else "not-applicable"):
-        raise ValueError("Missing mandatory native config-agent read-guard evidence")
-    return {"checks": int(match[1]), "nativeWindowsReadGuard": match[2]}
+    match = re.fullmatch(r"PASS: ([0-9]+) owned config-agent contracts; nativeWindowsReadGuard=(passed|not-applicable)"
+                        r"; nativeWindowsPublication=(passed|not-applicable)\s*", stdout)
+    expected = "passed" if windows else "not-applicable"
+    if not match or int(match[1]) != (91 if windows else 81) or match[2] != expected or match[3] != expected:
+        raise ValueError("Missing mandatory native config-agent guard/publication evidence")
+    return {"checks": int(match[1]), "nativeWindowsReadGuard": match[2], "nativeWindowsPublication": match[3]}
 
 
 def main():

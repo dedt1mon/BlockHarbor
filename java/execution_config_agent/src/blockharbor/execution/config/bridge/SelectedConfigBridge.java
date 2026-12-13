@@ -3,14 +3,8 @@ package blockharbor.execution.config.bridge;
 import java.lang.instrument.Instrumentation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.security.ProtectionDomain;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -33,6 +27,7 @@ public final class SelectedConfigBridge implements AutoCloseable {
     private static volatile SelectedConfigBridge active;
     private final SelectedConfigDescriptor descriptor;
     private final SelectedConfigOrigins origins;
+    private final SelectedConfigWriter writer;
     private final IdentityHashMap<Object,Registration> registrations=new IdentityHashMap<>();
     private final List<Registration> order=new ArrayList<>();
     private final ThreadLocal<ArrayDeque<Token>> tokens=ThreadLocal.withInitial(ArrayDeque::new);
@@ -67,7 +62,8 @@ public final class SelectedConfigBridge implements AutoCloseable {
     private static final Capture LOCK_BUSY=new Capture(null,null,null,null);
 
     private SelectedConfigBridge(SelectedConfigDescriptor descriptor,Instrumentation instrumentation)throws Exception {
-        this.descriptor=descriptor;this.origins=new SelectedConfigOrigins(descriptor,instrumentation);
+        this.descriptor=descriptor;this.writer=new SelectedConfigWriter(descriptor.receipt());
+        this.origins=new SelectedConfigOrigins(descriptor,instrumentation);
     }
     static SelectedConfigBridge start(String option,Instrumentation instrumentation,Path agent)throws Exception {
         SelectedConfigDescriptor descriptor=SelectedConfigDescriptor.read(option);
@@ -299,7 +295,7 @@ public final class SelectedConfigBridge implements AutoCloseable {
             }
             if(deferred)return;
         }
-        if(sequence==SAFE)throw SelectedConfigDescriptor.invalid();sequence++;
+        if(sequence==SAFE)throw SelectedConfigDescriptor.invalid();
         String currentWorld=worldSession;
         boolean freshWorld=currentWorld!=null && System.nanoTime()-worldAt>=0 && System.nanoTime()-worldAt<=5_000_000_000L;
         if(!freshWorld)currentWorld=null;
@@ -308,7 +304,7 @@ public final class SelectedConfigBridge implements AutoCloseable {
         value.put("format","BlockHarborSelectedConfigReceipt/1");value.put("policy",SelectedConfigDescriptor.POLICY);
         value.put("config",descriptor.digest());value.put("runId",descriptor.run());value.put("profileId",descriptor.profile());
         value.put("slot",descriptor.slot());value.put("snapshotId",descriptor.snapshot());value.put("nonce",descriptor.nonce());
-        value.put("pid",ProcessHandle.current().pid());value.put("sequence",sequence);value.put("registryGeneration",registryGeneration);
+        value.put("pid",ProcessHandle.current().pid());value.put("sequence",sequence+1);value.put("registryGeneration",registryGeneration);
         value.put("generation",generation);value.put("state",broken?"unavailable":"ready");value.put("registryReady",registryReady&&!broken);
         value.put("worldSessionId",currentWorld);
         List<Map<String,Object>> rows=new ArrayList<>(),entries=new ArrayList<>();
@@ -321,7 +317,7 @@ public final class SelectedConfigBridge implements AutoCloseable {
             } else for(String key:List.of("status","generation","valuesDigest","scope","sourceMode","worldSessionId"))item.put(key,rows.get(registered.id).get(key));
             entries.add(item);
         }
-        value.put("entries",entries);write(json(value).getBytes(StandardCharsets.UTF_8));
+        value.put("entries",entries);writer.publish(json(value).getBytes(StandardCharsets.UTF_8));sequence++;
     }
     private Map<String,Object> row(Registration row,String currentWorld) {
         boolean observed=!broken && row.status.equals("observed") && (!row.scope.equals("SERVER") || currentWorld!=null&&row.server==boundServer);
@@ -331,18 +327,6 @@ public final class SelectedConfigBridge implements AutoCloseable {
         value.put("status",observed?"observed":row.status.equals("observed")?"pending":row.status);
         value.put("generation",row.generation==0?null:row.generation);value.put("valuesDigest",observed?row.digest:null);
         value.put("sourceMode",row.source);value.put("worldSessionId",observed&&row.scope.equals("SERVER")?currentWorld:null);return value;
-    }
-    private void write(byte[] raw)throws Exception {
-        if(raw.length>SelectedConfigDescriptor.MAX_REPORT)throw SelectedConfigDescriptor.invalid();
-        Path receipt=descriptor.receipt(),temp=receipt.resolveSibling(receipt.getFileName()+"."+java.util.UUID.randomUUID().toString().replace("-","")+".tmp");
-        ConfigBridge.ordinary(receipt.getParent(),true);
-        if(Files.exists(receipt,LinkOption.NOFOLLOW_LINKS))ConfigBridge.ordinary(receipt,false);
-        try {
-            try(FileChannel channel=FileChannel.open(temp,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer=ByteBuffer.wrap(raw);while(buffer.hasRemaining())channel.write(buffer);channel.force(true);
-            }
-            Files.move(temp,receipt,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-        } finally {Files.deleteIfExists(temp);}
     }
     private void invalidate(Registration row) {if(!row.status.equals("unavailable"))next();row.status="unavailable";row.digest=null;row.loaded=null;row.server=null;}
     private long next() {if(generation==SAFE)throw SelectedConfigDescriptor.invalid();return ++generation;}

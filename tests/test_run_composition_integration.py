@@ -62,6 +62,24 @@ class CompositionObservationTests(fixture.WorldFixture):
     def effective(self, item):
         return item["appliedResources"]["effectiveResources"]
 
+    def change_during_catalog_read(self, sequence, *, raw=None, generation=None):
+        original = worlds._qualify_effective
+
+        def changed(binding, report, budget):
+            value = original(binding, report, budget)
+            applied = copy.deepcopy(report["appliedResources"])
+            if raw is not None:
+                applied["effectiveResources"] = copy.deepcopy(raw)
+            if generation is not None:
+                applied["generation"] = generation
+            self.report(self.revision, sequence=report["sequence"] + 1, state=report["state"],
+                        world=report["worldSessionId"], appliedResources=applied,
+                        serverConfig=report["serverConfig"])
+            return value
+
+        with patch.object(worlds, "_qualify_effective", side_effect=changed):
+            return self.publish(sequence)
+
     def test_exact_private_catalog_confirms_resources_but_missing_consumers_stay_partial(self):
         item = self.live()
         self.assertEqual(self.effective(item)["status"], "observed")
@@ -164,6 +182,62 @@ class CompositionObservationTests(fixture.WorldFixture):
         self.assertEqual(self.effective(self.publish(3))["status"], "unavailable")
         self.assertEqual(self.effective(self.publish(4, raw=old))["status"], "unavailable")
         self.assertEqual(self.effective(self.publish(5, generation=4))["status"], "observed")
+
+    def test_second_read_revocation_cannot_restore_the_same_applied_generation(self):
+        self.live()
+        raced = self.change_during_catalog_read(3, raw=resources.unavailable())
+        self.assertEqual(raced["state"], "unavailable")
+        self.assertEqual(raced["composition"], composition.unavailable())
+        self.publish(5)
+        restored = self.publish(6)
+        self.assertEqual(restored["state"], "open")
+        self.assertEqual(restored["appliedResources"]["status"], "applied")
+        self.assertEqual(restored["appliedResources"]["generation"], 3)
+        self.assertEqual(restored["serverConfig"]["status"], "observed")
+        self.assertEqual(self.effective(restored), resources.unavailable())
+        self.assertEqual(restored["composition"]["components"]["worldResources"], "unavailable")
+        self.assertIn("resources-unconfirmed", restored["composition"]["reasons"])
+        self.assertEqual(self.effective(self.publish(7, generation=4))["status"], "unavailable")
+        self.assertEqual(self.effective(self.publish(8, generation=4))["status"], "observed")
+
+    def test_cold_second_read_revocation_keeps_a_generation_floor(self):
+        self.assertEqual(self.change_during_catalog_read(1, raw=resources.unavailable())["state"], "unavailable")
+        self.publish(3)
+        self.assertEqual(self.effective(self.publish(4)), resources.unavailable())
+        self.publish(5, generation=4)
+        self.assertEqual(self.effective(self.publish(6, generation=4))["status"], "observed")
+
+    def test_second_read_catalog_mutation_then_reversion_is_terminal(self):
+        original = copy.deepcopy(self.raw)
+        self.catalog["providers"][0]["digest"] = "c" * 64
+        self.write_catalog()
+        changed = copy.deepcopy(self.raw)
+        self.raw = original
+        self.live()
+        self.assertEqual(self.change_during_catalog_read(3, raw=changed)["state"], "unavailable")
+        self.publish(5)
+        self.assertEqual(self.effective(self.publish(6)), resources.unavailable())
+        self.publish(7, generation=4)
+        self.assertEqual(self.effective(self.publish(8, generation=4))["status"], "observed")
+
+    def test_newer_generation_during_catalog_read_is_fenced_without_terminal_taint(self):
+        self.live()
+        self.assertEqual(self.change_during_catalog_read(3, generation=4)["state"], "unavailable")
+        self.assertEqual(self.effective(self.publish(5, generation=4))["status"], "unavailable")
+        self.assertEqual(self.effective(self.publish(6, generation=4))["status"], "observed")
+
+    def test_unread_kubejs_provider_cannot_upgrade_inside_the_applied_generation(self):
+        self.catalog["providers"][0]["kind"] = "captured-kubejs"
+        self.write_catalog()
+        captured = copy.deepcopy(self.raw)
+        self.catalog.update(providers=[{"kind": "unknown", "digest": None}], resources=[], containers=[], blobs=[])
+        self.raw.update(status="partial", resourceCount=0, stackCount=0, providerCount=1, unknownProviders=1)
+        self.write_catalog()
+        partial = copy.deepcopy(self.raw)
+        self.assertEqual(self.effective(self.live())["status"], "partial")
+        self.assertEqual(self.effective(self.publish(3, raw=captured)), resources.unavailable())
+        self.assertEqual(self.effective(self.publish(4, raw=partial)), resources.unavailable())
+        self.assertEqual(self.effective(self.publish(5, raw=captured, generation=4))["status"], "observed")
 
 
 class CompositionConsumerVectorTests(unittest.TestCase):

@@ -33,7 +33,8 @@ MAX_CATALOG = 16 * 1024**2
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 _KEY = re.compile(r"[a-z0-9_.-]+:[a-z0-9/._-]+\Z")
 _FIELDS = {"status", "digest", "resourceCount", "stackCount", "providerCount", "unknownProviders"}
-_KINDS = {"vanilla", "retained-archive", "retained-global", "copied-zip", "copied-directory", "empty", "unknown"}
+_KINDS = {"vanilla", "retained-archive", "retained-global", "copied-zip", "copied-directory", "empty", "unknown",
+          "captured-kubejs"}
 
 
 def unavailable():
@@ -142,6 +143,7 @@ def _validate(value, expected):
     for row in providers:
         if (not isinstance(row, dict) or set(row) != {"kind", "digest"}
                 or not isinstance(row["kind"], str) or row["kind"] not in _KINDS
+                or row["kind"] == "captured-kubejs" and value["format"] != FORMAT
                 or (row["digest"] is not None if row["kind"] == "unknown"
                     else not isinstance(row["digest"], str) or not _HASH.fullmatch(row["digest"]))):
             raise route._error()

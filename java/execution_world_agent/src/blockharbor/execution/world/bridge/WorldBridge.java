@@ -230,12 +230,36 @@ public final class WorldBridge implements ClassFileTransformer {
         access(module, Set.of(name.substring(0, name.lastIndexOf('/')).replace('/', '.')));
         accepted.put(name, proof(module, loader, domain));
     }
+    Path acceptDynamicResource(Module module, ClassLoader loader, String name, ProtectionDomain domain, String archiveHash) throws Exception {
+        loaderShape(loader);
+        if (!name.startsWith("dev/latvian/mods/kubejs/")) throw invalid();
+        Path archive = origins.singleArchive(module, "kubejs", domain);
+        if (!effectiveResources.archiveBound(archive, archiveHash)) throw invalid();
+        matchInputLoader(loader);
+        access(module, Set.of(name.substring(0, name.lastIndexOf('/')).replace('/', '.')));
+        accepted.put(name, proof(module, loader, domain));
+        return archive;
+    }
+    Path acceptDynamicCarrier(Module module, ClassLoader loader, String name, ProtectionDomain domain, String archiveHash) throws Exception {
+        loaderShape(loader);
+        if (!name.startsWith("com/google/common/collect/Lists")) throw invalid();
+        Path archive = origins.libraryArchive(module, "com.google.common", domain);
+        if (!effectiveResources.archiveBound(archive, archiveHash)) throw invalid();
+        // This authenticated bootstrap dependency cannot select the game loader.
+        access(module, Set.of("com.google.common.collect"));
+        accepted.put(name, proof(module, loader, domain));
+        return archive;
+    }
     List<Path> resourceBasePaths(Path root) throws Exception { return origins.resourcePaths(root); }
     Map<String, Object> retainedResource(Path path) { return inputOrigins.retained(path); }
     EffectiveResources effectiveResources(Object manager) { return effectiveResources.capture(manager); }
     static EffectiveResourceObservation effectiveObservation() {
         WorldBridge bridge = active;
         return bridge == null || bridge.disabled ? null : bridge.effectiveResources;
+    }
+    static DynamicResourceObservation dynamicObservation() {
+        EffectiveResourceObservation observation = effectiveObservation();
+        return observation == null ? null : observation.dynamicObservation();
     }
 
     void acceptServerConfigClass(Module module, ClassLoader loader, String name, ProtectionDomain domain) throws Exception {

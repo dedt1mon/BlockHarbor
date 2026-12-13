@@ -89,6 +89,9 @@ jobs:
       - name: Verify genuine selected KubeJS and Rhino consumers
         timeout-minutes: 10
         run: python -u tools/verify_execution_script_consumer.py --output artifacts/execution-script-consumer/report.json
+      - name: Verify genuine KubeJS lazy resource reads and manager revocation
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_dynamic_resources.py --output artifacts/execution-dynamic-resources/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -185,6 +188,7 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-dynamic-resources/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -273,6 +277,9 @@ jobs:
       - name: Verify genuine selected KubeJS and Rhino consumers
         timeout-minutes: 10
         run: python -u tools/verify_execution_script_consumer.py --output artifacts/execution-script-consumer/report.json
+      - name: Verify genuine KubeJS lazy resource reads and manager revocation
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_dynamic_resources.py --output artifacts/execution-dynamic-resources/report.json
       - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -292,6 +299,7 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-dynamic-resources/report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -397,6 +405,7 @@ jobs:
           Copy-Item artifacts/execution-selected-configs/report.json (Join-Path $devArtifact 'execution-selected-configs.json')
           Copy-Item artifacts/execution-script-agent.json (Join-Path $devArtifact 'execution-script-agent.json')
           Copy-Item artifacts/execution-script-consumer/report.json (Join-Path $devArtifact 'execution-script-consumer.json')
+          Copy-Item artifacts/execution-dynamic-resources/report.json (Join-Path $devArtifact 'execution-dynamic-resources.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -444,7 +453,9 @@ jobs:
           Выбранные обычные TOML-настройки поддержанного FML читаются из отдельных рабочих копий; SERVER world override наблюдается после принятия самим FML.
           Изменённые рабочие настройки сохраняются после завершения точного процесса в .blockharbor-config-backups; произвольные поля автоматически не сливаются с оригиналом.
           Выбранные startup/client/server-скрипты точного KubeJS 2101.7.2-build.381 и Rhino 2101.2.7-build.81 читаются из сохранённых входов. Другие engines, плагины и неизвестные discovered scripts остаются частичным наблюдением.
-          Обычные ZIP и папки ресурсов мира получают собственные входы; учитываются порядок, фильтры, overlays, реальные стеки и победители. Неизвестные и динамические providers сохраняют частичный статус.
+          Обычные ZIP и папки ресурсов мира получают собственные входы; учитываются порядок, фильтры, overlays, реальные стеки и победители.
+          Для точного KubeJS динамические байты сохраняются только из настоящего чтения Resource.open → GeneratedData; повторный вызов ленивого supplier ради каталога не выполняется.
+          Непрочитанные и неизвестные providers, включая KubeFile без подтверждения всех ключей и INTERNAL_RELOAD, сохраняют частичный статус. Изменение снимает подтверждение менеджера окончательно; восстановление требует нового настоящего менеджера.
           Единый статус состава связывает сохранённый запуск, общие настройки, скрипты, SERVER-настройки и ресурсы конкретного мира. Он не разрешает передачу файлов и не подтверждает сетевую совместимость.
           Миры целиком, произвольные файлы модов и состояние всей операционной системы не закрепляются.
           При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
@@ -472,6 +483,7 @@ jobs:
           Настоящая загрузка и каталог ресурсов, ZIP/папки мира и SERVER-настройки: execution-resource-reload.json. Проверяются реальные Minecraft resource managers, стеки и победители, порядок/фильтры/overlays, независимые байты, неизвестные providers, сбой/отмена и настоящий FML serverSpec с контролируемой identity сервера. Full GameMain и игровой мир этим стендом не подтверждаются.
           Выбранные настройки и актуальная регистрация FML: execution-selected-configs.json.
           Исходники script-agent и настоящие KubeJS/Rhino consumer paths: execution-script-agent.json и execution-script-consumer.json. Границы controlled fixtures указаны в отчётах; ручной игровой PASS они не заменяют.
+          Настоящие ленивые чтения KubeJS и отзыв подтверждения менеджера: execution-dynamic-resources.json. Исходный отчёт сохраняет commit, хеши собственных исходников, upstream/классов/agents и runtime. Контролируемый стенд не подтверждает GameMain, открытый мир, применение на сервере, штатное обнаружение модов, launcher capture, process lease или игровой PASS.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -496,6 +508,7 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-dynamic-resources/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -594,6 +607,7 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-dynamic-resources/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

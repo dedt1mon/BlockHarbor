@@ -14,10 +14,11 @@ public final class ResourceState {
     public static final long MAX_GENERATION = 9_007_199_254_740_991L;
     public static final long INITIAL_AGE_NANOS = 30_000_000_000L;
     private static final long LOAD_AGE_NANOS = 300_000_000_000L;
-    private static final int MAX_SERVERS = 4, MAX_LOADS = 16;
+    private static final int MAX_SERVERS = 4, MAX_LOADS = 16, MAX_REVOKED_MANAGERS = 128;
     public static final Snapshot UNAVAILABLE = new Snapshot("unavailable", null);
     private final List<Server> servers = new ArrayList<>();
     private final List<Load> loads = new ArrayList<>();
+    private final List<WeakReference<Object>> revokedEffective = new ArrayList<>();
     private Server active;
     private boolean disabled;
     private long successfulLoads, failedLoads, cancelledLoads, reloadStarts;
@@ -25,6 +26,7 @@ public final class ResourceState {
     private SelectedInputs lastSuccessfulInputs = SelectedInputs.UNAVAILABLE;
     private boolean originsDisabled, effectiveDisabled;
     private EffectiveResources lastSuccessfulEffective = EffectiveResources.UNAVAILABLE;
+    private WeakReference<Object> lastEffectiveManager = new WeakReference<>(null);
 
     public record Snapshot(String status, Long generation, SelectedInputs selectedInputs, EffectiveResources effectiveResources) {
         public Snapshot(String status, Long generation) { this(status, generation, SelectedInputs.UNAVAILABLE, EffectiveResources.UNAVAILABLE); }
@@ -132,8 +134,9 @@ public final class ResourceState {
         if (disabled) return;
         if (manager == null || managers == null || !SelectedInputs.valid(selectedInputs) || !EffectiveResources.valid(effective)) throw invalid();
         if (originsDisabled) selectedInputs = SelectedInputs.UNAVAILABLE;
-        if (effectiveDisabled) effective = EffectiveResources.UNAVAILABLE;
+        if (effectiveDisabled || effectiveRevoked(manager)) effective = EffectiveResources.UNAVAILABLE;
         lastSuccessfulEffective = effective;
+        lastEffectiveManager = new WeakReference<>(manager);
         lastSuccessfulInputs = selectedInputs;
         successfulLoads = increment(successfulLoads);
         loads.removeIf(value -> value.manager().get() == null || value.managers().get() == null
@@ -319,7 +322,8 @@ public final class ResourceState {
         }
         return new Snapshot(active.status, active.generation,
                 active.status.equals("applied") && !originsDisabled ? active.selectedInputs : SelectedInputs.UNAVAILABLE,
-                active.status.equals("applied") && !effectiveDisabled ? active.effective : EffectiveResources.UNAVAILABLE);
+                active.status.equals("applied") && !effectiveDisabled && !effectiveRevoked(active.proof.manager().get())
+                    ? active.effective : EffectiveResources.UNAVAILABLE);
     }
 
     record AppliedIdentity(Object server, String session, Object managers, long generation) { }
@@ -343,10 +347,37 @@ public final class ResourceState {
         for (Server server : servers) server.effective = EffectiveResources.UNAVAILABLE;
     }
 
+    /** A changed provider cannot restore an older proof for this exact manager. */
+    public synchronized void revokeEffective(Object manager) {
+        if (disabled || effectiveDisabled || manager == null) return;
+        revokedEffective.removeIf(reference -> reference.get() == null);
+        if (!effectiveRevoked(manager)) {
+            // Never evict a live tombstone: a delayed load could otherwise
+            // resurrect it. Exhaustion loses only this optional authority.
+            if (revokedEffective.size() >= MAX_REVOKED_MANAGERS) {
+                effectiveUnavailable();
+                return;
+            }
+            revokedEffective.add(new WeakReference<>(manager));
+        }
+        for (int i = 0; i < loads.size(); i++) {
+            Load load = loads.get(i);
+            if (load.manager().get() == manager) loads.set(i, new Load(load.manager(), load.managers(),
+                    load.when(), load.selectedInputs(), EffectiveResources.UNAVAILABLE));
+        }
+        for (Server server : servers) if (server.proof != null && server.proof.manager().get() == manager)
+            server.effective = EffectiveResources.UNAVAILABLE;
+        if (lastEffectiveManager.get() == manager) lastSuccessfulEffective = EffectiveResources.UNAVAILABLE;
+    }
+
+    private boolean effectiveRevoked(Object manager) {
+        return manager != null && revokedEffective.stream().anyMatch(reference -> reference.get() == manager);
+    }
+
     public synchronized void disable() {
         disabled = true;
         for (Server server : servers) unbind(server);
-        active = null; loads.clear();
+        active = null; loads.clear(); revokedEffective.clear();
     }
 
     public synchronized Map<String, Object> diagnostics(boolean enabled) {

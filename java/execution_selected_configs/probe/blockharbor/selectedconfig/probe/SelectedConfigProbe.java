@@ -290,11 +290,16 @@ public final class SelectedConfigProbe {
     }
     private static boolean stableSnapshots() {
         JsonObject first=snapshots.get("initial");
-        for(JsonObject value:snapshots.values())for(int index:new int[]{0,2,3}) {
+        for(Map.Entry<String,JsonObject> snapshot:snapshots.entrySet())for(int index:new int[]{0,2,3}) {
+            JsonObject value=snapshot.getValue();
             JsonObject before=first.getAsJsonArray("registrations").get(index).getAsJsonObject();
             JsonObject after=value.getAsJsonArray("registrations").get(index).getAsJsonObject();
             if(!after.get("status").getAsString().equals("observed")||!after.get("generation").equals(before.get("generation"))
-                    ||!after.get("valuesDigest").equals(before.get("valuesDigest")))return false;
+                    ||!after.get("valuesDigest").equals(before.get("valuesDigest"))) {
+                System.err.println("Unrelated config changed in phase="+snapshot.getKey()+" registration="+index
+                        +" before="+before+" after="+after);
+                return false;
+            }
         }
         return true;
     }

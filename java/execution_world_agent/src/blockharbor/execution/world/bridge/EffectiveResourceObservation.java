@@ -67,10 +67,12 @@ final class EffectiveResourceObservation implements AutoCloseable {
     private final AtomicInteger busy = new AtomicInteger();
     private ResourceStore store;
     private ResourceSources sources;
+    private DynamicResourceObservation dynamic;
     private volatile boolean enabled;
     private volatile String failure = "";
     private volatile long lastHealth;
     private volatile EffectiveResources lastSuccessful = EffectiveResources.UNAVAILABLE;
+    private volatile DynamicResourceObservation.View lastDynamic;
     private record Provider(String kind, String digest) { }
     private static final Provider UNKNOWN = new Provider("unknown", null);
     private record Value(int provider, String sha256, int size) { }
@@ -90,22 +92,26 @@ final class EffectiveResourceObservation implements AutoCloseable {
             }
             sources = new ResourceSources(bridge, descriptor);
             store = new ResourceStore(descriptor.lease());
+            dynamic = new DynamicResourceObservation(bridge, descriptor, state, store);
         } catch (Throwable ignored) { disable("startup-authority"); close(); }
     }
 
-    boolean handles(String name) { return PINS.containsKey(name); }
+    boolean handles(String name) { return PINS.containsKey(name) || dynamic != null && dynamic.handles(name); }
     void loadedClasses(Class<?>[] classes) {
         if (!enabled) return;
-        for (Class<?> type : classes) if (handles(type.getName().replace('.', '/')) && !trusted(type)) { disable("late-class"); return; }
+        if (dynamic != null) dynamic.loadedClasses(classes);
+        for (Class<?> type : classes) if (PINS.containsKey(type.getName().replace('.', '/')) && !trusted(type)) { disable("late-class"); return; }
     }
     byte[] transform(Module module, ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
         if (!enabled) return null;
+        if (dynamic != null && dynamic.handles(name)) return dynamic.transform(module, loader, name, redefined, domain, bytes);
         try {
             String hash = bytes == null ? "" : WorldBridge.sha256(bytes);
             if (redefined != null || !attempted.add(name) || !acceptsDefinition(name, hash) && !KubeClassIdentity.accepts(bridge, name, bytes)) throw invalid();
             bridge.acceptEffectiveResource(module, loader, name, domain);
             byte[] result = name.equals(EffectivePatcher.FILE_SUPPLIER) || name.equals(EffectivePatcher.PATH_SUPPLIER)
-                    ? EffectivePatcher.rewrite(bytes, name) : null;
+                    ? EffectivePatcher.rewrite(bytes, name)
+                    : dynamic != null && dynamic.rewritesMinecraft(name) ? dynamic.rewriteMinecraft(name, bytes) : null;
             accepted.add(name); return result;
         } catch (Throwable ignored) { disable("definition-origin:" + name); return null; }
     }
@@ -113,6 +119,8 @@ final class EffectiveResourceObservation implements AutoCloseable {
         return hash != null && (hash.equals(PINS.get(name)) || hash.equals(ACCESS_TRANSFORMED_PINS.get(name)));
     }
     boolean sourcesBound(String... hashes) { return enabled && sources != null && sources.guardDigests(hashes); }
+    boolean archiveBound(Path archive, String hash) { return enabled && sources != null && sources.guardArchive(archive, hash); }
+    DynamicResourceObservation dynamicObservation() { return enabled ? dynamic : null; }
     private boolean trusted(Class<?> type) {
         return type != null && accepted.contains(type.getName().replace('.', '/')) && bridge.acceptedResourceClass(type);
     }
@@ -206,16 +214,17 @@ final class EffectiveResourceObservation implements AutoCloseable {
                     || !trusted(manager.getClass()) || !bridge.selectedLoader(manager.getClass().getClassLoader())) throw invalid();
             Object raw = field(manager, "packs");
             if (!(raw instanceof List<?> packs) || packs.size() > EffectiveResources.MAX_PROVIDERS) throw invalid();
+            DynamicResourceObservation.View view = dynamic.seal(manager);
             List<Provider> providers = new ArrayList<>(); IdentityHashMap<Object, Integer> ordinals = new IdentityHashMap<>();
             Set<Object> duplicates = Collections.newSetFromMap(new IdentityHashMap<>());
             for (int i = 0; i < packs.size(); i++) if (ordinals.put(packs.get(i), i) != null) duplicates.add(packs.get(i));
             int unknown = 0;
             for (Object pack : packs) {
-                Provider provider = duplicates.contains(pack) ? UNKNOWN : provider(pack, 0);
+                Provider provider = duplicates.contains(pack) ? UNKNOWN : provider(pack, 0, view);
                 if (provider.equals(UNKNOWN)) unknown++;
                 providers.add(provider);
             }
-            List<Row> rows = unknown == 0 ? resources(manager, packs, ordinals) : List.of();
+            List<Row> rows = unknown == 0 ? resources(manager, packs, ordinals, view) : List.of();
             int stacks = rows.stream().mapToInt(row -> row.stack().size()).sum();
             Set<String> references = new TreeSet<>();
             for (Row row : rows) {
@@ -224,16 +233,27 @@ final class EffectiveResourceObservation implements AutoCloseable {
             }
             byte[] catalog = encode(providers, rows, store.catalogContents(references));
             String digest = store.catalog(catalog); store.health(); sources.health();
+            if (!dynamic.validate(view)) throw invalid();
             EffectiveResources result = new EffectiveResources(unknown == 0 ? "observed" : "partial", digest,
                     rows.size(), stacks, providers.size(), unknown);
             if (!EffectiveResources.valid(result)) throw invalid();
-            lastSuccessful = result; return result;
-        } catch (Throwable error) { failure = "capture:" + error.getClass().getSimpleName(); lastSuccessful = EffectiveResources.UNAVAILABLE; return EffectiveResources.UNAVAILABLE; }
+            lastDynamic = view; lastSuccessful = result; return result;
+        } catch (Throwable error) { failure = "capture:" + error.getClass().getSimpleName(); lastDynamic = null;
+            lastSuccessful = EffectiveResources.UNAVAILABLE; return EffectiveResources.UNAVAILABLE; }
         finally { busy.decrementAndGet(); }
     }
 
-    private Provider provider(Object pack, int depth) {
-        if (pack == null || depth > 4 || !trusted(pack.getClass())) return UNKNOWN;
+    private Provider provider(Object pack, int depth, DynamicResourceObservation.View view) {
+        if (pack == null || depth > 4) return UNKNOWN;
+        if (dynamic.recognizes(pack)) {
+            // A composite has a different Resource.source() identity; it is
+            // not authorized merely because one child has retained reads.
+            if (depth != 0) return UNKNOWN;
+            String digest = dynamic.providerDigest(view, pack);
+            if (digest == null || dynamic.keys(view, pack).stream().anyMatch(key -> !dynamic.canLookup(view, key))) return UNKNOWN;
+            return new Provider("captured-kubejs", digest);
+        }
+        if (!trusted(pack.getClass())) return UNKNOWN;
         try {
             ResourceStore.Pack copied = registered.get(pack);
             if (copied != null) return new Provider(copied.kind(), copiedIdentity(pack, copied));
@@ -274,11 +294,11 @@ final class EffectiveResourceObservation implements AutoCloseable {
             if (name.equals(COMPOSITE)) {
                 Object base = field(pack, "primaryPackResources"), raw = field(pack, "packResourcesStack");
                 if (!(raw instanceof List<?> stack) || stack.isEmpty() || stack.size() > 64 || stack.getLast() != base) return UNKNOWN;
-                Provider primary = provider(base, depth + 1);
+                Provider primary = provider(base, depth + 1, view);
                 if (primary.equals(UNKNOWN)) return UNKNOWN;
                 StringBuilder proof = new StringBuilder("BlockHarborCompositePack/1\n");
                 for (Object child : stack) {
-                    Provider next = child == base ? primary : providerLeafOverlay(child, base, primary, depth + 1);
+                    Provider next = child == base ? primary : providerLeafOverlay(child, base, primary, depth + 1, view);
                     if (next.equals(UNKNOWN)) return UNKNOWN;
                     proof.append(next.kind()).append(':').append(next.digest()).append('\n');
                 }
@@ -288,47 +308,57 @@ final class EffectiveResourceObservation implements AutoCloseable {
         return UNKNOWN;
     }
 
-    private Provider providerLeafOverlay(Object child, Object base, Provider primary, int depth) throws Exception {
+    private Provider providerLeafOverlay(Object child, Object base, Provider primary, int depth, DynamicResourceObservation.View view) throws Exception {
         if (child == null || !trusted(child.getClass())) return UNKNOWN;
         if (child.getClass().getName().replace('.', '/').equals(FILE) && base.getClass() == child.getClass()
                 && field(child, "zipFileAccess") == field(base, "zipFileAccess") && field(child, "prefix") instanceof String prefix
                 && InputOriginObservation.validPrefix(prefix, false)) {
             return new Provider(primary.kind(), WorldBridge.sha256((primary.digest() + ":" + prefix).getBytes(StandardCharsets.US_ASCII)));
         }
-        return provider(child, depth);
+        return provider(child, depth, view);
     }
 
-    private List<Row> resources(Object manager, List<?> packs, IdentityHashMap<Object, Integer> ordinals) throws Exception {
+    private List<Row> resources(Object manager, List<?> packs, IdentityHashMap<Object, Integer> ordinals,
+                                DynamicResourceObservation.View view) throws Exception {
         Class<?> type = manager.getClass(), resource = type(RESOURCE, type.getClassLoader()), location = type(LOCATION, type.getClassLoader());
         Class<?> fallback = type(FALLBACK, type.getClassLoader());
         Object namespaces = field(manager, "namespacedManagers");
         if (!(namespaces instanceof Map<?, ?> managers) || managers.size() > 4096) throw invalid();
         for (Object value : managers.values()) if (value == null || value.getClass() != fallback) throw invalid();
         Set<String> keys = new TreeSet<>();
-        for (Object pack : packs) candidates(pack, keys, 0);
-        Method makeLocation = location.getMethod("fromNamespaceAndPath", String.class, String.class);
-        Method stackLookup = type.getMethod("getResourceStack", location);
-        Map<String, Map.Entry<?, ?>> ordered = new TreeMap<>();
-        for (String key : keys) {
-            int colon = key.indexOf(':');
-            Object actual = makeLocation.invoke(null, key.substring(0, colon), key.substring(colon + 1));
-            Object stack = stackLookup.invoke(manager, actual);
-            if (!(stack instanceof List<?> values)) throw invalid();
-            if (!values.isEmpty()) ordered.put(key, Map.entry(actual, values));
+        for (Object pack : packs) candidates(pack, keys, 0, view);
+        for (String key : keys) if (!dynamic.canLookup(view, key)) throw invalid();
+        // These lookups only verify the real pack stack and winner. Their
+        // transient Resource objects are not consumer reads and must not grow
+        // the retained dynamic bindings on every catalog snapshot.
+        DynamicResourceObservation.CatalogLookup catalogLookup = dynamic.catalogLookup(manager);
+        try {
+            Method makeLocation = location.getMethod("fromNamespaceAndPath", String.class, String.class);
+            Method stackLookup = type.getMethod("getResourceStack", location);
+            Map<String, Map.Entry<?, ?>> ordered = new TreeMap<>();
+            for (String key : keys) {
+                int colon = key.indexOf(':');
+                Object actual = makeLocation.invoke(null, key.substring(0, colon), key.substring(colon + 1));
+                Object stack = stackLookup.invoke(manager, actual);
+                if (!(stack instanceof List<?> values)) throw invalid();
+                if (!values.isEmpty()) ordered.put(key, Map.entry(actual, values));
+            }
+            List<Row> result = new ArrayList<>(); int count = 0;
+            Method lookup = type.getMethod("getResource", location);
+            for (Map.Entry<String, Map.Entry<?, ?>> item : ordered.entrySet()) {
+                Object rawStack = item.getValue().getValue();
+                if (!(rawStack instanceof List<?> stack) || stack.isEmpty() || (count += stack.size()) > EffectiveResources.MAX_STACKS) throw invalid();
+                List<Value> values = new ArrayList<>();
+                for (Object member : stack) values.add(value(member, resource, ordinals, view, item.getKey()));
+                Object winner = lookup.invoke(manager, item.getValue().getKey());
+                if (!(winner instanceof Optional<?> optional) || optional.isEmpty()) throw invalid();
+                Value selected = value(optional.get(), resource, ordinals, view, item.getKey());
+                result.add(new Row(item.getKey(), List.copyOf(values), selected));
+            }
+            return List.copyOf(result);
+        } finally {
+            catalogLookup.close();
         }
-        List<Row> result = new ArrayList<>(); int count = 0;
-        Method lookup = type.getMethod("getResource", location);
-        for (Map.Entry<String, Map.Entry<?, ?>> item : ordered.entrySet()) {
-            Object rawStack = item.getValue().getValue();
-            if (!(rawStack instanceof List<?> stack) || stack.isEmpty() || (count += stack.size()) > EffectiveResources.MAX_STACKS) throw invalid();
-            List<Value> values = new ArrayList<>();
-            for (Object member : stack) values.add(value(member, resource, ordinals));
-            Object winner = lookup.invoke(manager, item.getValue().getKey());
-            if (!(winner instanceof Optional<?> optional) || optional.isEmpty()) throw invalid();
-            Value selected = value(optional.get(), resource, ordinals);
-            result.add(new Row(item.getKey(), List.copyOf(values), selected));
-        }
-        return List.copyOf(result);
     }
 
     static void candidate(Set<String> result, String relative) {
@@ -343,14 +373,24 @@ final class EffectiveResourceObservation implements AutoCloseable {
         result.add(key); if (result.size() > EffectiveResources.MAX_RESOURCES) throw invalid();
     }
 
-    private void candidates(Object pack, Set<String> result, int depth) throws Exception {
-        if (pack == null || !trusted(pack.getClass()) || depth > 4) throw invalid();
+    private void candidates(Object pack, Set<String> result, int depth, DynamicResourceObservation.View view) throws Exception {
+        if (pack == null || depth > 4) throw invalid();
+        if (dynamic.recognizes(pack)) {
+            if (depth != 0) throw invalid();
+            for (String key : dynamic.keys(view, pack)) {
+                if (key.length() > 1024 || !key.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw invalid();
+                result.add(key);
+                if (result.size() > EffectiveResources.MAX_RESOURCES) throw invalid();
+            }
+            return;
+        }
+        if (!trusted(pack.getClass())) throw invalid();
         String name = pack.getClass().getName().replace('.', '/');
         if (name.equals(EMPTY)) return;
         if (name.equals(COMPOSITE)) {
             Object raw = field(pack, "packResourcesStack");
             if (!(raw instanceof List<?> stack) || stack.isEmpty() || stack.size() > 64) throw invalid();
-            for (Object child : stack) candidates(child, result, depth + 1);
+            for (Object child : stack) candidates(child, result, depth + 1, view);
             return;
         }
         if (name.equals(FILE)) {
@@ -398,10 +438,15 @@ final class EffectiveResourceObservation implements AutoCloseable {
         }
     }
 
-    private Value value(Object value, Class<?> resource, IdentityHashMap<Object, Integer> ordinals) throws Exception {
+    private Value value(Object value, Class<?> resource, IdentityHashMap<Object, Integer> ordinals,
+                        DynamicResourceObservation.View view, String key) throws Exception {
         if (value == null || value.getClass() != resource) throw invalid();
         Object source = resource.getMethod("source").invoke(value); Integer ordinal = ordinals.get(source);
         if (ordinal == null) throw invalid();
+        if (dynamic.recognizes(source)) {
+            ResourceStore.Blob blob = dynamic.value(view, source, key);
+            return new Value(ordinal, blob.sha256(), blob.size());
+        }
         Object opened = resource.getMethod("open").invoke(value);
         if (!(opened instanceof InputStream input)) throw invalid();
         ResourceStore.Blob blob;
@@ -458,19 +503,27 @@ final class EffectiveResourceObservation implements AutoCloseable {
         if (!enabled || busy.get() != 0 || now - lastHealth < ReportWriter.HEARTBEAT_NANOS) return;
         lastHealth = now;
         try {
+            if (dynamic != null) {
+                DynamicResourceObservation.View view = lastDynamic;
+                if (view == null) dynamic.health();
+                else if (!dynamic.validate(view)) lastSuccessful = EffectiveResources.UNAVAILABLE;
+            }
             store.health(); sources.health();
             for (GuardedRead guard : retained.values()) guard.verifyRetainedHandle();
         } catch (Throwable ignored) { disable("retained-input-changed"); }
     }
     void disable(String reason) {
-        enabled = false; failure = reason; lastSuccessful = EffectiveResources.UNAVAILABLE;
+        enabled = false; failure = reason; lastDynamic = null; lastSuccessful = EffectiveResources.UNAVAILABLE;
         state.effectiveUnavailable();
     }
     Map<String, Object> diagnostics() {
-        return Map.of("effectiveResourcesEnabled", enabled, "effectiveResourceFailure", failure,
-                "lastSuccessfulLoadEffectiveResources", lastSuccessful.diagnostic());
+        Map<String, Object> result = new java.util.LinkedHashMap<>(Map.of("effectiveResourcesEnabled", enabled,
+                "effectiveResourceFailure", failure, "lastCapturedEffectiveResources", lastSuccessful.diagnostic()));
+        if (dynamic != null) result.putAll(dynamic.diagnostics());
+        return Collections.unmodifiableMap(result);
     }
     @Override public void close() {
+        if (dynamic != null) dynamic.close();
         if (store != null) store.close(); if (sources != null) sources.close();
         for (GuardedRead guard : retained.values()) try { guard.close(); } catch (Exception ignored) { }
     }

@@ -70,6 +70,25 @@ final class OriginGuard {
         verifyUnion(union, List.of(descriptor.producer()), descriptor.producer());
     }
 
+    /** The caller must additionally bind this exact archive to its private inventory. */
+    Path singleArchive(Module module, String expectedModule, ProtectionDomain domain) throws Exception {
+        if (module == null || !expectedModule.equals(module.getName())) throw invalid();
+        Path union = unionPath(domain);
+        List<Path> paths = resourcePaths(union);
+        if (paths.size() != 1) throw invalid();
+        Path archive = paths.getFirst();
+        verifyUnion(union, List.of(archive), archive);
+        return archive;
+    }
+
+    /** A bootstrap library may use an ordinary module URL or one trusted union. */
+    Path libraryArchive(Module module, String expectedModule, ProtectionDomain domain) throws Exception {
+        if (module == null || !expectedModule.equals(module.getName())) throw invalid();
+        URI location = location(domain);
+        if ("file".equals(location.getScheme())) return canonical(Path.of(location));
+        return singleArchive(module, expectedModule, domain);
+    }
+
     /** FML is a distinct bootstrap module and never selects the game loader. */
     void fml(Module module, ProtectionDomain domain) throws Exception {
         if (descriptor.protocolVersion() < 4 || descriptor.fml() == null

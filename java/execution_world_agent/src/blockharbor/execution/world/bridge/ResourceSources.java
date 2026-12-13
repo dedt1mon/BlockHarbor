@@ -86,6 +86,22 @@ final class ResourceSources implements AutoCloseable {
         } catch (Throwable ignored) { return false; }
     }
 
+    synchronized boolean guardArchive(Path path, String hash) {
+        try {
+            descriptorGuard.verifyRetainedHandle();
+            Source expected = sources.get(path);
+            if (expected == null || !expected.digest().equals(hash)) return false;
+            GuardedRead guard = guarded.get(path);
+            if (guard == null) {
+                guard = WorldBridge.retainVerified(path, expected.digest(), expected.size());
+                if (guard.before().size() != expected.size()) { guard.close(); return false; }
+                guarded.put(path, guard);
+            }
+            guard.verifyRetainedHandle();
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
     synchronized String paths(List<Path> roots) throws Exception {
         descriptorGuard.verifyRetainedHandle();
         if (roots.isEmpty() || roots.size() > 64) throw invalid();

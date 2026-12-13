@@ -782,6 +782,16 @@ def _consistent_report(first, second):
             == {key: value for key, value in second.items() if key != "sequence"})
 
 
+def _same_generation_effective_change(first, second):
+    """Two authenticated /5 reads cannot replace one applied catalog's proof."""
+    before, after = first["appliedResources"], second["appliedResources"]
+    return (first["state"] == second["state"] == "open"
+            and first["worldSessionId"] == second["worldSessionId"]
+            and before["status"] == after["status"] == "applied"
+            and before["generation"] == after["generation"]
+            and before["effectiveResources"] != after["effectiveResources"])
+
+
 def _payload(report):
     resource = _resources(report)
     return (report["state"], report["worldSessionId"], resource["status"], resource["generation"],
@@ -1203,16 +1213,32 @@ class WorldObservations:
                 # Optional catalogs and independently ticking consumers can
                 # take longer on first read. Do not mix their generations
                 # with a world that changed while the bytes were checked.
+                inconsistent = None
                 if info["policy"] == EFFECTIVE_POLICY:
                     latest = _report(binding, run["process"], budget)
                     if not _consistent_report(report, latest):
-                        raise route._error()
-                    report = latest
-                    auxiliary = _auxiliary_unchanged(binding, auxiliary)
+                        inconsistent = latest
+                    else:
+                        report = latest
+                        auxiliary = _auxiliary_unchanged(binding, auxiliary)
                 binding.check()
                 if _owner(directory, budget) != owner or leases._probe(run["process"]) != "alive":
                     raise route._error()
                 now = time.monotonic()
+                if inconsistent is not None:
+                    if _same_generation_effective_change(report, inconsistent):
+                        # The second read may be the first sight of a manager
+                        # revocation. Keep that terminal history even though
+                        # this inconsistent poll cannot publish any evidence.
+                        # A newer applied generation/world remains a normal
+                        # freshness fence, not immutable-content corruption.
+                        progress = self._progress.get(key)
+                        if progress is None or progress.revision_id != binding.revision_id:
+                            progress = _Progress(report["sequence"], _payload(report), now, now,
+                                                 revision_id=binding.revision_id)
+                            self._progress[key] = progress
+                        progress.effective_progress.accept(inconsistent, None, False)
+                    raise route._error()
                 progress = self._progress.get(key)
                 fresh = False
                 if progress is None or progress.revision_id != binding.revision_id:

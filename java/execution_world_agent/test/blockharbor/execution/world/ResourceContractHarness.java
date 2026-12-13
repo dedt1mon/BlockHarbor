@@ -1,6 +1,7 @@
 package blockharbor.execution.world;
 
 import blockharbor.execution.world.bridge.ObservedReload;
+import blockharbor.execution.world.bridge.EffectiveResources;
 import blockharbor.execution.world.bridge.ResourceHooks;
 import blockharbor.execution.world.bridge.ResourceState;
 import blockharbor.execution.world.bridge.SelectedInputs;
@@ -24,6 +25,7 @@ final class ResourceContractHarness {
 
     static int run() {
         valueContracts(); initialAndLifetime(); reloadContracts(); interleavings(); futures(); selectedInputContracts();
+        effectiveRevocationContracts();
         RETAINED.clear(); return checks;
     }
 
@@ -286,6 +288,78 @@ final class ResourceContractHarness {
 
     private static void inputs(ResourceState state, SelectedInputs expected) {
         check(state.snapshot().selectedInputs().equals(expected), "Captured inputs changed generation, ordering, identity, or authority");
+    }
+
+    private static void effectiveRevocationContracts() {
+        EffectiveResources observed = new EffectiveResources("observed", "a".repeat(64), 1, 1, 1, 0);
+        SelectedInputs selected = new SelectedInputs("observed", List.of(0));
+        ResourceState state = new ResourceState(); Object server = new Object(); Parts first = new Parts();
+        state.loaded(first.manager, first.managers, selected, observed, 1);
+        state.started(server, first.bundle, first.manager, first.managers, 2);
+        state.bind(binding(server, 1), 3);
+        effective(state, observed); expect(state, "applied", 1L); inputs(state, selected);
+        state.revokeEffective(new Object()); state.revokeEffective(null);
+        effective(state, observed);
+        state.revokeEffective(first.manager);
+        effective(state, EffectiveResources.UNAVAILABLE); expect(state, "applied", 1L); inputs(state, selected);
+        state.loaded(first.manager, first.managers, selected, observed, 4);
+        effective(state, EffectiveResources.UNAVAILABLE);
+        check(((Map<?, ?>) state.diagnostics(true).get("lastSuccessfulLoadEffectiveResources")).get("status").equals("unavailable"),
+                "A late capture restored a revoked manager's diagnostic");
+
+        // A genuine new manager may recover, while delayed old callbacks are isolated.
+        Parts second = new Parts(); ResourceState.Token next = state.begin(server);
+        completeEffective(state, next, second, selected, observed);
+        effective(state, observed); expect(state, "applied", 2L); inputs(state, selected);
+        state.revokeEffective(first.manager);
+        state.loaded(first.manager, first.managers, selected, observed, 20);
+        effective(state, observed); expect(state, "applied", 2L);
+
+        ResourceState.Token reused = state.begin(server);
+        completeEffective(state, reused, first, selected, observed);
+        effective(state, EffectiveResources.UNAVAILABLE); expect(state, "applied", 3L); inputs(state, selected);
+
+        // Revocation between capture and loaded() must defeat publication too.
+        Parts raced = new Parts(); ResourceState.Token race = state.begin(server);
+        state.revokeEffective(raced.manager);
+        completeEffective(state, race, raced, selected, observed);
+        effective(state, EffectiveResources.UNAVAILABLE); expect(state, "applied", 4L); inputs(state, selected);
+        Parts fresh = new Parts(); ResourceState.Token recovered = state.begin(server);
+        completeEffective(state, recovered, fresh, selected, observed);
+        effective(state, observed); expect(state, "applied", 5L);
+
+        // A stored successful load cannot acquire proof after revocation and initial binding.
+        ResourceState initial = new ResourceState(); Parts beforeBind = new Parts(); Object initialServer = new Object();
+        initial.loaded(beforeBind.manager, beforeBind.managers, selected, observed, 1);
+        initial.revokeEffective(beforeBind.manager);
+        initial.started(initialServer, beforeBind.bundle, beforeBind.manager, beforeBind.managers, 2);
+        initial.bind(binding(initialServer, 2), 3);
+        effective(initial, EffectiveResources.UNAVAILABLE); expect(initial, "applied", 1L); inputs(initial, selected);
+
+        // Bounded exhaustion may lose optional authority, but cannot evict a live tombstone.
+        ResourceState bounded = new ResourceState(); Object boundedServer = new Object();
+        bounded.bind(binding(boundedServer, 3), 1);
+        List<Object> liveManagers = new ArrayList<>();
+        for (int i = 0; i < 129; i++) {
+            Object manager = new Object(); liveManagers.add(manager); bounded.revokeEffective(manager);
+        }
+        Parts afterBound = new Parts(); ResourceState.Token afterOverflow = bounded.begin(boundedServer);
+        completeEffective(bounded, afterOverflow, afterBound, selected, observed);
+        effective(bounded, EffectiveResources.UNAVAILABLE); expect(bounded, "applied", 1L); inputs(bounded, selected);
+        java.lang.ref.Reference.reachabilityFence(liveManagers);
+    }
+
+    private static void completeEffective(ResourceState state, ResourceState.Token token, Parts pair,
+                                          SelectedInputs selected, EffectiveResources effective) {
+        CompletableFuture<Void> future = new CompletableFuture<>();
+        state.future(token, future); state.returned(token, future);
+        state.loaded(pair.manager, pair.managers, selected, effective, 10);
+        state.applying(token); state.applied(token, pair.bundle, pair.manager, pair.managers, 11);
+        state.completed(token, null);
+    }
+
+    private static void effective(ResourceState state, EffectiveResources expected) {
+        check(state.snapshot().effectiveResources().equals(expected), "Revoked effective proof changed manager or was resurrected");
     }
 
     private static void futures() {

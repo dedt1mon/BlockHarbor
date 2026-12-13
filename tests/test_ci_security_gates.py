@@ -198,6 +198,37 @@ class WorkflowTrustTests(unittest.TestCase):
         self.assertIn("Copy-Item artifacts/execution-datapack-discovery/report.json (Join-Path $devArtifact 'execution-datapack-discovery.json')", windows)
         self.assertIn("Copy-Item artifacts/execution-resource-reload/report.json (Join-Path $devArtifact 'execution-resource-reload.json')", windows)
 
+    def test_dynamic_resource_proof_and_original_sidecar_are_mandatory(self):
+        source = workflow("audit-validation.yml")
+        report = "artifacts/execution-dynamic-resources/report.json"
+        command = "python -u tools/verify_execution_dynamic_resources.py --output " + report
+        evidence = {"linux": ("audit-browser-linux",),
+                    "windows": ("audit-windows-mod-route", "audit-windows-installer-diagnostics",
+                                "audit-windows-validation")}
+        for platform, artifacts in evidence.items():
+            with self.subTest(platform=platform):
+                validation = job(source, platform)
+                steps = re.split(r"(?m)^      - ", validation)
+                matching = [step for step in steps if "        run: " + command + "\n" in step]
+                self.assertEqual(len(matching), 1)
+                self.assertNotRegex(matching[0], r"(?m)^        (?:if|continue-on-error):")
+                timeout = re.search(r"(?m)^        timeout-minutes: ([0-9]+)$", matching[0])
+                self.assertIsNotNone(timeout)
+                self.assertTrue(1 <= int(timeout.group(1)) <= 10)
+                for artifact in artifacts:
+                    uploads = [step for step in steps if "          name: " + artifact + "\n" in step]
+                    self.assertEqual(len(uploads), 1, artifact)
+                    self.assertIn("        if: always()\n", uploads[0])
+                    self.assertIn("actions/upload-artifact@", uploads[0])
+                    self.assertIn("            " + report + "\n", uploads[0])
+        windows = job(source, "windows")
+        copies = [step for step in re.split(r"(?m)^      - ", windows)
+                  if "          Copy-Item " + report
+                  + " (Join-Path $devArtifact 'execution-dynamic-resources.json')\n" in step]
+        self.assertEqual(len(copies), 1)
+        self.assertIn("        id: development\n", copies[0])
+        self.assertIn("tools/build_installer.py --profile development", copies[0])
+
     def test_no_privileged_pr_trigger_unpinned_action_or_fail_open_override_is_added(self):
         for filename in ("security-audit.yml", "security-analysis.yml", "release.yml", "audit-validation.yml"):
             with self.subTest(workflow=filename):

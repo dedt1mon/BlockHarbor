@@ -212,9 +212,9 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    # Validation 128 reached language UI after 54m56s; leave room for the
-    # remaining UI, artifacts and hosted-runner variance.
-    timeout-minutes: 75
+    # Validation 129 spent 28m04s before Python; allow its 45m budget,
+    # the remaining UI/artifacts, and hosted-runner variance.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -554,9 +554,9 @@ jobs:
       # if an earlier acceptance step failed; no failing job can pass the gate.
       - name: Python regressions on Windows
         if: ${{ !cancelled() }}
-        # Validation 106 measured 19m31s for this complete suite. Keep every
-        # regression mandatory with room for added coverage and runner variance.
-        timeout-minutes: 25
+        # Validation 129 hit 25m while cases progressed; measured slowdown
+        # against 128 estimates ~37m total. Keep the entire suite bounded.
+        timeout-minutes: 45
         run: python -u tools/run_test_suite.py --output artifacts/tests-windows.json
       - name: Chromium UI scenarios on Windows
         if: ${{ !cancelled() }}

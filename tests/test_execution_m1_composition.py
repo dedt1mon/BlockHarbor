@@ -1,9 +1,15 @@
 """Reject invented scope, world transitions and resource bytes in M1 evidence."""
 
 import base64
+from contextlib import chdir, redirect_stderr, redirect_stdout
 import copy
 import hashlib
+import io
+import os
+from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 from launcher import execution_revision, run_composition, run_effective_resources
 from tools import verify_execution_m1_composition as verifier
@@ -219,6 +225,60 @@ class M1CompositionEvidenceTests(unittest.TestCase):
             change(values)
             with self.assertRaises(AssertionError):
                 verifier._resume_evidence(*values)
+
+
+class M1CompositionCliTests(unittest.TestCase):
+    @staticmethod
+    def jdk(root, name):
+        java = root / name / "bin" / ("java.exe" if os.name == "nt" else "java")
+        java.parent.mkdir(parents=True)
+        java.write_bytes(b"CLI executable selection fixture\n")
+        java.chmod(0o755)
+        return java
+
+    def test_default_and_bare_java_select_path_executable_over_source_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            executable = self.jdk(root, "PATH JDK")
+            project = root / "project"
+            (project / "java").mkdir(parents=True)
+            for arguments in ([], ["--java", "java"]):
+                with self.subTest(arguments=arguments), chdir(project), \
+                        mock.patch.dict(os.environ, {"PATH": str(executable.parent), "PATHEXT": ".EXE"}), \
+                        mock.patch("sys.argv", ["verify_execution_m1_composition.py", *arguments]), \
+                        mock.patch.object(verifier, "verify", return_value={"status": "passed", "checks": []}) as verify, \
+                        redirect_stdout(io.StringIO()):
+                    self.assertEqual(verifier.main(), 0)
+                    selected = Path(verify.call_args.args[0]).resolve(strict=True)
+                    self.assertEqual(selected, executable)
+                    self.assertTrue(selected.is_file())
+                    self.assertNotEqual(selected, project / "java")
+
+    def test_explicit_jdk_path_is_preserved_when_path_has_another_java(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            path_java = self.jdk(root, "PATH JDK")
+            selected_java = self.jdk(root, "Selected JDK")
+            with mock.patch.dict(os.environ, {"PATH": str(path_java.parent), "PATHEXT": ".EXE"}), \
+                    mock.patch("sys.argv", ["verify_execution_m1_composition.py", "--java", str(selected_java)]), \
+                    mock.patch.object(verifier, "verify", return_value={"status": "passed", "checks": []}) as verify, \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(verifier.main(), 0)
+                self.assertEqual(Path(verify.call_args.args[0]).resolve(strict=True), selected_java)
+
+    def test_missing_jdk_fails_before_preparing_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "java").mkdir()
+            errors = io.StringIO()
+            with chdir(root), mock.patch.dict(os.environ, {"PATH": str(root), "PATHEXT": ".EXE"}), \
+                    mock.patch("sys.argv", ["verify_execution_m1_composition.py"]), \
+                    mock.patch.object(verifier, "verify") as verify, redirect_stderr(errors):
+                with self.assertRaises(SystemExit) as raised:
+                    verifier.main()
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("A full JDK 21 is required", errors.getvalue())
+                verify.assert_not_called()
 
 
 if __name__ == "__main__":

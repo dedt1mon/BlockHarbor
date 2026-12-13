@@ -664,13 +664,16 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--java", default="java")
+    parser.add_argument("--java", default=shutil.which("java"), help="JDK 21 compiler and official installer processor JVM")
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts/execution-m1-composition/verification.json")
     parser.add_argument("--artifact-cache", type=Path, default=ROOT / "artifacts/execution-datapack-inputs")
     parser.add_argument("--runtime-java")
     parser.add_argument("--runtime-artifact-cache", type=Path)
     args = parser.parse_args()
-    result = verify(args.java, args.output, args.artifact_cache, args.runtime_java, args.runtime_artifact_cache)
+    java = shutil.which(args.java) if args.java else None
+    if not java:
+        parser.error("A full JDK 21 is required")
+    result = verify(java, args.output, args.artifact_cache, args.runtime_java, args.runtime_artifact_cache)
     print(json.dumps({"status": result["status"], "checks": len(result.get("checks", [])), "output": str(args.output),
                       **({"error": result["error"]} if "error" in result else {})}, ensure_ascii=True))
     return 0 if result["status"] == "passed" else 1

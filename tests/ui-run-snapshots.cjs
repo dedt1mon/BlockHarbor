@@ -418,6 +418,34 @@ test('missing or malformed current evidence is unavailable while selected inputs
   assert.notEqual(decoded.reasons, good.reasons);
 });
 
+test('browser smoke targets selected-input results when both comparison sections render', () => {
+  const smoke = fs.readFileSync(path.join(__dirname, '..', 'tools', 'smoke_run_snapshots_ui.py'), 'utf8');
+  const calls = [...smoke.matchAll(/(?:page\.locator|document\.querySelector)\('([^']+)'\)(?:\.(?:scroll_into_view_if_needed|inner_text)\(\)|\?\.dataset\.composition)/g)]
+    .map(match => match[1]).filter(selector => selector.includes('.run-snapshot-result'));
+  assert.equal(calls.length, 3, 'all result wait, scroll and text-read targets are covered');
+  const h = harness();
+  for (const compositionMatch of ['exact', 'different', 'unknown']) {
+    for (const currentComposition of [undefined, currentComparison(), currentComparison({scripts: 'different'})]) {
+      h.context.reply = result({compositionMatch, currentComposition});
+      const html = h.run('runSnapshotComparisonMarkup(reply)');
+      const sections = [...html.matchAll(/<(?:div|section)\b([^>]*)>/g)].map(match =>
+        Object.fromEntries([...match[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(attribute => [attribute[1], attribute[2]])))
+        .filter(attributes => (attributes.class || '').split(/\s+/).includes('run-snapshot-result'));
+      assert.equal(sections.length, 2, 'production renders selected inputs and current observation separately');
+      for (const selector of calls) {
+        const parts = selector.match(/^\.([\w-]+)((?:\[[\w-]+\])*)$/);
+        assert.ok(parts, 'finite result selector: ' + selector);
+        const attributes = [...parts[2].matchAll(/\[([\w-]+)\]/g)].map(match => match[1]);
+        const matches = sections.filter(section => section.class.split(/\s+/).includes(parts[1]) &&
+          attributes.every(attribute => Object.hasOwn(section, attribute)));
+        assert.equal(matches.length, 1, 'single-target browser operation must be unambiguous: ' + selector);
+        assert.equal(matches[0]['data-composition'], compositionMatch);
+        assert.equal(Object.hasOwn(matches[0], 'data-current-composition'), false);
+      }
+    }
+  }
+});
+
 test("refresh dispatch awaits a full refresh and stays inert in stable", async () => {
   const h = harness(), wait = deferred();
   h.context.refreshWait = wait.promise;

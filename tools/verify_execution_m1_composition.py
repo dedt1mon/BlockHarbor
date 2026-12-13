@@ -43,12 +43,14 @@ from tools import build_execution_world_agent as world_builder
 from tools import smoke_execution_configs as common_configs
 from tools import verify_execution_resource_reload as resources
 from tools import verify_execution_script_consumer as script_consumer
-from tools.smoke_execution_revision import _digest, _json, _run
+from tools.smoke_execution_revision import _digest, _run
 
 FIXTURE = ROOT / "tools/fixtures/execution_m1"
 MAIN = "blockharbor.m1fixture.M1CompositionProbe"
 PHASE_DEADLINE_SECONDS = 150
 CHILD_ACK_DEADLINE_SECONDS = 180
+MAX_JSON_BYTES = 1024 * 1024
+MAX_FAILURE_LOG_BYTES = 16384
 PHASES = ("initial-complete", "reload-complete", "terminal-revoked", "reverted-still-revoked",
           "fresh-manager-complete", "world-closed", "reopened-complete")
 GENERATIONS = (1, 2, 2, 2, 3, None, 1)
@@ -82,6 +84,74 @@ CHECKS = (
 def _require(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+def _snapshot_bytes(path, maximum=MAX_JSON_BYTES):
+    # These are live producer files. An ordinary Python rb handle on Windows
+    # denies deletion and can interfere with the producer's atomic rename.
+    # Keep one bounded snapshot, including the existing shared-delete opener;
+    # downstream receipt/catalog validators still establish all authority.
+    with sessions._record_reader(Path(path)) as stream:
+        raw = stream.read(maximum + 1)
+    if len(raw) > maximum:
+        raise ValueError("Fixture JSON exceeds its bound")
+    return raw
+
+
+def _json(path):
+    return json.loads(_snapshot_bytes(path))
+
+
+def _failure_diagnostics(prepared):
+    """Retain only owned fixture state after failure, before child cleanup.
+
+    This never calls a reader again, advances freshness, retries an invalid
+    receipt or supplies evidence to an acceptance predicate. Failure to collect
+    diagnostics cannot change the original failure or turn it into success.
+    """
+    result = []
+    now = time.monotonic()
+    for p in prepared:
+        item = {"slot": p.get("slot"), "lastPhase": p.get("phases", [])[-1] if p.get("phases") else None,
+                "scope": "failure-only-owned-fixture-diagnostics", "receipts": {}, "readers": None, "logTail": None}
+        try:
+            observer = p.get("_diagnosticObserver")
+            key = worlds._key(p["active"])
+            binding = observer._bindings.get(key) if observer is not None else None
+            progress = observer._progress.get(key) if observer is not None else None
+            reader = binding.config_reader if binding is not None else None
+            item["readers"] = {"world": None if progress is None else {
+                name: getattr(progress, name) for name in ("sequence", "confirmed", "needs_baseline", "invalid")},
+                "configs": None if reader is None else {**{name: getattr(reader, name) for name in
+                    ("sequence", "generation", "registry_generation", "live", "rejected", "needs_baseline")},
+                    "lastAdvanceAgeSeconds": None if reader.last_advance is None else now - reader.last_advance}}
+        except Exception as error:
+            item["readerError"] = type(error).__name__
+        for name, relative in (("world", world_route.REPORT), ("configs", selected_configs.RECEIPT), ("scripts", scripts.RECEIPT)):
+            try:
+                raw = _snapshot_bytes(p["root"] / relative)
+                value = {"status": "captured", "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+                         "rawBase64": base64.b64encode(raw).decode("ascii")}
+                try:
+                    value["value"] = json.loads(raw)
+                except (ValueError, UnicodeError) as error:
+                    value.update(status="invalid-json", error=type(error).__name__)
+                item["receipts"][name] = value
+            except Exception as error:
+                item["receipts"][name] = {"status": "unreadable", "error": type(error).__name__}
+        try:
+            # Logs are append-only outputs, not atomically replaced receipts.
+            with Path(p["log"]).open("rb") as stream:
+                size = stream.seek(0, os.SEEK_END)
+                offset = max(0, size - MAX_FAILURE_LOG_BYTES)
+                stream.seek(offset)
+                raw = stream.read(min(size, MAX_FAILURE_LOG_BYTES))
+            item["logTail"] = {"offset": offset, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+                               "text": raw.decode("utf-8", errors="replace")}
+        except Exception as error:
+            item["logError"] = type(error).__name__
+        result.append(item)
+    return result
 
 
 def _exact(value, expected):
@@ -441,6 +511,8 @@ def _matches(item, phase):
 
 
 def _poll(service, prepared, predicate, *, timeout=40, phase_deadline=None):
+    for p in prepared:
+        p["_diagnosticObserver"] = service
     deadline, latest = time.monotonic() + timeout, None
     if phase_deadline is not None:
         deadline = min(deadline, phase_deadline)
@@ -642,6 +714,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         report.update(status="passed", checks=list(CHECKS))
     except Exception as error:
         report["error"] = type(error).__name__ + ": " + str(error)
+        report["failureDiagnostics"] = _failure_diagnostics(prepared)
         # Preserve the last successful live evidence before process cleanup so
         # a later failure can be diagnosed without changing or replaying it.
         report["partialConsumers"] = [{"slot": p["slot"], "phases": p["phases"], "observations": p["public"],

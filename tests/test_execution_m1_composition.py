@@ -1,13 +1,17 @@
 """Reject invented scope, world transitions and resource bytes in M1 evidence."""
 
 import base64
-from contextlib import chdir, redirect_stderr, redirect_stdout
+from contextlib import chdir, contextmanager, redirect_stderr, redirect_stdout
 import copy
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -81,6 +85,122 @@ def heartbeat_samples():
 
 
 class M1CompositionEvidenceTests(unittest.TestCase):
+    def test_live_json_uses_one_shared_snapshot_and_keeps_bounds_and_invalidity_strict(self):
+        for raw, error in ((b"{invalid", json.JSONDecodeError),
+                           (b" " * (verifier.MAX_JSON_BYTES + 1), ValueError)):
+            with self.subTest(error=error):
+                stream = io.BytesIO(raw)
+                read = mock.Mock(wraps=stream.read)
+                stream.read = read
+                with mock.patch.object(verifier.sessions, "_record_reader", return_value=stream) as opened, \
+                     mock.patch.object(Path, "read_bytes", side_effect=AssertionError("ordinary live-file handle")), \
+                     self.assertRaises(error):
+                    verifier._json(Path("owned-live-receipt.json"))
+                opened.assert_called_once()
+                read.assert_called_once_with(verifier.MAX_JSON_BYTES + 1)
+
+    def test_held_live_snapshot_returns_old_json_while_new_record_is_published(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "owned.json"
+            verifier.sessions.atomic_json(path, {"sequence": 1})
+            original = verifier.sessions._record_reader
+            @contextmanager
+            def replace_while_opened(value):
+                with original(value) as stream:
+                    verifier.sessions.atomic_json(path, {"sequence": 2})
+                    yield stream
+            with mock.patch.object(verifier.sessions, "_record_reader", side_effect=replace_while_opened):
+                self.assertEqual(verifier._json(path), {"sequence": 1})
+            self.assertEqual(verifier._json(path), {"sequence": 2})
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows Python/JDK atomic publication sharing")
+    def test_native_jdk_atomic_publication_distinguishes_ordinary_and_shared_snapshot_handles(self):
+        java = shutil.which("java")
+        self.assertIsNotNone(java, "Windows validation supplies the pinned full JDK")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "AtomicJsonMove.java"
+            source.write_text('''import java.nio.file.*;
+public class AtomicJsonMove {
+    public static void main(String[] args) throws Exception {
+        try {
+            Files.move(Path.of(args[0]), Path.of(args[1]), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            System.out.println("moved");
+        } catch (java.io.IOException error) {
+            System.out.println("refused:" + error.getClass().getName() + ":" + error.getMessage());
+            System.exit(23);
+        }
+    }
+}
+''', encoding="utf-8")
+            path, candidate = root / "owned.json", root / "next.json"
+            old, new = b'{"sequence":1}', b'{"sequence":2}'
+            def move():
+                return subprocess.run([java, str(source), str(candidate), str(path)], capture_output=True,
+                                      text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
+            path.write_bytes(old); candidate.write_bytes(new)
+            with path.open("rb") as external:
+                denied = move()
+                self.assertEqual(denied.returncode, 23, denied.stdout + denied.stderr)
+                self.assertTrue(denied.stdout.startswith("refused:java.nio.file."), denied.stdout)
+                self.assertEqual(external.read(), old)
+                self.assertTrue(candidate.exists())
+            published = move()
+            self.assertEqual(published.returncode, 0, published.stdout + published.stderr)
+            self.assertEqual(path.read_bytes(), new)
+            path.write_bytes(old); candidate.write_bytes(new)
+            original = verifier.sessions._record_reader
+            @contextmanager
+            def publish_while_opened(value):
+                with original(value) as previous:
+                    published = move()
+                    self.assertEqual(published.returncode, 0, published.stdout + published.stderr)
+                    self.assertEqual(published.stdout.strip(), "moved")
+                    yield previous
+            with mock.patch.object(verifier.sessions, "_record_reader", side_effect=publish_while_opened):
+                self.assertEqual(verifier._json(path), {"sequence": 1})
+            self.assertEqual(verifier._json(path), {"sequence": 2})
+
+    def test_failure_diagnostics_preserve_raw_bytes_and_reader_state_without_repolling(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = b'{"sequence":17,"state":"ready"}\n'
+            for relative in (verifier.world_route.REPORT, verifier.selected_configs.RECEIPT):
+                path = root / relative; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(raw)
+            (root / verifier.scripts.RECEIPT).write_bytes(b"not-json")
+            log = root / "jvm.log"; log.write_bytes(b"prefix" + b"z" * verifier.MAX_FAILURE_LOG_BYTES + b"tail")
+            active = {"runId": "a" * 32, "profile": "b" * 32, "slot": 0, "session": "c" * 32,
+                      "process": {"pid": 101, "birth": "123"}}
+            reader = SimpleNamespace(sequence=17, generation=7, registry_generation=3, live=False,
+                                     rejected=True, needs_baseline=False, last_advance=20)
+            reader.read = mock.Mock(side_effect=AssertionError("Do not repoll failed evidence"))
+            progress = SimpleNamespace(sequence=19, confirmed=True, needs_baseline=False, invalid=False)
+            key = verifier.worlds._key(active)
+            observer = SimpleNamespace(_bindings={key: SimpleNamespace(config_reader=reader)}, _progress={key: progress})
+            prepared = {"root": root, "log": log, "slot": 0, "active": active, "phases": phases()[:4],
+                        "_diagnosticObserver": observer}
+            with mock.patch.object(verifier.time, "monotonic", return_value=28):
+                result = verifier._failure_diagnostics([prepared])[0]
+            self.assertEqual(result["scope"], "failure-only-owned-fixture-diagnostics")
+            self.assertTrue(result["readers"]["configs"]["rejected"])
+            self.assertEqual(result["readers"]["configs"]["lastAdvanceAgeSeconds"], 8)
+            self.assertTrue(result["readers"]["world"]["confirmed"])
+            self.assertEqual(base64.b64decode(result["receipts"]["configs"]["rawBase64"]), raw)
+            self.assertEqual(result["receipts"]["configs"]["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(result["receipts"]["scripts"]["status"], "invalid-json")
+            self.assertEqual(result["logTail"]["size"], verifier.MAX_FAILURE_LOG_BYTES)
+            self.assertTrue(result["logTail"]["text"].endswith("tail"))
+            reader.read.assert_not_called()
+            self.assertTrue(reader.rejected)
+            self.assertEqual(reader.sequence, 17)
+
+    def test_unavailable_failure_diagnostics_never_replace_the_original_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = verifier._failure_diagnostics([{"root": Path(directory), "slot": 0, "phases": []}])[0]
+            self.assertEqual(result["readerError"], "KeyError")
+            self.assertEqual(result["logError"], "KeyError")
+            self.assertTrue(all(value["status"] == "unreadable" for value in result["receipts"].values()))
+
     def test_exact_live_phase_sequence_and_clean_final_result(self):
         for slot in (0, 1):
             value = result(slot)

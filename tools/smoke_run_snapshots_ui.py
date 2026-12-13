@@ -915,10 +915,10 @@ def run_case(browser, output, width, height, scale):
         for composition in ("exact", "different", "unknown"):
             api.composition = composition
             page.locator('#runSnapshotCompareForm [type="submit"]').click()
-            wait_for_ui(page, "value => document.querySelector('.run-snapshot-result')?.dataset.composition === value", arg=composition)
-            page.locator('.run-snapshot-result').scroll_into_view_if_needed()
+            wait_for_ui(page, "value => document.querySelector('.run-snapshot-result[data-composition]')?.dataset.composition === value", arg=composition)
+            page.locator('.run-snapshot-result[data-composition]').scroll_into_view_if_needed()
             check(composition, dialog=True)
-            rendered = page.locator('.run-snapshot-result').inner_text()
+            rendered = page.locator('.run-snapshot-result[data-composition]').inner_text()
             assert "не подтверждает совместимость" in rendered
             assert "private-do-not-display" not in rendered
             assert "nested-mod-inputs" not in rendered

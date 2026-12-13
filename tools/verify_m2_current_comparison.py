@@ -105,6 +105,8 @@ def _advance(p, index):
 
 
 def _poll(service, prepared, expected, *, timeout=40):
+    for p in prepared:
+        p["_diagnosticObserver"] = service
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -242,6 +244,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
         report.update(status="passed", checks=list(CHECKS))
     except Exception as error:
         report["error"] = type(error).__name__ + ": " + str(error)
+        report["failureDiagnostics"] = m1._failure_diagnostics(prepared)
         report["partialConsumers"] = [{"phases": p["phases"]} for p in prepared]
     finally:
         for child in children:

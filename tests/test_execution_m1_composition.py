@@ -18,6 +18,7 @@ from unittest import mock
 
 from launcher import execution_revision, run_composition, run_effective_resources
 from tools import verify_execution_m1_composition as verifier
+from tools import verify_m2_current_comparison as current_verifier
 
 
 def phases(slot=0, pid=12345):
@@ -86,6 +87,81 @@ def heartbeat_samples():
 
 
 class M1CompositionEvidenceTests(unittest.TestCase):
+    def test_genuine_checkpoint_publisher_keeps_held_previous_and_rejects_duplicate(self):
+        java = shutil.which("java")
+        self.assertIsNotNone(java, "Validation supplies the pinned full JDK")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve(); classes = root / "classes"; classes.mkdir()
+            driver = root / "CheckpointPublicationProbe.java"
+            driver.write_text('''package blockharbor.m1fixture;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Path;
+public final class CheckpointPublicationProbe {
+    public static void main(String[] args) throws Exception {
+        try { CheckpointFiles.writeNew(Path.of(args[0]), args[1].getBytes(StandardCharsets.UTF_8)); }
+        catch (FileAlreadyExistsException duplicate) { System.out.println("duplicate"); System.exit(23); }
+    }
+}
+''', encoding="utf-8")
+            helper = verifier.FIXTURE / "blockharbor/m1fixture/CheckpointFiles.java"
+            verifier.config_builder.compile_sources(java, [helper, driver], classes)
+            def publish(path, raw):
+                return subprocess.run([java, "-cp", str(classes), "blockharbor.m1fixture.CheckpointPublicationProbe",
+                                       str(path), raw.decode("utf-8")], capture_output=True, timeout=15, check=False)
+            first, second = (verifier._phase_path(root, index) for index in (1, 2))
+            old, new = b'{"index":1}\n', b'{"index":2}\n'
+            initial = publish(first, old)
+            self.assertEqual(initial.returncode, 0, initial.stdout + initial.stderr)
+            with first.open("rb") as held:
+                advanced = publish(second, new)
+                self.assertEqual(advanced.returncode, 0, advanced.stdout + advanced.stderr)
+                self.assertEqual(held.read(), old)
+                self.assertEqual(second.read_bytes(), new)
+                with second.open("rb") as existing:
+                    duplicate = publish(second, b'{"index":999}\n')
+                    self.assertEqual(duplicate.returncode, 23, duplicate.stdout + duplicate.stderr)
+                    self.assertEqual(duplicate.stdout.strip(), b"duplicate")
+                    self.assertEqual(existing.read(), new)
+            self.assertEqual(first.read_bytes(), old)
+            self.assertEqual(second.read_bytes(), new)
+            self.assertFalse(second.with_name(second.name + ".tmp").exists())
+
+    def test_both_phase_readers_reject_first_present_wrong_index_or_pid_without_retry(self):
+        for use_current in (False, True):
+            for change in ({"index": 2}, {"pid": 54321}):
+                with self.subTest(current=use_current, change=change), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    value = {**phases()[0], **change}
+                    verifier._phase_path(root, 1).write_text(json.dumps(value), encoding="utf-8")
+                    prepared = {"root": root, "stateRoot": root, "slot": 0, "phases": [],
+                                "child": SimpleNamespace(pid=12345, poll=lambda: None)}
+                    with mock.patch.object(verifier.worlds, "WorldObservations", return_value=object()), \
+                         mock.patch.object(verifier.time, "sleep", side_effect=RuntimeError("Invalid checkpoint was retried")) as slept:
+                        with self.assertRaises(AssertionError):
+                            if use_current:
+                                current_verifier._wait_phase(prepared, 1)
+                            else:
+                                verifier._drive([prepared])
+                        slept.assert_not_called()
+                    self.assertEqual(prepared["phases"], [])
+        for index in (True, 0, 8, "1"):
+            with self.subTest(index=index), self.assertRaises(AssertionError):
+                verifier._phase_path(Path("owned"), index)
+
+    def test_phase_reader_never_falls_back_to_old_mutable_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "m1-phase.json").write_text(json.dumps(phases()[1]), encoding="utf-8")
+            verifier._phase_path(root, 1).write_text(json.dumps(phases()[0]), encoding="utf-8")
+            prepared = {"root": root, "phases": [phases()[0]], "child": SimpleNamespace(pid=12345, poll=lambda: None)}
+            with mock.patch.object(verifier.time, "monotonic", side_effect=(0, .1, 2)), \
+                 mock.patch.object(verifier.time, "sleep"), mock.patch.object(verifier, "_json") as read:
+                with self.assertRaises(TimeoutError):
+                    current_verifier._wait_phase(prepared, 2, timeout=1)
+                read.assert_not_called()
+            self.assertEqual(len(prepared["phases"]), 1)
+
     def test_live_json_uses_one_shared_snapshot_and_keeps_bounds_and_invalidity_strict(self):
         for raw, error in ((b"{invalid", json.JSONDecodeError),
                            (b" " * (verifier.MAX_JSON_BYTES + 1), ValueError)):

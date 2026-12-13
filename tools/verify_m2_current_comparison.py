@@ -85,13 +85,12 @@ def _wait_phase(p, index, *, timeout=60):
         if p["child"].poll() is not None:
             raise RuntimeError("Live comparison JVM ended before checkpoint: " +
                                p["log"].read_text("utf-8", errors="replace")[-16000:])
-        path = p["root"] / "m1-phase.json"
+        path = m1._phase_path(p["root"], index)
         if path.is_file():
             value = m1._json(path)
-            if value.get("index") == index:
-                phase = m1._phase(value, index, 0, p["child"].pid, p["phases"])
-                p["phases"].append(phase)
-                return phase
+            phase = m1._phase(value, index, 0, p["child"].pid, p["phases"])
+            p["phases"].append(phase)
+            return phase
         time.sleep(.1)
     raise TimeoutError("Genuine comparison phase did not arrive")
 

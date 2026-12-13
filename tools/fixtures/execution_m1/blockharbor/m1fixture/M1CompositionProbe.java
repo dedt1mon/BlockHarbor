@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -355,7 +354,7 @@ public final class M1CompositionProbe {
                 "worldState", state, "appliedStatus", applied, "effectiveStatus", effectiveStatus, "serverConfigStatus", serverStatus,
                 "functionCommands", loaded.commands(), "sourceSha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(loaded.bytes())),
                 "supplierCalls", loaded.calls().get(), "successfulLoads", loads, "scope", SCOPE);
-        phases.add(metadata); write(root.resolve("m1-phase.json"), metadata);
+        phases.add(metadata); write(root.resolve("m1-phase-" + index + ".json"), metadata);
         Path acknowledgement = root.resolve("m1-ack-" + index + ".json");
         Path pause = root.resolve("m1-pause-heartbeat");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(ACK_TIMEOUT_SECONDS);
@@ -440,9 +439,7 @@ public final class M1CompositionProbe {
         return row("world", world, "scripts", scripts);
     }
     private static void write(Path path, Map<String, Object> value) throws Exception {
-        Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
-        Files.writeString(temporary, JSON.toJson(value) + "\n", StandardCharsets.UTF_8);
-        Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        CheckpointFiles.writeNew(path, (JSON.toJson(value) + "\n").getBytes(StandardCharsets.UTF_8));
     }
     private static Map<String, Object> row(Object... pairs) {
         Map<String, Object> value = new LinkedHashMap<>();

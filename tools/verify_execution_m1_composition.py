@@ -102,6 +102,11 @@ def _json(path):
     return json.loads(_snapshot_bytes(path))
 
 
+def _phase_path(root, index):
+    _require(type(index) is int and 1 <= index <= len(PHASES), "Invalid checkpoint index")
+    return Path(root) / f"m1-phase-{index}.json"
+
+
 def _failure_diagnostics(prepared):
     """Retain only owned fixture state after failure, before child cleanup.
 
@@ -612,15 +617,14 @@ def _drive(prepared):
     for index in range(1, len(PHASES) + 1):
         deadline = time.monotonic() + PHASE_DEADLINE_SECONDS
         for p in prepared:
-            path = p["root"] / "m1-phase.json"
+            path = _phase_path(p["root"], index)
             while time.monotonic() < deadline:
                 if p["child"].poll() is not None:
                     raise RuntimeError(p["log"].read_text("utf-8", errors="replace")[-16000:])
                 if path.is_file():
                     value = _json(path)
-                    if value.get("index") == index:
-                        p["phases"].append(_phase(value, index, p["slot"], p["child"].pid, p["phases"]))
-                        break
+                    p["phases"].append(_phase(value, index, p["slot"], p["child"].pid, p["phases"]))
+                    break
                 time.sleep(.1)
             else:
                 raise TimeoutError("Genuine M1 phase did not arrive")

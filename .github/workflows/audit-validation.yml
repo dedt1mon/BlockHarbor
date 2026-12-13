@@ -212,7 +212,9 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 55
+    # Validation 128 reached language UI after 54m56s; leave room for the
+    # remaining UI, artifacts and hosted-runner variance.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

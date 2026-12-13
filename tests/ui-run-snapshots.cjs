@@ -27,6 +27,15 @@ function result(changes = {}) {
   return {requiredSnapshotId: hashes[0], candidateSnapshotId: hashes[1], compositionMatch: "exact",
     compatibility: "unconfirmed", shareable: false, missing: [], extra: [], changed: [], runtimeDifferences: [], reasons: [], ...changes};
 }
+function currentComparison(changes = {}) {
+  const components = {execution: 'exact', sharedConfigs: 'exact', scripts: 'exact', serverConfig: 'exact', worldResources: 'exact', ...changes};
+  const states = Object.values(components);
+  const compositionMatch = states.includes('different') ? 'different' : states.every(value => value === 'exact') ? 'exact'
+    : states.every(value => value === 'unavailable') ? 'unavailable' : 'unknown';
+  return {format: 'BlockHarborCurrentComparison/1', policy: 'minecraft-1.21.1-neoforge-21.1.267-current-content-v1',
+    compositionMatch, components, reasons: Object.entries(components).filter(([, value]) => value !== 'exact')
+      .map(([name, value]) => name + '-' + value).sort(), compatibility: 'unconfirmed', shareable: false};
+}
 function outputNode() {
   let text = "", html = "";
   return {hidden: true, get textContent() {return text;}, set textContent(value) {text = String(value); html = "";},
@@ -358,6 +367,55 @@ test("all new UI phrases are translated in every supported locale", () => {
       for (const phrase of phrases) assert.notEqual(i18n.text(phrase), phrase, code + ": " + phrase);
     }
   } finally {i18n.setLanguage("ru");}
+});
+
+test('current comparison is a separate strict result and cannot promote selected inputs or sharing', () => {
+  const h = harness();
+  const cases = [currentComparison(), currentComparison({sharedConfigs: 'different'}),
+    currentComparison({worldResources: 'unknown'}), currentComparison({execution: 'unavailable'}),
+    currentComparison({execution: 'unavailable', sharedConfigs: 'unavailable', scripts: 'unavailable', serverConfig: 'unavailable', worldResources: 'unavailable'}),
+    currentComparison({scripts: 'different', worldResources: 'unknown', serverConfig: 'unavailable'})];
+  for (const value of cases) {
+    h.context.reply = result({currentComposition: value});
+    const html = h.run('runSnapshotComparisonMarkup(reply)');
+    assert.match(html, /data-composition="exact"/);
+    assert.match(html, new RegExp('data-current-composition="' + value.compositionMatch + '"'));
+    assert.match(html, /Разовая проверка открытых миров/);
+    assert.match(html, /Совместимость игры и перенос файлов не подтверждены/);
+    assert.doesNotMatch(html, /data-act|current-content-v1|worldResources|generation|digest/);
+  }
+  h.context.reply = result({compositionMatch: 'different', changed: [{}], currentComposition: currentComparison()});
+  const independent = h.run('runSnapshotComparisonMarkup(reply)');
+  assert.match(independent, /data-composition="different"/);
+  assert.match(independent, /data-current-composition="exact"/);
+});
+
+test('missing or malformed current evidence is unavailable while selected inputs remain readable', () => {
+  const h = harness(), good = currentComparison(), unknown = currentComparison({scripts: 'unknown'});
+  const noScripts = {...good.components}; delete noScripts.scripts;
+  const invalid = [undefined, null, [], {}, true, 'exact', {...good, format: 'BlockHarborCurrentComparison/2'},
+    {...good, policy: 'future'}, {...good, shareable: true}, {...good, shareable: 0}, {...good, compatibility: 'confirmed'},
+    {...good, runId: ids[0]}, {...good, complete: true}, {...good, path: '<script>private</script>'},
+    {...good, reasons: ['<script>private</script>']}, {...good, reasons: ['scripts-unknown']},
+    {...unknown, compositionMatch: 'exact'}, {...unknown, reasons: []}, {...unknown, reasons: ['scripts-unknown', 'scripts-unknown']},
+    {...good, components: noScripts}, {...good, components: {...good.components, worlds: 'exact'}},
+    ...[true, null, 'observed', 'partial', 'not-required', '<script>private</script>'].map(worldResources => ({...good, components: {...good.components, worldResources}}))];
+  const reversed = currentComparison({scripts: 'unknown', execution: 'unavailable'});
+  invalid.push({...reversed, reasons: [...reversed.reasons].reverse()});
+  for (const value of invalid) {
+    h.context.currentReply = value;
+    assert.equal(h.run('decodeRunCurrentComparison(currentReply)'), null);
+    h.context.reply = result({currentComposition: value});
+    const html = h.run('runSnapshotComparisonMarkup(reply)');
+    assert.match(html, /Выбранные файлы совпадают/);
+    assert.match(html, /data-current-composition="unavailable"/);
+    assert.doesNotMatch(html, /data-current-composition="exact"|private|<script>|a{32}/);
+  }
+  h.context.currentReply = good;
+  const decoded = h.run('decodeRunCurrentComparison(currentReply)');
+  assert.notEqual(decoded, good);
+  assert.notEqual(decoded.components, good.components);
+  assert.notEqual(decoded.reasons, good.reasons);
 });
 
 test("refresh dispatch awaits a full refresh and stays inert in stable", async () => {
@@ -3305,6 +3363,132 @@ function compositionHarness() {
   h.effective = () => h.run('runWorldEffectiveResources(runSnapshotRows()[0])');
   return h;
 }
+
+function comparedWorlds() {
+  const envelope = compositionEnvelope();
+  const second = JSON.parse(JSON.stringify(envelope.items[0]));
+  Object.assign(second, worldItem(1, {worldSessionId: 'e'.repeat(32)}));
+  second.composition = compositionSummary(second);
+  second.composition.digest = '7'.repeat(64);
+  envelope.items.push(second);
+  return envelope;
+}
+
+test('live comparison uses the backend content result despite different local composition digests', async () => {
+  const h = compositionHarness();
+  await h.read(comparedWorlds());
+  h.open();
+  const task = h.submit();
+  h.requests.at(-1).resolve(result({currentComposition: currentComparison()}));
+  await task;
+  assert.match(h.form.output.innerHTML, /data-composition="exact"/);
+  assert.match(h.form.output.innerHTML, /data-current-composition="exact"/);
+  assert.match(h.form.output.innerHTML, /Разовая проверка/);
+  assert.doesNotMatch(h.form.output.innerHTML, /6{64}|7{64}|e{32}|f{32}/);
+  assert.equal(h.requests.filter(request => request.data?.action === 'compareRunSnapshots').length, 1);
+});
+
+test('heartbeat does not extend a one-time comparison and expiry preserves the selected result', async () => {
+  const h = compositionHarness();
+  await h.read(comparedWorlds());
+  h.open();
+  let task = h.submit();
+  h.requests.at(-1).resolve(result({currentComposition: currentComparison()}));
+  await task;
+  h.advance(4000);
+  const heartbeat = comparedWorlds();
+  heartbeat.items.forEach(item => {item.composition.sequence++;});
+  await h.poll(heartbeat);
+  assert.match(h.form.output.innerHTML, /data-current-composition="exact"/);
+  h.advance(999);
+  assert.match(h.form.output.innerHTML, /data-current-composition="exact"/);
+  h.advance(1);
+  assert.match(h.form.output.innerHTML, /data-composition="exact"/);
+  assert.match(h.form.output.innerHTML, /data-current-composition="unavailable"/);
+  assert.match(h.form.output.innerHTML, /Нажми «Сравнить» ещё раз/);
+  assert.equal(h.form.submit.disabled, false);
+  assert.equal(h.requests.filter(request => request.data?.action === 'compareRunSnapshots').length, 1);
+  task = h.submit();
+  h.requests.at(-1).resolve(result({currentComposition: currentComparison({sharedConfigs: 'different'})}));
+  await task;
+  assert.match(h.form.output.innerHTML, /data-current-composition="different"/);
+});
+
+test('changed or lost world evidence clears only the current comparison and cannot restore it by revert', async () => {
+  for (const change of ['digest', 'world', 'revision', 'partial', 'closed', 'missing', 'failed']) {
+    const h = compositionHarness();
+    await h.read(comparedWorlds());
+    h.open();
+    const task = h.submit();
+    h.requests.at(-1).resolve(result({currentComposition: currentComparison()}));
+    await task;
+    const changed = comparedWorlds(), second = changed.items[1];
+    if (change === 'digest') second.composition.digest = '8'.repeat(64);
+    if (change === 'world') second.worldSessionId = second.composition.worldSessionId = 'c'.repeat(32);
+    if (change === 'revision') second.composition.revisionId = '8'.repeat(64);
+    if (change === 'partial') second.composition = compositionSummary(second, 'partial');
+    if (change === 'closed') {
+      second.state = 'closed'; second.worldSessionId = null;
+      second.serverConfig = serverConfigSummary('unavailable');
+      second.appliedResources = {status: 'unavailable', generation: null,
+        selectedInputs: inputSummary('unavailable'), effectiveResources: effectiveSummary('unavailable')};
+      second.composition = compositionSummary(second, 'unavailable');
+    }
+    if (change === 'missing') changed.items.pop();
+    if (change === 'failed') {
+      const request = h.startPoll(); request.request.reject(new Error('offline')); await request.task;
+    } else await h.poll(changed);
+    assert.match(h.form.output.innerHTML, /data-composition="exact"/, change);
+    assert.match(h.form.output.innerHTML, /data-current-composition="unavailable"/, change);
+    await h.poll(comparedWorlds());
+    assert.doesNotMatch(h.form.output.innerHTML, /data-current-composition="exact"/, change);
+    assert.equal(h.requests.filter(request => request.data?.action === 'compareRunSnapshots').length, 1, change);
+  }
+});
+
+test('current observation changes while awaiting compare cannot appear as a fresh positive', async () => {
+  for (const change of ['digest', 'timeout', 'hidden', 'clock']) {
+    const h = compositionHarness();
+    await h.read(comparedWorlds());
+    h.open();
+    const task = h.submit(), request = h.requests.at(-1);
+    if (change === 'digest') {
+      const changed = comparedWorlds(); changed.items[0].composition.digest = '8'.repeat(64);
+      await h.poll(changed);
+    }
+    if (change === 'timeout') h.advance(5001);
+    if (change === 'hidden') h.context.document.hidden = true;
+    if (change === 'clock') h.context.performance = undefined;
+    request.resolve(result({currentComposition: currentComparison()}));
+    await task;
+    assert.match(h.form.output.innerHTML, /data-composition="exact"/, change);
+    assert.match(h.form.output.innerHTML, /data-current-composition="unavailable"/, change);
+    assert.doesNotMatch(h.form.output.innerHTML, /Текущий состав совпадает/, change);
+  }
+});
+
+test('ended captures invalidate both results while old expiry callbacks cannot clear a new comparison', async () => {
+  const h = compositionHarness();
+  await h.read(comparedWorlds());
+  h.open();
+  let task = h.submit();
+  h.requests.at(-1).resolve(result({currentComposition: currentComparison()}));
+  await task;
+  const oldExpiry = [...h.timers.values()].at(-1).callback;
+  h.advance(1000);
+  task = h.submit();
+  h.requests.at(-1).resolve(result({currentComposition: currentComparison({scripts: 'different'})}));
+  await task;
+  const timers = h.timers.size;
+  oldExpiry();
+  assert.equal(h.timers.size, timers);
+  assert.match(h.form.output.innerHTML, /data-current-composition="different"/);
+  // Mutating the existing row must not mutate the comparison's saved binding.
+  h.current().runSnapshots.runs[1].snapshotId = hashes[2];
+  h.run('updateRunWorldObservationLines()');
+  assert.match(h.form.output.textContent, /завершился/);
+  assert.equal(h.form.output.innerHTML, '');
+});
 
 test('composition requires v5 and keeps independent current generation vector', async () => {
   const h = compositionHarness();

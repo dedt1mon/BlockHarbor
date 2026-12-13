@@ -23,7 +23,7 @@ from types import MappingProxyType
 from . import execution_lifecycle as leases, execution_mods, execution_neoforge
 from . import execution_revision as revisions, execution_world_route as route
 from . import execution_datapack_route as datapacks, run_datapack_inputs as packs
-from . import lifecycle, run_composition, run_effective_resources, run_manifest, sessions
+from . import lifecycle, run_composition, run_current_comparison, run_effective_resources, run_manifest, sessions
 
 FORMAT = "BlockHarborWorldObservations/5"
 EFFECTIVE_POLICY = "neoforge-local-world-v5"
@@ -756,7 +756,48 @@ def _script_evidence(value, policy_evidence, report):
         value["generation"], digest, required, observed, required - observed)
 
 
-def _composition(binding, report, run, budget, *, server, effective, auxiliary):
+def _current_projection(binding, report, evidence, auxiliary):
+    """Normalize only the private values whose M1 authority was just checked.
+
+    Neither the public composition digest nor the revision's run-specific
+    descriptors are content identity. Unknown normalization recipes lose only
+    their component; they cannot make an incomplete observation exact.
+    """
+    comparison = run_current_comparison
+    components = {}
+    for name in run_composition.COMPONENTS:
+        value = evidence.get(name, run_composition.unavailable_evidence(name))
+        fingerprint = None
+        status = value.status
+        if status in {"observed", "not-required"}:
+            try:
+                if name == "execution":
+                    fingerprint = comparison.execution_fingerprint(binding.revision)
+                elif name == "sharedConfigs":
+                    configs = auxiliary["configs"]
+                    fingerprint = comparison.configs_fingerprint(
+                        configs.digest, configs.builtin_common_evidence["digest"])
+                elif name == "scripts":
+                    if status == "not-required":
+                        fingerprint = comparison.no_scripts_fingerprint(binding.revision["selectedScriptPolicy"])
+                    else:
+                        fingerprint = comparison.scripts_fingerprint(auxiliary["scripts"]["scopes"],
+                            engine_recipe=binding.revision["selectedScriptInputs"])
+                elif name == "serverConfig":
+                    fingerprint = comparison.server_fingerprint(report["serverConfig"]["digest"])
+                else:
+                    fingerprint = binding.effective.content_digest
+                    if fingerprint is None:
+                        raise ValueError("No fully observed logical resource content")
+            except lifecycle.OperationCancelled:
+                raise
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                status, fingerprint = "partial", None
+        components[name] = comparison.Component(status, fingerprint)
+    return comparison.Projection(components)
+
+
+def _composition(binding, report, run, budget, *, server, effective, auxiliary, current=None):
     if report["state"] != "open" or binding.info["policy"] != EFFECTIVE_POLICY:
         return run_composition.unavailable()
     context = run_composition.Binding(binding.info["runId"], binding.info["profileId"], binding.info["slot"],
@@ -772,7 +813,22 @@ def _composition(binding, report, run, budget, *, server, effective, auxiliary):
             "observed", raw["generation"], raw["digest"], 5, 5, 0)
     if effective is not None:
         evidence["worldResources"] = effective[1]
-    return run_composition.assemble(context, evidence)
+    result = run_composition.assemble(context, evidence)
+    if current is not None:
+        current["projection"] = _current_projection(binding, report, evidence, auxiliary)
+    return result
+
+
+@dataclass(frozen=True)
+class _CurrentObservation:
+    """Request-local comparison evidence; never a durable copy capability."""
+    key: tuple
+    binding: _Binding
+    run: dict
+    owner: dict
+    report: dict
+    auxiliary: dict
+    projection: object
 
 
 def _consistent_report(first, second):
@@ -1116,7 +1172,82 @@ class WorldObservations:
         with self._lock:
             return self._state(active_runs)
 
-    def _state(self, active_runs):
+    def compare(self, active_runs, required_run_id, candidate_run_id):
+        """One read-only comparison of two current, locally owned game runs.
+
+        Keep the whole coordinator inventory: a request for two runs must not
+        prune another run's freshness or terminal-revocation history. Private
+        projections exist for this request only and grant no file access.
+        """
+        if any(not isinstance(value, str) or not _ID.fullmatch(value)
+               for value in (required_run_id, candidate_run_id)):
+            raise ValueError("Для сравнения нужны идентификаторы двух игровых запусков.")
+        unavailable = run_current_comparison.Projection({name: run_current_comparison.Component("unavailable")
+                                                         for name in run_composition.COMPONENTS})
+        with self._lock:
+            selected = dict.fromkeys((required_run_id, candidate_run_id))
+            self._state(active_runs, current=selected)
+            if not isinstance(active_runs, (list, tuple)) or len(active_runs) > MAX_RUNS:
+                return run_current_comparison.compare(unavailable, unavailable)
+            budget = _Budget()
+            projections = {}
+            for run_id, observation in selected.items():
+                # Ambiguous run IDs across profiles/slots cannot be resolved
+                # by whichever row happened to be visited last.
+                matches = [run for run in active_runs if isinstance(run, dict) and run.get("runId") == run_id]
+                if len(matches) != 1:
+                    projections[run_id] = unavailable
+                    continue
+                projections[run_id] = self._recheck_current(observation, budget) or unavailable
+            # Checking the other row must not extend an expired first lease.
+            now = time.monotonic()
+            for run_id, observation in selected.items():
+                if observation is None or projections.get(run_id) is unavailable:
+                    continue
+                progress = self._progress.get(observation.key)
+                if (progress is None or not progress.confirmed or progress.needs_baseline
+                        or not 0 <= now - progress.advanced <= TTL_SECONDS
+                        or leases._probe(observation.run["process"]) != "alive"):
+                    self._invalidate_freshness(observation.key)
+                    projections[run_id] = unavailable
+            return run_current_comparison.compare(projections[required_run_id], projections[candidate_run_id])
+
+    def _recheck_current(self, observation, budget):
+        if not isinstance(observation, _CurrentObservation):
+            return None
+        binding, key = observation.binding, observation.key
+        try:
+            progress = self._progress.get(key)
+            if self._bindings.get(key) is not binding or progress is None:
+                raise route._error()
+            binding.check()
+            latest = _report(binding, observation.run["process"], budget)
+            if not _consistent_report(observation.report, latest):
+                if _same_generation_effective_change(observation.report, latest):
+                    progress.effective_progress.accept(latest, None, False)
+                raise route._error()
+            if not progress.accept(latest, time.monotonic()):
+                raise route._error()
+            auxiliary = _auxiliary_unchanged(binding, observation.auxiliary)
+            if any(observation.auxiliary.get(name) is not None and auxiliary.get(name) is None
+                   for name in ("configs", "scripts")):
+                raise route._error()
+            if binding.effective is not None:
+                binding.effective.check()
+            if binding.server is not None:
+                binding.server.check()
+            binding.check()
+            if (_owner(binding.directory, budget) != observation.owner
+                    or leases._probe(observation.run["process"]) != "alive"):
+                raise route._error()
+            return observation.projection
+        except lifecycle.OperationCancelled:
+            raise
+        except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+            self._invalidate_freshness(key)
+            return None
+
+    def _state(self, active_runs, *, current=None):
         result = {"format": FORMAT, "items": []}
         if not isinstance(active_runs, (list, tuple)) or len(active_runs) > MAX_RUNS:
             self._bindings.clear()
@@ -1254,8 +1385,13 @@ class WorldObservations:
                                 appliedResources=_resources(report, selected, effective[0] if effective is not None else None),
                                 serverConfig=server if server is not None else _unavailable_server())
                     try:
+                        captured = {} if current is not None and info["runId"] in current else None
+                        options = {"current": captured} if captured is not None else {}
                         item["composition"] = _composition(binding, report, run, budget,
-                            server=server, effective=effective, auxiliary=auxiliary)
+                            server=server, effective=effective, auxiliary=auxiliary, **options)
+                        if captured is not None and "projection" in captured:
+                            current[info["runId"]] = _CurrentObservation(key, binding, run, owner, report,
+                                                                      auxiliary, captured["projection"])
                     except lifecycle.OperationCancelled:
                         raise
                     except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):

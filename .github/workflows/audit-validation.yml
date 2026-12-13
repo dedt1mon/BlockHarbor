@@ -95,6 +95,12 @@ jobs:
       - name: Verify the complete M1 composition with live genuine consumers
         timeout-minutes: 12
         run: python -u tools/verify_execution_m1_composition.py --output artifacts/execution-m1-composition/report.json
+      - name: Verify current M2 comparison with independent genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_m2_current_comparison.py --output artifacts/m2-current-comparison/verification.json
+      - name: Verify durable guest preparation and guarded launch through actual application routes
+        timeout-minutes: 3
+        run: python -u tools/verify_run_guest_preparation.py --output artifacts/run-guest-preparation/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -193,6 +199,8 @@ jobs:
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -287,6 +295,12 @@ jobs:
       - name: Verify the complete M1 composition with live genuine consumers
         timeout-minutes: 12
         run: python -u tools/verify_execution_m1_composition.py --output artifacts/execution-m1-composition/report.json
+      - name: Verify current M2 comparison with independent genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_m2_current_comparison.py --output artifacts/m2-current-comparison/verification.json
+      - name: Verify durable guest preparation and guarded launch through actual application routes
+        timeout-minutes: 3
+        run: python -u tools/verify_run_guest_preparation.py --output artifacts/run-guest-preparation/report.json
       - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -308,6 +322,8 @@ jobs:
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -415,6 +431,8 @@ jobs:
           Copy-Item artifacts/execution-script-consumer/report.json (Join-Path $devArtifact 'execution-script-consumer.json')
           Copy-Item artifacts/execution-dynamic-resources/report.json (Join-Path $devArtifact 'execution-dynamic-resources.json')
           Copy-Item artifacts/execution-m1-composition/report.json (Join-Path $devArtifact 'execution-m1-composition.json')
+          Copy-Item artifacts/m2-current-comparison/verification.json (Join-Path $devArtifact 'm2-current-comparison.json')
+          Copy-Item artifacts/run-guest-preparation/report.json (Join-Path $devArtifact 'run-guest-preparation.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -497,6 +515,8 @@ jobs:
           Исходники script-agent и настоящие KubeJS/Rhino consumer paths: execution-script-agent.json и execution-script-consumer.json. Границы controlled fixtures указаны в отчётах; ручной игровой PASS они не заменяют.
           Настоящие ленивые чтения KubeJS и отзыв подтверждения менеджера: execution-dynamic-resources.json. Исходный отчёт сохраняет commit, хеши собственных исходников, upstream/классов/agents и runtime. Контролируемый стенд не подтверждает GameMain, открытый мир, применение на сервере, штатное обнаружение модов, launcher capture, process lease или игровой PASS.
           Единый M1 через настоящие producers и readers: execution-m1-composition.json. Два живых JVM, production capture/CAS/routes, общий состав из пяти компонентов, reload, отзыв/восстановление, freshness, закрытие/повторное открытие и остановка процесса. Метаданные запуска, привязка мира и применение контролируемые; native suspended handoff, GameMain, stock plugin discovery и ручная игровая приёмка этим стендом не подтверждаются. Краткий текущий статус M1 добавлен в обычный экспорт диагностики.
+          Текущее сравнение M2: m2-current-comparison.json. Две настоящие JVM подтверждают конфиги, скрипты, серверный конфиг и применённые ресурсы; контролируемая схема запуска остаётся unknown и не получает полного exact или гарантии совместимости.
+          Подготовка гостя M2: run-guest-preparation.json. Настоящие маршруты приложения связывают поиск, CAS/местные файлы/явное согласие на каталог, независимую копию, native Windows публикацию, завершение процесса и восстановление, повторную проверку и запуск. Ответы поставщиков, Java discovery и дочерний Python-процесс контролируемые; GameMain, мир и приёмка на двух ПК остаются NOT_RUN. Личный выбор файлов не переписывается.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -523,6 +543,8 @@ jobs:
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -623,6 +645,8 @@ jobs:
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

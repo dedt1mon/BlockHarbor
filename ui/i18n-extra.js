@@ -4,6 +4,64 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Текущий состав совпадает": {
+    "en": "Current contents match", "de": "Aktuelle Inhalte stimmen überein", "es": "El contenido actual coincide",
+    "fr": "Le contenu actuel correspond", "pt-BR": "O conteúdo atual coincide", "pl": "Bieżąca zawartość jest zgodna",
+    "zh-CN": "当前内容一致", "ja": "現在の内容が一致しています", "ar": "المحتويات الحالية متطابقة"
+  },
+  "Текущий состав отличается": {
+    "en": "Current contents differ", "de": "Aktuelle Inhalte unterscheiden sich", "es": "El contenido actual es diferente",
+    "fr": "Le contenu actuel diffère", "pt-BR": "O conteúdo atual é diferente", "pl": "Bieżąca zawartość różni się",
+    "zh-CN": "当前内容不同", "ja": "現在の内容が異なります", "ar": "المحتويات الحالية مختلفة"
+  },
+  "Текущий состав сравнен частично": {
+    "en": "Current contents are only partly compared", "de": "Aktuelle Inhalte sind nur teilweise verglichen", "es": "El contenido actual se ha comparado parcialmente",
+    "fr": "Le contenu actuel n’est comparé que partiellement", "pt-BR": "O conteúdo atual foi comparado parcialmente", "pl": "Bieżąca zawartość jest porównana częściowo",
+    "zh-CN": "当前内容仅完成部分比较", "ja": "現在の内容は一部のみ比較できています", "ar": "تمت مقارنة المحتويات الحالية جزئيًا"
+  },
+  "Текущий состав недоступен для сравнения": {
+    "en": "Current contents are unavailable for comparison", "de": "Aktuelle Inhalte sind für den Vergleich nicht verfügbar", "es": "El contenido actual no está disponible para comparar",
+    "fr": "Le contenu actuel est indisponible pour la comparaison", "pt-BR": "O conteúdo atual está indisponível para comparação", "pl": "Bieżąca zawartość jest niedostępna do porównania",
+    "zh-CN": "无法比较当前内容", "ja": "現在の内容を比較できません", "ar": "المحتويات الحالية غير متاحة للمقارنة"
+  },
+  "Совпадает": {
+    "en": "Matches", "de": "Stimmt überein", "es": "Coincide", "fr": "Correspond", "pt-BR": "Coincide", "pl": "Zgodne",
+    "zh-CN": "一致", "ja": "一致", "ar": "متطابق"
+  },
+  "Отличается": {
+    "en": "Differs", "de": "Unterscheidet sich", "es": "Difiere", "fr": "Diffère", "pt-BR": "Difere", "pl": "Różni się",
+    "zh-CN": "不同", "ja": "相違あり", "ar": "مختلف"
+  },
+  "Не подтверждено": {
+    "en": "Unconfirmed", "de": "Nicht bestätigt", "es": "Sin confirmar", "fr": "Non confirmé", "pt-BR": "Não confirmado", "pl": "Niepotwierdzone",
+    "zh-CN": "未确认", "ja": "未確認", "ar": "غير مؤكّد"
+  },
+  "Недоступно": {
+    "en": "Unavailable", "de": "Nicht verfügbar", "es": "No disponible", "fr": "Indisponible", "pt-BR": "Indisponível", "pl": "Niedostępne",
+    "zh-CN": "不可用", "ja": "利用不可", "ar": "غير متاح"
+  },
+  "Разовая проверка открытых миров. Совместимость игры и перенос файлов не подтверждены.": {
+    "en": "A one-time check of the open worlds. Game compatibility and file transfer are unconfirmed.",
+    "de": "Eine einmalige Prüfung der geöffneten Welten. Spielkompatibilität und Dateiübertragung sind nicht bestätigt.",
+    "es": "Comprobación puntual de los mundos abiertos. La compatibilidad del juego y la transferencia de archivos no están confirmadas.",
+    "fr": "Vérification ponctuelle des mondes ouverts. La compatibilité du jeu et le transfert de fichiers ne sont pas confirmés.",
+    "pt-BR": "Verificação pontual dos mundos abertos. A compatibilidade do jogo e a transferência de arquivos não estão confirmadas.",
+    "pl": "Jednorazowe sprawdzenie otwartych światów. Zgodność gry i przesyłanie plików nie są potwierdzone.",
+    "zh-CN": "这是对已打开世界的一次性检查。游戏兼容性及文件传输尚未确认。",
+    "ja": "開いているワールドを一度だけ確認した結果です。ゲームの互換性とファイル転送は未確認です。",
+    "ar": "فحص لمرة واحدة للعوالم المفتوحة. لم يتم تأكيد توافق اللعبة ونقل الملفات."
+  },
+  "Текущее состояние изменилось или проверка устарела. Нажми «Сравнить» ещё раз.": {
+    "en": "The current state changed or the check expired. Select Compare again.",
+    "de": "Der aktuelle Zustand hat sich geändert oder die Prüfung ist abgelaufen. Wähle erneut Vergleichen.",
+    "es": "El estado actual cambió o la comprobación caducó. Pulsa Comparar de nuevo.",
+    "fr": "L’état actuel a changé ou la vérification a expiré. Sélectionne à nouveau Comparer.",
+    "pt-BR": "O estado atual mudou ou a verificação expirou. Selecione Comparar novamente.",
+    "pl": "Bieżący stan zmienił się lub sprawdzenie wygasło. Wybierz ponownie Porównaj.",
+    "zh-CN": "当前状态已变化或检查已过期。请再次选择“比较”。",
+    "ja": "現在の状態が変わったか、確認結果の有効期限が切れました。もう一度「比較」を選んでください。",
+    "ar": "تغيّرت الحالة الحالية أو انتهت صلاحية الفحص. اختر المقارنة مرة أخرى."
+  },
   "Итоговые ресурсы мира подтверждены: {count}": {
     "en": "Verified effective world resources: {count}",
     "de": "Bestätigte wirksame Weltressourcen: {count}",

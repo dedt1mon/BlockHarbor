@@ -2165,9 +2165,27 @@ class App:
                 raise ValueError("Для сравнения нужны идентификаторы двух игровых запусков.")
             # Local metadata only: this read remains available during file work
             # and never accepts an object identifier, arbitrary path or URL.
-            return self.run_snapshots.compare(
-                p["requiredRunId"], p["candidateRunId"], self.coordinator.active_runs(),
+            active_runs = self.coordinator.active_runs()
+            result = self.run_snapshots.compare(
+                p["requiredRunId"], p["candidateRunId"], active_runs,
             )
+            from launcher import run_current_comparison
+            current = run_current_comparison.unavailable()
+            observer = getattr(self, "world_observations", None)
+            if observer is not None:
+                try:
+                    # The observer owns progress for every active run. A pair
+                    # filtered here would incorrectly prune other live worlds.
+                    current = run_current_comparison.validate_public(observer.compare(
+                        active_runs, p["requiredRunId"], p["candidateRunId"],
+                    ))
+                except lifecycle.OperationCancelled:
+                    raise
+                except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                    # Optional live evidence cannot replace the saved-input
+                    # result or authorize preparation of a different target.
+                    current = run_current_comparison.unavailable()
+            return {**result, "currentComposition": current}
         if action == "settings" and set(p) == {"language"}:
             # Interface preferences never acquire the Minecraft files lock or
             # rewrite account, privacy, memory, and launch-mode settings.
@@ -2724,7 +2742,9 @@ class App:
                         "prepared": prepared,
                         "capture": lambda value: self.run_snapshots.capture(
                             run_id, pro["id"], slot, value,
-                            **run_shared_inputs.capture_options(self.store, pro["id"]), status=status,
+                            **run_shared_inputs.capture_options(
+                                self.store, pro["id"], required_manifest=guest_manifest,
+                            ), status=status,
                             **({"required_manifest": guest_manifest} if guest_manifest is not None else {}),
                         ),
                     }

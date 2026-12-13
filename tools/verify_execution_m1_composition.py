@@ -119,7 +119,7 @@ def _sources():
                 "execution_neoforge", "execution_neoforge_indexes", "execution_revision", "execution_script_policy",
                 "execution_script_route", "execution_selected_config_route", "execution_selected_configs",
                 "execution_world_route", "game_runs", "lifecycle", "modfiles", "neoforge_install", "preparation",
-                "run_composition", "run_datapack_inputs", "run_effective_resources", "run_manifest", "run_shared_inputs",
+                "run_composition", "run_current_comparison", "run_datapack_inputs", "run_effective_resources", "run_manifest", "run_shared_inputs",
                 "run_world_observation", "sessions", "staging", "startup_wait", "store", "version_ids")
     sources = {*(ROOT / "tools" / (name + ".py") for name in tools),
                *(ROOT / "launcher" / (name + ".py") for name in launcher),

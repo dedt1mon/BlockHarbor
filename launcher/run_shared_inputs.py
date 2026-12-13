@@ -167,10 +167,23 @@ def selection_datapack_paths(binding):
         version == DATAPACK_SELECTION_FORMAT) else ()
 
 
-def capture_options(store, profile_id):
+def capture_options(store, profile_id, *, required_manifest=None):
+    """Keep personal choices, plus a durable guest operation's required reads.
+
+    Only the server-owned guest manifest may add per-launch authority. Nothing
+    is saved to the personal selection: a matching existing profile can retain
+    its own preferences while this explicit launch captures the required files.
+    Extra personal choices remain visible to the strict composition comparison.
+    """
     binding = selection_binding(store, profile_id)
     datapacks = selection_datapack_paths(binding)
-    return {"shared_paths": tuple(path for path in binding[1] if path not in datapacks),
+    paths = binding[1]
+    if required_manifest is not None:
+        from . import run_candidates
+        required, _projected = run_candidates._required(required_manifest)
+        datapacks = tuple(sorted(set(datapacks) | set(manifest_datapack_paths(required))))
+        paths = validate_paths(tuple(sorted(set(paths) | set(manifest_paths(required)))), datapacks=datapacks)
+    return {"shared_paths": tuple(path for path in paths if path not in datapacks),
             "datapack_paths": datapacks}
 
 

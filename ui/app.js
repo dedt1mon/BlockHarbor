@@ -121,7 +121,8 @@ const runWorldObservationLifetime = 5000;
 let runWorldObservationEpoch = 0,
   runWorldObservationRequest = 0,
   runWorldObservationLease = null,
-  runWorldObservationTimer = 0;
+  runWorldObservationTimer = 0,
+  runSnapshotComparisonRefresh = null;
 const active = () => state.profiles.find((p) => p.id === state.active);
 // A confirmed file mutation supersedes any full snapshot requested before it.
 // Keep the other rows (and their decoded artwork) in place while toggling mods.
@@ -1095,6 +1096,7 @@ function updateRunWorldObservationLines() {
     else if (node.dataset.compositionState !== composition.status) node.dataset.compositionState = composition.status;
     if (node.textContent !== text) node.textContent = text;
   }
+  runSnapshotComparisonRefresh?.();
 }
 function runSnapshotLabel(row) {
   const profile = state.profiles?.find(value => value.id === row.profile);
@@ -2316,7 +2318,50 @@ async function finishRunSnapshotCandidateRecheck(job) {
     updateRunSnapshotCopyButtons();
   }
 }
-function runSnapshotComparisonMarkup(result) {
+function decodeRunCurrentComparison(value) {
+  const object = row => row && typeof row === "object" && !Array.isArray(row);
+  const exact = (row, keys) => object(row) && Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key));
+  const fields = ["format", "policy", "compositionMatch", "components", "reasons", "compatibility", "shareable"];
+  const names = ["execution", "sharedConfigs", "scripts", "serverConfig", "worldResources"];
+  const statuses = ["exact", "different", "unknown", "unavailable"];
+  if (!exact(value, fields) || value.format !== "BlockHarborCurrentComparison/1" ||
+      value.policy !== "minecraft-1.21.1-neoforge-21.1.267-current-content-v1" ||
+      value.compatibility !== "unconfirmed" || value.shareable !== false ||
+      !exact(value.components, names) || !Array.isArray(value.reasons) || value.reasons.length > 5 ||
+      names.some(name => !statuses.includes(value.components[name]))) return null;
+  const parts = names.map(name => value.components[name]);
+  const status = parts.includes("different") ? "different" : parts.every(part => part === "exact") ? "exact"
+    : parts.every(part => part === "unavailable") ? "unavailable" : "unknown";
+  const reasons = names.filter(name => value.components[name] !== "exact")
+    .map(name => name + "-" + value.components[name]).sort();
+  if (value.compositionMatch !== status || value.reasons.length !== reasons.length ||
+      reasons.some((reason, index) => value.reasons[index] !== reason)) return null;
+  return {...value, components: {...value.components}, reasons: [...value.reasons]};
+}
+function runCurrentComparisonMarkup(value, expired = false) {
+  const current = decodeRunCurrentComparison(value), status = current?.compositionMatch ?? "unavailable";
+  const title = status === "exact" ? bhAppText("Текущий состав совпадает")
+    : status === "different" ? bhAppText("Текущий состав отличается")
+    : status === "unknown" ? bhAppText("Текущий состав сравнен частично") : bhAppText("Текущий состав недоступен для сравнения");
+  const names = {execution: "Среда запуска", sharedConfigs: "Общие настройки", scripts: "Скрипты",
+    serverConfig: "Серверные настройки", worldResources: "Ресурсы мира"};
+  const labels = {exact: bhAppText("Совпадает"), different: bhAppText("Отличается"),
+    unknown: bhAppText("Не подтверждено"), unavailable: bhAppText("Недоступно")};
+  const parts = Object.entries(names).map(([name, label]) => '<li><strong>' + esc(bhAppText(label)) + ':</strong> ' +
+    esc(labels[current?.components[name] ?? "unavailable"]) + '</li>').join("");
+  return '<section class="run-snapshot-result" data-current-composition="' + status + '"><h3>' + esc(title) + '</h3>' +
+    '<ul class="run-snapshot-differences">' + parts + '</ul><p class="note">' +
+    esc(expired ? bhAppText("Текущее состояние изменилось или проверка устарела. Нажми «Сравнить» ещё раз.")
+      : bhAppText("Разовая проверка открытых миров. Совместимость игры и перенос файлов не подтверждены.")) + '</p></section>';
+}
+function runSnapshotComparisonBinding(row) {
+  const item = runWorldObservationItem(row);
+  // Heartbeat sequences do not change content. A revision, world, content
+  // digest or lost observation does invalidate this point-in-time result.
+  return JSON.stringify([runWorldObservationBinding(row), row.execution?.revisionId ?? null,
+    item?.state ?? null, item?.worldSessionId ?? null, item?.composition?.status ?? null, item?.composition?.digest ?? null]);
+}
+function runSnapshotComparisonMarkup(result, expired = false) {
   if (!result || !["exact", "different", "unknown"].includes(result.compositionMatch) ||
       result.compatibility !== "unconfirmed" || result.shareable !== false ||
       !["missing", "extra", "changed", "runtimeDifferences", "reasons"].every(key => Array.isArray(result[key])) ||
@@ -2342,7 +2387,8 @@ function runSnapshotComparisonMarkup(result) {
     (changes ? '<ul class="run-snapshot-differences">' + changes + '</ul>' : '') +
     (result.reasons.some(reason => typeof reason === "string" && reason.includes(":")) || result.compositionMatch === "unknown"
       ? '<p>' + esc(bhAppText("Не все файлы или сведения о версии загрузчика доступны для проверки.")) + '</p>' : '') +
-    '<p class="note">' + esc(runSnapshotNotice()) + '</p></div>';
+    '<p class="note">' + esc(runSnapshotNotice()) + '</p></div>' +
+    runCurrentComparisonMarkup(expired ? null : result.currentComposition, expired);
 }
 function showRunSnapshotCompare() {
   if (!hasRunSnapshots()) return;
@@ -2359,22 +2405,55 @@ function showRunSnapshotCompare() {
   const form = $("#runSnapshotCompareForm"), dialog = $("#dialog");
   const first = form.querySelector('[name="requiredRunId"]'), second = form.querySelector('[name="candidateRunId"]');
   const submit = form.querySelector('[type="submit"]'), output = form.querySelector('[data-run-snapshot-result]');
-  let revision = 0;
+  let revision = 0, comparison = null, comparisonTimer = 0;
   const current = () => hasRunSnapshots() && form.isConnected && dialog.open && $("#runSnapshotCompareForm") === form;
+  const clearComparison = () => {
+    clearTimeout(comparisonTimer);
+    comparisonTimer = 0;
+    comparison = null;
+  };
+  const refreshComparison = () => {
+    if (!current()) {
+      clearComparison();
+      if (runSnapshotComparisonRefresh === refreshComparison) runSnapshotComparisonRefresh = null;
+      return;
+    }
+    if (!comparison) return;
+    const rows = new Map(capturedRunSnapshots().map(row => [row.runId, row]));
+    if (comparison.rows.some(row => !rows.has(row.runId) ||
+        runWorldObservationBinding(rows.get(row.runId)) !== runWorldObservationBinding(row))) {
+      output.textContent = bhAppText("Один из запусков завершился. Обнови список запусков.");
+      clearComparison();
+      return;
+    }
+    const now = runWorldObservationNow();
+    if (comparison.epoch !== runWorldObservationEpoch || document.hidden || !Number.isFinite(now) ||
+        !Number.isFinite(comparison.started) || now < comparison.started || now >= comparison.expires ||
+        comparison.rows.some((row, index) => runSnapshotComparisonBinding(rows.get(row.runId)) !== comparison.bindings[index])) {
+      output.innerHTML = runSnapshotComparisonMarkup(comparison.result, true);
+      clearComparison();
+    }
+  };
   const reset = () => {
     revision++;
+    clearComparison();
     output.hidden = true;
     output.textContent = "";
     submit.disabled = false;
     submit.removeAttribute("aria-busy");
   };
   form.addEventListener("change", reset);
-  whenDialogClosed(dialog, form, () => { revision++; });
+  whenDialogClosed(dialog, form, () => {
+    revision++;
+    clearComparison();
+    if (runSnapshotComparisonRefresh === refreshComparison) runSnapshotComparisonRefresh = null;
+  });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (submit.disabled || !current()) return;
     const requiredRunId = first.value, candidateRunId = second.value, request = ++revision;
     const isCurrent = () => current() && request === revision && first.value === requiredRunId && second.value === candidateRunId;
+    clearComparison();
     output.hidden = true;
     output.textContent = "";
     submit.disabled = true;
@@ -2382,9 +2461,13 @@ function showRunSnapshotCompare() {
     try {
       if (requiredRunId === candidateRunId)
         throw new Error(bhAppText("Выбери два разных запуска."));
-      const available = new Map(capturedRunSnapshots().map(row => [row.runId, row]));
+      const available = new Map(capturedRunSnapshots().map(row => [row.runId,
+        {...row, execution: row.execution ? {...row.execution} : null}]));
       if (!available.has(requiredRunId) || !available.has(candidateRunId))
         throw new Error(bhAppText("Один из запусков завершился. Обнови список запусков."));
+      const compared = [available.get(requiredRunId), available.get(candidateRunId)];
+      const started = runWorldObservationNow(), epoch = runWorldObservationEpoch;
+      const bindings = compared.map(runSnapshotComparisonBinding);
       const result = await act("compareRunSnapshots", {requiredRunId, candidateRunId});
       if (!isCurrent()) return;
       const latest = new Map(capturedRunSnapshots().map(row => [row.runId, row]));
@@ -2394,6 +2477,19 @@ function showRunSnapshotCompare() {
         throw new Error(bhAppText("Не удалось прочитать результат сравнения."));
       output.innerHTML = runSnapshotComparisonMarkup(result);
       output.hidden = false;
+      comparison = {result, rows: compared, bindings, started, epoch, expires: started + runWorldObservationLifetime};
+      runSnapshotComparisonRefresh = refreshComparison;
+      refreshComparison();
+      if (comparison) {
+        // A one-shot expiry never schedules another comparison or renews this
+        // result merely because the same heartbeat was rendered again.
+        const expire = () => {
+          if (request !== revision) return;
+          refreshComparison();
+          if (comparison) comparisonTimer = setTimeout(expire, Math.max(0, comparison.expires - runWorldObservationNow()));
+        };
+        comparisonTimer = setTimeout(expire, Math.max(0, comparison.expires - runWorldObservationNow()));
+      }
     } catch (error) {
       if (!isCurrent()) return;
       output.textContent = error.message || bhAppText("Не удалось прочитать результат сравнения.");

@@ -179,6 +179,9 @@ class Catalog:
     signature: tuple
     files: tuple
     parents: tuple
+    # Private content identity, populated only after every physical carrier and
+    # logical slice has passed the existing read/byte/ownership checks below.
+    content_digest: str | None = None
 
     def check(self):
         route._check_parents(self.parents)
@@ -233,7 +236,14 @@ def read(directory, expected, budget, cached=None):
                     raise route._error()
         files.append((member, stamp))
         parents.update(route._parents(member))
-    result = Catalog(sig, tuple(files), tuple(parents.items()))
+    # Physical container boundaries/offsets are storage details. Provider
+    # order, kinds/digests, all stacks and winners remain part of comparison;
+    # in particular a verified KubeJS control is never flattened to file bytes.
+    content_digest = (hashlib.sha256(revisions._canonical({
+        "format": "BlockHarborEffectiveResourceContent/1", "policy": POLICY,
+        "providers": value["providers"], "resources": value["resources"],
+    })).hexdigest() if sig[0] == "observed" else None)
+    result = Catalog(sig, tuple(files), tuple(parents.items()), content_digest)
     result.check()
     return result
 

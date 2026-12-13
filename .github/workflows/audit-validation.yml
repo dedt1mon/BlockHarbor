@@ -92,6 +92,9 @@ jobs:
       - name: Verify genuine KubeJS lazy resource reads and manager revocation
         timeout-minutes: 10
         run: python -u tools/verify_execution_dynamic_resources.py --output artifacts/execution-dynamic-resources/report.json
+      - name: Verify the complete M1 composition with live genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_execution_m1_composition.py --output artifacts/execution-m1-composition/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -189,6 +192,7 @@ jobs:
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -280,6 +284,9 @@ jobs:
       - name: Verify genuine KubeJS lazy resource reads and manager revocation
         timeout-minutes: 10
         run: python -u tools/verify_execution_dynamic_resources.py --output artifacts/execution-dynamic-resources/report.json
+      - name: Verify the complete M1 composition with live genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_execution_m1_composition.py --output artifacts/execution-m1-composition/report.json
       - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -300,6 +307,7 @@ jobs:
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
           if-no-files-found: ignore
           retention-days: 14
       - name: Build portable application without publishing
@@ -406,6 +414,7 @@ jobs:
           Copy-Item artifacts/execution-script-agent.json (Join-Path $devArtifact 'execution-script-agent.json')
           Copy-Item artifacts/execution-script-consumer/report.json (Join-Path $devArtifact 'execution-script-consumer.json')
           Copy-Item artifacts/execution-dynamic-resources/report.json (Join-Path $devArtifact 'execution-dynamic-resources.json')
+          Copy-Item artifacts/execution-m1-composition/report.json (Join-Path $devArtifact 'execution-m1-composition.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -454,9 +463,12 @@ jobs:
           Изменённые рабочие настройки сохраняются после завершения точного процесса в .blockharbor-config-backups; произвольные поля автоматически не сливаются с оригиналом.
           Выбранные startup/client/server-скрипты точного KubeJS 2101.7.2-build.381 и Rhino 2101.2.7-build.81 читаются из сохранённых входов. Другие engines, плагины и неизвестные discovered scripts остаются частичным наблюдением.
           Обычные ZIP и папки ресурсов мира получают собственные входы; учитываются порядок, фильтры, overlays, реальные стеки и победители.
-          Для точного KubeJS динамические байты сохраняются только из настоящего чтения Resource.open → GeneratedData; повторный вызов ленивого supplier ради каталога не выполняется.
-          Непрочитанные и неизвестные providers, включая KubeFile без подтверждения всех ключей и INTERNAL_RELOAD, сохраняют частичный статус. Изменение снимает подтверждение менеджера окончательно; восстановление требует нового настоящего менеджера.
+          Для точного KubeJS обычные динамические байты сохраняются из настоящего чтения Resource.open → GeneratedData; повторный вызов ленивого supplier ради каталога не выполняется.
+          Для точного пустого VirtualDataPack и constant-empty INTERNAL_RELOAD проверяется узкая исходная рецептура, включая Lazy identity, фактический порядок и фильтры. KubeFile требует настоящего чтения остальных ключей; служебный getter не вызывается каталогом и его исходное поведение сохраняется.
+          Непрочитанные обычные ключи и неизвестные providers сохраняют частичный статус. Изменение снимает подтверждение менеджера окончательно; восстановление требует нового настоящего менеджера.
           Единый статус состава связывает сохранённый запуск, общие настройки, скрипты, SERVER-настройки и ресурсы конкретного мира. Он не разрешает передачу файлов и не подтверждает сетевую совместимость.
+          Для полного поддержанного выбора нужен явно выбранный config/neoforge-client.toml: NeoForge действительно регистрирует CLIENT-конфигурацию, и невыбранный consumer остаётся видимым ограничением.
+          Итоговая проверка M1: запустить свою поддержанную сборку, открыть мир, выполнить доступную обычную перезагрузку ресурсов, выйти в меню и открыть мир снова. Пока он открыт, экспортировать существующую диагностику сборки и сообщить, какие действия выполнены и были ли ошибки. Краткий M1-отчёт отражает текущий момент; невыполненные сценарии не объявляются проверенными.
           Миры целиком, произвольные файлы модов и состояние всей операционной системы не закрепляются.
           При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
           Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
@@ -484,6 +496,7 @@ jobs:
           Выбранные настройки и актуальная регистрация FML: execution-selected-configs.json.
           Исходники script-agent и настоящие KubeJS/Rhino consumer paths: execution-script-agent.json и execution-script-consumer.json. Границы controlled fixtures указаны в отчётах; ручной игровой PASS они не заменяют.
           Настоящие ленивые чтения KubeJS и отзыв подтверждения менеджера: execution-dynamic-resources.json. Исходный отчёт сохраняет commit, хеши собственных исходников, upstream/классов/agents и runtime. Контролируемый стенд не подтверждает GameMain, открытый мир, применение на сервере, штатное обнаружение модов, launcher capture, process lease или игровой PASS.
+          Единый M1 через настоящие producers и readers: execution-m1-composition.json. Два живых JVM, production capture/CAS/routes, общий состав из пяти компонентов, reload, отзыв/восстановление, freshness, закрытие/повторное открытие и остановка процесса. Метаданные запуска, привязка мира и применение контролируемые; native suspended handoff, GameMain, stock plugin discovery и ручная игровая приёмка этим стендом не подтверждаются. Краткий текущий статус M1 добавлен в обычный экспорт диагностики.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -509,6 +522,7 @@ jobs:
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -608,6 +622,7 @@ jobs:
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
             artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/go-*-windows.jsonl

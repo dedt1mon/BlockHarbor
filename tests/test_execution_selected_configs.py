@@ -61,6 +61,40 @@ class SelectedReceiptTests(unittest.TestCase):
         self.assertEqual((result.status,result.observed_count,result.unknown_count),('observed',1,0))
         self.assertEqual(result.token,self.reader.reread_token(now=2))
 
+    def test_composition_token_fence_preserves_cold_baseline_until_real_advance(self):
+        first = self.reader.read(None, now=0)
+        self.assertEqual(first.status, 'unavailable')
+        self.assertIsNone(self.reader.reread_token(now=.2))
+        self.assertFalse(self.reader.needs_baseline)
+        self.assertEqual(self.reader.last_advance, 0)
+        self.assertEqual(self.reader.read(None, now=.4).status, 'unavailable')
+        self.assertIsNone(self.reader.reread_token(now=.6))
+        self.assertFalse(self.reader.live)
+        observed = self.advance(1)
+        self.assertEqual(observed.status, 'observed')
+        self.assertEqual(self.reader.reread_token(now=1.2), observed.token)
+
+    def test_composition_token_fence_preserves_new_baseline_after_expiry(self):
+        self.reader.read(None, now=0)
+        self.advance(1)
+        self.assertIsNone(self.reader.reread_token(now=7))
+        self.assertTrue(self.reader.needs_baseline)
+        self.assertEqual(self.advance(8).status, 'unavailable')
+        self.assertIsNone(self.reader.reread_token(now=8.2))
+        self.assertFalse(self.reader.needs_baseline)
+        self.assertEqual(self.reader.read(None, now=8.4).status, 'unavailable')
+        observed = self.advance(9)
+        self.assertEqual(observed.status, 'observed')
+        self.assertEqual(self.reader.reread_token(now=9.2), observed.token)
+
+    def test_unconfirmed_baseline_itself_can_expire_without_becoming_live(self):
+        self.reader.read(None, now=0)
+        self.assertIsNone(self.reader.reread_token(now=6))
+        self.assertTrue(self.reader.needs_baseline)
+        self.assertEqual(self.advance(7).status, 'unavailable')
+        self.assertIsNone(self.reader.reread_token(now=7.1))
+        self.assertEqual(self.advance(8).status, 'observed')
+
     def test_heartbeat_timeout_needs_new_baseline_then_advance(self):
         self.reader.read(None,now=0);self.advance(1)
         self.assertEqual(self.reader.read(None,now=7).status,'unavailable')

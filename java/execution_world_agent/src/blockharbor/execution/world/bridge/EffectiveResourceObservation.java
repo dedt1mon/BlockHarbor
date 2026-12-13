@@ -36,6 +36,7 @@ final class EffectiveResourceObservation implements AutoCloseable {
     static final String VANILLA = "net/minecraft/server/packs/VanillaPackResources";
     static final String RESOURCE = "net/minecraft/server/packs/resources/Resource";
     static final String FALLBACK = "net/minecraft/server/packs/resources/FallbackResourceManager";
+    static final String PACK_ENTRY = FALLBACK + "$PackEntry";
     static final String LOCATION = "net/minecraft/resources/ResourceLocation";
     static final String EMPTY = "net/neoforged/neoforge/resource/EmptyPackResources";
     static final Map<String, String> PINS = Map.ofEntries(
@@ -49,6 +50,7 @@ final class EffectiveResourceObservation implements AutoCloseable {
             Map.entry(VANILLA, "7844acbb1a0e388b6399c79f67346107ddeb1ebe73ca593ae0cca41ff39ca916"),
             Map.entry(RESOURCE, "e2d205713efd9f06428dfe08de7c2a529e1fd89e4cd475d8a150f99b1a7ae2ea"),
             Map.entry(FALLBACK, "85daeb82bfba4cda6bbb1d4b9948ce45f5133f36aef5de81f6e010fb6983c87a"),
+            Map.entry(PACK_ENTRY, "3f6983b50563990d7b1a5986362fe84b8807a5ea06b4c1fbd006dab4c9ec7877"),
             Map.entry(LOCATION, "540f8bbdcaad924c637cb42a295179bcb54c04b49db7e0bc442208e5d02beec7"),
             Map.entry(EMPTY, "62f39fc4733c8b708cafa61703f2dd2d131acd25216d5905a271c9b5cd09f5c6"));
     static final Map<String, String> ACCESS_TRANSFORMED_PINS = Map.of(
@@ -77,6 +79,68 @@ final class EffectiveResourceObservation implements AutoCloseable {
     private static final Provider UNKNOWN = new Provider("unknown", null);
     private record Value(int provider, String sha256, int size) { }
     private record Row(String key, List<Value> stack, Value winner) { }
+    private record ControlSelection(Object pack, Object supplier) { }
+
+    /** The real, already constructed fallback graph for the one closing control key. */
+    static final class ControlRoute {
+        private final EffectiveResourceObservation owner;
+        private final Object manager, namespaces, fallback, entries, packType;
+        private final Class<?> entryType;
+        private final List<ControlEntry> members;
+        private final String namespace;
+        private record ControlEntry(Object identity, Object pack, Object filter) { }
+        private ControlRoute(EffectiveResourceObservation owner, Object manager, String key) throws Exception {
+            this.owner = owner; this.manager = manager; namespace = key.substring(0, key.indexOf(':'));
+            namespaces = field(manager, "namespacedManagers");
+            if (namespaces == null || namespaces.getClass() != HashMap.class) throw invalid();
+            fallback = ((Map<?, ?>) namespaces).get(namespace);
+            ClassLoader loader = manager.getClass().getClassLoader();
+            if (fallback == null || fallback.getClass() != owner.type(FALLBACK, loader)
+                    || !namespace.equals(field(fallback, "namespace"))) throw invalid();
+            packType = field(fallback, "type");
+            if (!(packType instanceof Enum<?> type) || !type.name().equals("SERVER_DATA")
+                    || !type.getClass().getName().equals("net.minecraft.server.packs.PackType")
+                    || type.getClass().getClassLoader() != loader) throw invalid();
+            entryType = owner.type(PACK_ENTRY, loader);
+            entries = field(fallback, "fallbacks");
+            if (entries == null || entries.getClass() != ArrayList.class || ((List<?>) entries).size() > EffectiveResources.MAX_PROVIDERS) throw invalid();
+            List<ControlEntry> copied = new ArrayList<>();
+            for (Object entry : (List<?>) entries) {
+                if (entry == null || entry.getClass() != entryType) throw invalid();
+                Object filter = field(entry, "filter");
+                if (filter != null && !(filter instanceof Predicate<?>)) throw invalid();
+                copied.add(new ControlEntry(entry, field(entry, "resources"), filter));
+            }
+            members = List.copyOf(copied);
+            if (!valid()) throw invalid();
+        }
+        Object manager() { return manager; }
+        boolean same(ControlRoute other) {
+            if (other == null || owner != other.owner || manager != other.manager || namespaces != other.namespaces
+                    || fallback != other.fallback || entries != other.entries || packType != other.packType
+                    || entryType != other.entryType || members.size() != other.members.size()) return false;
+            for (int i = 0; i < members.size(); i++) {
+                ControlEntry left = members.get(i), right = other.members.get(i);
+                if (left.identity() != right.identity() || left.pack() != right.pack() || left.filter() != right.filter()) return false;
+            }
+            return true;
+        }
+        boolean valid() {
+            try {
+                if (!owner.enabled || !owner.trusted(entryType) || field(manager, "namespacedManagers") != namespaces
+                        || ((Map<?, ?>) namespaces).get(namespace) != fallback || field(fallback, "fallbacks") != entries
+                        || field(fallback, "type") != packType || !namespace.equals(field(fallback, "namespace"))) return false;
+                List<?> actual = (List<?>) entries;
+                if (actual.size() != members.size()) return false;
+                for (int i = 0; i < members.size(); i++) {
+                    ControlEntry entry = members.get(i);
+                    if (actual.get(i) != entry.identity() || field(entry.identity(), "resources") != entry.pack()
+                            || field(entry.identity(), "filter") != entry.filter()) return false;
+                }
+                return true;
+            } catch (Throwable ignored) { return false; }
+        }
+    }
 
     EffectiveResourceObservation(WorldBridge bridge, WorldDescriptor descriptor, ResourceState state) {
         this.bridge = bridge; this.descriptor = descriptor; this.state = state;
@@ -250,8 +314,9 @@ final class EffectiveResourceObservation implements AutoCloseable {
             // not authorized merely because one child has retained reads.
             if (depth != 0) return UNKNOWN;
             String digest = dynamic.providerDigest(view, pack);
-            if (digest == null || dynamic.keys(view, pack).stream().anyMatch(key -> !dynamic.canLookup(view, key))) return UNKNOWN;
-            return new Provider("captured-kubejs", digest);
+            if (digest == null || dynamic.keys(view, pack).stream().anyMatch(key -> !dynamic.canLookup(view, key) && !dynamic.controlKey(view, key))) return UNKNOWN;
+            String kind = dynamic.providerKind(view, pack);
+            return kind == null ? UNKNOWN : new Provider(kind, digest);
         }
         if (!trusted(pack.getClass())) return UNKNOWN;
         try {
@@ -327,7 +392,7 @@ final class EffectiveResourceObservation implements AutoCloseable {
         for (Object value : managers.values()) if (value == null || value.getClass() != fallback) throw invalid();
         Set<String> keys = new TreeSet<>();
         for (Object pack : packs) candidates(pack, keys, 0, view);
-        for (String key : keys) if (!dynamic.canLookup(view, key)) throw invalid();
+        for (String key : keys) if (!dynamic.canLookup(view, key) && !dynamic.controlKey(view, key)) throw invalid();
         // These lookups only verify the real pack stack and winner. Their
         // transient Resource objects are not consumer reads and must not grow
         // the retained dynamic bindings on every catalog snapshot.
@@ -336,14 +401,23 @@ final class EffectiveResourceObservation implements AutoCloseable {
             Method makeLocation = location.getMethod("fromNamespaceAndPath", String.class, String.class);
             Method stackLookup = type.getMethod("getResourceStack", location);
             Map<String, Map.Entry<?, ?>> ordered = new TreeMap<>();
+            Map<String, Row> controlRows = new TreeMap<>();
             for (String key : keys) {
                 int colon = key.indexOf(':');
                 Object actual = makeLocation.invoke(null, key.substring(0, colon), key.substring(colon + 1));
+                if (dynamic.controlKey(view, key)) {
+                    ControlRoute route = new ControlRoute(this, manager, key);
+                    dynamic.controlRoute(view, route);
+                    Row projected = controlResources(route, actual, resource, ordinals, view, key);
+                    if (projected != null) controlRows.put(key, projected);
+                    continue;
+                }
                 Object stack = stackLookup.invoke(manager, actual);
                 if (!(stack instanceof List<?> values)) throw invalid();
                 if (!values.isEmpty()) ordered.put(key, Map.entry(actual, values));
             }
-            List<Row> result = new ArrayList<>(); int count = 0;
+            Map<String, Row> result = new TreeMap<>(controlRows);
+            int count = controlRows.values().stream().mapToInt(row -> row.stack().size()).sum();
             Method lookup = type.getMethod("getResource", location);
             for (Map.Entry<String, Map.Entry<?, ?>> item : ordered.entrySet()) {
                 Object rawStack = item.getValue().getValue();
@@ -353,12 +427,71 @@ final class EffectiveResourceObservation implements AutoCloseable {
                 Object winner = lookup.invoke(manager, item.getValue().getKey());
                 if (!(winner instanceof Optional<?> optional) || optional.isEmpty()) throw invalid();
                 Value selected = value(optional.get(), resource, ordinals, view, item.getKey());
-                result.add(new Row(item.getKey(), List.copyOf(values), selected));
+                result.put(item.getKey(), new Row(item.getKey(), List.copyOf(values), selected));
             }
-            return List.copyOf(result);
+            return List.copyOf(result.values());
         } finally {
             catalogLookup.close();
         }
+    }
+
+    private Row controlResources(ControlRoute route, Object location, Class<?> resource, IdentityHashMap<Object, Integer> ordinals,
+                                 DynamicResourceObservation.View view, String key) throws Exception {
+        Method filtered = route.entryType.getDeclaredMethod("isFiltered", location.getClass());
+        if (!filtered.trySetAccessible()) throw invalid();
+        int colon = key.indexOf(':');
+        Object metadata = location.getClass().getMethod("fromNamespaceAndPath", String.class, String.class)
+                .invoke(null, key.substring(0, colon), key.substring(colon + 1) + ".mcmeta");
+        List<ControlSelection> descending = new ArrayList<>();
+        // Match the exact pinned fallback: a pack supplies its own resource
+        // before its filter hides lower entries, and the final stack reverses.
+        for (int i = route.members.size() - 1; i >= 0; i--) {
+            ControlRoute.ControlEntry entry = route.members.get(i);
+            ControlSelection selected = controlSelection(entry.pack(), route.packType, location, ordinals, view, key);
+            if (selected != null) descending.add(selected);
+            if (Boolean.TRUE.equals(filtered.invoke(entry.identity(), location))) break;
+            // Metadata is not a catalog byte stream, but the original stack
+            // lookup also invokes this predicate. Preserve that call boundary.
+            filtered.invoke(entry.identity(), metadata);
+        }
+        Collections.reverse(descending);
+        List<Value> values = new ArrayList<>();
+        for (ControlSelection selected : descending) values.add(controlValue(selected, resource, ordinals, view, key));
+        ControlSelection winner = null;
+        for (int i = route.members.size() - 1; i >= 0; i--) {
+            ControlRoute.ControlEntry entry = route.members.get(i);
+            winner = controlSelection(entry.pack(), route.packType, location, ordinals, view, key);
+            if (winner != null || Boolean.TRUE.equals(filtered.invoke(entry.identity(), location))) break;
+        }
+        Value selected = winner == null ? null : controlValue(winner, resource, ordinals, view, key);
+        if (!route.valid()) { dynamic.rejectManager(route.manager()); throw invalid(); }
+        if (values.isEmpty()) { if (selected != null) throw invalid(); return null; }
+        if (selected == null || !selected.equals(values.getLast())) throw invalid();
+        return new Row(key, List.copyOf(values), selected);
+    }
+    private ControlSelection controlSelection(Object pack, Object packType, Object location,
+                                              IdentityHashMap<Object, Integer> ordinals, DynamicResourceObservation.View view, String key) throws Exception {
+        if (pack == null) return null;
+        if (!ordinals.containsKey(pack)) throw invalid();
+        if (dynamic.recognizes(pack)) {
+            if (!dynamic.keys(view, pack).contains(key)) return null;
+            return new ControlSelection(pack, null);
+        }
+        if (!trusted(pack.getClass())) throw invalid();
+        Object supplier = pack.getClass().getMethod("getResource", packType.getClass(), location.getClass()).invoke(pack, packType, location);
+        return supplier == null ? null : new ControlSelection(pack, supplier);
+    }
+    private Value controlValue(ControlSelection selected, Class<?> resource, IdentityHashMap<Object, Integer> ordinals,
+                               DynamicResourceObservation.View view, String key) throws Exception {
+        if (selected.supplier() == null) {
+            ResourceStore.Blob blob = dynamic.value(view, selected.pack(), key);
+            return new Value(ordinals.get(selected.pack()), blob.sha256(), blob.size());
+        }
+        ClassLoader loader = resource.getClassLoader();
+        Class<?> packInterface = Class.forName("net.minecraft.server.packs.PackResources", false, loader);
+        Class<?> ioSupplier = Class.forName("net.minecraft.server.packs.resources.IoSupplier", false, loader);
+        Object actual = resource.getConstructor(packInterface, ioSupplier).newInstance(selected.pack(), selected.supplier());
+        return value(actual, resource, ordinals, view, key);
     }
 
     static void candidate(Set<String> result, String relative) {

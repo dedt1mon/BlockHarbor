@@ -26,6 +26,8 @@ def result(slot=5):
         "minecraftRegistryBootstrap": True, "minecraftMainInvoked": False, "worldOpened": False,
         "fullServerApply": False, "processLeaseExercised": False, "liveWorldAcceptance": "NOT_RUN",
         "bulkScaling": bulk_result(slot),
+        "emptyVirtual": {**{phase: receipt(resources=0, stacks=0) for phase in ("snapshot", "repeat", "recovered")},
+                         "added": copy.deepcopy(missing), "restored": copy.deepcopy(missing), "supplierCalls": 0, "actualEmptyInventory": True},
         "virtualAccepted": {"snapshot": receipt(stacks=2, providers=2), "repeat": receipt(stacks=2, providers=2),
                             "leftCalls": 2, "rightCalls": 4, "mutableArrayIsolated": True,
                             "lookupMethods": ["getResource", "getResourceStack", "listResources", "listResourceStacks"]},
@@ -44,10 +46,23 @@ def result(slot=5):
         "malformedProvider": {"snapshot": copy.deepcopy(partial), "calls": 0},
         "throwingClose": {"before": receipt("partial", 0, 0, 2, 1), "after": copy.deepcopy(missing), "late": copy.deepcopy(missing),
                           "recovered": copy.deepcopy(observed), "supplierCalls": 3, "closeCalls": 1, "sameException": True},
-        "fileBoundary": {**{name: copy.deepcopy(partial) for name in ("first", "edited", "control", "closed")},
+        "fileBoundary": {**{name: receipt(resources=2, stacks=2) for name in ("first", "repeat", "beforeControl", "afterControlRecovery", "beforeDelete", "deleteRecovery", "unreadRecovery")},
+                         **{name: copy.deepcopy(missing) for name in ("edited", "control", "closed", "deleted", "restoredOld", "unreadLate")},
+                         "unread": copy.deepcopy(partial), "emptyFile": receipt(),
                          "controlKey": "kubejs:__internal.reload", "controlMemberRetained": True,
                          "captureDidNotCloseProvider": True, "genuineControlLookupClosedProvider": True,
-                         "genuineCloseClearedProvider": True, "returnedFileStreamIsolated": True},
+                         "genuineCloseClearedProvider": True, "returnedFileStreamIsolated": True,
+                         "fileSupplierCalls": 8, "controlSupplierCalls": 1, "catalogSupplierCalls": 0},
+        "controlProof": {"cases": {kind: control_transition() for kind in verifier.CONTROL_MUTATIONS},
+                         "forgedSupplierCalls": 0, "exactControlIdentityAndLazyFields": True},
+        "controlRouting": {**{kind: {"snapshot": receipt(resources=1 if kind == "filterOnly" else 2,
+                                                          stacks=1 if kind == "filterOnly" else 2 if kind == "filteredOverride" else 3, providers=2),
+                                     "repeat": receipt(resources=1 if kind == "filterOnly" else 2,
+                                                        stacks=1 if kind == "filterOnly" else 2 if kind == "filteredOverride" else 3, providers=2),
+                                     "afterOriginalLookup": receipt("unavailable") if kind == "reverse" else receipt(
+                                         resources=1 if kind == "filterOnly" else 2, stacks=1 if kind == "filterOnly" else 2 if kind == "filteredOverride" else 3, providers=2),
+                                     "actualWinnerPresent": kind != "filterOnly", "actualLookupClosedFile": kind == "reverse", "catalogControlSupplierCalls": 0}
+                               for kind in verifier.CONTROL_ROUTES}, "membershipMutation": control_transition()},
         "pipelineLoad": {"snapshot": copy.deepcopy(observed), "closed": copy.deepcopy(missing),
                          "supplierCalls": 1, "functionCommands": verifier._bytes("PIPELINE", slot).decode("utf-8").splitlines(),
                          "successfulLoads": 1, "failedLoads": 0, "cancelledLoads": 0,
@@ -60,9 +75,15 @@ def result(slot=5):
                                          for key in ("dynamicManagers", "dynamicBindings", "dynamicCaptures", "dynamicPacks")}
                                  for phase in ("baseline", "active", "closed", "afterLate", "fresh", "final")}},
         "reads": verifier._reads(slot), "diagnostics": {"disabled": False, "effectiveResourcesEnabled": True,
-            "dynamicResourcesEnabled": True, "dynamicAcceptedClasses": 4, "dynamicResourceFailure": "",
+            "dynamicResourcesEnabled": True, "dynamicAcceptedClasses": 5, "dynamicResourceFailure": "",
+            "dynamicControlRecipeBound": True, "dynamicFileOriginalReads": 28, "dynamicControlOriginalReads": 2,
             "dynamicResourceReads": 20, "dynamicResourceRevocations": 10},
     }
+
+
+def control_transition():
+    return {phase: receipt(resources=2, stacks=2) if phase in {"before", "recovered"} else receipt("unavailable")
+            for phase in ("before", "changed", "restored", "recovered")}
 
 
 def bulk_result(slot=5):
@@ -110,7 +131,77 @@ def bind(value, expected):
     expected["digest"] = hashlib.sha256((json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")).hexdigest()
 
 
+def finite_catalog(plan, slot=5):
+    providers, rows, payloads = verifier._finite_expected(plan, slot)
+    raw = b"".join(data for digest, data in sorted(payloads.items()))
+    carrier = hashlib.sha256(raw).hexdigest(); offset = 0; blobs = []
+    for digest, data in sorted(payloads.items()):
+        blobs.append({"containerSha256": carrier, "offset": offset, "sha256": digest, "size": len(data)})
+        offset += len(data)
+    value = {"format": effective.FORMAT, "policy": effective.POLICY, "providers": providers, "resources": rows,
+             "containers": [{"sha256": carrier, "size": len(raw)}] if payloads else [], "blobs": blobs}
+    expected = receipt(resources=len(rows), stacks=sum(len(row["stack"]) for row in rows), providers=len(providers))
+    bind(value, expected)
+    return {"catalog": value, "containers": {carrier: base64.b64encode(raw).decode("ascii")} if payloads else {}}, expected
+
+
 class DynamicResourceEvidenceTests(unittest.TestCase):
+    def test_verified_control_rows_bind_full_recipe_and_cannot_drop_raw_key(self):
+        plan = verifier._finite_plan(("file", "FILE-EDITED"))
+        for mutation in ("none", "drop-control", "ordinary-kind", "wrong-class-recipe", "nonempty-control"):
+            evidence, expected = finite_catalog(plan)
+            if mutation == "none":
+                self.assertIs(verifier._catalog_data(evidence, expected, plan, 5), evidence); continue
+            if mutation == "drop-control":
+                evidence["catalog"]["resources"] = [row for row in evidence["catalog"]["resources"] if row["key"] != verifier.CONTROL_KEY]
+                expected["resourceCount"] = expected["stackCount"] = 1
+                control_hash = hashlib.sha256(b"").hexdigest()
+                evidence["catalog"]["blobs"] = [row for row in evidence["catalog"]["blobs"] if row["sha256"] != control_hash]
+            elif mutation == "ordinary-kind": evidence["catalog"]["providers"][0]["kind"] = "captured-kubejs"
+            elif mutation == "wrong-class-recipe": evidence["catalog"]["providers"][0] = verifier._finite_expected(verifier._finite_plan(("empty", None)), 5)[0][0]
+            else:
+                control = next(row for row in evidence["catalog"]["resources"] if row["key"] == verifier.CONTROL_KEY)
+                control["stack"][0]["size"] = 1
+            bind(evidence["catalog"], expected)
+            with self.subTest(mutation=mutation), self.assertRaises((AssertionError, ValueError)):
+                verifier._catalog_data(evidence, expected, plan, 5)
+
+    def test_control_filters_and_ordinary_winner_are_checked_against_independent_plan(self):
+        plan = verifier._finite_plan(("file", "FILE-EDITED"), ("directory", (True, True)),
+                                     visible={verifier.FILE_KEY: (0,), verifier.CONTROL_KEY: (1,)})
+        evidence, expected = finite_catalog(plan)
+        self.assertIs(verifier._catalog_data(evidence, expected, plan, 5), evidence)
+        reversed_plan = verifier._finite_plan(("directory", (True, True)), ("file", "FILE-EDITED"))
+        for wrong in (reversed_plan, verifier._finite_plan(("file", "FILE-EDITED"), ("directory", (True, False)))):
+            with self.assertRaises(AssertionError): verifier._catalog_data(evidence, expected, wrong, 5)
+        evidence["catalog"]["providers"][1]["digest"] = "f" * 64; bind(evidence["catalog"], expected)
+        with self.assertRaises(AssertionError): verifier._catalog_data(evidence, expected, plan, 5)
+
+    def test_empty_verified_inventory_is_not_unknown_or_captured_nonempty_data(self):
+        for plan in (verifier._finite_plan(("empty", None)), verifier._finite_plan(("file", None))):
+            evidence, expected = finite_catalog(plan)
+            self.assertIs(verifier._catalog_data(evidence, expected, plan, 5), evidence)
+            evidence["catalog"]["providers"][0]["kind"] = "captured-kubejs"; bind(evidence["catalog"], expected)
+            with self.assertRaises(AssertionError): verifier._catalog_data(evidence, expected, plan, 5)
+        value = result(); value["emptyVirtual"]["supplierCalls"] = True
+        with self.assertRaises(AssertionError): verifier._result(value, 5)
+        value = result(); value["emptyVirtual"]["restored"] = receipt(resources=0, stacks=0)
+        with self.assertRaises(AssertionError): verifier._result(value, 5)
+
+    def test_control_and_file_negative_phases_are_terminal_and_have_zero_replay(self):
+        for kind in verifier.CONTROL_MUTATIONS:
+            for phase in ("changed", "restored"):
+                value = result(); value["controlProof"]["cases"][kind][phase] = receipt("partial", 0, 0, 1, 1)
+                with self.subTest(kind=kind, phase=phase), self.assertRaises(AssertionError): verifier._result(value, 5)
+        for field in ("catalogSupplierCalls", "fileSupplierCalls", "controlSupplierCalls"):
+            value = result(); value["fileBoundary"][field] += 1
+            with self.assertRaises(AssertionError): verifier._result(value, 5)
+        for phase in ("deleted", "restoredOld", "unreadLate"):
+            value = result(); value["fileBoundary"][phase] = receipt(resources=2, stacks=2)
+            with self.assertRaises(AssertionError): verifier._result(value, 5)
+        value = result(); value["controlRouting"]["membershipMutation"]["restored"] = receipt(resources=2, stacks=2)
+        with self.assertRaises(AssertionError): verifier._result(value, 5)
+
     def test_bulk_catalog_passes_cannot_hide_supplier_replay_or_quadratic_work(self):
         for field, replacement in (("calls", 2 * verifier.BULK_SIZE), ("aggregateSha256", "b" * 64),
                                    ("lastKey", verifier.KEY), ("restored", receipt()), ("timingThresholdUsed", True)):

@@ -28,12 +28,14 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class DynamicResourceObservation implements AutoCloseable {
     static final String KUBE = KubeClassIdentity.KUBE;
+    static final String CONTROL_KEY = "kubejs:__internal.reload";
     static final String GUAVA = "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce";
     static final Map<String, String> PINS = Map.of(
             DynamicResourcePatcher.DATA, "adc363c4fe75f97e3629b4501792c5eff8178cdce6b3171bbcba19d9b72edd0f",
             DynamicResourcePatcher.VIRTUAL, "1cc525f997ad71bbb2f243a929c7a96c6d64fe3dd6b7c1408e274954fcdf6654",
             DynamicResourcePatcher.VIRTUAL_DATA, "fc1d4dc24579c16af0fc32161970effdbea6947db379f837f39293dd914b4f12",
-            DynamicResourcePatcher.FILE, "f25e20209fa922b10d363592251448ec4ba6000cbe5ae9f4bc6306f78ed0cc9f");
+            DynamicResourcePatcher.FILE, "f25e20209fa922b10d363592251448ec4ba6000cbe5ae9f4bc6306f78ed0cc9f",
+            DynamicResourcePatcher.LAZY, "c5fdc45ab7856fcc6b05586c83fb5f81957d5f8afdaf1136679f207c3961a45c");
     private static final String LISTS = "com/google/common/collect/Lists";
     private static final String REVERSE = LISTS + "$ReverseList", RANDOM_REVERSE = LISTS + "$RandomAccessReverseList";
     private static final Map<String, String> CARRIERS = Map.of(
@@ -64,12 +66,17 @@ final class DynamicResourceObservation implements AutoCloseable {
     private final ThreadLocal<CatalogLookup> catalogLooking = new ThreadLocal<>();
     private volatile boolean enabled;
     private volatile String failure = "";
+    private volatile Control control;
+    private ControlSeed controlSeed;
     private long reads, revocations, originalBytes, copyBytes, reservedOriginalBytes;
+    private long controlOriginalReads, fileOriginalReads;
     private long fullInventoryScans, arrayPruneScans, inventoryEntryComparisons;
     private boolean arraysDirty;
     private int reservedCopies;
 
     private record Proof(Module module, ClassLoader loader, String source) { }
+    private record ControlSeed(Thread thread, Object lazy, Object factory) { }
+    private record Control(Object data, Object lazy, Object factory, ResourceStore.Blob blob) { }
     private static final class Pack {
         Object identity;
         final Set<Manager> managers = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -89,6 +96,7 @@ final class DynamicResourceObservation implements AutoCloseable {
         long version = 1;
         boolean revoked, sealed;
         View view;
+        EffectiveResourceObservation.ControlRoute controlRoute;
         Manager(Object identity, List<Object> packList) { this.identity = identity; this.packList = packList; }
     }
     private static final class Tombstone {
@@ -193,11 +201,11 @@ final class DynamicResourceObservation implements AutoCloseable {
         final Object map;
         final Map<String, Object> members;
         final Map<String, ResourceStore.Blob> values;
-        final String digest, control;
-        Provider(Pack pack, Map<String, ResourceStore.Blob> values, String digest) {
+        final String digest, control, kind;
+        Provider(Pack pack, Map<String, ResourceStore.Blob> values, String digest, String kind) {
             this.pack = pack; revision = pack.revision; map = pack.map;
             members = pack.members == null ? Map.of() : pack.members; control = pack.control;
-            this.values = Collections.unmodifiableMap(new TreeMap<>(values)); this.digest = digest;
+            this.values = Collections.unmodifiableMap(new TreeMap<>(values)); this.digest = digest; this.kind = kind;
         }
     }
     static final class View {
@@ -231,7 +239,8 @@ final class DynamicResourceObservation implements AutoCloseable {
                         : bridge.acceptDynamicResource(module, loader, name, domain, KUBE);
             } catch (Throwable error) { disable((carrier ? "carrier-origin:" : "definition-origin:") + name); return null; }
             if (!pin.equals(WorldBridge.sha256(OriginGuard.entry(origin, name + ".class", 2 * 1024 * 1024)))) throw invalid();
-            byte[] result = carrier || name.equals(DynamicResourcePatcher.VIRTUAL_DATA) ? null : DynamicResourcePatcher.rewrite(bytes, name);
+            byte[] result = carrier || name.equals(DynamicResourcePatcher.VIRTUAL_DATA) || name.equals(DynamicResourcePatcher.LAZY)
+                    ? null : DynamicResourcePatcher.rewrite(bytes, name);
             accepted.put(name, new Proof(module, loader, source(domain))); return result;
         } catch (Throwable error) { disable("definition:" + name); return null; }
     }
@@ -285,6 +294,46 @@ final class DynamicResourceObservation implements AutoCloseable {
                 || !frame.getMethodName().equals("resources") || !typed(manager, MANAGER)) throw invalid();
         CatalogLookup scope = new CatalogLookup(this, manager, catalogLooking.get());
         catalogLooking.set(scope); return scope;
+    }
+
+    void controlLazy(Object lazy) throws Exception {
+        if (!enabled || caller(DynamicResourcePatcher.DATA, "<clinit>", "()V", 18) == null) return;
+        if (!typed(lazy, DynamicResourcePatcher.LAZY)) throw invalid();
+        Object factory = field(lazy, "factory");
+        if (factory == null || !factory.getClass().isHidden() || !trusted(factory.getClass().getNestHost())
+                || !internal(factory.getClass().getNestHost()).equals(DynamicResourcePatcher.DATA)
+                || !Long.valueOf(0).equals(field(lazy, "expiresAfter")) || !Long.valueOf(0).equals(field(lazy, "expires"))
+                || !Boolean.FALSE.equals(field(lazy, "cached")) || field(lazy, "value") != null) throw invalid();
+        synchronized (lock) {
+            if (controlSeed != null || control != null) throw invalid();
+            controlSeed = new ControlSeed(Thread.currentThread(), lazy, factory);
+        }
+    }
+    void control(Object data) throws Exception {
+        if (!enabled || caller(DynamicResourcePatcher.DATA, "<clinit>", "()V", 73) == null) return;
+        ControlSeed seed;
+        synchronized (lock) { seed = controlSeed; }
+        if (seed == null || seed.thread() != Thread.currentThread() || !typed(data, DynamicResourcePatcher.DATA)
+                || field(data, "data") != seed.lazy() || !CONTROL_KEY.equals(key(field(data, "id")))) throw invalid();
+        // The exact original initializer and Lazy.of have already constructed
+        // this object. Its pinned lambda$static$0 is new byte[0]; do not call it.
+        Control proof = new Control(data, seed.lazy(), seed.factory(), store.blob(new ByteArrayInputStream(new byte[0])));
+        if (!controlStable(proof)) throw invalid();
+        synchronized (lock) {
+            if (controlSeed != seed || control != null) throw invalid();
+            control = proof; controlSeed = null;
+        }
+    }
+    private boolean controlStable(Control proof) throws Exception {
+        if (proof == null || !typed(proof.data(), DynamicResourcePatcher.DATA) || !typed(proof.lazy(), DynamicResourcePatcher.LAZY)
+                || field(proof.data(), "data") != proof.lazy() || field(proof.lazy(), "factory") != proof.factory()
+                || !CONTROL_KEY.equals(key(field(proof.data(), "id")))
+                || !Long.valueOf(0).equals(field(proof.lazy(), "expiresAfter")) || !Long.valueOf(0).equals(field(proof.lazy(), "expires"))) return false;
+        Field marker = proof.data().getClass().getDeclaredField("INTERNAL_RELOAD");
+        if (!Modifier.isStatic(marker.getModifiers()) || !marker.trySetAccessible() || marker.get(null) != proof.data()) return false;
+        Object cached = field(proof.lazy(), "cached"), value = field(proof.lazy(), "value");
+        return Boolean.FALSE.equals(cached) && value == null
+                || Boolean.TRUE.equals(cached) && value instanceof byte[] bytes && bytes.length == 0;
     }
 
     void owned(Object pack, Object type, Object location, Object data) throws Exception {
@@ -394,6 +443,8 @@ final class DynamicResourceObservation implements AutoCloseable {
         // The original method also rejects null at ByteArrayInputStream construction.
         if (bytes == null) return new ByteArrayInputStream(bytes);
         if (!enabled || caller(DynamicResourcePatcher.DATA, "get", "()Ljava/io/InputStream;", 13) == null) return new ByteArrayInputStream(bytes);
+        Control controlProof = control;
+        if (controlProof != null && data == controlProof.data()) synchronized (lock) { controlOriginalReads++; }
         Read read = reading.get();
         if (read == null || read.binding == null) return new ByteArrayInputStream(bytes);
         long reservation;
@@ -442,6 +493,7 @@ final class DynamicResourceObservation implements AutoCloseable {
     }
     void fileRead(Object path, byte[] bytes) throws Exception {
         if (!enabled || caller(DynamicResourcePatcher.FILE, "lambda$getGenerated$4", "(Ljava/nio/file/Path;)[B", 7) == null) return;
+        synchronized (lock) { fileOriginalReads++; }
         Read read = reading.get();
         if (read == null || read.binding == null || bytes == null) return;
         if (!(path instanceof Path original) || original.getFileSystem() != FileSystems.getDefault()
@@ -563,22 +615,29 @@ final class DynamicResourceObservation implements AutoCloseable {
                     if (manager.revoked) break;
                     Map<String, Capture> captured = manager.captures.get(pack);
                     Map<String, ResourceStore.Blob> values = new TreeMap<>();
-                    boolean complete = !pack.malformed && pack.inventory != null && pack.inventory.coherent
-                            && pack.members != null && !pack.members.isEmpty() && captured != null;
+                    boolean complete = !pack.malformed && pack.inventory != null && pack.inventory.coherent && pack.members != null;
+                    boolean verified = internal(identityPack.getClass()).equals(DynamicResourcePatcher.FILE)
+                            || pack.members != null && pack.members.isEmpty();
+                    String kind = verified ? "verified-kubejs" : "captured-kubejs";
                     if (pack.members != null) for (Map.Entry<String, Object> entry : pack.members.entrySet()) {
+                        Control proof = control;
+                        if (entry.getKey().equals(pack.control) && proof != null && entry.getValue() == proof.data()) {
+                            values.put(entry.getKey(), proof.blob()); continue;
+                        }
                         Capture capture = captured == null ? null : captured.get(entry.getKey());
                         if (capture == null || capture.data != entry.getValue()) complete = false;
                         else values.put(entry.getKey(), capture.blob);
                     }
                     String digest = null;
                     if (complete && !manager.revoked) {
-                        StringBuilder text = new StringBuilder("BlockHarborCapturedKubeJS/1\n").append(KUBE).append('\n')
+                        StringBuilder text = new StringBuilder(verified ? "BlockHarborVerifiedKubeJS/1\n" : "BlockHarborCapturedKubeJS/1\n").append(KUBE).append('\n')
                                 .append(internal(identityPack.getClass())).append('\n');
+                        if (verified) text.append(pack.control == null ? "empty-inventory\n" : "stock-internal-reload-empty-lazy/1\n");
                         for (Map.Entry<String, ResourceStore.Blob> entry : values.entrySet()) text.append(entry.getKey()).append('\t')
                                 .append(entry.getValue().size()).append('\t').append(entry.getValue().sha256()).append('\n');
                         digest = WorldBridge.sha256(text.toString().getBytes(StandardCharsets.US_ASCII));
                     }
-                    providers.put(identityPack, new Provider(pack, values, digest));
+                    providers.put(identityPack, new Provider(pack, values, digest, kind));
                 }
                 if (manager.revoked) providers.clear();
                 manager.sealed = true;
@@ -593,6 +652,13 @@ final class DynamicResourceObservation implements AutoCloseable {
         synchronized (lock) {
             Provider provider = view.providers.get(pack);
             return validViewLocked(view) && validProviderLocked(provider) ? provider.digest : null;
+        }
+    }
+    String providerKind(View view, Object pack) {
+        if (view == null) return null;
+        synchronized (lock) {
+            Provider provider = view.providers.get(pack);
+            return validViewLocked(view) && validProviderLocked(provider) && provider.digest != null ? provider.kind : null;
         }
     }
     Set<String> keys(View view, Object pack) {
@@ -614,6 +680,18 @@ final class DynamicResourceObservation implements AutoCloseable {
         if (view == null) return true;
         synchronized (lock) {
             return validViewLocked(view) && !view.controls.contains(key);
+        }
+    }
+    boolean controlKey(View view, String key) {
+        if (view == null) return false;
+        synchronized (lock) { return validViewLocked(view) && view.controls.contains(key); }
+    }
+    void controlRoute(View view, EffectiveResourceObservation.ControlRoute route) {
+        synchronized (lock) {
+            if (view == null || !validLocked(view) || route == null || route.manager() != view.manager.identity) throw invalid();
+            EffectiveResourceObservation.ControlRoute prior = view.manager.controlRoute;
+            if (prior != null && !prior.same(route)) { revoke(view.manager); throw invalid(); }
+            view.manager.controlRoute = route;
         }
     }
     boolean validate(View view) {
@@ -661,7 +739,10 @@ final class DynamicResourceObservation implements AutoCloseable {
             for (Manager manager : managerSnapshot) {
                 try {
                     List<Object> actual = managerPacks(manager.identity);
-                    synchronized (lock) { if (!sameList(actual, manager.packList)) revoke(manager); }
+                    EffectiveResourceObservation.ControlRoute route;
+                    synchronized (lock) { route = manager.controlRoute; }
+                    boolean routeValid = route == null || route.valid();
+                    synchronized (lock) { if (!routeValid || !sameList(actual, manager.packList)) revoke(manager); }
                 } catch (Throwable error) { synchronized (lock) { revoke(manager); } }
             }
             for (Pack pack : packSnapshot) {
@@ -753,6 +834,7 @@ final class DynamicResourceObservation implements AutoCloseable {
         Inventory inventory = check.inventory;
         if (inventory == null || inventory == MALFORMED || !inventory.coherent || !recognizes(check.identity)) return false;
         boolean file = internal(check.identity.getClass()).equals(DynamicResourcePatcher.FILE);
+        if (file && !controlStable(control)) return false;
         Object raw = field(check.identity, file ? "generated" : "locationToData");
         if (raw != inventory.map) return false;
         Map<?, ?> members = providerMap(raw, file);
@@ -814,7 +896,7 @@ final class DynamicResourceObservation implements AutoCloseable {
         for (Pack pack : new ArrayList<>(packs.values())) {
             if (pack.managers.remove(manager)) releasePack(pack);
         }
-        manager.captures.clear(); manager.packList = List.of(); manager.identity = null;
+        manager.captures.clear(); manager.packList = List.of(); manager.identity = null; manager.controlRoute = null;
         if (manager.view != null) manager.view.providers.clear();
         if (overflow) for (Manager remaining : new ArrayList<>(managers.values())) revoke(remaining);
     }
@@ -884,6 +966,8 @@ final class DynamicResourceObservation implements AutoCloseable {
             return Map.ofEntries(Map.entry("dynamicResourcesEnabled", enabled), Map.entry("dynamicResourceFailure", failure),
                     Map.entry("dynamicAcceptedClasses", (int) accepted.keySet().stream().filter(PINS::containsKey).count()),
                     Map.entry("dynamicCarrierAcceptedClasses", (int) accepted.keySet().stream().filter(CARRIERS::containsKey).count()),
+                    Map.entry("dynamicControlRecipeBound", control != null), Map.entry("dynamicControlOriginalReads", controlOriginalReads),
+                    Map.entry("dynamicFileOriginalReads", fileOriginalReads),
                     Map.entry("dynamicManagers", managers.size()),
                     Map.entry("dynamicResourceReads", reads), Map.entry("dynamicResourceRevocations", revocations),
                     Map.entry("dynamicRetainedArrayBytes", originalBytes), Map.entry("dynamicLiveCopyBytes", copyBytes),
@@ -902,6 +986,8 @@ final class DynamicResourceObservation implements AutoCloseable {
     private Inventory inventory(Object pack) throws Exception {
         if (!recognizes(pack)) throw invalid();
         boolean file = internal(pack.getClass()).equals(DynamicResourcePatcher.FILE);
+        Control proof = control;
+        if (file && !controlStable(proof)) throw invalid();
         Object raw = field(pack, file ? "generated" : "locationToData");
         if (raw == null) return null;
         Map<?, ?> map = providerMap(raw, file);
@@ -910,12 +996,9 @@ final class DynamicResourceObservation implements AutoCloseable {
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             String key = key(entry.getKey()); Object data = entry.getValue();
             if (!typed(data, DynamicResourcePatcher.DATA) || !key.equals(key(field(data, "id"))) || members.put(key, data) != null) throw invalid();
-            if (file) {
-                Field marker = data.getClass().getDeclaredField("INTERNAL_RELOAD");
-                if (!Modifier.isStatic(marker.getModifiers()) || !marker.trySetAccessible()) throw invalid();
-                if (marker.get(null) == data) control = key;
-            }
+            if (file && proof.data() == data) control = key;
         }
+        if (file && (!CONTROL_KEY.equals(control) || members.get(CONTROL_KEY) != proof.data())) throw invalid();
         Object rawNamespaces = field(pack, file ? "generatedNamespaces" : "namespaces");
         Set<String> namespaces = new TreeSet<>();
         if (rawNamespaces != null) {

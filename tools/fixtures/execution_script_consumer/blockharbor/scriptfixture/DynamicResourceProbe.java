@@ -34,6 +34,7 @@ public final class DynamicResourceProbe {
     private static final Gson JSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private static final String PREFIX = "blockharbor_dynamic:";
     private static final String KEY = PREFIX + "function/probe.mcfunction";
+    private static final String FILE_KEY = PREFIX + "function/file.mcfunction", CONTROL_KEY = "kubejs:__internal.reload";
     private static final int BULK_SIZE = 256;
     private static ClassLoader loader;
     private static Path root, instance;
@@ -49,6 +50,7 @@ public final class DynamicResourceProbe {
         if (Boolean.getBoolean("proof.foreign.carrier")) { foreignCarrier(); return; }
         Map<String, Object> output = new LinkedHashMap<>();
         output.put("bulkScaling", bulkScaling());
+        output.put("emptyVirtual", emptyVirtual());
         output.put("virtualAccepted", accepted());
         output.put("unread", unread());
         output.put("outOfContext", outOfContext());
@@ -63,6 +65,8 @@ public final class DynamicResourceProbe {
         output.put("malformedProvider", malformed());
         output.put("throwingClose", throwingClose());
         output.put("fileBoundary", files());
+        output.put("controlProof", controlProof());
+        output.put("controlRouting", controlRouting());
         output.put("pipelineLoad", pipelineLoad());
         output.put("retention", retention());
         output.put("reads", reads);
@@ -70,10 +74,11 @@ public final class DynamicResourceProbe {
         require(Boolean.FALSE.equals(diagnostics.get("disabled")), "World observer remains enabled");
         require(Boolean.TRUE.equals(diagnostics.get("effectiveResourcesEnabled")), "Effective observer remains enabled");
         require(Boolean.TRUE.equals(diagnostics.get("dynamicResourcesEnabled"))
-                && Integer.valueOf(4).equals(diagnostics.get("dynamicAcceptedClasses"))
+                && Integer.valueOf(5).equals(diagnostics.get("dynamicAcceptedClasses"))
+                && Boolean.TRUE.equals(diagnostics.get("dynamicControlRecipeBound"))
                 && ((Number) diagnostics.get("dynamicResourceReads")).longValue() > 0
                 && ((Number) diagnostics.get("dynamicResourceRevocations")).longValue() > 0,
-                "Exact four dynamic definitions remain active after all malformed and mutation boundaries");
+                "Exact five dynamic definitions remain active after all malformed and mutation boundaries");
         output.put("diagnostics", diagnostics);
         output.put("status", "passed");
         output.put("actualModLauncher", true); output.put("actualSpongeMixins", true);
@@ -165,6 +170,21 @@ public final class DynamicResourceProbe {
         require(leftCalls.get() == 2 && rightCalls.get() == 4, "Catalog never replays suppliers");
         return row("snapshot", first, "repeat", second, "leftCalls", leftCalls.get(), "rightCalls", rightCalls.get(),
                 "mutableArrayIsolated", true, "lookupMethods", List.of("getResource", "getResourceStack", "listResources", "listResourceStacks"));
+    }
+
+    private static Map<String, Object> emptyVirtual() throws Throwable {
+        AtomicInteger calls = new AtomicInteger(); Object pack = pack(), manager = manager(pack);
+        Map<String, Object> first = snapshot(manager), repeat = snapshot(manager);
+        observed(first, 0, 0, 1); require(first.equals(repeat), "Exact empty inventory has a stable verified recipe");
+        add(pack, KEY, () -> { calls.incrementAndGet(); return bytes("EMPTY-ADDED"); });
+        Map<String, Object> added = snapshot(manager); unavailable(added);
+        invoke(kube("VirtualResourcePack").getMethod("reset"), pack);
+        Map<String, Object> restored = snapshot(manager); unavailable(restored);
+        Object next = manager(pack); Map<String, Object> recovered = snapshot(next); observed(recovered, 0, 0, 1);
+        require(calls.get() == 0, "Empty proof never invokes an added or unread supplier");
+        invoke(managerType().getMethod("close"), next);
+        return row("snapshot", first, "repeat", repeat, "added", added, "restored", restored, "recovered", recovered,
+                "supplierCalls", calls.get(), "actualEmptyInventory", true);
     }
 
     private static void foreignCarrier() throws Throwable {
@@ -322,39 +342,178 @@ public final class DynamicResourceProbe {
     }
 
     private static Map<String, Object> files() throws Throwable {
-        String key = PREFIX + "function/file.mcfunction";
         Path source = instance.resolve("kubejs/data/blockharbor_dynamic/function/file.mcfunction");
         Files.createDirectories(source.getParent()); Files.write(source, bytes("FILE-ORIGINAL"));
-        Object pack = kube("KubeFileResourcePack").getConstructor(type("net.minecraft.server.packs.PackType")).newInstance(serverData);
-        Object manager = manager(pack), selected = resource(manager, key);
-        Field generated = field(kube("KubeFileResourcePack"), "generated");
-        Object firstMap = generated.get(pack);
+        long fileBefore = diagnostic("dynamicFileOriginalReads"), controlBefore = diagnostic("dynamicControlOriginalReads");
+        Object pack = filePack(), manager = manager(pack), selected = resource(manager, FILE_KEY);
+        Field generated = field(kube("KubeFileResourcePack"), "generated"); Object firstMap = generated.get(pack);
         require(firstMap instanceof Map<?, ?>, "Original file provider lazily created immutable member map");
         InputStream stream = open(selected);
-        Map<String, Object> first = snapshot(manager); partial(first, 1);
-        require(generated.get(pack) == firstMap, "Catalog must not look up INTERNAL_RELOAD and close its provider");
+        Map<String, Object> first = snapshot(manager), repeat = snapshot(manager); observed(first, 2, 2, 1);
+        require(first.equals(repeat) && generated.get(pack) == firstMap, "Catalog retains raw control without invoking its closing getter");
+        require(diagnostic("dynamicFileOriginalReads") == fileBefore + 1 && diagnostic("dynamicControlOriginalReads") == controlBefore,
+                "Both complete catalogs execute neither file nor control supplier");
         Files.write(source, bytes("FILE-EDITED"));
-        try (stream) { require(Arrays.equals(stream.readAllBytes(), bytes("FILE-ORIGINAL")), "Already returned file stream remains immutable"); }
-        consume(resource(manager, key), "fileEdited", key, bytes("FILE-EDITED"));
-        Map<String, Object> edited = snapshot(manager); require(!"observed".equals(edited.get("status")), "Mutable file/control provider remains incomplete");
+        try (stream) { byte[] actual = stream.readAllBytes(); require(Arrays.equals(actual, bytes("FILE-ORIGINAL")), "Already returned file stream remains immutable"); record("fileOriginal", FILE_KEY, actual); }
+        consume(resource(manager, FILE_KEY), "fileEdited", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> edited = snapshot(manager); unavailable(edited);
         Object internal = kube("GeneratedData").getField("INTERNAL_RELOAD").get(null);
         Object controlKey = kube("GeneratedData").getMethod("id").invoke(internal);
         require(((Map<?, ?>) firstMap).get(controlKey) == internal, "Original control marker remains present in provider");
-        Object control = resource(manager, String.valueOf(controlKey));
-        require(generated.get(pack) == null, "Only genuine INTERNAL_RELOAD lookup invokes original close side effect");
-        try (InputStream controlStream = open(control)) { controlStream.readAllBytes(); }
-        Map<String, Object> controlResult = snapshot(manager);
-        require(!"observed".equals(controlResult.get("status")), "Control lookup does not fabricate complete file coverage");
-        invoke(kube("KubeFileResourcePack").getMethod("getGenerated"), pack);
-        require(generated.get(pack) != null, "Original lazy file map regenerates");
-        invoke(kube("KubeFileResourcePack").getMethod("close"), pack);
-        require(generated.get(pack) == null, "Original close clears provider state");
-        Map<String, Object> closed = snapshot(manager);
-        require(!"observed".equals(closed.get("status")), "Closed mutable provider cannot regain accepted evidence");
-        return row("first", first, "edited", edited, "control", controlResult, "closed", closed,
-                "controlKey", String.valueOf(controlKey), "controlMemberRetained", true,
+        Object controlPack = filePack(), controlManager = manager(controlPack);
+        consume(resource(controlManager, FILE_KEY), "fileBeforeControl", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> beforeControl = snapshot(controlManager); observed(beforeControl, 2, 2, 1);
+        Object controlResource = resource(controlManager, CONTROL_KEY);
+        require(generated.get(controlPack) == null, "Only genuine INTERNAL_RELOAD lookup invokes original close side effect");
+        consume(controlResource, "controlOriginal", CONTROL_KEY, new byte[0]);
+        Map<String, Object> controlResult = snapshot(controlManager); unavailable(controlResult);
+        Object closePack = filePack(), closeManager = manager(closePack);
+        consume(resource(closeManager, FILE_KEY), "fileAfterControl", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> afterControl = snapshot(closeManager); observed(afterControl, 2, 2, 1);
+        invoke(kube("KubeFileResourcePack").getMethod("close"), closePack);
+        require(generated.get(closePack) == null, "Original close clears provider state");
+        Map<String, Object> closed = snapshot(closeManager); unavailable(closed);
+        Object deletePack = filePack(), deleteManager = manager(deletePack);
+        consume(resource(deleteManager, FILE_KEY), "fileBeforeDelete", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> beforeDelete = snapshot(deleteManager); observed(beforeDelete, 2, 2, 1);
+        Files.delete(source); Map<String, Object> deleted = snapshot(deleteManager); unavailable(deleted);
+        Object emptyFileManager = manager(filePack()); Map<String, Object> emptyFile = snapshot(emptyFileManager); observed(emptyFile, 1, 1, 1);
+        invoke(managerType().getMethod("close"), emptyFileManager);
+        Files.write(source, bytes("FILE-EDITED")); Map<String, Object> restored = snapshot(deleteManager); unavailable(restored);
+        Object deleteRecoveryManager = manager(filePack());
+        consume(resource(deleteRecoveryManager, FILE_KEY), "fileDeleteRecovery", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> deleteRecovery = snapshot(deleteRecoveryManager); observed(deleteRecovery, 2, 2, 1);
+        invoke(managerType().getMethod("close"), deleteRecoveryManager);
+        Object unreadPack = filePack(), unreadManager = manager(unreadPack), unreadResource = resource(unreadManager, FILE_KEY);
+        Map<String, Object> unread = snapshot(unreadManager); partial(unread, 1);
+        consume(unreadResource, "fileUnreadLate", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> unreadLate = snapshot(unreadManager); unavailable(unreadLate);
+        Object unreadRecoveryManager = manager(filePack());
+        consume(resource(unreadRecoveryManager, FILE_KEY), "fileUnreadRecovery", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> unreadRecovery = snapshot(unreadRecoveryManager); observed(unreadRecovery, 2, 2, 1);
+        invoke(managerType().getMethod("close"), unreadRecoveryManager);
+        require(diagnostic("dynamicFileOriginalReads") == fileBefore + 8 && diagnostic("dynamicControlOriginalReads") == controlBefore + 1,
+                "Exactly eight real file opens and one real control open; catalog adds no supplier call");
+        return row("first", first, "repeat", repeat, "edited", edited, "beforeControl", beforeControl, "control", controlResult,
+                "afterControlRecovery", afterControl, "closed", closed, "beforeDelete", beforeDelete, "deleted", deleted, "emptyFile", emptyFile,
+                "restoredOld", restored, "deleteRecovery", deleteRecovery, "unread", unread, "unreadLate", unreadLate,
+                "unreadRecovery", unreadRecovery, "controlKey", CONTROL_KEY, "controlMemberRetained", true,
                 "captureDidNotCloseProvider", true, "genuineControlLookupClosedProvider", true,
-                "genuineCloseClearedProvider", true, "returnedFileStreamIsolated", true);
+                "genuineCloseClearedProvider", true, "returnedFileStreamIsolated", true,
+                "fileSupplierCalls", 8, "controlSupplierCalls", 1, "catalogSupplierCalls", 0);
+    }
+
+    private static Map<String, Object> controlProof() throws Throwable {
+        Object control = kube("GeneratedData").getField("INTERNAL_RELOAD").get(null);
+        Object lazy = kube("GeneratedData").getMethod("data").invoke(control);
+        Class<?> lazyType = type("dev.latvian.mods.kubejs.util.Lazy");
+        Map<String, Object> results = new LinkedHashMap<>(); AtomicInteger forgedCalls = new AtomicInteger();
+        for (String kind : List.of("factory", "expiresAfter", "expires", "cachedValue", "uncachedValue", "missingControl", "replacedControl")) {
+            Object pack = filePack(), manager = manager(pack);
+            consume(resource(manager, FILE_KEY), "proofBefore-" + kind, FILE_KEY, bytes("FILE-EDITED"));
+            Map<String, Object> before = snapshot(manager); observed(before, 2, 2, 1);
+            Field generated = field(kube("KubeFileResourcePack"), "generated"); Object originalMap = generated.get(pack);
+            Map<String, Object> saved = new LinkedHashMap<>();
+            for (String field : List.of("factory", "expiresAfter", "expires", "value", "cached")) saved.put(field, field(lazyType, field).get(lazy));
+            Map<String, Object> changed;
+            try {
+                switch (kind) {
+                    case "factory" -> field(lazyType, "factory").set(lazy, (Supplier<byte[]>) () -> { forgedCalls.incrementAndGet(); return new byte[0]; });
+                    case "expiresAfter", "expires" -> field(lazyType, kind).set(lazy, 1L);
+                    case "cachedValue" -> { field(lazyType, "cached").set(lazy, true); field(lazyType, "value").set(lazy, bytes("FORGED")); }
+                    case "uncachedValue" -> { field(lazyType, "cached").set(lazy, false); field(lazyType, "value").set(lazy, new byte[0]); }
+                    default -> {
+                        Map<Object, Object> replacement = new java.util.HashMap<>((Map<?, ?>) originalMap);
+                        if (kind.equals("missingControl")) replacement.remove(id(CONTROL_KEY));
+                        else replacement.put(id(CONTROL_KEY), generated(CONTROL_KEY, () -> { forgedCalls.incrementAndGet(); return new byte[0]; }));
+                        generated.set(pack, Map.copyOf(replacement));
+                    }
+                }
+                changed = snapshot(manager); unavailable(changed);
+            } finally {
+                for (Map.Entry<String, Object> entry : saved.entrySet()) field(lazyType, entry.getKey()).set(lazy, entry.getValue());
+                generated.set(pack, originalMap);
+            }
+            Map<String, Object> restored = snapshot(manager); unavailable(restored);
+            Object next = manager(filePack());
+            consume(resource(next, FILE_KEY), "proofRecovery-" + kind, FILE_KEY, bytes("FILE-EDITED"));
+            Map<String, Object> recovered = snapshot(next); observed(recovered, 2, 2, 1);
+            invoke(managerType().getMethod("close"), next);
+            results.put(kind, row("before", before, "changed", changed, "restored", restored, "recovered", recovered));
+        }
+        require(forgedCalls.get() == 0, "Neither fake control supplier nor replaced Lazy factory is evaluated by audit");
+        return row("cases", results, "forgedSupplierCalls", forgedCalls.get(), "exactControlIdentityAndLazyFields", true);
+    }
+
+    private static Map<String, Object> controlRouting() throws Throwable {
+        Map<String, Object> results = new LinkedHashMap<>();
+        Field generated = field(kube("KubeFileResourcePack"), "generated");
+        for (String kind : List.of("override", "filteredOverride", "filterOnly", "reverse")) {
+            Object file = filePack(), ordinary = controlDirectoryPack(kind, !kind.equals("filterOnly"), !kind.equals("override"));
+            Object manager = kind.equals("reverse") ? manager(ordinary, file) : manager(file, ordinary);
+            consume(resource(manager, FILE_KEY), "routingFile-" + kind, FILE_KEY, bytes("FILE-EDITED"));
+            Object map = generated.get(file); long controlBefore = diagnostic("dynamicControlOriginalReads");
+            Map<String, Object> first = snapshot(manager), repeat = snapshot(manager);
+            int resourceCount = kind.equals("filterOnly") ? 1 : 2;
+            int stackCount = kind.equals("filterOnly") ? 1 : kind.equals("filteredOverride") ? 2 : 3;
+            observed(first, resourceCount, stackCount, 2);
+            require(first.equals(repeat) && generated.get(file) == map && diagnostic("dynamicControlOriginalReads") == controlBefore,
+                    "Projected routing neither closes the file provider nor evaluates its control supplier");
+            Optional<?> actual = (Optional<?>) invoke(managerType().getMethod("getResource", type("net.minecraft.resources.ResourceLocation")), manager, id(CONTROL_KEY));
+            boolean filtered = kind.equals("filterOnly"), closes = kind.equals("reverse");
+            require(actual.isEmpty() == filtered, "Original manager agrees with projected control filter membership");
+            if (actual.isPresent()) consume(actual.get(), "routingWinner-" + kind, CONTROL_KEY, closes ? new byte[0] : bytes("WORLD-CONTROL"));
+            require((generated.get(file) == null) == closes, "Only a real KubeFile winning control lookup closes its provider");
+            Map<String, Object> after = snapshot(manager);
+            if (closes) unavailable(after); else require(first.equals(after), "Ordinary winner/filter leaves accepted KubeFile evidence intact");
+            results.put(kind, row("snapshot", first, "repeat", repeat, "afterOriginalLookup", after,
+                    "actualWinnerPresent", !filtered, "actualLookupClosedFile", closes, "catalogControlSupplierCalls", 0));
+            invoke(managerType().getMethod("close"), manager);
+        }
+        Object file = filePack(), manager = manager(file);
+        consume(resource(manager, FILE_KEY), "routeMutationBefore", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> before = snapshot(manager); observed(before, 2, 2, 1);
+        Map<?, ?> namespaces = (Map<?, ?>) field(managerType(), "namespacedManagers").get(manager);
+        Object fallback = namespaces.get("kubejs");
+        @SuppressWarnings("unchecked") List<Object> entries = (List<Object>) field(fallback.getClass(), "fallbacks").get(fallback);
+        List<Object> saved = new ArrayList<>(entries); entries.clear();
+        Map<String, Object> changed = snapshot(manager); unavailable(changed);
+        entries.addAll(saved); Map<String, Object> restored = snapshot(manager); unavailable(restored);
+        Object next = manager(filePack()); consume(resource(next, FILE_KEY), "routeMutationRecovery", FILE_KEY, bytes("FILE-EDITED"));
+        Map<String, Object> recovered = snapshot(next); observed(recovered, 2, 2, 1); invoke(managerType().getMethod("close"), next);
+        results.put("membershipMutation", row("before", before, "changed", changed, "restored", restored, "recovered", recovered));
+        return results;
+    }
+
+    private static Object filePack() throws Exception {
+        return kube("KubeFileResourcePack").getConstructor(type("net.minecraft.server.packs.PackType")).newInstance(serverData);
+    }
+    private static long diagnostic(String key) throws Exception {
+        Map<?, ?> diagnostics = (Map<?, ?>) typeBootstrap("WorldBridge").getMethod("diagnostics").invoke(null);
+        return ((Number) diagnostics.get(key)).longValue();
+    }
+    private static Object controlDirectoryPack(String name, boolean resource, boolean filter) throws Exception {
+        Path directory = Files.createDirectory(root.resolve("owned-control-" + name));
+        String metadata = "{\"pack\":{\"pack_format\":48,\"description\":\"Control routing fixture\"}"
+                + (filter ? ",\"filter\":{\"block\":[{\"namespace\":\"kubejs\",\"path\":\"__internal[.]reload\"}]}" : "") + "}\n";
+        Files.writeString(directory.resolve("pack.mcmeta"), metadata, StandardCharsets.US_ASCII);
+        if (resource) {
+            Path path = directory.resolve("data/kubejs/__internal.reload"); Files.createDirectories(path.getParent());
+            Files.write(path, bytes("WORLD-CONTROL"));
+        }
+        Class<?> component = type("net.minecraft.network.chat.Component"), source = type("net.minecraft.server.packs.repository.PackSource"),
+                compatibility = type("net.minecraft.server.packs.repository.PackCompatibility"), flags = type("net.minecraft.world.flag.FeatureFlagSet");
+        Object title = component.getMethod("literal", String.class).invoke(null, "Control routing fixture");
+        Class<?> locationType = type("net.minecraft.server.packs.PackLocationInfo"), metadataType = type("net.minecraft.server.packs.repository.Pack$Metadata");
+        Object location = locationType.getConstructor(String.class, component, source, Optional.class)
+                .newInstance("owned-control-" + name, title, source.getField("BUILT_IN").get(null), Optional.empty());
+        Object packMetadata = metadataType.getConstructor(component, compatibility, flags, List.class)
+                .newInstance(title, compatibility.getField("COMPATIBLE").get(null), flags.getMethod("of").invoke(null), List.of());
+        Class<?> supplier = type("net.minecraft.server.packs.PathPackResources$PathResourcesSupplier");
+        Object value = supplier.getConstructor(Path.class).newInstance(directory);
+        Object pack = supplier.getMethod("openFull", locationType, metadataType).invoke(value, location, packMetadata);
+        require(pack.getClass() == type("net.minecraft.server.packs.PathPackResources"), "Original ordinary directory source");
+        return pack;
     }
 
     private static Map<String, Object> pipelineLoad() throws Throwable {

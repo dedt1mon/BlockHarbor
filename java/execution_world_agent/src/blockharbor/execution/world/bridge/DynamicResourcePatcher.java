@@ -15,6 +15,7 @@ public final class DynamicResourcePatcher {
     static final String VIRTUAL = "dev/latvian/mods/kubejs/script/data/VirtualResourcePack";
     static final String VIRTUAL_DATA = "dev/latvian/mods/kubejs/script/data/VirtualDataPack";
     static final String FILE = "dev/latvian/mods/kubejs/script/data/KubeFileResourcePack";
+    static final String LAZY = "dev/latvian/mods/kubejs/util/Lazy";
     static final String RESOURCE = "net/minecraft/server/packs/resources/Resource";
     static final String MANAGER = "net/minecraft/server/packs/resources/MultiPackResourceManager";
     static final String LOCATION = "Lnet/minecraft/resources/ResourceLocation;";
@@ -45,7 +46,8 @@ public final class DynamicResourcePatcher {
                     new Spec("getGenerated", "()Ljava/util/Map;", 6, 0, false),
                     new Spec("close", "()V", 7, 0, false),
                     new Spec("lambda$getGenerated$4", "(Ljava/nio/file/Path;)[B", 9, 1, true));
-            case DATA -> List.of(new Spec("get", "()Ljava/io/InputStream;", 0, 0, false));
+            case DATA -> List.of(new Spec("get", "()Ljava/io/InputStream;", 0, 0, false),
+                    new Spec("<clinit>", "()V", 11, 0, true));
             default -> throw invalid();
         };
     }
@@ -72,9 +74,10 @@ public final class DynamicResourcePatcher {
                     Spec spec = expected.stream().filter(row -> row.name().equals(name)
                             && row.descriptor().equals(pool.string(value.descriptor()))).findFirst().orElse(null);
                     if (spec == null) { methods.add(value); continue; }
-                    if (found.contains(spec) || value.flags() != (spec.isStatic() ? 0x100a : 1)) throw invalid();
+                    if (found.contains(spec) || value.flags() != (spec.kind() == 11 ? 8 : spec.isStatic() ? 0x100a : 1)) throw invalid();
                     found.add(spec); Attribute code = value.code(pool);
                     if (spec.kind() == 0) methods.add(value.withCode(code.name(), generated(code.bytes(), pool)));
+                    else if (spec.kind() == 11) methods.add(value.withCode(code.name(), controlInitializer(code.bytes(), pool)));
                     else {
                         methods.add(new Member(0x1002 | (spec.isStatic() ? 8 : 0), pool.utf(delegate(spec)),
                                 value.descriptor(), value.attributes()));
@@ -99,6 +102,35 @@ public final class DynamicResourcePatcher {
     }
 
     private static String delegate(Spec spec) { return PREFIX + spec.name() + "$original"; }
+
+    /** Observe the real pure constant recipe without evaluating its Supplier. */
+    private static byte[] controlInitializer(byte[] original, Pool pool) throws Exception {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(original))) {
+            int stack = in.readUnsignedShort(), locals = in.readUnsignedShort(), length = in.readInt();
+            byte[] old = in.readNBytes(length);
+            if (stack != 4 || locals != 0 || length != 67 || old.length != length
+                    || old[14] != (byte) 184 || !pool.reference(u2(old, 15), 10, LAZY, "of",
+                            "(Ljava/util/function/Supplier;)L" + LAZY + ";")
+                    || old[17] != (byte) 183 || !pool.reference(u2(old, 18), 10, DATA, "<init>",
+                            "(" + LOCATION + "Ljava/util/function/Supplier;)V")
+                    || old[20] != (byte) 179 || !pool.reference(u2(old, 21), 9, DATA, "INTERNAL_RELOAD", "L" + DATA + ";")
+                    || old[66] != (byte) 177 || in.readUnsignedShort() != 0) throw invalid();
+            int attributes = in.readUnsignedShort();
+            for (int i = 0; i < attributes; i++) attribute(in);
+            if (in.available() != 0) throw invalid();
+            try (ByteArrayOutputStream bytes = new ByteArrayOutputStream(); DataOutputStream out = new DataOutputStream(bytes)) {
+                out.write(old, 0, 17); out.writeByte(89);
+                invoke(out, 184, pool.methodRef(HOOK, "controlLazy", "(Ljava/lang/Object;)V"));
+                out.write(old, 17, 49);
+                invoke(out, 178, u2(old, 21));
+                invoke(out, 184, pool.methodRef(HOOK, "control", "(Ljava/lang/Object;)V"));
+                out.writeByte(177);
+                // Keep final-field writes in the real <clinit>. Moving this body
+                // into a renamed delegate would change JVM final-field rules.
+                return code(5, 0, bytes.toByteArray(), new byte[] {0, 0}, List.of());
+            }
+        }
+    }
 
     /** Keep the one original Supplier.get, including its original cast and exception. */
     private static byte[] generated(byte[] original, Pool pool) throws Exception {

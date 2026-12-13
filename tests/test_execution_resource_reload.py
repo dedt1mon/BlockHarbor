@@ -520,6 +520,161 @@ class ResourceReloadEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "actual verified image"):
             reload._path_bounds(work, {"kind": "pinned-managed-image", "placement": placement}, executable)
 
+    @staticmethod
+    def mod_evidence():
+        def content(raw):
+            return {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "bytesBase64": base64.b64encode(raw).decode("ascii")}
+        original, overlay = content(reload.MOD_ORIGINAL), content(reload.MOD_OVERLAY)
+        value = {"status": "passed", "key": reload.MOD_KEY, "archive": dict(reload.MOD_ARCHIVE),
+                 "snapshots": {mode: {"status": "partial" if mode == "foreign" else "observed", "digest": str(index + 1) * 64,
+                     "resourceCount": 0 if mode == "foreign" else 720, "stackCount": 0 if mode == "foreign" else 721 if mode == "overlay" else 720,
+                     "providerCount": 2 if mode == "overlay" else 1, "unknownProviders": int(mode == "foreign")}
+                     for index, mode in enumerate(("retained", "overlay", "foreign"))},
+                 "reads": {"retained": {"stack": [original], "winner": original},
+                           "overlay": {"stack": [original, overlay], "winner": overlay},
+                           "foreign": {"stack": [original], "winner": original}}}
+        value.update(dict.fromkeys(("actualJarContents", "actualUnionPath", "actualPathPackResources", "actualResourceLookups",
+                                   "copiedOverlayZip", "identicalForeignArchive", "foreignConsumerReadPreserved", "controlledProviderConstruction",
+                                   "controlledCapture", "successfulLoadObservationUnchanged", "worldReportUnchanged"), True))
+        value.update(dict.fromkeys(("stockModDiscovery", "minecraftMainInvoked", "worldOpened", "fullServerApply"), False))
+        return value
+
+    def test_retained_mod_receipt_requires_actual_bytes_foreign_refusal_and_controlled_scope(self):
+        complete = self.mod_evidence()
+        self.assertEqual(reload._retained_mod_result(complete), complete)
+        changes = (
+            lambda v: v.update(stockModDiscovery=True),
+            lambda v: v.update(controlledCapture=False),
+            lambda v: v.update(successfulLoadObservationUnchanged=False),
+            lambda v: v["archive"].update(sha256="f" * 64),
+            lambda v: v["reads"]["foreign"]["winner"].update(bytesBase64=base64.b64encode(b"forged").decode()),
+            lambda v: v["reads"]["overlay"]["stack"].reverse(),
+            lambda v: v["snapshots"]["foreign"].update(status="observed"),
+            lambda v: v["snapshots"]["retained"].update(providerCount=True),
+            lambda v: v["snapshots"]["overlay"].update(stackCount=720),
+        )
+        for change in changes:
+            value = copy.deepcopy(complete)
+            change(value)
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                reload._retained_mod_result(value)
+
+    def owned_mod_catalogs(self, *, changed_tail=False, changed_provider=False):
+        # A tiny owned archive replaces only the external pin in this unit
+        # fixture. All archive reads, real JSON/catalog/container hashes and
+        # source-byte comparisons use the production verifier implementation.
+        source = {reload.MOD_KEY: reload.MOD_ORIGINAL}
+        source.update({f"owned:tags/block/item_{i:03}.json": ('{"values":["owned:item_' + str(i) + '"]}\n').encode()
+                       for i in range(719)})
+        archive = self.root / "owned-mod.jar"
+        with zipfile.ZipFile(archive, "w") as output:
+            for key, raw in source.items():
+                output.writestr("data/" + key.replace(":", "/", 1), raw)
+        pin = {"size": archive.stat().st_size, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+        inventory = [{"key": key, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()} for key, raw in sorted(source.items())]
+        self.enterContext(patch.object(reload, "MOD_ARCHIVE", pin))
+        self.enterContext(patch.object(reload, "MOD_INVENTORY_SHA256", reload._mod_inventory(inventory)))
+        overlay_file = self.root / "mod-overlay.zip"
+        overlay_file.write_bytes(reload._mod_overlay_bytes())
+        provider_digest = hashlib.sha256(("BlockHarborResourceArchivePaths/1\n/\n" + str(pin["size"])
+                                          + ":" + pin["sha256"] + "\n").encode()).hexdigest()
+        directory = self.root / "resources"
+        (directory / "catalogs").mkdir(parents=True)
+        (directory / "containers").mkdir()
+        result = self.mod_evidence()
+        for mode, receipt in result["snapshots"].items():
+            providers = [{"kind": "unknown", "digest": None}] if mode == "foreign" else [
+                {"kind": "retained-archive", "digest": "f" * 64 if changed_provider else provider_digest}]
+            if mode == "overlay":
+                providers.append({"kind": "copied-zip", "digest": hashlib.sha256(overlay_file.read_bytes()).hexdigest()})
+            rows, content, offsets, logical = [], bytearray(), {}, {}
+            if mode != "foreign":
+                for key, raw in sorted(source.items()):
+                    if changed_tail and key == "owned:tags/block/item_718.json":
+                        raw = b'{"values":["owned:forged_tail"]}\n'
+                    stack = []
+                    values = [raw, reload.MOD_OVERLAY] if mode == "overlay" and key == reload.MOD_KEY else [raw]
+                    for index, data in enumerate(values):
+                        digest = hashlib.sha256(data).hexdigest()
+                        if digest not in offsets:
+                            offsets[digest] = len(content)
+                            content.extend(data)
+                            logical[digest] = data
+                        stack.append({"provider": index, "sha256": digest, "size": len(data)})
+                    rows.append({"key": key, "stack": stack, "winner": dict(stack[-1])})
+            carrier = hashlib.sha256(content).hexdigest()
+            catalog = {"format": "BlockHarborEffectiveResources/2", "policy": "minecraft-1.21.1-neoforge-21.1.267-server-data-v1",
+                       "providers": providers, "resources": rows,
+                       "containers": [{"sha256": carrier, "size": len(content)}] if content else [],
+                       "blobs": [{"sha256": digest, "size": len(data), "containerSha256": carrier, "offset": offsets[digest]}
+                                 for digest, data in sorted(logical.items())]}
+            raw = (json.dumps(catalog, sort_keys=True, separators=(",", ":")) + "\n").encode()
+            receipt["digest"] = hashlib.sha256(raw).hexdigest()
+            (directory / "catalogs" / (receipt["digest"] + ".json")).write_bytes(raw)
+            if content:
+                (directory / "containers" / (carrier + ".bin")).write_bytes(content)
+        return {"root": self.root, "mapped": {reload.consumer.UNIVERSAL: archive}}, result
+
+    def test_retained_mod_catalog_checks_every_source_byte_and_keeps_raw_evidence(self):
+        prepared, result = self.owned_mod_catalogs()
+        verified = reload._retained_mod_catalogs(prepared, result)
+        self.assertEqual(verified["snapshots"]["retained"]["resourceCount"], 720)
+        self.assertEqual(verified["snapshots"]["overlay"]["stackCount"], 721)
+        self.assertEqual(verified["snapshots"]["foreign"]["providerKinds"], ["unknown"])
+        self.assertEqual(hashlib.sha256(base64.b64decode(verified["snapshots"]["retained"]["catalogBase64"], validate=True)).hexdigest(),
+                         result["snapshots"]["retained"]["digest"])
+        carriers = {entry["sha256"] for mode in verified["snapshots"].values()
+                    for entry in json.loads(base64.b64decode(mode["catalogBase64"]))["containers"]}
+        self.assertEqual(carriers, verified["containersBase64"].keys())
+        with patch.object(Path, "open", side_effect=AssertionError("Offline verification must not read any original source")):
+            self.assertEqual(reload._retained_mod_payload(result, verified), verified)
+
+    def test_correct_hashes_cannot_hide_a_changed_late_mod_resource_or_forged_provider_digest(self):
+        for field in ("changed_tail", "changed_provider"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                self.root = Path(temporary)
+                prepared, result = self.owned_mod_catalogs(**{field: True})
+                with self.assertRaisesRegex(AssertionError, "source bytes|provider order/digests"):
+                    reload._retained_mod_catalogs(prepared, result)
+
+    def test_offline_mod_payload_refuses_corrupt_missing_and_unused_carriers_or_summary_only_claims(self):
+        prepared, result = self.owned_mod_catalogs()
+        payload = reload._retained_mod_catalogs(prepared, result)
+        digest = next(iter(payload["containersBase64"]))
+        extra = b"unreferenced retained bytes"
+        changes = (
+            lambda v: v["containersBase64"].update({digest: base64.b64encode(b"corrupt").decode()}),
+            lambda v: v["containersBase64"].pop(digest),
+            lambda v: v.update(containersBase64=dict(sorted({**v["containersBase64"], hashlib.sha256(extra).hexdigest(): base64.b64encode(extra).decode()}.items()))),
+            lambda v: v["snapshots"]["retained"].update(resourceCount=719),
+            lambda v: v["snapshots"]["retained"].update(allCatalogAndBlobHashesVerified=1),
+            lambda v: v["snapshots"]["foreign"].update(providerKinds=["retained-archive"]),
+        )
+        for change in changes:
+            value = copy.deepcopy(payload)
+            change(value)
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                reload._retained_mod_payload(result, value)
+
+    def test_offline_mod_payload_rejects_rehashed_tail_resource_even_when_target_json_is_correct(self):
+        prepared, result = self.owned_mod_catalogs(changed_tail=True)
+        directory = prepared["root"] / "resources"
+        payload = {"snapshots": {}, "containersBase64": {}}
+        for mode, receipt in result["snapshots"].items():
+            raw = (directory / "catalogs" / (receipt["digest"] + ".json")).read_bytes()
+            catalog = json.loads(raw)
+            payload["snapshots"][mode] = {
+                "catalogSha256": receipt["digest"], "providerKinds": [p["kind"] for p in catalog["providers"]],
+                "resourceCount": receipt["resourceCount"], "stackCount": receipt["stackCount"],
+                "pinnedModInventorySha256": reload.MOD_INVENTORY_SHA256 if mode != "foreign" else None,
+                "allCatalogAndBlobHashesVerified": True, "originalConsumerBytesVerified": True,
+                "catalogBase64": base64.b64encode(raw).decode()}
+            for entry in catalog["containers"]:
+                payload["containersBase64"][entry["sha256"]] = base64.b64encode((directory / "containers" / (entry["sha256"] + ".bin")).read_bytes()).decode()
+        payload["containersBase64"] = dict(sorted(payload["containersBase64"].items()))
+        with self.assertRaisesRegex(AssertionError, "720-key source inventory"):
+            reload._retained_mod_payload(result, payload)
+
 
 if __name__ == "__main__":
     unittest.main()

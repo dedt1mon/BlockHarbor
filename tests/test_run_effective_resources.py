@@ -161,9 +161,10 @@ class EffectiveResourceTests(unittest.TestCase):
             resources.validate(self.catalog, self.expected)
 
     def test_captured_kubejs_requires_the_packed_catalog_version(self):
-        self.catalog["providers"][0]["kind"] = "captured-kubejs"
-        with self.assertRaises(ValueError):
-            resources.validate(self.catalog, self.expected)
+        for kind in ("captured-kubejs", "verified-kubejs"):
+            self.catalog["providers"][0]["kind"] = kind
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                resources.validate(self.catalog, self.expected)
 
     def test_hardlinked_blob_refused(self):
         self.write()
@@ -246,14 +247,25 @@ class PackedEffectiveResourceTests(unittest.TestCase):
         with patch.object(resources, "os", SimpleNamespace(name="posix")), self.assertRaises((ValueError, OSError)):
             resources.read(self.root, self.expected, Budget(), binding)
 
+    def test_verified_kubejs_constant_empty_control_still_requires_verified_storage(self):
+        self.configure((b"", b"ordinary captured bytes\n"))
+        self.catalog["providers"][0]["kind"] = "verified-kubejs"
+        self.write()
+        binding = resources.read(self.root, self.expected, Budget())
+        self.assertEqual(len(resources.validate(self.catalog, self.expected)), 2)
+        self.carrier_path().write_bytes(b"x" * len(self.carriers[self.carrier]))
+        with patch.object(resources, "os", SimpleNamespace(name="posix")), self.assertRaises((ValueError, OSError)):
+            resources.read(self.root, self.expected, Budget(), binding)
+
     def test_captured_kubejs_does_not_allow_unbound_or_extended_provider_claims(self):
-        self.catalog["providers"][0]["kind"] = "captured-kubejs"
-        for changes in ({"digest": None}, {"digest": "A" * 64}, {"digest": True},
-                        {"kind": "captured-kubejs-future"}, {"captureEpoch": 1}, {"path": "private/source"}):
-            candidate = copy.deepcopy(self.catalog)
-            candidate["providers"][0].update(changes)
-            with self.subTest(changes=changes), self.assertRaises(ValueError):
-                resources.validate(candidate, self.expected)
+        for kind in ("captured-kubejs", "verified-kubejs"):
+            self.catalog["providers"][0]["kind"] = kind
+            for changes in ({"digest": None}, {"digest": "A" * 64}, {"digest": True},
+                            {"kind": kind + "-future"}, {"captureEpoch": 1}, {"path": "private/source"}):
+                candidate = copy.deepcopy(self.catalog)
+                candidate["providers"][0].update(changes)
+                with self.subTest(kind=kind, changes=changes), self.assertRaises(ValueError):
+                    resources.validate(candidate, self.expected)
 
     def test_empty_resource_and_empty_carrier_are_valid(self):
         self.configure((b"",))

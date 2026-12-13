@@ -76,6 +76,7 @@ from launcher.version import VERSION
 from launcher.build_care import BuildCare
 from launcher import build_errors
 from launcher.diagnostics import SessionMetrics, analyze, report_text
+from launcher import run_composition_diagnostics
 from launcher.experience import Experience
 from launcher.performance_profiles import PerformanceProfiles
 from launcher.play_activity import PlayActivity
@@ -671,6 +672,8 @@ class App:
             if (failure or {}).get("slot", 0):
                 instance = game_runs.folder(self.store.root, params["id"], failure["slot"])
             result = analyze(self.store, params["id"], (failure or {}).get("code"), instance_dir=instance)
+            result["currentComposition"] = run_composition_diagnostics.capture(
+                getattr(self, "world_observations", None), self.coordinator.active_runs, params["id"])
             result["report"] = report_text(self.store, result)
             return result
         service = next((item for item in self.features if action in item.ACTIONS), None)

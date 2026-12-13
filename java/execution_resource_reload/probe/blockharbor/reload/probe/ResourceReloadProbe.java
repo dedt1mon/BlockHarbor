@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -39,6 +40,8 @@ import java.util.stream.Stream;
 public final class ResourceReloadProbe {
     private static final String FAILURE = "owned-M1N-listener-failure";
     private static final String MEMBER = "data/blockharbor_m1n/function/probe.mcfunction";
+    private static final String MOD_KEY = "c:tags/block/barrels.json";
+    private static final String MOD_MEMBER = "data/c/tags/block/barrels.json";
     private static ClassLoader loader;
     private static Path root, instance;
     private static Class<?> repositoryType, packType, managerType, resourceType, locationType, reloadType;
@@ -457,12 +460,112 @@ public final class ResourceReloadProbe {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "passed"); result.put("effectiveResourceSnapshots", snapshots); result.put("functionCommands", compiled);
         result.put("producerObservation", observation(4, 0, 0));
+        result.put("retainedModSources", retainedModSources());
         for (String name : List.of("genuineWorldFolderRepository", "genuineWorldZipAndDirectory", "genuinePackMetadataOverlay",
                 "genuineMetadataFilter", "actualStackAndWinner", "sourceMutationAfterOpenBeforeRead", "newSourceGeneration",
                 "paxiModuleAbsent", "paxiAgentAbsent", "generalResourcesWithoutPaxiBinding")) result.put(name, true);
         for (String name : List.of("minecraftMainInvoked", "worldOpened", "fullServerApply", "fullFmlLifecycle")) result.put(name, false);
         Files.writeString(root.resolve("result.json"), new GsonBuilder().serializeNulls().create().toJson(result) + "\n", StandardCharsets.UTF_8);
         System.out.println("PASS: genuine world pack repository, immutable reads, overlays, filters and resources without Paxi");
+    }
+
+    /** Real pinned mod bytes with controlled construction, not stock mod discovery. */
+    private static Map<String, Object> retainedModSources() throws Exception {
+        Object before = effectiveSnapshot();
+        byte[] reportBefore = Files.readAllBytes(root.resolve("world-observation.json"));
+        Path archive = Path.of(System.getProperty("proof.mod.archive")).toRealPath();
+        require(archive.startsWith(root.resolve("inputs")), "selected mod archive belongs to this private revision");
+        Path foreign = root.resolve("foreign-mod.jar");
+        Files.copy(archive, foreign);
+        require(!foreign.startsWith(root.resolve("inputs")) && Files.mismatch(archive, foreign) == -1,
+                "foreign source has identical bytes but is outside the private source inventory");
+        byte[] original = Files.readAllBytes(root.resolve("expected-mod-original.json"));
+        byte[] overlay = Files.readAllBytes(root.resolve("expected-mod-overlay.json"));
+        require(!Arrays.equals(original, overlay), "mod resource overlay has distinct actual bytes");
+        Object key = locationType.getMethod("fromNamespaceAndPath", String.class, String.class)
+                .invoke(null, "c", "tags/block/barrels.json");
+        Class<?> contentsType = type("cpw.mods.jarhandling.JarContents");
+        Class<?> pathPack = type("net.minecraft.server.packs.PathPackResources");
+        genuine(pathPack, "minecraft");
+        Class<?> bridge = Class.forName("blockharbor.execution.world.bridge.WorldBridge", false, null);
+        var active = bridge.getDeclaredField("active");
+        Method capture = bridge.getDeclaredMethod("effectiveResources", Object.class);
+        require(active.trySetAccessible() && capture.trySetAccessible() && active.get(null) != null,
+                "owned controlled capture entry is available");
+        Map<String, Object> snapshots = new LinkedHashMap<>(), reads = new LinkedHashMap<>();
+        for (String mode : List.of("retained", "overlay", "foreign")) {
+            Path selected = mode.equals("foreign") ? foreign : archive;
+            try (java.io.Closeable contents = (java.io.Closeable) contentsType.getMethod("of", Path.class).invoke(null, selected)) {
+                Object found = contentsType.getMethod("findFile", String.class).invoke(contents, MOD_MEMBER);
+                require(found instanceof Optional<?> optional && optional.isPresent(), "real JarContents finds nonempty mod data");
+                Path entry = Path.of((java.net.URI) ((Optional<?>) found).orElseThrow());
+                Path packRoot = entry.getFileSystem().getPath("/");
+                require(packRoot.getClass().getName().equals("cpw.mods.niofs.union.UnionPath")
+                        && packRoot.isAbsolute() && packRoot.toString().equals("/"), "real canonical mod UnionPath root");
+                Object pack = pathPack.getConstructor(type("net.minecraft.server.packs.PackLocationInfo"), Path.class)
+                        .newInstance(modLocation("owned-mod"), packRoot);
+                List<Object> packs = new ArrayList<>(); packs.add(pack);
+                if (mode.equals("overlay")) {
+                    Class<?> supplier = type("net.minecraft.server.packs.FilePackResources$FileResourcesSupplier");
+                    Object source = supplier.getConstructor(Path.class).newInstance(root.resolve("mod-overlay.zip"));
+                    packs.add(supplier.getMethod("openFull", type("net.minecraft.server.packs.PackLocationInfo"),
+                            type("net.minecraft.server.packs.repository.Pack$Metadata"))
+                            .invoke(source, modLocation("owned-mod-overlay"), metadata(List.of())));
+                }
+                Object manager = managerType.getConstructor(packType, List.class).newInstance(serverData, packs);
+                try {
+                    List<?> stack = (List<?>) managerType.getMethod("getResourceStack", locationType).invoke(manager, key);
+                    require(stack.size() == packs.size(), "original mod stack preserves provider occurrences");
+                    List<Object> actual = new ArrayList<>();
+                    for (int i = 0; i < stack.size(); i++) {
+                        Object resource = stack.get(i);
+                        require(resourceType.getMethod("source").invoke(resource) == packs.get(i), "exact original mod stack provider identity");
+                        actual.add(modRead(resource, i == 0 ? original : overlay));
+                    }
+                    Object winner = ((Optional<?>) managerType.getMethod("getResource", locationType).invoke(manager, key)).orElseThrow();
+                    require(resourceType.getMethod("source").invoke(winner) == packs.getLast(), "actual mod lookup selects last provider");
+                    Map<String, Object> read = new LinkedHashMap<>(); read.put("stack", actual);
+                    read.put("winner", modRead(winner, mode.equals("overlay") ? overlay : original)); reads.put(mode, read);
+                    Object raw = capture.invoke(active.get(null), manager);
+                    Map<String, Object> snapshot = new LinkedHashMap<>();
+                    for (String name : List.of("status", "digest", "resourceCount", "stackCount", "providerCount", "unknownProviders"))
+                        snapshot.put(name, raw.getClass().getMethod(name).invoke(raw));
+                    boolean unknown = mode.equals("foreign");
+                    require(snapshot.get("status").equals(unknown ? "partial" : "observed")
+                            && snapshot.get("resourceCount").equals(unknown ? 0 : 720)
+                            && snapshot.get("stackCount").equals(unknown ? 0 : mode.equals("overlay") ? 721 : 720)
+                            && snapshot.get("providerCount").equals(packs.size())
+                            && snapshot.get("unknownProviders").equals(unknown ? 1 : 0), "exact mod-source capture: " + snapshot);
+                    snapshots.put(mode, snapshot);
+                } finally { closeManager(manager); }
+            }
+        }
+        require(events.get() == 4 && before.equals(effectiveSnapshot())
+                && Arrays.equals(reportBefore, Files.readAllBytes(root.resolve("world-observation.json"))),
+                "controlled captures leave genuine successful-load and world observations unchanged");
+        observation(4, 0, 0);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "passed"); result.put("key", MOD_KEY); result.put("snapshots", snapshots); result.put("reads", reads);
+        result.put("archive", Map.of("sha256", sha256(Files.readAllBytes(archive)), "size", Files.size(archive)));
+        for (String name : List.of("actualJarContents", "actualUnionPath", "actualPathPackResources", "actualResourceLookups",
+                "copiedOverlayZip", "identicalForeignArchive", "foreignConsumerReadPreserved", "controlledProviderConstruction",
+                "controlledCapture", "successfulLoadObservationUnchanged", "worldReportUnchanged")) result.put(name, true);
+        for (String name : List.of("stockModDiscovery", "minecraftMainInvoked", "worldOpened", "fullServerApply")) result.put(name, false);
+        return result;
+    }
+
+    private static Object modLocation(String name) throws Exception {
+        Class<?> component = type("net.minecraft.network.chat.Component"), source = type("net.minecraft.server.packs.repository.PackSource");
+        return type("net.minecraft.server.packs.PackLocationInfo").getConstructor(String.class, component, source, Optional.class)
+                .newInstance(name, component.getMethod("literal", String.class).invoke(null, "Owned mod source fixture"),
+                        source.getField("BUILT_IN").get(null), Optional.empty());
+    }
+
+    private static Map<String, Object> modRead(Object resource, byte[] expected) throws Exception {
+        byte[] actual;
+        try (InputStream input = (InputStream) resourceType.getMethod("open").invoke(resource)) { actual = input.readAllBytes(); }
+        require(Arrays.equals(actual, expected), "original mod consumer returns exact resource bytes");
+        return Map.of("size", actual.length, "sha256", sha256(actual), "bytesBase64", Base64.getEncoder().encodeToString(actual));
     }
 
     private static void configureFixture() throws Exception {

@@ -10,6 +10,17 @@ public final class DynamicResourceHooks {
     private static void failed(DynamicResourceObservation observer) { try { if (observer != null) observer.failure(); } catch (Throwable ignored) { } }
     private static void flush(DynamicResourceObservation observer) { try { if (observer != null) observer.flushRevocations(); } catch (Throwable ignored) { } }
 
+    public static void controlLazy(Object lazy) {
+        DynamicResourceObservation observer = current(); if (observer == null) return;
+        try { observer.controlLazy(lazy); } catch (Throwable ignored) { failed(observer); }
+        finally { flush(observer); }
+    }
+    public static void control(Object data) {
+        DynamicResourceObservation observer = current(); if (observer == null) return;
+        try { observer.control(data); } catch (Throwable ignored) { failed(observer); }
+        finally { flush(observer); }
+    }
+
     public static void lookup(Object manager, Object query, Object result, int kind) {
         DynamicResourceObservation observer = current(); if (observer == null) return;
         try { observer.lookup(manager, query, result, kind); } catch (Throwable ignored) { observer.rejectManager(manager); }

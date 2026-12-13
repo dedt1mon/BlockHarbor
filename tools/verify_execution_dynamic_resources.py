@@ -3,7 +3,8 @@
 The exact released classes run through ModLauncher, Sponge Mixins and official
 NeoForge access transformers. This is a controlled provider/consumer fixture,
 not GameMain, stock plugin discovery, WorldLoader, server apply or gameplay.
-Only bytes captured from genuine Resource.open calls may enter the catalog.
+Ordinary dynamic bytes require genuine Resource.open. The exact stock empty
+control recipe and exact empty inventories have a separate verified kind.
 """
 
 from __future__ import annotations
@@ -34,6 +35,10 @@ from tools.smoke_execution_revision import _digest, _json, _run
 FIXTURE = ROOT / "tools/fixtures/execution_script_consumer/blockharbor/scriptfixture/DynamicResourceProbe.java"
 MAIN = "blockharbor.scriptfixture.DynamicResourceProbe"
 KEY = "blockharbor_dynamic:function/probe.mcfunction"
+FILE_KEY = "blockharbor_dynamic:function/file.mcfunction"
+CONTROL_KEY = "kubejs:__internal.reload"
+CONTROL_MUTATIONS = ("factory", "expiresAfter", "expires", "cachedValue", "uncachedValue", "missingControl", "replacedControl")
+CONTROL_ROUTES = ("override", "filteredOverride", "filterOnly", "reverse")
 BULK_SIZE = 256
 MUTATIONS = ("add", "reset", "locationMap", "pathMap", "namespaces")
 CHECKS = (
@@ -51,12 +56,16 @@ CHECKS = (
     "restoring-provider-does-not-resurrect-old-manager", "fresh-manager-with-genuine-reads-recovers",
     "unrelated-manager-evidence-remains-valid", "late-resource-read-cannot-revive-revoked-manager",
     "malformed-provider-map-remains-unknown-without-supplier-call", "throwing-original-close-still-revokes-manager",
-    "file-provider-control-member-remains-incomplete", "catalog-does-not-trigger-internal-reload",
+    "file-provider-captures-ordinary-and-proves-control-without-replay", "catalog-does-not-trigger-internal-reload",
     "original-file-edit-close-and-control-lookup-side-effects", "actual-resource-load-completion-captures-dynamic-bytes",
     "actual-function-consumer-compiles-generated-bytes", "manager-close-revokes-automatically-stored-load",
     "terminal-manager-releases-owned-captures-bindings-and-packs-without-gc",
     "same-guava-bytes-outside-private-source-authority-refused-with-original-consumption",
     "bulk-original-reads-and-complete-catalog-validation-have-bounded-linear-work",
+    "authenticated-empty-virtual-provider-without-supplier", "empty-provider-add-and-revert-remain-terminal",
+    "file-delete-and-restore-require-fresh-manager", "unread-nonempty-file-remains-partial",
+    "control-lazy-factory-expiry-and-cache-mutations-refused", "missing-and-replaced-control-member-refused",
+    "control-ordinary-provider-overrides-and-real-filters", "raw-control-retained-and-fallback-membership-mutation-terminal",
     "two-private-jvms-independent",
 )
 SCOPE = {
@@ -65,7 +74,7 @@ SCOPE = {
     "manualDescriptorFixture": True, "controlledObserverCapture": True,
     "productionCaptureExercised": False, "processLeaseExercised": False,
     "liveWorldAcceptance": "NOT_RUN", "completeM1Claimed": False,
-    "dynamicCoverage": "genuine-virtual-provider-reads-with-complete-capture; file-control-provider-remains-partial",
+    "dynamicCoverage": "genuine-virtual-and-file-provider-reads; exact-empty-inventories-and-stock-control-recipe; unread-nonempty-remains-partial",
 }
 
 
@@ -159,11 +168,19 @@ def _reads(slot):
     rows.extend((("isolatedFirst", KEY, "ISOLATED-FIRST"), ("isolatedSecond", KEY, "ISOLATED-SECOND"),
                  ("isolatedLate", KEY, "ISOLATED-FIRST"), ("beforeThrowingClose", KEY, "CLOSE"),
                  ("afterThrowingClose", KEY, "CLOSE"), ("newAfterThrowingClose", KEY, "CLOSE"),
-                 ("fileEdited", "blockharbor_dynamic:function/file.mcfunction", "FILE-EDITED"),
+                 ("fileOriginal", FILE_KEY, "FILE-ORIGINAL"), ("fileEdited", FILE_KEY, "FILE-EDITED"),
+                 ("fileBeforeControl", FILE_KEY, "FILE-EDITED"), ("controlOriginal", CONTROL_KEY, None),
+                 *((label, FILE_KEY, "FILE-EDITED") for label in ("fileAfterControl", "fileBeforeDelete", "fileDeleteRecovery", "fileUnreadLate", "fileUnreadRecovery"))))
+    for kind in CONTROL_MUTATIONS:
+        rows.extend((phase + "-" + kind, FILE_KEY, "FILE-EDITED") for phase in ("proofBefore", "proofRecovery"))
+    for kind in CONTROL_ROUTES:
+        rows.append(("routingFile-" + kind, FILE_KEY, "FILE-EDITED"))
+        if kind != "filterOnly": rows.append(("routingWinner-" + kind, CONTROL_KEY, None if kind == "reverse" else "WORLD-CONTROL"))
+    rows.extend((("routeMutationBefore", FILE_KEY, "FILE-EDITED"), ("routeMutationRecovery", FILE_KEY, "FILE-EDITED"),
                  ("retentionFirst", KEY, "RETENTION"), ("retentionLate", KEY, "RETENTION"), ("retentionFresh", KEY, "RETENTION")))
-    return [{"label": label, "key": key, "size": len(_bytes(marker, slot)),
-             "sha256": hashlib.sha256(_bytes(marker, slot)).hexdigest(), "text": _bytes(marker, slot).decode("utf-8")}
-            for label, key, marker in rows]
+    return [{"label": label, "key": key, "size": len(data),
+             "sha256": hashlib.sha256(data).hexdigest(), "text": data.decode("utf-8")}
+            for label, key, marker in rows for data in (b"" if marker is None else _bytes(marker, slot),)]
 
 
 def _result(value, slot):
@@ -173,11 +190,18 @@ def _result(value, slot):
              "stockPluginDiscovery": False, "minecraftRegistryBootstrap": True,
              "minecraftMainInvoked": False, "worldOpened": False, "fullServerApply": False,
              "processLeaseExercised": False, "liveWorldAcceptance": "NOT_RUN"}
-    if (type(value) is not dict or set(value) != {*flags, "bulkScaling", "virtualAccepted", "unread", "outOfContext", "substitutedStream", "supplierFailures",
-                                               "virtualMutations", "managerIsolation", "malformedProvider", "throwingClose", "fileBoundary", "pipelineLoad", "retention", "reads", "diagnostics"}
+    if (type(value) is not dict or set(value) != {*flags, "bulkScaling", "emptyVirtual", "virtualAccepted", "unread", "outOfContext", "substitutedStream", "supplierFailures",
+                                               "virtualMutations", "managerIsolation", "malformedProvider", "throwingClose", "fileBoundary", "controlProof", "controlRouting", "pipelineLoad", "retention", "reads", "diagnostics"}
             or any(not _exact(value[key], expected) for key, expected in flags.items())):
         raise AssertionError("Dynamic resource fixture scope/provenance mismatch")
     _bulk_result(value["bulkScaling"], slot)
+    empty = value["emptyVirtual"]
+    if (type(empty) is not dict or set(empty) != {"snapshot", "repeat", "added", "restored", "recovered", "supplierCalls", "actualEmptyInventory"}
+            or not _exact(empty["supplierCalls"], 0) or empty["actualEmptyInventory"] is not True
+            or not _exact(empty["snapshot"], empty["repeat"])):
+        raise AssertionError("Empty provider recipe or no-supplier evidence failed")
+    for phase in ("snapshot", "repeat", "recovered"): _receipt(empty[phase], status="observed", resources_count=0, stacks=0, providers=1, unknown=0)
+    for phase in ("added", "restored"): _receipt(empty[phase], status="unavailable")
     positive = value["virtualAccepted"]
     if (set(positive) != {"snapshot", "repeat", "leftCalls", "rightCalls", "mutableArrayIsolated", "lookupMethods"}
             or not _exact({key: positive[key] for key in ("leftCalls", "rightCalls", "mutableArrayIsolated", "lookupMethods")},
@@ -245,14 +269,37 @@ def _result(value, slot):
     file = value["fileBoundary"]
     file_flags = {"controlMemberRetained": True, "captureDidNotCloseProvider": True,
                   "genuineControlLookupClosedProvider": True, "genuineCloseClearedProvider": True,
-                  "returnedFileStreamIsolated": True}
-    if (set(file) != {*file_flags, "first", "edited", "control", "closed", "controlKey"}
+                  "returnedFileStreamIsolated": True, "fileSupplierCalls": 8, "controlSupplierCalls": 1, "catalogSupplierCalls": 0}
+    file_positive = ("first", "repeat", "beforeControl", "afterControlRecovery", "beforeDelete", "deleteRecovery", "unreadRecovery")
+    file_negative = ("edited", "control", "closed", "deleted", "restoredOld", "unreadLate")
+    if (set(file) != {*file_flags, *file_positive, *file_negative, "unread", "emptyFile", "controlKey"}
             or any(not _exact(file[key], expected) for key, expected in file_flags.items())
-            or file["controlKey"] != "kubejs:__internal.reload"):
+            or file["controlKey"] != CONTROL_KEY or not _exact(file["first"], file["repeat"])):
         raise AssertionError("Original mutable file/control member contract failed")
-    _receipt(file["first"], status="partial", providers=1)
-    for key in ("edited", "control", "closed"):
-        _negative(file[key])
+    for key in file_positive: _receipt(file[key], status="observed", resources_count=2, stacks=2, providers=1, unknown=0)
+    for key in file_negative: _receipt(file[key], status="unavailable")
+    _receipt(file["unread"], status="partial", resources_count=0, stacks=0, providers=1, unknown=1)
+    _receipt(file["emptyFile"], status="observed", resources_count=1, stacks=1, providers=1, unknown=0)
+    proof = value["controlProof"]
+    if (type(proof) is not dict or set(proof) != {"cases", "forgedSupplierCalls", "exactControlIdentityAndLazyFields"}
+            or not _exact(proof["forgedSupplierCalls"], 0) or proof["exactControlIdentityAndLazyFields"] is not True
+            or type(proof["cases"]) is not dict or set(proof["cases"]) != set(CONTROL_MUTATIONS)):
+        raise AssertionError("Missing exact control identity/factory/cache/expiry refusal")
+    for row in proof["cases"].values(): _control_transition(row)
+    routes = value["controlRouting"]
+    if type(routes) is not dict or set(routes) != {*CONTROL_ROUTES, "membershipMutation"}:
+        raise AssertionError("Missing original control routing evidence")
+    for kind in CONTROL_ROUTES:
+        row = routes[kind]
+        if (type(row) is not dict or set(row) != {"snapshot", "repeat", "afterOriginalLookup", "actualWinnerPresent", "actualLookupClosedFile", "catalogControlSupplierCalls"}
+                or not _exact(row["actualWinnerPresent"], kind != "filterOnly") or not _exact(row["actualLookupClosedFile"], kind == "reverse")
+                or not _exact(row["catalogControlSupplierCalls"], 0) or not _exact(row["snapshot"], row["repeat"])):
+            raise AssertionError("Control projection did not preserve original routing/close boundary")
+        _receipt(row["snapshot"], status="observed", resources_count=1 if kind == "filterOnly" else 2,
+                 stacks=1 if kind == "filterOnly" else 2 if kind == "filteredOverride" else 3, providers=2, unknown=0)
+        if kind == "reverse": _receipt(row["afterOriginalLookup"], status="unavailable")
+        elif not _exact(row["snapshot"], row["afterOriginalLookup"]): raise AssertionError("Ordinary control winner/filter revoked unchanged file provider")
+    _control_transition(routes["membershipMutation"])
     pipeline = value["pipelineLoad"]
     pipeline_fields = {"supplierCalls": 1, "functionCommands": _bytes("PIPELINE", slot).decode("utf-8").splitlines(),
                        "successfulLoads": 1, "failedLoads": 0, "cancelledLoads": 0,
@@ -284,7 +331,10 @@ def _result(value, slot):
     if (value["diagnostics"].get("disabled") is not False
             or value["diagnostics"].get("effectiveResourcesEnabled") is not True
             or value["diagnostics"].get("dynamicResourcesEnabled") is not True
-            or not _exact(value["diagnostics"].get("dynamicAcceptedClasses"), 4)
+            or not _exact(value["diagnostics"].get("dynamicAcceptedClasses"), 5)
+            or value["diagnostics"].get("dynamicControlRecipeBound") is not True
+            or not _exact(value["diagnostics"].get("dynamicFileOriginalReads"), 28)
+            or not _exact(value["diagnostics"].get("dynamicControlOriginalReads"), 2)
             or value["diagnostics"].get("dynamicResourceFailure") != ""
             or any(type(value["diagnostics"].get(key)) is not int or value["diagnostics"][key] < 1
                    for key in ("dynamicResourceReads", "dynamicResourceRevocations"))):
@@ -292,9 +342,18 @@ def _result(value, slot):
     return value
 
 
+def _control_transition(row):
+    if type(row) is not dict or set(row) != {"before", "changed", "restored", "recovered"}:
+        raise AssertionError("Missing terminal control transition phases")
+    for phase in ("before", "recovered"): _receipt(row[phase], status="observed", resources_count=2, stacks=2, providers=1, unknown=0)
+    for phase in ("changed", "restored"): _receipt(row[phase], status="unavailable")
+
+
 def _snapshots(result):
     for name in ("snapshot", "repeat", "changed", "restored"):
         yield "bulkScaling." + name, result["bulkScaling"][name], _bulk_markers() if name in {"snapshot", "repeat"} else None
+    for name in ("snapshot", "repeat", "added", "restored", "recovered"):
+        yield "emptyVirtual." + name, result["emptyVirtual"][name], _finite_plan(("empty", None)) if name in {"snapshot", "repeat", "recovered"} else None
     yield "virtualAccepted.snapshot", result["virtualAccepted"]["snapshot"], ("LEFT", "RIGHT")
     yield "virtualAccepted.repeat", result["virtualAccepted"]["repeat"], ("LEFT", "RIGHT")
     for name in ("initial", "late", "recovered"):
@@ -312,8 +371,21 @@ def _snapshots(result):
     yield "malformedProvider.snapshot", result["malformedProvider"]["snapshot"], None
     for name in ("before", "after", "late", "recovered"):
         yield "throwingClose." + name, result["throwingClose"][name], ("CLOSE",) if name == "recovered" else (None, "CLOSE") if name == "before" else None
-    for name in ("first", "edited", "control", "closed"):
-        yield "fileBoundary." + name, result["fileBoundary"][name], None
+    for name in ("first", "repeat", "edited", "beforeControl", "control", "afterControlRecovery", "closed", "beforeDelete", "deleted",
+                 "emptyFile", "restoredOld", "deleteRecovery", "unread", "unreadLate", "unreadRecovery"):
+        plan = _finite_plan(("file", "FILE-ORIGINAL" if name in {"first", "repeat"} else None if name == "emptyFile" else "FILE-EDITED"))
+        yield "fileBoundary." + name, result["fileBoundary"][name], None if name in {"edited", "control", "closed", "deleted", "restoredOld", "unread", "unreadLate"} else plan
+    for kind, row in result["controlProof"]["cases"].items():
+        for phase in ("before", "changed", "restored", "recovered"):
+            yield "controlProof." + kind + "." + phase, row[phase], _finite_plan(("file", "FILE-EDITED")) if phase in {"before", "recovered"} else None
+    for kind in CONTROL_ROUTES:
+        file, directory = ("file", "FILE-EDITED"), ("directory", (kind != "filterOnly", kind != "override"))
+        visible = {FILE_KEY: (0,)} if kind == "filterOnly" else {FILE_KEY: (0,), CONTROL_KEY: (1,)} if kind == "filteredOverride" else None
+        plan = _finite_plan(directory, file) if kind == "reverse" else _finite_plan(file, directory, visible=visible)
+        for phase in ("snapshot", "repeat", "afterOriginalLookup"):
+            yield "controlRouting." + kind + "." + phase, result["controlRouting"][kind][phase], plan
+    for phase in ("before", "changed", "restored", "recovered"):
+        yield "controlRouting.membershipMutation." + phase, result["controlRouting"]["membershipMutation"][phase], _finite_plan(("file", "FILE-EDITED")) if phase in {"before", "recovered"} else None
     yield "pipelineLoad.snapshot", result["pipelineLoad"]["snapshot"], ("PIPELINE",)
     yield "pipelineLoad.closed", result["pipelineLoad"]["closed"], None
     for name in ("snapshot", "revoked", "recovered"):
@@ -348,6 +420,53 @@ def _provider_digest(marker, slot):
     return hashlib.sha256(preimage.encode("ascii")).hexdigest()
 
 
+def _finite_plan(*providers, visible=None):
+    return {"$finite": providers, "visible": visible}
+
+
+def _finite_expected(plan, slot):
+    providers, contents = [], []
+    for recipe, marker in plan["$finite"]:
+        if recipe in {"empty", "file"}:
+            values = {} if recipe == "empty" else {CONTROL_KEY: b""}
+            if recipe == "file" and marker is not None: values[FILE_KEY] = _bytes(marker, slot)
+            original = "VirtualDataPack" if recipe == "empty" else "KubeFileResourcePack"
+            discriminator = "empty-inventory" if recipe == "empty" else "stock-internal-reload-empty-lazy/1"
+            preimage = ("BlockHarborVerifiedKubeJS/1\n" + scripts.KUBEJS["sha256"] + "\ndev/latvian/mods/kubejs/script/data/"
+                        + original + "\n" + discriminator + "\n")
+            for key, data in sorted(values.items()):
+                preimage += key + "\t" + str(len(data)) + "\t" + hashlib.sha256(data).hexdigest() + "\n"
+            providers.append({"kind": "verified-kubejs", "digest": hashlib.sha256(preimage.encode("ascii")).hexdigest()})
+        elif recipe == "directory":
+            resource, filtered = marker
+            metadata = ('{"pack":{"pack_format":48,"description":"Control routing fixture"}'
+                        + (',"filter":{"block":[{"namespace":"kubejs","path":"__internal[.]reload"}]}' if filtered else '') + '}\n').encode("ascii")
+            files, directories = {"pack.mcmeta": metadata}, [""]
+            values = {CONTROL_KEY: _bytes("WORLD-CONTROL", slot)} if resource else {}
+            if resource:
+                directories.extend(("data", "data/kubejs")); files["data/kubejs/__internal.reload"] = values[CONTROL_KEY]
+            preimage = "BlockHarborPackDirectory/1\n" + "".join("D\t" + path + "\n" for path in sorted(directories))
+            for path, data in sorted(files.items()):
+                preimage += path + "\t" + str(len(data)) + "\t" + hashlib.sha256(data).hexdigest() + "\n"
+            providers.append({"kind": "copied-directory", "digest": hashlib.sha256(preimage.encode("ascii")).hexdigest()})
+        else:
+            raise AssertionError("Unknown independently expected finite recipe")
+        contents.append(values)
+    visible = plan["visible"]
+    if visible is None:
+        visible = {key: tuple(index for index, values in enumerate(contents) if key in values)
+                   for key in sorted({key for values in contents for key in values})}
+    rows, blobs = [], {}
+    for key, ordinals in sorted(visible.items()):
+        stack = []
+        for index in ordinals:
+            data = contents[index][key]; digest = hashlib.sha256(data).hexdigest(); blobs[digest] = data
+            stack.append({"provider": index, "sha256": digest, "size": len(data)})
+        if not stack: raise AssertionError("Empty finite visible resource stack")
+        rows.append({"key": key, "stack": stack, "winner": stack[-1]})
+    return providers, rows, blobs
+
+
 def _catalog_data(evidence, receipt, markers, slot):
     """Recompute both physical carriers and logical slices, without Java booleans."""
     if type(evidence) is not dict or set(evidence) != {"catalog", "containers"}:
@@ -376,6 +495,11 @@ def _catalog_data(evidence, receipt, markers, slot):
         if len(data) != row["size"] or hashlib.sha256(data).hexdigest() != row["sha256"] or logical[row["sha256"]] != len(data):
             raise AssertionError("Retained captured supplier slice changed")
         blobs[row["sha256"]] = data
+    if type(markers) is dict and "$finite" in markers:
+        providers, rows, expected_blobs = _finite_expected(markers, slot)
+        if (receipt["status"] != "observed" or catalog["providers"] != providers or catalog["resources"] != rows or blobs != expected_blobs):
+            raise AssertionError("Finite KubeJS/control source proof, raw key, filter, stack, winner or retained bytes differ")
+        return evidence
     expected_keys = markers if type(markers) is dict else {KEY: markers if markers is not None else (None,) * receipt["providerCount"]}
     if any(len(values) != receipt["providerCount"] for values in expected_keys.values()):
         raise AssertionError("Expected original provider inventory differs from receipt")

@@ -13,6 +13,10 @@ manager stacks and lookup winners, with independently verified content blobs.
 Its third JVM has neither Paxi nor its agent: genuine WORLD folder discovery
 opens ZIP/directory packs, overlays and filters, changes original sources only
 after immutable copies were opened, and observes a fresh source generation.
+It also constructs real UnionPath/PathPackResources over the pinned NeoForge
+archive, checks its nonempty data and a copied ZIP winner, and refuses the same
+archive outside the source inventory. These extra captures are controlled;
+they do not claim stock mod discovery or another successful resource load.
 Unknown providers remain partial and never authorize guessed fallback winners.
 
 Manual empty FML lists, event-bus start, descriptor construction and GAME layer
@@ -29,6 +33,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -53,6 +58,12 @@ from tools.smoke_execution_revision import _digest, _json, _run
 FIXTURES = ROOT / "java/execution_resource_reload"
 MAIN = "blockharbor.reload.probe.ResourceReloadProbe"
 MEMBER = "data/blockharbor_m1n/function/probe.mcfunction"
+MOD_KEY = "c:tags/block/barrels.json"
+MOD_MEMBER = "data/" + MOD_KEY.replace(":", "/", 1)
+MOD_ORIGINAL = b'{\n  "values": [\n    "#c:barrels/wooden",\n    {\n      "id": "#forge:barrels",\n      "required": false\n    }\n  ]\n}'
+MOD_OVERLAY = b'{"replace":true,"values":["minecraft:barrel"]}\n'
+MOD_ARCHIVE = {"size": 3565541, "sha256": "db3e0033ba1375f15f322b7a386a41f414441567e593d03e917080a427410121"}
+MOD_INVENTORY_SHA256 = "c927fd35122d704cc94ea3030cfc86234547afc33bf6f9ba78df08f0759575b6"
 AT_NAMES = ("accesstransformers-10.0.1.jar", "at-modlauncher-10.0.1.jar", "antlr4-runtime-4.13.1.jar")
 AT_RULES = {"size": 70086, "sha256": "e5f6e279a19e7333507d90ab23a3ee6ba479dcbac5512b6122e0a082f38fabee"}
 AT_FILES = {
@@ -138,6 +149,10 @@ CHECKS = (
     "server-fixture-deferred-snapshot-wait-resumes-same-generation",
     "server-fixture-manual-acceptance-holds-genuine-lock-through-first-snapshot",
     "server-fixture-drains-genuine-watcher-before-manual-negative-phases",
+    "genuine-retained-mod-unionpath-and-nonempty-source-bytes",
+    "copied-zip-overlays-actual-mod-resource-stack-and-winner",
+    "identical-foreign-mod-archive-keeps-original-read-without-provenance",
+    "controlled-mod-capture-preserves-real-load-and-world-observations",
 )
 
 
@@ -294,6 +309,7 @@ def _command(java, work, prepared, fixtures):
         index = command.index("--mixin.config")
         command[index:] = []
         command.insert(2, "-Dproof.general.resources=true")
+        command.insert(2, "-Dproof.mod.archive=" + native._native_under(work, prepared["mapped"][consumer.UNIVERSAL]))
     return command
 
 
@@ -338,7 +354,22 @@ def _prepare_general(work, upstream, agents, fixtures, instance):
         target = datapacks.parent / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"OWNED-SAVE-SENTINEL-MUST-NOT-BE-COPIED\n")
+    (prepared["root"] / "expected-mod-original.json").write_bytes(MOD_ORIGINAL)
+    (prepared["root"] / "expected-mod-overlay.json").write_bytes(MOD_OVERLAY)
+    (prepared["root"] / "mod-overlay.zip").write_bytes(_mod_overlay_bytes())
     return prepared
+
+
+def _mod_overlay_bytes():
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
+        for name, raw in (("pack.mcmeta", b'{"pack":{"pack_format":48,"description":"Owned mod overlay"}}\n'),
+                          (MOD_MEMBER, MOD_OVERLAY)):
+            info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, raw)
+    return output.getvalue()
 
 
 def _effective_snapshots(value, general=False):
@@ -370,6 +401,13 @@ def _catalog(prepared, receipt):
     directory = prepared["root"] / "resources"
     path = directory / "catalogs" / (receipt["digest"] + ".json")
     raw = path.read_bytes()
+    def read_container(digest, size):
+        with (directory / "containers" / (digest + ".bin")).open("rb") as stream:
+            return stream.read(size + 1)
+    return _catalog_data(raw, receipt, read_container)
+
+
+def _catalog_data(raw, receipt, read_container):
     if len(raw) > 16 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != receipt["digest"]:
         raise AssertionError("Effective catalog hash/size mismatch")
     value = json.loads(raw)
@@ -406,8 +444,7 @@ def _catalog(prepared, receipt):
         physical_bytes += carrier["size"]
         if physical_bytes > 256 * 1024 * 1024:
             raise AssertionError("Effective carrier byte limit exceeded")
-        with (directory / "containers" / (carrier["sha256"] + ".bin")).open("rb") as stream:
-            data = stream.read(carrier["size"] + 1)
+        data = read_container(carrier["sha256"], carrier["size"])
         if len(data) != carrier["size"] or hashlib.sha256(data).hexdigest() != carrier["sha256"]:
             raise AssertionError("Effective source carrier hash/size mismatch")
         containers[carrier["sha256"]] = data
@@ -566,6 +603,7 @@ def _result(value, selected_order, slot):
 
 def _general_result(value):
     expected = {"status": "passed", "effectiveResourceSnapshots": _effective_snapshots(value.get("effectiveResourceSnapshots"), general=True),
+                "retainedModSources": _retained_mod_result(value.get("retainedModSources")),
                 "functionCommands": {"world": [_world_commands("directory").strip()], "reverse": [_world_commands("zip").strip()],
                                      "fresh": [_world_commands("fresh").strip()]},
                 "producerObservation": {"resourcesEnabled": True, "successfulLoads": 4, "failedLoads": 0, "cancelledLoads": 0,
@@ -579,6 +617,185 @@ def _general_result(value):
     if not _exact(value, expected):
         raise AssertionError("General resource probe did not provide exact world-pack and no-Paxi scope evidence")
     return value
+
+
+def _retained_mod_result(value):
+    if not isinstance(value, dict):
+        raise AssertionError("Missing retained mod source evidence")
+    snapshots = value.get("snapshots")
+    if not isinstance(snapshots, dict) or set(snapshots) != {"retained", "overlay", "foreign"}:
+        raise AssertionError("Missing exact retained mod snapshots")
+    for mode, snapshot in snapshots.items():
+        if (not isinstance(snapshot, dict) or not isinstance(snapshot.get("digest"), str)
+                or re.fullmatch("[0-9a-f]{64}", snapshot["digest"]) is None):
+            raise AssertionError("Invalid retained mod snapshot digest")
+        unknown = mode == "foreign"
+        expected = {"status": "partial" if unknown else "observed", "digest": snapshot["digest"],
+                    "resourceCount": 0 if unknown else 720, "stackCount": 0 if unknown else 721 if mode == "overlay" else 720,
+                    "providerCount": 2 if mode == "overlay" else 1, "unknownProviders": int(unknown)}
+        if not _exact(snapshot, expected):
+            raise AssertionError("Invalid retained mod counts or unknown boundary")
+    if len({snapshot["digest"] for snapshot in snapshots.values()}) != 3:
+        raise AssertionError("Retained mod input/order did not change catalog identity")
+    def content(raw):
+        return {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "bytesBase64": base64.b64encode(raw).decode("ascii")}
+    original, overlay = content(MOD_ORIGINAL), content(MOD_OVERLAY)
+    expected = {"status": "passed", "key": MOD_KEY, "archive": MOD_ARCHIVE, "snapshots": snapshots,
+                "reads": {"retained": {"stack": [original], "winner": original},
+                          "overlay": {"stack": [original, overlay], "winner": overlay},
+                          "foreign": {"stack": [original], "winner": original}}}
+    expected.update(dict.fromkeys(("actualJarContents", "actualUnionPath", "actualPathPackResources", "actualResourceLookups",
+                                   "copiedOverlayZip", "identicalForeignArchive", "foreignConsumerReadPreserved", "controlledProviderConstruction",
+                                   "controlledCapture", "successfulLoadObservationUnchanged", "worldReportUnchanged"), True))
+    expected.update(dict.fromkeys(("stockModDiscovery", "minecraftMainInvoked", "worldOpened", "fullServerApply"), False))
+    if not _exact(value, expected):
+        raise AssertionError("Retained mod evidence changed original bytes, authority or explicit controlled scope")
+    return value
+
+
+def _mod_inventory(rows):
+    raw = (json.dumps(rows, sort_keys=True, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _retained_mod_catalogs(prepared, result):
+    """Verify every original mod byte, not just the single demonstrated winner."""
+    _retained_mod_result(result)
+    archive_path = prepared["mapped"][consumer.UNIVERSAL]
+    if archive_path.stat().st_size != MOD_ARCHIVE["size"] or _digest(archive_path) != MOD_ARCHIVE["sha256"]:
+        raise AssertionError("Retained mod archive does not match the exact NeoForge source")
+    original = {}
+    with zipfile.ZipFile(archive_path) as archive:
+        for member in archive.infolist():
+            if not member.filename.startswith("data/") or member.is_dir():
+                continue
+            namespace, path = member.filename[5:].split("/", 1)
+            key = namespace + ":" + path
+            if key in original or re.fullmatch("[a-z0-9_.-]+:[a-z0-9_./-]+", key) is None:
+                raise AssertionError("Pinned mod source has an ambiguous resource key")
+            original[key] = archive.read(member)
+    inventory = [{"key": key, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()} for key, raw in sorted(original.items())]
+    if len(original) != 720 or _mod_inventory(inventory) != MOD_INVENTORY_SHA256 or original.get(MOD_KEY) != MOD_ORIGINAL:
+        raise AssertionError("Pinned mod resource inventory changed")
+    provider_digest = hashlib.sha256(("BlockHarborResourceArchivePaths/1\n/\n" + str(MOD_ARCHIVE["size"])
+                                      + ":" + MOD_ARCHIVE["sha256"] + "\n").encode("ascii")).hexdigest()
+    overlay_bytes = _mod_overlay_bytes()
+    if (prepared["root"] / "mod-overlay.zip").read_bytes() != overlay_bytes:
+        raise AssertionError("Owned mod overlay archive changed")
+    overlay_digest = hashlib.sha256(overlay_bytes).hexdigest()
+    rows, carriers = {}, {}
+    for mode, receipt in result["snapshots"].items():
+        catalog, resources, blobs = _catalog(prepared, receipt)
+        providers = [{"kind": "unknown", "digest": None}] if mode == "foreign" else [{"kind": "retained-archive", "digest": provider_digest}]
+        if mode == "overlay":
+            providers.append({"kind": "copied-zip", "digest": overlay_digest})
+        if catalog["providers"] != providers:
+            raise AssertionError("Mod provider order/digests do not match exact retained archives")
+        if mode == "foreign":
+            if resources or blobs or catalog["containers"] or catalog["blobs"]:
+                raise AssertionError("Foreign archive gained a private resource claim")
+        else:
+            if set(resources) != set(original):
+                raise AssertionError("Retained mod catalog omitted or invented source keys")
+            for key, content in original.items():
+                row = resources[key]
+                overlaid = mode == "overlay" and key == MOD_KEY
+                expected_bytes = [content, MOD_OVERLAY] if overlaid else [content]
+                if ([part["provider"] for part in row["stack"]] != ([0, 1] if overlaid else [0])
+                        or [blobs[part["sha256"]] for part in row["stack"]] != expected_bytes
+                        or row["winner"] != row["stack"][-1]):
+                    raise AssertionError("Actual mod resource stack/winner differs from original source bytes")
+        directory = prepared["root"] / "resources"
+        rows[mode] = {"catalogSha256": receipt["digest"], "providerKinds": [p["kind"] for p in catalog["providers"]],
+                      "resourceCount": len(resources), "stackCount": receipt["stackCount"],
+                      "pinnedModInventorySha256": MOD_INVENTORY_SHA256 if mode != "foreign" else None,
+                      "allCatalogAndBlobHashesVerified": True, "originalConsumerBytesVerified": True,
+                      "catalogBase64": base64.b64encode((directory / "catalogs" / (receipt["digest"] + ".json")).read_bytes()).decode("ascii")}
+        for entry in catalog["containers"]:
+            carriers.setdefault(entry["sha256"], base64.b64encode((directory / "containers" / (entry["sha256"] + ".bin")).read_bytes()).decode("ascii"))
+    payload = {"snapshots": rows, "containersBase64": dict(sorted(carriers.items()))}
+    _retained_mod_payload(result, payload)
+    return payload
+
+
+def _retained_mod_payload(result, payload):
+    """Pure offline audit: exact source inventory and every retained byte.
+
+    The source pin is the canonical 720-key inventory measured from the exact
+    NeoForge archive, not a digest supplied by the report. Carrier padding may
+    include earlier fixture resources; the complete carrier and each logical
+    slice are independently checked by the same parser as the live verifier.
+    """
+    _retained_mod_result(result)
+    if (not isinstance(payload, dict) or set(payload) != {"snapshots", "containersBase64"}
+            or not isinstance(payload["snapshots"], dict) or set(payload["snapshots"]) != {"retained", "overlay", "foreign"}
+            or not isinstance(payload["containersBase64"], dict) or len(payload["containersBase64"]) > 1441):
+        raise AssertionError("Invalid retained mod payload inventory")
+    def decoded(value, limit):
+        if not isinstance(value, str) or len(value) > ((limit + 2) // 3) * 4:
+            raise AssertionError("Retained mod base64 exceeds its bound")
+        try:
+            raw = base64.b64decode(value, validate=True)
+        except ValueError as error:
+            raise AssertionError("Invalid retained mod base64") from error
+        if len(raw) > limit or base64.b64encode(raw).decode("ascii") != value:
+            raise AssertionError("Noncanonical retained mod base64")
+        return raw
+    carriers, total = {}, 0
+    for digest, encoded in payload["containersBase64"].items():
+        if not isinstance(digest, str) or re.fullmatch("[0-9a-f]{64}", digest) is None:
+            raise AssertionError("Invalid retained mod carrier identity")
+        if not isinstance(encoded, str) or len(encoded) > ((min(8 * 1024 * 1024, 256 * 1024 * 1024 - total) + 2) // 3) * 4:
+            raise AssertionError("Retained mod carrier budget exceeded")
+        raw = decoded(encoded, 8 * 1024 * 1024)
+        total += len(raw)
+        if total > 256 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != digest:
+            raise AssertionError("Retained mod carrier hash/size mismatch")
+        carriers[digest] = raw
+    if list(carriers) != sorted(carriers):
+        raise AssertionError("Retained mod carriers are not sorted")
+    provider_digest = hashlib.sha256(("BlockHarborResourceArchivePaths/1\n/\n" + str(MOD_ARCHIVE["size"])
+                                      + ":" + MOD_ARCHIVE["sha256"] + "\n").encode("ascii")).hexdigest()
+    overlay_digest = hashlib.sha256(_mod_overlay_bytes()).hexdigest()
+    used = set()
+    for mode, receipt in result["snapshots"].items():
+        evidence = payload["snapshots"][mode]
+        if not isinstance(evidence, dict):
+            raise AssertionError("Missing retained mod catalog payload")
+        raw = decoded(evidence.get("catalogBase64"), 16 * 1024 * 1024)
+        try:
+            catalog, resources, blobs = _catalog_data(raw, receipt, lambda digest, size: carriers[digest])
+        except (KeyError, ValueError, TypeError) as error:
+            raise AssertionError("Invalid retained mod catalog payload") from error
+        providers = [{"kind": "unknown", "digest": None}] if mode == "foreign" else [{"kind": "retained-archive", "digest": provider_digest}]
+        if mode == "overlay":
+            providers.append({"kind": "copied-zip", "digest": overlay_digest})
+        if catalog["providers"] != providers:
+            raise AssertionError("Retained mod payload provider identity changed")
+        used.update(entry["sha256"] for entry in catalog["containers"])
+        if mode != "foreign":
+            inventory = []
+            for key, row in resources.items():
+                first = row["stack"][0]
+                overlaid = mode == "overlay" and key == MOD_KEY
+                if ([part["provider"] for part in row["stack"]] != ([0, 1] if overlaid else [0])
+                        or row["winner"] != row["stack"][-1]
+                        or overlaid and blobs[row["winner"]["sha256"]] != MOD_OVERLAY
+                        or key == MOD_KEY and blobs[first["sha256"]] != MOD_ORIGINAL):
+                    raise AssertionError("Retained mod payload stack/winner changed")
+                inventory.append({"key": key, "size": first["size"], "sha256": first["sha256"]})
+            if _mod_inventory(inventory) != MOD_INVENTORY_SHA256:
+                raise AssertionError("Retained mod payload differs from the pinned 720-key source inventory")
+        expected = {"catalogSha256": receipt["digest"], "providerKinds": [p["kind"] for p in providers],
+                    "resourceCount": len(resources), "stackCount": receipt["stackCount"],
+                    "pinnedModInventorySha256": MOD_INVENTORY_SHA256 if mode != "foreign" else None,
+                    "allCatalogAndBlobHashesVerified": True, "originalConsumerBytesVerified": True,
+                    "catalogBase64": evidence["catalogBase64"]}
+        if not _exact(evidence, expected):
+            raise AssertionError("Retained mod payload summary differs from its verified bytes")
+    if used != carriers.keys():
+        raise AssertionError("Retained mod payload has missing or unreferenced carriers")
+    return payload
 
 
 def _server_digest(values):
@@ -764,10 +981,12 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
             raise RuntimeError("Genuine general resource JVM failed: " + log.read_text("utf-8", errors="replace")[-16000:])
         general = _general_result(_json(prepared["result"]))
         general_catalogs = _catalog_evidence(prepared, general["effectiveResourceSnapshots"], general=True)
+        retained_mod_catalogs = _retained_mod_catalogs(prepared, general["retainedModSources"])
         observations.append(_world_result(_json(prepared["worldReport"]), prepared["binding"]))
         report["pathBounds"] = _path_bounds(work, runtime, actual_java)
         report.update(status="passed", checks=list(CHECKS), runs=results, worldObservations=observations,
                       effectiveCatalogs=catalogs, generalWorldPacks=general, generalEffectiveCatalogs=general_catalogs,
+                      retainedModCatalogs=retained_mod_catalogs, actualRetainedModSourceBytesConfirmed=True,
                       actualEffectiveResourceBytesConfirmed=True, generalResourcePathWithoutPaxiConfirmed=True,
                       worldPackSourceCopiesConfirmed=True, actualResourceFilterAndOverlayConfirmed=True,
                       actualPipelineOutcomesConfirmed=True, actualFunctionSemanticsConfirmed=True,

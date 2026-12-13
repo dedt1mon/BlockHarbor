@@ -91,13 +91,14 @@ class ExecutionWorldAgentSourceTests(unittest.TestCase):
 
     def test_actual_bundled_observer_fits_its_reviewed_finite_member_bound(self):
         # Exercise the actual CI archive reader, not only the builder or a
-        # two-member mock. The /5 observer added classes past the old bound.
+        # two-member mock. The /5 constant-control projection adds five
+        # reviewed records/helpers; this bound is exact for the owned build.
         members = verifier.archive_members(builder.ARTIFACT)
-        self.assertEqual(len(members), 94)
-        self.assertEqual(sum(name.endswith(".class") for name in members), 92)
+        self.assertEqual(len(members), 99)
+        self.assertEqual(sum(name.endswith(".class") for name in members), 97)
         self.assertEqual({name for name in members if not name.endswith(".class")},
                          {"META-INF/MANIFEST.MF", "META-INF/LICENSE"})
-        self.assertEqual(verifier.MAX_MEMBERS, 94)
+        self.assertEqual(verifier.MAX_MEMBERS, 99)
         self.assertLessEqual(sum(map(len, members.values())), verifier.MAX_ARCHIVE)
         self.bundled.write_bytes(builder.ARTIFACT.read_bytes())
         with ZipFile(self.bundled, "a") as archive:

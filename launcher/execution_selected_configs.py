@@ -204,9 +204,16 @@ class SelectedConfigReader:
         try:
             if self.rejected:
                 return None
-            if not self.live or self.last_advance is None or not 0 <= now - self.last_advance <= MAX_AGE:
+            if self.last_advance is None or not 0 <= now - self.last_advance <= MAX_AGE:
                 self.live = False
                 self.needs_baseline = True
+                return None
+            if not self.live:
+                # The composition coordinator fences every initial read too.
+                # A fresh cold baseline is not yet positive evidence, but
+                # discarding it here would make each advancing heartbeat a
+                # new first read forever. Expiry above still requires a new
+                # baseline; only read() may confirm its subsequent advance.
                 return None
             value = self._read()
             token = _token(value)

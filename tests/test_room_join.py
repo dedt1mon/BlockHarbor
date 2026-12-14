@@ -14,7 +14,69 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from launcher import room_join_adapter, room_join_protocol, room_wire, sessions
+from tools.fixtures import room_join as ipc_fixture
 from tools.fixtures.room_join import Fixture, OwnedGame, HOST_STEAM, GUEST_STEAM, HOST_SESSION, WORLD
+
+
+class RoomJoinFixtureWriterTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.path = self.root / "status.json"
+        self.previous = {"sequence": 1, "whole": "previous report"}
+        self.next_report = {"sequence": 2, "whole": "next report"}
+        self.path.write_text(json.dumps(self.previous), encoding="utf-8")
+
+    @staticmethod
+    def denied(code=5):
+        error = PermissionError("Controlled Windows publication denial")
+        error.winerror = code
+        return error
+
+    def test_transient_windows_publication_retries_whole_report(self):
+        replace = os.replace
+        attempts = []
+        def once_busy(temporary, target):
+            attempts.append((temporary, target))
+            self.assertEqual(json.loads(target.read_text("utf-8")), self.previous)
+            self.assertEqual(json.loads(temporary.read_text("utf-8")), self.next_report)
+            if len(attempts) == 1:
+                raise self.denied()
+            replace(temporary, target)
+        with patch.object(ipc_fixture, "_WINDOWS", True), \
+                patch.object(ipc_fixture.os, "replace", side_effect=once_busy), \
+                patch.object(ipc_fixture.time, "monotonic", side_effect=[10.0, 10.1]), \
+                patch.object(ipc_fixture.time, "sleep") as pause:
+            ipc_fixture._atomic(self.path, self.next_report)
+        self.assertEqual(len(attempts), 2)
+        pause.assert_called_once_with(.01)
+        self.assertEqual(json.loads(self.path.read_text("utf-8")), self.next_report)
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_persistent_windows_publication_fails_within_budget(self):
+        with patch.object(ipc_fixture, "_WINDOWS", True), \
+                patch.object(ipc_fixture.os, "replace", side_effect=self.denied()) as replace, \
+                patch.object(ipc_fixture.time, "monotonic", side_effect=[10.0, 10.25, 10.75, 11.0]), \
+                patch.object(ipc_fixture.time, "sleep") as pause:
+            with self.assertRaises(PermissionError):
+                ipc_fixture._atomic(self.path, self.next_report)
+        self.assertEqual(replace.call_count, 3)
+        self.assertEqual(pause.call_count, 2)
+        self.assertEqual(json.loads(self.path.read_text("utf-8")), self.previous)
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_other_publication_failures_are_not_retried(self):
+        for windows, error in ((False, self.denied()), (True, self.denied(87)),
+                               (True, OSError("Controlled unrelated IO failure"))):
+            with self.subTest(windows=windows, error=type(error).__name__), \
+                    patch.object(ipc_fixture, "_WINDOWS", windows), \
+                    patch.object(ipc_fixture.os, "replace", side_effect=error) as replace, \
+                    patch.object(ipc_fixture.time, "sleep") as pause:
+                with self.assertRaises(type(error)):
+                    ipc_fixture._atomic(self.path, self.next_report)
+            replace.assert_called_once()
+            pause.assert_not_called()
+            self.assertEqual(json.loads(self.path.read_text("utf-8")), self.previous)
+            self.assertEqual(list(self.root.iterdir()), [self.path])
 
 
 class RoomJoinTests(unittest.TestCase):

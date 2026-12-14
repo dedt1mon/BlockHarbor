@@ -3,9 +3,11 @@
 import hashlib
 import io
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from tools import smoke_windows_release as smoke
@@ -111,6 +113,57 @@ class PackagedDevelopmentTests(unittest.TestCase):
         self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
         self.assert_runtime_untouched(root)
 
+    def test_actual_world_join_sources_round_trip_through_packager_and_verified_restore(self):
+        project = Path(__file__).resolve().parents[1]
+        with patch.object(sys, "path", [str(project / "tools"), *sys.path]):
+            import build_windows
+        sources = {
+            "java/world_join_agent/src/blockharbor/join/WorldJoinAgent.java",
+            *("java/world_join_agent/src/blockharbor/join/bridge/" + name + ".java" for name in (
+                "Commands", "GameAccess", "JoinBridge", "JoinDescriptor", "JoinFiles", "JoinPrivacy",
+                "JoinState", "Json", "PrivacyPatcher", "RuntimeAccess", "RuntimePatcher")),
+            *("java/world_join_agent/test/blockharbor/join/bridge/" + name + ".java" for name in (
+                "OwnedRuntimeFixture", "OwnedScreenLogFixture", "OwnedWorkerLogFixture", "WorldJoinHarness")),
+            "java/world_join_agent/test/link/e4steam/steam/SteamBridgeRegistry.java",
+            "java/world_join_agent/test/link/e4steam/steam/SteamConnectionBridge.java",
+            "java/world_join_agent/test/org/slf4j/Logger.java",
+        }
+        self.assertEqual({path.relative_to(project).as_posix()
+                          for path in (project / "java/world_join_agent").rglob("*.java")}, sources)
+        contents = {name: (project / name).read_bytes() for name in sources | smoke.REQUIRED_DEVELOPMENT}
+        source, stage = self.root / "packaging-source", self.root / "stage"
+        for name, data in contents.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        (source / "main.py").write_bytes(b"original runtime")
+        stage.mkdir()
+        (stage / "BlockHarbor.exe").write_bytes(b"source-archive test stub")
+        target = self.root / "packaged.exe"
+        # Exercise the actual source selection and ZIP writer. The unrelated
+        # pinned NeoForge runtime staging is outside this archive-restore gate.
+        with patch.object(build_windows, "PROJECT", source), patch.object(build_windows, "verify_staged"):
+            build_windows.pack_program(stage, target)
+        with ZipFile(target) as payload:
+            self.assertTrue(sources.isdisjoint(payload.namelist()))
+            raw = payload.read(smoke.DEVELOPMENT_ARCHIVE)
+        with ZipFile(io.BytesIO(raw)) as archive:
+            self.assertEqual(archive.namelist(), sorted(contents))
+            for name, data in contents.items():
+                self.assertEqual(archive.read(name), data)
+        root = self.root / "Восстановленная сборка"
+        (root / "source").mkdir(parents=True)
+        (root / "main.py").write_bytes(b"original runtime")
+        (root / smoke.DEVELOPMENT_ARCHIVE).write_bytes(raw)
+        receipt = {"Entries": [{"Name": smoke.DEVELOPMENT_ARCHIVE, "Size": len(raw),
+                                "Hash": hashlib.sha256(raw).hexdigest()}]}
+        self.assertEqual(smoke.extract_development_sources(root, receipt), len(contents))
+        for name, data in contents.items():
+            self.assertEqual((root / name).read_bytes(), data)
+            self.assertEqual((source / name).read_bytes(), data)
+        self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), raw)
+        self.assert_runtime_untouched(root)
+
     def test_absent_archive_or_missing_required_script_never_skips_the_gate(self):
         root, receipt = self.package()
         (root / smoke.DEVELOPMENT_ARCHIVE).unlink()
@@ -195,7 +248,13 @@ class PackagedDevelopmentTests(unittest.TestCase):
                  "java/execution_script_agent/.private/token",
                  "java/execution_selected_configs", "java/execution_selected_configs_other/Source.java",
                  "java/execution_selected_configs/../../main.py", "java/execution_selected_configs//Source.java",
-                 "java/execution_selected_configs/.private/token")
+                 "java/execution_selected_configs/.private/token",
+                 "java/world_join_agent", "java/world_join_agent_other/Source.java",
+                 "java/WORLD_JOIN_AGENT/Source.java", "java/world_join_agent/../../main.py",
+                 "java/world_join_agent/../unknown/Source.java", "java/world_join_agent//Source.java",
+                 r"java/world_join_agent\Source.java", "java/world_join_agent/.private/token",
+                 "java/world_join_agent/ARTIFACTS/Source.java", "java/world_join_agent/cache.PYC",
+                 "java/world_join_agent/CON.java", "java/world_join_agent/Source.java:stream")
         for name in names:
             with self.subTest(name=name):
                 root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])
@@ -207,7 +266,8 @@ class PackagedDevelopmentTests(unittest.TestCase):
 
     def test_symlinks_devices_and_directory_entries_are_rejected(self):
         for mode in (stat.S_IFLNK | 0o777, stat.S_IFCHR | 0o600, stat.S_IFDIR | 0o755):
-            for name in ("tools/redirect", "java/execution_datapack_discovery/service/module-info.java"):
+            for name in ("tools/redirect", "java/execution_datapack_discovery/service/module-info.java",
+                         "java/world_join_agent/src/blockharbor/join/WorldJoinAgent.java"):
                 with self.subTest(mode=mode, name=name):
                     root, receipt = self.package([(name, b"../main.py", mode)])
                     with self.assertRaisesRegex(RuntimeError, "Unsafe"):
@@ -221,7 +281,9 @@ class PackagedDevelopmentTests(unittest.TestCase):
                       ("java/execution_datapack_discovery/service/FILE.java",
                        "java/execution_datapack_discovery/service/file.java"),
                       ("java/execution_datapack_discovery/service/parent",
-                       "java/execution_datapack_discovery/service/parent/child.java")):
+                       "java/execution_datapack_discovery/service/parent/child.java"),
+                      ("java/world_join_agent/src/FILE.java", "java/world_join_agent/src/file.java"),
+                      ("java/world_join_agent/src/parent", "java/world_join_agent/src/parent/child.java")):
             with self.subTest(names=names):
                 root, receipt = self.package([(name, b"source", stat.S_IFREG | 0o644) for name in names])
                 with self.assertRaisesRegex(RuntimeError, "Duplicate|Conflicting"):
@@ -238,6 +300,8 @@ class PackagedDevelopmentTests(unittest.TestCase):
                      b"agent source", stat.S_IFREG | 0o644),
                     ("java/execution_datapack_discovery/service/module-info.java",
                      b"discovery source", stat.S_IFREG | 0o644),
+                    ("java/world_join_agent/src/blockharbor/join/WorldJoinAgent.java",
+                     b"join source", stat.S_IFREG | 0o644),
                 ])
                 existing = root / destination
                 existing.mkdir()

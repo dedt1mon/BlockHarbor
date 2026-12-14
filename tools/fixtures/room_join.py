@@ -33,6 +33,7 @@ WORLD = "e" * 32
 HOST_SESSION = "f" * 32
 SUPPORT = {"supported": True, "recipe": room_join_protocol.RECIPE, "adapter": room_join_protocol.ADAPTER,
            "liveGameAcceptance": "NOT_RUN", "reason": "ready"}
+_WINDOWS = sys.platform == "win32"
 SCOPE = {"carrier": "controlled-authenticated-memory", "identityAuthority": "trusted-parent-fixture",
          "sourceAuthority": "controlled-revocable-source", "ipcProducer": "owned-python-children",
          "actualAppRoutes": True, "actualM3Protocol": True, "actualM2ReadyGuard": True,
@@ -43,8 +44,23 @@ SCOPE = {"carrier": "controlled-authenticated-memory", "identityAuthority": "tru
 
 def _atomic(path, value):
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value), encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(json.dumps(value), encoding="utf-8")
+        deadline = time.monotonic() + 1.0
+        while True:
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError as error:
+                # Match the real Java producer's bounded Windows publication
+                # retry. The old complete report stays visible until rename;
+                # persistent denial still terminates this controlled producer.
+                if (not _WINDOWS or getattr(error, "winerror", None) not in {5, 32, 33}
+                        or time.monotonic() >= deadline):
+                    raise
+                time.sleep(.01)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _ipc_child(directory, info, role, control):

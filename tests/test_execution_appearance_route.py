@@ -25,11 +25,14 @@ from launcher.room_appearance_protocol import AppearanceLaunch
 import test_execution_join_route as join_fixtures
 
 
-def jar(identifier):
+def jar(identifier, version="1"):
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
-        archive.writestr("META-INF/neoforge.mods.toml", '[[mods]]\nmodId="' + identifier + '"\nversion="1"\n')
-        archive.writestr("OWNED-FIXTURE.txt", b"Non-executable boundary fixture, no upstream class bytes.")
+        for name, data in (
+            ("META-INF/neoforge.mods.toml", '[[mods]]\nmodId="' + identifier + '"\nversion="' + version + '"\n'),
+            ("OWNED-FIXTURE.txt", b"Non-executable boundary fixture, no upstream class bytes."),
+        ):
+            archive.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), data)
     return output.getvalue()
 
 
@@ -136,11 +139,29 @@ class AppearanceRouteTests(unittest.TestCase):
         path = self.fx.instance / "mods/unrelated-name.jar"
         for identifier in ("cpm", "skinss", "figura", "essential", "quickskin", "architectury", "customskinloader"):
             with self.subTest(identifier=identifier):
-                path.write_bytes(jar(identifier))
+                # A different release is outside the optional recipe. Exact
+                # duplicate pinned bytes are an ambiguity, tested separately.
+                raw = jar(identifier, version="2")
+                self.assertNotIn(hashlib.sha256(raw).hexdigest(),
+                                 (appearance.QUICKSKIN_SHA256, appearance.ARCHITECTURY_SHA256))
+                path.write_bytes(raw)
                 revision = self.prepare()
                 self.assertIsNone(revision.appearance_inputs)
                 self.assertIsNotNone(revision.join_inputs)
                 revision.verify()
+                self.fx.next_run()
+
+    def test_exact_duplicate_pinned_producer_refuses_and_rolls_back_even_when_optional(self):
+        path = self.fx.instance / "mods/unrelated-name.jar"
+        for name in ("OwnedQuickSkin.jar", "OwnedArchitectury.jar"):
+            with self.subTest(name=name):
+                raw = (self.fx.instance / "mods" / name).read_bytes()
+                path.write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    self.prepare()
+                self.fx.assert_no_join_inputs()
+                self.assertFalse((self.fx.lease.directory / appearance.DIRECTORY).exists())
+                self.assertEqual(path.read_bytes(), raw)
                 self.fx.next_run()
 
     def test_launch_seed_must_match_claimed_run_and_valid_normalized_png(self):

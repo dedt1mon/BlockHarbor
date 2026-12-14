@@ -158,6 +158,76 @@ void staleGeneration() {
     require(fixture.of(132).empty(), "stale-generation-earned-credit");
     checked("stale-nonce-and-generation-rejection");
 }
+void delayedFailureKeepsReplacement() {
+    for (const auto state : {k_ESteamNetworkingConnectionState_Connecting,
+                            k_ESteamNetworkingConnectionState_FindingRoute,
+                            k_ESteamNetworkingConnectionState_Connected}) {
+        Fixture fixture; fixture.init(); fixture.handshake(peer(0));
+        const auto oldGeneration = fixture.generation(peer(0));
+        SteamNetworkingMessagesSessionFailed_t delayed;
+        delayed.m_info.m_identityRemote.SetSteamID(peer(0));
+        delayed.m_info.m_eState = k_ESteamNetworkingConnectionState_ProblemDetectedLocally;
+        controlled_sdk::deliver(peer(0), bhroom::packet({bhroom::Kind::Hello,
+            fixedNonce(60), fixedNonce(61), {}, {}, 0, {}}));
+        fixture.room->poll();
+        const auto replacement = fixture.hello(peer(0));
+        controlled_sdk::deliver(peer(0), bhroom::packet({bhroom::Kind::Ready,
+            fixedNonce(60), fixedNonce(61), replacement.session, replacement.challenge, 0, {}}));
+        fixture.room->poll();
+        const auto generation = fixture.generation(peer(0));
+        require(generation > oldGeneration && fixture.of(130).size() == 1, "replacement-not-established");
+        const auto closed = controlled_sdk::closed.size();
+        controlled_sdk::sessions[peerId(0)] = state;
+        controlled_sdk::failure(&delayed);
+        require(fixture.of(130).size() == 1 && controlled_sdk::closed.size() == closed,
+                "delayed-sdk-failure-revoked-replacement");
+        require(fixture.of(129).size() == 2 && fixture.generation(peer(0)) == generation,
+                "delayed-sdk-failure-changed-generation");
+        controlled_sdk::deliver(peer(0), bhroom::packet({bhroom::Kind::Data,
+            fixedNonce(60), fixedNonce(61), replacement.session, replacement.challenge, 1, Bytes{9}}));
+        fixture.room->poll();
+        require(fixture.of(131).size() == 1 && bhroom::number(fixture.of(131)[0].body, 8, 8) == generation,
+                "replacement-data-lost-after-delayed-sdk-failure");
+    }
+    checked("stale-sdk-failure-current-session-fence");
+}
+void currentFailureRevokesAuthority() {
+    for (const auto state : {k_ESteamNetworkingConnectionState_None,
+                            k_ESteamNetworkingConnectionState_ClosedByPeer,
+                            k_ESteamNetworkingConnectionState_ProblemDetectedLocally}) {
+        Fixture fixture(2); fixture.init(); fixture.handshake(peer(0)); fixture.handshake(peer(1), 60);
+        const auto generation = fixture.generation(peer(0));
+        fixture.send(peer(0), 1, Bytes{1});
+        if (state == k_ESteamNetworkingConnectionState_None) controlled_sdk::sessions.erase(peerId(0));
+        else controlled_sdk::sessions[peerId(0)] = state;
+        SteamNetworkingMessagesSessionFailed_t failure;
+        failure.m_info.m_identityRemote.SetSteamID(peer(0));
+        // The current SDK state must win over the queued event's snapshot.
+        failure.m_info.m_eState = k_ESteamNetworkingConnectionState_Connected;
+        controlled_sdk::failure(&failure);
+        auto down = fixture.of(130);
+        require(down.size() == 1 && bhroom::number(down[0].body, 0, 8) == peerId(0)
+                && bhroom::number(down[0].body, 8, 8) == generation,
+                "current-sdk-failure-did-not-revoke-exact-authority");
+        const auto closed = controlled_sdk::closed.size();
+        controlled_sdk::failure(&failure);
+        require(controlled_sdk::closed.size() == closed && fixture.of(130).size() == 1,
+                "repeated-sdk-failure-closed-retired-peer");
+        fixture.send(peer(1), 2, Bytes{2}); fixture.room->poll();
+        auto credits = fixture.of(132);
+        require(credits.size() == 1 && bhroom::number(credits[0].body, 0, 8) == peerId(1),
+                "current-sdk-failure-leaked-pending-send-or-harmed-other-peer");
+    }
+    {
+        Fixture fixture; fixture.init(); fixture.handshake(peer(0));
+        controlled_sdk::find(peer(0))->relationship = k_EFriendRelationshipNone;
+        SteamNetworkingMessagesSessionFailed_t failure;
+        failure.m_info.m_identityRemote.SetSteamID(peer(0));
+        controlled_sdk::failure(&failure);
+        require(fixture.of(130).size() == 1, "active-sdk-state-kept-removed-friend");
+    }
+    checked("terminal-sdk-failure-revokes-current-authority");
+}
 void emissionOrder() {
     Fixture fixture(2); fixture.init(); fixture.hello(peer(0));
     fixture.handshake(peer(1), 60); fixture.handshake(peer(0), 50);
@@ -313,7 +383,8 @@ int main(int argc, char** argv) {
 #endif
     if (argc != 1) return 64;
     try {
-        framing(); entropy(); initBinding(); identityAndNonce(); staleGeneration(); emissionOrder(); dataAndCredit();
+        framing(); entropy(); initBinding(); identityAndNonce(); staleGeneration();
+        delayedFailureKeepsReplacement(); currentFailureRevokesAuthority(); emissionOrder(); dataAndCredit();
         backpressure(); queueBound(); friendshipRevoked(); localIdentityRevoked(); contextDuringSend();
         fairDiscovery(); largeFriendList(); names(); malformedIsolated(); closeBinding();
 #ifdef _WIN32

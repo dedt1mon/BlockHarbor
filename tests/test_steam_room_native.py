@@ -17,6 +17,8 @@ CHECKS = (
     "init-and-refresh-request-binding",
     "sdk-identity-and-mutual-nonce-authority",
     "stale-nonce-and-generation-rejection",
+    "stale-sdk-failure-current-session-fence",
+    "terminal-sdk-failure-revokes-current-authority",
     "global-generation-follows-emission-order",
     "exact-data-credits-and-replay-rejection",
     "sdk-backpressure-isolated-and-bounded",

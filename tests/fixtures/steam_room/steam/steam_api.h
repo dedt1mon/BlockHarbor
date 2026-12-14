@@ -33,9 +33,22 @@ struct SteamNetworkingIdentity {
     void SetSteamID(CSteamID id) { value = id; }
     CSteamID GetSteamID() const { return value; }
 };
+enum ESteamNetworkingConnectionState {
+    k_ESteamNetworkingConnectionState_None = 0,
+    k_ESteamNetworkingConnectionState_Connecting = 1,
+    k_ESteamNetworkingConnectionState_FindingRoute = 2,
+    k_ESteamNetworkingConnectionState_Connected = 3,
+    k_ESteamNetworkingConnectionState_ClosedByPeer = 4,
+    k_ESteamNetworkingConnectionState_ProblemDetectedLocally = 5,
+};
+struct SteamNetConnectionInfo_t {
+    SteamNetworkingIdentity m_identityRemote;
+    ESteamNetworkingConnectionState m_eState = k_ESteamNetworkingConnectionState_None;
+};
+struct SteamNetConnectionRealTimeStatus_t {};
 struct SteamNetworkingMessagesSessionRequest_t { SteamNetworkingIdentity m_identityRemote; };
 struct SteamNetworkingMessagesSessionFailed_t {
-    struct { SteamNetworkingIdentity m_identityRemote; } m_info;
+    SteamNetConnectionInfo_t m_info;
 };
 enum EFriendRelationship { k_EFriendRelationshipNone, k_EFriendRelationshipFriend };
 enum EPersonaState { k_EPersonaStateOffline, k_EPersonaStateOnline };
@@ -104,6 +117,7 @@ inline std::vector<uint64> accepted;
 inline std::vector<uint64> closed;
 inline std::deque<SteamNetworkingMessage_t*> incoming;
 inline std::map<uint64, EResult> results;
+inline std::map<uint64, ESteamNetworkingConnectionState> sessions;
 inline std::size_t examined = 0;
 inline std::function<void()> afterSend;
 
@@ -117,9 +131,10 @@ inline void clearIncoming() {
 inline void reset() {
     clearIncoming();
     self = Self; loggedOn = true; app = 480; friends.clear(); sent.clear();
-    accepted.clear(); closed.clear(); results.clear(); examined = 0; releases = 0; afterSend = {};
+    accepted.clear(); closed.clear(); results.clear(); sessions.clear(); examined = 0; releases = 0; afterSend = {};
 }
 inline void deliver(CSteamID peer, const std::vector<std::uint8_t>& raw) {
+    sessions[peer.ConvertToUint64()] = k_ESteamNetworkingConnectionState_Connected;
     incoming.push_back(new SteamNetworkingMessage_t(peer, raw));
 }
 inline void sessionRequest(CSteamID peer) {
@@ -171,16 +186,28 @@ public:
         if (flags != k_nSteamNetworkingSend_ReliableNoNagle || channel != 37382) throw std::runtime_error("wrong-sdk-route");
         const auto id = peer.GetSteamID().ConvertToUint64();
         const auto result = controlled_sdk::results.count(id) ? controlled_sdk::results.at(id) : k_EResultOK;
+        if (result == k_EResultOK)
+            controlled_sdk::sessions.emplace(id, k_ESteamNetworkingConnectionState_Connecting);
         const auto* bytes = static_cast<const std::uint8_t*>(data);
         controlled_sdk::sent.push_back({peer.GetSteamID(), {bytes, bytes + size}, result});
         if (controlled_sdk::afterSend) controlled_sdk::afterSend();
         return result;
     }
     bool CloseSessionWithUser(const SteamNetworkingIdentity& peer) {
+        controlled_sdk::sessions.erase(peer.GetSteamID().ConvertToUint64());
         controlled_sdk::closed.push_back(peer.GetSteamID().ConvertToUint64()); return true;
     }
     bool AcceptSessionWithUser(const SteamNetworkingIdentity& peer) {
+        controlled_sdk::sessions.emplace(peer.GetSteamID().ConvertToUint64(), k_ESteamNetworkingConnectionState_Connecting);
         controlled_sdk::accepted.push_back(peer.GetSteamID().ConvertToUint64()); return true;
+    }
+    ESteamNetworkingConnectionState GetSessionConnectionInfo(const SteamNetworkingIdentity& peer,
+            SteamNetConnectionInfo_t* information, SteamNetConnectionRealTimeStatus_t*) {
+        const auto found = controlled_sdk::sessions.find(peer.GetSteamID().ConvertToUint64());
+        const auto state = found == controlled_sdk::sessions.end()
+            ? k_ESteamNetworkingConnectionState_None : found->second;
+        if (information) { information->m_identityRemote = peer; information->m_eState = state; }
+        return state;
     }
     int ReceiveMessagesOnChannel(int channel, SteamNetworkingMessage_t** output, int maximum) {
         if (channel != 37382 || maximum != 32) throw std::runtime_error("wrong-sdk-receive");

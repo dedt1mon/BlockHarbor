@@ -2,8 +2,8 @@
   "appId": 480,
   "files": {
     "blockharbor-steam-room.exe": {
-      "sha256": "1322e0fb15eaea295325329b770e11f2f93903aacd02fa0d4e5a155843f3bbcb",
-      "size": 1507328
+      "sha256": "6631e3e5bf770a704f5e3cc3036d7533718f7bfecc589bcb64926f6991aa8688",
+      "size": 1507840
     },
     "steam_api64.dll": {
       "sha256": "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d",
@@ -207,7 +207,7 @@
   "sdkVersion": "1.65",
   "sources": {
     "tools/build_steam_room.py": "219f6478574f8046959f7b49ffbd011e8213a7de49bf462d8b541d4159680ffc",
-    "tools/steam_room/steam_room.cpp": "3107152245eb500f71c85eeb814f6fc50c738e7c5a33a602610e76f0d6f6a403",
+    "tools/steam_room/steam_room.cpp": "0919c78261fb1fd24e812e72ebb5fc594edc0ea8a893ae9112d9b2ffd8f0a650",
     "tools/steam_room/wire.hpp": "dc8d18441fb6bc91b34c324fbce5d9fbe8688a8aff5c1410b8774ce26aa86ef1"
   },
   "target": "windows-x64",

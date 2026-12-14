@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import traceback
@@ -23,6 +24,51 @@ PEER, ROOM, OFFER, OWNED, TARGET, TARGET2, PROFILE, RUN = (char * 32 for char in
 HASH, CONTENT, CONTENT2 = "1" * 64, "2" * 64, "3" * 64
 LOCALES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar")
 RUNTIME = {"minecraft": "1.21.1", "loader": "neoforge", "loaderVersion": "21.1.267", "installedId": "neoforge-21.1.267"}
+ROOM_ACTIONS = ("roomExchangeRefresh", "roomExchangeRefresh", "roomExchangePreviewHost", "roomExchangeGrant",
+                "roomExchangeRevoke", "roomExchangeGetOffer", "roomExchangeAccept", "roomExchangeReceive",
+                "roomExchangeCancel", "roomExchangeAccept", "roomExchangeReceive", "roomExchangeResume",
+                "roomExchangeSearch", "roomExchangePrepare", "roomExchangeSearch", "roomExchangePrepare")
+NOTICE_MESSAGES = {
+    "Готово.": ("success", {1, 2, 12, 13, 14, 15, 16}),
+    "Передача разрешена": ("success", {4}),
+    "Описание запрошено. Полученные сведения появятся в этой панели.": ("success", {6}),
+    "Обмен остановлен. Проверенные файлы сохранены.": ("error", {9}),
+    "Получение прервано": ("error", {11}),
+}
+
+
+def action_evidence(actions, *, complete=False):
+    """Keep the full request history and validate ordinary completion notices.
+
+    Production jobs also persist their outcomes through experienceNotify.
+    Those requests do not start another room operation, and are never dropped
+    from the original browser evidence or replaced by a disabled notice hook.
+    """
+    selected, notices, session, outcomes = [], [], None, set()
+    for row in actions:
+        assert type(row) is dict and type(row.get("action")) is str, row
+        if row["action"] in ROOM_ACTIONS:
+            assert len(selected) < len(ROOM_ACTIONS) and row["action"] == ROOM_ACTIONS[len(selected)], row
+            selected.append(copy.deepcopy(row))
+            continue
+        assert set(row) == {"action", "message", "level", "eventKey"} and row["action"] == "experienceNotify", row
+        assert type(row["message"]) is str and row["message"] in NOTICE_MESSAGES, row
+        level, positions = NOTICE_MESSAGES[row["message"]]
+        outcome = (len(selected), row["message"])
+        assert row["level"] == level and len(selected) in positions and outcome not in outcomes, row
+        outcomes.add(outcome)
+        assert type(row["eventKey"]) is str, row
+        key = re.fullmatch(r"(ui:[a-z0-9]{1,32}:[a-z0-9]{1,32}):([1-9][0-9]{0,2})", row["eventKey"])
+        assert key and int(key[2]) == len(notices) + 1, row
+        session = key[1] if session is None else session
+        assert key[1] == session, row
+        notices.append(row)
+    assert len(notices) <= 11, actions
+    if complete:
+        assert len(selected) == len(ROOM_ACTIONS), actions
+        mandatory = {(min(positions), message) for message, (_level, positions) in NOTICE_MESSAGES.items()}
+        assert mandatory <= outcomes, actions
+    return {"actions": selected, "rawActions": copy.deepcopy(actions)}
 
 
 def composition():
@@ -201,10 +247,16 @@ def run_case(browser, output, width, height, dpr):
       window.fetch = async (...args) => {window.__pendingRequests++; try {return await fetchOriginal(...args);}
       finally {window.__pendingRequests--;}};""")
 
+    def drain_notices():
+        wait_for_ui(page, "!savingNotice && !pendingNotices.length")
+        settle(page)
+
     def check(name, *, dialog=False, screenshot=False):
         settle(page)
+        drain_notices()
         geometry(page, dialog)
         assert not errors and not csp and not api.errors, [errors, csp, api.errors]
+        action_evidence(api.actions)
         assert not any(row.get("action") in {"play", "enableSteam", "openSteam", "joinRoom"} for row in api.actions)
         checks.append(name)
         if screenshot:
@@ -239,8 +291,10 @@ def run_case(browser, output, width, height, dpr):
         assert page.locator('[data-act="previewHostRoom"]').is_disabled()
         assert api.actions == []
         page.locator('[data-act="refreshRoomExchange"]').click()
-        wait_for_ui(page, "state.roomExchange.capability.available && !state.job.busy && !roomExchangeSubmission")
-        assert api.actions == [{"action": "roomExchangeRefresh"}]
+        wait_for_ui(page, "state.roomExchange.capability.available && !state.job.busy && !roomExchangeSubmission && !savingNotice && !pendingNotices.length")
+        assert action_evidence(api.actions)["actions"] == [{"action": "roomExchangeRefresh"}]
+        assert len(api.actions) == 2 and api.actions[1]["action"] == "experienceNotify"
+        assert api.actions[1]["message"] == "Готово." and api.actions[1]["level"] == "success"
         assert page.locator('[data-room-exchange]').count() == 0
         assert "Steam подключён" in page.locator('[data-room-transport-status]').inner_text()
         assert "Нет подтверждённых комнат" in page.locator(".room-exchange").inner_text()
@@ -274,6 +328,7 @@ def run_case(browser, output, width, height, dpr):
         page.locator('[data-room-content]').first.check()
         page.locator('[data-room-grant]').click()
         wait_for_ui(page, "!document.querySelector('#dialog').open && !roomExchangeSubmission")
+        drain_notices()
         page.locator('[data-room-exchange="revoke"]').click()
         wait_for_ui(page, "state.roomExchange.offers.some(row => row.owned && row.status === 'revoked')")
         check("host-revoke")
@@ -312,9 +367,10 @@ def run_case(browser, output, width, height, dpr):
         refresh()
         page.evaluate("tick(true)")
         wait_for_ui(page, "!state.job.busy && document.querySelector('[data-room-exchange=resume]:enabled')")
+        drain_notices()
         page.locator('[data-room-exchange="resume"]').click()
         wait_for_ui(page, "state.job.kind === 'room-exchange-receive' && state.job.busy")
-        assert api.actions[-1] == {"action": "roomExchangeResume", "targetId": TARGET2}
+        assert action_evidence(api.actions)["actions"][-1] == {"action": "roomExchangeResume", "targetId": TARGET2}
         check("resume-same-target-explicit")
         received.update(phase="ready", receivedFiles=2, receivedBytes=12, canPrepare=True)
         api.job.update(busy=False, ok=True, message="Готово.")
@@ -366,14 +422,16 @@ def run_case(browser, output, width, height, dpr):
         assert page.locator('[data-room-exchange]').count() == 0
         assert page.locator(".room-exchange").inner_text()
         check("optional-state-error-does-not-break-friends", screenshot=True)
+        drain_notices()
         return {"case": label, "viewport": {"width": width, "height": height, "dpr": dpr}, "result": "PASS",
-                "checks": checks, "screenshots": screenshots, "actions": api.actions,
+                "checks": checks, "screenshots": screenshots, **action_evidence(api.actions, complete=True),
                 "liveSteam": "NOT_RUN", "gameMain": "NOT_RUN", "twoPC": "NOT_RUN"}
     except Exception as error:
         filename = label + "-failure.png"
         page.screenshot(path=str(output / filename))
         return {"case": label, "result": "FAIL", "checks": checks, "screenshots": screenshots + [filename],
-                "error": str(error), "traceback": traceback.format_exc(), "pageErrors": errors, "cspErrors": csp, "apiErrors": api.errors}
+                "error": str(error), "traceback": traceback.format_exc(), "pageErrors": errors, "cspErrors": csp,
+                "apiErrors": api.errors, "rawActions": copy.deepcopy(api.actions)}
     finally:
         context.close()
 

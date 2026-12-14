@@ -247,7 +247,21 @@ class SteamRoom {
         } catch (...) { callbackFailed_ = true; }
     }
     void onFailed(SteamNetworkingMessagesSessionFailed_t* event) {
-        try { drop(event->m_info.m_identityRemote.GetSteamID().ConvertToUint64()); }
+        try {
+            const auto id = event->m_info.m_identityRemote.GetSteamID();
+            const auto value = id.ConvertToUint64();
+            if (peers_.find(value) == peers_.end()) return;
+            // This callback can describe a retired SDK session. Its identity
+            // alone cannot revoke a replacement that is already connecting
+            // or connected. Query the current session, not the queued event's
+            // state; an absent/failed current session still revokes authority.
+            const auto current = SteamNetworkingMessages()->GetSessionConnectionInfo(
+                event->m_info.m_identityRemote, nullptr, nullptr);
+            if (friendNow(id) && (current == k_ESteamNetworkingConnectionState_Connecting
+                    || current == k_ESteamNetworkingConnectionState_FindingRoute
+                    || current == k_ESteamNetworkingConnectionState_Connected)) return;
+            drop(value);
+        }
         catch (...) { callbackFailed_ = true; }
     }
     void discover() {

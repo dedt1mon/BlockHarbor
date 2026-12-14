@@ -83,6 +83,7 @@ function harness(value = exchange()) {
   context.fixture = {buildProfile: "development", active: PROFILE, profiles: [], steam: {}, job: {busy: false},
     gameRunning: false, runningProfiles: [], preparingProfiles: [], roomExchange: value,
     runSnapshots: {phase: "M1a", compatibility: "unconfirmed", shareable: false, runs: [run()]}};
+  context.productionCompletion = {notice: execute("notice"), tick: execute("tick")};
   execute('state = fixture; view = "friends"; api = request; modal = showModal; notice = notify; tick = async () => {}; refresh = async () => {}; acceptRoomExchangeState({roomExchange: state.roomExchange}, performance.now());');
   return {execute, context, state: context.fixture, requests, notices, modals, dialog, timers,
     get form() {return form;}, set clock(value) {clock = value;}, get clock() {return clock;},
@@ -94,6 +95,39 @@ function harness(value = exchange()) {
     emit(type, event = {}) {return Promise.all((listeners.get(type) || []).map(fn => fn(event)));},
   };
 }
+
+test("actual completed room job persists its ordinary notification without another room action", async () => {
+  const h = harness(nativeExchange());
+  // The staged-download dialog lives in another production UI script. Its
+  // DOM is unrelated to this room job; keep the actual tick/notice queue.
+  h.context.showStagedReview = () => {};
+  h.context.window.DownloadProgressUI.observe = () => {};
+  const accepted = h.execute('roomExchangeJob("roomExchangeRefresh", {})');
+  assert.deepEqual(h.requests[0].data, {action: "roomExchangeRefresh"});
+  h.requests[0].resolve({job: JOB});
+  await accepted;
+  h.execute("notice = productionCompletion.notice; tick = productionCompletion.tick;");
+  const completion = h.execute("tick()");
+  assert.equal(h.requests[1].url, "/api/job");
+  h.requests[1].resolve({id: JOB, kind: "room-exchange-refresh", busy: false, ok: true, message: "Готово.",
+    gameExit: null, gameRunning: false, roomExchange: nativeExchange(null)});
+  await completion;
+  assert.equal(h.requests.length, 3);
+  const notification = h.requests[2];
+  assert.equal(notification.url, "/api/action");
+  assert.deepEqual(Object.keys(notification.data).sort(), ["action", "eventKey", "level", "message"]);
+  assert.equal(notification.data.action, "experienceNotify");
+  assert.equal(notification.data.message, "Готово.");
+  assert.equal(notification.data.level, "success");
+  assert.match(notification.data.eventKey, /^ui:[a-z0-9]+:[a-z0-9]+:1$/);
+  notification.resolve({ok: true, unread: 1, latest: {id: 1, message: "Готово.", level: "success", read: false}});
+  await flush();
+  assert.equal(h.execute("savingNotice || pendingNotices.length"), 0);
+  assert.deepEqual(h.requests.filter(row => row.data?.action.startsWith("roomExchange")).map(row => row.data),
+    [{action: "roomExchangeRefresh"}]);
+  assert.equal(h.state.roomExchange.capability.available, true);
+  assert.equal(h.state.roomExchange.peers.length, 0);
+});
 
 test("strict room state is detached and never promotes transport into world readiness", () => {
   const h = harness(), decoded = h.decode(exchange());

@@ -445,6 +445,15 @@ class RoomContent:
         # authority is an accepted immutable recipe, not a local live run.
         return run_manifest.validate_manifest(value["manifest"])
 
+    def join_binding(self, target_id, revision):
+        """Accepted content provenance, without pretending it is live authority."""
+        manifest = self.resolve(target_id, revision)
+        row = self._check(target_id)
+        value = row["payload"]
+        if row["phase"] != "ready" or value["revision"] != revision or value["manifest"] != manifest:
+            raise ContentChanged()
+        return dict(value, manifest=manifest)
+
 
 class _Sink:
     """One owned partial object with a bounded durable pending append.

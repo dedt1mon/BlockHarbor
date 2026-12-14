@@ -14,13 +14,14 @@ import struct
 from types import MappingProxyType
 
 
-VERSION = 1
+VERSION = 2
 MAGIC = b"BHMR"
 PREFIX = struct.Struct("!4sBHI")
 MAX_FRAME = 64 * 1024
 MAX_HEADER = 4 * 1024
 MAX_CHUNK = 48 * 1024
 MAX_ROOMS = 256 * 1024
+MAX_JOIN = 16 * 1024
 # Existing 4 MiB manifest plus up to 4000 exact content IDs and bounded grant
 # metadata. Keep this shared by the semantic decoder and the physical sender.
 MAX_OFFER = 4 * 1024 * 1024 + 4000 * 70 + 8192
@@ -36,6 +37,7 @@ _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _COMMON = {"type", "requestId"}
 _ROOM = _COMMON | {"roomId", "revision"}
 _OBJECT = _ROOM | {"offerId", "objectId"}
+_JOIN = _ROOM | {"offerId", "snapshotId", "joinId", "permissionId", "operation"}
 _SEMANTIC = {
     "rooms-request": _COMMON,
     "rooms": _COMMON,
@@ -45,6 +47,8 @@ _SEMANTIC = {
     "object-request": _OBJECT | {"offset", "length"},
     "object-data": _OBJECT | {"offset", "length"},
     "object-refused": _OBJECT | {"reason"},
+    "join-request": _JOIN,
+    "join-response": _JOIN,
 }
 _SESSION = {"type", "epoch", "peerEpoch"}
 _TRANSFER = _SESSION | {"messageId"}
@@ -148,7 +152,7 @@ def message_header(value, size):
     """Validate the complete finite semantic header before allocating a body."""
     _integer(size, 0, MAX_OFFER)
     header, kind = _keys(value, _SEMANTIC)
-    for key in ("requestId", "roomId", "offerId"):
+    for key in ("requestId", "roomId", "offerId", "joinId", "permissionId"):
         if key in header:
             _text(header[key], _ID)
     for key in ("snapshotId", "objectId"):
@@ -156,6 +160,8 @@ def message_header(value, size):
             _text(header[key], _DIGEST)
     if "revision" in header:
         _integer(header["revision"], 1, MAX_REVISION)
+    if "operation" in header and (type(header["operation"]) is not str or header["operation"] not in {"inspect", "admit", "check", "cancel"}):
+        raise WireError("Unknown world join operation")
     if "reason" in header and (type(header["reason"]) is not str or header["reason"] not in REASONS):
         raise WireError("Unknown room refusal reason")
     if "offset" in header:
@@ -172,6 +178,9 @@ def message_header(value, size):
     elif kind == "object-data":
         if size != header["length"]:
             raise WireError("Object body does not match the requested range")
+    elif kind == "join-response":
+        if not 0 < size <= MAX_JOIN:
+            raise WireError("World join response exceeds its bound")
     elif size:
         raise WireError("This room message cannot contain a body")
     return header

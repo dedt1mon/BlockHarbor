@@ -213,6 +213,20 @@ class RoomTransport:
                     self._started = False
             return dict(value)
 
+    def local_identity(self):
+        """Return only a current provider-attested Steam desktop identity."""
+        if not self.capability()["available"]:
+            return None
+        accessor = getattr(self._provider, "local_identity", None)
+        value = accessor() if callable(accessor) else None
+        if type(value) is not str or not value.isascii() or not value.isdecimal() or len(value) != 17:
+            return None
+        identity = int(value)
+        if (identity >> 56 != 1 or (identity >> 52) & 15 != 1
+                or (identity >> 32) & 0xfffff != 1 or not identity & 0xffffffff):
+            return None
+        return value
+
     def start(self):
         # Only explicit caller actions take this bounded startup lock. A failed
         # native initialization does not destroy the exchange's durable READY

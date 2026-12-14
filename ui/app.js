@@ -243,6 +243,7 @@ function observeProgress(job) {
   updateRunSnapshotPreparationState(job);
   updateRunGuestPreparationsState(job);
   updateRoomExchangeState();
+  updateRoomJoinState();
   finishRoomExchangeSearch(job);
   if (pendingRunGuestPreparation && job?.id && job.id !== pendingRunGuestPreparation.id) pendingRunGuestPreparation = null;
   if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) {
@@ -319,6 +320,7 @@ async function updateAppState(isCurrent = () => true) {
   const request = ++appRequestSequence;
   const generation = acceptedJobGeneration;
   const worldRequest = beginRunWorldObservationRequest();
+  const joinRequest = beginRoomJoinStateRequest();
   const mayApply = () => generation === acceptedJobGeneration && request >= appliedAppSequence && isCurrent();
   try {
     const current = await api("/api/state");
@@ -333,6 +335,7 @@ async function updateAppState(isCurrent = () => true) {
     globalThis.BlockHarborI18n?.setLanguage(state.language || "ru");
     acceptRunWorldObservations(current, request, generation, worldRequest);
     acceptRoomExchangeState(current, worldRequest.started);
+    acceptRoomJoinState(current, joinRequest);
     return true;
   } catch (error) {
     // An obsolete full-state request must not replace a newer operation's
@@ -340,6 +343,7 @@ async function updateAppState(isCurrent = () => true) {
     if (!mayApply()) return false;
     failRunWorldObservations(request, generation, worldRequest);
     invalidateRoomExchange();
+    failRoomJoinState(joinRequest);
     throw error;
   }
 }
@@ -3011,6 +3015,320 @@ async function roomExchangeCardAction(action, id, revision) {
   }
 }
 
+const roomJoinFormat = "BlockHarborRoomJoin/1";
+const roomJoinReasons = new Set(["ready", "unsupported", "adapter-unavailable", "restart-required", "steam-unavailable",
+  "open-lan-required", "steam-starting", "permission-required", "preparation-required", "room-unavailable", "source-changed",
+  "session-changed", "world-changed", "expired", "cancelled", "process-ended", "join-failed", "identity-mismatch", "waiting", "joined"]);
+const roomJoinPhases = new Set(["requested", "launching", "awaiting-game", "authorizing", "connecting", "joined", "cancelled",
+  "failed", "revoked", "disconnected"]);
+const roomJoinTerminal = new Set(["joined", "cancelled", "failed", "revoked", "disconnected"]);
+let roomJoinSubmission = false, roomJoinSignature = "", roomJoinDialogRefresh = null, roomJoinAcceptedState = null,
+  roomJoinLease = null, roomJoinTimer = 0, roomJoinSequence = 0, roomJoinAppliedSequence = 0, roomJoinMutationVersion = 0, roomJoinVisibilityEpoch = 0;
+
+function decodeRoomJoinState(value) {
+  if (!roomExchangeFields(value, ["format", "capability", "hosts", "rooms", "joins"]) || value.format !== roomJoinFormat) return null;
+  const capability = value.capability;
+  if (!roomExchangeFields(capability, ["supported", "recipe", "adapter", "liveGameAcceptance", "reason"]) ||
+      typeof capability.supported !== "boolean" || capability.recipe !== "minecraft-1.21.1-neoforge-21.1.267" ||
+      capability.adapter !== "e4steam-0.3.8" || capability.liveGameAcceptance !== "NOT_RUN" ||
+      (capability.supported ? capability.reason !== "ready" : !["unsupported", "adapter-unavailable"].includes(capability.reason))) return null;
+  const lists = {}, id = roomExchangeId, revision = roomExchangeRevision, label = roomExchangeLabel;
+  const hash = item => typeof item === "string" && /^[a-f0-9]{64}$/.test(item);
+  for (const kind of ["hosts", "rooms", "joins"]) {
+    if (!Array.isArray(value[kind]) || value[kind].length > 64) return null;
+    const seen = new Set(), rows = [];
+    for (const row of value[kind]) {
+      const key = kind === "hosts" ? "offerId" : kind === "rooms" ? "targetId" : "id";
+      if (!row || !id(row[key]) || seen.has(row[key]) || !revision(row.revision) || !label(row.label) ||
+          !roomJoinReasons.has(row.reason)) return null;
+      seen.add(row[key]);
+      if (kind === "hosts") {
+        if (!roomExchangeFields(row, ["offerId", "revision", "peerId", "label", "phase", "reason", "canGrant", "canRevoke"]) ||
+            !id(row.peerId) || !["available", "granted", "unavailable"].includes(row.phase) ||
+            typeof row.canGrant !== "boolean" || typeof row.canRevoke !== "boolean" ||
+            row.canGrant && (row.phase !== "available" || !capability.supported) ||
+            row.canRevoke && row.phase !== "granted" || row.canGrant && row.canRevoke) return null;
+        rows.push({...row});
+      } else if (kind === "rooms") {
+        if (!roomExchangeFields(row, ["targetId", "roomId", "offerId", "revision", "peerId", "label", "snapshotId", "phase", "reason", "canJoin", "preparations"]) ||
+            !id(row.roomId) || !id(row.offerId) || !id(row.peerId) || !hash(row.snapshotId) ||
+            !["ready", "permission-required", "preparation-required", "unavailable", "unsupported"].includes(row.phase) ||
+            typeof row.canJoin !== "boolean" || !Array.isArray(row.preparations) || row.preparations.length > 64 ||
+            row.canJoin && (row.phase !== "ready" || !capability.supported || !row.preparations.length)) return null;
+        const preparations = [], operations = new Set();
+        for (const prepared of row.preparations) {
+          if (!roomExchangeFields(prepared, ["operationId", "profileId", "label"]) || !id(prepared.operationId) ||
+              !id(prepared.profileId) || !label(prepared.label) || operations.has(prepared.operationId)) return null;
+          operations.add(prepared.operationId);
+          preparations.push({...prepared});
+        }
+        rows.push({...row, preparations});
+      } else {
+        if (!roomExchangeFields(row, ["id", "targetId", "roomId", "revision", "operationId", "profileId", "label", "runId", "slot", "phase", "reason",
+            "canCancel", "transportConnected", "gameJoined"]) ||
+            !id(row.targetId) || !id(row.roomId) || !id(row.operationId) || !id(row.profileId) ||
+            !(row.runId === null || id(row.runId)) || !(row.slot === null || roomExchangeCount(row.slot, 127)) ||
+            (row.runId === null) !== (row.slot === null) || !roomJoinPhases.has(row.phase) ||
+            ["canCancel", "transportConnected", "gameJoined"].some(name => typeof row[name] !== "boolean") ||
+            row.canCancel && roomJoinTerminal.has(row.phase) || row.gameJoined !== (row.phase === "joined") ||
+            row.gameJoined && (!capability.supported || !row.transportConnected || row.runId === null || row.reason !== "joined") ||
+            ["cancelled", "failed", "revoked", "disconnected"].includes(row.phase) && row.transportConnected) return null;
+        rows.push({...row});
+      }
+    }
+    lists[kind] = rows;
+  }
+  return {format: roomJoinFormat, capability: {...capability}, ...lists};
+}
+function hasRoomJoin() {
+  return state?.buildProfile === "development" && Object.hasOwn(state, "roomJoin");
+}
+function beginRoomJoinStateRequest() {
+  return {started: runWorldObservationNow(), sequence: ++roomJoinSequence, mutation: roomJoinMutationVersion, visibility: roomJoinVisibilityEpoch};
+}
+function roomJoinLive() {
+  const now = runWorldObservationNow();
+  return Boolean(!document.hidden && roomJoinLease && roomJoinLease.mutation === roomJoinMutationVersion &&
+    roomJoinLease.visibility === roomJoinVisibilityEpoch && Number.isFinite(now) && now >= roomJoinLease.started && now < roomJoinLease.expires);
+}
+function roomJoinValue() {
+  return hasRoomJoin() ? decodeRoomJoinState(roomJoinAcceptedState) : null;
+}
+function invalidateRoomJoin(rejectPending = false) {
+  if (rejectPending) roomJoinVisibilityEpoch++;
+  clearTimeout(roomJoinTimer);
+  roomJoinTimer = 0;
+  roomJoinLease = null;
+  updateRoomJoinState();
+}
+function acceptRoomJoinState(payload, request) {
+  if (!request || request.mutation !== roomJoinMutationVersion || request.visibility !== roomJoinVisibilityEpoch ||
+      request.sequence < roomJoinAppliedSequence) return false;
+  roomJoinAppliedSequence = request.sequence;
+  clearTimeout(roomJoinTimer);
+  roomJoinTimer = 0;
+  roomJoinLease = null;
+  roomJoinAcceptedState = hasRoomJoin() && Object.hasOwn(payload || {}, "roomJoin") ? decodeRoomJoinState(payload.roomJoin) : null;
+  const now = runWorldObservationNow(), expires = request.started + 5000;
+  if (roomJoinAcceptedState && !document.hidden && Number.isFinite(request.started) && Number.isFinite(now) && now >= request.started && now < expires) {
+    const lease = {started: request.started, expires, mutation: request.mutation, visibility: request.visibility};
+    roomJoinLease = lease;
+    const expire = () => {
+      if (roomJoinLease !== lease) return;
+      const current = runWorldObservationNow();
+      if (!Number.isFinite(current) || current < request.started || current >= expires) invalidateRoomJoin();
+      else roomJoinTimer = setTimeout(expire, expires - current);
+    };
+    expire();
+  }
+  updateRoomJoinState();
+  return Boolean(roomJoinAcceptedState);
+}
+function acceptRoomJoinMutation(payload, request) {
+  // Reads that began before or during this mutation cannot overwrite its result.
+  roomJoinMutationVersion++;
+  return acceptRoomJoinState(payload, {...request, sequence: ++roomJoinSequence, mutation: roomJoinMutationVersion});
+}
+function failRoomJoinState(request) {
+  if (!request || request.mutation !== roomJoinMutationVersion || request.visibility !== roomJoinVisibilityEpoch ||
+      request.sequence < roomJoinAppliedSequence) return;
+  roomJoinAppliedSequence = request.sequence;
+  invalidateRoomJoin();
+}
+function roomJoinOtherWork() {
+  return Boolean(state?.job?.busy) || selectingBuild || Boolean(pendingPlayJob) || roomExchangeSubmission ||
+    runSnapshotPreparationBusy() || runSnapshotCandidateRecheckBusy() || runSnapshotCopySubmission || runSnapshotCandidatesSubmission ||
+    Boolean(pendingRunSnapshotCopy) || Boolean(pendingRunSnapshotCandidates);
+}
+function roomJoinBusy() {
+  return roomJoinSubmission || playSubmission || roomJoinOtherWork();
+}
+function roomJoinNeedsPoll() {
+  const value = roomJoinValue();
+  return Boolean(value && (value.hosts.length || value.rooms.length || value.joins.some(row => !roomJoinTerminal.has(row.phase))));
+}
+function roomJoinReasonText(reason) {
+  const messages = {
+    ready: "", waiting: "Ожидаем подтверждения игры…", joined: "", cancelled: "Подключение отменено",
+    unsupported: "Вход через лаунчер пока недоступен для этой сборки.",
+    "adapter-unavailable": "Для входа нужен компонент выбранной версии. Обнови лаунчер.",
+    "restart-required": "Компонент входа станет доступен после перезапуска Minecraft.",
+    "steam-unavailable": "Подключи Steam в блоке обмена и обнови миры.",
+    "open-lan-required": "Открой этот мир для сети через меню Minecraft и выбери доступ Steam «Для друзей».",
+    "steam-starting": "Steam готовит соединение. Подожди немного.",
+    "permission-required": "Нужно разрешение хозяина",
+    "preparation-required": "Подготовь сборку для этого мира",
+    "room-unavailable": "Эта комната больше недоступна. Обнови миры.",
+    "source-changed": "Состав мира изменился. Получи его описание заново.",
+    "session-changed": "Соединение обновилось. Нужно новое разрешение хозяина.",
+    "world-changed": "Мир был закрыт или заменён. Выбери актуальную комнату.",
+    expired: "Срок разрешения истёк. Попроси новое разрешение.",
+    "process-ended": "Minecraft завершился.",
+    "join-failed": "Не удалось подключиться",
+    "identity-mismatch": "Не удалось подтвердить игровую личность для этой комнаты."
+  };
+  return messages[reason] ? bhAppText(messages[reason]) : "";
+}
+function roomJoinPhaseText(row, live = roomJoinLive()) {
+  if (!live && (!roomJoinTerminal.has(row.phase) || row.phase === "joined")) return bhAppText("Состояние подключения нужно обновить.");
+  if (row.phase === "connecting" && row.transportConnected) return bhAppText("Соединение установлено. Ожидаем входа в мир…");
+  return bhAppText({requested: "Проверяем сборку и комнату…", launching: "Запускаем Minecraft…", "awaiting-game": "Ожидаем готовности игры…",
+    authorizing: "Подтверждаем разрешение хозяина…", connecting: "Подключаемся к выбранному миру…", joined: "Вход в мир подтверждён",
+    cancelled: "Подключение отменено", failed: "Не удалось подключиться", revoked: "Разрешение на вход отозвано",
+    disconnected: "Соединение с миром завершено"}[row.phase]);
+}
+function roomJoinButton(action, id, revision, label, icon, disabled = false) {
+  return '<button type="button" class="btn" data-room-join="' + action + '" data-room-join-id="' + id + '" data-room-join-revision="' + revision + '"' +
+    (disabled ? ' disabled' : '') + '>' + ic(icon) + esc(bhAppText(label)) + '</button>';
+}
+function roomJoinPeerName(id) {
+  return roomExchangeValue()?.peers.find(peer => peer.id === id)?.name || bhAppText("Участник");
+}
+function roomJoinPreparedTarget(row) {
+  return roomExchangeValue()?.receives.find(target => target.id === row.targetId && target.revision === row.revision &&
+    target.roomId === row.roomId && target.offerId === row.offerId && target.peerId === row.peerId && target.canPrepare);
+}
+function roomJoinPanel() {
+  if (!hasRoomJoin()) return "";
+  const value = roomJoinValue(), live = roomJoinLive(), busy = roomJoinBusy();
+  let body = '<div class="line"><h3 id="roomJoinTitle">' + esc(bhAppText("Миры друзей")) + '</h3>' +
+    '<button type="button" class="btn" data-act="refreshRoomJoin"' + (busy || !value ? ' disabled' : '') + '>' +
+    ic("refresh") + esc(bhAppText("Обновить миры")) + '</button></div>';
+  if (!value) return '<section class="panel room-join" aria-labelledby="roomJoinTitle">' + body +
+    '<p class="note" role="status">' + esc(bhAppText("Не удалось прочитать состояние входа в мир.")) + '</p></section>';
+  const explanation = !value.capability.supported ? roomJoinReasonText(value.capability.reason)
+    : !live ? bhAppText("Состояние подключения нужно обновить.") : "";
+  if (explanation) body += '<p class="note" data-room-join-status role="status">' + esc(explanation) + '</p>';
+  const rooms = value.rooms.map(row => {
+    const phaseText = {ready: "Сборка готова к входу", "permission-required": "Нужно разрешение хозяина",
+      "preparation-required": "Подготовь сборку для этого мира", unavailable: "Актуальность комнаты не подтверждена", unsupported: "Недоступно"}[row.phase];
+    const reason = roomJoinReasonText(row.reason);
+    return '<li class="room-exchange-card" data-room-join-target="' + row.targetId + '"><strong>' + esc(row.label) + '</strong><p>' +
+      esc(roomJoinPeerName(row.peerId)) + '</p><p role="status">' + esc(live ? bhAppText(phaseText) : bhAppText("Состояние подключения нужно обновить.")) + '</p>' +
+      (reason && reason !== bhAppText(phaseText) ? '<p class="note">' + esc(reason) + '</p>' : '') + '<div class="actions">' +
+      (roomJoinPreparedTarget(row) ? roomJoinButton("prepare", row.targetId, row.revision, "Подготовить сборку", "search", busy) : '') +
+      roomJoinButton("start", row.targetId, row.revision, "Запустить и подключиться", "play", busy || !live || !row.canJoin) + '</div></li>';
+  }).join("");
+  body += rooms ? '<ul class="room-exchange-list room-join-rooms">' + rooms + '</ul>' :
+    '<p class="note">' + esc(bhAppText("Нет подготовленных комнат для входа.")) + '</p>';
+  if (value.hosts.length) body += '<h4>' + esc(bhAppText("Разрешения на вход")) + '</h4><p class="note">' +
+    esc(bhAppText("Передача файлов и вход в мир разрешаются отдельно.")) + '</p><ul class="room-exchange-list room-join-hosts">' +
+    value.hosts.map(row => '<li class="room-exchange-card" data-room-join-offer="' + row.offerId + '"><strong>' + esc(row.label) + '</strong><p>' +
+      esc(roomJoinPeerName(row.peerId)) + '</p><p role="status">' + esc(!live ? bhAppText("Состояние подключения нужно обновить.")
+        : row.phase === "granted" ? bhAppText("Разрешение на вход выдано") : roomJoinReasonText(row.reason)) + '</p><div class="actions">' +
+      (row.canRevoke ? roomJoinButton("revoke", row.offerId, row.revision, "Отозвать разрешение на вход", "close", roomJoinSubmission)
+        : roomJoinButton("grant", row.offerId, row.revision, "Разрешить вход", "users", busy || !live || !row.canGrant)) + '</div></li>').join("") + '</ul>';
+  if (value.joins.length) body += '<h4>' + esc(bhAppText("Подключения")) + '</h4><ul class="room-exchange-list room-join-operations">' +
+    value.joins.map(row => {
+      const profile = state.profiles?.find(item => item.id === row.profileId), reason = roomJoinReasonText(row.reason);
+      return '<li class="room-exchange-card" data-room-join-operation="' + row.id + '"><strong>' + esc(row.label) + '</strong><p>' +
+        esc(profile?.name || bhAppText("Подготовленная сборка")) + (row.slot === null ? '' : ' · ' + esc(bhAppText("Окно")) + ' ' + (row.slot + 1)) +
+        '</p><p data-room-join-phase="' + row.phase + '" role="status">' + esc(roomJoinPhaseText(row, live)) + '</p>' +
+        (reason && reason !== roomJoinPhaseText(row, live) ? '<p class="note">' + esc(reason) + '</p>' : '') +
+        (row.canCancel ? '<div class="actions">' + roomJoinButton("cancel", row.id, row.revision, "Отменить подключение", "close", roomJoinSubmission) + '</div>' : '') + '</li>';
+    }).join("") + '</ul>';
+  return '<section class="panel room-join" aria-labelledby="roomJoinTitle">' + body + '</section>';
+}
+function updateRoomJoinState() {
+  if (!hasRoomJoin()) return;
+  const signature = JSON.stringify([roomJoinValue(), roomJoinLive(), roomJoinBusy(), roomJoinSubmission, state?.profiles, roomExchangeValue()]);
+  if (signature !== roomJoinSignature) {
+    roomJoinSignature = signature;
+    const host = document.querySelector('[data-room-join-root]');
+    if (view === "friends" && host) host.innerHTML = roomJoinPanel();
+  }
+  roomJoinDialogRefresh?.();
+}
+async function roomJoinRequest(action, data = {}) {
+  if (!hasRoomJoin() || roomJoinSubmission) return null;
+  roomJoinSubmission = true;
+  roomJoinMutationVersion++;
+  const request = beginRoomJoinStateRequest(), generation = acceptedJobGeneration;
+  updateRoomJoinState();
+  try {
+    const reply = await act(action, data);
+    if (!roomExchangeFields(reply, ["roomJoin", "itemId"]) || !(reply.itemId === null || roomExchangeId(reply.itemId)) ||
+        !decodeRoomJoinState(reply.roomJoin)) throw Error(bhAppText("Не удалось выполнить действие подключения."));
+    if (generation !== acceptedJobGeneration) return null;
+    acceptRoomJoinMutation(reply, request);
+    return reply;
+  } catch (error) { invalidateRoomJoin(); throw error;
+  } finally { roomJoinSubmission = false; updateRoomJoinState(); schedulePoll(); }
+}
+function roomJoinDialogCurrent(form, navigation) {
+  return hasRoomJoin() && view === "friends" && navigationRequest === navigation && form?.isConnected &&
+    $("#roomJoinForm") === form && $("#dialog").open;
+}
+function showRoomJoinStart(targetId, revision) {
+  const selected = roomJoinValue()?.rooms.find(row => row.targetId === targetId && row.revision === revision);
+  if (!selected?.canJoin || !roomJoinLive() || roomJoinBusy()) return;
+  const binding = {targetId, revision, roomId: selected.roomId, offerId: selected.offerId, peerId: selected.peerId, snapshotId: selected.snapshotId};
+  modal(bhAppText("Войти в мир"), '<form id="roomJoinForm" class="stack room-exchange-form room-join-form"><p><strong>' + esc(selected.label) +
+    '</strong><br>' + esc(roomJoinPeerName(selected.peerId)) + '</p><label>' + esc(bhAppText("Выбери подготовленную сборку")) +
+    '<select name="preparation" class="field">' + selected.preparations.map(row => '<option value="' + row.operationId + '">' + esc(row.label) + '</option>').join("") +
+    '</select></label><p class="note">' + esc(bhAppText("Minecraft запустится и подключится только к этому миру.")) +
+    '</p><button type="submit" class="btn main">' + ic("play") + esc(bhAppText("Запустить и подключиться")) +
+    '</button><p data-room-join-status role="status" aria-live="polite"></p></form>', {contentSized: true});
+  const form = $("#roomJoinForm"), navigation = navigationRequest, current = () => roomJoinDialogCurrent(form, navigation);
+  let failure = "";
+  const chosen = () => {
+    const room = roomJoinValue()?.rooms.find(row => Object.keys(binding).every(key => row[key] === binding[key]));
+    return roomJoinLive() && room?.canJoin ? room.preparations.find(row => row.operationId === form.elements.namedItem("preparation").value) : null;
+  };
+  const update = () => {
+    if (!current()) return;
+    form.querySelector('[type="submit"]').disabled = roomJoinBusy() || !chosen();
+    form.querySelector('[data-room-join-status]').textContent = failure || (!chosen() ? bhAppText("Эта комната больше недоступна. Обнови миры.") : "");
+  };
+  roomJoinDialogRefresh = update;
+  whenDialogClosed($("#dialog"), form, () => { if (roomJoinDialogRefresh === update) roomJoinDialogRefresh = null; });
+  form.addEventListener("change", update);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const prepared = chosen();
+    if (!current() || !prepared || roomJoinBusy()) return;
+    failure = "";
+    const wanted = {...prepared}, generation = acceptedJobGeneration;
+    const stillChosen = () => current() && chosen()?.operationId === wanted.operationId && chosen()?.profileId === wanted.profileId;
+    roomJoinSubmission = true;
+    playSubmission = true;
+    updatePlayButtons(); updateRunSnapshotCopyButtons(); updateRoomJoinState();
+    try {
+      await window.LanguageUI?.flushPending();
+      await window.SettingsUI?.flushSettings();
+      await window.ProfileUI?.flushProfile();
+      if (!stillChosen() || generation !== acceptedJobGeneration || roomJoinOtherWork()) return;
+      roomJoinMutationVersion++;
+      const request = beginRoomJoinStateRequest();
+      await runJob("roomJoinStart", {targetId, revision, operationId: wanted.operationId, profileId: wanted.profileId}, {
+        roomJoinRequest: request, roomJoinBinding: binding,
+        accepted: () => { if (current()) closeDialog(); },
+      });
+    } catch (error) {
+      if (current()) { failure = error.message || bhAppText("Не удалось выполнить действие подключения."); update(); }
+      else notice(error.message || bhAppText("Не удалось выполнить действие подключения."), true);
+    } finally { roomJoinSubmission = false; playSubmission = false; updatePlayButtons(); updateRunSnapshotCopyButtons(); updateRoomJoinState(); }
+  });
+  update();
+}
+async function roomJoinCardAction(action, id, revision) {
+  const value = roomJoinValue();
+  if (!value || !roomExchangeId(id) || !roomExchangeRevision(revision) || roomJoinSubmission) return;
+  if (action === "grant" || action === "revoke") {
+    const host = value.hosts.find(row => row.offerId === id && row.revision === revision);
+    if (!host || (action === "grant" ? !host.canGrant || !roomJoinLive() || roomJoinBusy() : !host.canRevoke)) return;
+    await roomJoinRequest(action === "grant" ? "roomJoinGrant" : "roomJoinRevoke", {offerId: id, revision});
+  } else if (action === "start") {
+    return showRoomJoinStart(id, revision);
+  } else if (action === "prepare") {
+    const room = value.rooms.find(row => row.targetId === id && row.revision === revision), target = room && roomJoinPreparedTarget(room);
+    if (target && !roomJoinBusy()) return showRoomExchangeSearch(target);
+  } else if (action === "cancel") {
+    const operation = value.joins.find(row => row.id === id && row.revision === revision && row.canCancel);
+    if (operation) await roomJoinRequest("roomJoinCancel", {joinId: id});
+  }
+}
+
 function friendsView() {
   const profile = active();
   const steam = state.steam || {};
@@ -3026,6 +3344,7 @@ function friendsView() {
           (bhAppText(" Доступны одиночная игра, обычные серверы и другие способы подключения."));
   return (
     head((bhAppText("Игра через Steam")), homeBuildPicker()) +
+    (hasRoomJoin() ? '<div class="room-join-root" data-room-join-root>' + roomJoinPanel() + '</div>' : '') +
     runSnapshotsPanel() +
     '<div class="friends-panels">' + (hasRoomExchange() ? '<div class="room-exchange-root" data-room-exchange-root>' + roomExchangePanel() + '</div>' : '') + '<section class="panel"><div class="line">' +
     ic("cube") +
@@ -3533,6 +3852,17 @@ async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const requestGeneration = acceptedJobGeneration;
   const j = await act(action, data);
+  if (action === "roomJoinStart") {
+    const joined = decodeRoomJoinState(j?.roomJoin), item = joined?.joins.find(row => row.id === j.itemId);
+    if (!roomExchangeFields(j, ["roomJoin", "itemId", "job"]) || !roomExchangeId(j.itemId) ||
+        typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job) || !item || item.targetId !== data.targetId ||
+        item.revision !== data.revision || item.operationId !== data.operationId || item.profileId !== data.profileId ||
+        ui.roomJoinBinding && item.roomId !== ui.roomJoinBinding.roomId)
+      throw Error(bhAppText("Не удалось выполнить действие подключения."));
+    if (requestGeneration !== acceptedJobGeneration) return j.job;
+    acceptRoomJoinMutation(j, ui.roomJoinRequest);
+    ui.accepted?.(j);
+  }
   const guestPreparation = ["startRunGuestPreparation", "resumeRunGuestPreparation", "roomExchangePrepare"].includes(action);
   if (guestPreparation) {
     if (!j || Array.isArray(j) || Object.keys(j).length !== 3 ||
@@ -3604,7 +3934,7 @@ async function runJob(action, data = {}, ui = {}) {
     ? {id: j.job, snapshotId: data.snapshotId, profileId: data.profileId, searchJob: data.searchJob,
       origin, follow: Boolean(ui.isCurrent?.()), finish: ui.finish, finishing: false, selected: false} : null;
   if (action === "purgeBuild") buildPurgeJobs.set(data.id, j.job);
-  if (action === "play") {
+  if (action === "play" || action === "roomJoinStart") {
     lastPlayJob = j.job;
     pendingPlayJob = j.job;
     updatePlayButtons();
@@ -3658,7 +3988,7 @@ function schedulePoll() {
     : state.job?.busy || lastJob || window.UpdatesUI?.isActive() || window.DownloadProgressUI?.isActive()
       ? 900
       : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled ||
-        view === "friends" && roomExchangeValue()?.capability.available ? 3000 : 15000;
+        view === "friends" && (roomExchangeValue()?.capability.available || roomJoinNeedsPoll()) ? 3000 : 15000;
   pollTimer = setTimeout(tick, delay);
 }
 async function tick(wake = false) {
@@ -3668,6 +3998,7 @@ async function tick(wake = false) {
   const generation = acceptedJobGeneration;
   const request = ++appRequestSequence;
   const worldRequest = beginRunWorldObservationRequest();
+  const joinRequest = beginRoomJoinStateRequest();
   let pollApplied = false;
   try {
     const j = await api("/api/job");
@@ -3679,6 +4010,7 @@ async function tick(wake = false) {
     pollError = "";
     acceptRunWorldObservations(j, request, generation, worldRequest);
     acceptRoomExchangeState(j, worldRequest.started);
+    acceptRoomJoinState(j, joinRequest);
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
     if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
@@ -3759,6 +4091,7 @@ async function tick(wake = false) {
     if (generation !== acceptedJobGeneration || (!pollApplied && request < appliedAppSequence)) return;
     failRunWorldObservations(request, generation, worldRequest);
     invalidateRoomExchange();
+    failRoomJoinState(joinRequest);
     if (!e.connection && !window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
     pollError = e.message;
   } finally {
@@ -3788,6 +4121,9 @@ async function dispatch(action) {
     if (extension?.dispatch && await extension.dispatch(action)) return;
   }
   switch (action) {
+    case "refreshRoomJoin":
+      if (hasRoomJoin() && !roomJoinBusy() && roomJoinValue()) await roomJoinRequest("roomJoinRefresh", {});
+      return;
     case "refreshRoomExchange":
       if (roomExchangeCanRefresh(roomExchangeValue()?.capability)) await roomExchangeJob("roomExchangeRefresh", {});
       return;
@@ -4153,6 +4489,8 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
   try {
+    if (el.dataset.roomJoin)
+      return await roomJoinCardAction(el.dataset.roomJoin, el.dataset.roomJoinId, Number(el.dataset.roomJoinRevision));
     if (el.dataset.roomExchange)
       return await roomExchangeCardAction(el.dataset.roomExchange, el.dataset.roomId, Number(el.dataset.roomRevision));
     if (el.dataset.settingsSection) return await navigateFresh("settings", el.dataset.settingsSection);
@@ -4462,6 +4800,7 @@ connect();
 document.addEventListener("visibilitychange", () => {
   invalidateRunWorldObservations();
   invalidateRoomExchange();
+  invalidateRoomJoin(true);
   if (document.hidden) schedulePoll();
   else if (state) tick(true);
 });
@@ -4469,6 +4808,7 @@ window.addEventListener("focus", () => {
   if (state && !document.hidden) {
     invalidateRunWorldObservations();
     invalidateRoomExchange();
+    invalidateRoomJoin(true);
     tick(true);
   }
 });

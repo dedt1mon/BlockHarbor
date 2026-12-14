@@ -130,7 +130,8 @@ class ProductIdentityTests(unittest.TestCase):
         self.assertIn((numeric + ".0").encode("utf-16le"), resource)
 
     def test_packager_embeds_only_the_requested_identity_and_preserves_source(self):
-        # The actual packer runs here; only the unrelated NeoForge gate is stubbed.
+        # Exercise the actual packer while isolating unrelated runtime-bundle
+        # validators; the new Development join validation must still be called.
         with patch.object(sys, "path", [str(packaging.PROJECT / "tools"), *sys.path]):
             import build_windows
         project, stage = self.root / "source", self.root / "stage"
@@ -143,8 +144,10 @@ class ProductIdentityTests(unittest.TestCase):
         identity = product.make_identity("development", COMMIT)
         target = self.root / "development.exe"
         with (patch.object(build_windows, "PROJECT", project), patch.object(build_windows, "verify_staged"),
-              patch.object(build_windows, "validate_steam_room_bundle")):
+              patch.object(build_windows, "validate_steam_room_bundle"),
+              patch.object(build_windows, "validate_world_join_bundle") as validate_join):
             build_windows.pack_program(stage, target, identity=identity)
+            validate_join.assert_called_once_with(project)
         self.assertEqual(packaging.read_packaged_identity(target), identity)
         self.assertEqual(product.decode_identity(local_identity.read_bytes()), product.make_identity("stable"))
 

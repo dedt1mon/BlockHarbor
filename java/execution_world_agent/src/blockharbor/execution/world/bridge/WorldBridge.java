@@ -63,6 +63,8 @@ public final class WorldBridge implements ClassFileTransformer {
     private boolean selectedConfigLookup;
     private java.lang.reflect.Method scriptBinding;
     private boolean scriptLookup;
+    private java.lang.reflect.Method joinBinding;
+    private boolean joinLookup;
 
     private WorldBridge(WorldDescriptor descriptor, Instrumentation instrumentation, List<GuardedRead> guards) throws Exception {
         this.descriptor = descriptor; this.instrumentation = instrumentation; this.guards = guards;
@@ -358,6 +360,21 @@ public final class WorldBridge implements ClassFileTransformer {
         }
     }
 
+    private void joinEvent(int kind, Object[] values) {
+        try {
+            if (!joinLookup) {
+                joinLookup = true;
+                Class<?> type = Class.forName("blockharbor.join.bridge.JoinBridge", false, null);
+                if (type.getClassLoader() != null || type.getModule().isNamed()) return;
+                joinBinding = type.getMethod("worldEvent", int.class, Object[].class, String.class, java.util.function.Predicate.class);
+            }
+            if (joinBinding != null) joinBinding.invoke(null, kind, values, state.binding().worldSessionId(),
+                    (java.util.function.Predicate<Class<?>>) this::clientClass);
+        } catch (Throwable ignored) {
+            // Optional M4 receipts cannot change the independent M1 observer.
+        }
+    }
+
     public static void login(Object connection) {
         WorldBridge bridge = active;
         if (bridge == null || bridge.disabled) return;
@@ -366,6 +383,7 @@ public final class WorldBridge implements ClassFileTransformer {
             synchronized (bridge) {
                 if (bridge.disabled) return;
                 bridge.state.login(connection);
+                bridge.joinEvent(1, new Object[]{connection});
                 long now = System.nanoTime(); bridge.publishObservation(bridge.observation(now), now, true);
             }
         } catch (Throwable error) { bridge.disable(); }
@@ -379,6 +397,7 @@ public final class WorldBridge implements ClassFileTransformer {
             synchronized (bridge) {
                 if (bridge.disabled) return;
                 bridge.state.logout();
+                bridge.joinEvent(2, null);
                 long now = System.nanoTime(); bridge.publishObservation(bridge.observation(now), now, true);
             }
         } catch (Throwable error) { bridge.disable(); }
@@ -396,6 +415,8 @@ public final class WorldBridge implements ClassFileTransformer {
                 if (bridge.disabled) return;
                 if (view == null) { bridge.rejectedCallbacks.incrementAndGet(); return; }
                 bridge.state.observe(view);
+                bridge.joinEvent(3, new Object[]{view.title(), view.level(), view.player(), view.playerLevel(), view.listener(),
+                        view.playerListener(), view.connection(), view.server(), view.local(), view.connected()});
                 long now = System.nanoTime(); bridge.publishObservation(bridge.observation(now), now, false);
             }
         } catch (Throwable error) { bridge.disable(); }
@@ -444,6 +465,7 @@ public final class WorldBridge implements ClassFileTransformer {
     private synchronized void disable() {
         if (disabled) return;
         disabled = true; state.unavailable();
+        joinEvent(0, null);
         resources.disable("world-observer");
         inputOrigins.disable("world-observer");
         serverConfigs.disable("world-observer");

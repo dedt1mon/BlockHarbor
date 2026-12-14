@@ -218,7 +218,7 @@ def execution_fingerprint(revision):
     """Normalize one already authenticated, finite production execution recipe.
 
     Generated route files encode local roots, nonces and lease identities. Only
-    their six exact path/kind/source triples are replaced by their separately
+    their exact path/kind/source triples are replaced by their separately
     normalized recipe sections. Every other retained byte and every functional
     ordered list remains in the fingerprint. Unknown fields/kinds fail closed.
     """
@@ -231,11 +231,12 @@ def _execution_content(revision):
     from . import execution_world_route as world, execution_config_route as common, execution_configs
     from . import execution_selected_config_route as configs, execution_datapack_route as packs
     from . import execution_script_route as scripts, run_manifest
+    from . import execution_join_route as joins
 
     required = {"format", "scope", "runtime", "shareable", "compatibility", "coverage", "mainClass", "classpath",
                 "logging", "files", "modulePath", "libraryDirectory", "loaderInputs", "javaRuntime", "modInputs",
                 "worldObservation", "selectedScriptPolicy"}
-    optional = {"configurationInputs", "selectedConfigurationInputs", "selectedScriptInputs", "datapackInputs"}
+    optional = {"configurationInputs", "selectedConfigurationInputs", "selectedScriptInputs", "datapackInputs", "worldJoin"}
     _require(isinstance(revision, dict) and required <= set(revision) <= required | optional)
     _require(revision["format"] == revisions.FORMAT and revision["scope"] == "independent-classpath-java-and-mods"
              and revision["runtime"] == neoforge.RUNTIME and revision["mainClass"] == neoforge.MAIN_CLASS
@@ -257,11 +258,12 @@ def _execution_content(revision):
         "selected-config-route-config": (configs.CONFIG, "generated/selected-configs.conf", "selectedConfigurationInputs"),
         "script-route-config": (scripts.CONFIG, "generated/script-route.conf", "selectedScriptInputs"),
         "datapack-route-config": (packs.CONFIG, "generated/datapack-route.conf", "datapackInputs"),
+        "world-join-config": (joins.CONFIG, joins.CONFIG_SOURCE, "worldJoin"),
     }
     kinds = {"version-metadata", "client", "library", "logging-config", "java-runtime", "mod", "mod-adapter",
              "initial-config-seed", "config-adapter", "world-observer-agent", "world-resource-sources",
              "selected-config-seed", "selected-kubejs-script", "script-adapter", "selected-paxi-zip",
-             "selected-paxi-order-input", "datapack-adapter", *generated}
+             "selected-paxi-order-input", "datapack-adapter", "world-join-agent", *generated}
     by_path, normalized = {}, []
     for row in rows:
         _keys(row, fields)
@@ -342,6 +344,17 @@ def _execution_content(revision):
     else:
         _require(w["datapackAgentSha256"] is None and w["datapackConfigSha256"] is None)
     result["worldObservation"] = {key: value for key, value in w.items() if key not in _IDENTITY | {"datapackConfigSha256"}}
+    if "worldJoin" in revision:
+        join = joins.validate_info(revision["worldJoin"])
+        _require(all(join[key] == w[key] for key in _IDENTITY))
+        member(join["agent"], kind="world-join-agent")
+        member(join["configuration"], kind="world-join-config", digest=join["descriptorSha256"])
+        member(join["e4steam"], kind="mod", digest=join["e4steamSha256"])
+        member(join["worldAgent"], kind="world-observer-agent", digest=join["worldAgentSha256"])
+        result["worldJoin"] = {key: value for key, value in join.items()
+            if key not in _IDENTITY | {"nonce", "expectedSteamId", "descriptorSha256"}}
+    else:
+        _require(not any(row["kind"] == "world-join-agent" for row in rows))
     _script_inventory(revision["selectedScriptPolicy"])
 
     if "configurationInputs" in revision:

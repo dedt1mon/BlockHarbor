@@ -162,6 +162,7 @@ ROOM_EXCHANGE_ACTIONS = frozenset({
     "roomExchangeGetOffer", "roomExchangeAccept", "roomExchangeReceive", "roomExchangeResume",
     "roomExchangeCancel", "roomExchangeSearch", "roomExchangePrepare",
 })
+ROOM_JOIN_ACTIONS = frozenset({"roomJoinRefresh", "roomJoinGrant", "roomJoinRevoke", "roomJoinStart", "roomJoinCancel"})
 
 
 class App:
@@ -239,6 +240,7 @@ class App:
         self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
         self.room_candidate_search = None  # A separate authority for an accepted remote target.
         self.room_exchange = None
+        self.room_join = None
         self.room_exchange_lock = threading.RLock()
         self.snapshot_copies = None
         self.snapshot_preparation = None
@@ -472,6 +474,9 @@ class App:
             if downloads:
                 cleanup(downloads.close)
             room_exchange = getattr(self, "room_exchange", None)
+            room_join = getattr(self, "room_join", None)
+            if room_join is not None:
+                cleanup(lambda: room_join.close(timeout=remaining(0.5)))
             if room_exchange is not None:
                 cleanup(lambda: room_exchange.close(timeout=remaining(0.5)))
             window = getattr(self, "window", None)
@@ -775,6 +780,7 @@ class App:
             **({"runSnapshotPreparation": job["runSnapshotPreparation"]} if "runSnapshotPreparation" in job else {}),
             **({"runGuestPreparations": job["runGuestPreparations"]} if "runGuestPreparations" in job else {}),
             **({"roomExchange": job["roomExchange"]} if "roomExchange" in job else {}),
+            **({"roomJoin": job["roomJoin"]} if "roomJoin" in job else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -914,6 +920,8 @@ class App:
             else:
                 self.games[run_id] = (process, profile["name"])
             self.coordinator.attach(run_id, process)
+            if self.room_join is not None and not prism:
+                self.room_join.attach(run_id, process, self.coordinator.claims.get(run_id, {}).get("process"))
             if self.run_snapshots is not None:
                 self.run_snapshots.attach(
                     run_id, profile["id"], slot,
@@ -989,6 +997,8 @@ class App:
                 except (OSError, ValueError, sqlite3.Error):
                     pass  # Always finish process cleanup even if the journal is unavailable.
             self.coordinator.release(run_id)
+            if self.room_join is not None:
+                self.room_join.process_ended(run_id)
             if self.run_snapshots is not None:
                 self.run_snapshots.discard(run_id)
                 # Recovery performs bounded filesystem I/O in the normal
@@ -1211,6 +1221,12 @@ class App:
                 # unusable. Null is an explicit UI error, never an empty/ready
                 # replacement; strict exchange actions still reject the record.
                 snapshot["roomExchange"] = None
+            try:
+                snapshot["roomJoin"] = self.room_join_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                snapshot["roomJoin"] = None
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1769,6 +1785,58 @@ class App:
         from launcher.room_exchange import validate_public_state
         return validate_public_state(self.room_exchange_service().cached_state())
 
+    def room_join_service(self):
+        if self.run_snapshots is None or self.guest_preparations is None:
+            raise ValueError("Вход в мир доступен в development-сборке.")
+        with self.room_exchange_lock:
+            if self.room_join is None:
+                from launcher.room_join import RoomJoins
+                exchange = self.room_exchange_service()
+                if not callable(getattr(exchange, "set_join_handler", None)):
+                    raise ValueError("Адаптер входа в мир недоступен.")
+                self.room_join = RoomJoins(exchange, self.guest_preparations)
+            return self.room_join
+
+    def room_join_state(self):
+        return self.room_join_service().cached_state()
+
+    def room_join_action(self, action, params):
+        from launcher.room_join_protocol import identity, keys, number
+        self.scope.check()
+        fields = {"roomJoinRefresh": set(), "roomJoinGrant": {"offerId", "revision"},
+                  "roomJoinRevoke": {"offerId", "revision"},
+                  "roomJoinStart": {"targetId", "revision", "operationId", "profileId"},
+                  "roomJoinCancel": {"joinId"}}.get(action)
+        if fields is None:
+            raise ValueError("Неизвестный запрос входа в мир.")
+        keys(params, fields)
+        for key in fields:
+            number(params[key], 1) if key == "revision" else identity(params[key])
+        if action != "roomJoinCancel":
+            self.require_mutations_allowed()
+        service = self.room_join_service()
+        item_id = None
+        if action == "roomJoinRefresh":
+            service.refresh()
+        elif action == "roomJoinGrant":
+            item_id = service.grant(params["offerId"], params["revision"])
+        elif action == "roomJoinRevoke":
+            item_id = service.revoke(params["offerId"], params["revision"])
+        elif action == "roomJoinCancel":
+            item_id = service.cancel(params["joinId"])
+        else:
+            # Inspect the exact room outside App.lock. Once accepted, the normal
+            # M2 launch repeats a local, idempotent guard at every spawn boundary.
+            item_id = service.begin(params["targetId"], params["revision"], params["operationId"], params["profileId"])
+            try:
+                with self.lock:
+                    started = self.action("play", {"id": params["profileId"], "guestPreparationId": params["operationId"], "roomJoinId": item_id})
+            except BaseException:
+                service.failed(item_id)
+                raise
+            return {"roomJoin": service.cached_state(), "itemId": item_id, "job": started["job"]}
+        return {"roomJoin": service.cached_state(), "itemId": item_id}
+
     @staticmethod
     def _room_exchange_parameters(action, params):
         if not isinstance(params, dict):
@@ -1836,6 +1904,8 @@ class App:
             def work(status):
                 if target_id is None:
                     service.refresh()
+                    if self.room_join is not None:
+                        self.room_join.refresh()
                 else:
                     method = service.resume if action == "roomExchangeResume" else service.receive
                     method(target_id, status=status)
@@ -2275,6 +2345,8 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action in ROOM_JOIN_ACTIONS:
+            return self.room_join_action(action, p)
         if action in ROOM_EXCHANGE_ACTIONS:
             return self.room_exchange_action(action, p)
         if action == "startRunGuestPreparation":
@@ -2831,6 +2903,12 @@ class App:
 
             pro = s.profile(p["id"])
             guest_id = p.get("guestPreparationId")
+            join_id = p.get("roomJoinId")
+            join_service = self.room_join_service() if join_id is not None else None
+            if join_id is not None:
+                if "allowWithoutSteam" in p:
+                    raise ValueError("Для входа в выбранный мир требуется Steam без смены способа соединения.")
+                join_service.guard(join_id, guest_id, pro["id"])
             if "guestPreparationId" in p:
                 if (self.guest_preparations is None or not isinstance(guest_id, str)
                         or not re.fullmatch(r"[a-f0-9]{32}", guest_id)):
@@ -2872,10 +2950,14 @@ class App:
                     run_candidates.recheck(s, guest_manifest, pro["id"],
                                            busy=self._snapshot_preparation_busy, status=status)
                     lifecycle.check()
+                if join_service is not None:
+                    join_service.guard(join_id, guest_id, pro["id"])
                 source = s.folder(pro["id"]).resolve()
                 run_id = self.coordinator.claim(pro["id"], concurrent=True)
                 try:
                     slot = self.coordinator.run_slot(run_id)
+                    if join_service is not None:
+                        join_service.claimed(join_id, run_id, slot)
                     self.metrics.prepare(pro["id"], run_id=run_id)
                     folder = game_runs.prepare(s.root, pro["id"], source, slot, status)
                     with self.process_lock:
@@ -2886,6 +2968,10 @@ class App:
                     with self.process_lock:
                         retained = any(run_id in group for group in (self.games, self.prism_games, self.prism_launches, self.prism_waiting))
                         if not retained:
+                            if join_service is not None:
+                                join_service.failed(join_id)
+                            if self.room_join is not None:
+                                self.room_join.adapters.discard(run_id)
                             self.launch_runs.pop(run_id, None)
                             self.coordinator.release(run_id)
                             if self.run_snapshots is not None:
@@ -2962,6 +3048,10 @@ class App:
                                          **({"required_loader_version": guest_manifest["runtime"]["loaderVersion"]}
                                             if guest_manifest is not None else {}))
                 launch_options = {}
+                def before_game_start():
+                    skin_network.enforce_privacy(s, folder)
+                    if join_service is not None:
+                        join_service.guard(join_id, guest_id, pro["id"])
                 if self.run_snapshots is not None:
                     from launcher import run_shared_inputs
                     # One completed install choice feeds cosmetics, command
@@ -2985,6 +3075,21 @@ class App:
                     if execution_factory is not None:
                         launch_options["execution_factory"] = execution_factory
                         launch_options["observe_world"] = prepared.loader == "neoforge"
+                        eligible = (prepared.version == "1.21.1" and prepared.loader == "neoforge"
+                                    and prepared.loader_version == "21.1.267" and not prepared.java and e4steam.CORE_VERSION == "0.3.8"
+                                    and e4steam.installed(folder, pro["version"], pro["loader"]))
+                        if eligible:
+                            current_join = join_service or self.room_join_service()
+                            local_identity = current_join.exchange.transport.local_identity()
+                            if local_identity is not None and current_join.capability["supported"]:
+                                if join_service is not None:
+                                    local_identity = join_service.guard(join_id, guest_id, pro["id"])
+                                launch_options["join_context"] = {"runId": run_id, "profileId": pro["id"], "slot": slot,
+                                                                  "expectedSteamId": local_identity}
+                                launch_options["on_join_prepared"] = current_join.register
+                                launch_options["join_required"] = join_service is not None
+                    if join_service is not None and "join_context" not in launch_options:
+                        raise ValueError("Выбранный запуск не поддерживает подтверждённый вход через Steam.")
                 else:
                     # Stable retains its existing launch/stand-in contract.
                     record = game._record(folder)
@@ -2999,13 +3104,13 @@ class App:
                 if mode == "local":
                     process = game.launch_local(
                         cache, folder, nick, memory_mb=memory, status=status,
-                        before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        before_start=before_game_start,
                         **launch_options,
                     )
                 else:
                     process = game.launch(
                         cache, folder, session, memory_mb=memory, status=status,
-                        before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        before_start=before_game_start,
                         **launch_options,
                     )
                 self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
@@ -3013,8 +3118,11 @@ class App:
 
             return self.start_job(play, profile=pro["id"],
                                   job_data={"action": "play", "profileId": pro["id"],
+                                            **({"roomJoinId": join_id} if join_id is not None else {}),
                                             **({"guestPreparationId": guest_id} if guest_id is not None else {})},
-                                  allow_running=True)
+                                  allow_running=True,
+                                  on_finish=(lambda final: join_service.failed(join_id) if not final.get("ok") else None)
+                                            if join_service is not None else None)
         elif action in {"folder", "gameRunsFolder"}:
             s.profile(p["id"])
             folder = s.folder(p["id"]) if action == "folder" else game_runs.profile_directory(s.root, p["id"])
@@ -3241,6 +3349,10 @@ class Handler(BaseHTTPRequestHandler):
                 if u.query:
                     raise ValueError("Некорректный запрос обмена.")
                 self.reply(200, self.app.room_exchange_state())
+            elif u.path == "/api/room-join":
+                if u.query:
+                    raise ValueError("Некорректный запрос входа в мир.")
+                self.reply(200, self.app.room_join_state())
             elif u.path == "/api/catalog/sources":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 self.reply(200, catalog_sources.describe(self.app.store.profile(q["id"]), q["kind"], q.get("q", "")))
@@ -3709,6 +3821,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.app.window.control(data.get("command"), data.get("marker")))
             if action in ROOM_EXCHANGE_ACTIONS:
                 result = self.app.room_exchange_action(action, data)
+            elif action in ROOM_JOIN_ACTIONS:
+                result = self.app.room_join_action(action, data)
             elif action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
                 result = self.app.feature_action(action, data)
             else:

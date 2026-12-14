@@ -226,6 +226,14 @@ class SteamRoomProvider:
         with self._lock:
             return _capability(self._reason)
 
+    def local_identity(self):
+        """The current native READY identity; never browser supplied."""
+        with self._lock:
+            attempt = self._attempt
+            if attempt is None or not self._current(attempt) or not attempt.initialized or attempt.self_id is None:
+                return None
+            return str(attempt.self_id)
+
     def _current(self, attempt):
         return not self._closed and self._attempt is attempt and not attempt.stop.is_set()
 

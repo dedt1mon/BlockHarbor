@@ -107,7 +107,7 @@ class RoomWireTests(unittest.TestCase):
             wire.encode(valid, b"unexpected")
         with self.assertRaises(wire.WireError):
             wire.encode(valid, bytearray())
-        for version in (0, 2, 255):
+        for version in (0, 1, wire.VERSION + 1, 255):
             with self.assertRaises(wire.WireError):
                 wire.decode(self.raw(wire.json_bytes(valid), version=version))
 

@@ -235,6 +235,18 @@ class _Pending:
     error: bool = False
 
 
+@dataclass(frozen=True, eq=False)
+class JoinContext:
+    """Private current authority, never reconstructed from a browser DTO."""
+    service: object
+    kind: str
+    entry: dict
+    peer: object
+    snapshot_id: str
+    manifest: dict
+    target_id: str | None = None
+
+
 class _PermittedOutput:
     def __init__(self, service, grant, output):
         self.service, self.grant, self.output = service, grant, output
@@ -261,6 +273,8 @@ class RoomExchange:
         self._workers = []
         self._control_queue = queue.Queue(maxsize=16)
         self._object_queue = queue.Queue(maxsize=8)
+        self._join_queue = queue.Queue(maxsize=16)
+        self._join_handler = None
         self._source_pending = set()
         self._capability = _capability(transport.capability())
         self._peers, self._previews, self._grants, self._rooms, self._offers = {}, {}, {}, {}, {}
@@ -494,7 +508,7 @@ class RoomExchange:
         if started:
             with self._lock:
                 if self._thread is None:
-                    for index, tasks in enumerate((self._control_queue, self._object_queue, self._object_queue)):
+                    for index, tasks in enumerate((self._control_queue, self._object_queue, self._object_queue, self._join_queue)):
                         worker = threading.Thread(target=self._worker, args=(tasks,),
                                                   name=f"bh-room-worker-{index}", daemon=True)
                         self._workers.append(worker)
@@ -567,6 +581,85 @@ class RoomExchange:
     def resolve_received_target(self, target_id, revision):
         return self.content.resolve(target_id, revision)
 
+    def set_join_handler(self, handler):
+        with self._lock:
+            if self._join_handler is not None and self._join_handler is not handler:
+                raise ValueError(INVALID)
+            self._join_handler = handler
+
+    def host_join_context(self, offer_id, revision):
+        _id(offer_id)
+        _revision(revision)
+        with self._lock:
+            grant = self._grants.get(offer_id)
+            if grant is None or grant["revision"] != revision:
+                raise ValueError(INVALID)
+        self._check_grant(grant, force=True)
+        return JoinContext(self, "host", grant, grant["peer"], grant["snapshotId"], grant["descriptor"]["manifest"])
+
+    def guest_join_context(self, target_id, revision):
+        value = self.content.join_binding(target_id, revision)
+        with self._lock:
+            offer = self._offers.get(value["offerId"])
+            if (offer is None or not self._offer_current(offer, time.monotonic())
+                    or offer["peer"].peer_id != value["authenticatedPeerId"]
+                    or offer["remoteRoomId"] != value["remoteRoomId"] or offer["roomId"] != value["roomId"]
+                    or offer["remoteOfferId"] != value["remoteOfferId"] or offer["revision"] != revision
+                    or offer["snapshotId"] != value["snapshotId"] or offer["descriptor"]["manifest"] != value["manifest"]):
+                raise ValueError(UNAVAILABLE)
+            return JoinContext(self, "guest", offer, offer["peer"], value["snapshotId"], value["manifest"], target_id)
+
+    def check_join_context(self, context, *, verify_content=False):
+        if not isinstance(context, JoinContext) or context.service is not self:
+            raise ValueError(INVALID)
+        if not self.transport.capability()["available"] or not self.transport.is_current(context.peer):
+            raise ValueError(UNAVAILABLE)
+        with self._lock:
+            entry = context.entry
+            owned = self._grants if context.kind == "host" else self._offers
+            if owned.get(entry["id"]) is not entry or entry["peer"] is not context.peer or context.peer in self._blocked:
+                raise ValueError(UNAVAILABLE)
+            if context.kind == "guest" and not self._offer_current(entry, time.monotonic()):
+                raise ValueError(UNAVAILABLE)
+        if context.kind == "host":
+            self._check_grant(entry, force=True)
+        elif verify_content:
+            if self.content.resolve(context.target_id, entry["revision"]) != context.manifest:
+                raise ValueError(UNAVAILABLE)
+
+    def join_targets(self):
+        """Cached accepted provenance only; callers still need current contexts."""
+        with self._lock:
+            return [{"targetId": row["id"], **{key: row["payload"][key] for key in
+                     ("roomId", "offerId", "revision", "peerId", "label", "snapshotId")}, "phase": row["phase"]}
+                    for row in self._receives]
+
+    def join_request(self, context, join_id, operation, *, permission_id=None):
+        self.check_join_context(context)
+        if context.kind != "guest":
+            raise ValueError(INVALID)
+        entry = context.entry
+        return self._request(context.peer, {"type": "join-request", "requestId": "0" * 32,
+            "roomId": entry["remoteRoomId"], "revision": entry["revision"], "offerId": entry["remoteOfferId"],
+            "snapshotId": context.snapshot_id, "joinId": _id(join_id), "operation": operation,
+            "permissionId": "0" * 32 if operation == "inspect" else _id(permission_id)}, wait=True, timeout=5.0)
+
+    def _send_join(self, peer, header):
+        from .room_join_protocol import reply, validate_reply
+        with self._lock:
+            handler = self._join_handler
+        result = reply("unavailable", "adapter-unavailable")
+        try:
+            grant = self._grant_for(peer, header)
+            context = self.host_join_context(grant["id"], grant["revision"])
+            if context.snapshot_id != header["snapshotId"]:
+                raise ValueError(INVALID)
+            if handler is not None:
+                result = handler(context, header["joinId"], header["operation"], header["permissionId"])
+        except (OSError, ValueError):
+            result = reply("unavailable", "room-unavailable")
+        self.transport.send(peer, dict(header, type="join-response"), room_wire.json_bytes(validate_reply(result)))
+
     def _next_request_id(self, peer):
         # Called under the service lock immediately before transport.enqueue.
         # Request bodies are empty, so FIFO publication is also FIFO receipt.
@@ -580,7 +673,7 @@ class RoomExchange:
         self._sent_requests[peer] = value
         return f"{value:032x}"
 
-    def _request(self, peer, header, *, context=None, wait):
+    def _request(self, peer, header, *, context=None, wait, timeout=REQUEST_SECONDS):
         with self._lock:
             if self._closed or peer in self._blocked or not self.transport.is_current(peer) or len(self._pending) >= MAX_PENDING:
                 raise ValueError(UNAVAILABLE)
@@ -598,7 +691,7 @@ class RoomExchange:
         try:
             while not pending.event.wait(.05):
                 lifecycle.check()
-                if self._stop.is_set() or time.monotonic() - pending.created > REQUEST_SECONDS:
+                if self._stop.is_set() or time.monotonic() - pending.created > timeout:
                     raise ValueError(UNAVAILABLE)
             lifecycle.check()
             if pending.error or pending.response is None or not self.transport.is_current(peer):
@@ -734,7 +827,7 @@ class RoomExchange:
     def _frame(self, peer, header, payload):
         header = room_wire.message(header, payload)
         kind = header["type"]
-        if kind in {"rooms", "offer", "object-data", "object-refused"}:
+        if kind in {"rooms", "offer", "object-data", "object-refused", "join-response"}:
             self._response(peer, header, payload)
             return
         with self._lock:
@@ -760,6 +853,11 @@ class RoomExchange:
             self._submit(self._send_offer, (peer, header), peer=peer)
         elif kind == "object-request":
             self._submit(self._send_object, (peer, header), peer=peer, object_io=True)
+        elif kind == "join-request":
+            try:
+                self._join_queue.put_nowait((self._send_join, (peer, header), peer, None))
+            except queue.Full:
+                raise ValueError(UNAVAILABLE) from None
 
     def _send_rooms(self, peer, header):
         with self._lock:
@@ -922,6 +1020,11 @@ class RoomExchange:
                     self._offers[identifier] = {"id": identifier, "peer": peer, "roomId": room["id"], "remoteRoomId": header["roomId"],
                                                "remoteOfferId": header["offerId"], "revision": header["revision"], "snapshotId": header["snapshotId"],
                                                "descriptor": descriptor, "active": True, "accepted": False}
+        elif expected["type"] == "join-request":
+            from .room_join_protocol import validate_reply
+            if header != dict(expected, type="join-response"):
+                raise ValueError(INVALID)
+            pending.response = validate_reply(room_wire.loads(payload, maximum=room_wire.MAX_JOIN))
         else:
             common = ("roomId", "revision", "offerId", "objectId")
             if any(header.get(name) != expected[name] for name in common):

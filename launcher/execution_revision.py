@@ -466,6 +466,7 @@ class PreparedRevision:
     _datapack_plan: object = field(default=None, repr=False, compare=False)
     _selected_config_plan: object = field(default=None, repr=False, compare=False)
     _script_plan: object = field(default=None, repr=False, compare=False)
+    _join_plan: object = field(default=None, repr=False, compare=False)
 
     @property
     def manifest(self):
@@ -488,6 +489,11 @@ class PreparedRevision:
     def datapack_inputs(self):
         """Prepared supplier inputs; this does not assert world consumption."""
         return self._datapack_plan is not None
+
+    @property
+    def join_inputs(self):
+        """Private prepared adapter; this is neither admission nor a join receipt."""
+        return self._join_plan
 
     def recheck_mod_sources(self):
         if self._mod_plan is not None:
@@ -527,11 +533,13 @@ class PreparedRevision:
             self._world_plan.verify()
         if self._selected_config_plan is not None:
             self._selected_config_plan.verify()
+        if self._join_plan is not None:
+            self._join_plan.verify()
         lifecycle.check()
 
 
 def prepare(directory, cache, command_builder, *, runtime, classpath_separator=None, environment=None,
-            managed_java=False, mod_capture=None, observe_world=False):
+            managed_java=False, mod_capture=None, observe_world=False, join_context=None, join_required=True):
     """Freeze metadata first, then bind private copies to the command it builds.
 
     directory belongs to execution_lifecycle and may contain its owner.json.
@@ -543,8 +551,13 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         raise ValueError("Некорректный выбор управляемой Java.")
     if type(observe_world) is not bool:
         raise ValueError("Некорректный выбор наблюдения локального мира.")
+    if type(join_required) is not bool:
+        raise ValueError("Некорректный выбор обязательного входа в мир.")
     if mod_capture is not None and not callable(mod_capture):
         raise ValueError("Некорректный источник снимка модов.")
+    if join_context is not None:
+        from . import execution_join_route
+        join_context = execution_join_route.validate_context(join_context)
     runtime = _runtime(runtime)
     environment = os.environ if environment is None else environment
     if not isinstance(environment, Mapping):
@@ -570,6 +583,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
     inputs.mkdir()
     owned = _ordinary(inputs, directory=True)
     record_identity = None
+    join_plan = None
     try:
         rows, main_class, client = _metadata(cache, inputs, runtime)
         initial_rows = list(rows)
@@ -749,6 +763,25 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
                             rows.extend(selected_config_plan.copy())
                             command = selected_config_plan.command
                             extra["selectedConfigurationInputs"] = selected_config_plan.manifest
+        if join_context is not None:
+            if world_plan is None or mod_plan is None:
+                if join_required:
+                    raise _error("этот запуск не поддерживает вход в выбранный мир.")
+            else:
+                # Ordinary host Play may opt in only where the existing frozen
+                # recipe is supported. A requested guest join remains strict;
+                # corruption and I/O errors never take an optional fallback.
+                join_plan = execution_join_route.plan(capability, inputs, command, rows,
+                    context=join_context, world_info=extra["worldObservation"])
+                if (len(rows) + join_plan.file_count > MAX_FILES or sum(row["size"] for row in rows)
+                        + join_plan.byte_count > MAX_TOTAL):
+                    raise _error("адаптер входа в мир превышает лимит ревизии.")
+                if join_plan.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
+                    raise _error("недостаточно места для адаптера входа в мир.")
+                _windows_command(join_plan.command)
+                rows.extend(join_plan.copy())
+                command = join_plan.command
+                extra["worldJoin"] = join_plan.manifest
         run_manifest._validate_paths([row["path"] for row in rows])
         scope = "independent-classpath-and-java" if java_plan is not None else "independent-classpath"
         if mod_plan is not None:
@@ -765,12 +798,14 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         result = PreparedRevision(directory, command, hashlib.sha256(raw).hexdigest(), raw,
                                   (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino),
                                   mod_plan, config_plan, world_plan, datapack_plan,
-                                  selected_config_plan, script_plan)
+                                  selected_config_plan, script_plan, join_plan)
         result.verify()
         return result
     except BaseException:
         # Never touch lifecycle's owner journal or a replaced directory. No
         # destructor/context-exit cleanup exists after a successful preparation.
+        if join_plan is not None:
+            join_plan.abort()
         try:
             if os.path.samestat(owner, _ordinary(directory, directory=True)):
                 if record_identity is not None and os.path.samestat(record_identity, record.lstat()):

@@ -69,6 +69,21 @@ CASES = (
     (RoomJoinAdapterTests, "test_java_fatal_reasons_are_terminal_but_guest_startup_is_recoverable", {
         "fatalReasonsTerminal": True, "fatalReportCannotRecover": True,
         "guestMenuAndSteamStartupRemainRecoverable": True}),
+    (RoomJoinTests, "test_cancel_retries_non_ack_and_revokes_without_a_fresh_ipc_grant", {
+        "nonAckRetried": True, "existingCancelNeedsNoFreshGrant": True,
+        "nativeRevokeAcknowledged": True, "oldAckPreservesNewGeneration": True,
+        "childNotKilled": True}),
+    (RoomJoinTests, "test_cancel_before_admit_tombstones_the_exact_permission_generation", {
+        "cancelBeforeAdmit": True, "generationTombstone": True, "lateAllowDenied": True,
+        "guestConnectAbsent": True, "duplicateCancelIdempotent": True,
+        "wrongGenerationDenied": True, "tombstoneCapacityBounded": True}),
+    (RoomJoinAdapterTests, "test_preopen_stamp_mismatch_retries_only_a_proven_regular_replacement", {
+        "provenReplacementRetried": True, "sameInodeMutationDenied": True,
+        "hardlinkReplacementDenied": True, "immutableDescriptorDenied": True,
+        "oldReceiptDiscarded": True}),
+    (RoomJoinAdapterTests, "test_stale_unlinked_path_stat_requires_a_different_regular_target", {
+        "beforeOpenUnlinkedReceiptRetried": True, "afterReadUnlinkedReceiptRetried": True,
+        "sameTargetCannotProveReplacement": True, "newWholeReportAccepted": True}),
 )
 CHECKS = tuple(name.removeprefix("test_").replace("_", "-") for _case, name, _expected in CASES)
 

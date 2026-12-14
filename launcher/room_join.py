@@ -189,6 +189,20 @@ class RoomJoins:
         identity(join_id)
         try:
             peer_id = peer_steam_id(context.peer)
+            key = context.peer, join_id
+            if operation == "cancel":
+                with self._lock:
+                    existing = self._incoming.get(key)
+                if existing is not None:
+                    permission = existing["permission"]
+                    require(_same_context(permission["context"], context)
+                            and permission_id == permission["generation"]
+                            and existing["peerSteamId"] == peer_id)
+                    self.exchange.check_join_context(context)
+                    # Revoking this already-authorized admission needs no new
+                    # ready report or new permission from the game adapter.
+                    self._revoke_admission(existing)
+                    return reply("revoked", "cancelled")
             selected = self._permission(context)
             if selected is None:
                 return reply("permission-required", "permission-required")
@@ -199,14 +213,23 @@ class RoomJoins:
                 require(permission_id == "0" * 32)
                 return reply("ready", "ready", **common)
             require(permission_id == permission["generation"])
-            key = context.peer, join_id
             with self._lock:
                 attempt = self._incoming.get(key)
                 if attempt is not None:
                     require(attempt["permission"] is permission)
             if operation == "cancel":
-                if attempt is not None:
-                    self._revoke_admission(attempt)
+                with self._lock:
+                    require(permission["active"])
+                    attempt = self._incoming.get(key)
+                    if attempt is not None:
+                        require(attempt["permission"] is permission and attempt["peerSteamId"] == peer_id)
+                    if join_id not in permission["used"]:
+                        require(len(permission["used"]) < 256)
+                        permission["used"].add(join_id)
+                    if attempt is not None:
+                        self._revoke_admission(attempt)
+                # The generation-bound tombstone also denies an admit that
+                # was delayed before publication until after this ACK.
                 return reply("revoked", "cancelled")
             if operation == "admit" and attempt is None:
                 with self._lock:
@@ -342,7 +365,9 @@ class RoomJoins:
         # own completion flag and transient retry, within the admission lifetime.
         if not row.get("remoteCleanupDone"):
             try:
-                self.exchange.join_request(row["context"], row["id"], "cancel", permission_id=row["permissionId"])
+                response = self.exchange.join_request(row["context"], row["id"], "cancel", permission_id=row["permissionId"])
+                if response["state"] != "revoked" or response["reason"] != "cancelled":
+                    raise AdapterUnavailable("waiting")
             except (OSError, ValueError) as error:
                 if self.exchange.transport.is_current(row["context"].peer) and time.monotonic() - row["terminalAt"] < 120:
                     remote_error = error
@@ -371,7 +396,9 @@ class RoomJoins:
                         with self._lock:
                             self._cleanups.pop(key, None)
                             if key[0] == "revoke":
-                                self._incoming.pop((row["permission"]["context"].peer, row["id"]), None)
+                                incoming_key = row["permission"]["context"].peer, row["id"]
+                                if self._incoming.get(incoming_key) is row:
+                                    self._incoming.pop(incoming_key)
                     except lifecycle.OperationCancelled:
                         return
                     except (OSError, ValueError):

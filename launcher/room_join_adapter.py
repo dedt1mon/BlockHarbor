@@ -44,26 +44,44 @@ def admission_id(attempt, alias):
     return hashlib.sha256(("BlockHarborM4Admission/1\0" + attempt + "\0" + alias).encode()).hexdigest()[:32]
 
 
+def _replaced(path, observed, parents):
+    current = run_manifest._ordinary(path, private=True)
+    paths._check_parents(parents)
+    require((observed.st_dev, observed.st_ino) != (current.st_dev, current.st_ino))
+    raise _ReportChanged()
+
+
+def _path_info(path, parents):
+    # lstat can finish on the old, just-unlinked inode during publication.
+    # No bytes from it are accepted: a different ordinary target is required.
+    info = run_manifest._ordinary(path)
+    if info.st_nlink == 0:
+        _replaced(path, info, parents)
+    require(info.st_nlink == 1)
+    return info
+
+
 def _read_once(path, maximum):
     parents = paths._parents(path)
-    before = run_manifest._ordinary(path, private=True)
+    before = _path_info(path, parents)
     require(before.st_size <= maximum)
     with _report_reader(path) as stream:
         opened = os.fstat(stream.fileno())
         require(stat.S_ISREG(opened.st_mode) and opened.st_nlink in {0, 1}
                 and not getattr(opened, "st_file_attributes", 0) & 0x400)
         if opened.st_nlink == 0:
-            current = run_manifest._ordinary(path, private=True)
-            paths._check_parents(parents)
-            require((opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino))
-            raise _ReportChanged()
+            _replaced(path, opened, parents)
         if (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
             paths._check_parents(parents)
             raise _ReportChanged()
-        require(run_manifest._stamp(opened, cross_api=True) == run_manifest._stamp(before, cross_api=True))
+        if run_manifest._stamp(opened, cross_api=True) != run_manifest._stamp(before, cross_api=True):
+            # Atomic publication can reuse an inode between lstat and open.
+            # Same-inode mutation still fails unless the current path proves
+            # another complete replacement; the old read is always discarded.
+            _replaced(path, opened, parents)
         raw = stream.read(before.st_size + 1)
         closed = os.fstat(stream.fileno())
-    after = run_manifest._ordinary(path, private=True)
+    after = _path_info(path, parents)
     paths._check_parents(parents)
     # Atomic replacement unlinks the still-open old inode on POSIX, changing
     # its ctime/link count. Discard that complete read before treating an

@@ -271,13 +271,131 @@ class RoomJoinTests(unittest.TestCase):
             identifier = f"{index + 1:032x}"
             response = f.guest.join_request(context, identifier, "admit", permission_id=permission)
             self.assertEqual(response["state"], "ready", response)
-            f.guest.join_request(context, identifier, "cancel", permission_id=permission)
-            f.wait(lambda: not any(row["id"] == identifier for row in f.hj._incoming.values()))
+            cancelled = f.guest.join_request(context, identifier, "cancel", permission_id=permission)
+            self.assertEqual((cancelled["state"], cancelled["reason"]), ("revoked", "cancelled"))
+            try:
+                f.wait(lambda: not any(row["id"] == identifier for row in f.hj._incoming.values()))
+            except AssertionError:
+                selected = f.hj._permissions[f.offer]
+                bridge = selected["bridge"]
+                self.fail("Retirement did not receive its native ACK: " + repr({
+                    "attempt": index + 1, "permissionActive": selected["active"],
+                    "closedReason": bridge._closed_reason, "submitted": bridge._submitted,
+                    "ack": bridge._snapshot["commandSequence"] if bridge._snapshot else None,
+                    "childExit": f.host_game.poll(), "ipcFailures": f.ipc_failures[-3:]}))
         response = f.guest.join_request(context, identifier, "admit", permission_id=permission)
         self.assertEqual(response["state"], "unavailable")
         self.assertEqual(f.hj._incoming, {})
         self.assertEqual(len(f.hj._permissions[f.offer]["used"]), 65)
         self.evidence = {"completedAttempts": 65, "activeAttempts": 0, "consumedAttemptReplayDenied": True}
+
+    def test_cancel_retries_non_ack_and_revokes_without_a_fresh_ipc_grant(self):
+        f = self.fixture()
+        identifier, child = f.ready_attempt()
+        incoming = next(row for row in f.hj._incoming.values() if row["id"] == identifier)
+        host_bridge = incoming["permission"]["bridge"]
+        handler, permission = f.host._join_handler, f.hj._permission
+        local = threading.local()
+        calls, fresh_grants = [], []
+        retry_entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        def guarded_permission(context):
+            if getattr(local, "cancel", False):
+                fresh_grants.append(True)
+                raise room_join_adapter.AdapterUnavailable("waiting")
+            return permission(context)
+        def cancellation(context, join_id, operation, generation):
+            if operation != "cancel":
+                return handler(context, join_id, operation, generation)
+            calls.append(True)
+            if len(calls) == 1:
+                return room_join_protocol.reply("unavailable", "waiting")
+            retry_entered.set()
+            self.assertTrue(release.wait(3))
+            local.cancel = True
+            try:
+                return handler(context, join_id, operation, generation)
+            finally:
+                local.cancel = False
+        with patch.object(f.host, "_join_handler", new=cancellation), \
+                patch.object(f.hj, "_permission", side_effect=guarded_permission):
+            try:
+                f.call("roomJoinCancel", joinId=identifier)
+                self.assertTrue(retry_entered.wait(3))
+                row = f.gj._joins[identifier]
+                self.assertTrue(row["localCleanupDone"])
+                self.assertFalse(row["remoteCleanupDone"])
+                self.assertIn(("cancel", identifier), f.gj._cleanups)
+                self.assertFalse(incoming["revoked"])
+            finally:
+                release.set()
+            f.wait(lambda: ("cancel", identifier) not in f.gj._cleanups)
+            f.wait(lambda: not any(row["id"] == identifier for row in f.hj._incoming.values()))
+        self.assertEqual(fresh_grants, [])
+        self.assertTrue(f.gj._joins[identifier]["remoteCleanupDone"])
+        self.assertEqual(next(row for row in host_bridge.read()["grants"] if row["id"] == identifier)["state"], "revoked")
+        self.assertIsNone(child.poll())
+        # A late old-generation cleanup may still hold this retired row. Its
+        # ACK cannot remove a replacement belonging to a newer generation.
+        replacement = dict(incoming, permission=dict(incoming["permission"], generation="9" * 32))
+        key = incoming["permission"]["context"].peer, identifier
+        with f.hj._lock:
+            f.hj._incoming[key] = replacement
+            f.hj._revoke_admission(incoming)
+        cleanup_key = "revoke", incoming["permission"]["generation"], identifier
+        f.wait(lambda: cleanup_key not in f.hj._cleanups)
+        self.assertIs(f.hj._incoming[key], replacement)
+        with f.hj._lock:
+            f.hj._incoming.pop(key)
+        self.evidence = {"nonAckRetried": True, "existingCancelNeedsNoFreshGrant": True,
+                         "nativeRevokeAcknowledged": True, "oldAckPreservesNewGeneration": True,
+                         "childNotKilled": True}
+
+    def test_cancel_before_admit_tombstones_the_exact_permission_generation(self):
+        f = self.fixture()
+        f.grant()
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        original = f.guest.join_request
+        def delayed(context, join_id, operation, **kwargs):
+            if operation == "admit":
+                entered.set()
+                self.assertTrue(release.wait(3))
+            return original(context, join_id, operation, **kwargs)
+        with patch.object(f.guest, "join_request", side_effect=delayed):
+            ack = f.start()
+            identifier = ack["itemId"]
+            try:
+                self.assertTrue(entered.wait(3))
+                f.call("roomJoinCancel", joinId=identifier)
+                f.wait(lambda: f.gj._joins[identifier].get("remoteCleanupDone"))
+                permission = f.hj._permissions[f.offer]
+                self.assertIn(identifier, permission["used"])
+                self.assertFalse(any(row["id"] == identifier for row in f.hj._incoming.values()))
+            finally:
+                release.set()
+            f.wait(lambda: ("admit", identifier) not in f.gj._queued)
+        row = f.gj._joins[identifier]
+        self.assertEqual(row["phase"], "cancelled")
+        self.assertFalse(any(item["id"] == identifier for item in permission["bridge"].read()["grants"]))
+        self.assertIsNone(f.gj.adapters.get(row["runId"]).read()["guest"])
+        reply = original(row["context"], identifier, "cancel", permission_id=row["permissionId"])
+        self.assertEqual((reply["state"], reply["reason"]), ("revoked", "cancelled"))
+        self.assertEqual(len(permission["used"]), 1)
+        unseen = "8" * 32
+        reply = original(row["context"], unseen, "cancel", permission_id="0" * 32)
+        self.assertEqual(reply["state"], "unavailable")
+        self.assertNotIn(unseen, permission["used"])
+        with f.hj._lock:
+            permission["used"].update(f"{1000 + index:032x}" for index in range(255))
+        reply = original(row["context"], unseen, "cancel", permission_id=row["permissionId"])
+        self.assertEqual(reply["state"], "unavailable")
+        self.assertEqual(len(permission["used"]), 256)
+        self.assertNotIn(unseen, permission["used"])
+        self.evidence = {"cancelBeforeAdmit": True, "generationTombstone": True,
+                         "lateAllowDenied": True, "guestConnectAbsent": True,
+                         "duplicateCancelIdempotent": True, "wrongGenerationDenied": True,
+                         "tombstoneCapacityBounded": True}
 
     def test_custom_java_preserves_ordinary_play_but_rejects_required_join(self):
         f = self.fixture()
@@ -487,6 +605,115 @@ class RoomJoinAdapterTests(unittest.TestCase):
             self.assertEqual(len(reads), 2)
         self.evidence = {"replaceAfterOpenRetried": True, "replaceDuringReadRetried": True,
                          "newWholeReportAccepted": True, "oldUnlinkedInodeDiscarded": True}
+
+    def test_preopen_stamp_mismatch_retries_only_a_proven_regular_replacement(self):
+        original_reader, original_fstat = room_join_adapter._report_reader, os.fstat
+        for mode in ("replacement", "same-inode", "hardlink", "descriptor"):
+            with self.subTest(mode=mode):
+                directory = self.root / mode
+                directory.mkdir()
+                target, temporary = directory / "status.json", directory / "replacement.tmp"
+                target.write_bytes(b"old whole report")
+                temporary.write_bytes(b"new whole report")
+                if mode == "hardlink":
+                    os.link(temporary, directory / "second-link")
+                openings, byte_reads, published = [], [], []
+                @contextmanager
+                def receipt_order(path):
+                    openings.append(True)
+                    attempt = len(openings)
+                    if attempt == 1:
+                        # Produce a genuine changed same-inode stamp before
+                        # opening, then schedule publication after the actual
+                        # opened-stat receipt. No old bytes may be accepted.
+                        before = path.stat()
+                        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+                    with original_reader(path) as stream:
+                        descriptor = stream.fileno()
+                        class TrackedRead:
+                            def fileno(self):
+                                return descriptor
+                            def read(self, size):
+                                byte_reads.append(attempt)
+                                return stream.read(size)
+                        if attempt != 1:
+                            yield TrackedRead()
+                            return
+                        observed = []
+                        def opened_info(fd):
+                            info = original_fstat(fd)
+                            if fd == descriptor and not observed:
+                                observed.append(True)
+                                self.assertEqual(info.st_nlink, 1)
+                                self.assertEqual((info.st_dev, info.st_ino), (before.st_dev, before.st_ino))
+                                self.assertNotEqual(info.st_mtime_ns, before.st_mtime_ns)
+                                if mode != "same-inode":
+                                    sessions._replace_record(temporary, target)
+                                    published.append(True)
+                            return info
+                        with patch.object(room_join_adapter.os, "fstat", side_effect=opened_info):
+                            yield TrackedRead()
+                with patch.object(room_join_adapter, "_report_reader", new=receipt_order):
+                    if mode == "replacement":
+                        self.assertEqual(room_join_adapter._read(target, 1024, mutable=True), b"new whole report")
+                        self.assertEqual(len(openings), 2)
+                        self.assertEqual(byte_reads, [2])
+                    else:
+                        with self.assertRaises(ValueError) as denied:
+                            room_join_adapter._read(target, 1024, mutable=mode != "descriptor")
+                        if mode == "descriptor":
+                            self.assertEqual(str(denied.exception), "Immutable join descriptor changed")
+                        self.assertEqual(len(openings), 1)
+                        self.assertEqual(byte_reads, [])
+                self.assertEqual(published, [] if mode == "same-inode" else [True])
+        self.evidence = {"provenReplacementRetried": True, "sameInodeMutationDenied": True,
+                         "hardlinkReplacementDenied": True, "immutableDescriptorDenied": True,
+                         "oldReceiptDiscarded": True}
+
+    def test_stale_unlinked_path_stat_requires_a_different_regular_target(self):
+        from types import SimpleNamespace
+        original_lstat, original_read_once = Path.lstat, room_join_adapter._read_once
+        for moment in ("before-open", "after-read", "same-target"):
+            with self.subTest(moment=moment):
+                directory = self.root / moment
+                directory.mkdir()
+                target, temporary = directory / "status.json", directory / "replacement.tmp"
+                target.write_bytes(b"old whole report")
+                temporary.write_bytes(b"new whole report")
+                observations, published = [], []
+                trigger = 2 if moment == "after-read" else 1
+                def stale_receipt(path, *args, **kwargs):
+                    info = original_lstat(path, *args, **kwargs)
+                    if path != target:
+                        return info
+                    observations.append(True)
+                    if len(observations) != trigger:
+                        return info
+                    if moment != "same-target":
+                        # Hold the old snapshot while publishing an ordinary
+                        # replacement. The controlled zero-link receipt also
+                        # covers NT filesystems which expose pending deletion
+                        # differently; current target identity remains real.
+                        with sessions._record_reader(target) as held:
+                            sessions._replace_record(temporary, target)
+                            info = os.fstat(held.fileno())
+                        published.append(True)
+                    fields = {name: getattr(info, name) for name in (
+                        "st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")}
+                    fields["st_file_attributes"] = getattr(info, "st_file_attributes", 0)
+                    return SimpleNamespace(**fields, st_nlink=0)
+                with patch.object(Path, "lstat", new=stale_receipt), \
+                        patch.object(room_join_adapter, "_read_once", wraps=original_read_once) as attempts:
+                    if moment == "same-target":
+                        with self.assertRaises(ValueError):
+                            room_join_adapter._read(target, 1024, mutable=True)
+                        self.assertEqual(attempts.call_count, 1)
+                    else:
+                        self.assertEqual(room_join_adapter._read(target, 1024, mutable=True), b"new whole report")
+                        self.assertEqual(attempts.call_count, 2)
+                self.assertEqual(published, [] if moment == "same-target" else [True])
+        self.evidence = {"beforeOpenUnlinkedReceiptRetried": True, "afterReadUnlinkedReceiptRetried": True,
+                         "sameTargetCannotProveReplacement": True, "newWholeReportAccepted": True}
 
     def test_java_fatal_reasons_are_terminal_but_guest_startup_is_recoverable(self):
         fatal = ("adapter-unavailable", "join-failed")

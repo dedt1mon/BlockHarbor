@@ -31,7 +31,8 @@ class SteamRoomRuntimeVerifierTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        # Windows TEMP may use an alias; canonicalize only our owned test root.
+        self.root = Path(self.temporary.name).resolve()
         for name, raw in self.originals.items():
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -16,7 +16,8 @@ class RoomExchangeVerifierTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with tempfile.TemporaryDirectory(prefix="m3-verifier-test-") as work:
-            cls.value = verifier.fixture.exercise(Path(work))
+            # Windows TEMP may use an alias; canonicalize only our owned test root.
+            cls.value = verifier.fixture.exercise(Path(work).resolve())
         verifier._result(cls.value)
 
     def check_mutations(self, mutations):

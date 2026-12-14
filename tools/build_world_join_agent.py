@@ -38,7 +38,7 @@ def sources(root=ROOT):
 def source_hashes(root=ROOT):
     root = Path(root)
     files = [*sources(root), *sorted((root / "java/world_join_agent/test").rglob("*.java")),
-             root / "tools/build_world_join_agent.py", root / "tools/verify_world_join_agent.py", root / "LICENSE"]
+             root / "tools/build_world_join_agent.py", root / "tools/verify_world_join_agent.py", root / "tools/verify_room_appearance_agent.py", root / "LICENSE"]
     if any(path.is_symlink() or not path.is_file() for path in files):
         raise ValueError("Missing or redirected join adapter source")
     return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}

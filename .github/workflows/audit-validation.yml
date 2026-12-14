@@ -56,6 +56,9 @@ jobs:
       - name: Rebuild the world-join adapter and verify the exact e4steam consumer hooks
         timeout-minutes: 4
         run: python -u tools/verify_world_join_agent.py --output artifacts/world-join-agent/report.json
+      - name: Verify the private Quick Skin appearance adapter and genuine consumer contracts
+        timeout-minutes: 4
+        run: python -u tools/verify_room_appearance_agent.py --output artifacts/room-appearance-agent/report.json
       - name: Rebuild the owned selected-script agent and verify strict consumer contracts
         run: python -u tools/verify_execution_script_agent.py --output artifacts/execution-script-agent.json
       - name: Rebuild the owned datapack-route agent from source with the pinned JDK
@@ -111,6 +114,9 @@ jobs:
       - name: Verify exact world admission and guarded guest join in owned processes
         timeout-minutes: 3
         run: python -u tools/verify_room_join.py --output artifacts/room-join/report.json
+      - name: Verify per-window appearance and authorized room delivery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_appearance.py --output artifacts/room-appearance/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -193,6 +199,13 @@ jobs:
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_room_join_ui.py --browser "$bh_browser" --output artifacts/room-join-ui
+      - name: Per-window appearance UI and explicit room sharing
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_room_appearance_ui.py --browser "$bh_browser" --output artifacts/room-appearance-ui
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -210,6 +223,7 @@ jobs:
             artifacts/run-snapshots-ui
             artifacts/room-exchange-ui
             artifacts/room-join-ui
+            artifacts/room-appearance-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/execution-mod-agent-source.json
@@ -234,6 +248,8 @@ jobs:
             artifacts/room-exchange/report.json
             artifacts/room-join/report.json
             artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -284,6 +300,9 @@ jobs:
       - name: Rebuild the world-join adapter and verify the exact e4steam consumer hooks
         timeout-minutes: 4
         run: python -u tools/verify_world_join_agent.py --output artifacts/world-join-agent/report.json
+      - name: Verify the private Quick Skin appearance adapter and genuine consumer contracts
+        timeout-minutes: 4
+        run: python -u tools/verify_room_appearance_agent.py --output artifacts/room-appearance-agent/report.json
       - name: Rebuild the owned selected-script agent and verify strict consumer contracts
         run: python -u tools/verify_execution_script_agent.py --output artifacts/execution-script-agent.json
       - name: Rebuild the owned datapack-route agent on the pinned Windows JDK
@@ -345,6 +364,9 @@ jobs:
       - name: Verify exact world admission and guarded guest join in owned processes
         timeout-minutes: 3
         run: python -u tools/verify_room_join.py --output artifacts/room-join/report.json
+      - name: Verify per-window appearance and authorized room delivery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_appearance.py --output artifacts/room-appearance/report.json
       - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -375,6 +397,8 @@ jobs:
             artifacts/room-exchange/report.json
             artifacts/room-join/report.json
             artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
             artifacts/steam-room-runtime/report.json
           if-no-files-found: ignore
           retention-days: 14
@@ -493,6 +517,8 @@ jobs:
           Copy-Item artifacts/room-exchange/report.json (Join-Path $devArtifact 'room-exchange.json')
           Copy-Item artifacts/room-join/report.json (Join-Path $devArtifact 'room-join.json')
           Copy-Item artifacts/world-join-agent/report.json (Join-Path $devArtifact 'world-join-agent.json')
+          Copy-Item artifacts/room-appearance-agent/report.json (Join-Path $devArtifact 'room-appearance-agent.json')
+          Copy-Item artifacts/room-appearance/report.json (Join-Path $devArtifact 'room-appearance.json')
           Copy-Item artifacts/steam-room-runtime/report.json (Join-Path $devArtifact 'steam-room-runtime.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
@@ -580,6 +606,7 @@ jobs:
           Подготовка гостя M2: run-guest-preparation.json. Настоящие маршруты приложения связывают поиск, CAS/местные файлы/явное согласие на каталог, независимую копию, native Windows публикацию, завершение процесса и восстановление, повторную проверку и запуск. Ответы поставщиков, Java discovery и дочерний Python-процесс контролируемые; GameMain, мир и приёмка на двух ПК остаются NOT_RUN. Личный выбор файлов не переписывается.
           Основа обмена M3: room-exchange.json. Два принадлежащих стенду Python-процесса проверяют адресное разрешение, бинарную передачу, прерывание, продолжение, проверенный CAS и передачу состава в M2; третий свежий процесс проверяет сохранение готовой цели без транспорта. Личности и наблюдение источника контролируемые. Steam, Minecraft GameMain и двух-ПК приёмка остаются NOT_RUN.
           M4: room-join.json и world-join-agent.json проверяют точный запрос, отдельное разрешение, запуск и исходники адаптера. Контролируемые процессы и игровые consumer hooks не заменяют реальную приёмку двух Steam-клиентов; фактический вход учитывается отдельным игровым подтверждением.
+          M5: room-appearance.json и room-appearance-agent.json проверяют основной и сессионный выбор, привязку игрока M4, разрешённую доставку PNG, ревизии и собственный адаптер точного Quick Skin. Игровой ACK относится к вызову consumer на потоке клиента; GameMain, отображение на GPU и видимость у второго настоящего игрока требуют отдельной приёмки.
           Нативный компонент M3: steam-room-runtime.json. Проверены точные исходники и файлы, SDK 1.65 и загрузка настоящего Windows x64 EXE с DLL. Эта проверка не вызывает SteamAPI_Init; вход Steam и обмен двух клиентов требуют отдельной пользовательской приёмки. В приложении подключение запускается явной кнопкой в панели комнат.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
@@ -616,6 +643,8 @@ jobs:
             artifacts/room-exchange/report.json
             artifacts/room-join/report.json
             artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
             artifacts/steam-room-runtime/report.json
           if-no-files-found: ignore
           retention-days: 14
@@ -703,6 +732,15 @@ jobs:
           if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
           python tools/smoke_room_join_ui.py --browser $bhBrowser --output artifacts/room-join-ui
           if ($LASTEXITCODE -ne 0) { throw 'Exact world join UI checks failed' }
+      - name: Per-window appearance UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_room_appearance_ui.py --browser $bhBrowser --output artifacts/room-appearance-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Per-window appearance UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -746,11 +784,14 @@ jobs:
             artifacts/room-exchange/report.json
             artifacts/room-join/report.json
             artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
             artifacts/steam-room-runtime/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
             artifacts/room-exchange-ui
             artifacts/room-join-ui
+            artifacts/room-appearance-ui
             artifacts/go-*-windows.jsonl
             artifacts/windows-release-smoke
             artifacts/windows-desktop

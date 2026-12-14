@@ -45,6 +45,8 @@ MINECRAFT_MEMBER_PINS = (
     ("net.minecraft.network.Connection", "isMemoryConnection", "method", "()Z", "e0d221cdc960474912e5951939e2603695d3e87f7beeedd33d204f33326285f8"),
     ("net.minecraft.util.thread.BlockableEventLoop", "execute", "method", "(Ljava/lang/Runnable;)V", "0e38c5521049726bae547792b258e053402159238630020a908ebb54d424201e"),
     ("net.minecraft.util.thread.BlockableEventLoop", "isSameThread", "method", "()Z", "0e38c5521049726bae547792b258e053402159238630020a908ebb54d424201e"),
+    ("net.minecraft.world.entity.Entity", "getUUID", "method", "()Ljava/util/UUID;", "de2b58e3d3e9976c2ca74c7142f8ff27ef613cbfda9010df36606555e374fee5"),
+    ("net.minecraft.world.entity.player.Player", "getScoreboardName", "method", "()Ljava/lang/String;", "cf857b1a2a716131f78eadec2ee5be22167e3dcf648ee42e2036edc1935edab5"),
 )
 PRIVACY_EVIDENCE = {
     "status": "passed", "classes": [
@@ -450,6 +452,8 @@ def _minecraft_contract(client, mapping):
         ("net.minecraft.network.Connection", "isMemoryConnection", (), "boolean"),
         ("net.minecraft.util.thread.BlockableEventLoop", "execute", ("java.lang.Runnable",), "void"),
         ("net.minecraft.util.thread.BlockableEventLoop", "isSameThread", (), "boolean"),
+        ("net.minecraft.world.entity.Entity", "getUUID", (), "java.util.UUID"),
+        ("net.minecraft.world.entity.player.Player", "getScoreboardName", (), "java.lang.String"),
     ]
     checked = []
     with zipfile.ZipFile(client) as archive:

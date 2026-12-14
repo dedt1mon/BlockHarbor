@@ -232,11 +232,13 @@ def _execution_content(revision):
     from . import execution_selected_config_route as configs, execution_datapack_route as packs
     from . import execution_script_route as scripts, run_manifest
     from . import execution_join_route as joins
+    from . import execution_appearance_route as appearance
 
     required = {"format", "scope", "runtime", "shareable", "compatibility", "coverage", "mainClass", "classpath",
                 "logging", "files", "modulePath", "libraryDirectory", "loaderInputs", "javaRuntime", "modInputs",
                 "worldObservation", "selectedScriptPolicy"}
-    optional = {"configurationInputs", "selectedConfigurationInputs", "selectedScriptInputs", "datapackInputs", "worldJoin"}
+    optional = {"configurationInputs", "selectedConfigurationInputs", "selectedScriptInputs", "datapackInputs",
+                "worldJoin", "roomAppearance"}
     _require(isinstance(revision, dict) and required <= set(revision) <= required | optional)
     _require(revision["format"] == revisions.FORMAT and revision["scope"] == "independent-classpath-java-and-mods"
              and revision["runtime"] == neoforge.RUNTIME and revision["mainClass"] == neoforge.MAIN_CLASS
@@ -259,6 +261,7 @@ def _execution_content(revision):
         "script-route-config": (scripts.CONFIG, "generated/script-route.conf", "selectedScriptInputs"),
         "datapack-route-config": (packs.CONFIG, "generated/datapack-route.conf", "datapackInputs"),
         "world-join-config": (joins.CONFIG, joins.CONFIG_SOURCE, "worldJoin"),
+        "room-appearance-config": (appearance.CONFIG, appearance.CONFIG_SOURCE, "roomAppearance"),
     }
     kinds = {"version-metadata", "client", "library", "logging-config", "java-runtime", "mod", "mod-adapter",
              "initial-config-seed", "config-adapter", "world-observer-agent", "world-resource-sources",
@@ -355,6 +358,15 @@ def _execution_content(revision):
             if key not in _IDENTITY | {"nonce", "expectedSteamId", "descriptorSha256"}}
     else:
         _require(not any(row["kind"] == "world-join-agent" for row in rows))
+    if "roomAppearance" in revision:
+        look = appearance.validate_info(revision["roomAppearance"])
+        _require("worldJoin" in revision and all(look[key] == w[key] for key in _IDENTITY))
+        member(look["configuration"], kind="room-appearance-config", digest=look["descriptorSha256"])
+        member(look["quickSkin"], kind="mod", digest=look["quickSkinSha256"])
+        # A skin/session choice does not change gameplay compatibility. The
+        # producer bytes, adapter and recipe still remain exact inputs.
+        result["roomAppearance"] = {key: value for key, value in look.items()
+            if key not in _IDENTITY | {"nonce", "sessionId", "descriptorSha256"}}
     _script_inventory(revision["selectedScriptPolicy"])
 
     if "configurationInputs" in revision:

@@ -6,6 +6,8 @@ and admissions are ephemeral; no reconnect, restart or new world revives them.
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass, field
+import hashlib
 import platform
 import queue
 import secrets
@@ -47,6 +49,31 @@ def _reason(error, fallback="room-unavailable"):
 
 def _same_context(a, b):
     return a.entry is b.entry and a.peer is b.peer and a.snapshot_id == b.snapshot_id and a.kind == b.kind
+
+
+@dataclass(frozen=True, eq=False)
+class AppearanceMembership:
+    """An ephemeral observed admission, never reconstructed from wire values."""
+    service: object = field(repr=False)
+    kind: str
+    context: object = field(repr=False)
+    bridge: object = field(repr=False)
+    actor: object = field(repr=False)
+    join_id: str
+    permission_id: str
+    admission_id: str
+    host_run_id: str | None
+    host_session: str
+    world_session_id: str
+    game_profile: dict
+    local_player: dict
+
+    @property
+    def member_id(self):
+        return hashlib.sha256(("BlockHarborM5Member/1\0" + self.permission_id + "\0" + self.join_id).encode()).hexdigest()[:32]
+
+    def check(self):
+        return self.service.check_appearance_membership(self)
 
 
 class RoomJoins:
@@ -136,6 +163,85 @@ class RoomJoins:
         for join_id in affected:
             self._finish(join_id, "disconnected", "process-ended")
         self.adapters.discard(run_id)
+
+    def appearance_host(self, context, header):
+        """The server-observed GameProfile is authoritative for this Steam peer."""
+        from .room_appearance_protocol import game_profile
+        selected = self._permission(context)
+        if selected is None:
+            raise AdapterUnavailable("permission-required")
+        permission, report = selected
+        if report.get("localPlayer") is None:
+            raise AdapterUnavailable("permission-required")
+        with self._lock:
+            attempt = self._incoming.get((context.peer, header["joinId"]))
+            require(attempt is not None and attempt["permission"] is permission and not attempt["revoked"]
+                    and permission["active"] and header["permissionId"] == permission["generation"]
+                    and header["worldSessionId"] == permission["worldSessionId"]
+                    and header["admissionId"] == attempt["admissionId"])
+        receipt = next((item for item in report["grants"] if item["id"] == attempt["id"]), None)
+        require(receipt is not None and receipt["state"] == "joined"
+                and receipt["admissionId"] == attempt["admissionId"]
+                and receipt["worldSessionId"] == permission["worldSessionId"]
+                and receipt["peerSteamId"] == attempt["peerSteamId"] == peer_steam_id(context.peer))
+        observed = game_profile(receipt.get("gameProfile"))
+        local = game_profile(report["localPlayer"])
+        return AppearanceMembership(self, "host", context, permission["bridge"], attempt, attempt["id"],
+            permission["generation"], attempt["admissionId"], permission["bridge"].info["runId"],
+            permission["hostSession"], permission["worldSessionId"], observed, local)
+
+    def appearance_hosts(self, run_id):
+        """Fresh joined peers for one actual host JVM; M3 room IDs differ."""
+        with self._lock:
+            attempts = [row for row in self._incoming.values() if not row["revoked"]
+                        and row["permission"]["bridge"].info["runId"] == run_id]
+        result = []
+        for attempt in attempts:
+            permission = attempt["permission"]
+            try:
+                result.append(self.appearance_host(permission["context"], {"joinId": attempt["id"],
+                    "permissionId": permission["generation"], "admissionId": attempt["admissionId"],
+                    "worldSessionId": permission["worldSessionId"]}))
+            except (OSError, ValueError):
+                continue
+        return result
+
+    def appearance_guest(self, run_id):
+        from .room_appearance_protocol import game_profile
+        with self._lock:
+            rows = [row for row in self._joins.values() if row["runId"] == run_id and row["phase"] == "joined" and row["gameJoined"]]
+            require(len(rows) == 1)
+            row = rows[0]
+            now = time.monotonic()
+            require(now - row["lastCheck"] <= 5 and now - row.get("observed", 0) <= 5
+                    and row["hostReply"] is not None and row["hostReply"]["state"] == "joined"
+                    and row["hostReply"]["admissionId"] == row["admissionId"])
+        self.exchange.check_join_context(row["context"])
+        require(self.exchange.transport.local_identity() == row["steamId"])
+        bridge = self.adapters.get(run_id)
+        report = bridge.read()
+        guest = report["guest"]
+        require(guest is not None and guest["state"] == "joined" and guest["id"] == row["id"]
+                and guest["worldSessionId"] == row["worldSessionId"] and guest["admissionId"] == row["admissionId"]
+                and guest["hostSteamId"] == peer_steam_id(row["context"].peer))
+        local = game_profile(report.get("localPlayer"))
+        return AppearanceMembership(self, "guest", row["context"], bridge, row, row["id"], row["permissionId"],
+            row["admissionId"], None, row["hostSession"], row["worldSessionId"], local, local)
+
+    def check_appearance_membership(self, membership):
+        require(isinstance(membership, AppearanceMembership) and membership.service is self and not self._stop.is_set())
+        if membership.kind == "host":
+            current = self.appearance_host(membership.context, {"joinId": membership.join_id,
+                "permissionId": membership.permission_id, "admissionId": membership.admission_id,
+                "worldSessionId": membership.world_session_id})
+        else:
+            current = self.appearance_guest(membership.bridge.info["runId"])
+        require(current.actor is membership.actor and current.bridge is membership.bridge
+                and _same_context(current.context, membership.context)
+                and current.permission_id == membership.permission_id and current.admission_id == membership.admission_id
+                and current.host_session == membership.host_session and current.world_session_id == membership.world_session_id
+                and current.game_profile == membership.game_profile and current.local_player == membership.local_player)
+        return current
 
     def grant(self, offer_id, revision):
         require(self.capability["supported"])

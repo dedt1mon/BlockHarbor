@@ -163,6 +163,7 @@ ROOM_EXCHANGE_ACTIONS = frozenset({
     "roomExchangeCancel", "roomExchangeSearch", "roomExchangePrepare",
 })
 ROOM_JOIN_ACTIONS = frozenset({"roomJoinRefresh", "roomJoinGrant", "roomJoinRevoke", "roomJoinStart", "roomJoinCancel"})
+ROOM_APPEARANCE_ACTIONS = frozenset({"roomAppearanceRefresh", "roomAppearanceSelect", "roomAppearanceSharing", "roomAppearanceMakeMain"})
 
 
 class App:
@@ -241,6 +242,7 @@ class App:
         self.room_candidate_search = None  # A separate authority for an accepted remote target.
         self.room_exchange = None
         self.room_join = None
+        self.room_appearance = None
         self.room_exchange_lock = threading.RLock()
         self.snapshot_copies = None
         self.snapshot_preparation = None
@@ -475,6 +477,9 @@ class App:
                 cleanup(downloads.close)
             room_exchange = getattr(self, "room_exchange", None)
             room_join = getattr(self, "room_join", None)
+            room_appearance = getattr(self, "room_appearance", None)
+            if room_appearance is not None:
+                cleanup(lambda: room_appearance.close(timeout=remaining(0.5)))
             if room_join is not None:
                 cleanup(lambda: room_join.close(timeout=remaining(0.5)))
             if room_exchange is not None:
@@ -781,6 +786,7 @@ class App:
             **({"runGuestPreparations": job["runGuestPreparations"]} if "runGuestPreparations" in job else {}),
             **({"roomExchange": job["roomExchange"]} if "roomExchange" in job else {}),
             **({"roomJoin": job["roomJoin"]} if "roomJoin" in job else {}),
+            **({"roomAppearance": job["roomAppearance"]} if "roomAppearance" in job else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -922,6 +928,8 @@ class App:
             self.coordinator.attach(run_id, process)
             if self.room_join is not None and not prism:
                 self.room_join.attach(run_id, process, self.coordinator.claims.get(run_id, {}).get("process"))
+            if self.room_appearance is not None and not prism:
+                self.room_appearance.attach(run_id)
             if self.run_snapshots is not None:
                 self.run_snapshots.attach(
                     run_id, profile["id"], slot,
@@ -997,6 +1005,8 @@ class App:
                 except (OSError, ValueError, sqlite3.Error):
                     pass  # Always finish process cleanup even if the journal is unavailable.
             self.coordinator.release(run_id)
+            if self.room_appearance is not None:
+                self.room_appearance.process_ended(run_id)
             if self.room_join is not None:
                 self.room_join.process_ended(run_id)
             if self.run_snapshots is not None:
@@ -1227,6 +1237,12 @@ class App:
                 raise
             except (OSError, ValueError, sqlite3.Error):
                 snapshot["roomJoin"] = None
+            try:
+                snapshot["roomAppearance"] = self.room_appearance_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                snapshot["roomAppearance"] = None
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1800,6 +1816,50 @@ class App:
     def room_join_state(self):
         return self.room_join_service().cached_state()
 
+    def room_appearance_service(self):
+        if self.run_snapshots is None:
+            raise ValueError("Внешность отдельного окна доступна в development-сборке.")
+        with self.room_exchange_lock:
+            if self.room_appearance is None:
+                from launcher.room_appearance import RoomAppearance
+                joins = self.room_join_service()
+                if not callable(getattr(joins.exchange, "set_appearance_handler", None)):
+                    raise ValueError("Адаптер внешности комнаты недоступен.")
+                self.room_appearance = RoomAppearance(self.store, joins)
+            return self.room_appearance
+
+    def room_appearance_state(self):
+        return self.room_appearance_service().cached_state()
+
+    def room_appearance_action(self, action, params):
+        from launcher.room_appearance_protocol import identity, keys, number, require
+        self.scope.check()
+        common = {"runId", "appearanceSessionId", "expectedRevision"}
+        fields = {"roomAppearanceRefresh": set(),
+                  "roomAppearanceSelect": common | {"skinId", "expectedMainRevision"},
+                  "roomAppearanceSharing": common | {"sharing"},
+                  "roomAppearanceMakeMain": common | {"expectedMainRevision"}}.get(action)
+        require(fields is not None)
+        keys(params, fields)
+        if action != "roomAppearanceRefresh":
+            self.require_mutations_allowed()
+            for name in ("runId", "appearanceSessionId"):
+                identity(params[name])
+            number(params["expectedRevision"], 1)
+        service = self.room_appearance_service()
+        if action == "roomAppearanceRefresh":
+            service.refresh()
+        else:
+            arguments = (params["runId"], params["appearanceSessionId"], params["expectedRevision"])
+            if action == "roomAppearanceSelect":
+                service.select(*arguments, params["skinId"], params["expectedMainRevision"])
+            elif action == "roomAppearanceSharing":
+                service.sharing(*arguments, params["sharing"])
+            else:
+                service.make_main(*arguments, params["expectedMainRevision"])
+                self.experience.sync_game_wardrobes()
+        return {"ok": True, "roomAppearance": service.cached_state()}
+
     def room_join_action(self, action, params):
         from launcher.room_join_protocol import identity, keys, number
         self.scope.check()
@@ -2345,6 +2405,8 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action in ROOM_APPEARANCE_ACTIONS:
+            return self.room_appearance_action(action, p)
         if action in ROOM_JOIN_ACTIONS:
             return self.room_join_action(action, p)
         if action in ROOM_EXCHANGE_ACTIONS:
@@ -2935,6 +2997,19 @@ class App:
             # out, renames the account or changes the launch mode meanwhile.
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
             guest_manifest = None
+            appearance_service, appearance_primary = None, None
+            if (self.run_snapshots is not None and mode in {"local", "direct"}
+                    and pro["version"] == "1.21.1" and pro["loader"] == "neoforge"):
+                try:
+                    appearance_service = self.room_appearance_service()
+                    if appearance_service.capability["supported"]:
+                        # Freeze primary pixels before the job waits behind another
+                        # operation. A later primary edit applies to later launches.
+                        appearance_primary = appearance_service.capture_primary()
+                except (OSError, ValueError, sqlite3.Error):
+                    # Optional room history/cosmetics cannot block ordinary Play.
+                    # Explicit M4 admission was guarded independently above.
+                    appearance_service, appearance_primary = None, None
 
             def play(status):
                 nonlocal guest_manifest
@@ -2956,6 +3031,8 @@ class App:
                 run_id = self.coordinator.claim(pro["id"], concurrent=True)
                 try:
                     slot = self.coordinator.run_slot(run_id)
+                    if appearance_primary is not None:
+                        appearance_service.prepare_run(run_id, pro["id"], slot, appearance_primary)
                     if join_service is not None:
                         join_service.claimed(join_id, run_id, slot)
                     self.metrics.prepare(pro["id"], run_id=run_id)
@@ -2970,6 +3047,8 @@ class App:
                         if not retained:
                             if join_service is not None:
                                 join_service.failed(join_id)
+                            if self.room_appearance is not None:
+                                self.room_appearance.process_ended(run_id)
                             if self.room_join is not None:
                                 self.room_join.adapters.discard(run_id)
                             self.launch_runs.pop(run_id, None)
@@ -3088,6 +3167,10 @@ class App:
                                                                   "expectedSteamId": local_identity}
                                 launch_options["on_join_prepared"] = current_join.register
                                 launch_options["join_required"] = join_service is not None
+                                if appearance_primary is not None:
+                                    launch_options["appearance_context"] = appearance_service.launch_context(run_id)
+                                    launch_options["on_appearance_prepared"] = appearance_service.register
+                                    launch_options["appearance_required"] = False
                     if join_service is not None and "join_context" not in launch_options:
                         raise ValueError("Выбранный запуск не поддерживает подтверждённый вход через Steam.")
                 else:
@@ -3353,6 +3436,10 @@ class Handler(BaseHTTPRequestHandler):
                 if u.query:
                     raise ValueError("Некорректный запрос входа в мир.")
                 self.reply(200, self.app.room_join_state())
+            elif u.path == "/api/room-appearance":
+                if u.query:
+                    raise ValueError("Некорректный запрос внешности окна.")
+                self.reply(200, self.app.room_appearance_state())
             elif u.path == "/api/catalog/sources":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 self.reply(200, catalog_sources.describe(self.app.store.profile(q["id"]), q["kind"], q.get("q", "")))
@@ -3823,6 +3910,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.app.room_exchange_action(action, data)
             elif action in ROOM_JOIN_ACTIONS:
                 result = self.app.room_join_action(action, data)
+            elif action in ROOM_APPEARANCE_ACTIONS:
+                result = self.app.room_appearance_action(action, data)
             elif action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
                 result = self.app.feature_action(action, data)
             else:

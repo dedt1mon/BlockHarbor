@@ -29,6 +29,7 @@ final class JoinState {
         final Host host;
         volatile String state, admission;
         volatile Object key, bridge, loginConnection;
+        volatile Map<String, Object> gameProfile;
         volatile boolean consumed, dispatched;
         Attempt(Commands.Command c, Host host, long nowMillis, long nowNanos, String state) {
             command = c; this.host = host; this.state = state; deadline = nowNanos + Math.max(0, c.expiresAt() - nowMillis) * 1_000_000L;
@@ -36,7 +37,8 @@ final class JoinState {
         boolean terminal() { return List.of("revoked", "expired", "failed", "cancelled", "disconnected").contains(state); }
         Map<String, Object> status(boolean guest) {
             Map<String, Object> m = new LinkedHashMap<>(); m.put("id", command.id()); m.put("state", state);
-            m.put("worldSessionId", command.world()); m.put(guest ? "hostSteamId" : "peerSteamId", command.peer()); m.put("admissionId", admission); return m;
+            m.put("worldSessionId", command.world()); m.put(guest ? "hostSteamId" : "peerSteamId", command.peer()); m.put("admissionId", admission);
+            if (!guest) m.put("gameProfile", state.equals("joined") ? gameProfile : null); return m;
         }
     }
     private final Map<String, Attempt> grants = new LinkedHashMap<>();

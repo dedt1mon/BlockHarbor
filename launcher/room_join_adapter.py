@@ -19,7 +19,8 @@ from . import execution_world_route as paths
 from .run_world_observation import _report_reader
 from .room_join_protocol import POLICY, identity, keys, number, require, steam_id
 
-STATUS_FORMAT = "BlockHarborWorldJoinStatus/1"
+LEGACY_STATUS_FORMAT = "BlockHarborWorldJoinStatus/1"
+STATUS_FORMAT = "BlockHarborWorldJoinStatus/2"
 COMMAND_FORMAT = "BlockHarborWorldJoinCommands/1"
 MAX_REPORT = 64 * 1024
 FRESH_SECONDS = 5.0
@@ -107,9 +108,14 @@ def _read(path, maximum, *, mutable=False):
 
 
 def validate_status(value):
-    keys(value, {"format", "runId", "profileId", "slot", "snapshotId", "nonce", "pid", "sequence", "commandSequence",
-                 "steamId", "identityPolicy", "ready", "reason", "hostSession", "worldSessionId", "grants", "guest"})
-    require(value["format"] == STATUS_FORMAT and value["identityPolicy"] == POLICY)
+    current = type(value) is dict and value.get("format") == STATUS_FORMAT
+    fields = {"format", "runId", "profileId", "slot", "snapshotId", "nonce", "pid", "sequence", "commandSequence",
+              "steamId", "identityPolicy", "ready", "reason", "hostSession", "worldSessionId", "grants", "guest"}
+    keys(value, fields | ({"localPlayer"} if current else set()))
+    require(value["format"] in {STATUS_FORMAT, LEGACY_STATUS_FORMAT} and value["identityPolicy"] == POLICY)
+    if current:
+        from .room_appearance_protocol import game_profile
+        game_profile(value["localPlayer"], optional=True)
     for key in ("runId", "profileId", "snapshotId", "nonce"):
         identity(value[key], digest=key in {"snapshotId", "nonce"})
     for key in ("hostSession", "worldSessionId"):
@@ -127,7 +133,7 @@ def validate_status(value):
     require(type(value["grants"]) is list and len(value["grants"]) <= 64)
     seen = set()
     for row in value["grants"]:
-        keys(row, {"id", "state", "worldSessionId", "peerSteamId", "admissionId"})
+        keys(row, {"id", "state", "worldSessionId", "peerSteamId", "admissionId"} | ({"gameProfile"} if current else set()))
         identity(row["id"])
         identity(row["worldSessionId"])
         identity(row["admissionId"], optional=True)
@@ -135,6 +141,9 @@ def validate_status(value):
         require(row["id"] not in seen and row["state"] in {"ready", "admitted", "joined", "revoked", "expired", "failed"})
         seen.add(row["id"])
         require(row["state"] not in {"admitted", "joined"} or row["admissionId"] is not None)
+        if current:
+            game_profile(row["gameProfile"], optional=row["state"] != "joined")
+            require(row["state"] == "joined" or row["gameProfile"] is None)
     row = value["guest"]
     if row is not None:
         keys(row, {"id", "state", "worldSessionId", "hostSteamId", "admissionId"})

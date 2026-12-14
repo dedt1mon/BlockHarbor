@@ -1431,6 +1431,7 @@ def launch(
     status: Status = _quiet,
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
+    appearance_context=None, on_appearance_prepared=None, appearance_required=False,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1445,7 +1446,9 @@ def launch(
         return launch_local(cache, instance, nickname, memory_mb, status,
                             before_start=before_start, prepared=prepared, capture=capture,
                             execution_factory=execution_factory, observe_world=observe_world,
-                            join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required)
+                            join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
+                            appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
+                            appearance_required=appearance_required)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1472,6 +1475,8 @@ def launch(
         execution_factory=execution_factory,
         observe_world=observe_world,
         join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
+        appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
+        appearance_required=appearance_required,
     )
 
 
@@ -1483,6 +1488,7 @@ def launch_local(
     status: Status = _quiet,
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
+    appearance_context=None, on_appearance_prepared=None, appearance_required=False,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1507,6 +1513,8 @@ def launch_local(
         execution_factory=execution_factory,
         observe_world=observe_world,
         join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
+        appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
+        appearance_required=appearance_required,
     )
 
 
@@ -1553,6 +1561,7 @@ def _start_java(
     status: Status,
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
+    appearance_context=None, on_appearance_prepared=None, appearance_required=False,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
@@ -1563,6 +1572,12 @@ def _start_java(
         raise ValueError("Некорректный выбор обязательного входа в мир.")
     if join_context is not None and (execution_factory is None or not observe_world or not callable(on_join_prepared)):
         raise ValueError("Вход в мир требует подтверждённого отдельного игрового запуска.")
+    if type(appearance_required) is not bool:
+        raise ValueError("Некорректный выбор внешности игрового окна.")
+    if appearance_context is not None and (join_context is None or not callable(on_appearance_prepared)):
+        raise ValueError("Внешность комнаты требует подтверждённого игрового адаптера.")
+    if appearance_required and appearance_context is None:
+        raise ValueError("Не задана внешность отдельного игрового запуска.")
 
     cache, instance = Path(cache).resolve(), Path(instance).resolve()
     if prepared is not None:
@@ -1673,15 +1688,24 @@ def _start_java(
                         mod_capture=selected_mod_inputs if capture is not None else None,
                         observe_world=observe_world,
                         **({"join_context": join_context, "join_required": join_required} if join_context is not None else {}),
+                        **({"appearance_context": appearance_context, "appearance_required": appearance_required}
+                           if appearance_context is not None else {}),
                     )
                 if join_context is not None:
                     if revision.join_inputs is None and join_required:
                         raise ValueError("Игровой адаптер входа не подготовлен.")
                     if revision.join_inputs is not None:
                         on_join_prepared(revision.join_inputs)
+                if appearance_context is not None:
+                    if revision.appearance_inputs is None and appearance_required:
+                        raise ValueError("Игровой адаптер внешности не подготовлен.")
+                    if revision.appearance_inputs is not None:
+                        on_appearance_prepared(revision.appearance_inputs)
             except execution_revision.UnsupportedExecutionRevision:
                 if join_context is not None and join_required:
                     raise ValueError("Этот запуск не поддерживает вход в выбранный мир.") from None
+                if appearance_context is not None and appearance_required:
+                    raise ValueError("Этот запуск не поддерживает внешность участников комнаты.") from None
                 # Unsupported command forms retain ordinary Play. Corrupt
                 # inputs and I/O failures deliberately do not enter this path.
                 lease.abort_before_spawn()

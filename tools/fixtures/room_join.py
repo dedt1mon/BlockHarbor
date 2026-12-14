@@ -146,7 +146,9 @@ def _ipc_child(directory, info, role, control):
                     command_sequence = value["sequence"]
             if not frozen:
                 sequence += 1
-                value = {"format": room_join_adapter.STATUS_FORMAT,
+                # This M4 fixture proves admissions only. It deliberately has
+                # no M5 server-observed GameProfile authority.
+                value = {"format": room_join_adapter.LEGACY_STATUS_FORMAT,
                     **{key: info[key] for key in ("runId", "profileId", "slot", "snapshotId", "nonce")},
                     "pid": os.getpid(), "sequence": sequence, "commandSequence": command_sequence,
                     "steamId": info["expectedSteamId"], "identityPolicy": room_join_protocol.POLICY,

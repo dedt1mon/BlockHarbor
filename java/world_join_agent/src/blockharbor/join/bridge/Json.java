@@ -14,7 +14,10 @@ final class Json {
     private int index, values;
     private Json(String text) { this.text = text; }
     static Map<String, Object> object(byte[] raw) throws Exception {
-        if (raw.length == 0 || raw.length > 32768) throw bad();
+        return object(raw, 32768);
+    }
+    static Map<String, Object> object(byte[] raw, int maximum) throws Exception {
+        if (maximum < 1 || maximum > 65536 || raw.length == 0 || raw.length > maximum) throw bad();
         String s = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(raw)).toString();
         Json p = new Json(s); Object value = p.value(0); p.space();

@@ -614,6 +614,23 @@ small,
 .friends-panels > .friends-join { grid-column: 1 / -1; }
 .room-exchange-root { grid-column: 1 / -1; min-width: 0; }
 .room-join-root { min-width: 0; margin-bottom: 20px; }
+.room-appearance-root { min-width: 0; margin-bottom: 20px; }
+.profile-panels > .room-appearance-root { margin-bottom: 0; }
+.room-appearance, .room-appearance-form { min-width: 0; overflow-wrap: anywhere; }
+.room-appearance > .line { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.room-appearance > .line h3 { margin: 0; }
+.room-appearance-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; padding: 0; list-style: none; }
+.room-appearance-card { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.room-appearance-card > strong { display: block; }
+.room-appearance-card p { margin: 8px 0; }
+.room-appearance .actions { flex-wrap: wrap; }
+.room-appearance .btn, .room-appearance-form .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: start; }
+.room-appearance-sharing { min-height: 44px; margin-top: 12px; align-items: center; }
+.room-appearance-sharing input { flex: 0 0 auto; }
+.room-appearance-form [data-appearance-status]:empty { display: none; }
+@media (max-width: 640px) {
+  .room-appearance .actions > .btn, .room-appearance > .line > .btn { width: 100%; }
+}
 .room-join { min-width: 0; }
 .room-join > .line { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .room-join > .line h3 { margin: 0; }

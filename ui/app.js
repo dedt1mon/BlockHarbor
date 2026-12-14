@@ -321,6 +321,7 @@ async function updateAppState(isCurrent = () => true) {
   const generation = acceptedJobGeneration;
   const worldRequest = beginRunWorldObservationRequest();
   const joinRequest = beginRoomJoinStateRequest();
+  const appearanceRequest = beginRoomAppearanceStateRequest();
   const mayApply = () => generation === acceptedJobGeneration && request >= appliedAppSequence && isCurrent();
   try {
     const current = await api("/api/state");
@@ -336,6 +337,7 @@ async function updateAppState(isCurrent = () => true) {
     acceptRunWorldObservations(current, request, generation, worldRequest);
     acceptRoomExchangeState(current, worldRequest.started);
     acceptRoomJoinState(current, joinRequest);
+    acceptRoomAppearanceState(current, appearanceRequest);
     return true;
   } catch (error) {
     // An obsolete full-state request must not replace a newer operation's
@@ -344,6 +346,7 @@ async function updateAppState(isCurrent = () => true) {
     failRunWorldObservations(request, generation, worldRequest);
     invalidateRoomExchange();
     failRoomJoinState(joinRequest);
+    failRoomAppearanceState(appearanceRequest);
     throw error;
   }
 }
@@ -3345,6 +3348,7 @@ function friendsView() {
   return (
     head((bhAppText("Игра через Steam")), homeBuildPicker()) +
     (hasRoomJoin() ? '<div class="room-join-root" data-room-join-root>' + roomJoinPanel() + '</div>' : '') +
+    (hasRoomAppearance() ? '<div class="room-appearance-root" data-room-appearance-root>' + roomAppearancePanel(true) + '</div>' : '') +
     runSnapshotsPanel() +
     '<div class="friends-panels">' + (hasRoomExchange() ? '<div class="room-exchange-root" data-room-exchange-root>' + roomExchangePanel() + '</div>' : '') + '<section class="panel"><div class="line">' +
     ic("cube") +
@@ -3369,6 +3373,306 @@ function friendsView() {
     (bhAppText('<li>Подтверди вход в Minecraft. Хозяин должен оставаться в мире.</li></ol><p class="note">Если приглашение не приходит, хозяин может открыть мир в режиме «Для друзей Steam». Вставь его полный зелёный адрес <code>s-…-….steam</code> из чата в «Сетевая игра → Прямое подключение». После повторного открытия мира понадобится новый адрес.</p><p class="note">С включённым VPN Steam выбирает доступное прямое соединение или ретранслятор Valve. Если подключение зависло, проверьте на обоих компьютерах, разрешает ли VPN игровой трафик Steam и UDP. Когда VPN поддерживает раздельную маршрутизацию, Steam и Java можно направить через рабочий маршрут.</p></section></div>'))
   );
 }
+const roomAppearanceFormat = "BlockHarborRoomAppearance/1";
+const roomAppearancePhases = new Set(["preparing", "waiting-game", "ready-local", "waiting-membership", "room-active", "unavailable", "ended"]);
+const roomAppearanceReasons = new Set(["ready", "waiting", "permission-required", "room-unavailable", "process-ended", "source-changed",
+  "world-changed", "identity-mismatch", "adapter-unavailable", "unsupported", "revision-conflict", "cache-unavailable"]);
+let roomAppearanceAcceptedState = null, roomAppearanceLease = null, roomAppearanceTimer = 0, roomAppearanceSequence = 0,
+  roomAppearanceAppliedSequence = 0, roomAppearanceMutationVersion = 0, roomAppearanceVisibilityEpoch = 0,
+  roomAppearanceSubmission = false, roomAppearanceSignature = "", roomAppearanceDialogRefresh = null;
+const roomAppearanceRetired = new Set();
+const roomAppearanceResets = new Map();
+function decodeRoomAppearanceState(value) {
+  const exact = roomExchangeFields, id = roomExchangeId, revision = roomExchangeRevision;
+  const hash = item => typeof item === "string" && /^[a-f0-9]{64}$/.test(item);
+  const digest = item => item === null || hash(item), model = item => ["classic", "slim"].includes(item);
+  if (!exact(value, ["format", "capability", "main", "sessions", "wardrobe"]) || value.format !== roomAppearanceFormat) return null;
+  const capability = value.capability, main = value.main;
+  if (!exact(capability, ["supported", "reason", "recipe", "adapter", "liveGameAcceptance"]) ||
+      typeof capability.supported !== "boolean" || capability.recipe !== "minecraft-1.21.1-neoforge-21.1.267" ||
+      capability.adapter !== "e4steam-0.3.8" || capability.liveGameAcceptance !== "NOT_RUN" ||
+      (capability.supported ? capability.reason !== "ready" : !["unsupported", "adapter-unavailable"].includes(capability.reason)) ||
+      !exact(main, ["revision", "digest", "model", "publicSharingEnabled"]) || !hash(main.revision) ||
+      !digest(main.digest) || !model(main.model) || typeof main.publicSharingEnabled !== "boolean" ||
+      !Array.isArray(value.sessions) || value.sessions.length > 128 || !Array.isArray(value.wardrobe) || value.wardrobe.length > 80) return null;
+  const sessions = [], wardrobe = [], runs = new Set(), identities = new Set(), skins = new Set();
+  for (const row of value.sessions) {
+    if (!exact(row, ["runId", "profileId", "slot", "appearanceSessionId", "revision", "appliedRevision", "source", "skinId", "digest",
+        "model", "sharing", "phase", "reason", "roomJoined", "canSelect", "canMakeMain"]) ||
+        !id(row.runId) || runs.has(row.runId) || !id(row.profileId) || !roomExchangeCount(row.slot, 127) ||
+        !id(row.appearanceSessionId) || identities.has(row.appearanceSessionId) || !revision(row.revision) ||
+        !roomExchangeCount(row.appliedRevision, row.revision) || !["main-at-start", "launcher", "game"].includes(row.source) ||
+        !(row.skinId === null || row.skinId === "main" || id(row.skinId)) || !digest(row.digest) || !model(row.model) ||
+        !["local", "room"].includes(row.sharing) || !roomAppearancePhases.has(row.phase) || !roomAppearanceReasons.has(row.reason) ||
+        ["roomJoined", "canSelect", "canMakeMain"].some(key => typeof row[key] !== "boolean") ||
+        (row.canSelect || row.canMakeMain) && (!capability.supported || ["unavailable", "ended"].includes(row.phase)) ||
+        row.canMakeMain && row.digest === null) return null;
+    runs.add(row.runId); identities.add(row.appearanceSessionId); sessions.push({...row});
+  }
+  for (const row of value.wardrobe) {
+    if (!exact(row, ["id", "name", "digest", "model"]) || !id(row.id) || skins.has(row.id) ||
+        !roomExchangeLabel(row.name) || Array.from(row.name).length > 60 || !hash(row.digest) || !model(row.model)) return null;
+    skins.add(row.id); wardrobe.push({...row});
+  }
+  return {format: roomAppearanceFormat, capability: {...capability}, main: {...main}, sessions, wardrobe};
+}
+function hasRoomAppearance() {
+  return state?.buildProfile === "development" && Object.hasOwn(state, "roomAppearance");
+}
+function beginRoomAppearanceStateRequest() {
+  return {started: runWorldObservationNow(), sequence: ++roomAppearanceSequence,
+    mutation: roomAppearanceMutationVersion, visibility: roomAppearanceVisibilityEpoch};
+}
+function roomAppearanceLive() {
+  const now = runWorldObservationNow();
+  return Boolean(!document.hidden && roomAppearanceLease && roomAppearanceLease.mutation === roomAppearanceMutationVersion &&
+    roomAppearanceLease.visibility === roomAppearanceVisibilityEpoch && Number.isFinite(now) &&
+    now >= roomAppearanceLease.started && now < roomAppearanceLease.expires);
+}
+function roomAppearanceValue() {
+  return hasRoomAppearance() ? decodeRoomAppearanceState(roomAppearanceAcceptedState) : null;
+}
+function invalidateRoomAppearance(rejectPending = false) {
+  if (rejectPending) roomAppearanceVisibilityEpoch++;
+  clearTimeout(roomAppearanceTimer); roomAppearanceTimer = 0; roomAppearanceLease = null;
+  updateRoomAppearanceState();
+}
+function acceptRoomAppearanceState(payload, request) {
+  if (!request || request.mutation !== roomAppearanceMutationVersion || request.visibility !== roomAppearanceVisibilityEpoch ||
+      request.sequence < roomAppearanceAppliedSequence) return false;
+  const value = hasRoomAppearance() && Object.hasOwn(payload || {}, "roomAppearance") ? decodeRoomAppearanceState(payload.roomAppearance) : null;
+  const previous = roomAppearanceValue(), binding = row => row.runId + ":" + row.appearanceSessionId;
+  const reset = row => row.appliedRevision === 0 && ["preparing", "waiting-game", "unavailable", "ended"].includes(row.phase);
+  const origin = request.originSequence ?? request.sequence;
+  // A delayed acknowledgement cannot resurrect a closed window or roll back
+  // a newer in-game selection that a poll has already observed.
+  if (value?.sessions.some(row => {
+    const old = previous?.sessions.find(item => binding(item) === binding(row));
+    return roomAppearanceRetired.has(binding(row)) || (roomAppearanceResets.get(binding(row)) ?? 0) > origin ||
+      old && (row.revision < old.revision || row.appliedRevision < old.appliedRevision && !reset(row) ||
+      old.phase === "ended" && row.phase !== "ended");
+  })) { invalidateRoomAppearance(); return false; }
+  roomAppearanceAppliedSequence = request.sequence;
+  clearTimeout(roomAppearanceTimer); roomAppearanceTimer = 0; roomAppearanceLease = null;
+  if (value && previous) for (const row of previous.sessions) {
+    if (!value.sessions.some(item => binding(item) === binding(row))) roomAppearanceRetired.add(binding(row));
+    const next = value.sessions.find(item => binding(item) === binding(row));
+    // Returning to the menu clears the genuine game's acknowledgement without
+    // discarding this window's desired selection. Only a later observation may
+    // confirm it again; an earlier in-flight mutation cannot restore that ACK.
+    if (next && row.appliedRevision > 0 && reset(next)) roomAppearanceResets.set(binding(row), request.sequence);
+  }
+  while (roomAppearanceRetired.size > 512) roomAppearanceRetired.delete(roomAppearanceRetired.values().next().value);
+  while (roomAppearanceResets.size > 512) roomAppearanceResets.delete(roomAppearanceResets.keys().next().value);
+  roomAppearanceAcceptedState = value;
+  const now = runWorldObservationNow(), expires = request.started + 5000;
+  if (value && !document.hidden && Number.isFinite(request.started) && Number.isFinite(now) && now >= request.started && now < expires) {
+    const lease = {started: request.started, expires, mutation: request.mutation, visibility: request.visibility};
+    roomAppearanceLease = lease;
+    const expire = () => {
+      if (roomAppearanceLease !== lease) return;
+      const current = runWorldObservationNow();
+      if (!Number.isFinite(current) || current < request.started || current >= expires) invalidateRoomAppearance();
+      else roomAppearanceTimer = setTimeout(expire, expires - current);
+    };
+    expire();
+  }
+  updateRoomAppearanceState();
+  return Boolean(value);
+}
+function failRoomAppearanceState(request) {
+  if (!request || request.mutation !== roomAppearanceMutationVersion || request.visibility !== roomAppearanceVisibilityEpoch ||
+      request.sequence < roomAppearanceAppliedSequence) return;
+  roomAppearanceAppliedSequence = request.sequence;
+  invalidateRoomAppearance();
+}
+function roomAppearanceSession(binding) {
+  return roomAppearanceValue()?.sessions.find(row => row.runId === binding.runId && row.appearanceSessionId === binding.appearanceSessionId &&
+    row.revision === binding.expectedRevision);
+}
+function roomAppearanceLabel(row) {
+  return (state.profiles?.find(profile => profile.id === row.profileId)?.name || bhAppText("Minecraft")) + " · " + bhAppText("Окно") + " " + (row.slot + 1);
+}
+function roomAppearanceSkinLabel(row, value = roomAppearanceValue()) {
+  return value?.wardrobe.find(skin => skin.digest === row.digest && skin.model === row.model)?.name ||
+    bhAppText(row.digest === null ? "Стандартный скин" : row.source === "game" ? "Скин выбран в игре" : "Скин этого окна");
+}
+function roomAppearancePhaseText(row, live = roomAppearanceLive()) {
+  if (!live) return bhAppText("Состояние внешности нужно обновить.");
+  if (row.phase === "ended") return bhAppText("Окно Minecraft закрыто.");
+  if (row.phase === "unavailable") return bhAppText("Смена внешности для этого окна недоступна.");
+  if (row.phase === "preparing" || row.phase === "waiting-game") return bhAppText("Ожидаем готовности игры…");
+  return bhAppText(row.appliedRevision === row.revision && row.appliedRevision > 0 ? "Игра подтвердила скин" : "Ожидаем подтверждения скина игрой…");
+}
+function roomAppearanceReasonText(reason) {
+  const messages = {unsupported: "Смена внешности пока недоступна для этой сборки.",
+    "adapter-unavailable": "Смена внешности пока недоступна для этой сборки.",
+    "permission-required": "Ожидаем разрешения на передачу скина в комнате.",
+    "room-unavailable": "Комната недоступна. Скин остаётся в этом окне.",
+    "process-ended": "Окно Minecraft закрыто.", "source-changed": "Состав запуска изменился. Обнови состояние внешности.",
+    "world-changed": "Мир изменился. Ожидаем подтверждения новой комнаты.",
+    "identity-mismatch": "Не удалось подтвердить игровую личность для этой комнаты.",
+    "revision-conflict": "Скин или окно изменились. Выбери действие заново.",
+    "cache-unavailable": "Не удалось прочитать скин. Выбери его заново."};
+  return messages[reason] ? bhAppText(messages[reason]) : "";
+}
+function roomAppearanceButton(action, row, label, icon, disabled) {
+  return '<button type="button" class="btn" data-room-appearance="' + action + '" data-appearance-run="' + row.runId +
+    '" data-appearance-session="' + row.appearanceSessionId + '" data-appearance-revision="' + row.revision + '"' +
+    (disabled ? ' disabled' : '') + '>' + ic(icon) + esc(bhAppText(label)) + '</button>';
+}
+function roomAppearancePanel(compact = view === "friends") {
+  if (!hasRoomAppearance()) return "";
+  const value = roomAppearanceValue(), live = roomAppearanceLive(), busy = roomAppearanceSubmission;
+  let body = '<div class="line"><h3 id="roomAppearanceTitle">' + esc(bhAppText("Внешность игровых окон")) + '</h3>' +
+    '<button type="button" class="btn" data-act="refreshRoomAppearance"' + (busy ? ' disabled' : '') + '>' +
+    ic("refresh") + esc(bhAppText("Обновить внешность")) + '</button></div>';
+  if (!value) body += '<p class="note" role="status">' + esc(bhAppText("Состояние внешности нужно обновить.")) + '</p>';
+  else {
+    body += '<p class="note">' + esc(bhAppText(compact ? "Скины окон настраиваются в профиле." :
+      "Основной скин используется при новых запусках. Скин окна меняется отдельно и сохраняется основным только по твоему действию.")) + '</p>';
+    if (!compact) body += '<p class="note" data-appearance-setup>' +
+      esc(bhAppText("Для этого режима сначала подключи Steam в панели комнат, затем запусти поддерживаемую сборку.")) + '</p>';
+    if (!value.capability.supported) body += '<p class="note" role="status">' + esc(roomAppearanceReasonText(value.capability.reason)) + '</p>';
+    if (!value.sessions.length) body += '<p class="note">' + esc(bhAppText("Запусти поддерживаемую сборку, чтобы выбрать скин для отдельного окна.")) + '</p>';
+    else body += '<ul class="room-appearance-list">' + value.sessions.map(row => {
+      const reason = roomAppearanceReasonText(row.reason), scope = row.sharing === "local" ? "Только на этом устройстве" :
+        row.roomJoined && row.phase === "room-active" ? "Передача участникам комнаты включена" : "Передача ожидает подтверждения комнаты";
+      return '<li class="room-appearance-card" data-appearance-window="' + row.runId + '"><strong>' + esc(roomAppearanceLabel(row)) + '</strong>' +
+        '<p>' + esc(roomAppearanceSkinLabel(row, value)) + ' · ' + (row.model === "slim" ? 'Slim' : 'Classic') + '</p>' +
+        '<p data-appearance-phase="' + row.phase + '" role="status">' + esc(roomAppearancePhaseText(row, live)) + '</p>' +
+        '<p class="note" data-appearance-scope>' + esc(bhAppText(scope)) + '</p>' +
+        (!compact && reason && reason !== roomAppearancePhaseText(row, live) ? '<p class="note">' + esc(reason) + '</p>' : '') +
+        (compact ? '' : '<div class="actions">' + roomAppearanceButton("select", row, "Выбрать для этого окна", "image", busy || !live || !row.canSelect) +
+          roomAppearanceButton("make-main", row, "Сделать основным", "check", busy || !live || !row.canMakeMain) + '</div>' +
+          '<label class="inline-check room-appearance-sharing"><input type="checkbox" data-appearance-sharing data-appearance-run="' + row.runId +
+          '" data-appearance-session="' + row.appearanceSessionId + '" data-appearance-revision="' + row.revision + '"' +
+          (row.sharing === "room" ? ' checked' : '') + (busy || !live || !value.capability.supported || ["ended", "unavailable"].includes(row.phase) ? ' disabled' : '') +
+          '>' + esc(bhAppText("Передавать скин участникам комнаты")) + '</label>') + '</li>';
+    }).join("") + '</ul>';
+    body += compact ? '<div class="actions"><button type="button" class="btn" data-view="profile">' + ic("user") +
+      esc(bhAppText("Настроить внешность")) + '</button></div>' : '<p class="note room-appearance-privacy">' +
+      esc(bhAppText("Передача скина окна участникам комнаты включается отдельно. Публичная публикация основного скина по нику управляется в настройках.")) + '</p>';
+  }
+  return '<section class="panel room-appearance" aria-labelledby="roomAppearanceTitle">' + body + '</section>';
+}
+function updateRoomAppearanceState() {
+  if (!hasRoomAppearance()) return;
+  const signature = JSON.stringify([roomAppearanceValue(), roomAppearanceLive(), roomAppearanceSubmission, view, state?.profiles]);
+  if (signature !== roomAppearanceSignature) {
+    roomAppearanceSignature = signature;
+    const host = document.querySelector('[data-room-appearance-root]');
+    if (["profile", "friends"].includes(view) && host) host.innerHTML = roomAppearancePanel();
+  }
+  roomAppearanceDialogRefresh?.();
+}
+async function roomAppearanceRequest(action, data = {}) {
+  if (!hasRoomAppearance() || roomAppearanceSubmission) return null;
+  roomAppearanceSubmission = true; roomAppearanceMutationVersion++;
+  const request = beginRoomAppearanceStateRequest();
+  updateRoomAppearanceState();
+  try {
+    const reply = await act(action, data);
+    if (!roomExchangeFields(reply, ["ok", "roomAppearance"]) || reply.ok !== true || !decodeRoomAppearanceState(reply.roomAppearance))
+      throw Error(bhAppText("Не удалось изменить внешность этого окна."));
+    if (request.visibility !== roomAppearanceVisibilityEpoch || request.mutation !== roomAppearanceMutationVersion) return null;
+    roomAppearanceMutationVersion++;
+    return acceptRoomAppearanceState(reply, {...request, originSequence: request.sequence,
+      sequence: ++roomAppearanceSequence, mutation: roomAppearanceMutationVersion}) ? reply : null;
+  } catch (error) { invalidateRoomAppearance(); throw error;
+  } finally { roomAppearanceSubmission = false; updateRoomAppearanceState(); schedulePoll(); }
+}
+function roomAppearanceDialogCurrent(form, navigation) {
+  return hasRoomAppearance() && view === "profile" && navigation === navigationRequest && form?.isConnected &&
+    $("#roomAppearanceForm") === form && $("#dialog").open;
+}
+function showRoomAppearanceDialog(action, runId, appearanceSessionId, expectedRevision) {
+  const binding = {runId, appearanceSessionId, expectedRevision}, row = roomAppearanceSession(binding), value = roomAppearanceValue();
+  if (!row || !roomAppearanceLive() || roomAppearanceSubmission || !["select", "make-main"].includes(action) ||
+      !(action === "select" ? row.canSelect : row.canMakeMain)) return;
+  const mainRevision = value.main.revision, choices = value.wardrobe.map(skin => ({...skin}));
+  const title = action === "select" ? "Выбрать для этого окна" : "Сделать основным";
+  let body = '<form id="roomAppearanceForm" class="stack room-appearance-form"><p><strong>' + esc(roomAppearanceLabel(row)) + '</strong></p>';
+  if (action === "select") body += '<label>' + esc(bhAppText("Скин этого окна")) + '<select class="field" name="skin">' +
+    '<option value="main">' + esc(bhAppText("Основной скин")) + '</option>' + choices.map(skin => '<option value="' + skin.id + '"' +
+      (skin.id === row.skinId ? ' selected' : '') + '>' + esc(skin.name) + ' · ' + (skin.model === "slim" ? 'Slim' : 'Classic') + '</option>').join("") +
+    '</select></label><p class="note">' + esc(bhAppText("Выбор изменит только это окно. Другие окна и основной скин сохранят свой выбор.")) + '</p>';
+  else body += '<p>' + esc(roomAppearanceSkinLabel(row, value)) + '</p><p class="note">' +
+    esc(bhAppText("Этот скин станет основным для следующих запусков. Другие открытые окна сохранят свой скин.")) + '</p>' +
+    (value.main.publicSharingEnabled ? '<p class="note" data-appearance-public>' + esc(bhAppText("Публикация по нику включена: выбранный основной скин будет доступен через публичный сервис.")) + '</p>' :
+      '<p class="note" data-appearance-public>' + esc(bhAppText("Публикация по нику выключена. Эта настройка сохранится.")) + '</p>');
+  body += '<button type="submit" class="btn main">' + ic("check") + esc(bhAppText(action === "select" ? "Применить к этому окну" : title)) +
+    '</button><p data-appearance-status role="status" aria-live="polite"></p></form>';
+  modal(bhAppText(title), body, {contentSized: true});
+  const form = $("#roomAppearanceForm"), navigation = navigationRequest, current = () => roomAppearanceDialogCurrent(form, navigation);
+  let failure = "", submitting = false;
+  const chosen = () => {
+    const latest = roomAppearanceSession(binding), snapshot = roomAppearanceValue();
+    if (!roomAppearanceLive() || !latest || !(action === "select" ? latest.canSelect : latest.canMakeMain)) return null;
+    if (action === "make-main") return snapshot.main.revision === mainRevision ? latest : null;
+    const id = form.elements.namedItem("skin").value;
+    if (id === "main") return snapshot.main.revision === mainRevision ? {id} : null;
+    const original = choices.find(skin => skin.id === id);
+    return original && snapshot.wardrobe.find(skin => skin.id === id && skin.digest === original.digest && skin.model === original.model);
+  };
+  const update = () => {
+    if (!current()) return;
+    form.querySelector('[type="submit"]').disabled = submitting || roomAppearanceSubmission || !chosen();
+    form.querySelector('[data-appearance-status]').textContent = failure || (!chosen() ? bhAppText("Скин или окно изменились. Выбери действие заново.") : "");
+  };
+  roomAppearanceDialogRefresh = update;
+  whenDialogClosed($("#dialog"), form, () => { if (roomAppearanceDialogRefresh === update) roomAppearanceDialogRefresh = null; });
+  form.addEventListener("change", update);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const selection = chosen();
+    if (!current() || !selection || submitting || roomAppearanceSubmission) return;
+    submitting = true; failure = ""; update();
+    const stillCurrent = () => current() && chosen() && (action !== "select" || chosen().id === selection.id);
+    try {
+      let reply;
+      if (action === "select") reply = await roomAppearanceRequest("roomAppearanceSelect", {...binding, skinId: selection.id, expectedMainRevision: mainRevision});
+      else {
+        await window.ProfileUI.withSavedProfile(async () => {
+          if (!stillCurrent()) return;
+          const draft = characterDraft(), file = draft.file, revision = draft.revisions.model;
+          reply = await roomAppearanceRequest("roomAppearanceMakeMain", {...binding, expectedMainRevision: mainRevision});
+          if (!reply) return;
+          const saved = reply.roomAppearance.main;
+          if (saved.digest !== row.digest || saved.model !== row.model) throw Error(bhAppText("Не удалось изменить внешность этого окна."));
+          appliedAppSequence = ++appRequestSequence;
+          state = {...state, model: saved.model, skin: saved.digest !== null};
+          // A newer PNG, model edit or navigation retains its draft and focus.
+          if (draft.file === file && draft.revisions.model === revision) {
+            draft.model = saved.model; draft.dirty.model = false;
+            const control = $("#skinModel"); if (control) control.value = saved.model;
+            if (view === "profile" && $("#skinStage")) {
+              $("#skinStage").innerHTML = '<img id="skinPreview" alt="' + esc(bhAppText("Персонаж с выбранным скином")) + '">';
+              preview();
+            }
+          }
+        });
+      }
+      if (reply && current()) closeDialog();
+    } catch (error) { if (current()) failure = error.message || bhAppText("Не удалось изменить внешность этого окна.");
+    } finally { submitting = false; update(); }
+  });
+  update();
+}
+async function roomAppearanceSharingChange(control) {
+  const binding = {runId: control.dataset.appearanceRun, appearanceSessionId: control.dataset.appearanceSession,
+    expectedRevision: Number(control.dataset.appearanceRevision)}, row = roomAppearanceSession(binding);
+  if (!row || !roomAppearanceLive() || roomAppearanceSubmission || !roomAppearanceValue().capability.supported ||
+      ["ended", "unavailable"].includes(row.phase)) return;
+  const sharing = control.checked ? "room" : "local";
+  if (sharing !== row.sharing) await roomAppearanceRequest("roomAppearanceSharing", {...binding, sharing});
+}
+document.addEventListener("change", async event => {
+  if (!event.target?.hasAttribute?.("data-appearance-sharing")) return;
+  try { await roomAppearanceSharingChange(event.target); }
+  catch (error) { notice(error.message || bhAppText("Не удалось изменить внешность этого окна."), true); }
+});
+
 let profileDraft = null;
 let profileJob = "";
 let profileSubmission = null;
@@ -3447,6 +3751,7 @@ function profile() {
       : "") +
     "</div></section>" +
     (window.ExperienceUI?.wardrobe() || "") +
+    (hasRoomAppearance() ? '<div class="room-appearance-root" data-room-appearance-root>' + roomAppearancePanel(false) + '</div>' : '') +
     '</div>'
   );
 }
@@ -3988,7 +4293,8 @@ function schedulePoll() {
     : state.job?.busy || lastJob || window.UpdatesUI?.isActive() || window.DownloadProgressUI?.isActive()
       ? 900
       : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled ||
-        view === "friends" && (roomExchangeValue()?.capability.available || roomJoinNeedsPoll()) ? 3000 : 15000;
+        view === "friends" && (roomExchangeValue()?.capability.available || roomJoinNeedsPoll()) ||
+        ["profile", "friends"].includes(view) && hasRoomAppearance() ? 3000 : 15000;
   pollTimer = setTimeout(tick, delay);
 }
 async function tick(wake = false) {
@@ -3999,6 +4305,7 @@ async function tick(wake = false) {
   const request = ++appRequestSequence;
   const worldRequest = beginRunWorldObservationRequest();
   const joinRequest = beginRoomJoinStateRequest();
+  const appearanceRequest = beginRoomAppearanceStateRequest();
   let pollApplied = false;
   try {
     const j = await api("/api/job");
@@ -4011,6 +4318,7 @@ async function tick(wake = false) {
     acceptRunWorldObservations(j, request, generation, worldRequest);
     acceptRoomExchangeState(j, worldRequest.started);
     acceptRoomJoinState(j, joinRequest);
+    acceptRoomAppearanceState(j, appearanceRequest);
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
     if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
@@ -4092,6 +4400,7 @@ async function tick(wake = false) {
     failRunWorldObservations(request, generation, worldRequest);
     invalidateRoomExchange();
     failRoomJoinState(joinRequest);
+    failRoomAppearanceState(appearanceRequest);
     if (!e.connection && !window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
     pollError = e.message;
   } finally {
@@ -4121,6 +4430,9 @@ async function dispatch(action) {
     if (extension?.dispatch && await extension.dispatch(action)) return;
   }
   switch (action) {
+    case "refreshRoomAppearance":
+      if (hasRoomAppearance() && !roomAppearanceSubmission) await roomAppearanceRequest("roomAppearanceRefresh", {});
+      return;
     case "refreshRoomJoin":
       if (hasRoomJoin() && !roomJoinBusy() && roomJoinValue()) await roomJoinRequest("roomJoinRefresh", {});
       return;
@@ -4489,6 +4801,9 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
   try {
+    if (el.dataset.roomAppearance)
+      return showRoomAppearanceDialog(el.dataset.roomAppearance, el.dataset.appearanceRun, el.dataset.appearanceSession,
+        Number(el.dataset.appearanceRevision));
     if (el.dataset.roomJoin)
       return await roomJoinCardAction(el.dataset.roomJoin, el.dataset.roomJoinId, Number(el.dataset.roomJoinRevision));
     if (el.dataset.roomExchange)
@@ -4801,6 +5116,7 @@ document.addEventListener("visibilitychange", () => {
   invalidateRunWorldObservations();
   invalidateRoomExchange();
   invalidateRoomJoin(true);
+  invalidateRoomAppearance(true);
   if (document.hidden) schedulePoll();
   else if (state) tick(true);
 });
@@ -4809,6 +5125,7 @@ window.addEventListener("focus", () => {
     invalidateRunWorldObservations();
     invalidateRoomExchange();
     invalidateRoomJoin(true);
+    invalidateRoomAppearance(true);
     tick(true);
   }
 });

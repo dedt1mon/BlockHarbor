@@ -467,6 +467,7 @@ class PreparedRevision:
     _selected_config_plan: object = field(default=None, repr=False, compare=False)
     _script_plan: object = field(default=None, repr=False, compare=False)
     _join_plan: object = field(default=None, repr=False, compare=False)
+    _appearance_plan: object = field(default=None, repr=False, compare=False)
 
     @property
     def manifest(self):
@@ -494,6 +495,11 @@ class PreparedRevision:
     def join_inputs(self):
         """Private prepared adapter; this is neither admission nor a join receipt."""
         return self._join_plan
+
+    @property
+    def appearance_inputs(self):
+        """A private prepared channel; Minecraft's application needs a later ACK."""
+        return self._appearance_plan
 
     def recheck_mod_sources(self):
         if self._mod_plan is not None:
@@ -535,11 +541,14 @@ class PreparedRevision:
             self._selected_config_plan.verify()
         if self._join_plan is not None:
             self._join_plan.verify()
+        if self._appearance_plan is not None:
+            self._appearance_plan.verify()
         lifecycle.check()
 
 
 def prepare(directory, cache, command_builder, *, runtime, classpath_separator=None, environment=None,
-            managed_java=False, mod_capture=None, observe_world=False, join_context=None, join_required=True):
+            managed_java=False, mod_capture=None, observe_world=False, join_context=None, join_required=True,
+            appearance_context=None, appearance_required=False):
     """Freeze metadata first, then bind private copies to the command it builds.
 
     directory belongs to execution_lifecycle and may contain its owner.json.
@@ -553,11 +562,20 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         raise ValueError("Некорректный выбор наблюдения локального мира.")
     if type(join_required) is not bool:
         raise ValueError("Некорректный выбор обязательного входа в мир.")
+    if type(appearance_required) is not bool:
+        raise ValueError("Некорректный выбор внешности игрового окна.")
+    if appearance_required and appearance_context is None:
+        raise ValueError("Не задана внешность отдельного игрового запуска.")
     if mod_capture is not None and not callable(mod_capture):
         raise ValueError("Некорректный источник снимка модов.")
     if join_context is not None:
         from . import execution_join_route
         join_context = execution_join_route.validate_context(join_context)
+    if appearance_context is not None:
+        from . import execution_appearance_route
+        appearance_context = execution_appearance_route.validate_context(appearance_context)
+        if join_context is None:
+            raise ValueError("Внешность комнаты требует подтверждённого игрового адаптера.")
     runtime = _runtime(runtime)
     environment = os.environ if environment is None else environment
     if not isinstance(environment, Mapping):
@@ -584,6 +602,7 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
     owned = _ordinary(inputs, directory=True)
     record_identity = None
     join_plan = None
+    appearance_plan = None
     try:
         rows, main_class, client = _metadata(cache, inputs, runtime)
         initial_rows = list(rows)
@@ -782,6 +801,20 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
                 rows.extend(join_plan.copy())
                 command = join_plan.command
                 extra["worldJoin"] = join_plan.manifest
+        if appearance_context is not None:
+            if join_plan is not None:
+                appearance_plan = execution_appearance_route.plan(capability, inputs, command, rows,
+                    context=appearance_context, join_info=extra["worldJoin"])
+                if appearance_plan is not None:
+                    if (len(rows) + appearance_plan.file_count > MAX_FILES or sum(row["size"] for row in rows)
+                            + appearance_plan.byte_count > MAX_TOTAL):
+                        raise _error("внешность игрового окна превышает лимит ревизии.")
+                    if appearance_plan.byte_count + 64 * 1024 > shutil.disk_usage(directory).free:
+                        raise _error("недостаточно места для внешности игрового окна.")
+                    rows.extend(appearance_plan.copy())
+                    extra["roomAppearance"] = appearance_plan.manifest
+            if appearance_plan is None and appearance_required:
+                raise _error("этот запуск не поддерживает внешность участников комнаты.")
         run_manifest._validate_paths([row["path"] for row in rows])
         scope = "independent-classpath-and-java" if java_plan is not None else "independent-classpath"
         if mod_plan is not None:
@@ -798,12 +831,14 @@ def prepare(directory, cache, command_builder, *, runtime, classpath_separator=N
         result = PreparedRevision(directory, command, hashlib.sha256(raw).hexdigest(), raw,
                                   (owner.st_dev, owner.st_ino), (owned.st_dev, owned.st_ino),
                                   mod_plan, config_plan, world_plan, datapack_plan,
-                                  selected_config_plan, script_plan, join_plan)
+                                  selected_config_plan, script_plan, join_plan, appearance_plan)
         result.verify()
         return result
     except BaseException:
         # Never touch lifecycle's owner journal or a replaced directory. No
         # destructor/context-exit cleanup exists after a successful preparation.
+        if appearance_plan is not None:
+            appearance_plan.abort()
         if join_plan is not None:
             join_plan.abort()
         try:

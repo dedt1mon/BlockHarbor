@@ -45,6 +45,7 @@ public final class JoinBridge implements ClassFileTransformer {
     private volatile GameAccess game;
     private volatile String steamId, reason = "steam-starting";
     private volatile WorldView view;
+    private volatile Map<String, Object> localPlayer;
     private volatile ClassLoader loader;
     private long sequence, commandSequence;
     private String commandHash;
@@ -72,6 +73,7 @@ public final class JoinBridge implements ClassFileTransformer {
             if (!RuntimePatcher.SHA256.equals(JoinFiles.hash(originals.get(RuntimePatcher.TARGET)))) throw bad();
             JoinBridge bridge = new JoinBridge(d, files, instrumentation, world, Map.copyOf(originals));
             active = bridge; instrumentation.addTransformer(bridge, false);
+            AppearanceBridge.start(bridge, d, files, world, instrumentation);
             bridge.worker.scheduleWithFixedDelay(bridge::pulse, 0, 250, TimeUnit.MILLISECONDS);
         } catch (Throwable ignored) {
             if (files != null) files.close();
@@ -118,15 +120,18 @@ public final class JoinBridge implements ClassFileTransformer {
             if (stack.size() != 2 || stack.get(0).getDeclaringClass() != bridge.files.worldClass()
                     || !stack.get(0).getMethodName().equals("joinEvent") || stack.get(1).getDeclaringClass() != bridge.files.worldClass()
                     || !List.of("login", "logout", "tick", "disable").contains(stack.get(1).getMethodName()) || trusted == null) return;
-            if (kind == 0) { bridge.fail("adapter-unavailable"); return; }
+            if (kind == 0) { AppearanceBridge.worldEvent(kind, objects, trusted); bridge.localPlayer = null; bridge.fail("adapter-unavailable"); return; }
             if (kind == 1) { if (objects != null && objects.length == 1) bridge.state.login(objects[0]); return; }
-            if (kind == 2) { bridge.state.logout(); bridge.state.loseHost(); return; }
+            if (kind == 2) { AppearanceBridge.worldEvent(kind, objects, trusted); bridge.localPlayer = null; bridge.state.logout(); bridge.state.loseHost(); return; }
             if (kind != 3 || objects == null || objects.length != 10) return;
             bridge.view = new WorldView(objects.clone(), session, System.nanoTime());
             if (!bridge.runtimePatched || bridge.loader == null) return;
             if (bridge.e4 == null) bridge.e4 = new RuntimeAccess(bridge.loader, bridge::accepted);
             if (bridge.game == null) bridge.game = new GameAccess(bridge.loader, trusted, bridge.instrumentation);
+            bridge.localPlayer = objects[1] != null && objects[1] == objects[3] && objects[4] != null && objects[4] == objects[5]
+                    && Boolean.TRUE.equals(objects[9]) ? bridge.game.localProfile(objects[2]) : null;
             bridge.tick();
+            AppearanceBridge.worldEvent(kind, objects, trusted);
         } catch (Throwable ignored) { bridge.fail("adapter-unavailable"); }
     }
     private void tick() throws Exception {
@@ -252,8 +257,8 @@ public final class JoinBridge implements ClassFileTransformer {
                     if (!validHost(host)) return;
                     for (JoinState.Attempt grant : state.grants()) {
                         if (grant.host != host || grant.bridge == null || grant.terminal()) continue;
-                        boolean joined = game.player(host.server, grant.bridge, e4, Long.parseUnsignedLong(grant.command.peer()));
-                        if (validHost(host)) { if (joined) state.joined(grant, host); else if (grant.state.equals("joined")) state.closed(grant); }
+                        Map<String, Object> profile = game.gameProfile(host.server, grant.bridge, e4, Long.parseUnsignedLong(grant.command.peer()));
+                        if (validHost(host)) { if (profile != null) { grant.gameProfile = profile; state.joined(grant, host); } else if (grant.state.equals("joined")) state.closed(grant); }
                     }
                 } catch (Throwable ignored) { fail("join-failed"); }
                 finally { serverPoll.set(false); }
@@ -262,15 +267,23 @@ public final class JoinBridge implements ClassFileTransformer {
     }
     private void publish() throws Exception {
         JoinState.Host host = state.host(); boolean ready = !disabled && host != null && validHost(host);
-        Map<String, Object> status = new LinkedHashMap<>(); status.put("format", "BlockHarborWorldJoinStatus/1");
+        Map<String, Object> status = new LinkedHashMap<>(); status.put("format", "BlockHarborWorldJoinStatus/2");
         status.put("runId", descriptor.runId()); status.put("profileId", descriptor.profileId()); status.put("slot", descriptor.slot());
         status.put("snapshotId", descriptor.snapshotId()); status.put("nonce", descriptor.nonce()); status.put("pid", ProcessHandle.current().pid());
         status.put("sequence", ++sequence); status.put("commandSequence", commandSequence); status.put("steamId", steamId);
         status.put("identityPolicy", JoinDescriptor.POLICY); status.put("ready", ready); status.put("reason", disabled ? reason : ready ? "ready" : reason.equals("ready") ? "open-lan-required" : reason);
         status.put("hostSession", ready ? host.id : null); status.put("worldSessionId", ready ? host.world : null);
+        status.put("localPlayer", disabled ? null : localPlayer);
         status.put("grants", state.grantStatus()); status.put("guest", state.guestStatus()); files.publish(Json.encode(status));
     }
     private void fail(String why) { disabled = true; reason = why; state.stop(); }
+    boolean appearanceScope(AppearanceCommands.Scope scope) throws Exception {
+        if (disabled || scope == null || localPlayer == null || view == null || System.nanoTime() - view.nanos() > JoinState.FRESH_NS) return false;
+        JoinState.Host host = state.host();
+        if (host != null && descriptor.runId().equals(scope.hostRunId()) && host.id.equals(scope.hostSession()) && host.world.equals(scope.worldSessionId()) && validHost(host)) return true;
+        JoinState.Attempt guest = state.guest();
+        return guest != null && guest.state.equals("joined") && guest.command.world().equals(scope.worldSessionId()) && guest.bridge != null && e4 != null && e4.live(guest.bridge);
+    }
     private static String dSource(ProtectionDomain d) { if (d == null || d.getCodeSource() == null || d.getCodeSource().getLocation() == null) throw bad(); return d.getCodeSource().getLocation().toExternalForm(); }
     private static IllegalStateException bad() { return new IllegalStateException("World join adapter unavailable"); }
 }

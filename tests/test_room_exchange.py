@@ -135,12 +135,14 @@ class RoomExchangeTests(unittest.TestCase):
             self.assertFalse(any(row["roomAvailable"] for row in state["receives"]))
             self.wait(lambda: old.peer_id not in self.guest._peers)
             self.assertNotIn(old, self.guest._seen)
+            self.assertNotIn(old, self.guest._seen_bits)
             self.assertNotIn(old, self.guest._sent_requests)
             self.assertNotIn(old, self.guest._blocked)
             self.assertEqual(self.guest.resolve_received_target(target, 1), self.source.manifest)
             with self.assertRaises(ValueError):
                 self.guest._frame(old, {"type": "rooms-request", "requestId": "f" * 32}, b"")
             self.assertNotIn(old, self.guest._seen)
+            self.assertNotIn(old, self.guest._seen_bits)
         with self.assertRaises(ValueError):
             self.guest.accept(offer["id"], 1, allow_executable=True, allow_catalog=False)
 
@@ -273,6 +275,7 @@ class RoomExchangeTests(unittest.TestCase):
             for number in range(initial + 1, initial + 4200):
                 self.host._frame(peer, {"type": "rooms-request", "requestId": f"{number:032x}"}, b"")
             self.assertEqual(self.host._seen, {peer: initial + 4199})
+            self.assertLessEqual(self.host._seen_bits[peer].bit_length(), room_exchange.REQUEST_REPLAY_WINDOW)
             with self.assertRaises(ValueError):
                 self.host._frame(peer, {"type": "rooms-request", "requestId": f"{initial + 4096:032x}"}, b"")
 

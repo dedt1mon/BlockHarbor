@@ -66,8 +66,12 @@ final class JoinFiles {
         Path target = directory.resolve("status.json");
         previous(target);
         Path temporary = directory.resolve(".status-" + UUID.randomUUID().toString().replace("-", "") + ".tmp");
+        BasicFileAttributes created = null;
         try {
-            Files.write(temporary, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+            try (var channel = Files.newByteChannel(temporary, java.util.Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS))) {
+                created = ordinary(temporary, false); java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(bytes);
+                while (buffer.hasRemaining()) channel.write(buffer);
+            }
             BasicFileAttributes temporaryIdentity = ordinary(temporary, false); check();
             long deadline = System.nanoTime() + 1_000_000_000L;
             while (true) {
@@ -80,7 +84,11 @@ final class JoinFiles {
             previousIdentity = ordinary(target, false);
             if (!sameFile(temporaryIdentity, previousIdentity) || !java.util.Arrays.equals(bytes, read(target, 32768))) throw bad();
             previousStatus = bytes.clone();
-        } finally { Files.deleteIfExists(temporary); }
+        } finally {
+            if (created != null) try {
+                check(); if (sameIdentity(created, ordinary(temporary, false))) Files.delete(temporary);
+            } catch (Exception absentOrReplaced) { /* Cleanup never follows an unowned replacement. */ }
+        }
     }
     private void previous(Path target) throws Exception {
         if (previousStatus == null) { if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw bad(); }
@@ -93,9 +101,11 @@ final class JoinFiles {
         return left == null && right == null || left != null && left.equals(right);
     }
     static boolean sameFile(BasicFileAttributes before, BasicFileAttributes after) {
+        return sameIdentity(before, after) && before.size() == after.size() && before.lastModifiedTime().equals(after.lastModifiedTime());
+    }
+    static boolean sameIdentity(BasicFileAttributes before, BasicFileAttributes after) {
         if (before == null || after == null || !before.isRegularFile() || !after.isRegularFile() || before.isSymbolicLink() || after.isSymbolicLink()
-                || before.size() != after.size() || !before.creationTime().equals(after.creationTime())
-                || !before.lastModifiedTime().equals(after.lastModifiedTime())) return false;
+                || !before.creationTime().equals(after.creationTime())) return false;
         Object left = before.fileKey(), right = after.fileKey();
         return left == null && right == null || left != null && left.equals(right);
     }
@@ -122,9 +132,12 @@ final class JoinFiles {
         return active;
     }
     Path origin(Object active, Module module, java.security.ProtectionDomain domain) throws Exception {
+        return archive(active, module, domain, "e4steam");
+    }
+    Path archive(Object active, Module module, java.security.ProtectionDomain domain, String moduleName) throws Exception {
         Object origins = field(world, "origins").get(active);
         Method method = declared(origins.getClass(), "singleArchive", Module.class, String.class, java.security.ProtectionDomain.class);
-        return (Path) method.invoke(origins, module, "e4steam", domain);
+        return (Path) method.invoke(origins, module, moduleName, domain);
     }
     void clientOrigin(Object active, Module module, java.security.ProtectionDomain domain) throws Exception {
         Object origins = field(world, "origins").get(active);

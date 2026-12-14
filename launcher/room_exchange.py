@@ -24,6 +24,12 @@ FORMAT = "BlockHarborRoomExchange/1"
 OFFER_FORMAT = "BlockHarborRoomOffer/1"
 MAX_ITEMS = 64
 MAX_PENDING = 32
+# Requests begin in order, but a chunked M5 request can complete after later
+# empty M3/M4 controls. Retain a finite window of completed semantic IDs, scoped
+# to the exact authenticated connection handle. The fixed width bounds
+# tolerated completion reordering without retaining lifetime-sized history.
+REQUEST_REPLAY_WINDOW = 256
+_REQUEST_REPLAY_MASK = (1 << REQUEST_REPLAY_WINDOW) - 1
 SOURCE_SECONDS = 1.0
 ROOM_SECONDS = 5.0
 REQUEST_SECONDS = 30.0
@@ -275,10 +281,13 @@ class RoomExchange:
         self._object_queue = queue.Queue(maxsize=8)
         self._join_queue = queue.Queue(maxsize=16)
         self._join_handler = None
+        self._appearance_queue = queue.Queue(maxsize=16)
+        self._appearance_handler = None
         self._source_pending = set()
         self._capability = _capability(transport.capability())
         self._peers, self._previews, self._grants, self._rooms, self._offers = {}, {}, {}, {}, {}
         self._pending, self._seen, self._streams, self._sent_requests = {}, {}, {}, {}
+        self._seen_bits = {}
         self._preparing_streams = {}
         self._sources = {}
         self._blocked = set()
@@ -508,7 +517,8 @@ class RoomExchange:
         if started:
             with self._lock:
                 if self._thread is None:
-                    for index, tasks in enumerate((self._control_queue, self._object_queue, self._object_queue, self._join_queue)):
+                    for index, tasks in enumerate((self._control_queue, self._object_queue, self._object_queue, self._join_queue,
+                                                   self._appearance_queue, self._appearance_queue)):
                         worker = threading.Thread(target=self._worker, args=(tasks,),
                                                   name=f"bh-room-worker-{index}", daemon=True)
                         self._workers.append(worker)
@@ -587,6 +597,50 @@ class RoomExchange:
                 raise ValueError(INVALID)
             self._join_handler = handler
 
+    def set_appearance_handler(self, handler):
+        with self._lock:
+            if self._appearance_handler is not None and self._appearance_handler is not handler:
+                raise ValueError(INVALID)
+            self._appearance_handler = handler
+
+    def appearance_request(self, membership, operation, metadata, png=b""):
+        """Use an owned M4 guest capability, never a browser-provided peer."""
+        from .room_appearance_protocol import pack, validate_request
+        context = membership.context
+        membership.check()
+        self.check_join_context(context)
+        if context.kind != "guest":
+            raise ValueError(INVALID)
+        entry = context.entry
+        payload = pack(validate_request(operation, metadata, png), png)
+        response = self._request(context.peer, {"type": "appearance-request", "requestId": "0" * 32,
+            "roomId": entry["remoteRoomId"], "revision": entry["revision"], "offerId": entry["remoteOfferId"],
+            "snapshotId": context.snapshot_id, "joinId": membership.join_id, "permissionId": membership.permission_id,
+            "admissionId": membership.admission_id, "worldSessionId": membership.world_session_id,
+            "operation": operation}, wait=True, timeout=5.0, payload=payload)
+        membership.check()
+        return response
+
+    def _send_appearance(self, peer, header, payload):
+        from .room_appearance_protocol import response
+        result = response(reason="room-unavailable")
+        final_check = None
+        with self._lock:
+            handler = self._appearance_handler
+        try:
+            grant = self._grant_for(peer, header)
+            context = self.host_join_context(grant["id"], grant["revision"])
+            if context.snapshot_id != header["snapshotId"]:
+                raise ValueError(INVALID)
+            if handler is not None:
+                result, final_check = handler(context, header, payload)
+            self.check_join_context(context)
+            if final_check is not None:
+                final_check()
+        except (OSError, ValueError):
+            result = response(reason="room-unavailable")
+        self.transport.send(peer, dict(header, type="appearance-response"), result)
+
     def host_join_context(self, offer_id, revision):
         _id(offer_id)
         _revision(revision)
@@ -662,9 +716,9 @@ class RoomExchange:
 
     def _next_request_id(self, peer):
         # Called under the service lock immediately before transport.enqueue.
-        # Request bodies are empty, so FIFO publication is also FIFO receipt.
-        # A scalar high-water replaces a growing replay set. Responses echo
-        # their request and do not consume the opposite direction's sequence.
+        # Chunked request completion is allowed to overtake this enqueue order.
+        # A scalar high-water plus fixed bitmap replaces a growing replay set.
+        # Responses echo their request without consuming this direction's IDs.
         if not self.transport.is_current(peer):
             raise ValueError(UNAVAILABLE)
         value = self._sent_requests.get(peer, 0) + 1
@@ -673,7 +727,7 @@ class RoomExchange:
         self._sent_requests[peer] = value
         return f"{value:032x}"
 
-    def _request(self, peer, header, *, context=None, wait, timeout=REQUEST_SECONDS):
+    def _request(self, peer, header, *, context=None, wait, timeout=REQUEST_SECONDS, payload=b""):
         with self._lock:
             if self._closed or peer in self._blocked or not self.transport.is_current(peer) or len(self._pending) >= MAX_PENDING:
                 raise ValueError(UNAVAILABLE)
@@ -682,7 +736,7 @@ class RoomExchange:
             key = peer, header["requestId"]
             self._pending[key] = pending
             try:
-                self.transport.send(peer, header)
+                self.transport.send(peer, header, payload)
             except BaseException:
                 self._pending.pop(key, None)
                 raise
@@ -723,6 +777,7 @@ class RoomExchange:
             if not self.transport.is_current(peer):
                 self._blocked.discard(peer)
                 self._seen.pop(peer, None)
+                self._seen_bits.pop(peer, None)
                 self._sent_requests.pop(peer, None)
                 if self._peers.get(peer.peer_id) is peer:
                     self._peers.pop(peer.peer_id, None)
@@ -827,16 +882,28 @@ class RoomExchange:
     def _frame(self, peer, header, payload):
         header = room_wire.message(header, payload)
         kind = header["type"]
-        if kind in {"rooms", "offer", "object-data", "object-refused", "join-response"}:
+        if kind in {"rooms", "offer", "object-data", "object-refused", "join-response", "appearance-response"}:
             self._response(peer, header, payload)
             return
         with self._lock:
             if self._closed or peer in self._blocked or not self.transport.is_current(peer):
                 raise ValueError(UNAVAILABLE)
             sequence = int(header["requestId"], 16)
-            if sequence <= self._seen.get(peer, 0):
+            highest, bits = self._seen.get(peer, 0), self._seen_bits.get(peer, 0)
+            if sequence == 0:
                 raise ValueError(INVALID)
-            self._seen[peer] = sequence
+            if sequence > highest:
+                distance = sequence - highest
+                # Never shift by an untrusted 128-bit distance. A large jump
+                # discards the entire old finite window in constant space.
+                bits = 1 if distance >= REQUEST_REPLAY_WINDOW else ((bits << distance) | 1) & _REQUEST_REPLAY_MASK
+                self._seen[peer] = sequence
+            else:
+                distance = highest - sequence
+                if distance >= REQUEST_REPLAY_WINDOW or bits & (1 << distance):
+                    raise ValueError(INVALID)
+                bits |= 1 << distance
+            self._seen_bits[peer] = bits
         if kind == "revoke":
             with self._lock:
                 for offer in self._offers.values():
@@ -856,6 +923,11 @@ class RoomExchange:
         elif kind == "join-request":
             try:
                 self._join_queue.put_nowait((self._send_join, (peer, header), peer, None))
+            except queue.Full:
+                raise ValueError(UNAVAILABLE) from None
+        elif kind == "appearance-request":
+            try:
+                self._appearance_queue.put_nowait((self._send_appearance, (peer, header, payload), peer, None))
             except queue.Full:
                 raise ValueError(UNAVAILABLE) from None
 
@@ -1025,6 +1097,12 @@ class RoomExchange:
             if header != dict(expected, type="join-response"):
                 raise ValueError(INVALID)
             pending.response = validate_reply(room_wire.loads(payload, maximum=room_wire.MAX_JOIN))
+        elif expected["type"] == "appearance-request":
+            from .room_appearance_protocol import unpack, validate_response
+            if header != dict(expected, type="appearance-response"):
+                raise ValueError(INVALID)
+            metadata, png = unpack(payload)
+            pending.response = (validate_response(metadata, png), png)
         else:
             common = ("roomId", "revision", "offerId", "objectId")
             if any(header.get(name) != expected[name] for name in common):

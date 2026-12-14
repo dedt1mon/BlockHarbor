@@ -27,6 +27,7 @@ from windows_payload import read_payload
 from public_steam_policy import development_steam_member, verify_public_runtime
 from verify_steam_room_runtime import validate_bundle as validate_steam_room_bundle
 from verify_world_join_agent import validate_bundle as validate_world_join_bundle
+from verify_room_appearance_agent import validate_bundle as validate_room_appearance_bundle
 from product_identity import make_identity, source_identity, write_go_identity, write_metadata
 
 TOOLS = Path(__file__).resolve().parent
@@ -161,6 +162,7 @@ def pack_program(stage, target, *, identity=None):
     if identity.profile.development:
         validate_steam_room_bundle(PROJECT)
         validate_world_join_bundle(PROJECT)
+        validate_room_appearance_bundle(PROJECT)
     # Do not publish an EXE which silently returns to the unavailable upstream
     # Maven servers because a pinned installer/library/source object was omitted.
     verify_staged(stage)

@@ -52,7 +52,7 @@ function harness() {
     recordBuild: loader => builds.push(loader),
   };
   vm.createContext(context);
-  for (const file of ["compatibility.js", "app.js"])
+  for (const file of ["room-capabilities.js", "compatibility.js", "app.js"])
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", file), "utf8"), context);
   const run = source => vm.runInContext(source, context);
   run(`state = {active:'one', profiles:[{id:'one', name:'Fixture', version:'1.20.1', loader:'fabric'}],
@@ -61,6 +61,28 @@ function harness() {
     closeDialog = recordClose; moveNotice = () => {}; createBox = recordBuild;`);
   return {run, context, nodes, requests, actions, modals, dialogs, builds, get closes() {return closes;},
     steam(value) {run(`state.steam = ${JSON.stringify(value)}`);}};
+}
+
+function manualTcpMatrix() {
+  const features = ["transport", "worldDetection", "automaticJoin", "skinDisplay", "liveSkinChange", "voice"];
+  const unavailable = reason => Object.fromEntries(features.map(name => [name, {status: "unavailable", reason}]));
+  const tcp = unavailable("no-private-appearance");
+  Object.assign(tcp, {transport: {status: "component", reason: "owned-tcp-component"},
+    worldDetection: {status: "manual", reason: "confirm-lan-world"},
+    automaticJoin: {status: "manual", reason: "manual-loopback-join"},
+    voice: {status: "unavailable", reason: "tcp-no-udp"}});
+  return {format: "BlockHarborRoomCapabilities/1", platform: "windows-x64", liveAcceptance: "NOT_RUN",
+    selection: {version: "1.21.1", loader: "vanilla", loaderVersion: ""}, routes: [
+      {id: "e4steam", family: "none", recipe: null, componentVersion: "", capabilities: unavailable("no-catalog-component")},
+      {id: "room", family: "neoforge", recipe: "minecraft-1.21.1-neoforge-21.1.267", componentVersion: "", capabilities: unavailable("room-recipe-mismatch")},
+      {id: "tcp", family: "vanilla", recipe: "minecraft-1.21.1-vanilla-tcp-v1", componentVersion: "", capabilities: tcp}
+    ]};
+}
+function selectManualTcp(h) {
+  h.run(`state.buildProfile = "development"; state.profiles[0].version = "1.21.1"; state.profiles[0].loader = "vanilla";
+    state.roomCapabilities = ${JSON.stringify(manualTcpMatrix())};`);
+  h.steam({supported: false, canEnable: false, reason: "vanilla"});
+  h.context.reply = {id: "one", version: "1.21.1", loader: "vanilla", supported: false, acknowledged: false};
 }
 
 test("Friends describes the current pair, preparation and an unsupported build without claiming a live result", () => {
@@ -171,6 +193,90 @@ test("Play checks the selected build and uses its supported result without a war
   assert.deepEqual(h.requests, ["/api/steam/compatibility?id=one"]);
   assert.deepEqual(JSON.parse(JSON.stringify(h.actions)), [{action: "play", data: {id: "one", allowWithoutSteam: false}}]);
   assert.equal(h.dialogs.length, 0);
+});
+
+test("exact Development Vanilla Play explains the separate manual TCP route and preserves e4steam consent", async () => {
+  const h = harness(); selectManualTcp(h);
+  const pending = h.run("dispatch('play')");
+  await flush();
+  assert.deepEqual(h.requests, ["/api/steam/compatibility?id=one"]);
+  const dialog = h.dialogs[0];
+  assert.match(dialog.innerHTML, /Друзья → Vanilla через Steam/);
+  assert.match(dialog.innerHTML, /Сетевая игра → Прямое подключение/);
+  assert.match(dialog.innerHTML, /вручную/);
+  assert.match(dialog.innerHTML, /data-steam-continue>Продолжить<\/button>/);
+  assert.doesNotMatch(dialog.innerHTML, /Продолжить без Steam|нет совместимого встроенного подключения|Игра без подключения через Steam/);
+  assert.equal(h.actions.length, 0, "The presentation must not accept the e4steam fallback on its own");
+  dialog.accept.click(); await pending;
+  assert.deepEqual(JSON.parse(JSON.stringify(h.actions)), [{action: "play", data: {id: "one", allowWithoutSteam: true}}]);
+  assert.equal(h.run("state.steam.supported"), false);
+  assert.equal(h.run("state.roomCapabilities.liveAcceptance"), "NOT_RUN");
+});
+
+test("manual TCP guidance needs an exact current profile, Development build and strict Windows matrix", async () => {
+  const cases = [
+    ["stable", h => h.run("state.buildProfile = 'stable'")],
+    ["missing matrix", h => h.run("delete state.roomCapabilities")],
+    ["missing decoder", h => h.run("delete globalThis.RoomCapabilitiesUI")],
+    ["extra matrix field", h => h.run("state.roomCapabilities.ready = true")],
+    ["stronger matrix claim", h => h.run("state.roomCapabilities.liveAcceptance = 'PASS'")],
+    ["different matrix version", h => h.run("state.roomCapabilities.selection.version = '1.21.2'")],
+    ["different matrix loader", h => h.run("state.roomCapabilities.selection.loader = 'fabric'")],
+    ["unsupported platform", h => h.run(`state.roomCapabilities.platform = 'unsupported';
+      for (const row of state.roomCapabilities.routes) for (const name of Object.keys(row.capabilities))
+        row.capabilities[name] = {status:'unavailable', reason:'platform-unavailable'};`)],
+    ["component pending", h => h.run(`for (const name of ['transport','worldDetection','automaticJoin'])
+      state.roomCapabilities.routes[2].capabilities[name] = {status:'unavailable', reason:'tcp-component-pending'};`)],
+    ["different profile version", h => {h.run("state.profiles[0].version = '1.21.2'"); h.context.reply.version = "1.21.2";}],
+    ["different profile loader", h => {h.run("state.profiles[0].loader = 'fabric'"); h.context.reply.loader = "fabric";}],
+    ["different requested profile", h => {h.run("state.profiles.push({id:'two', version:'1.21.1', loader:'vanilla'})"); h.context.reply.id = "two";},
+      "startPlayRequest('two', {isCurrent: () => true})"],
+    ["different response profile", h => h.context.reply.id = "another"],
+    ["different response version", h => h.context.reply.version = "1.21.2"],
+    ["unknown response", h => h.context.reply.unknown = true],
+  ];
+  for (const [name, change, request = "dispatch('play')"] of cases) {
+    const h = harness(); selectManualTcp(h); change(h);
+    const pending = h.run(request); await flush();
+    assert.equal(h.dialogs.length, 1, name);
+    assert.match(h.dialogs[0].innerHTML, /Продолжить без Steam/, name);
+    assert.doesNotMatch(h.dialogs[0].innerHTML, /После запуска открой «Друзья/, name);
+    h.dialogs[0].cancel.click(); await pending;
+    assert.deepEqual(h.actions, [], name);
+  }
+});
+
+test("install, import and default compatibility callers keep the ordinary unsupported warning", async () => {
+  const requests = [
+    "confirmSteamCompatibility({id:'one'})",
+    "confirmSteamCompatibility({version:'1.21.1', loader:'vanilla'}, {manualTcp:true})",
+    "confirmSteamCompatibility({id:'one'}, {report:{id:'one', supported:false, variants:[{version:'1.21.1', loader:'vanilla', supported:false}]}, manualTcp:true})",
+  ];
+  for (const request of requests) {
+    const h = harness(); selectManualTcp(h);
+    const pending = h.run(request); await flush();
+    assert.match(h.dialogs[0].innerHTML, /Продолжить без Steam/);
+    h.dialogs[0].accept.click();
+    assert.equal((await pending).allowWithoutSteam, true);
+    assert.deepEqual(h.actions, []);
+  }
+});
+
+test("manual Vanilla launch guidance is translated in every locale without a ready-address or game-entry claim", async () => {
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      const h = harness(); selectManualTcp(h);
+      const pending = h.run("dispatch('play')"); await flush();
+      const html = h.dialogs[0].innerHTML;
+      assert.ok(html.includes(i18n.text("Vanilla через Steam")), code);
+      assert.ok(html.includes(i18n.text("Продолжить")), code);
+      assert.doesNotMatch(html, /Адрес готов|PASS|gameJoined|twoClientAcceptance/, code);
+      if (code !== "ru") assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
+      h.dialogs[0].cancel.click(); await pending;
+      assert.deepEqual(h.actions, []);
+    }
+  } finally {i18n.setLanguage("ru");}
 });
 
 test("an unsupported pair requires explicit consent once and carries the exact accepted pair", async () => {

@@ -178,12 +178,12 @@ class AppearanceProtocolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             protocol.validate_manifest(manifest)
 
-    def test_wire_v3_exact_appearance_scope_and_body_limits(self):
+    def test_wire_v4_preserves_exact_appearance_scope_and_body_limits(self):
         header = {"type": "appearance-request", "requestId": "1" * 32, "roomId": "2" * 32, "revision": 1,
                   "offerId": "3" * 32, "snapshotId": "4" * 64, "joinId": "5" * 32, "permissionId": "6" * 32,
                   "admissionId": "7" * 32, "worldSessionId": "8" * 32, "operation": "sync"}
         raw = protocol.pack({"format": protocol.PACKET_FORMAT, "operation": "sync"})
-        self.assertEqual(room_wire.VERSION, 3)
+        self.assertEqual(room_wire.VERSION, 4)
         self.assertEqual(room_wire.message(header, raw), header)
         for changed in (header | {"operation": "inspect"}, header | {"peerId": "9" * 32}, header | {"worldSessionId": "../"}):
             with self.assertRaises(ValueError):

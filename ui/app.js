@@ -316,12 +316,17 @@ const act = (action, data = {}) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...data }),
   });
+globalThis.RoomTcpUI?.configure({
+  act, notice, getExchange: () => roomExchangeValue(), schedule: schedulePoll,
+  onExchange: reply => acceptRoomExchangeState(reply, performance.now()),
+});
 async function updateAppState(isCurrent = () => true) {
   const request = ++appRequestSequence;
   const generation = acceptedJobGeneration;
   const worldRequest = beginRunWorldObservationRequest();
   const joinRequest = beginRoomJoinStateRequest();
   const appearanceRequest = beginRoomAppearanceStateRequest();
+  const tcpRequest = globalThis.RoomTcpUI?.begin();
   const mayApply = () => generation === acceptedJobGeneration && request >= appliedAppSequence && isCurrent();
   try {
     const current = await api("/api/state");
@@ -338,6 +343,7 @@ async function updateAppState(isCurrent = () => true) {
     acceptRoomExchangeState(current, worldRequest.started);
     acceptRoomJoinState(current, joinRequest);
     acceptRoomAppearanceState(current, appearanceRequest);
+    globalThis.RoomTcpUI?.accept(current, tcpRequest);
     return true;
   } catch (error) {
     // An obsolete full-state request must not replace a newer operation's
@@ -347,6 +353,7 @@ async function updateAppState(isCurrent = () => true) {
     invalidateRoomExchange();
     failRoomJoinState(joinRequest);
     failRoomAppearanceState(appearanceRequest);
+    globalThis.RoomTcpUI?.invalidate(tcpRequest);
     throw error;
   }
 }
@@ -3335,8 +3342,13 @@ async function roomJoinCardAction(action, id, revision) {
 function friendsView() {
   const profile = active();
   const steam = state.steam || {};
+  const capabilityMatrix = globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
+  const manualTcp = capabilityMatrix?.routes.find(row => row.id === "tcp")?.capabilities.transport.status === "component";
   const readiness = !profile
     ? (bhAppText("Для совместной игры создай сборку с поддержкой Steam или загрузи ZIP друга."))
+    : manualTcp
+      ? bhAppText("Minecraft 1.21.1 · Vanilla. У обоих игроков должна быть эта версия игры.") + " " +
+        bhAppText("Хозяин открывает мир для сети и разрешает вход выбранному другу. Гость подключается по локальному адресу ниже. Правила входа Minecraft сохраняются.")
     : steam.supported
       ? steam.installed
         ? (bhAppText("Компоненты Steam готовы в этой сборке."))
@@ -3349,6 +3361,8 @@ function friendsView() {
     head((bhAppText("Игра через Steam")), homeBuildPicker()) +
     (hasRoomJoin() ? '<div class="room-join-root" data-room-join-root>' + roomJoinPanel() + '</div>' : '') +
     (hasRoomAppearance() ? '<div class="room-appearance-root" data-room-appearance-root>' + roomAppearancePanel(true) + '</div>' : '') +
+    '<div data-room-tcp-root>' + (globalThis.RoomTcpUI?.render() || "") + '</div>' +
+    (globalThis.RoomCapabilitiesUI?.render(state.roomCapabilities) || "") +
     runSnapshotsPanel() +
     '<div class="friends-panels">' + (hasRoomExchange() ? '<div class="room-exchange-root" data-room-exchange-root>' + roomExchangePanel() + '</div>' : '') + '<section class="panel"><div class="line">' +
     ic("cube") +
@@ -4147,7 +4161,14 @@ async function startPlayRequest(id, {guestPreparationId = null, isCurrent = () =
     await window.SettingsUI?.flushSettings();
     await window.ProfileUI?.flushProfile();
     if (!isCurrent()) return;
-    const confirmation = await confirmSteamCompatibility({id}, {isCurrent});
+    const selected = state.profiles.find(profile => profile.id === id);
+    const matrix = state.buildProfile === "development" && state.active === id &&
+      globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
+    const manualTcp = Boolean(selected?.version === "1.21.1" && selected.loader === "vanilla" &&
+      matrix?.platform === "windows-x64" && matrix.selection.version === selected.version &&
+      matrix.selection.loader === selected.loader &&
+      matrix.routes.find(route => route.id === "tcp")?.capabilities.transport.status === "component");
+    const confirmation = await confirmSteamCompatibility({id}, {isCurrent, manualTcp});
     if (!confirmation || !isCurrent()) return;
     return await runJob("play", {id, allowWithoutSteam: confirmation.allowWithoutSteam,
       ...(guestPreparationId ? {guestPreparationId} : {})});
@@ -4306,6 +4327,7 @@ async function tick(wake = false) {
   const worldRequest = beginRunWorldObservationRequest();
   const joinRequest = beginRoomJoinStateRequest();
   const appearanceRequest = beginRoomAppearanceStateRequest();
+  const tcpRequest = globalThis.RoomTcpUI?.begin();
   let pollApplied = false;
   try {
     const j = await api("/api/job");
@@ -4319,6 +4341,7 @@ async function tick(wake = false) {
     acceptRoomExchangeState(j, worldRequest.started);
     acceptRoomJoinState(j, joinRequest);
     acceptRoomAppearanceState(j, appearanceRequest);
+    globalThis.RoomTcpUI?.accept(j, tcpRequest);
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
     if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
@@ -4401,6 +4424,7 @@ async function tick(wake = false) {
     invalidateRoomExchange();
     failRoomJoinState(joinRequest);
     failRoomAppearanceState(appearanceRequest);
+    globalThis.RoomTcpUI?.invalidate(tcpRequest);
     if (!e.connection && !window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
     pollError = e.message;
   } finally {
@@ -4801,6 +4825,7 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
   try {
+    if (el.dataset.tcpAction) return await globalThis.RoomTcpUI?.handle(el);
     if (el.dataset.roomAppearance)
       return showRoomAppearanceDialog(el.dataset.roomAppearance, el.dataset.appearanceRun, el.dataset.appearanceSession,
         Number(el.dataset.appearanceRevision));

@@ -1432,6 +1432,7 @@ def launch(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
+    on_tcp_world_prepared=None,
 ) -> subprocess.Popen:
     if (
         not session
@@ -1448,7 +1449,7 @@ def launch(
                             execution_factory=execution_factory, observe_world=observe_world,
                             join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
                             appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
-                            appearance_required=appearance_required)
+                            appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared)
     xuid = "0"
     try:
         jwt_payload = session["access_token"].split(".")[1]
@@ -1476,7 +1477,7 @@ def launch(
         observe_world=observe_world,
         join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
         appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
-        appearance_required=appearance_required,
+        appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared,
     )
 
 
@@ -1489,6 +1490,7 @@ def launch_local(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
+    on_tcp_world_prepared=None,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1514,7 +1516,7 @@ def launch_local(
         observe_world=observe_world,
         join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
         appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
-        appearance_required=appearance_required,
+        appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared,
     )
 
 
@@ -1562,12 +1564,15 @@ def _start_java(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
+    on_tcp_world_prepared=None,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
     lifecycle.check()
     if type(observe_world) is not bool:
         raise ValueError("Некорректный выбор наблюдения локального мира.")
+    if on_tcp_world_prepared is not None and (not callable(on_tcp_world_prepared) or execution_factory is None):
+        raise ValueError("Наблюдение Vanilla требует отдельного подтверждённого запуска.")
     if type(join_required) is not bool:
         raise ValueError("Некорректный выбор обязательного входа в мир.")
     if join_context is not None and (execution_factory is None or not observe_world or not callable(on_join_prepared)):
@@ -1681,16 +1686,31 @@ def _start_java(
                 # updater. The retained copies, not this lock, protect a JVM
                 # after preparation and after launcher exit.
                 with _install_lock(cache):
-                    revision = execution_revision.prepare(
-                        lease.directory, cache, revision_command,
-                        runtime=prepared.runtime_identity(), environment=child_environment,
-                        managed_java=not bool(record.get("java")),
-                        mod_capture=selected_mod_inputs if capture is not None else None,
-                        observe_world=observe_world,
-                        **({"join_context": join_context, "join_required": join_required} if join_context is not None else {}),
-                        **({"appearance_context": appearance_context, "appearance_required": appearance_required}
-                           if appearance_context is not None else {}),
-                    )
+                    if on_tcp_world_prepared is not None:
+                        from . import tcp_world_launch
+                        if join_context is not None or appearance_context is not None or observe_world:
+                            raise ValueError("Для одного запуска выбран несовместимый игровой адаптер.")
+                        revision = tcp_world_launch.prepare(
+                            lease.directory, cache, revision_command,
+                            runtime=prepared.runtime_identity(), environment=child_environment,
+                        )
+                        try:
+                            on_tcp_world_prepared(revision.tcp_world_plan)
+                        except lifecycle.OperationCancelled:
+                            raise
+                        except (OSError, ValueError, RuntimeError):
+                            raise execution_revision.UnsupportedExecutionRevision("vanilla-observer-unavailable") from None
+                    else:
+                        revision = execution_revision.prepare(
+                            lease.directory, cache, revision_command,
+                            runtime=prepared.runtime_identity(), environment=child_environment,
+                            managed_java=not bool(record.get("java")),
+                            mod_capture=selected_mod_inputs if capture is not None else None,
+                            observe_world=observe_world,
+                            **({"join_context": join_context, "join_required": join_required} if join_context is not None else {}),
+                            **({"appearance_context": appearance_context, "appearance_required": appearance_required}
+                               if appearance_context is not None else {}),
+                        )
                 if join_context is not None:
                     if revision.join_inputs is None and join_required:
                         raise ValueError("Игровой адаптер входа не подготовлен.")
@@ -1710,6 +1730,7 @@ def _start_java(
                 # inputs and I/O failures deliberately do not enter this path.
                 lease.abort_before_spawn()
                 lease = None
+                revision = None
                 child_environment = None
                 status("Этот способ запуска использует обычные библиотеки.")
         command = revision.command if revision is not None else _minecraft_command(installed, cache, options)

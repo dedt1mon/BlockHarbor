@@ -31,6 +31,11 @@ MAX_COUNTER = 2**64 - 1
 MAX_BUFFERED_BYTES = 16 * 1024 * 1024
 MAX_CONTROL_FRAMES = 64
 MAX_SENDS_PER_POLL = 32
+MAX_STREAM_PEER_BYTES = 128 * 1024
+MAX_STREAM_PEER_FRAMES = 16
+MAX_STREAM_FRAMES = 64
+MAX_STREAM_BURST = 8
+STREAM_SECONDS = 30
 HANDSHAKE_SECONDS = 10
 MESSAGE_SECONDS = 60
 IDLE_SECONDS = 120
@@ -159,6 +164,21 @@ class _Incoming:
 
 
 @dataclass
+class _StreamOutgoing:
+    raw: bytes
+    digest: str
+    created: float
+    sent: bool = False
+
+
+@dataclass
+class _StreamIncoming:
+    event: TransportEvent
+    digest: str
+    created: float
+
+
+@dataclass
 class _Connection:
     handle: PeerHandle
     created: float
@@ -170,6 +190,11 @@ class _Connection:
     incoming: dict = field(default_factory=dict)
     outgoing_counter: int = 0
     incoming_counter: int = 0
+    stream_outgoing: dict = field(default_factory=dict)
+    stream_incoming: dict = field(default_factory=dict)
+    stream_outgoing_counter: int = 0
+    stream_incoming_counter: int = 0
+    stream_burst: int = 0
 
 
 class RoomTransport:
@@ -190,6 +215,7 @@ class RoomTransport:
         self._flush_lock = threading.Lock()
         self._connections = {}
         self._events = deque()
+        self._stream_events = deque()
         self._event_bytes = 0
         self._closing = deque()
         self._started = False
@@ -283,6 +309,8 @@ class RoomTransport:
         return self._event_bytes + sum(
             sum(len(item.payload) for item in state.outgoing.values())
             + sum(item.size for item in state.incoming.values())
+            + sum(len(item.raw) for item in state.stream_outgoing.values())
+            + sum(len(item.event.payload) for item in state.stream_incoming.values())
             for state in self._connections.values())
 
     def _control(self, state, header):
@@ -314,9 +342,12 @@ class RoomTransport:
             else:
                 kept.append(event)
         self._events = kept
+        self._stream_events = deque(event for event in self._stream_events if event.peer is not state.handle)
         state.control.clear()
         state.outgoing.clear()
         state.incoming.clear()
+        state.stream_outgoing.clear()
+        state.stream_incoming.clear()
         if state.announced:
             self._events.append(TransportEvent("disconnected", state.handle, reason=reason))
         if close_provider:
@@ -396,6 +427,85 @@ class RoomTransport:
                 except wire.WireError:
                     self._discard(state, "invalid")
             return True
+
+    def send_stream(self, peer, payload):
+        """Queue an ordered bounded stream frame, with independent credits.
+
+        Only the trusted TCP coordinator selects a peer. Its room/permission
+        check is required again before calling; this lane grants no socket
+        access by itself. BufferError accepts no bytes and consumes no number.
+        A full window applies TCP backpressure without occupying the file lane.
+        """
+        if type(payload) is not bytes or not 0 < len(payload) <= wire.MAX_STREAM:
+            raise wire.WireError("TCP stream frame exceeds its bound")
+        with self._lock:
+            state = self._owned(peer)
+            if self._closed or state is None or not state.announced:
+                raise StalePeer("TCP peer epoch is no longer current")
+            if state.stream_outgoing_counter >= MAX_COUNTER:
+                self._discard(state, "unavailable")
+                raise StalePeer("TCP stream epoch limit")
+            sequence = state.stream_outgoing_counter + 1
+            raw = wire.encode(self._session_header(state, "stream", sequence=sequence), payload)
+            if (len(state.stream_outgoing) >= MAX_STREAM_PEER_FRAMES
+                    or sum(len(item.raw) for item in state.stream_outgoing.values()) + len(raw) > MAX_STREAM_PEER_BYTES
+                    or sum(len(item.stream_outgoing) for item in self._connections.values()) >= MAX_STREAM_FRAMES):
+                raise BufferError("TCP stream credit window is full")
+            state.stream_outgoing[sequence] = _StreamOutgoing(raw, hashlib.sha256(raw).hexdigest(), self._clock())
+            state.stream_outgoing_counter = sequence
+        # A ready game packet need not wait for the 25 ms room-list pump.
+        self._flush()
+        return sequence
+
+    def ack_stream(self, event):
+        """Release only an exact polled event after its consumer handled it.
+
+        The event object is the local receipt. Copying its public fields cannot
+        acknowledge another frame or return credit for unprocessed data.
+        """
+        if type(event) is not TransportEvent or event.kind != "stream" or event.header is None:
+            raise TransportError("An original TCP stream event is required")
+        with self._lock:
+            state = self._owned(event.peer)
+            if self._closed or state is None or not state.announced:
+                return False
+            sequence = event.header.get("sequence")
+            item = state.stream_incoming.get(sequence)
+            if item is None or item.event is not event:
+                return False
+            try:
+                self._control(state, self._session_header(state, "stream-ack", sequence=sequence,
+                              frameSha256=item.digest))
+            except wire.WireError:
+                self._discard(state, "invalid")
+                return False
+            del state.stream_incoming[sequence]
+        self._flush()
+        return True
+
+    def _stream(self, state, header, payload, raw):
+        sequence = header["sequence"]
+        if sequence != state.stream_incoming_counter + 1:
+            raise wire.WireError("Replayed or out-of-order TCP stream frame")
+        if (len(state.stream_incoming) >= MAX_STREAM_PEER_FRAMES
+                or sum(len(item.event.payload) for item in state.stream_incoming.values()) + len(payload) > MAX_STREAM_PEER_BYTES
+                or sum(len(item.stream_incoming) for item in self._connections.values()) >= MAX_STREAM_FRAMES):
+            raise wire.WireError("TCP stream receive window exceeded")
+        event = TransportEvent("stream", state.handle, MappingProxyType(dict(header)), payload)
+        state.stream_incoming[sequence] = _StreamIncoming(event, hashlib.sha256(raw).hexdigest(), self._clock())
+        state.stream_incoming_counter = sequence
+        self._stream_events.append(event)
+
+    def _stream_ack(self, state, header):
+        sequence = header["sequence"]
+        if sequence > state.stream_outgoing_counter:
+            raise wire.WireError("Unknown TCP stream acknowledgement")
+        item = state.stream_outgoing.get(sequence)
+        if item is None:
+            return  # A completed frame cannot credit any other frame.
+        if not item.sent or not hmac.compare_digest(header["frameSha256"], item.digest):
+            raise wire.WireError("TCP credit does not match the exact sent frame")
+        del state.stream_outgoing[sequence]
 
     def _acknowledge(self, state, header, raw, sequence, offset):
         self._control(state, self._session_header(state, "ack", messageId=header["messageId"],
@@ -510,6 +620,10 @@ class RoomTransport:
                         self._chunk(state, header, payload, raw)
                     elif kind == "ack":
                         self._ack(state, header)
+                    elif kind == "stream":
+                        self._stream(state, header, payload, raw)
+                    elif kind == "stream-ack":
+                        self._stream_ack(state, header)
                     elif kind == "cancel":
                         identity = header["messageId"]
                         if self._message_counter(state, identity) > state.incoming_counter:
@@ -527,7 +641,15 @@ class RoomTransport:
             return state.control[0], None
         if not state.announced:
             return None
-        for identity, item in list(state.outgoing.items())[:MAX_ACTIVE_MESSAGES]:
+        pending_stream = next(((sequence, item) for sequence, item in state.stream_outgoing.items() if not item.sent), None)
+        logical = [(identity, item) for identity, item in list(state.outgoing.items())[:MAX_ACTIVE_MESSAGES] if not item.sent]
+        # Game bytes take priority, but sustained gameplay still leaves a
+        # bounded slot for an already permitted file/control message.
+        if pending_stream is not None and (state.stream_burst < MAX_STREAM_BURST or not logical):
+            state.stream_burst += 1
+            sequence, item = pending_stream
+            return item.raw, ("stream", sequence)
+        for identity, item in logical:
             if item.sent:
                 continue
             if item.pending is None:
@@ -543,6 +665,7 @@ class RoomTransport:
                                                   sequence=item.sequence, offset=item.offset)
                     item.pending = wire.encode(header, body)
                     item.end = item.offset + len(body)
+            state.stream_burst = 0
             return item.pending, identity
         return None
 
@@ -574,14 +697,17 @@ class RoomTransport:
                 if selected is None:
                     break
                 state, raw, identity = selected
-                item = state.outgoing.get(identity) if identity is not None else None
+                streaming = type(identity) is tuple
+                item = (state.stream_outgoing.get(identity[1]) if streaming else
+                        state.outgoing.get(identity) if identity is not None else None)
                 if item is not None:
                     item.sent = True
             try:
                 self._provider.send(state.handle, raw)
             except BufferError:
                 with self._lock:
-                    if self._owned(state.handle) is state and item is not None and state.outgoing.get(identity) is item:
+                    current = state.stream_outgoing.get(identity[1]) if streaming else state.outgoing.get(identity)
+                    if self._owned(state.handle) is state and item is not None and current is item:
                         item.sent = False
                 break  # Retry no earlier than the next explicit poll.
             except Exception:
@@ -614,14 +740,21 @@ class RoomTransport:
                 expired |= now - state.activity >= IDLE_SECONDS
                 expired |= any(now - item.created >= MESSAGE_SECONDS for item in state.outgoing.values())
                 expired |= any(now - item.created >= MESSAGE_SECONDS for item in state.incoming.values())
+                expired |= any(now - item.created >= STREAM_SECONDS for item in state.stream_outgoing.values())
+                expired |= any(now - item.created >= STREAM_SECONDS for item in state.stream_incoming.values())
                 if expired:
                     self._discard(state, "unavailable")
         self._flush()
         with self._lock:
             events = []
-            while self._events and len(events) < max_events:
-                event = self._events.popleft()
-                self._event_bytes -= len(event.payload)
+            # Preserve file/control capacity even while a game fills its own
+            # finite receive window; stream events have separate storage.
+            ordinary_budget = max(1, max_events // 2) if self._stream_events else max_events
+            while (self._events or self._stream_events) and len(events) < max_events:
+                ordinary = bool(self._events) and (len(events) < ordinary_budget or not self._stream_events)
+                event = self._events.popleft() if ordinary else self._stream_events.popleft()
+                if ordinary:
+                    self._event_bytes -= len(event.payload)
                 if event.kind == "disconnected" or self.is_current(event.peer):
                     events.append(event)
             return tuple(events)

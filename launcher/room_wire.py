@@ -14,7 +14,7 @@ import struct
 from types import MappingProxyType
 
 
-VERSION = 3
+VERSION = 4
 MAGIC = b"BHMR"
 PREFIX = struct.Struct("!4sBHI")
 MAX_FRAME = 64 * 1024
@@ -23,6 +23,10 @@ MAX_CHUNK = 48 * 1024
 MAX_ROOMS = 256 * 1024
 MAX_JOIN = 16 * 1024
 MAX_APPEARANCE = 4 + 96 * 1024
+MAX_TCP = 16 * 1024
+# One bounded TCP segment with the owned bridge's fixed 48-byte envelope.
+# The separate physical lane does not wait for file-message chunk handshakes.
+MAX_STREAM = 16 * 1024 + 48
 # Existing 4 MiB manifest plus up to 4000 exact content IDs and bounded grant
 # metadata. Keep this shared by the semantic decoder and the physical sender.
 MAX_OFFER = 4 * 1024 * 1024 + 4000 * 70 + 8192
@@ -53,6 +57,8 @@ _SEMANTIC = {
     "join-response": _JOIN,
     "appearance-request": _APPEARANCE,
     "appearance-response": _APPEARANCE,
+    "tcp-request": _COMMON | {"operation"},
+    "tcp-response": _COMMON | {"operation"},
 }
 _SESSION = {"type", "epoch", "peerEpoch"}
 _TRANSFER = _SESSION | {"messageId"}
@@ -63,6 +69,8 @@ _PHYSICAL = {
     "chunk": _TRANSFER | {"sequence", "offset"},
     "ack": _TRANSFER | {"sequence", "offset", "frameSha256"},
     "cancel": _TRANSFER | {"reason"},
+    "stream": _SESSION | {"sequence"},
+    "stream-ack": _SESSION | {"sequence", "frameSha256"},
 }
 
 
@@ -164,7 +172,8 @@ def message_header(value, size):
             _text(header[key], _DIGEST)
     if "revision" in header:
         _integer(header["revision"], 1, MAX_REVISION)
-    operations = {"sync", "publish", "blob"} if kind.startswith("appearance-") else {"inspect", "admit", "check", "cancel"}
+    operations = ({"list", "open", "check", "close"} if kind.startswith("tcp-") else
+                  {"sync", "publish", "blob"} if kind.startswith("appearance-") else {"inspect", "admit", "check", "cancel"})
     if "operation" in header and (type(header["operation"]) is not str or header["operation"] not in operations):
         raise WireError("Unknown world join operation")
     if "reason" in header and (type(header["reason"]) is not str or header["reason"] not in REASONS):
@@ -189,6 +198,9 @@ def message_header(value, size):
     elif kind in {"appearance-request", "appearance-response"}:
         if not 4 < size <= MAX_APPEARANCE:
             raise WireError("Room appearance packet exceeds its bound")
+    elif kind in {"tcp-request", "tcp-response"}:
+        if not 0 < size <= MAX_TCP:
+            raise WireError("TCP control packet exceeds its bound")
     elif size:
         raise WireError("This room message cannot contain a body")
     return header
@@ -217,9 +229,16 @@ def _physical(value, size):
     elif kind == "cancel":
         if type(header["reason"]) is not str or header["reason"] not in REASONS:
             raise WireError("Unknown transport cancellation reason")
+    elif kind in {"stream", "stream-ack"}:
+        _integer(header["sequence"], 1, 2**64 - 1)
+        if kind == "stream-ack":
+            _text(header["frameSha256"], _DIGEST)
     if kind == "chunk":
         if not 0 < size <= MAX_CHUNK or header["offset"] + size > MAX_OFFER:
             raise WireError("Transport chunk exceeds its bound")
+    elif kind == "stream":
+        if not 0 < size <= MAX_STREAM:
+            raise WireError("TCP stream frame exceeds its bound")
     elif size:
         raise WireError("This transport frame cannot contain a body")
     return header

@@ -95,6 +95,9 @@ STATIC = {
     "/i18n-extra.js": "i18n-extra.js",
     "/i18n.js": "i18n.js",
     "/app.js": "app.js",
+    "/room-capabilities.js": "room-capabilities.js",
+    "/room-tcp.js": "room-tcp.js",
+    "/room-tcp.css": "room-tcp.css",
     "/catalog.js": "catalog.js",
     "/batch-install.js": "batch-install.js",
     "/compatibility.js": "compatibility.js",
@@ -164,6 +167,7 @@ ROOM_EXCHANGE_ACTIONS = frozenset({
 })
 ROOM_JOIN_ACTIONS = frozenset({"roomJoinRefresh", "roomJoinGrant", "roomJoinRevoke", "roomJoinStart", "roomJoinCancel"})
 ROOM_APPEARANCE_ACTIONS = frozenset({"roomAppearanceRefresh", "roomAppearanceSelect", "roomAppearanceSharing", "roomAppearanceMakeMain"})
+ROOM_TCP_ACTIONS = frozenset({"roomTcpRefresh", "roomTcpGrant", "roomTcpRevoke", "roomTcpClose", "roomTcpConnect", "roomTcpDisconnect"})
 
 
 class App:
@@ -243,6 +247,7 @@ class App:
         self.room_exchange = None
         self.room_join = None
         self.room_appearance = None
+        self.room_tcp = None
         self.room_exchange_lock = threading.RLock()
         self.snapshot_copies = None
         self.snapshot_preparation = None
@@ -478,6 +483,9 @@ class App:
             room_exchange = getattr(self, "room_exchange", None)
             room_join = getattr(self, "room_join", None)
             room_appearance = getattr(self, "room_appearance", None)
+            room_tcp = getattr(self, "room_tcp", None)
+            if room_tcp is not None:
+                cleanup(lambda: room_tcp.close(timeout=remaining(0.5)))
             if room_appearance is not None:
                 cleanup(lambda: room_appearance.close(timeout=remaining(0.5)))
             if room_join is not None:
@@ -657,6 +665,9 @@ class App:
             from launcher import execution_neoforge
             if not execution_neoforge.supports_runtime(prepared.runtime_identity()):
                 return None
+        elif prepared.loader == "vanilla":
+            if prepared.version != "1.21.1" or prepared.java:
+                return None
         elif prepared.loader != "fabric":
             return None
         from launcher import execution_lifecycle
@@ -787,6 +798,8 @@ class App:
             **({"roomExchange": job["roomExchange"]} if "roomExchange" in job else {}),
             **({"roomJoin": job["roomJoin"]} if "roomJoin" in job else {}),
             **({"roomAppearance": job["roomAppearance"]} if "roomAppearance" in job else {}),
+            **({"roomTcp": job["roomTcp"]} if "roomTcp" in job else {}),
+            **({"roomCapabilities": self.room_capabilities(active)} if self.run_snapshots is not None else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -930,6 +943,8 @@ class App:
                 self.room_join.attach(run_id, process, self.coordinator.claims.get(run_id, {}).get("process"))
             if self.room_appearance is not None and not prism:
                 self.room_appearance.attach(run_id)
+            if getattr(self, "room_tcp", None) is not None and not prism:
+                self.room_tcp.attach(run_id, process, self.coordinator.claims.get(run_id, {}).get("process"))
             if self.run_snapshots is not None:
                 self.run_snapshots.attach(
                     run_id, profile["id"], slot,
@@ -1009,6 +1024,8 @@ class App:
                 self.room_appearance.process_ended(run_id)
             if self.room_join is not None:
                 self.room_join.process_ended(run_id)
+            if getattr(self, "room_tcp", None) is not None:
+                self.room_tcp.process_ended(run_id)
             if self.run_snapshots is not None:
                 self.run_snapshots.discard(run_id)
                 # Recovery performs bounded filesystem I/O in the normal
@@ -1243,6 +1260,12 @@ class App:
                 raise
             except (OSError, ValueError, sqlite3.Error):
                 snapshot["roomAppearance"] = None
+            try:
+                snapshot["roomTcp"] = self.room_tcp_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                snapshot["roomTcp"] = None
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1831,6 +1854,67 @@ class App:
     def room_appearance_state(self):
         return self.room_appearance_service().cached_state()
 
+    def room_capabilities(self, profile):
+        from launcher.room_capabilities import describe
+        selected = dict(profile or {})
+        if profile:
+            from launcher import game
+            record = game._record(self.store.folder(profile["id"]))
+            if record.get("version") == profile["version"] and record.get("loader") == profile["loader"]:
+                selected["loaderVersion"] = record.get("loader_version")
+        return describe(selected, tcp_component=True)
+
+    def room_tcp_service(self):
+        if self.run_snapshots is None:
+            raise ValueError("Подключение Vanilla через Steam доступно в development-сборке.")
+        with self.room_exchange_lock:
+            if getattr(self, "room_tcp", None) is None:
+                from launcher.room_tcp_service import TcpRooms
+                self.room_tcp = TcpRooms(self.room_exchange_service(), self.coordinator)
+            return self.room_tcp
+
+    def room_tcp_state(self):
+        if self.run_snapshots is None:
+            raise ValueError("Подключение Vanilla через Steam доступно в development-сборке.")
+        from launcher.room_tcp_state import validate_state
+        service = getattr(self, "room_tcp", None)
+        if service is None:
+            from launcher.room_tcp_service import FORMAT, RECIPE, POLICY, supported
+            value = {"format": FORMAT, "supported": supported(), "recipe": RECIPE,
+                     "identityPolicy": POLICY, "liveGameAcceptance": "NOT_RUN",
+                     "runs": [], "hosts": [], "rooms": [], "connections": []}
+        else:
+            value = service.cached_state()
+        return validate_state(value)
+
+    def room_tcp_action(self, action, params):
+        from launcher.room_tcp_service import _keys, _id
+        self.scope.check()
+        fields = {"roomTcpRefresh": set(), "roomTcpGrant": {"runId", "worldSessionId", "peerId"},
+                  "roomTcpRevoke": {"hostId", "peerId"}, "roomTcpClose": {"hostId"},
+                  "roomTcpConnect": {"targetId", "runId"}, "roomTcpDisconnect": {"connectionId"}}.get(action)
+        if fields is None:
+            raise ValueError("Неизвестное действие комнаты Vanilla.")
+        _keys(params, fields)
+        for key in fields:
+            _id(params[key])
+        if action not in {"roomTcpRevoke", "roomTcpClose", "roomTcpDisconnect"}:
+            self.require_mutations_allowed()
+        service = self.room_tcp_service()
+        if action == "roomTcpRefresh":
+            service.refresh()
+        elif action == "roomTcpGrant":
+            service.grant(params["runId"], params["worldSessionId"], params["peerId"])
+        elif action == "roomTcpRevoke":
+            service.revoke(params["hostId"], params["peerId"])
+        elif action == "roomTcpClose":
+            service.close_host(params["hostId"])
+        elif action == "roomTcpConnect":
+            service.connect(params["targetId"], params["runId"])
+        else:
+            service.disconnect(params["connectionId"])
+        return {"ok": True, "roomTcp": self.room_tcp_state(), "roomExchange": self.room_exchange_state()}
+
     def room_appearance_action(self, action, params):
         from launcher.room_appearance_protocol import identity, keys, number, require
         self.scope.check()
@@ -2405,6 +2489,8 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action in ROOM_TCP_ACTIONS:
+            return self.room_tcp_action(action, p)
         if action in ROOM_APPEARANCE_ACTIONS:
             return self.room_appearance_action(action, p)
         if action in ROOM_JOIN_ACTIONS:
@@ -3051,6 +3137,8 @@ class App:
                                 self.room_appearance.process_ended(run_id)
                             if self.room_join is not None:
                                 self.room_join.adapters.discard(run_id)
+                            if getattr(self, "room_tcp", None) is not None:
+                                self.room_tcp.discard(run_id)
                             self.launch_runs.pop(run_id, None)
                             self.coordinator.release(run_id)
                             if self.run_snapshots is not None:
@@ -3154,6 +3242,17 @@ class App:
                     if execution_factory is not None:
                         launch_options["execution_factory"] = execution_factory
                         launch_options["observe_world"] = prepared.loader == "neoforge"
+                        if prepared.loader == "vanilla":
+                            try:
+                                tcp_service = self.room_tcp_service()
+                            except lifecycle.OperationCancelled:
+                                raise
+                            except (OSError, ValueError, sqlite3.Error):
+                                # This optional observer must not turn broken
+                                # room history into a failure of ordinary Play.
+                                launch_options.pop("execution_factory", None)
+                            else:
+                                launch_options["on_tcp_world_prepared"] = lambda plan: tcp_service.register(plan, pro["name"][:80].strip())
                         eligible = (prepared.version == "1.21.1" and prepared.loader == "neoforge"
                                     and prepared.loader_version == "21.1.267" and not prepared.java and e4steam.CORE_VERSION == "0.3.8"
                                     and e4steam.installed(folder, pro["version"], pro["loader"]))
@@ -3440,6 +3539,10 @@ class Handler(BaseHTTPRequestHandler):
                 if u.query:
                     raise ValueError("Некорректный запрос внешности окна.")
                 self.reply(200, self.app.room_appearance_state())
+            elif u.path == "/api/room-tcp":
+                if u.query:
+                    raise ValueError("Некорректный запрос комнаты Vanilla.")
+                self.reply(200, self.app.room_tcp_state())
             elif u.path == "/api/catalog/sources":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 self.reply(200, catalog_sources.describe(self.app.store.profile(q["id"]), q["kind"], q.get("q", "")))
@@ -3912,6 +4015,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.app.room_join_action(action, data)
             elif action in ROOM_APPEARANCE_ACTIONS:
                 result = self.app.room_appearance_action(action, data)
+            elif action in ROOM_TCP_ACTIONS:
+                result = self.app.room_tcp_action(action, data)
             elif action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
                 result = self.app.feature_action(action, data)
             else:

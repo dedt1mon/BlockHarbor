@@ -283,6 +283,9 @@ class RoomExchange:
         self._join_handler = None
         self._appearance_queue = queue.Queue(maxsize=16)
         self._appearance_handler = None
+        self._tcp_handler = None
+        self._stream_handler = None
+        self._tcp_queue = queue.Queue(maxsize=16)
         self._source_pending = set()
         self._capability = _capability(transport.capability())
         self._peers, self._previews, self._grants, self._rooms, self._offers = {}, {}, {}, {}, {}
@@ -518,7 +521,7 @@ class RoomExchange:
             with self._lock:
                 if self._thread is None:
                     for index, tasks in enumerate((self._control_queue, self._object_queue, self._object_queue, self._join_queue,
-                                                   self._appearance_queue, self._appearance_queue)):
+                                                   self._appearance_queue, self._appearance_queue, self._tcp_queue)):
                         worker = threading.Thread(target=self._worker, args=(tasks,),
                                                   name=f"bh-room-worker-{index}", daemon=True)
                         self._workers.append(worker)
@@ -602,6 +605,43 @@ class RoomExchange:
             if self._appearance_handler is not None and self._appearance_handler is not handler:
                 raise ValueError(INVALID)
             self._appearance_handler = handler
+
+    def set_stream_handler(self, handler):
+        with self._lock:
+            if self._stream_handler is not None and self._stream_handler is not handler:
+                raise ValueError("A game stream handler is already registered")
+            self._stream_handler = handler
+
+    def set_tcp_handler(self, handler):
+        with self._lock:
+            if self._tcp_handler is not None and self._tcp_handler is not handler:
+                raise ValueError("A TCP room handler is already registered")
+            self._tcp_handler = handler
+
+    def current_peers(self):
+        """Trusted local handles and UI aliases; no peer ID can create a handle."""
+        with self._lock:
+            return tuple((self._public_peers[peer.peer_id], peer) for peer in self._peers.values()
+                         if peer not in self._blocked and self.transport.is_current(peer))
+
+    def tcp_request(self, peer, operation, value, *, timeout=3):
+        return self._request(peer, {"type": "tcp-request", "operation": operation},
+                             payload=room_wire.json_bytes(value), wait=True, timeout=timeout)
+
+    def _send_tcp(self, peer, header, payload):
+        with self._lock:
+            handler = self._tcp_handler
+        value = room_wire.loads(payload, maximum=room_wire.MAX_TCP)
+        result, final_check = ({"status": "unavailable"}, lambda: True) if handler is None else handler(peer, header["operation"], value)
+        raw = room_wire.json_bytes(result)
+        room_wire.message(dict(header, type="tcp-response"), raw)
+        # The permission callback rechecks the exact world and connection at
+        # the send boundary; a copied UI/remote identifier is never authority.
+        if final_check() is not True:
+            raw = room_wire.json_bytes({"status": "unavailable"})
+        with self._lock:
+            if not self._closed and peer not in self._blocked and self.transport.is_current(peer):
+                self.transport.send(peer, dict(header, type="tcp-response"), raw)
 
     def appearance_request(self, membership, operation, metadata, png=b""):
         """Use an owned M4 guest capability, never a browser-provided peer."""
@@ -781,6 +821,10 @@ class RoomExchange:
                 self._sent_requests.pop(peer, None)
                 if self._peers.get(peer.peer_id) is peer:
                     self._peers.pop(peer.peer_id, None)
+            handler = self._stream_handler
+        if handler is not None:
+            from .room_transport import TransportEvent
+            handler(TransportEvent("disconnected", peer))
 
     def _worker(self, tasks):
         with lifecycle.bind(self._scope):
@@ -838,6 +882,14 @@ class RoomExchange:
                         self._request(event.peer, {"type": "rooms-request", "requestId": secrets.token_hex(16)}, wait=False)
                     elif event.kind == "disconnected":
                         self._invalidate_peer(event.peer)
+                    elif event.kind == "stream":
+                        with self._lock:
+                            handler = self._stream_handler
+                            accepted = event.peer not in self._blocked and self.transport.is_current(event.peer)
+                        if handler is not None and accepted:
+                            handler(event)
+                        else:
+                            self.transport.ack_stream(event)
                     elif event.kind == "frame" and self.transport.is_current(event.peer) and event.peer not in self._blocked:
                         try:
                             self._frame(event.peer, dict(event.header), event.payload)
@@ -882,7 +934,7 @@ class RoomExchange:
     def _frame(self, peer, header, payload):
         header = room_wire.message(header, payload)
         kind = header["type"]
-        if kind in {"rooms", "offer", "object-data", "object-refused", "join-response", "appearance-response"}:
+        if kind in {"rooms", "offer", "object-data", "object-refused", "join-response", "appearance-response", "tcp-response"}:
             self._response(peer, header, payload)
             return
         with self._lock:
@@ -928,6 +980,11 @@ class RoomExchange:
         elif kind == "appearance-request":
             try:
                 self._appearance_queue.put_nowait((self._send_appearance, (peer, header, payload), peer, None))
+            except queue.Full:
+                raise ValueError(UNAVAILABLE) from None
+        elif kind == "tcp-request":
+            try:
+                self._tcp_queue.put_nowait((self._send_tcp, (peer, header, payload), peer, None))
             except queue.Full:
                 raise ValueError(UNAVAILABLE) from None
 
@@ -1103,6 +1160,10 @@ class RoomExchange:
                 raise ValueError(INVALID)
             metadata, png = unpack(payload)
             pending.response = (validate_response(metadata, png), png)
+        elif expected["type"] == "tcp-request":
+            if header != dict(expected, type="tcp-response"):
+                raise ValueError(INVALID)
+            pending.response = room_wire.loads(payload, maximum=room_wire.MAX_TCP)
         else:
             common = ("roomId", "revision", "offerId", "objectId")
             if any(header.get(name) != expected[name] for name in common):

@@ -311,6 +311,82 @@ class OwnedRuntimeShutdownTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "passed")
 
 
+class InstallerGuardDiagnosticTests(unittest.TestCase):
+    def test_one_setup_captures_only_stderr_and_preserves_the_original_failure(self):
+        setup = PureWindowsPath(r"C:\runner temp\owned-setup.exe")
+        folder = PureWindowsPath(r"C:\runner temp\Проверка установки")
+        raw = b"BH_INSTALLER_GUARD/1|launcher-open|32\r\n"
+        failure = subprocess.CalledProcessError(41, "original-owned-command", stderr=raw)
+        with patch.object(release.subprocess, "run", side_effect=failure) as run:
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                release.install(setup, folder, upgrade=True, language="de")
+        self.assertIs(caught.exception, failure)
+        self.assertEqual(failure.returncode, 41)
+        self.assertIs(failure.stderr, raw)
+        command = subprocess.list2cmdline([str(setup), "/S", "/AUTOUPDATE", "/LANG=de"])
+        run.assert_called_once_with(command + " /D=" + str(folder), check=True, timeout=150,
+                                    stderr=subprocess.PIPE)
+
+    def test_only_complete_canonical_markers_record_the_exact_guard_and_uint32(self):
+        for guard, native_error in (("launcher-open", 32), ("launcher-close", 6),
+                                   ("activation-open", 33), ("activation-close", 4294967295),
+                                   ("launcher-open", 0)):
+            for ending in (b"", b"\n", b"\r\n"):
+                with self.subTest(guard=guard, native_error=native_error, ending=ending):
+                    marker = f"BH_INSTALLER_GUARD/1|{guard}|{native_error}"
+                    raw = marker.encode("ascii") + ending
+                    failure = subprocess.CalledProcessError(41, "owned-setup", stderr=raw)
+                    report, output = {}, io.StringIO()
+                    with patch.object(release.sys, "stderr", output):
+                        release.record_upgrade_failure(report, failure)
+                    self.assertEqual(report["nativeGuard"], {
+                        "status": "recorded", "guard": guard, "win32Error": native_error})
+                    self.assertEqual(report["status"], "failed")
+                    self.assertEqual(report["setupExitCode"], 41)
+                    self.assertEqual(report["diagnosticGuard"], "launcher-busy")
+                    self.assertIs(failure.stderr, raw)
+                    self.assertEqual(output.getvalue(), marker + "\n")
+
+    def test_missing_invalid_or_duplicate_stderr_never_invents_a_native_source(self):
+        marker = b"BH_INSTALLER_GUARD/1|launcher-open|32"
+        invalid = [None, b"", marker.decode("ascii"), b"x" * 65,
+                   marker.replace(b"/1", b"/2"), marker.replace(b"launcher-open", b"unknown"),
+                   marker.replace(b"|32", b"|-1"), marker.replace(b"|32", b"|+32"),
+                   marker.replace(b"|32", b"|032"), marker.replace(b"|32", b"|4294967296"),
+                   marker.replace(b"|32", b"|1e2"), marker + b"\r", marker + b"\n\n",
+                   marker + b"\r\n" + marker + b"\r\n", b"warning\n" + marker,
+                   marker + b"\nprivate-payload", b" " + marker, marker + b" ",
+                   marker + b"\x00", marker + b"\xff"]
+        for raw in invalid:
+            with self.subTest(raw=raw):
+                report, output = {}, io.StringIO()
+                with patch.object(release.sys, "stderr", output):
+                    release.record_upgrade_failure(report, subprocess.CalledProcessError(41, "owned-setup", stderr=raw))
+                self.assertEqual(report["nativeGuard"], {
+                    "status": "not-recorded", "guard": None, "win32Error": None})
+                self.assertEqual(report["status"], "failed")
+                self.assertEqual(report["setupExitCode"], 41)
+                self.assertEqual(report["diagnosticGuard"], "launcher-busy")
+                self.assertEqual(output.getvalue(), "")
+                self.assertNotIn("private-payload", json.dumps(report))
+
+    def test_stdout_other_exit_codes_and_generic_errors_are_not_native_guard_sources(self):
+        marker = b"BH_INSTALLER_GUARD/1|activation-open|33\r\n"
+        generic = RuntimeError("owned failure")
+        generic.stderr = marker
+        for failure in (subprocess.CalledProcessError(41, "owned-setup", output=marker),
+                        subprocess.CalledProcessError(2, "owned-setup", stderr=marker),
+                        subprocess.CalledProcessError(47, "owned-setup", stderr=marker), generic):
+            with self.subTest(failure=failure):
+                report, output = {}, io.StringIO()
+                with patch.object(release.sys, "stderr", output):
+                    release.record_upgrade_failure(report, failure)
+                self.assertEqual(report["nativeGuard"], {
+                    "status": "not-recorded", "guard": None, "win32Error": None})
+                self.assertEqual(report["status"], "failed")
+                self.assertEqual(output.getvalue(), "")
+
+
 class UpgradeProgressReceiptTests(unittest.TestCase):
     def test_native_error_preserves_the_failed_stage_and_compile_time_guard(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -330,6 +406,8 @@ class UpgradeProgressReceiptTests(unittest.TestCase):
         self.assertEqual(actual["diagnosticGuard"], "launcher-busy")
         self.assertEqual(actual["errorType"], "CalledProcessError")
         self.assertIn("41", actual["error"])
+        self.assertEqual(actual["nativeGuard"], {
+            "status": "not-recorded", "guard": None, "win32Error": None})
 
     def test_generic_installer_failure_and_assertion_are_not_assigned_an_invented_guard(self):
         for error, exit_code in [(subprocess.CalledProcessError(2, "owned-setup"), 2),
@@ -470,9 +548,12 @@ class FreshInstallProgressTests(unittest.TestCase):
         self.uninstall.assert_called_once()
 
     def test_passed_readiness_never_retries_a_later_nsis_busy_rejection(self):
-        self.upgrade_error = subprocess.CalledProcessError(41, "owned-setup")
-        with self.assertRaises(subprocess.CalledProcessError):
+        self.upgrade_error = subprocess.CalledProcessError(
+            41, "owned-setup", stderr=b"BH_INSTALLER_GUARD/1|launcher-open|32\r\n")
+        with patch.object(release.sys, "stderr", io.StringIO()), \
+                self.assertRaises(subprocess.CalledProcessError) as caught:
             self.run_fixture()
+        self.assertIs(caught.exception, self.upgrade_error)
         report = self.report()
         self.assertEqual(self.install.call_count, 2)
         self.assertEqual(report["stage"], "same-version-upgrade")
@@ -480,6 +561,8 @@ class FreshInstallProgressTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
         self.assertEqual(report["diagnosticGuard"], "launcher-busy")
         self.assertEqual(report["setupExitCode"], 41)
+        self.assertEqual(report["nativeGuard"], {
+            "status": "recorded", "guard": "launcher-open", "win32Error": 32})
         self.runtime.assert_not_called()
         self.uninstall.assert_not_called()
 

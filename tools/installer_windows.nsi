@@ -309,16 +309,57 @@ FunctionEnd
 !insertmacro RequireOwnInstallTarget ""
 !insertmacro RequireOwnInstallTarget "un."
 
+!ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+Var BusyDiagnosticGuard
+Var BusyDiagnosticError
+!endif
+
+; Audit builds preserve the native error at the actual failing API call.
+; Ordinary builds expand to the historical System::Call unchanged.
+!macro BHBusySystemCall GUARD APICALL
+    !ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+        StrCpy $BusyDiagnosticGuard "${GUARD}"
+        System::Call '${APICALL} ?e'
+        Pop $BusyDiagnosticError
+    !else
+        System::Call '${APICALL}'
+    !endif
+!macroend
+
+; The smoke runner supplies an explicit stderr pipe. Emit only a fixed guard
+; name and uint32 error; no paths, process IDs, or runtime data are included.
+; stderr is borrowed: never close it or let a missing pipe change the guard.
+!macro BHBusyDiagnostic
+    !ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+        Push $0
+        Push $1
+        Push $4
+        Push $5
+        IntFmt $5 "%u" $BusyDiagnosticError
+        StrCpy $4 "BH_INSTALLER_GUARD/1|$BusyDiagnosticGuard|$5$\r$\n"
+        StrLen $5 $4
+        System::Call 'kernel32::GetStdHandle(i -12) p .r0'
+        IntPtrCmp $0 -1 diagnostic_done
+        IntPtrCmp $0 0 diagnostic_done
+        System::Call 'kernel32::WriteFile(p r0, m r4, i r5, *i .r1, p 0) i .r0'
+        diagnostic_done:
+        Pop $5
+        Pop $4
+        Pop $1
+        Pop $0
+    !endif
+!macroend
+
 !macro RequireClosed PREFIX
 Function ${PREFIX}RequireClosed
     retry:
     IfFileExists "$INSTDIR\BlockHarbor.exe" 0 check_sessions
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\BlockHarbor.exe", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+    !insertmacro BHBusySystemCall "launcher-open" 'kernel32::CreateFileW(w "$INSTDIR\BlockHarbor.exe", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
     ; INVALID_HANDLE_VALUE also denotes the current-process pseudo handle.
     ; CloseHandle can succeed on that value without an open file: check the
     ; pointer-sized CreateFile result before closing any real handle.
     IntPtrCmp $0 -1 busy
-    System::Call 'kernel32::CloseHandle(p r0) i .r1'
+    !insertmacro BHBusySystemCall "launcher-close" 'kernel32::CloseHandle(p r0) i .r1'
     StrCmp $1 0 busy
     check_sessions:
     !if "${PREFIX}" == ""
@@ -328,9 +369,9 @@ Function ${PREFIX}RequireClosed
         loop:
         StrCmp $3 "" sessions_done
         IfFileExists "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\$3\.session\owner.lock" 0 next_session
-        System::Call 'kernel32::CreateFileW(w "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\$3\.session\owner.lock", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+        !insertmacro BHBusySystemCall "activation-open" 'kernel32::CreateFileW(w "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\$3\.session\owner.lock", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
         IntPtrCmp $0 -1 session_busy
-        System::Call 'kernel32::CloseHandle(p r0) i .r1'
+        !insertmacro BHBusySystemCall "activation-close" 'kernel32::CloseHandle(p r0) i .r1'
         StrCmp $1 0 session_busy next_session
         session_busy:
         FindClose $2
@@ -343,6 +384,7 @@ Function ${PREFIX}RequireClosed
     !endif
     Return
     busy:
+    !insertmacro BHBusyDiagnostic
     !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BH_LauncherBusy)" "/SD IDCANCEL IDRETRY retry"
     !insertmacro BHFailureExit ${BH_FAILURE_LAUNCHER_BUSY}
     Abort

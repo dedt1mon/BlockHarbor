@@ -81,7 +81,7 @@ def install(setup, folder, *, upgrade=False, language=None):
     command = subprocess.list2cmdline([str(setup), "/S"] + (["/AUTOUPDATE"] if upgrade else [])
                                      + (["/LANG=" + language] if language else []))
     # NSIS requires /D to be last and its value unquoted even if it has spaces.
-    subprocess.run(command + " /D=" + str(folder), check=True, timeout=150)
+    subprocess.run(command + " /D=" + str(folder), check=True, timeout=150, stderr=subprocess.PIPE)
 
 
 def uninstall_owned(uninstaller, folder):
@@ -313,13 +313,33 @@ def upgrade_checkpoint(output, report, stage, **values):
     write_upgrade_report(output, report)
 
 
+def _installer_guard(stderr):
+    """Accept only the audit installer's single, bounded native-error marker."""
+    if not isinstance(stderr, bytes) or not 0 < len(stderr) <= 64:
+        return None
+    match = re.fullmatch(
+        rb"BH_INSTALLER_GUARD/1\|(launcher-open|launcher-close|activation-open|activation-close)"
+        rb"\|(0|[1-9][0-9]{0,9})(?:\r?\n)?", stderr)
+    if match is None or int(match[2]) > 0xffffffff:
+        return None
+    return {"guard": match[1].decode("ascii"), "win32Error": int(match[2])}
+
+
 def record_upgrade_failure(report, error):
     report.update(status="failed", errorType=type(error).__name__, error=str(error),
-                  setupExitCode=None, diagnosticGuard=None)
+                  setupExitCode=None, diagnosticGuard=None,
+                  nativeGuard={"status": "not-recorded", "guard": None, "win32Error": None})
     if isinstance(error, subprocess.CalledProcessError):
         report.update(error=f"Native installer command returned exit code {error.returncode}",
                       setupExitCode=error.returncode,
                       diagnosticGuard=DIAGNOSTIC_EXIT_CODES.get(error.returncode))
+        if report["diagnosticGuard"] == "launcher-busy":
+            native = _installer_guard(error.stderr)
+            if native is not None:
+                report["nativeGuard"] = {"status": "recorded", **native}
+                # Do not log arbitrary captured stderr, paths or payloads.
+                print(f"BH_INSTALLER_GUARD/1|{native['guard']}|{native['win32Error']}",
+                      file=sys.stderr, flush=True)
 
 
 @contextmanager

@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import threading
 import time
+import traceback
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -440,13 +441,18 @@ class RoomJoinAdapterTests(unittest.TestCase):
             current = bridge.read()
             replacement = dict(current, sequence=current["sequence"] + 1)
             published = []
+            reads = []
             def replace_report():
                 path = child.directory / "replacement.tmp"
                 path.write_bytes(room_wire.json_bytes(replacement))
-                os.replace(path, child.directory / "status.json")
+                # The forced open-handle race needs Windows POSIX rename;
+                # ordinary MoveFileEx rejects that still-open destination.
+                sessions._replace_record(path, child.directory / "status.json")
                 published.append(True)
             @contextmanager
             def replacing(path):
+                if path.name == "status.json":
+                    reads.append(True)
                 with original(path) as stream:
                     if path.name != "status.json" or published:
                         yield stream
@@ -463,11 +469,22 @@ class RoomJoinAdapterTests(unittest.TestCase):
                                 replace_report()
                                 return data
                         yield DuringRead()
-            with patch.object(room_join_adapter, "_report_reader", new=replacing):
-                observed = bridge.read()
+            try:
+                with patch.object(room_join_adapter, "_report_reader", new=replacing):
+                    observed = bridge.read()
+            except room_join_adapter.AdapterUnavailable as error:
+                cause = error.__context__
+                details = {"type": type(cause).__name__,
+                           "frames": [Path(frame.filename).name + ":" + frame.name + ":" + str(frame.lineno)
+                                      for frame in traceback.extract_tb(cause.__traceback__ if cause else None)]}
+                for code in ("errno", "winerror"):
+                    value = getattr(cause, code, None)
+                    details[code] = value if type(value) is int else None
+                self.fail("Atomic status replacement at " + moment + " failed: " + error.reason + "; " + repr(details))
             self.assertEqual(observed, replacement)
             self.assertFalse(bridge._closed)
             self.assertEqual(published, [True])
+            self.assertEqual(len(reads), 2)
         self.evidence = {"replaceAfterOpenRetried": True, "replaceDuringReadRetried": True,
                          "newWholeReportAccepted": True, "oldUnlinkedInodeDiscarded": True}
 

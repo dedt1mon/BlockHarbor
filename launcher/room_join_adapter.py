@@ -81,16 +81,18 @@ def _read_once(path, maximum):
             _replaced(path, opened, parents)
         raw = stream.read(before.st_size + 1)
         closed = os.fstat(stream.fileno())
-    after = _path_info(path, parents)
-    paths._check_parents(parents)
-    # Atomic replacement unlinks the still-open old inode on POSIX, changing
-    # its ctime/link count. Discard that complete read before treating an
-    # otherwise immutable handle-stamp change as an in-place mutation.
-    if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
-        raise _ReportChanged()
-    require(len(raw) == before.st_size and run_manifest._stamp(opened) == run_manifest._stamp(closed))
-    require(run_manifest._stamp(before) == run_manifest._stamp(after))
-    return raw
+        # Retain this snapshot through the final path check: closing it first
+        # would let an atomic publisher reuse its inode before that check.
+        after = _path_info(path, parents)
+        paths._check_parents(parents)
+        # Atomic replacement unlinks the still-open old inode on POSIX,
+        # changing its ctime/link count. Discard that complete read before
+        # treating an immutable handle-stamp change as an in-place mutation.
+        if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+            raise _ReportChanged()
+        require(len(raw) == before.st_size and run_manifest._stamp(opened) == run_manifest._stamp(closed))
+        require(run_manifest._stamp(before) == run_manifest._stamp(after))
+        return raw
 
 
 def _read(path, maximum, *, mutable=False):

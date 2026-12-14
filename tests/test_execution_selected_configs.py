@@ -1,10 +1,12 @@
 """Private selected receipt identity, monotonic acceptance and heartbeat semantics."""
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -53,6 +55,170 @@ class SelectedReceiptTests(unittest.TestCase):
                 row['status']=status;row['valuesDigest']='1'*64 if status=='observed' else None
                 if status!='observed':row['worldSessionId']=None
         self.write();return self.reader.read(None,now=now)
+
+    @staticmethod
+    def zero_link(info):
+        # NT can expose pending deletion differently. Only the controlled
+        # zero-link receipt is forced there; target replacement stays real.
+        if info.st_nlink == 0:
+            return info
+        fields = {name: getattr(info, name) for name in dir(info) if name.startswith('st_')}
+        fields['st_nlink'] = 0
+        return SimpleNamespace(**fields)
+
+    @contextmanager
+    def publish_during_fstat(self, target, publish, *, repeat=False):
+        original = os.fstat
+        current = target.lstat()
+        current_id = [(current.st_dev, current.st_ino)]
+        retired, publications = set(), []
+        def opened(fd):
+            info = original(fd)
+            identity = info.st_dev, info.st_ino
+            if identity in retired:
+                return self.zero_link(info)
+            if identity != current_id[0] or publications and not repeat:
+                return info
+            publish()
+            retired.add(identity)
+            current = target.lstat()
+            current_id[0] = current.st_dev, current.st_ino
+            publications.append(True)
+            return self.zero_link(original(fd))
+        with patch.object(evidence.os, 'fstat', side_effect=opened):
+            yield publications
+
+    def test_open_unlinked_snapshot_retries_a_real_whole_replacement(self):
+        self.reader.read(None, now=0)
+        before = self.advance(1)
+        target = self.root / route.RECEIPT
+        temporary = self.root / 'replacement.tmp'
+        replacement = receipt(self.info, sequence=3, generation=2)
+        temporary.write_text(json.dumps(replacement), encoding='utf-8')
+        with self.publish_during_fstat(target, lambda: evidence.sessions._replace_record(temporary, target)) as publications, \
+                patch.object(evidence, '_bytes_once', wraps=evidence._bytes_once) as attempts:
+            result = self.reader.read(None, now=2)
+        self.assertEqual(publications, [True])
+        self.assertEqual(attempts.call_count, 2)
+        self.assertEqual((result.status, self.reader.sequence, self.reader.generation), ('observed', 3, 2))
+        self.assertEqual(result.digest, before.digest)
+        self.assertFalse(self.reader.rejected)
+
+    def test_repeated_replacement_is_bounded_and_requires_a_new_heartbeat_baseline(self):
+        self.reader.read(None, now=0)
+        self.advance(1)
+        target = self.root / route.RECEIPT
+        pending = []
+        for sequence in (3, 4, 5):
+            temporary = self.root / f'replacement-{sequence}.tmp'
+            temporary.write_text(json.dumps(receipt(self.info, sequence=sequence)), encoding='utf-8')
+            pending.append(temporary)
+        def publish():
+            evidence.sessions._replace_record(pending.pop(0), target)
+        with self.publish_during_fstat(target, publish, repeat=True) as publications, \
+                patch.object(evidence, '_bytes_once', wraps=evidence._bytes_once) as attempts:
+            result = self.reader.read(None, now=2)
+        self.assertEqual((len(publications), attempts.call_count), (3, 3))
+        self.assertEqual(result.status, 'unavailable')
+        self.assertTrue(self.reader.needs_baseline)
+        self.assertFalse(self.reader.live)
+        self.assertFalse(self.reader.rejected)
+        self.assertEqual(self.reader.sequence, 2)
+        self.assertEqual(self.reader.read(None, now=3).status, 'unavailable')
+        self.assertIsNone(self.reader.reread_token(now=3.1))
+        self.value = receipt(self.info, sequence=5)
+        self.assertEqual(self.advance(4).status, 'observed')
+
+    def test_zero_link_retry_requires_a_different_regular_private_target(self):
+        for mode in ('same-target', 'hardlink', 'directory'):
+            with self.subTest(mode=mode):
+                directory = self.root / mode
+                directory.mkdir()
+                target, temporary = directory / route.RECEIPT, directory / 'replacement.tmp'
+                target.write_text(json.dumps(self.value), encoding='utf-8')
+                temporary.write_text(json.dumps(receipt(self.info, sequence=2)), encoding='utf-8')
+                reader = evidence.SelectedConfigReader(directory, {}, pid=100)
+                if mode == 'hardlink':
+                    os.link(temporary, directory / 'second-link')
+                def publish():
+                    if mode == 'same-target':
+                        return
+                    if mode == 'directory':
+                        evidence.sessions._unlink_record(target)
+                        target.mkdir()
+                    else:
+                        evidence.sessions._replace_record(temporary, target)
+                with self.publish_during_fstat(target, publish), \
+                        patch.object(evidence, '_bytes_once', wraps=evidence._bytes_once) as attempts:
+                    self.assertEqual(reader.read(None, now=0).status, 'unavailable')
+                self.assertEqual(attempts.call_count, 1)
+                self.assertTrue(reader.rejected)
+
+    def test_stale_zero_link_path_stat_discards_before_open_and_after_read_snapshots(self):
+        original = Path.lstat
+        for moment in ('before-open', 'after-read'):
+            with self.subTest(moment=moment):
+                directory = self.root / moment
+                directory.mkdir()
+                target, temporary = directory / route.RECEIPT, directory / 'replacement.tmp'
+                target.write_text(json.dumps(self.value), encoding='utf-8')
+                temporary.write_text(json.dumps(receipt(self.info, sequence=2)), encoding='utf-8')
+                reader = evidence.SelectedConfigReader(directory, {}, pid=100)
+                observations, published = [], []
+                trigger = 2 if moment == 'after-read' else 1
+                def stale(path, *args, **kwargs):
+                    info = original(path, *args, **kwargs)
+                    if path != target:
+                        return info
+                    observations.append(True)
+                    if len(observations) != trigger:
+                        return info
+                    with evidence.sessions._record_reader(target) as held:
+                        evidence.sessions._replace_record(temporary, target)
+                        info = os.fstat(held.fileno())
+                    published.append(True)
+                    return self.zero_link(info)
+                with patch.object(Path, 'lstat', new=stale), \
+                        patch.object(evidence, '_bytes_once', wraps=evidence._bytes_once) as attempts:
+                    self.assertEqual(reader.read(None, now=0).status, 'unavailable')
+                self.assertEqual((published, attempts.call_count), ([True], 2))
+                self.assertFalse(reader.rejected)
+                self.assertEqual(reader.sequence, 2)
+                target.write_text(json.dumps(receipt(self.info, sequence=3)), encoding='utf-8')
+                self.assertEqual(reader.read(None, now=1).status, 'observed')
+
+    def test_replacement_does_not_hide_wrong_nonce_or_changed_parent(self):
+        target = self.root / route.RECEIPT
+        temporary = self.root / 'replacement.tmp'
+        wrong = receipt(self.info, sequence=2)
+        wrong['nonce'] = 'f' * 64
+        temporary.write_text(json.dumps(wrong), encoding='utf-8')
+        with self.publish_during_fstat(target, lambda: evidence.sessions._replace_record(temporary, target)):
+            self.assertEqual(self.reader.read(None, now=0).status, 'unavailable')
+        self.assertTrue(self.reader.rejected)
+        self.value = receipt(self.info, sequence=3)
+        self.write()
+        self.assertEqual(self.reader.read(None, now=1).status, 'unavailable')
+        directory = self.root / 'parent'
+        directory.mkdir()
+        target = directory / route.RECEIPT
+        target.write_text(json.dumps(self.value), encoding='utf-8')
+        reader = evidence.SelectedConfigReader(directory, {}, pid=100)
+        original, changed = Path.lstat, []
+        def replace_parent(path, *args, **kwargs):
+            info = original(path, *args, **kwargs)
+            if path == target and not changed:
+                changed.append(True)
+                directory.rename(self.root / 'retired-parent')
+                directory.mkdir()
+                target.write_text(json.dumps(receipt(self.info, sequence=4)), encoding='utf-8')
+                return self.zero_link(info)
+            return info
+        with patch.object(Path, 'lstat', new=replace_parent), \
+                patch.object(evidence, '_bytes_once', wraps=evidence._bytes_once) as attempts:
+            self.assertEqual(reader.read(None, now=0).status, 'unavailable')
+        self.assertEqual((changed, attempts.call_count), ([True], 1))
+        self.assertTrue(reader.rejected)
 
     def test_cold_receipt_needs_heartbeat_advance(self):
         self.assertEqual(self.reader.read(None,now=0).status,'unavailable')

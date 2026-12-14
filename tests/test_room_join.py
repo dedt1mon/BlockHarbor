@@ -555,11 +555,19 @@ class RoomJoinAdapterTests(unittest.TestCase):
         time.sleep(.08)
         bridge.read()
         original = room_join_adapter._report_reader
+        original_lstat = Path.lstat
         for moment in ("open", "read"):
             current = bridge.read()
             replacement = dict(current, sequence=current["sequence"] + 1)
             published = []
             reads = []
+            held, final_checks = [None], []
+            def final_path_stat(path, *args, **kwargs):
+                if path == child.directory / "status.json" and moment == "read" and published and not final_checks:
+                    self.assertIsNotNone(held[0])
+                    self.assertFalse(held[0].closed, "Final path check released the old inode too early")
+                    final_checks.append(True)
+                return original_lstat(path, *args, **kwargs)
             def replace_report():
                 path = child.directory / "replacement.tmp"
                 path.write_bytes(room_wire.json_bytes(replacement))
@@ -575,6 +583,7 @@ class RoomJoinAdapterTests(unittest.TestCase):
                     if path.name != "status.json" or published:
                         yield stream
                         return
+                    held[0] = stream
                     if moment == "open":
                         replace_report()
                         yield stream
@@ -588,7 +597,8 @@ class RoomJoinAdapterTests(unittest.TestCase):
                                 return data
                         yield DuringRead()
             try:
-                with patch.object(room_join_adapter, "_report_reader", new=replacing):
+                with patch.object(room_join_adapter, "_report_reader", new=replacing), \
+                        patch.object(Path, "lstat", new=final_path_stat):
                     observed = bridge.read()
             except room_join_adapter.AdapterUnavailable as error:
                 cause = error.__context__
@@ -603,8 +613,10 @@ class RoomJoinAdapterTests(unittest.TestCase):
             self.assertFalse(bridge._closed)
             self.assertEqual(published, [True])
             self.assertEqual(len(reads), 2)
+            self.assertEqual(final_checks, [True] if moment == "read" else [])
         self.evidence = {"replaceAfterOpenRetried": True, "replaceDuringReadRetried": True,
-                         "newWholeReportAccepted": True, "oldUnlinkedInodeDiscarded": True}
+                         "newWholeReportAccepted": True, "oldUnlinkedInodeDiscarded": True,
+                         "finalPathCheckKeepsSnapshotOpen": True}
 
     def test_preopen_stamp_mismatch_retries_only_a_proven_regular_replacement(self):
         original_reader, original_fstat = room_join_adapter._report_reader, os.fstat

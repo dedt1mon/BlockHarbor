@@ -54,11 +54,32 @@ def _canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
 
 
-def _bytes(path):
-    """Use a snapshot handle that permits the producer's atomic rename on NT."""
+class _ReceiptChanged(OSError):
+    """An unlinked snapshot has a different ordinary published replacement."""
+
+
+def _replaced(path, observed, parents):
     from . import execution_world_route as world_route
-    parents = world_route._parents(path)
-    before = run_manifest._ordinary(path, private=True)
+    current = run_manifest._ordinary(path, private=True)
+    world_route._check_parents(parents)
+    if (observed.st_dev, observed.st_ino) == (current.st_dev, current.st_ino):
+        raise route._error()
+    raise _ReceiptChanged("Selected config snapshot was atomically replaced")
+
+
+def _receipt_info(path, parents):
+    info = run_manifest._ordinary(path)
+    if info.st_nlink == 0:
+        _replaced(path, info, parents)
+    if info.st_nlink != 1:
+        raise route._error()
+    return info
+
+
+def _bytes_once(path, parents):
+    from . import execution_world_route as world_route
+    world_route._check_parents(parents)
+    before = _receipt_info(path, parents)
     if not 0 < before.st_size <= route.MAX_REPORT:
         raise route._error()
     if os.name == "nt":
@@ -68,19 +89,35 @@ def _bytes(path):
         stream = os.fdopen(os.open(path, flags), "rb")
     with stream:
         opened = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+        if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink not in {0, 1}
                 or getattr(opened, "st_file_attributes", 0) & 0x400):
             raise route._error()
+        if opened.st_nlink == 0:
+            _replaced(path, opened, parents)
         if run_manifest._stamp(opened, cross_api=True) != run_manifest._stamp(before, cross_api=True):
             raise OSError("Selected config heartbeat changed during opening")
         raw = stream.read(before.st_size + 1)
         after = os.fstat(stream.fileno())
-    closed = run_manifest._ordinary(path, private=True)
+    closed = _receipt_info(path, parents)
     world_route._check_parents(parents)
     if (len(raw) != before.st_size or run_manifest._stamp(opened) != run_manifest._stamp(after)
             or run_manifest._stamp(before) != run_manifest._stamp(closed)):
         raise OSError("Selected config heartbeat changed during reading")
     return raw
+
+
+def _bytes(path):
+    """Bounded whole reads of the mutable receipt, never stale cached bytes."""
+    from . import execution_world_route as world_route
+    parents = world_route._parents(path)
+    for attempt in range(3):
+        try:
+            return _bytes_once(path, parents)
+        except _ReceiptChanged:
+            if attempt == 2:
+                # The existing OSError path requires a new baseline and a
+                # later heartbeat advance; terminal rejection is untouched.
+                raise
 
 
 def validate_receipt(value, info, pid):

@@ -65,7 +65,8 @@ CASES = (
         "identityReversionDenied": True, "sequenceRecoveryDenied": True}),
     (RoomJoinAdapterTests, "test_atomic_status_replacement_during_open_and_read_retries_old_inode", {
         "replaceAfterOpenRetried": True, "replaceDuringReadRetried": True,
-        "newWholeReportAccepted": True, "oldUnlinkedInodeDiscarded": True}),
+        "newWholeReportAccepted": True, "oldUnlinkedInodeDiscarded": True,
+        "finalPathCheckKeepsSnapshotOpen": True}),
     (RoomJoinAdapterTests, "test_java_fatal_reasons_are_terminal_but_guest_startup_is_recoverable", {
         "fatalReasonsTerminal": True, "fatalReportCannotRecover": True,
         "guestMenuAndSteamStartupRemainRecoverable": True}),

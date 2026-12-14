@@ -1,6 +1,7 @@
 """M4 through real local HTTP routes and two owned IPC child processes."""
 import copy
 from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
@@ -78,6 +79,100 @@ class RoomJoinFixtureWriterTests(unittest.TestCase):
             pause.assert_not_called()
             self.assertEqual(json.loads(self.path.read_text("utf-8")), self.previous)
             self.assertEqual(list(self.root.iterdir()), [self.path])
+
+
+class RoomJoinFixtureReaderTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.path = self.root / "commands.json"
+        self.previous = {"sequence": 1, "commands": [{"action": "revoke", "id": "a" * 32}]}
+        self.next_command = {"sequence": 2, "commands": [{"action": "revoke", "id": "b" * 32}]}
+        self.path.write_text(json.dumps(self.previous), encoding="utf-8")
+
+    @staticmethod
+    def denied():
+        return PermissionError(errno.EACCES, "Controlled command open denial")
+
+    def test_transient_windows_command_open_retries_complete_payload(self):
+        read_text = Path.read_text
+        attempts = []
+        def replaced(path, encoding):
+            attempts.append(path)
+            if len(attempts) == 1:
+                temporary = path.with_suffix(".next")
+                temporary.write_text(json.dumps(self.next_command), encoding="utf-8")
+                os.replace(temporary, path)
+                raise self.denied()
+            return read_text(path, encoding)
+        with patch.object(ipc_fixture, "_WINDOWS", True), \
+                patch.object(Path, "read_text", autospec=True, side_effect=replaced), \
+                patch.object(ipc_fixture.time, "sleep") as pause:
+            self.assertEqual(ipc_fixture._commands(self.path), self.next_command)
+        self.assertEqual(attempts, [self.path, self.path])
+        pause.assert_called_once_with(.005)
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_persistent_windows_command_denial_propagates_after_eight_reads(self):
+        failure = self.denied()
+        self.assertIsNone(getattr(failure, "winerror", None))
+        with patch.object(ipc_fixture, "_WINDOWS", True), \
+                patch.object(Path, "read_text", autospec=True, side_effect=failure) as read, \
+                patch.object(ipc_fixture.time, "sleep") as pause:
+            with self.assertRaises(PermissionError) as raised:
+                ipc_fixture._commands(self.path)
+        self.assertIs(raised.exception, failure)
+        self.assertEqual(read.call_count, 8)
+        self.assertEqual(pause.call_count, 7)
+        self.assertTrue(all(call.args == (.005,) and not call.kwargs for call in pause.call_args_list))
+        self.assertEqual(json.loads(self.path.read_text("utf-8")), self.previous)
+
+    def test_other_command_read_failures_are_not_retried(self):
+        for windows, failure in ((False, self.denied()),
+                                 (True, PermissionError(errno.EPERM, "Unrelated permission failure")),
+                                 (True, PermissionError("Missing errno")),
+                                 (True, OSError(errno.EIO, "Unrelated IO failure")),
+                                 (True, FileNotFoundError(errno.ENOENT, "Command disappeared"))):
+            with self.subTest(windows=windows, error=type(failure).__name__, errno=failure.errno), \
+                    patch.object(ipc_fixture, "_WINDOWS", windows), \
+                    patch.object(Path, "read_text", autospec=True, side_effect=failure) as read, \
+                    patch.object(ipc_fixture.time, "sleep") as pause:
+                with self.assertRaises(type(failure)) as raised:
+                    ipc_fixture._commands(self.path)
+                self.assertIs(raised.exception, failure)
+                read.assert_called_once_with(self.path, "utf-8")
+                pause.assert_not_called()
+
+    def test_malformed_commands_are_not_read_again(self):
+        self.path.write_text('{"sequence":', encoding="utf-8")
+        read_text = Path.read_text
+        with patch.object(ipc_fixture, "_WINDOWS", True), \
+                patch.object(Path, "read_text", autospec=True, side_effect=read_text) as read, \
+                patch.object(ipc_fixture.time, "sleep") as pause:
+            with self.assertRaises(json.JSONDecodeError):
+                ipc_fixture._commands(self.path)
+        read.assert_called_once_with(self.path, "utf-8")
+        pause.assert_not_called()
+
+    def test_command_denial_requires_an_ordinary_bounded_target(self):
+        failure = self.denied()
+        for mode in ("oversized", "replaced-by-directory"):
+            with self.subTest(mode=mode):
+                self.path.write_bytes(b"x" * (32769 if mode == "oversized" else 1))
+                def denied(path, encoding):
+                    if mode == "replaced-by-directory":
+                        path.unlink()
+                        path.mkdir()
+                    raise failure
+                with patch.object(ipc_fixture, "_WINDOWS", True), \
+                        patch.object(Path, "read_text", autospec=True, side_effect=denied) as read, \
+                        patch.object(ipc_fixture.time, "sleep") as pause:
+                    with self.assertRaises(PermissionError) as raised:
+                        ipc_fixture._commands(self.path)
+                self.assertIs(raised.exception, failure)
+                read.assert_called_once_with(self.path, "utf-8")
+                pause.assert_not_called()
+                if self.path.is_dir():
+                    self.path.rmdir()
 
 
 class RoomJoinTests(unittest.TestCase):
@@ -267,22 +362,32 @@ class RoomJoinTests(unittest.TestCase):
         f.grant()
         context = f.guest.guest_join_context(f.target, 1)
         permission = f.hj._permissions[f.offer]["generation"]
+        def diagnostics():
+            selected = f.hj._permissions[f.offer]
+            bridge = selected["bridge"]
+            current = sessions.process_identity(f.host_game.pid)
+            with f.hj.adapters._lock:
+                registered = f.hj.adapters._runs.get(bridge.info["runId"]) is bridge
+            return {"attempt": index + 1, "permissionActive": selected["active"],
+                    "childExit": f.host_game.poll(), "currentProcess": current,
+                    "retainedProcess": bridge.process_identity,
+                    "identityMatches": current == bridge.process_identity,
+                    "bridgeRegistered": registered, "bridgeClosed": bridge._closed,
+                    "closedReason": bridge._closed_reason, "submitted": bridge._submitted,
+                    "ack": bridge._snapshot["commandSequence"] if bridge._snapshot else None,
+                    "ipcFailures": f.ipc_failures[-3:]}
         for index in range(65):
             identifier = f"{index + 1:032x}"
             response = f.guest.join_request(context, identifier, "admit", permission_id=permission)
-            self.assertEqual(response["state"], "ready", response)
+            if response["state"] != "ready":
+                self.fail("Admission did not reach ready: " + repr({"state": response["state"],
+                    "reason": response["reason"], **diagnostics()}))
             cancelled = f.guest.join_request(context, identifier, "cancel", permission_id=permission)
             self.assertEqual((cancelled["state"], cancelled["reason"]), ("revoked", "cancelled"))
             try:
                 f.wait(lambda: not any(row["id"] == identifier for row in f.hj._incoming.values()))
             except AssertionError:
-                selected = f.hj._permissions[f.offer]
-                bridge = selected["bridge"]
-                self.fail("Retirement did not receive its native ACK: " + repr({
-                    "attempt": index + 1, "permissionActive": selected["active"],
-                    "closedReason": bridge._closed_reason, "submitted": bridge._submitted,
-                    "ack": bridge._snapshot["commandSequence"] if bridge._snapshot else None,
-                    "childExit": f.host_game.poll(), "ipcFailures": f.ipc_failures[-3:]}))
+                self.fail("Retirement did not receive its native ACK: " + repr(diagnostics()))
         response = f.guest.join_request(context, identifier, "admit", permission_id=permission)
         self.assertEqual(response["state"], "unavailable")
         self.assertEqual(f.hj._incoming, {})

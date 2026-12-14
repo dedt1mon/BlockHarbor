@@ -6,12 +6,14 @@ Minecraft entrypoint, game authentication or live join is exercised here.
 from __future__ import annotations
 
 import copy
+import errno
 import hashlib
 import json
 import multiprocessing
 import os
 from pathlib import Path
 import secrets
+import stat
 import sys
 import threading
 import time
@@ -63,6 +65,28 @@ def _atomic(path, value):
         temporary.unlink(missing_ok=True)
 
 
+def _commands(path):
+    # Follow JoinFiles.commands: at most eight reads with seven 5 ms pauses.
+    # The Windows CRT can report an open denial as errno 13 without a
+    # WinError, so do not invent one. Other failures and JSON parsing stay fatal.
+    def ordinary(info):
+        return (stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400
+                and 0 < info.st_size <= 32768)
+
+    for attempt in range(8):
+        before = path.lstat()
+        try:
+            raw = path.read_text("utf-8")
+        except PermissionError as error:
+            if not _WINDOWS or error.errno != errno.EACCES or attempt >= 7:
+                raise
+            if not ordinary(before) or not ordinary(path.lstat()):
+                raise
+            time.sleep(.005)
+        else:
+            return json.loads(raw)
+
+
 def _ipc_child(directory, info, role, control):
     directory = Path(directory)
     grants, guest, aliases, tombstones = {}, None, {}, set()
@@ -91,7 +115,7 @@ def _ipc_child(directory, info, role, control):
                             row["admissionId"] = room_join_adapter.admission_id(row["id"], aliases[row["id"]])
             commands = directory / "commands.json"
             if commands.is_file():
-                value = json.loads(commands.read_text("utf-8"))
+                value = _commands(commands)
                 if value["nonce"] == info["nonce"] and value["sequence"] > command_sequence:
                     for cmd in value["commands"]:
                         identifier, action = cmd["id"], cmd["action"]

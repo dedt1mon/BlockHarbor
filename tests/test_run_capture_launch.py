@@ -789,22 +789,61 @@ class RunCaptureLaunchTests(unittest.TestCase):
         finally:
             self.app.job, self.app.catalog_scope = old_job, old_scope
 
-    def test_new_window_defers_copy_recovery_while_peer_has_shared_operation(self):
-        from launcher import run_copy_recovery
+    def assert_new_window_defers_copy_recovery(self, *, require_owned_capability=False):
+        from launcher import execution_join_route, run_copy_recovery
+
+        application = Path(execution_join_route.__file__).absolute().parent.parent
+        owned_files = {application / execution_join_route.METADATA_SOURCE,
+                       application / execution_join_route.AGENT_SOURCE}
+        actual_read = run_manifest._read_file
+        owned_reads = []
+
+        def read_owned_application_file(path, **kwargs):
+            # The first M4 poll verifies its own immutable bundle on Windows.
+            # Only these two exact application files may use the real reader;
+            # profile, pending-copy and CAS payloads must remain unread.
+            if Path(path) not in owned_files:
+                raise AssertionError("Polling must not hash copy data")
+            owned_reads.append(Path(path))
+            return actual_read(path, **kwargs)
 
         copy_id, _ = self.interrupted_copy()
         with self.app.coordinator.operation():
             with patch.object(run_copy_recovery.SnapshotCopies, "recover_pending", side_effect=AssertionError("Peer still owns the operation")):
                 second = self.new_app(self.app.store.root)
                 self.assertFalse(second.initial_recovery)
-                with patch.object(run_manifest, "_read_file", side_effect=AssertionError("Polling must not hash copy data")):
-                    pending = second.ui_job_snapshot(include_activity=False)["runSnapshotCopies"]
+                self.assertIsNone(second.room_join)
+                with patch.object(run_manifest, "_read_file", side_effect=read_owned_application_file):
+                    snapshot = second.ui_job_snapshot(include_activity=False)
+                    for payload in (self.folder / "mods/base.jar", second.store.instances / copy_id / "mods/base.jar"):
+                        with self.subTest(payload=payload), self.assertRaisesRegex(AssertionError, "Polling must not hash copy data"):
+                            run_manifest._read_file(payload)
+                pending = snapshot["runSnapshotCopies"]
+                self.assertFalse(second.initial_recovery)
                 self.assertEqual([row["id"] for row in pending["items"]], [copy_id])
                 self.assertEqual(len(second.store.all()), 1)
+                if require_owned_capability:
+                    self.assertTrue(snapshot["roomJoin"]["capability"]["supported"])
+                    self.assertEqual(snapshot["roomJoin"]["capability"]["reason"], "ready")
+                    self.assertCountEqual(owned_reads, owned_files)
         resumed = self.wait_job(second.action("resumeRunSnapshotCopy", {"copyId": copy_id}), second)
         self.assertTrue(resumed["ok"], resumed)
         self.assertTrue(second.initial_recovery)
         self.assertEqual(second.state()["active"], copy_id)
+
+    def test_new_window_defers_copy_recovery_while_peer_has_shared_operation(self):
+        self.assert_new_window_defers_copy_recovery()
+
+    def test_first_poll_verifies_owned_join_bundle_without_reading_pending_copy_payload(self):
+        from types import SimpleNamespace
+        from launcher import room_join
+
+        # Select the actual capability branch on either CI host. Replace only
+        # this module's selector objects, preserving the host's real file and
+        # process APIs and the new window's first, unprimed UI poll.
+        with patch.object(room_join, "sys", SimpleNamespace(platform="win32", maxsize=2**63 - 1)), \
+                patch.object(room_join, "platform", SimpleNamespace(machine=lambda: "AMD64")):
+            self.assert_new_window_defers_copy_recovery(require_owned_capability=True)
 
     def test_recovery_notices_wait_until_pending_copy_worker_is_no_longer_busy(self):
         copy_ids = [secrets.token_hex(16), secrets.token_hex(16)]

@@ -167,10 +167,11 @@ def _negative(java, work, prepared, classes, output, case, *, duplicate=False):
 
 def _negative_cases(java, work, upstream, engines, agent, instance, classes, output):
     refusals = []
-    for case in ("corrupt-private", "foreign-provider", "wrong-module", "duplicate-agent"):
+    for index, case in enumerate(("corrupt-private", "foreign-provider", "wrong-module", "duplicate-agent")):
         # A terminated JVM can leave its daemon heartbeat's temporary receipt.
         # Each case owns a fresh lease; retain earlier remnants for diagnosis.
-        casework = work / ("negative-" + case)
+        # Keep the added segment short enough for the pinned Windows inputs.
+        casework = work / ("n" + str(index))
         casework.mkdir()
         prepared = _prepare(casework, upstream, engines, agent, instance, 2, "M1Q-A")
         if case == "corrupt-private":

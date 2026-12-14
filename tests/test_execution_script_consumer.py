@@ -3,13 +3,13 @@
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
-from launcher import execution_java
+from launcher import execution_java, execution_revision
 from tools import smoke_execution_runtime as runtime
 from tools import verify_execution_script_consumer as consumer
 
@@ -202,7 +202,7 @@ class ScriptConsumerNegativeTests(unittest.TestCase):
             self.assertEqual(output, self.root / "report.json")
             self.assertEqual(case, cases[len(seen)])
             self.assertEqual(duplicate, case == "duplicate-agent")
-            self.assertEqual(prepared["root"].parent.parent, work / ("negative-" + case))
+            self.assertEqual(prepared["root"].parent.parent, work / ("n" + str(len(seen))))
             self.assertTrue(all(not os.path.lexists(prepared["root"] / name) for name in markers))
             for old_case, old in seen:
                 for name in markers:
@@ -235,6 +235,72 @@ class ScriptConsumerNegativeTests(unittest.TestCase):
         for case, prepared in seen:
             for name in markers:
                 self.assertEqual((prepared["root"] / name).read_bytes(), case.encode())
+
+    def test_all_negative_destinations_fit_the_existing_windows_utf16_path_policy(self):
+        work, instance = self.root / "w", self.root / "instance"
+        work.mkdir()
+        instance.mkdir()
+        pin = self.root / "owned-copy-input"
+        pin.write_bytes(b"owned inert input for path-policy verification")
+        names = set(consumer.common.BOOT) | set(consumer.common.LAYER) | {
+            consumer.common.MODLAUNCHER, consumer.common.UNIVERSAL, consumer.common.SRG,
+            consumer.common.EXTRA, consumer.common.PATCHED}
+        upstream = {"paths": {name: pin for name in names}}
+        engines = {consumer.KUBEJS["filename"]: pin, consumer.RHINO["filename"]: pin}
+        prepared_cases = []
+
+        def negative(java, global_work, prepared, classes, output, case, *, duplicate):
+            prepared_cases.append((case, prepared))
+            return {"case": case, "refused": True, "exitCode": 17}
+
+        with patch.object(consumer, "_negative", side_effect=negative):
+            consumer._negative_cases("unused-java", work, upstream, engines, pin, instance,
+                                     work / "shared-classes", self.root / "report.json")
+        self.assertEqual(len(prepared_cases), 4)
+        # The actual fixture creates every destination using the pinned layout.
+        # Only the pure production path policy is evaluated as Windows here;
+        # this does not impersonate native Windows filesystem or JVM evidence.
+        windows_root = PureWindowsPath(r"C:\Users\runneradmin\AppData\Local\Temp\bhs-4oa92b90\w")
+        units = lambda value: len(str(value).encode("utf-16-le", "surrogatepass")) // 2
+        self.assertEqual(units(windows_root), 54)
+        mapped = []
+        with patch.object(execution_revision, "_WINDOWS", True):
+            for index, (case, prepared) in enumerate(prepared_cases):
+                files = [path for path in prepared["root"].rglob("*") if path.is_file()]
+                for library in (consumer.common.UNIVERSAL, consumer.common.SRG,
+                                consumer.common.EXTRA, consumer.common.PATCHED):
+                    self.assertIn(prepared["inputs"] / "l" / library, files)
+                old_rejections = set()
+                for path in files:
+                    relative = path.relative_to(work)
+                    self.assertEqual(relative.parts[0], "n" + str(index))
+                    current = windows_root.joinpath(*relative.parts)
+                    old = windows_root.joinpath("negative-" + case, *relative.parts[1:])
+                    execution_revision._windows_file(current)
+                    mapped.append(current)
+                    self.assertLess(units(current), 260)
+                    self.assertTrue(all(units(parent) < 248 for parent in current.parents))
+                    try:
+                        execution_revision._windows_file(old)
+                    except execution_revision.UnsupportedExecutionRevision as error:
+                        self.assertEqual(error.reason, "windows-path-length")
+                        old_rejections.add(path)
+                    if case == "corrupt-private" and path == prepared["inputs"] / "l" / consumer.common.SRG:
+                        self.assertEqual((units(old), units(current)), (275, 253))
+                    if case == "corrupt-private" and path == prepared["inputs"] / "l" / consumer.common.EXTRA:
+                        self.assertEqual((units(old), units(current)), (277, 255))
+                self.assertIn(prepared["inputs"] / "l" / consumer.common.SRG, old_rejections)
+                self.assertIn(prepared["inputs"] / "l" / consumer.common.EXTRA, old_rejections)
+            self.assertEqual(max(map(units, mapped)), 255)
+            self.assertLessEqual(max(units(parent) for path in mapped for parent in path.parents), 215)
+            longest = max(mapped, key=units)
+            unicode_root = PureWindowsPath(str(windows_root) + "\U0001f680" * 3)
+            unicode_path = unicode_root.joinpath(*longest.relative_to(windows_root).parts)
+            self.assertLess(len(str(unicode_path)), 260)
+            self.assertEqual(units(unicode_path), 261)
+            with self.assertRaises(execution_revision.UnsupportedExecutionRevision) as rejected:
+                execution_revision._windows_file(unicode_path)
+            self.assertEqual(rejected.exception.reason, "windows-path-length")
 
 
 class ScriptConsumerWorkspaceTests(unittest.TestCase):

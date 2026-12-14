@@ -30,8 +30,15 @@ RUNTIME = {"minecraft": "1.21.1", "loader": "neoforge", "loaderVersion": "21.1.2
 LOCALES = ("ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar")
 JOIN_ACTIONS = ("roomJoinRefresh", "roomJoinGrant", "roomJoinRevoke", "roomExchangeSearch", "roomExchangePrepare",
                 "roomExchangeSearch", "roomExchangePrepare", "roomJoinStart", "roomJoinCancel", "roomJoinStart", "roomJoinStart")
-NOTICE_MESSAGES = {"Готово.": ("success", {4, 5, 6, 7, 10}),
-                   "Подключение отменено": ("error", {9}), "Не удалось подключиться": ("error", {11})}
+JOB_MESSAGES = {("roomExchangeSearch", TARGET): "Поиск сборки участника 1 завершён.",
+                ("roomExchangePrepare", TARGET): "Сборка участника 1 подготовлена.",
+                ("roomExchangeSearch", TARGET2): "Поиск сборки участника 2 завершён.",
+                ("roomExchangePrepare", TARGET2): "Сборка участника 2 подготовлена."}
+# These controlled jobs complete immediately. Their distinct outcomes preserve
+# every required history entry under the production four-second notice dedup.
+NOTICE_MESSAGES = {message: ("success", {position}) for position, message in enumerate(JOB_MESSAGES.values(), 4)}
+NOTICE_MESSAGES.update({"Готово.": ("success", {10}),
+                        "Подключение отменено": ("error", {9}), "Не удалось подключиться": ("error", {11})})
 
 
 def action_evidence(actions, *, complete=False):
@@ -142,7 +149,7 @@ class JoinFixture(FixtureAPI):
             assert target["canPrepare"] and data == {"action": action, "targetId": target["id"], "revision": target["revision"]}
             profile = self.profiles[0 if target["id"] == TARGET else 1]
             accepted = self.start_job("room-exchange-search", roomTargetId=target["id"], roomRevision=target["revision"])
-            self.job.update(busy=False, message="Готово.", sourceSnapshotId=HASH, guestPreparation={"available": True, "message": ""},
+            self.job.update(busy=False, message=JOB_MESSAGES[(action, target["id"])], sourceSnapshotId=HASH, guestPreparation={"available": True, "message": ""},
                 roomCandidateSearch={"format": "BlockHarborLocalCandidates/1", "sourceSnapshotId": HASH,
                     "inspection": "current-profile", "scope": "selected-inputs", "compatibility": "unconfirmed", "shareable": False,
                     "complete": False, "profileCount": 1, "rows": [{"profileId": profile["id"], "name": profile["name"],
@@ -162,7 +169,7 @@ class JoinFixture(FixtureAPI):
                 "sourceSnapshotId": HASH, "runtime": RUNTIME, "mode": "existing", "stage": "ready", "status": "ready",
                 "canResume": False, "canCancel": False, "canLaunch": True, "allowCatalog": False, "message": ""})
             accepted = self.start_job("run-guest-preparation", operationId=operation)
-            self.job.update(busy=False, message="Готово.")
+            self.job.update(busy=False, message=JOB_MESSAGES[(action, room["targetId"])])
             return {**accepted, "operationId": operation, "replayed": False}
         elif action == "roomJoinStart":
             room = next(row for row in self.join_state["rooms"] if row["targetId"] == data["targetId"])

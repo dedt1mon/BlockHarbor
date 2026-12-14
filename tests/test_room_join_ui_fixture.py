@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from smoke_room_join_ui import (JOIN_ACTIONS, NOTICE_MESSAGES, JoinFixture, action_evidence,
+from smoke_room_join_ui import (JOIN_ACTIONS, JOB_MESSAGES, NOTICE_MESSAGES, JoinFixture, action_evidence,
     OWNED, TARGET, TARGET2, PROFILE, PROFILE2, OPERATION, OPERATION2, JOIN1, JOIN2)
 
 
@@ -80,7 +80,8 @@ class RoomJoinUIFixtureTests(unittest.TestCase):
         self.assertEqual(len(fixture.guest_items), 2)
 
     def test_action_history_preserves_real_notice_requests_and_does_not_hide_unrelated_actions(self):
-        notice = {"action": "experienceNotify", "message": "Готово.", "level": "success", "eventKey": "ui:clock:session:1"}
+        notice = {"action": "experienceNotify", "message": JOB_MESSAGES[("roomExchangeSearch", TARGET)],
+                  "level": "success", "eventKey": "ui:clock:session:1"}
         history = [{"action": action} for action in JOIN_ACTIONS[:4]] + [notice]
         evidence = action_evidence(history)
         self.assertEqual(evidence["rawActions"], history)
@@ -89,12 +90,25 @@ class RoomJoinUIFixtureTests(unittest.TestCase):
         self.assertEqual(history[0]["action"], "roomJoinRefresh")
         fixture = JoinFixture()
         result = fixture.action(notice)
-        self.assertEqual(result["latest"]["message"], "Готово.")
+        self.assertEqual(result["latest"]["message"], notice["message"])
         self.assertEqual(fixture.actions, [notice])
         self.assertEqual(fixture.job_counter, 0)
         for action in ("play", "select", "openSteam", "settings", "enableSteam", "roomJoinInvented"):
             with self.subTest(action=action), self.assertRaises(AssertionError):
                 action_evidence([*history, {"action": action}])
+
+    def test_immediate_job_outcomes_keep_separate_history_under_notice_dedup(self):
+        fixture, messages = JoinFixture(), []
+        for target in (TARGET, TARGET2):
+            fixture.action({"action": "roomExchangeSearch", "targetId": target, "revision": 1})
+            messages.append(fixture.job["message"])
+            fixture.action({"action": "roomExchangePrepare", "targetId": target, "revision": 1,
+                            "searchJob": fixture.job["id"], "mode": "existing",
+                            "profileId": PROFILE if target == TARGET else PROFILE2})
+            messages.append(fixture.job["message"])
+        self.assertEqual(len(set([*messages, "Готово."])), 5)
+        for position, message in enumerate(messages, 4):
+            self.assertEqual(NOTICE_MESSAGES[message], ("success", {position}))
 
     def test_complete_evidence_requires_each_known_notice_with_monotonic_session_keys(self):
         history, sequence = [], 0

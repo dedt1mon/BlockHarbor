@@ -69,7 +69,7 @@
     for (const run of value.runs) {
       body += '<article class="tcp-card"><strong>' + esc(runLabel(run)) + '</strong>';
       if (run.canHost) {
-        body += '<label>' + esc(t("Кому разрешить вход")) + '<select data-tcp-peer="' + run.runId + '"><option value="">' + esc(t("Выбери друга")) + '</option>' +
+        body += '<label>' + esc(t("Кому разрешить вход")) + '<select class="field" data-tcp-peer="' + run.runId + '"><option value="">' + esc(t("Выбери друга")) + '</option>' +
           friends.map(peer => '<option value="' + peer.id + '">' + esc(peer.name) + '</option>').join("") + '</select></label>' +
           button("grant", "Разрешить вход", 'data-tcp-run="' + run.runId + '"', !friends.length);
       } else {
@@ -86,7 +86,7 @@
     if (!value.rooms.length) body += '<p class="note">' + esc(t("Доступные миры появятся здесь после разрешения хозяина.")) + '</p>';
     for (const room of value.rooms) {
       body += '<article class="tcp-card"><strong>' + esc(room.label) + '</strong><span>' + esc(room.peerName) + '</span>';
-      if (guests.length) body += '<label>' + esc(t("Игровое окно для входа")) + '<select data-tcp-guest="' + room.id + '">' + guests.map(run => '<option value="' + run.runId + '">' + esc(runLabel(run)) + '</option>').join("") + '</select></label>';
+      if (guests.length) body += '<label>' + esc(t("Игровое окно для входа")) + '<select class="field" data-tcp-guest="' + room.id + '">' + guests.map(run => '<option value="' + run.runId + '">' + esc(runLabel(run)) + '</option>').join("") + '</select></label>';
       else body += '<p class="note">' + esc(t("Открой Vanilla 1.21.1 и останься в главном меню.")) + '</p>';
       body += button("connect", "Подготовить подключение", 'data-tcp-target="' + room.id + '"', !guests.length || value.connections.some(row => row.roomId === room.id && row.phase !== "closed")) + '</article>';
     }

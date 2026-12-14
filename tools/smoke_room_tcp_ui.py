@@ -142,6 +142,9 @@ def run_case(browser, output, width, height, dpr):
         check("manual-address-no-launch")
         api.tcp["connections"][0]["phase"] = "tcp-connected"
         poll()
+        assert page.locator(".room-tcp").evaluate("el => el.open"), "Polling collapsed an open TCP panel"
+        assert page.locator('[data-tcp-peer="' + RUN + '"]').input_value() == PEER
+        assert page.locator('[data-tcp-guest="' + TARGET + '"]').input_value() == GUEST
         check("tcp-state-not-game-acceptance")
         for language in ("de", "ar"):
             api.language = language
@@ -151,6 +154,9 @@ def run_case(browser, output, width, height, dpr):
                 page.locator(".room-tcp > summary").click()
             if not page.locator(".room-capabilities").evaluate("el => el.open"):
                 page.locator(".room-capabilities > summary").click()
+            assert page.locator("html").get_attribute("dir") == ("rtl" if language == "ar" else "ltr")
+            if language == "ar":
+                assert page.locator(".room-tcp code").evaluate("el => getComputedStyle(el).direction") == "ltr"
             check("language-" + language)
         page.locator('[data-tcp-action="disconnect"]').click()
         wait_for_ui(page, "!document.querySelector('[data-tcp-action=disconnect]')")

@@ -42,6 +42,21 @@ test("initial panel stays collapsed and user names remain escaped",()=>{
   assert.match(html,/Мой мир &lt;script&gt;/);assert.doesNotMatch(html,/<script>/);
   assert.match(html,/Приватные скины/);assert.match(html,/Правила входа Minecraft сохраняются/);assert.equal(h.actions.length,0);
 });
+test("host and guest selectors use shared field styling alongside the common action buttons",()=>{
+  const h=harness(), data=fixture();
+  data.hosts=[{id:id(7),runId:id(1),worldSessionId:id(3),label:"Мой мир",peers:[{id:id(5),name:"Друг"}]}];
+  data.connections=[{id:id(8),roomId:id(6),runId:id(4),label:"Чужой мир",address:"127.0.0.1:35432",phase:"waiting-game"}];
+  h.accept(data); const html=h.ui.render(), selectors=[...html.matchAll(/<select\b[^>]*>/g)].map(match=>match[0]);
+  assert.equal(selectors.length,2);
+  for (const control of selectors) assert.match(control,/\bclass="field"/);
+  assert.match(selectors[0],/data-tcp-peer=/);assert.match(selectors[1],/data-tcp-guest=/);
+  const buttons=[...html.matchAll(/<button\b[^>]*>/g)].map(match=>match[0]);
+  assert.equal(buttons.length,7);
+  for (const control of buttons) {assert.match(control,/\bclass="btn"/);assert.match(control,/\btype="button"/);}
+  // The actual browser smoke retains >=43.5px at both viewports and in RTL;
+  // native selects without this shared field class rendered at only 19px.
+  assert.doesNotMatch(html,/<(?:select|button)\b[^>]*\bstyle=/);
+});
 test("carrier Unicode names and world labels retain their backend bounds",()=>{
   const h=harness(), value=fixture();
   value.rooms[0].peerName=" "+"😀".repeat(126)+" ";

@@ -131,7 +131,7 @@ class ProductIdentityTests(unittest.TestCase):
 
     def test_packager_embeds_only_the_requested_identity_and_preserves_source(self):
         # Exercise the actual packer while isolating unrelated runtime-bundle
-        # validators; the new Development join validation must still be called.
+        # validators; Development join and appearance validation must still be called.
         with patch.object(sys, "path", [str(packaging.PROJECT / "tools"), *sys.path]):
             import build_windows
         project, stage = self.root / "source", self.root / "stage"
@@ -145,9 +145,11 @@ class ProductIdentityTests(unittest.TestCase):
         target = self.root / "development.exe"
         with (patch.object(build_windows, "PROJECT", project), patch.object(build_windows, "verify_staged"),
               patch.object(build_windows, "validate_steam_room_bundle"),
-              patch.object(build_windows, "validate_world_join_bundle") as validate_join):
+              patch.object(build_windows, "validate_world_join_bundle") as validate_join,
+              patch.object(build_windows, "validate_room_appearance_bundle") as validate_appearance):
             build_windows.pack_program(stage, target, identity=identity)
             validate_join.assert_called_once_with(project)
+            validate_appearance.assert_called_once_with(project)
         self.assertEqual(packaging.read_packaged_identity(target), identity)
         self.assertEqual(product.decode_identity(local_identity.read_bytes()), product.make_identity("stable"))
 

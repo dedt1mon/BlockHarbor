@@ -3532,7 +3532,7 @@ function roomAppearancePanel(compact = view === "friends") {
     body += '<p class="note">' + esc(bhAppText(compact ? "Скины окон настраиваются в профиле." :
       "Основной скин используется при новых запусках. Скин окна меняется отдельно и сохраняется основным только по твоему действию.")) + '</p>';
     if (!compact) body += '<p class="note" data-appearance-setup>' +
-      esc(bhAppText("Для этого режима сначала подключи Steam в панели комнат, затем запусти поддерживаемую сборку.")) + '</p>';
+      esc(bhAppText("Для этого режима сначала подключи Steam в панели комнат, затем запусти поддерживаемую сборку и войди в мир.")) + '</p>';
     if (!value.capability.supported) body += '<p class="note" role="status">' + esc(roomAppearanceReasonText(value.capability.reason)) + '</p>';
     if (!value.sessions.length) body += '<p class="note">' + esc(bhAppText("Запусти поддерживаемую сборку, чтобы выбрать скин для отдельного окна.")) + '</p>';
     else body += '<ul class="room-appearance-list">' + value.sessions.map(row => {

@@ -120,12 +120,20 @@ class PackagedDevelopmentTests(unittest.TestCase):
         sources = {
             "java/world_join_agent/src/blockharbor/join/WorldJoinAgent.java",
             *("java/world_join_agent/src/blockharbor/join/bridge/" + name + ".java" for name in (
+                "AppearanceAccess", "AppearanceBridge", "AppearanceCommands", "AppearanceConsumer",
+                "AppearanceDescriptor", "AppearanceFiles", "AppearanceHeartbeat", "AppearancePatcher",
+                "AppearancePng",
                 "Commands", "GameAccess", "JoinBridge", "JoinDescriptor", "JoinFiles", "JoinPrivacy",
                 "JoinState", "Json", "PrivacyPatcher", "RuntimeAccess", "RuntimePatcher")),
             *("java/world_join_agent/test/blockharbor/join/bridge/" + name + ".java" for name in (
+                "OwnedAppearanceStateHarness", "OwnedAppearanceTransportHarness", "RoomAppearanceHarness",
                 "OwnedRuntimeFixture", "OwnedScreenLogFixture", "OwnedWorkerLogFixture", "WorldJoinHarness")),
+            "java/world_join_agent/test/dev/architectury/networking/NetworkManager.java",
             "java/world_join_agent/test/link/e4steam/steam/SteamBridgeRegistry.java",
             "java/world_join_agent/test/link/e4steam/steam/SteamConnectionBridge.java",
+            "java/world_join_agent/test/net/minecraft/network/protocol/common/custom/CustomPacketPayload.java",
+            "java/world_join_agent/test/net/minecraft/resources/ResourceLocation.java",
+            "java/world_join_agent/test/net/minecraft/server/level/ServerPlayer.java",
             "java/world_join_agent/test/org/slf4j/Logger.java",
         }
         self.assertEqual({path.relative_to(project).as_posix()

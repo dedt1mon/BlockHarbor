@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError
 
 from launcher import room_join_adapter, room_join_protocol, room_wire, sessions
@@ -79,6 +79,72 @@ class RoomJoinFixtureWriterTests(unittest.TestCase):
             pause.assert_not_called()
             self.assertEqual(json.loads(self.path.read_text("utf-8")), self.previous)
             self.assertEqual(list(self.root.iterdir()), [self.path])
+
+
+class RoomJoinFixtureShutdownTests(unittest.TestCase):
+    def owned(self, alive_after_join, failure):
+        child = OwnedGame.__new__(OwnedGame)
+        child._process = Mock(pid=123)
+        child._process.is_alive.side_effect = [True, alive_after_join]
+        child.control = Mock()
+        child.control.send.side_effect = failure
+        events = Mock()
+        events.attach_mock(child._process, "process")
+        events.attach_mock(child.control, "control")
+        return child, events
+
+    def test_closing_pipe_still_reaps_owned_child_and_closes_parent_end(self):
+        failure = BrokenPipeError(errno.EPIPE, "Owned child closed its control pipe")
+        child, events = self.owned(False, failure)
+        child.close()
+        child.control.send.assert_called_once_with({"action": "stop"})
+        child._process.join.assert_called_once_with(3)
+        child._process.terminate.assert_not_called()
+        child.control.close.assert_called_once_with()
+        self.assertEqual(events.mock_calls[-1], call.control.close())
+
+    def test_closing_pipe_uses_existing_owned_termination_bound_if_still_alive(self):
+        failure = BrokenPipeError(errno.EPIPE, "Owned child closed its control pipe")
+        child, events = self.owned(True, failure)
+        child.close()
+        child.control.send.assert_called_once_with({"action": "stop"})
+        self.assertEqual(child._process.join.call_args_list, [call(3), call(3)])
+        child._process.terminate.assert_called_once_with()
+        self.assertEqual(events.mock_calls[-3:], [call.process.terminate(), call.process.join(3), call.control.close()])
+
+    def test_unrelated_stop_errors_propagate_after_owned_cleanup(self):
+        for failure in (OSError(errno.EIO, "Unrelated control IO failure"), RuntimeError("Unexpected stop failure")):
+            with self.subTest(error=type(failure).__name__):
+                child, events = self.owned(True, failure)
+                with self.assertRaises(type(failure)) as raised:
+                    child.close()
+                self.assertIs(raised.exception, failure)
+                child.control.send.assert_called_once_with({"action": "stop"})
+                self.assertEqual(child._process.join.call_args_list, [call(3), call(3)])
+                child._process.terminate.assert_called_once_with()
+                self.assertEqual(events.mock_calls[-1], call.control.close())
+
+    def test_acknowledged_freeze_is_bounded_and_requires_the_exact_reply(self):
+        for available, response, error in ((False, None, TimeoutError),
+                                           (True, {"action": "unrelated"}, ValueError)):
+            with self.subTest(available=available):
+                child = OwnedGame.__new__(OwnedGame)
+                child.control = Mock()
+                child.control.poll.return_value = available
+                child.control.recv.return_value = response
+                with self.assertRaises(error):
+                    child.event("freeze", acknowledge=True)
+                child.control.send.assert_called_once_with({"action": "freeze", "acknowledge": True})
+                child.control.poll.assert_called_once_with(3)
+                self.assertEqual(child.control.recv.call_count, int(available))
+
+    def test_existing_unacknowledged_freeze_does_not_wait(self):
+        child = OwnedGame.__new__(OwnedGame)
+        child.control = Mock()
+        child.event("freeze")
+        child.control.send.assert_called_once_with({"action": "freeze"})
+        child.control.poll.assert_not_called()
+        child.control.recv.assert_not_called()
 
 
 class RoomJoinFixtureReaderTests(unittest.TestCase):
@@ -569,12 +635,19 @@ class RoomJoinAdapterTests(unittest.TestCase):
 
     def test_replaced_directory_cannot_adopt_copied_descriptor_and_report(self):
         child, bridge = self.bridge()
+        child.event("freeze", acknowledge=True)
+        self.assertIsNone(child.poll())
         before = child.directory
         moved = before.with_name("retired")
         before.rename(moved)
         shutil.copytree(moved, before)
-        with self.assertRaises(room_join_adapter.AdapterUnavailable):
+        for name in ("descriptor.json", "status.json"):
+            self.assertEqual((before / name).read_bytes(), (moved / name).read_bytes())
+        self.assertIsNone(child.poll())
+        with self.assertRaises(room_join_adapter.AdapterUnavailable) as rejected:
             bridge.read()
+        self.assertEqual(rejected.exception.reason, "adapter-unavailable")
+        self.assertIsNone(child.poll())
         self.evidence = {"replacedDirectoryDenied": True, "copiedDescriptorDenied": True}
 
     def test_wrong_nonce_and_pid_and_identity_do_not_become_ready(self):

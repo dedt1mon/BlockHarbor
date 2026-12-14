@@ -93,6 +93,7 @@ def _ipc_child(directory, info, role, control):
     sequence = command_sequence = 0
     fixed = {}
     frozen = False
+    paused = False
     try:
         while True:
             while control.poll():
@@ -103,6 +104,11 @@ def _ipc_child(directory, info, role, control):
                     fixed.update(event["fields"])
                 elif event["action"] == "freeze":
                     frozen = True
+                    if event.get("acknowledge") is True:
+                        # This ACK fences both command reads and status writes;
+                        # control messages (including stop) remain available.
+                        paused = True
+                        control.send({"action": "freeze-ack"})
                 elif event["action"] == "guest" and guest is not None:
                     guest["state"] = event["state"]
                     if event["state"] in {"transport-connected", "joined"}:
@@ -114,7 +120,7 @@ def _ipc_child(directory, info, role, control):
                         if event["state"] in {"admitted", "joined"}:
                             row["admissionId"] = room_join_adapter.admission_id(row["id"], aliases[row["id"]])
             commands = directory / "commands.json"
-            if commands.is_file():
+            if not paused and commands.is_file():
                 value = _commands(commands)
                 if value["nonce"] == info["nonce"] and value["sequence"] > command_sequence:
                     for cmd in value["commands"]:
@@ -184,19 +190,37 @@ class OwnedGame:
     def poll(self):
         return self._process.exitcode
 
-    def event(self, action, **fields):
-        self.control.send({"action": action, **fields})
+    def event(self, action, *, acknowledge=False, **fields):
+        if acknowledge and action != "freeze":
+            raise ValueError("Only the owned publisher freeze has an acknowledgement")
+        message = {"action": action, **fields}
+        if acknowledge:
+            message["acknowledge"] = True
+        self.control.send(message)
+        if acknowledge:
+            if not self.control.poll(3):
+                raise TimeoutError("Owned publisher did not acknowledge its freeze")
+            if self.control.recv() != {"action": "freeze-ack"}:
+                raise ValueError("Unexpected owned publisher freeze acknowledgement")
 
     def close(self):
         if self._process.pid is None:
             return
-        if self._process.is_alive():
-            self.event("stop")
-            self._process.join(3)
-        if self._process.is_alive():
-            self._process.terminate()
-            self._process.join(3)
-        self.control.close()
+        try:
+            if self._process.is_alive():
+                try:
+                    self.event("stop")
+                except BrokenPipeError:
+                    # The child can close its pipe between is_alive and send.
+                    # Still reap this owned process; do not retry the message.
+                    pass
+                finally:
+                    self._process.join(3)
+                    if self._process.is_alive():
+                        self._process.terminate()
+                        self._process.join(3)
+        finally:
+            self.control.close()
 
 
 class Fixture:

@@ -115,22 +115,70 @@ def _command(java, work, prepared, classes, mode="wait"):
 
 
 def _negative(java, work, prepared, classes, output, case, *, duplicate=False):
-    prepared["result"].unlink(missing_ok=True)
-    (prepared["root"] / "script-route.receipt.json").unlink(missing_ok=True)
-    (prepared["root"] / "negative-proof.json").unlink(missing_ok=True)
-    (prepared["root"] / "consumer-provider-attempt").unlink(missing_ok=True)
-    command = _command(java, work, prepared, classes, "once" if duplicate or case == "corrupt-private" else case)
-    if duplicate:
-        command.insert(2, command[1])
-    with (output.parent / (case + ".log")).open("w", encoding="utf-8") as stream:
-        result = subprocess.run(command, cwd=prepared["root"], stdout=stream, stderr=subprocess.STDOUT, timeout=45)
-    if result.returncode == 0 or prepared["result"].exists():
-        raise AssertionError("Invalid script consumer was accepted: " + case)
-    if case in {"duplicate-agent", "corrupt-private"} and (prepared["root"] / "consumer-provider-attempt").exists():
-        raise AssertionError("Invalid private input reached the genuine script consumer")
-    if case in {"foreign-provider", "wrong-module"} and _json(prepared["root"] / "negative-proof.json") != {"originRejected": True}:
-        raise AssertionError("Missing authenticated wrong-origin refusal evidence")
-    return {"case": case, "refused": True, "exitCode": result.returncode}
+    markers = {"resultPresent": prepared["result"],
+               "receiptPresent": prepared["root"] / "script-route.receipt.json",
+               "proofPresent": prepared["root"] / "negative-proof.json",
+               "consumerReached": prepared["root"] / "consumer-provider-attempt",
+               "temporaryReceiptPresent": prepared["root"] / "script-route.receipt.json.tmp"}
+    presence = lambda: {key: os.path.lexists(path) for key, path in markers.items()}
+    before = presence()
+    log = output.parent / (case + ".log")
+    log_captured, launch_attempted, exit_code = False, False, None
+    try:
+        if any(before.values()):
+            raise AssertionError("Negative script consumer lease contains stale output")
+        command = _command(java, work, prepared, classes, "once" if duplicate or case == "corrupt-private" else case)
+        if duplicate:
+            command.insert(2, command[1])
+        with log.open("w", encoding="utf-8") as stream:
+            log_captured = True
+            launch_attempted = True
+            result = subprocess.run(command, cwd=prepared["root"], stdout=stream, stderr=subprocess.STDOUT, timeout=45)
+            exit_code = result.returncode
+        if exit_code == 0 or os.path.lexists(prepared["result"]):
+            raise AssertionError("Invalid script consumer was accepted: " + case)
+        if case in {"duplicate-agent", "corrupt-private"} and os.path.lexists(markers["consumerReached"]):
+            raise AssertionError("Invalid private input reached the genuine script consumer")
+        if case in {"foreign-provider", "wrong-module"}:
+            proof = _json(markers["proofPresent"])
+            if not isinstance(proof, dict) or set(proof) != {"originRejected"} or proof["originRejected"] is not True:
+                raise AssertionError("Missing authenticated wrong-origin refusal evidence")
+        return {"case": case, "refused": True, "exitCode": exit_code}
+    except Exception as error:
+        diagnostics = {"case": case, "exitCode": exit_code, "launchAttempted": launch_attempted,
+                       "before": before, "after": presence(), "logCaptured": log_captured,
+                       "logSize": None, "logSha256": None, "logTailBytes": 0, "logTail": ""}
+        if log_captured:
+            try:
+                digest, size = hashlib.sha256(), 0
+                with log.open("rb") as stream:
+                    for block in iter(lambda: stream.read(65536), b""):
+                        size += len(block)
+                        digest.update(block)
+                    stream.seek(max(0, size - 16384))
+                    tail = stream.read(16384)
+                diagnostics.update(logSize=size, logSha256=digest.hexdigest(), logTailBytes=len(tail),
+                                   logTail=tail.decode("utf-8", errors="replace"))
+            except OSError as log_error:
+                diagnostics["logReadError"] = type(log_error).__name__
+        raise AssertionError("Negative script consumer failed: " + type(error).__name__ + ": " + str(error)
+                             + "\nnegativeDiagnostic=" + json.dumps(diagnostics, ensure_ascii=False)) from error
+
+
+def _negative_cases(java, work, upstream, engines, agent, instance, classes, output):
+    refusals = []
+    for case in ("corrupt-private", "foreign-provider", "wrong-module", "duplicate-agent"):
+        # A terminated JVM can leave its daemon heartbeat's temporary receipt.
+        # Each case owns a fresh lease; retain earlier remnants for diagnosis.
+        casework = work / ("negative-" + case)
+        casework.mkdir()
+        prepared = _prepare(casework, upstream, engines, agent, instance, 2, "M1Q-A")
+        if case == "corrupt-private":
+            prepared["private"].write_bytes(b"var corrupt = true;")
+        elif case == "foreign-provider":
+            common._copy(engines[KUBEJS["filename"]], prepared["root"] / "foreign-KubeJS.jar")
+        refusals.append(_negative(java, work, prepared, classes, output, case, duplicate=case == "duplicate-agent"))
+    return refusals
 
 
 def _reload_consumers(java, runtime_java, work, upstream, engines, agent, output):
@@ -324,15 +372,7 @@ def verify(java, output, artifact_cache, runtime_java=None, runtime_artifact_cac
             results.append(details)
         if _digest(unselected) != preserved:
             raise AssertionError("Unselected source changed")
-        corrupted = _prepare(work, upstream, engines, built, instance, 2, "M1Q-A")
-        original_private = corrupted["private"].read_bytes()
-        corrupted["private"].write_bytes(b"var corrupt = true;")
-        refusals = [_negative(actual_java, work, corrupted, classes, output, "corrupt-private")]
-        corrupted["private"].write_bytes(original_private)
-        common._copy(engines[KUBEJS["filename"]], corrupted["root"] / "foreign-KubeJS.jar")
-        refusals.append(_negative(actual_java, work, corrupted, classes, output, "foreign-provider"))
-        refusals.append(_negative(actual_java, work, corrupted, classes, output, "wrong-module"))
-        refusals.append(_negative(actual_java, work, corrupted, classes, output, "duplicate-agent", duplicate=True))
+        refusals = _negative_cases(actual_java, work, upstream, engines, built, instance, classes, output)
         reloads = _reload_consumers(java, actual_java, work, upstream, engines, built, output)
         report.update(status="passed", checks=list(CHECKS), consumers=results, refusals=refusals,
                       stockManagerReload=True, mixinsBootstrapped=True, reloads=reloads)

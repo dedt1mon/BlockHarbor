@@ -223,6 +223,10 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json
@@ -360,6 +364,10 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json
@@ -597,6 +605,10 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json
@@ -723,6 +735,10 @@ jobs:
             artifacts/execution-selected-configs/report.json
             artifacts/execution-script-agent.json
             artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
             artifacts/execution-dynamic-resources/report.json
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json

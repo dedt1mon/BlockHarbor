@@ -96,6 +96,9 @@ def run_case(browser, output, width, height, dpr):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: csp.append(message.text) if message.type == "error" and "Content Security Policy" in message.text else None)
     page.route("**/*", api.route)
+    page.add_init_script("""window.__pendingRequests = 0; const fetchOriginal = window.fetch;
+      window.fetch = async (...args) => {window.__pendingRequests++; try {return await fetchOriginal(...args);}
+      finally {window.__pendingRequests--;}};""")
 
     def check(name, screenshot=True):
         settle(page)
@@ -120,6 +123,11 @@ def run_case(browser, output, width, height, dpr):
         wait_for_ui(page, "typeof state !== 'undefined' && state && window.RoomTcpUI")
         page.locator('aside [data-view="friends"]').click()
         wait_for_ui(page, "view === 'friends' && document.querySelector('.room-tcp')")
+        assert page.evaluate("""peer => {
+          const value = roomExchangeValue();
+          return value?.capability.provider === 'authenticated-fixture' && value.capability.available === true &&
+            value.peers.length === 1 && value.peers[0].id === peer && value.peers[0].available === true;
+        }""", PEER), "Controlled M3 peer did not survive the production decoder and freshness checks"
         assert not page.locator(".room-tcp").evaluate("el => el.open") and not api.actions
         check("collapsed-no-side-effects")
         page.locator(".room-tcp > summary").click()

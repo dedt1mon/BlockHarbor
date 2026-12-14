@@ -41,7 +41,7 @@ DEVELOPMENT_SUBTREES = frozenset({("java", "execution_mod_agent"), ("java", "exe
                                   ("java", "execution_world_agent"), ("java", "execution_datapack_agent"),
                                   ("java", "execution_datapack_discovery"), ("java", "execution_resource_reload"),
                                   ("java", "execution_script_agent"), ("java", "execution_selected_configs"),
-                                  ("java", "world_join_agent")})
+                                  ("java", "world_join_agent"), ("java", "tcp_world_agent")})
 REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",

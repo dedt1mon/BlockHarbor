@@ -172,6 +172,54 @@ class PackagedDevelopmentTests(unittest.TestCase):
         self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), raw)
         self.assert_runtime_untouched(root)
 
+    def test_actual_tcp_world_sources_round_trip_through_packager_and_verified_restore(self):
+        project = Path(__file__).resolve().parents[1]
+        with patch.object(sys, "path", [str(project / "tools"), *sys.path]):
+            import build_windows
+        sources = {
+            "java/tcp_world_agent/src/blockharbor/tcpworld/TcpWorldAgent.java",
+            *("java/tcp_world_agent/src/blockharbor/tcpworld/bridge/" + name + ".java" for name in (
+                "ClientPatcher", "Descriptor", "ObserverFiles", "TcpWorldBridge", "WorldPublisher", "WorldState")),
+            "java/tcp_world_agent/test/blockharbor/tcpworld/bridge/FixtureClient.java",
+            "java/tcp_world_agent/test/blockharbor/tcpworld/bridge/TcpWorldHarness.java",
+        }
+        self.assertEqual({path.relative_to(project).as_posix()
+                          for path in (project / "java/tcp_world_agent").rglob("*.java")}, sources)
+        self.assertEqual(len(sources), 9)
+        contents = {name: (project / name).read_bytes() for name in sources | smoke.REQUIRED_DEVELOPMENT}
+        source, stage = self.root / "tcp-packaging-source", self.root / "tcp-stage"
+        for name, data in contents.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        (source / "main.py").write_bytes(b"original runtime")
+        stage.mkdir()
+        (stage / "BlockHarbor.exe").write_bytes(b"source-archive test stub")
+        target = self.root / "tcp-packaged.exe"
+        # Keep the actual source selector and both ZIP layers; external
+        # executable staging is unrelated to verified source restoration.
+        with patch.object(build_windows, "PROJECT", source), patch.object(build_windows, "verify_staged"):
+            build_windows.pack_program(stage, target)
+        with ZipFile(target) as payload:
+            self.assertTrue(sources.isdisjoint(payload.namelist()))
+            raw = payload.read(smoke.DEVELOPMENT_ARCHIVE)
+        with ZipFile(io.BytesIO(raw)) as archive:
+            self.assertEqual(archive.namelist(), sorted(contents))
+            for name, data in contents.items():
+                self.assertEqual(archive.read(name), data)
+        root = self.root / "Восстановленный TCP observer"
+        (root / "source").mkdir(parents=True)
+        (root / "main.py").write_bytes(b"original runtime")
+        (root / smoke.DEVELOPMENT_ARCHIVE).write_bytes(raw)
+        receipt = {"Entries": [{"Name": smoke.DEVELOPMENT_ARCHIVE, "Size": len(raw),
+                                "Hash": hashlib.sha256(raw).hexdigest()}]}
+        self.assertEqual(smoke.extract_development_sources(root, receipt), len(contents))
+        for name, data in contents.items():
+            self.assertEqual((root / name).read_bytes(), data)
+            self.assertEqual((source / name).read_bytes(), data)
+        self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), raw)
+        self.assert_runtime_untouched(root)
+
     def test_absent_archive_or_missing_required_script_never_skips_the_gate(self):
         root, receipt = self.package()
         (root / smoke.DEVELOPMENT_ARCHIVE).unlink()
@@ -262,7 +310,13 @@ class PackagedDevelopmentTests(unittest.TestCase):
                  "java/world_join_agent/../unknown/Source.java", "java/world_join_agent//Source.java",
                  r"java/world_join_agent\Source.java", "java/world_join_agent/.private/token",
                  "java/world_join_agent/ARTIFACTS/Source.java", "java/world_join_agent/cache.PYC",
-                 "java/world_join_agent/CON.java", "java/world_join_agent/Source.java:stream")
+                 "java/world_join_agent/CON.java", "java/world_join_agent/Source.java:stream",
+                 "java/tcp_world_agent", "java/tcp_world_agent_other/Source.java",
+                 "java/TCP_WORLD_AGENT/Source.java", "java/tcp_world_agent/../../main.py",
+                 "java/tcp_world_agent/../unknown/Source.java", "java/tcp_world_agent//Source.java",
+                 r"java/tcp_world_agent\Source.java", "java/tcp_world_agent/.private/token",
+                 "java/tcp_world_agent/ARTIFACTS/Source.java", "java/tcp_world_agent/cache.PYC",
+                 "java/tcp_world_agent/CON.java", "java/tcp_world_agent/Source.java:stream")
         for name in names:
             with self.subTest(name=name):
                 root, receipt = self.package([(name, b"untrusted content", stat.S_IFREG | 0o644)])
@@ -275,7 +329,8 @@ class PackagedDevelopmentTests(unittest.TestCase):
     def test_symlinks_devices_and_directory_entries_are_rejected(self):
         for mode in (stat.S_IFLNK | 0o777, stat.S_IFCHR | 0o600, stat.S_IFDIR | 0o755):
             for name in ("tools/redirect", "java/execution_datapack_discovery/service/module-info.java",
-                         "java/world_join_agent/src/blockharbor/join/WorldJoinAgent.java"):
+                         "java/world_join_agent/src/blockharbor/join/WorldJoinAgent.java",
+                         "java/tcp_world_agent/src/blockharbor/tcpworld/TcpWorldAgent.java"):
                 with self.subTest(mode=mode, name=name):
                     root, receipt = self.package([(name, b"../main.py", mode)])
                     with self.assertRaisesRegex(RuntimeError, "Unsafe"):

@@ -544,6 +544,12 @@ def run(args, report):
 
                 with runtime(folders["development"] / "BlockHarbor.exe", data["development"], args.version, report) as dev:
                     verify_development_state(dev, args.build_id, args.version)
+                    exchange = dev("api/state").get("roomExchange")
+                    assert isinstance(exchange, dict) and exchange.get("capability") == {
+                        "available": False, "provider": "steam-native-480", "reason": "not-started", "liveSteam": "NOT_RUN"
+                    }, "Installed Development does not expose its idle native room provider"
+                    assert exchange.get("peers") == [] and exchange.get("rooms") == [], "Idle installed provider fabricated participants"
+                    print("PASS: installed Development selects the native Steam room provider without initializing Steam")
                     dev_before = seed_user_files(dev, data["development"], "Development isolated world", "4096")
                     report["developmentInterface"] = dev.verify_interface(args.build_id)
                     assert (data["stable"] / "app").is_dir() and (data["development"] / "app").is_dir(), "Bootstrap caches are not separated"

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import base64
+import copy
 import hashlib
 import itertools
 import os
@@ -1171,6 +1172,40 @@ class WorldObservations:
     def state(self, active_runs):
         with self._lock:
             return self._state(active_runs)
+
+    def source_for_room(self, active_runs, run_id, snapshot_id):
+        """Return one fresh local row after rechecking the entire inventory.
+
+        This is local authority for an explicit exchange grant, not a portable
+        comparison or permission to read files. Keep every run in the ordinary
+        poll so other worlds retain their freshness/revocation history. A row
+        read early in that poll must still be fresh when this method returns.
+        Private projections remain inside this service.
+        """
+        if (not isinstance(run_id, str) or not _ID.fullmatch(run_id)
+                or not isinstance(snapshot_id, str) or not _HASH.fullmatch(snapshot_id)):
+            raise route._error()
+        with self._lock:
+            lifecycle.check()
+            selected = {run_id: None}
+            state = self._state(active_runs, current=selected)
+            if not isinstance(active_runs, (list, tuple)) or len(active_runs) > MAX_RUNS:
+                raise route._error()
+            matches = [run for run in active_runs if isinstance(run, dict) and run.get("runId") == run_id]
+            rows = [row for row in state["items"] if row.get("runId") == run_id]
+            observation = selected[run_id]
+            if (len(matches) != 1 or len(rows) != 1 or observation is None
+                    or rows[0].get("state") != "open" or rows[0].get("snapshotId") != snapshot_id
+                    or self._recheck_current(observation, _Budget()) is None):
+                raise route._error()
+            progress = self._progress.get(observation.key)
+            if (progress is None or not progress.confirmed or progress.needs_baseline
+                    or not 0 <= time.monotonic() - progress.advanced <= TTL_SECONDS
+                    or leases._probe(observation.run["process"]) != "alive"):
+                self._invalidate_freshness(observation.key)
+                raise route._error()
+            lifecycle.check()
+            return copy.deepcopy(rows[0])
 
     def compare(self, active_runs, required_run_id, candidate_run_id):
         """One read-only comparison of two current, locally owned game runs.

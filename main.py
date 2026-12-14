@@ -157,6 +157,13 @@ def launcher_html(payload):
     return text.encode("utf-8")
 
 
+ROOM_EXCHANGE_ACTIONS = frozenset({
+    "roomExchangeRefresh", "roomExchangePreviewHost", "roomExchangeGrant", "roomExchangeRevoke",
+    "roomExchangeGetOffer", "roomExchangeAccept", "roomExchangeReceive", "roomExchangeResume",
+    "roomExchangeCancel", "roomExchangeSearch", "roomExchangePrepare",
+})
+
+
 class App:
     def __init__(self, root):
         # Share one canonical data root with every owner. A relative path or
@@ -230,6 +237,9 @@ class App:
         self.run_snapshots = RunSnapshots(root) if product.profile().development else None
         self.world_observations = WorldObservations(root) if self.run_snapshots is not None else None
         self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
+        self.room_candidate_search = None  # A separate authority for an accepted remote target.
+        self.room_exchange = None
+        self.room_exchange_lock = threading.RLock()
         self.snapshot_copies = None
         self.snapshot_preparation = None
         self.guest_preparations = None
@@ -461,6 +471,9 @@ class App:
             downloads = getattr(self, "downloads", None)
             if downloads:
                 cleanup(downloads.close)
+            room_exchange = getattr(self, "room_exchange", None)
+            if room_exchange is not None:
+                cleanup(lambda: room_exchange.close(timeout=remaining(0.5)))
             window = getattr(self, "window", None)
             if window:
                 cleanup(lambda: window.close(timeout=remaining(0.5)))
@@ -761,6 +774,7 @@ class App:
             **({"runSnapshotCopies": job["runSnapshotCopies"]} if "runSnapshotCopies" in job else {}),
             **({"runSnapshotPreparation": job["runSnapshotPreparation"]} if "runSnapshotPreparation" in job else {}),
             **({"runGuestPreparations": job["runGuestPreparations"]} if "runGuestPreparations" in job else {}),
+            **({"roomExchange": job["roomExchange"]} if "roomExchange" in job else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
@@ -1187,6 +1201,16 @@ class App:
                 "items": [system_messages.translate_field(item, "message", language)
                           for item in preparations["items"]],
             }
+        if self.run_snapshots is not None:
+            try:
+                snapshot["roomExchange"] = self.room_exchange_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                # Optional exchange history cannot make ordinary launcher state
+                # unusable. Null is an explicit UI error, never an empty/ready
+                # replacement; strict exchange actions still reject the record.
+                snapshot["roomExchange"] = None
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1725,6 +1749,202 @@ class App:
             return {**response, "ok": True, "operationId": operation_id, "cancelRequested": True}
         return {"ok": True, "operationId": operation_id, "cancelRequested": True}
 
+    def room_exchange_service(self):
+        if self.run_snapshots is None:
+            raise ValueError("Обмен комнат доступен в development-сборке.")
+        with self.room_exchange_lock:
+            if self.room_exchange is None:
+                from launcher.room_exchange import RoomExchange
+                from launcher.room_source import LocalRoomSources
+                from launcher.room_transport import create_transport
+                # This factory has no browser/environment override. Construction
+                # and cached_state are local; transport starts only on an action.
+                sources = LocalRoomSources(self.store, self.run_snapshots, self.world_observations,
+                                           self.coordinator.active_runs)
+                self.room_exchange = RoomExchange(self.store, create_transport(), source_resolver=sources.resolve,
+                                                  busy=self._snapshot_preparation_busy)
+            return self.room_exchange
+
+    def room_exchange_state(self):
+        from launcher.room_exchange import validate_public_state
+        return validate_public_state(self.room_exchange_service().cached_state())
+
+    @staticmethod
+    def _room_exchange_parameters(action, params):
+        if not isinstance(params, dict):
+            raise ValueError("Некорректный запрос обмена.")
+        fields = {
+            "roomExchangeRefresh": set(),
+            "roomExchangePreviewHost": {"runId", "snapshotId"},
+            "roomExchangeGrant": {"previewId", "revision", "peerId", "contentIds"},
+            "roomExchangeRevoke": {"offerId", "revision"},
+            "roomExchangeGetOffer": {"peerId", "roomId", "revision"},
+            "roomExchangeAccept": {"offerId", "revision", "allowExecutable", "allowCatalog"},
+            "roomExchangeReceive": {"targetId"}, "roomExchangeResume": {"targetId"},
+            "roomExchangeCancel": {"targetId"}, "roomExchangeSearch": {"targetId", "revision"},
+            "roomExchangePrepare": {"searchJob", "targetId", "revision", "mode"} |
+                ({"profileId"} if params.get("mode") == "existing" else {"name"}),
+        }.get(action)
+        if fields is None or set(params) != fields:
+            raise ValueError("Некорректный запрос обмена.")
+        for key in fields:
+            value = params[key]
+            if key.endswith("Id") or key == "searchJob":
+                width = 64 if key == "snapshotId" else 10 if key == "searchJob" else 32
+                if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{" + str(width) + "}", value):
+                    raise ValueError("Некорректный идентификатор обмена.")
+            elif key == "revision" and (type(value) is not int or not 1 <= value < 2**53):
+                raise ValueError("Описание обмена устарело.")
+            elif key in {"allowExecutable", "allowCatalog"} and type(value) is not bool:
+                raise ValueError("Подтверди разрешения на получение файлов.")
+            elif key == "mode" and (not isinstance(value, str) or value not in {"existing", "copy"}):
+                raise ValueError("Выбери способ подготовки сборки.")
+            elif key == "name" and (not isinstance(value, str) or not 1 <= len(value.strip()) <= 48
+                    or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+                raise ValueError("Укажи название отдельной сборки.")
+            elif key == "contentIds" and (not isinstance(value, list) or len(value) > 4000
+                    or any(not isinstance(item, str) or not re.fullmatch(r"[a-f0-9]{64}", item) for item in value)
+                    or len(value) != len(set(value))):
+                raise ValueError("Выбери файлы из актуального описания передачи.")
+
+    def room_exchange_action(self, action, params):
+        self.scope.check()
+        if self.run_snapshots is None:
+            raise ValueError("Обмен комнат доступен в development-сборке.")
+        self._room_exchange_parameters(action, params)
+        # Network operations run outside App.lock. The HTTP handler authenticates
+        # the caller before entering here; no peer bytes become local API tokens.
+        if action != "roomExchangeCancel":
+            self.require_mutations_allowed()
+        service = self.room_exchange_service()
+        if action == "roomExchangePreviewHost":
+            from launcher.room_exchange import validate_preview
+            return validate_preview(service.preview_host(params["runId"], params["snapshotId"]))
+        if action == "roomExchangeSearch":
+            return self._room_exchange_search(service, params)
+        if action == "roomExchangePrepare":
+            return self._room_exchange_prepare(service, params)
+        if action in {"roomExchangeRefresh", "roomExchangeReceive", "roomExchangeResume"}:
+            target_id = params.get("targetId")
+            with self.jobs_lock:
+                if self.job["busy"]:
+                    if (target_id and self.job.get("kind") == "room-exchange-receive"
+                            and self.job.get("roomTargetId") == target_id and not self.job.get("cancelRequested")):
+                        return {"job": self.job["id"]}
+                    raise ValueError("Дождись завершения текущей операции.")
+
+            def work(status):
+                if target_id is None:
+                    service.refresh()
+                else:
+                    method = service.resume if action == "roomExchangeResume" else service.receive
+                    method(target_id, status=status)
+                lifecycle.check()
+                return {"ok": True, "message": "Состояние обмена обновлено.",
+                        "roomExchange": self.room_exchange_state(), "roomTargetId": target_id}
+
+            return self.start_job(work, cancellable=True,
+                                  job_data={"kind": "room-exchange-receive" if target_id else "room-exchange-refresh",
+                                            "roomTargetId": target_id})
+        item_id = None
+        if action == "roomExchangeGrant":
+            item_id = service.grant(params["previewId"], params["revision"], params["peerId"],
+                                    content_ids=tuple(params["contentIds"]))
+        elif action == "roomExchangeRevoke":
+            service.revoke(params["offerId"], params["revision"])
+        elif action == "roomExchangeGetOffer":
+            service.fetch_offer(params["peerId"], params["roomId"], params["revision"])
+        elif action == "roomExchangeAccept":
+            item_id = service.accept(params["offerId"], params["revision"], allow_executable=params["allowExecutable"],
+                                     allow_catalog=params["allowCatalog"])
+        elif action == "roomExchangeCancel":
+            service.cancel(params["targetId"])
+            with self.jobs_lock:
+                scope = self.catalog_scope if (self.job["busy"] and self.job.get("kind") == "room-exchange-receive"
+                    and self.job.get("roomTargetId") == params["targetId"]) else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+        if item_id is not None and (not isinstance(item_id, str) or not re.fullmatch(r"[a-f0-9]{32}", item_id)):
+            raise ValueError("Не удалось подтвердить результат обмена.")
+        return {"roomExchange": self.room_exchange_state(), "itemId": item_id}
+
+    def _room_exchange_search(self, service, params):
+        target_id, revision = params["targetId"], params["revision"]
+
+        def inspect(status):
+            from launcher import run_candidates, run_guest_preparation, run_manifest
+            manifest = service.resolve_received_target(target_id, revision)
+            retained = run_manifest.validate_manifest(manifest)
+            snapshot_id = run_manifest.manifest_id(retained)
+            report = run_candidates.find(self.store, retained, busy=self._snapshot_preparation_busy, status=status)
+            lifecycle.check()
+            # A cancel/replacement during the scan cannot authorize preparation.
+            if service.resolve_received_target(target_id, revision) != retained:
+                raise ValueError("Принятое описание изменилось. Повтори поиск.")
+            with self.jobs_lock:
+                self.room_candidate_search = {
+                    "searchJob": self.job["id"], "targetId": target_id, "revision": revision,
+                    "snapshotId": snapshot_id, "manifest": retained, "ready": False,
+                    "profiles": frozenset(row["profileId"] for row in report["rows"] if row["compositionMatch"] == "exact"),
+                }
+            return {"ok": True, "message": "Проверка местных сборок завершена.", "roomTargetId": target_id,
+                    "roomRevision": revision, "sourceSnapshotId": snapshot_id, "roomCandidateSearch": report,
+                    "guestPreparation": run_guest_preparation.capability(retained, mode=self.store.get("mode", "local"))}
+
+        # Only job acceptance is serialized with prepare's durable reserve.
+        # The worker scans outside App.lock. A concurrent HTTP Search cannot
+        # replace the window's authority halfway through accepting Prepare.
+        with self.lock:
+            return self.start_job(inspect, cancellable=True, job_data={"kind": "room-exchange-search",
+                                  "roomTargetId": target_id, "roomRevision": revision})
+
+    def _room_exchange_prepare(self, service, params):
+        from launcher import run_manifest
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                binding = self.room_candidate_search
+                if (not binding or not binding["ready"] or binding["searchJob"] != params["searchJob"]
+                        or binding["targetId"] != params["targetId"] or binding["revision"] != params["revision"]):
+                    raise ValueError("Результат поиска комнаты устарел. Повтори поиск.")
+                if params["mode"] == "existing" and params["profileId"] not in binding["profiles"]:
+                    raise ValueError("Выбери совпадающую сборку из актуального поиска.")
+                if params["mode"] == "copy" and binding["profiles"]:
+                    raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
+                if self.job["busy"] and binding.get("guest") is None:
+                    raise ValueError("Дождись завершения текущей операции.")
+            received = service.resolve_received_target(params["targetId"], params["revision"])
+            if received != binding["manifest"] or run_manifest.manifest_id(received) != binding["snapshotId"]:
+                raise ValueError("Принятое описание изменилось. Повтори поиск.")
+            # Ready means every received object was published to the owned CAS.
+            # Preparation gets no new catalogue or peer-transfer permission.
+            accepted = self.guest_preparations.reserve(binding["searchJob"], binding["snapshotId"], received,
+                mode=params["mode"], profile_id=params.get("profileId"), name=params.get("name"), allow_catalog=False)
+            operation_id = accepted["operationId"]
+            with self.jobs_lock:
+                prior = binding.get("guest")
+                if prior is not None and prior["operationId"] != operation_id:
+                    raise ValueError("Для этого описания уже принята другая подготовка.")
+                claim = prior or {"operationId": operation_id, "job": None}
+                binding["guest"] = claim
+                if accepted["replayed"] or prior is not None:
+                    current_job = claim["job"] if (self.job.get("id") == claim["job"]
+                        and self.job.get("kind") == "run-guest-preparation" and self.job.get("operationId") == operation_id) else None
+                    return {"operationId": operation_id, "job": current_job, "replayed": True}
+
+            def accept(job_id):
+                claim["job"] = job_id
+
+            try:
+                started = self._guest_preparation_job(operation_id, operation="start", snapshot_id=binding["snapshotId"], on_accept=accept)
+            except lifecycle.OperationCancelled:
+                raise
+            except (ValueError, RuntimeError):
+                return {"operationId": operation_id, "job": None, "replayed": False}
+            return {**started, "operationId": operation_id, "replayed": False}
+
     def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
                   cancel_scope=None, on_finish=None, on_accept=None):
         self.require_mutations_allowed()
@@ -1733,6 +1953,8 @@ class App:
                 raise ValueError("Дождись завершения текущей операции.")
             if (job_data or {}).get("kind") == "run-snapshot-candidates":
                 self.run_candidate_search = None
+            if (job_data or {}).get("kind") == "room-exchange-search":
+                self.room_candidate_search = None
             jid = secrets.token_hex(5)
             if on_accept is not None:
                 # Memory-only acceptance under the same lock as job publication.
@@ -1761,12 +1983,12 @@ class App:
             with self.jobs_lock:
                 if self.job["id"] != jid:
                     return
-                if (self.job.get("kind") in {"run-snapshot-candidates", "run-snapshot-candidate-recheck"}
+                if (self.job.get("kind") in {"run-snapshot-candidates", "run-snapshot-candidate-recheck", "room-exchange-search"}
                         and (self.job.get("cancelRequested") or operation_scope.event.is_set())):
                     # These jobs only observe files. An accepted cancellation
                     # even after the final read must not authorize UI selection.
                     final = {"ok": False, "busy": False, "cancelled": True,
-                             "message": ("Поиск местных сборок отменён." if self.job["kind"] == "run-snapshot-candidates"
+                              "message": ("Поиск местных сборок отменён." if self.job["kind"] in {"run-snapshot-candidates", "room-exchange-search"}
                                          else "Проверка выбранной сборки отменена. Текущий выбор сохранён.")}
                 if self.job.get("kind") == "run-snapshot-candidates":
                     binding = self.run_candidate_search
@@ -1776,6 +1998,14 @@ class App:
                         binding["ready"] = True
                     else:
                         self.run_candidate_search = None
+                if self.job.get("kind") == "room-exchange-search":
+                    binding = self.room_candidate_search
+                    if (binding and binding["searchJob"] == jid and final.get("ok") and not final.get("cancelled")
+                            and final.get("roomTargetId") == binding["targetId"] and final.get("roomRevision") == binding["revision"]
+                            and final.get("sourceSnapshotId") == binding["snapshotId"]):
+                        binding["ready"] = True
+                    else:
+                        self.room_candidate_search = None
                 if self.job.get("kind") == "catalog-install" and "items" not in final:
                     state = "cancelled" if final.get("cancelled") else "error"
                     items = [{**row, "status": state, "error": final["message"], "detail": ""}
@@ -1806,6 +2036,7 @@ class App:
                              else "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены." if (job_data or {}).get("kind") == "run-snapshot-prepare"
                              else "Подготовка гостевой сборки остановлена. Её состояние сохранено в разделе «Друзья»." if (job_data or {}).get("kind") == "run-guest-preparation"
                              else "Поиск местных сборок отменён." if (job_data or {}).get("kind") == "run-snapshot-candidates"
+                              else "Обмен остановлен. Проверенные файлы сохранены." if (job_data or {}).get("kind", "").startswith("room-exchange-")
                              else "Проверка выбранной сборки отменена. Текущий выбор сохранён." if (job_data or {}).get("kind") == "run-snapshot-candidate-recheck"
                              else "Установка отменена. Уже установленные группы сохранены.")
                 final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else cancelled, "ok": False, "busy": False, "cancelled": True}
@@ -1835,7 +2066,7 @@ class App:
                         "retryAfterSeconds": exc.retry_after,
                     }
             read_only_candidate_job = (job_data or {}).get("kind") in {
-                "run-snapshot-candidates", "run-snapshot-candidate-recheck",
+                "run-snapshot-candidates", "run-snapshot-candidate-recheck", "room-exchange-search",
             }
             if read_only_candidate_job:
                 # A late accepted cancel is normalized by finish. Publish its
@@ -2044,6 +2275,8 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action in ROOM_EXCHANGE_ACTIONS:
+            return self.room_exchange_action(action, p)
         if action == "startRunGuestPreparation":
             return self.start_run_guest_preparation(p)
         if action == "resumeRunGuestPreparation":
@@ -3004,6 +3237,10 @@ class Handler(BaseHTTPRequestHandler):
                 with self.app.lock:
                     state = self.app.state()
                 self.reply(200, state)
+            elif u.path == "/api/room-exchange":
+                if u.query:
+                    raise ValueError("Некорректный запрос обмена.")
+                self.reply(200, self.app.room_exchange_state())
             elif u.path == "/api/catalog/sources":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 self.reply(200, catalog_sources.describe(self.app.store.profile(q["id"]), q["kind"], q.get("q", "")))
@@ -3470,7 +3707,9 @@ class Handler(BaseHTTPRequestHandler):
                     file_exports.open_downloads()
                     return self.reply(200, {"ok": True})
                 return self.reply(200, self.app.window.control(data.get("command"), data.get("marker")))
-            if action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
+            if action in ROOM_EXCHANGE_ACTIONS:
+                result = self.app.room_exchange_action(action, data)
+            elif action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
                 result = self.app.feature_action(action, data)
             else:
                 with self.app.lock:

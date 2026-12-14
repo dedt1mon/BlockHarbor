@@ -101,6 +101,9 @@ jobs:
       - name: Verify durable guest preparation and guarded launch through actual application routes
         timeout-minutes: 3
         run: python -u tools/verify_run_guest_preparation.py --output artifacts/run-guest-preparation/report.json
+      - name: Verify pregame room exchange and recovery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_exchange.py --output artifacts/room-exchange/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -169,6 +172,13 @@ jobs:
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_run_snapshots_ui.py --browser "$bh_browser" --output artifacts/run-snapshots-ui
+      - name: Pregame room exchange UI and explicit permissions
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_room_exchange_ui.py --browser "$bh_browser" --output artifacts/room-exchange-ui
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -184,6 +194,7 @@ jobs:
             artifacts/datapacks-ui
             artifacts/language-ui
             artifacts/run-snapshots-ui
+            artifacts/room-exchange-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/execution-mod-agent-source.json
@@ -201,6 +212,7 @@ jobs:
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json
             artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
             artifacts/execution-mod-libraries.json
             artifacts/execution-revision/report.json
             artifacts/neoforge-execution/report.json
@@ -303,6 +315,9 @@ jobs:
       - name: Verify durable guest preparation and guarded launch through actual application routes
         timeout-minutes: 3
         run: python -u tools/verify_run_guest_preparation.py --output artifacts/run-guest-preparation/report.json
+      - name: Verify pregame room exchange and recovery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_exchange.py --output artifacts/room-exchange/report.json
       - name: Save Windows execution evidence immediately
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -326,8 +341,15 @@ jobs:
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json
             artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
+            artifacts/steam-room-runtime/report.json
           if-no-files-found: ignore
           retention-days: 14
+      - name: Verify the exact Steam room runtime on native Windows without initializing Steam
+        if: ${{ !cancelled() }}
+        id: steam_room_runtime
+        timeout-minutes: 2
+        run: python -u tools/verify_steam_room_runtime.py --output artifacts/steam-room-runtime/report.json
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
         id: portable
@@ -435,6 +457,8 @@ jobs:
           Copy-Item artifacts/execution-m1-composition/report.json (Join-Path $devArtifact 'execution-m1-composition.json')
           Copy-Item artifacts/m2-current-comparison/verification.json (Join-Path $devArtifact 'm2-current-comparison.json')
           Copy-Item artifacts/run-guest-preparation/report.json (Join-Path $devArtifact 'run-guest-preparation.json')
+          Copy-Item artifacts/room-exchange/report.json (Join-Path $devArtifact 'room-exchange.json')
+          Copy-Item artifacts/steam-room-runtime/report.json (Join-Path $devArtifact 'steam-room-runtime.json')
           $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
@@ -495,7 +519,7 @@ jobs:
           Поддержанные новые запуски Windows записывают точный процесс до разрешения Java выполнять код.
           Старые неопределённые журналы запуска сохраняют прежнее осторожное восстановление.
           Неопределённый запуск с отдельной Java сохраняет её файлы: образ мог использоваться Windows ещё до записи PID.
-          Новые комнаты друзей, обмен сборками и новая доставка скинов ещё не реализованы.
+          M3 добавляет комнаты, разрешения и получение файлов до Minecraft гостя через отдельный Steam-компонент. Вход в мир M4 и новая доставка скинов остаются следующими этапами.
           Текущий этап и проверки: https://github.com/dedt1mon/BlockHarbor/pull/24
           Проверка Windows: windows-isolation.json. Minecraft и Steam multiplayer этим smoke не запускались.
           Проверка двух реальных JVM: execution-revision.json. Это собственная fixture, не Minecraft/Fabric.
@@ -519,6 +543,8 @@ jobs:
           Единый M1 через настоящие producers и readers: execution-m1-composition.json. Два живых JVM, production capture/CAS/routes, общий состав из пяти компонентов, reload, отзыв/восстановление, freshness, закрытие/повторное открытие и остановка процесса. Метаданные запуска, привязка мира и применение контролируемые; native suspended handoff, GameMain, stock plugin discovery и ручная игровая приёмка этим стендом не подтверждаются. Краткий текущий статус M1 добавлен в обычный экспорт диагностики.
           Текущее сравнение M2: m2-current-comparison.json. Две настоящие JVM подтверждают конфиги, скрипты, серверный конфиг и применённые ресурсы; контролируемая схема запуска остаётся unknown и не получает полного exact или гарантии совместимости.
           Подготовка гостя M2: run-guest-preparation.json. Настоящие маршруты приложения связывают поиск, CAS/местные файлы/явное согласие на каталог, независимую копию, native Windows публикацию, завершение процесса и восстановление, повторную проверку и запуск. Ответы поставщиков, Java discovery и дочерний Python-процесс контролируемые; GameMain, мир и приёмка на двух ПК остаются NOT_RUN. Личный выбор файлов не переписывается.
+          Основа обмена M3: room-exchange.json. Два принадлежащих стенду Python-процесса проверяют адресное разрешение, бинарную передачу, прерывание, продолжение, проверенный CAS и передачу состава в M2; третий свежий процесс проверяет сохранение готовой цели без транспорта. Личности и наблюдение источника контролируемые. Steam, Minecraft GameMain и двух-ПК приёмка остаются NOT_RUN.
+          Нативный компонент M3: steam-room-runtime.json. Проверены точные исходники и файлы, SDK 1.65 и загрузка настоящего Windows x64 EXE с DLL. Эта проверка не вызывает SteamAPI_Init; вход Steam и обмен двух клиентов требуют отдельной пользовательской приёмки. В приложении подключение запускается явной кнопкой в панели комнат.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
       - name: Save early Windows installer diagnostics
@@ -547,6 +573,8 @@ jobs:
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json
             artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
+            artifacts/steam-room-runtime/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -557,6 +585,8 @@ jobs:
         # Validation 129 hit 25m while cases progressed; measured slowdown
         # against 128 estimates ~37m total. Keep the entire suite bounded.
         timeout-minutes: 45
+        env:
+          BH_STEAM_ROOM_CXX: ${{ steps.msys2.outputs.msys2-location }}\clang64\bin\clang++.exe
         run: python -u tools/run_test_suite.py --output artifacts/tests-windows.json
       - name: Chromium UI scenarios on Windows
         if: ${{ !cancelled() }}
@@ -613,6 +643,15 @@ jobs:
           if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
           python tools/smoke_run_snapshots_ui.py --browser $bhBrowser --output artifacts/run-snapshots-ui
           if ($LASTEXITCODE -ne 0) { throw 'Development run composition UI checks failed' }
+      - name: Pregame room exchange UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_room_exchange_ui.py --browser $bhBrowser --output artifacts/room-exchange-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Pregame room exchange UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -649,8 +688,11 @@ jobs:
             artifacts/execution-m1-composition/report.json
             artifacts/m2-current-comparison/verification.json
             artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
+            artifacts/steam-room-runtime/report.json
             artifacts/language-ui
             artifacts/run-snapshots-ui
+            artifacts/room-exchange-ui
             artifacts/go-*-windows.jsonl
             artifacts/windows-release-smoke
             artifacts/windows-desktop

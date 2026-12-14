@@ -242,6 +242,8 @@ function observeProgress(job) {
   updateRunSnapshotRecoveryState(job);
   updateRunSnapshotPreparationState(job);
   updateRunGuestPreparationsState(job);
+  updateRoomExchangeState();
+  finishRoomExchangeSearch(job);
   if (pendingRunGuestPreparation && job?.id && job.id !== pendingRunGuestPreparation.id) pendingRunGuestPreparation = null;
   if (pendingRunSnapshotCopy && job?.id && job.id !== pendingRunSnapshotCopy.id) {
     const previous = pendingRunSnapshotCopy;
@@ -330,12 +332,14 @@ async function updateAppState(isCurrent = () => true) {
       : current;
     globalThis.BlockHarborI18n?.setLanguage(state.language || "ru");
     acceptRunWorldObservations(current, request, generation, worldRequest);
+    acceptRoomExchangeState(current, worldRequest.started);
     return true;
   } catch (error) {
     // An obsolete full-state request must not replace a newer operation's
     // notice. Current failures still reach the caller's ordinary error UI.
     if (!mayApply()) return false;
     failRunWorldObservations(request, generation, worldRequest);
+    invalidateRoomExchange();
     throw error;
   }
 }
@@ -2006,7 +2010,7 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
 function runSnapshotCandidatesNotice() {
   return bhAppText("Проверяются текущие выбранные файлы местных сборок. Результат относится к моменту проверки; полная совместимость игры и мира не подтверждена.");
 }
-function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "", guestPreparation = null) {
+function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "", guestPreparation = null, remote = false) {
   const bad = () => { throw Error(bhAppText("Не удалось прочитать результат поиска сборок.")); };
   const object = value => value && typeof value === "object" && !Array.isArray(value);
   const keys = (value, names) => object(value) && Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value, name));
@@ -2019,7 +2023,7 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "", guestPr
       !Number.isInteger(report.profileCount) || report.profileCount < 0 || report.profileCount > 512 ||
       !Array.isArray(report.rows) || report.rows.length !== report.profileCount) bad();
   if (searchJob !== "" && (typeof searchJob !== "string" || !/^[a-f0-9]{10}$/.test(searchJob))) bad();
-  const canSelect = hasRunSnapshotCandidateSelection() && searchJob !== "";
+  const canSelect = !remote && hasRunSnapshotCandidateSelection() && searchJob !== "";
   const canGuest = Boolean(searchJob && runGuestPreparationCapability(guestPreparation)?.available);
   const ids = new Set(), categories = ["missing", "extra", "changed"];
   const captions = {missing: bhAppText("Недостающих файлов"), extra: bhAppText("Лишних файлов"), changed: bhAppText("Изменённых файлов")};
@@ -2079,15 +2083,15 @@ function runSnapshotCandidatesMarkup(report, snapshotId, searchJob = "", guestPr
         '</summary>' + details + (row.detailsTruncated ? '<p class="note">' + esc(bhAppText("Показана часть имён. Числа учитывают все найденные различия.")) + '</p>' : '') + '</details>'
         : row.detailsTruncated ? '<p class="note">' + esc(bhAppText("Показана часть имён. Числа учитывают все найденные различия.")) + '</p>' : '') +
       ((canSelect || canGuest) && row.compositionMatch === "exact" ? '<div class="actions run-candidate-actions"><button type="button" class="btn" ' +
-        (canGuest ? 'data-run-guest-existing' : 'data-run-candidate-select') + '="' +
+        (canGuest ? remote ? 'data-room-prepare-existing' : 'data-run-guest-existing' : 'data-run-candidate-select') + '="' +
         row.profileId + '" data-search-job="' + searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("check") +
         esc(bhAppText(canGuest ? "Подготовить к запуску" : "Проверить и выбрать")) + '</button></div>' : '') + '</li>';
   }).join("");
   const matches = report.rows.filter(row => row.compositionMatch === "exact").length;
   return '<div class="run-candidates-summary"><span>' + esc(bhAppText("Проверено сборок:")) + ' <strong>' + report.profileCount +
     '</strong></span><span>' + esc(bhAppText("Совпадений выбранных файлов:")) + ' <strong>' + matches + '</strong></span></div>' +
-    (!matches && searchJob && (hasRunSnapshotCandidateCopy() || canGuest) ? '<div class="actions run-candidate-actions"><button type="button" class="btn" ' +
-      (canGuest ? 'data-run-guest-copy' : 'data-run-search-copy') + '="1" data-search-job="' +
+    (!matches && searchJob && ((!remote && hasRunSnapshotCandidateCopy()) || canGuest) ? '<div class="actions run-candidate-actions"><button type="button" class="btn" ' +
+      (canGuest ? remote ? 'data-room-prepare-copy' : 'data-run-guest-copy' : 'data-run-search-copy') + '="1" data-search-job="' +
       searchJob + '" data-snapshot-id="' + snapshotId + '">' + ic("copy") + esc(bhAppText(canGuest ? "Создать и подготовить" : "Создать отдельную сборку")) + '</button></div>' : '') +
     (runGuestPreparationCapability(guestPreparation)?.message ? '<p class="note">' + esc(bhAppText(guestPreparation.message)) + '</p>' : '') +
     (rows ? '<ul class="run-candidate-list">' + rows + '</ul>' : '<p>' + esc(bhAppText("Местных сборок пока нет.")) + '</p>');
@@ -2503,6 +2507,510 @@ function showRunSnapshotCompare() {
   });
 }
 
+const roomExchangeFormat = "BlockHarborRoomExchange/1";
+const roomExchangeId = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const roomExchangeRevision = value => Number.isSafeInteger(value) && value >= 1;
+const roomExchangeFields = (value, fields) => value && typeof value === "object" && !Array.isArray(value) &&
+  Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
+const roomExchangeLabel = value => typeof value === "string" && value === value.trim() && Array.from(value).length >= 1 &&
+  Array.from(value).length <= 80 && !/[\x00-\x1f\x7f]/.test(value);
+const roomExchangeCount = (value, limit) => Number.isSafeInteger(value) && value >= 0 && value <= limit;
+let roomExchangeSubmission = false, roomExchangeSignature = "", roomExchangeDialogRefresh = null,
+  roomExchangeLease = null, roomExchangeTimer = 0, pendingRoomExchangeSearch = null;
+
+function decodeRoomExchangeCapability(value) {
+  if (!roomExchangeFields(value, ["available", "provider", "reason", "liveSteam"]) || value.liveSteam !== "NOT_RUN") return null;
+  if (value.available === false && value.provider === "unavailable" && value.reason === "standalone-steam-context-unconfirmed" ||
+      value.available === true && value.provider === "authenticated-fixture" && value.reason === null) return {...value};
+  if (value.provider === "steam-native-480" && (value.available === true && value.reason === null ||
+      value.available === false && ["not-started", "steam-client-not-running", "login-required", "initialization-failed", "disconnected",
+        "helper-missing", "unsupported-platform", "integrity-error"].includes(value.reason))) return {...value};
+  return null;
+}
+function roomExchangeCanRefresh(capability) {
+  const value = decodeRoomExchangeCapability(capability);
+  return Boolean(value && (value.available || value.provider === "steam-native-480" &&
+    ["not-started", "steam-client-not-running", "login-required", "initialization-failed", "disconnected"].includes(value.reason)));
+}
+function decodeRoomExchangeComposition(value) {
+  const names = ["execution", "sharedConfigs", "scripts", "serverConfig", "worldResources"];
+  if (!roomExchangeFields(value, ["status", "components"]) || !roomExchangeFields(value.components, names) ||
+      names.some(name => !["observed", "partial", "unavailable", ...(name === "scripts" ? ["not-required"] : [])].includes(value.components[name]))) return null;
+  const states = Object.values(value.components);
+  if (!["complete", "partial", "unavailable"].includes(value.status) ||
+      value.status === "complete" && states.some(item => !["observed", "not-required"].includes(item)) ||
+      value.status === "unavailable" && states.some(item => item !== "unavailable")) return null;
+  return {status: value.status, components: {...value.components}};
+}
+function decodeRoomExchangeState(value) {
+  if (!roomExchangeFields(value, ["format", "capability", "peers", "rooms", "offers", "receives"]) || value.format !== roomExchangeFormat) return null;
+  const capability = decodeRoomExchangeCapability(value.capability);
+  if (!capability) return null;
+  const lists = {};
+  const counts = item => roomExchangeCount(item.fileCount, 4000) && roomExchangeCount(item.byteCount, 8 * 1024 ** 3);
+  for (const kind of ["peers", "rooms", "offers", "receives"]) {
+    if (!Array.isArray(value[kind]) || value[kind].length > 64) return null;
+    const seen = new Set(), rows = [];
+    for (const item of value[kind]) {
+      if (!item || !roomExchangeId(item.id) || seen.has(item.id)) return null;
+      seen.add(item.id);
+      if (kind === "peers") {
+        if (!roomExchangeFields(item, ["id", "name", "available"]) || !roomExchangeLabel(item.name) || typeof item.available !== "boolean" ||
+            item.available && !capability.available) return null;
+        rows.push({...item});
+        continue;
+      }
+      if (!roomExchangeId(item.peerId) || !roomExchangeRevision(item.revision) || !roomExchangeLabel(item.label) || !counts(item)) return null;
+      if (kind === "rooms" || kind === "offers") {
+        const fields = kind === "rooms" ? ["id", "peerId", "revision", "label", "status", "owned", "fileCount", "byteCount", "composition"]
+          : ["id", "peerId", "roomId", "revision", "label", "status", "owned", "fileCount", "byteCount", "peerFileCount", "executableCount", "composition"];
+        const composition = decodeRoomExchangeComposition(item.composition);
+        if (!roomExchangeFields(item, fields) || !composition || typeof item.owned !== "boolean" ||
+            !(kind === "rooms" ? ["available", "unavailable", "closed"] : ["offered", "accepted", "revoked", "unavailable"]).includes(item.status)) return null;
+        if (kind === "rooms" && item.status === "available" && !capability.available) return null;
+        if (kind === "offers" && ["offered", "accepted"].includes(item.status) && !capability.available) return null;
+        if (kind === "offers" && (!roomExchangeId(item.roomId) || !roomExchangeCount(item.peerFileCount, item.fileCount) ||
+            !roomExchangeCount(item.executableCount, item.fileCount))) return null;
+        rows.push({...item, composition});
+      } else {
+        if (!roomExchangeFields(item, ["id", "peerId", "roomId", "offerId", "revision", "label", "phase", "fileCount", "byteCount", "receivedFiles", "receivedBytes", "allowExecutable", "allowCatalog", "roomAvailable", "canPrepare"]) ||
+            !roomExchangeId(item.roomId) || !roomExchangeId(item.offerId) ||
+            !["accepted", "receiving", "ready", "interrupted", "cancelled", "blocked"].includes(item.phase) ||
+            !roomExchangeCount(item.receivedFiles, item.fileCount) || !roomExchangeCount(item.receivedBytes, item.byteCount) ||
+            ["allowExecutable", "allowCatalog", "roomAvailable", "canPrepare"].some(field => typeof item[field] !== "boolean") ||
+            item.roomAvailable && !capability.available || item.canPrepare !== (item.phase === "ready") ||
+            item.phase === "ready" && (item.receivedFiles !== item.fileCount || item.receivedBytes !== item.byteCount)) return null;
+        rows.push({...item});
+      }
+    }
+    lists[kind] = rows;
+  }
+  return {format: roomExchangeFormat, capability, ...lists};
+}
+function decodeRoomExchangePreview(value) {
+  if (!roomExchangeFields(value, ["previewId", "revision", "label", "fileCount", "byteCount", "peerFileCount", "executableCount", "composition", "files"]) ||
+      !roomExchangeId(value.previewId) || !roomExchangeRevision(value.revision) || !roomExchangeLabel(value.label) ||
+      !roomExchangeCount(value.fileCount, 4000) || !roomExchangeCount(value.byteCount, 8 * 1024 ** 3) ||
+      !roomExchangeCount(value.peerFileCount, value.fileCount) || !roomExchangeCount(value.executableCount, value.fileCount) ||
+      !Array.isArray(value.files) || value.files.length !== value.fileCount) return null;
+  const composition = decodeRoomExchangeComposition(value.composition);
+  const paths = new Set(), files = [];
+  let bytes = 0;
+  for (const file of value.files) {
+    if (!roomExchangeFields(file, ["contentId", "path", "kind", "size"]) ||
+        typeof file.contentId !== "string" || !/^[a-f0-9]{64}$/.test(file.contentId) ||
+        typeof file.path !== "string" || Array.from(file.path).length > 512 ||
+        !/^(mods|config|defaultconfigs|scripts|kubejs|datapacks)\//.test(file.path) ||
+        /[\\:\u0000-\u001f\u007f]/.test(file.path) ||
+        file.path.split("/").some(part => !part || part === "." || part === "..") ||
+        paths.has(file.path.toLowerCase()) || !["mod", "config", "script", "datapack"].includes(file.kind) ||
+        !roomExchangeCount(file.size, 512 * 1024 ** 2)) return null;
+    paths.add(file.path.toLowerCase());
+    bytes += file.size;
+    files.push({...file});
+  }
+  return composition && bytes === value.byteCount && new Set(files.map(item => item.contentId)).size === value.peerFileCount
+    ? {...value, composition, files} : null;
+}
+function hasRoomExchange() {
+  return state?.buildProfile === "development" && Object.hasOwn(state, "roomExchange");
+}
+function roomExchangeValue() {
+  const value = hasRoomExchange() ? decodeRoomExchangeState(state.roomExchange) : null;
+  if (!value || roomExchangeLive()) return value;
+  // Retained targets survive a stale room proof. Only current remote authority
+  // expires; a verified ready target can still be searched and prepared.
+  return {...value, peers: value.peers.map(item => ({...item, available: false})),
+    rooms: value.rooms.map(item => ({...item, status: item.status === "available" ? "unavailable" : item.status})),
+    offers: value.offers.map(item => ({...item, status: item.status === "offered" ? "unavailable" : item.status})),
+    receives: value.receives.map(item => ({...item, roomAvailable: false}))};
+}
+function roomExchangeLive() {
+  const now = runWorldObservationNow();
+  return Boolean(!document.hidden && roomExchangeLease && Number.isFinite(now) &&
+    now >= roomExchangeLease.started && now < roomExchangeLease.expires);
+}
+function invalidateRoomExchange() {
+  clearTimeout(roomExchangeTimer);
+  roomExchangeTimer = 0;
+  roomExchangeLease = null;
+  updateRoomExchangeState();
+}
+function acceptRoomExchangeState(payload, started) {
+  clearTimeout(roomExchangeTimer);
+  roomExchangeTimer = 0;
+  roomExchangeLease = null;
+  if (state?.buildProfile !== "development" || !Object.hasOwn(payload || {}, "roomExchange")) return;
+  state.roomExchange = decodeRoomExchangeState(payload.roomExchange);
+  const now = runWorldObservationNow(), expires = started + 5000;
+  if (state.roomExchange && !document.hidden && Number.isFinite(started) && Number.isFinite(now) && now >= started && now < expires) {
+    const lease = {started, expires};
+    roomExchangeLease = lease;
+    const expire = () => {
+      if (roomExchangeLease !== lease) return;
+      const current = runWorldObservationNow();
+      if (!Number.isFinite(current) || current < started || current >= expires) invalidateRoomExchange();
+      else roomExchangeTimer = setTimeout(expire, expires - current);
+    };
+    expire();
+  }
+  updateRoomExchangeState();
+}
+function roomExchangeBusy() {
+  return roomExchangeSubmission || Boolean(state?.job?.busy) || selectingBuild || playSubmission || Boolean(pendingPlayJob);
+}
+function roomExchangeStatus(value) {
+  return bhAppText(({available: "Комната доступна", unavailable: "Актуальность комнаты не подтверждена", closed: "Комната закрыта",
+    offered: "Передача разрешена", accepted: "Описание принято", revoked: "Разрешение отозвано", receiving: "Получение файлов…",
+    ready: "Файлы приняты и проверены", interrupted: "Получение прервано", cancelled: "Получение отменено", blocked: "Получение недоступно"})[value] || "Недоступно");
+}
+function roomExchangeButton(action, id, revision, label, icon, disabled = false) {
+  return '<button type="button" class="btn" data-room-exchange="' + action + '" data-room-id="' + id + '" data-room-revision="' + revision + '"' +
+    (disabled ? ' disabled' : '') + '>' + ic(icon) + esc(bhAppText(label)) + '</button>';
+}
+function roomExchangeCompositionText(value) {
+  return bhAppText("Наблюдение источника при создании описания:") + " " + runWorldCompositionText(value);
+}
+function roomExchangeTransportText(capability) {
+  if (capability.provider === "authenticated-fixture")
+    return bhAppText("Контролируемый канал проверки. Работа через Steam и вход в мир не проверены.");
+  if (capability.provider === "unavailable")
+    return bhAppText("Самостоятельный канал обмена Steam ещё не подтверждён для этой сборки.");
+  if (capability.available) return bhAppText(roomExchangeLive()
+    ? "Steam подключён. Участники появляются только после подтверждения канала обмена."
+    : "Состояние Steam нужно обновить.");
+  return bhAppText({
+    "not-started": "Подключи Steam, чтобы найти участников обмена. Minecraft запускать не требуется.",
+    "steam-client-not-running": "Запусти Steam и повтори подключение.",
+    "login-required": "Войди в аккаунт Steam и повтори подключение.",
+    "initialization-failed": "Не удалось подключить Steam. Проверь, что Steam и лаунчер запущены от одного пользователя с одинаковыми правами.",
+    "disconnected": "Соединение со Steam завершено. Подключись снова; для новой передачи потребуется новое разрешение.",
+    "helper-missing": "Компонент обмена Steam отсутствует в этой сборке.",
+    "unsupported-platform": "Обмен через Steam пока не поддерживается на этой платформе.",
+    "integrity-error": "Проверка компонента обмена Steam не пройдена. Переустанови лаунчер из проверенной сборки."
+  }[capability.reason]);
+}
+function roomExchangePanel() {
+  if (!hasRoomExchange()) return "";
+  const value = roomExchangeValue(), busy = roomExchangeBusy();
+  let body = '<p class="note" data-room-transport-status>' + esc(value ? roomExchangeTransportText(value.capability)
+    : bhAppText("Не удалось прочитать состояние обмена.")) + '</p>';
+  if (value) {
+    const peerName = id => value.peers.find(peer => peer.id === id)?.name || bhAppText("Участник");
+    const rooms = value.rooms.filter(item => !item.owned).map(item => '<li class="room-exchange-card"><strong>' + esc(item.label) +
+      '</strong><p>' + esc(peerName(item.peerId)) + ' · ' + esc(roomExchangeStatus(item.status)) + '</p><p class="note">' +
+      esc(roomExchangeCompositionText(item.composition)) + '</p><div class="actions">' +
+      roomExchangeButton("offer", item.id, item.revision, "Получить описание", "download", busy || item.status !== "available" || !value.capability.available) + '</div></li>').join("");
+    const offers = value.offers.map(item => '<li class="room-exchange-card"><strong>' + esc(item.label) + '</strong><p>' +
+      esc(peerName(item.peerId)) + ' · ' + esc(roomExchangeStatus(item.status)) + '</p><p>' +
+      esc(bhAppText("Выбранных файлов:")) + ' ' + item.fileCount + '</p><p class="note">' +
+      esc(roomExchangeCompositionText(item.composition)) + '</p><div class="actions">' +
+      (item.owned ? roomExchangeButton("revoke", item.id, item.revision, "Отозвать разрешение", "close", roomExchangeSubmission || item.status === "revoked")
+        : roomExchangeButton("accept", item.id, item.revision, "Получить файлы", "download", busy || item.status !== "offered" || !value.capability.available)) + '</div></li>').join("");
+    const receives = value.receives.map(item => '<li class="room-exchange-card"><strong>' + esc(item.label) + '</strong><p>' +
+      esc(roomExchangeStatus(item.phase)) + ' · ' + item.receivedFiles + ' / ' + item.fileCount + '</p>' +
+      (!item.roomAvailable ? '<p class="note">' + esc(bhAppText("Актуальность комнаты не подтверждена")) + '</p>' : '') +
+      (["accepted", "interrupted"].includes(item.phase) ? '<p class="note">' +
+        esc(bhAppText("Недостающие файлы участника требуют действующего разрешения в прежней комнате.")) + '</p>' : '') + '<div class="actions">' +
+      (item.canPrepare ? roomExchangeButton("search", item.id, item.revision, "Найти среди моих сборок", "search", busy) :
+        ["accepted", "interrupted"].includes(item.phase) ? roomExchangeButton("resume", item.id, item.revision, "Продолжить получение", "download", busy) : '') +
+      (!["ready", "cancelled"].includes(item.phase) ? roomExchangeButton("cancel", item.id, item.revision, "Отменить получение", "close", roomExchangeSubmission) : '') + '</div></li>').join("");
+    const refreshLabel = value.capability.provider === "steam-native-480" && !value.capability.available
+      ? value.capability.reason === "not-started" ? bhAppText("Подключить Steam") : bhAppText("Повторить подключение")
+      : bhAppText("Обновить комнаты");
+    body += '<div class="actions"><button type="button" class="btn" data-act="refreshRoomExchange"' + (busy || !roomExchangeCanRefresh(value.capability) ? ' disabled' : '') + '>' +
+      ic("refresh") + esc(refreshLabel) + '</button><button type="button" class="btn" data-act="previewHostRoom"' +
+      (busy || !value.capability.available || !capturedRunSnapshots().length ? ' disabled' : '') + '>' + ic("users") +
+      esc(bhAppText("Разрешить получение сборки")) + '</button></div>';
+    body += rooms ? '<ul class="room-exchange-list">' + rooms + '</ul>' : '<p class="note">' + esc(bhAppText("Нет подтверждённых комнат.")) + '</p>';
+    if (offers) body += '<ul class="room-exchange-list">' + offers + '</ul>';
+    if (receives) body += '<ul class="room-exchange-list">' + receives + '</ul>';
+  }
+  return '<section class="panel room-exchange" aria-labelledby="roomExchangeTitle"><div class="line"><h3 id="roomExchangeTitle">' +
+    esc(bhAppText("Обмен до запуска игры")) + '</h3></div>' + body + '<p class="note">' +
+    esc(bhAppText("Подготовленные файлы сохраняются. Вход в мир выполняется отдельно.")) + ' ' +
+    esc(bhAppText("Совместимость не подтверждена")) + '.</p></section>';
+}
+function updateRoomExchangeState(job) {
+  if (state?.buildProfile !== "development") return;
+  // Poll/render callers cannot renew a room lease: only the authenticated
+  // response acceptance above owns its bounded request-start timestamp.
+  const signature = JSON.stringify([roomExchangeValue(), roomExchangeLive(), state?.job?.busy, roomExchangeSubmission, state?.runSnapshots]);
+  if (signature !== roomExchangeSignature) {
+    roomExchangeSignature = signature;
+    const host = document.querySelector('[data-room-exchange-root]');
+    if (view === "friends" && host) host.innerHTML = roomExchangePanel();
+  }
+  roomExchangeDialogRefresh?.();
+}
+function roomExchangeCurrent(form, navigation) {
+  return hasRoomExchange() && view === "friends" && navigationRequest === navigation &&
+    form?.isConnected && $("#roomExchangeForm") === form && $("#dialog").open;
+}
+function roomExchangeError(form, error) {
+  const output = form.querySelector("[data-room-status]");
+  if (output) output.textContent = error?.message || bhAppText("Не удалось выполнить действие обмена.");
+}
+function watchRoomExchangeDialog(form, update) {
+  roomExchangeDialogRefresh = update;
+  whenDialogClosed($("#dialog"), form, () => {
+    if (roomExchangeDialogRefresh === update) roomExchangeDialogRefresh = null;
+    if (pendingRoomExchangeSearch?.form === form) pendingRoomExchangeSearch = null;
+  });
+}
+async function roomExchangeRequest(action, data = {}) {
+  if (!hasRoomExchange() || roomExchangeSubmission) return null;
+  roomExchangeSubmission = true;
+  updateRoomExchangeState();
+  const request = ++appRequestSequence, generation = acceptedJobGeneration, started = runWorldObservationNow();
+  try {
+    const reply = await act(action, data);
+    if (action === "roomExchangePreviewHost") {
+      const preview = decodeRoomExchangePreview(reply);
+      if (!preview) throw Error(bhAppText("Не удалось прочитать состояние обмена."));
+      return generation === acceptedJobGeneration && request >= appliedAppSequence ? preview : null;
+    }
+    if (!roomExchangeFields(reply, ["roomExchange", "itemId"]) ||
+        !(reply.itemId === null || roomExchangeId(reply.itemId)) || !decodeRoomExchangeState(reply.roomExchange))
+      throw Error(bhAppText("Не удалось прочитать состояние обмена."));
+    if (generation !== acceptedJobGeneration || request < appliedAppSequence) return null;
+    appliedAppSequence = request;
+    acceptRoomExchangeState(reply, started);
+    return reply;
+  } finally {
+    roomExchangeSubmission = false;
+    updateRoomExchangeState();
+  }
+}
+async function roomExchangeJob(action, data, ui = {}) {
+  if (!hasRoomExchange() || roomExchangeBusy()) return null;
+  roomExchangeSubmission = true;
+  updateRoomExchangeState();
+  try { return await runJob(action, data, ui); }
+  finally { roomExchangeSubmission = false; updateRoomExchangeState(); }
+}
+function showRoomHostPreview() {
+  const value = roomExchangeValue();
+  if (!value?.capability.available || !roomExchangeLive() || roomExchangeBusy()) return;
+  const runs = capturedRunSnapshots(), peers = value.peers.filter(item => item.available);
+  if (!runs.length || !peers.length) { notice(bhAppText("Нет подтверждённых участников для передачи."), true); return; }
+  modal(bhAppText("Разрешить получение сборки"), '<form id="roomExchangeForm" class="stack room-exchange-form">' +
+    '<label>' + esc(bhAppText("Первый запуск")) + '<select class="field" name="run">' + runs.map(item =>
+      '<option value="' + item.runId + '">' + esc(runSnapshotLabel(item)) + '</option>').join("") + '</select></label>' +
+    '<label>' + esc(bhAppText("Участник")) + '<select class="field" name="peer">' + peers.map(item =>
+      '<option value="' + item.id + '">' + esc(item.name) + '</option>').join("") + '</select></label>' +
+    '<button type="submit" class="btn">' + ic("search") + esc(bhAppText("Проверить файлы для передачи")) + '</button>' +
+    '<div data-room-preview></div><p class="note" role="status" data-room-status></p></form>', {contentSized: true});
+  const form = $("#roomExchangeForm"), navigation = navigationRequest;
+  let preview = null, binding = null, revision = 0;
+  const current = () => roomExchangeCurrent(form, navigation);
+  const selected = () => {
+    const run = runSnapshotRows().find(item => item.runId === form.elements.namedItem("run").value && item.capture === "captured-before-start");
+    const peer = roomExchangeValue()?.peers.find(item => item.id === form.elements.namedItem("peer").value && item.available);
+    return run && peer && roomExchangeLive() ? {run, peer} : null;
+  };
+  const valid = () => {
+    const next = selected();
+    return next && binding && next.run.runId === binding.runId && next.run.snapshotId === binding.snapshotId && next.peer.id === binding.peerId;
+  };
+  const update = () => {
+    if (!current()) return;
+    form.querySelector('[type="submit"]').disabled = roomExchangeBusy() || !selected();
+    const grant = form.querySelector("[data-room-grant]");
+    if (grant) grant.disabled = roomExchangeBusy() || !preview || !valid();
+  };
+  watchRoomExchangeDialog(form, update);
+  form.addEventListener("change", event => {
+    if (!current()) return;
+    if (event.target.name === "run" || event.target.name === "peer") {
+      revision++;
+      preview = binding = null;
+      form.querySelector("[data-room-preview]").replaceChildren();
+    }
+    update();
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const chosen = selected();
+    if (!current() || !chosen || roomExchangeBusy()) return;
+    const request = ++revision;
+    const wanted = {runId: chosen.run.runId, snapshotId: chosen.run.snapshotId, peerId: chosen.peer.id};
+    try {
+      const result = await roomExchangeRequest("roomExchangePreviewHost", {runId: wanted.runId, snapshotId: wanted.snapshotId});
+      if (!current() || request !== revision || !result) return;
+      const next = selected();
+      if (!next || next.run.runId !== wanted.runId || next.run.snapshotId !== wanted.snapshotId || next.peer.id !== wanted.peerId) return;
+      preview = result;
+      binding = wanted;
+      form.querySelector("[data-room-preview]").innerHTML = '<p><strong>' + esc(preview.label) + '</strong></p><p class="note">' +
+        esc(roomExchangeCompositionText(preview.composition)) + '</p><p class="note">' +
+        esc(bhAppText("Отметь только файлы, которые разрешаешь передать этому участнику.")) + '</p><ul class="room-exchange-files">' +
+        preview.files.map(file => '<li><label class="room-exchange-consent"><input type="checkbox" data-room-content value="' + file.contentId +
+          '"><span>' + esc(file.path) + ' · ' + file.size + ' B</span></label></li>').join("") + '</ul>' +
+        '<button type="button" class="btn main" data-room-grant>' + esc(bhAppText("Разрешить передачу выбранных файлов")) + '</button>';
+      form.querySelector("[data-room-status]").textContent = "";
+    } catch (error) { if (current() && request === revision) roomExchangeError(form, error); }
+    finally { update(); }
+  });
+  form.addEventListener("click", async event => {
+    if (!event.target.closest("[data-room-grant]") || !current() || roomExchangeBusy() || !preview || !valid()) return;
+    const contentIds = [...new Set([...form.querySelectorAll("[data-room-content]:checked")].map(item => item.value))];
+    if (contentIds.some(id => !preview.files.some(file => file.contentId === id))) return;
+    const wanted = {...binding}, chosenPreview = preview;
+    try {
+      const reply = await roomExchangeRequest("roomExchangeGrant", {previewId: preview.previewId, revision: preview.revision,
+        peerId: wanted.peerId, contentIds});
+      if (!current() || preview !== chosenPreview || !valid() || !reply) return;
+      const offer = reply.roomExchange.offers.find(item => item.id === reply.itemId && item.owned && item.peerId === wanted.peerId);
+      if (!offer) throw Error(bhAppText("Не удалось прочитать состояние обмена."));
+      closeDialog();
+      notice(bhAppText("Передача разрешена"));
+    } catch (error) { if (current()) roomExchangeError(form, error); }
+  });
+  update();
+}
+function showRoomOfferAcceptance(id, revision) {
+  const value = roomExchangeValue(), offer = value?.offers.find(item => item.id === id && item.revision === revision && !item.owned && item.status === "offered");
+  if (!offer || !value.capability.available || !roomExchangeLive() || roomExchangeBusy()) return;
+  modal(bhAppText("Получить файлы"), '<form id="roomExchangeForm" class="stack room-exchange-form"><p><strong>' +
+    esc(offer.label) + '</strong></p><p>' + esc(bhAppText("Выбранных файлов:")) + ' ' + offer.fileCount + '</p>' +
+    (offer.executableCount ? '<label class="room-exchange-consent"><input type="checkbox" name="executable"><span>' +
+      esc(bhAppText("Разрешаю получение новых исполняемых файлов из этого описания.")) + '</span></label>' : '') +
+    '<label class="room-exchange-consent"><input type="checkbox" name="catalog"><span>' +
+    esc(bhAppText("Разрешаю загрузку недостающих файлов из разрешённого каталога.")) + '</span></label>' +
+    '<p class="note">' + esc(bhAppText("Самодельные файлы доступны только при действующем разрешении хозяина.")) + '</p>' +
+    '<button type="submit" class="btn main">' + esc(bhAppText("Принять описание и получить файлы")) +
+    '</button><p class="note" role="status" data-room-status></p></form>', {contentSized: true});
+  const form = $("#roomExchangeForm"), navigation = navigationRequest;
+  const current = () => roomExchangeCurrent(form, navigation);
+  const same = () => roomExchangeLive() && roomExchangeValue()?.offers.some(item =>
+    item.id === id && item.revision === revision && item.peerId === offer.peerId && item.roomId === offer.roomId && item.status === "offered");
+  const update = () => {
+    if (!current()) return;
+    form.querySelector('[type="submit"]').disabled = roomExchangeBusy() || !same() || Boolean(offer.executableCount && !form.elements.namedItem("executable").checked);
+  };
+  watchRoomExchangeDialog(form, update);
+  form.addEventListener("change", update);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || roomExchangeBusy() || !same()) return;
+    const allowExecutable = Boolean(form.elements.namedItem("executable")?.checked), allowCatalog = form.elements.namedItem("catalog").checked;
+    if (offer.executableCount && !allowExecutable) return;
+    try {
+      const reply = await roomExchangeRequest("roomExchangeAccept", {offerId: id, revision, allowExecutable, allowCatalog});
+      if (!current() || !reply) return;
+      const target = reply.roomExchange.receives.find(item => item.id === reply.itemId && item.offerId === id &&
+        item.revision === revision && item.peerId === offer.peerId && item.roomId === offer.roomId &&
+        item.allowExecutable === allowExecutable && item.allowCatalog === allowCatalog);
+      if (!target) throw Error(bhAppText("Не удалось прочитать состояние обмена."));
+      closeDialog();
+      await roomExchangeJob("roomExchangeReceive", {targetId: target.id});
+    } catch (error) { if (current()) roomExchangeError(form, error); else notice(error.message, true); }
+  });
+  update();
+}
+function showRoomExchangeCopy(search) {
+  const target = roomExchangeValue()?.receives.find(item => item.id === search.targetId && item.revision === search.revision && item.canPrepare);
+  if (!target || roomExchangeBusy()) return;
+  modal(bhAppText("Создать и подготовить"), '<form id="roomExchangeForm" class="stack room-exchange-form"><p>' +
+    esc(bhAppText("Подготовка использует уже принятые и проверенные файлы. Исходная сборка сохраняется.")) +
+    '</p><label>' + esc(bhAppText("Название")) + '<input class="field" name="name" maxlength="48" required value="' +
+    esc(target.label.slice(0, 48)) + '"></label><button type="submit" class="btn main">' + esc(bhAppText("Создать и подготовить")) +
+    '</button><p class="note" role="status" data-room-status></p></form>', {contentSized: true});
+  const form = $("#roomExchangeForm"), navigation = navigationRequest;
+  const current = () => roomExchangeCurrent(form, navigation);
+  const update = () => {
+    if (current()) form.querySelector('[type="submit"]').disabled = roomExchangeBusy() ||
+      !roomExchangeValue()?.receives.some(item => item.id === target.id && item.revision === target.revision && item.canPrepare);
+  };
+  watchRoomExchangeDialog(form, update);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const name = form.elements.namedItem("name").value.trim();
+    if (!current() || roomExchangeBusy() || !name || name.length > 48 || /[\u0000-\u001f\u007f]/.test(name) ||
+        !roomExchangeValue()?.receives.some(item => item.id === target.id && item.revision === target.revision && item.canPrepare)) return;
+    try {
+      await roomExchangeJob("roomExchangePrepare", {searchJob: search.id, targetId: target.id, revision: target.revision, mode: "copy", name},
+        {accepted: () => { if (current()) closeDialog(); }});
+    } catch (error) { if (current()) roomExchangeError(form, error); }
+  });
+  update();
+}
+function finishRoomExchangeSearch(job) {
+  const search = pendingRoomExchangeSearch;
+  if (!search || search.finished || job?.id !== search.id || job.busy) return;
+  search.finished = true;
+  if (!search.current()) return;
+  const output = search.form.querySelector("[data-room-search-results]");
+  try {
+    if (!job.ok || job.cancelled) throw Error(job.message || bhAppText("Поиск местных сборок отменён."));
+    if (job.roomTargetId !== search.targetId || job.roomRevision !== search.revision ||
+        !roomExchangeValue()?.receives.some(item => item.id === search.targetId && item.revision === search.revision && item.canPrepare))
+      throw Error(bhAppText("Выбранная комната или её описание изменились. Обнови список."));
+    const markup = runSnapshotCandidatesMarkup(job.roomCandidateSearch, job.sourceSnapshotId, job.id, job.guestPreparation, true);
+    search.result = job.roomCandidateSearch;
+    output.innerHTML = markup;
+    search.form.querySelector("[data-room-status]").textContent = "";
+  } catch (error) { output.replaceChildren(); roomExchangeError(search.form, error); }
+}
+async function showRoomExchangeSearch(target) {
+  if (roomExchangeBusy() || !target.canPrepare) return;
+  modal(bhAppText("Найти среди моих сборок"), '<form id="roomExchangeForm" class="stack room-exchange-form"><p><strong>' +
+    esc(target.label) + '</strong></p><p class="note">' + esc(runSnapshotCandidatesNotice()) +
+    '</p><div data-room-search-results></div><p role="status" class="note" data-room-status>' +
+    esc(bhAppText("Подготовка…")) + '</p></form>', {contentSized: true});
+  const form = $("#roomExchangeForm"), navigation = navigationRequest;
+  const current = () => roomExchangeCurrent(form, navigation);
+  const search = {targetId: target.id, revision: target.revision, form, current, id: null, finished: false, result: null};
+  watchRoomExchangeDialog(form, () => {
+    if (!current()) return;
+    const available = roomExchangeValue()?.receives.some(item => item.id === target.id && item.revision === target.revision && item.canPrepare);
+    for (const button of form.querySelectorAll("[data-room-prepare-existing], [data-room-prepare-copy]"))
+      button.disabled = roomExchangeBusy() || !available;
+  });
+  form.addEventListener("submit", event => event.preventDefault());
+  form.addEventListener("click", async event => {
+    const button = event.target.closest("[data-room-prepare-existing], [data-room-prepare-copy]");
+    if (!button || !current() || roomExchangeBusy() || !search.result ||
+        !roomExchangeValue()?.receives.some(item => item.id === target.id && item.revision === target.revision && item.canPrepare)) return;
+    if (button.dataset.searchJob !== search.id || button.dataset.snapshotId !== search.result.sourceSnapshotId) return;
+    if (button.dataset.roomPrepareCopy) return showRoomExchangeCopy(search);
+    const profileId = button.dataset.roomPrepareExisting;
+    if (!search.result.rows.some(item => item.profileId === profileId && item.compositionMatch === "exact")) return;
+    try {
+      await roomExchangeJob("roomExchangePrepare", {searchJob: search.id, targetId: target.id, revision: target.revision, mode: "existing", profileId},
+        {accepted: () => { if (current()) closeDialog(); }});
+    } catch (error) { if (current()) roomExchangeError(form, error); }
+  });
+  try {
+    await roomExchangeJob("roomExchangeSearch", {targetId: target.id, revision: target.revision}, {accepted: reply => {
+      if (current()) { search.id = reply.job; pendingRoomExchangeSearch = search; }
+    }});
+  } catch (error) { if (current()) roomExchangeError(form, error); }
+}
+async function roomExchangeCardAction(action, id, revision) {
+  const value = roomExchangeValue();
+  if (!value || !roomExchangeId(id) || !roomExchangeRevision(revision)) return;
+  if (action === "accept") return showRoomOfferAcceptance(id, revision);
+  if (action === "offer") {
+    const room = value.rooms.find(item => item.id === id && item.revision === revision && !item.owned && item.status === "available");
+    if (!room || roomExchangeBusy() || !value.capability.available) return;
+    await roomExchangeRequest("roomExchangeGetOffer", {peerId: room.peerId, roomId: id, revision});
+    notice(bhAppText("Описание запрошено. Полученные сведения появятся в этой панели."));
+  } else if (action === "revoke") {
+    const offer = value.offers.find(item => item.id === id && item.revision === revision && item.owned && item.status !== "revoked");
+    if (offer) await roomExchangeRequest("roomExchangeRevoke", {offerId: id, revision});
+  } else {
+    const target = value.receives.find(item => item.id === id && item.revision === revision);
+    if (!target) return;
+    if (action === "search") return showRoomExchangeSearch(target);
+    if (action === "cancel" && !["ready", "cancelled"].includes(target.phase))
+      await roomExchangeRequest("roomExchangeCancel", {targetId: id});
+    if (action === "resume" && ["accepted", "interrupted"].includes(target.phase))
+      await roomExchangeJob("roomExchangeResume", {targetId: id});
+  }
+}
+
 function friendsView() {
   const profile = active();
   const steam = state.steam || {};
@@ -2519,7 +3027,7 @@ function friendsView() {
   return (
     head((bhAppText("Игра через Steam")), homeBuildPicker()) +
     runSnapshotsPanel() +
-    '<div class="friends-panels"><section class="panel"><div class="line">' +
+    '<div class="friends-panels">' + (hasRoomExchange() ? '<div class="room-exchange-root" data-room-exchange-root>' + roomExchangePanel() + '</div>' : '') + '<section class="panel"><div class="line">' +
     ic("cube") +
     "<h3>" +
     esc(profile?.name || (bhAppText("Сборка для игры с друзьями"))) +
@@ -3025,7 +3533,7 @@ async function runJob(action, data = {}, ui = {}) {
   const origin = ui.origin;
   const requestGeneration = acceptedJobGeneration;
   const j = await act(action, data);
-  const guestPreparation = ["startRunGuestPreparation", "resumeRunGuestPreparation"].includes(action);
+  const guestPreparation = ["startRunGuestPreparation", "resumeRunGuestPreparation", "roomExchangePrepare"].includes(action);
   if (guestPreparation) {
     if (!j || Array.isArray(j) || Object.keys(j).length !== 3 ||
         typeof j.operationId !== "string" || !/^[a-f0-9]{32}$/.test(j.operationId) ||
@@ -3052,6 +3560,12 @@ async function runJob(action, data = {}, ui = {}) {
       await ui.replayed?.(j);
       return j.job;
     }
+  }
+  if (["roomExchangeRefresh", "roomExchangeReceive", "roomExchangeResume", "roomExchangeSearch"].includes(action)) {
+    if (!roomExchangeFields(j, ["job"]) || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job))
+      throw Error(bhAppText("Не удалось выполнить действие обмена."));
+    if (requestGeneration !== acceptedJobGeneration) return j.job;
+    ui.accepted?.(j);
   }
   if (["createRunSnapshotCopy", "resumeRunSnapshotCopy", "discardRunSnapshotCopy", "prepareRunSnapshotCopy", "findRunSnapshotCandidates", "recheckRunSnapshotCandidate"].includes(action) &&
       (!j || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job)))
@@ -3143,7 +3657,8 @@ function schedulePoll() {
     ? 60000
     : state.job?.busy || lastJob || window.UpdatesUI?.isActive() || window.DownloadProgressUI?.isActive()
       ? 900
-      : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled ? 3000 : 15000;
+      : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled ||
+        view === "friends" && roomExchangeValue()?.capability.available ? 3000 : 15000;
   pollTimer = setTimeout(tick, delay);
 }
 async function tick(wake = false) {
@@ -3163,6 +3678,7 @@ async function tick(wake = false) {
     pollApplied = true;
     pollError = "";
     acceptRunWorldObservations(j, request, generation, worldRequest);
+    acceptRoomExchangeState(j, worldRequest.started);
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
     if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
@@ -3242,6 +3758,7 @@ async function tick(wake = false) {
   } catch (e) {
     if (generation !== acceptedJobGeneration || (!pollApplied && request < appliedAppSequence)) return;
     failRunWorldObservations(request, generation, worldRequest);
+    invalidateRoomExchange();
     if (!e.connection && !window.UpdatesUI?.handoffPending() && pollError !== e.message) notice(e.message, true);
     pollError = e.message;
   } finally {
@@ -3271,6 +3788,11 @@ async function dispatch(action) {
     if (extension?.dispatch && await extension.dispatch(action)) return;
   }
   switch (action) {
+    case "refreshRoomExchange":
+      if (roomExchangeCanRefresh(roomExchangeValue()?.capability)) await roomExchangeJob("roomExchangeRefresh", {});
+      return;
+    case "previewHostRoom":
+      return showRoomHostPreview();
     case "refreshRunSnapshots":
       if (hasRunSnapshots()) await refresh();
       return;
@@ -3631,6 +4153,8 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
   try {
+    if (el.dataset.roomExchange)
+      return await roomExchangeCardAction(el.dataset.roomExchange, el.dataset.roomId, Number(el.dataset.roomRevision));
     if (el.dataset.settingsSection) return await navigateFresh("settings", el.dataset.settingsSection);
     if (el.dataset.view) { if ($("#dialog").open) closeDialog(); return await navigateFresh(el.dataset.view); }
     if (el.dataset.kind) {
@@ -3937,12 +4461,14 @@ async function connect() {
 connect();
 document.addEventListener("visibilitychange", () => {
   invalidateRunWorldObservations();
+  invalidateRoomExchange();
   if (document.hidden) schedulePoll();
   else if (state) tick(true);
 });
 window.addEventListener("focus", () => {
   if (state && !document.hidden) {
     invalidateRunWorldObservations();
+    invalidateRoomExchange();
     tick(true);
   }
 });

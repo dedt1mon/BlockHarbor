@@ -4,6 +4,152 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Подключить Steam": {
+    "en": "Connect Steam", "de": "Steam verbinden", "es": "Conectar Steam", "fr": "Connecter Steam", "pt-BR": "Conectar Steam",
+    "pl": "Połącz ze Steam", "zh-CN": "连接 Steam", "ja": "Steam に接続", "ar": "الاتصال بـ Steam"
+  },
+  "Повторить подключение": {
+    "en": "Retry connection", "de": "Verbindung erneut versuchen", "es": "Reintentar conexión", "fr": "Réessayer la connexion", "pt-BR": "Tentar conectar novamente",
+    "pl": "Ponów połączenie", "zh-CN": "重试连接", "ja": "接続を再試行", "ar": "إعادة محاولة الاتصال"
+  },
+  "Steam подключён. Участники появляются только после подтверждения канала обмена.": {
+    "en": "Steam is connected. Participants appear only after their exchange connection is confirmed.",
+    "de": "Steam ist verbunden. Teilnehmer erscheinen erst, wenn ihre Austauschverbindung bestätigt ist.",
+    "es": "Steam está conectado. Los participantes aparecen solo después de confirmar su conexión de intercambio.",
+    "fr": "Steam est connecté. Les participants apparaissent uniquement après confirmation de leur connexion d’échange.",
+    "pt-BR": "O Steam está conectado. Os participantes aparecem somente após a confirmação da conexão de troca.",
+    "pl": "Steam jest połączony. Uczestnicy pojawią się dopiero po potwierdzeniu ich połączenia wymiany.",
+    "zh-CN": "Steam 已连接。参与者仅在其交换连接得到确认后显示。",
+    "ja": "Steam に接続しました。参加者は共有接続が確認された後にのみ表示されます。",
+    "ar": "تم الاتصال بـ Steam. لا يظهر المشاركون إلا بعد تأكيد اتصال التبادل معهم."
+  },
+  "Состояние Steam нужно обновить.": {
+    "en": "Refresh the Steam connection status.", "de": "Aktualisiere den Steam-Verbindungsstatus.", "es": "Actualiza el estado de conexión de Steam.",
+    "fr": "Actualise l’état de la connexion Steam.", "pt-BR": "Atualize o estado da conexão do Steam.", "pl": "Odśwież stan połączenia Steam.",
+    "zh-CN": "请刷新 Steam 连接状态。", "ja": "Steam の接続状態を更新してください。", "ar": "حدّث حالة اتصال Steam."
+  },
+  "Подключи Steam, чтобы найти участников обмена. Minecraft запускать не требуется.": {
+    "en": "Connect Steam to find exchange participants. Minecraft does not need to be running.",
+    "de": "Verbinde Steam, um Austauschpartner zu finden. Minecraft muss dafür nicht laufen.",
+    "es": "Conecta Steam para encontrar participantes del intercambio. No es necesario iniciar Minecraft.",
+    "fr": "Connecte Steam pour trouver des participants à l’échange. Minecraft n’a pas besoin d’être lancé.",
+    "pt-BR": "Conecte o Steam para encontrar participantes da troca. Não é necessário iniciar o Minecraft.",
+    "pl": "Połącz ze Steam, aby znaleźć uczestników wymiany. Minecraft nie musi być uruchomiony.",
+    "zh-CN": "连接 Steam 以查找交换参与者。无需启动 Minecraft。",
+    "ja": "Steam に接続して共有相手を探してください。Minecraft の起動は不要です。",
+    "ar": "اتصل بـ Steam للعثور على مشاركين في التبادل. لا يلزم تشغيل Minecraft."
+  },
+  "Запусти Steam и повтори подключение.": {
+    "en": "Start Steam and try connecting again.", "de": "Starte Steam und versuche die Verbindung erneut.",
+    "es": "Inicia Steam e intenta conectarte de nuevo.", "fr": "Lance Steam et réessaie la connexion.",
+    "pt-BR": "Inicie o Steam e tente conectar novamente.", "pl": "Uruchom Steam i ponów połączenie.",
+    "zh-CN": "启动 Steam 后重试连接。", "ja": "Steam を起動して接続を再試行してください。", "ar": "شغّل Steam وأعد محاولة الاتصال."
+  },
+  "Войди в аккаунт Steam и повтори подключение.": {
+    "en": "Sign in to Steam and try connecting again.", "de": "Melde dich bei Steam an und versuche die Verbindung erneut.",
+    "es": "Inicia sesión en Steam e intenta conectarte de nuevo.", "fr": "Connecte-toi à ton compte Steam et réessaie.",
+    "pt-BR": "Entre na sua conta Steam e tente conectar novamente.", "pl": "Zaloguj się na konto Steam i ponów połączenie.",
+    "zh-CN": "登录 Steam 账号后重试连接。", "ja": "Steam アカウントにサインインして接続を再試行してください。", "ar": "سجّل الدخول إلى حساب Steam وأعد محاولة الاتصال."
+  },
+  "Не удалось подключить Steam. Проверь, что Steam и лаунчер запущены от одного пользователя с одинаковыми правами.": {
+    "en": "Could not connect Steam. Check that Steam and the launcher run under the same user with the same privileges.",
+    "de": "Steam konnte nicht verbunden werden. Prüfe, ob Steam und der Launcher unter demselben Benutzer mit denselben Rechten laufen.",
+    "es": "No se pudo conectar Steam. Comprueba que Steam y el lanzador se ejecutan con el mismo usuario y los mismos permisos.",
+    "fr": "Impossible de connecter Steam. Vérifie que Steam et le lanceur utilisent le même compte utilisateur et les mêmes droits.",
+    "pt-BR": "Não foi possível conectar o Steam. Verifique se o Steam e o launcher são executados pelo mesmo usuário e com as mesmas permissões.",
+    "pl": "Nie udało się połączyć ze Steam. Sprawdź, czy Steam i launcher działają na tym samym koncie użytkownika z takimi samymi uprawnieniami.",
+    "zh-CN": "无法连接 Steam。请检查 Steam 和启动器是否以相同用户及相同权限运行。",
+    "ja": "Steam に接続できませんでした。Steam とランチャーが同じユーザー・同じ権限で実行されているか確認してください。",
+    "ar": "تعذر الاتصال بـ Steam. تأكد من تشغيل Steam والمشغّل بالمستخدم نفسه والصلاحيات نفسها."
+  },
+  "Соединение со Steam завершено. Подключись снова; для новой передачи потребуется новое разрешение.": {
+    "en": "The Steam connection ended. Reconnect; a new transfer requires new permission.",
+    "de": "Die Steam-Verbindung wurde beendet. Verbinde dich erneut; eine neue Übertragung erfordert eine neue Erlaubnis.",
+    "es": "La conexión con Steam terminó. Vuelve a conectarte; una nueva transferencia requiere un nuevo permiso.",
+    "fr": "La connexion Steam est terminée. Reconnecte-toi ; un nouveau transfert nécessite une nouvelle autorisation.",
+    "pt-BR": "A conexão com o Steam terminou. Conecte novamente; uma nova transferência exige uma nova permissão.",
+    "pl": "Połączenie ze Steam zostało zakończone. Połącz się ponownie; nowy transfer wymaga nowej zgody.",
+    "zh-CN": "Steam 连接已结束。请重新连接；新的传输需要重新授权。",
+    "ja": "Steam との接続が終了しました。再接続してください。新しい転送には新たな許可が必要です。",
+    "ar": "انتهى الاتصال بـ Steam. اتصل مجددًا؛ يتطلب النقل الجديد إذنًا جديدًا."
+  },
+  "Компонент обмена Steam отсутствует в этой сборке.": {
+    "en": "This build does not include the Steam exchange component.", "de": "Diese Version enthält die Steam-Austauschkomponente nicht.",
+    "es": "Esta versión no incluye el componente de intercambio de Steam.", "fr": "Cette version ne contient pas le composant d’échange Steam.",
+    "pt-BR": "Esta versão não inclui o componente de troca do Steam.", "pl": "Ta wersja nie zawiera komponentu wymiany Steam.",
+    "zh-CN": "此版本不包含 Steam 交换组件。", "ja": "このビルドには Steam 共有コンポーネントが含まれていません。", "ar": "لا يتضمن هذا الإصدار مكوّن التبادل عبر Steam."
+  },
+  "Обмен через Steam пока не поддерживается на этой платформе.": {
+    "en": "Steam exchange is not yet supported on this platform.", "de": "Der Austausch über Steam wird auf dieser Plattform noch nicht unterstützt.",
+    "es": "El intercambio mediante Steam aún no es compatible con esta plataforma.", "fr": "L’échange via Steam n’est pas encore pris en charge sur cette plateforme.",
+    "pt-BR": "A troca pelo Steam ainda não é compatível com esta plataforma.", "pl": "Wymiana przez Steam nie jest jeszcze obsługiwana na tej platformie.",
+    "zh-CN": "此平台尚不支持通过 Steam 交换。", "ja": "このプラットフォームでは Steam での共有はまだサポートされていません。", "ar": "التبادل عبر Steam غير مدعوم على هذه المنصة بعد."
+  },
+  "Проверка компонента обмена Steam не пройдена. Переустанови лаунчер из проверенной сборки.": {
+    "en": "The Steam exchange component failed verification. Reinstall the launcher from a verified build.",
+    "de": "Die Prüfung der Steam-Austauschkomponente ist fehlgeschlagen. Installiere den Launcher aus einer geprüften Version neu.",
+    "es": "El componente de intercambio de Steam no superó la verificación. Reinstala el lanzador desde una versión verificada.",
+    "fr": "La vérification du composant d’échange Steam a échoué. Réinstalle le lanceur à partir d’une version vérifiée.",
+    "pt-BR": "A verificação do componente de troca do Steam falhou. Reinstale o launcher a partir de uma versão verificada.",
+    "pl": "Weryfikacja komponentu wymiany Steam nie powiodła się. Zainstaluj ponownie launcher ze zweryfikowanej wersji.",
+    "zh-CN": "Steam 交换组件验证失败。请使用经过验证的版本重新安装启动器。",
+    "ja": "Steam 共有コンポーネントの検証に失敗しました。確認済みのビルドからランチャーを再インストールしてください。",
+    "ar": "فشل التحقق من مكوّن التبادل عبر Steam. أعد تثبيت المشغّل من إصدار موثوق."
+  },
+  "Поиск местных сборок отменён.": {
+    "en": "Local instance search cancelled.", "de": "Suche nach lokalen Instanzen abgebrochen.", "es": "Búsqueda de instancias locales cancelada.",
+    "fr": "Recherche des instances locales annulée.", "pt-BR": "Busca de instâncias locais cancelada.", "pl": "Wyszukiwanie lokalnych instancji anulowane.",
+    "zh-CN": "已取消搜索本地实例。", "ja": "ローカルインスタンスの検索をキャンセルしました。", "ar": "تم إلغاء البحث عن النسخ المحلية."
+  },
+  "Недостающие файлы участника требуют действующего разрешения в прежней комнате.": {
+    "en": "Missing participant files require active permission in the original room.", "de": "Fehlende Teilnehmerdateien erfordern eine gültige Erlaubnis im ursprünglichen Raum.",
+    "es": "Los archivos del participante que faltan requieren un permiso vigente en la sala original.", "fr": "Les fichiers manquants du participant nécessitent une autorisation active dans le salon d’origine.",
+    "pt-BR": "Os arquivos ausentes do participante exigem permissão ativa na sala original.", "pl": "Brakujące pliki uczestnika wymagają aktualnej zgody w pierwotnym pokoju.",
+    "zh-CN": "缺少的参与者文件需要原房间中的有效授权。", "ja": "参加者からの不足ファイルには、元のルームでの有効な許可が必要です。", "ar": "تتطلب ملفات المشارك الناقصة إذنًا ساريًا في الغرفة الأصلية."
+  },
+  "Наблюдение источника при создании описания:": {
+    "en": "Source observation when the description was created:", "de": "Quellbeobachtung beim Erstellen der Beschreibung:",
+    "es": "Observación del origen al crear la descripción:", "fr": "Observation de la source à la création de la description :",
+    "pt-BR": "Observação da origem ao criar a descrição:", "pl": "Obserwacja źródła podczas tworzenia opisu:",
+    "zh-CN": "创建描述时对来源的观测：", "ja": "説明の作成時に観測した共有元の状態：", "ar": "ملاحظة المصدر عند إنشاء الوصف:"
+  },
+  "Обмен до запуска игры": {"en":"Exchange before starting the game","de":"Austausch vor dem Spielstart","es":"Intercambio antes de iniciar el juego","fr":"Échange avant le lancement du jeu","pt-BR":"Troca antes de iniciar o jogo","pl":"Wymiana przed uruchomieniem gry","zh-CN":"游戏启动前交换","ja":"ゲーム起動前の共有","ar":"التبادل قبل بدء اللعبة"},
+  "Самостоятельный канал обмена Steam ещё не подтверждён для этой сборки.": {"en":"A standalone Steam exchange channel has not yet been confirmed for this build.","de":"Ein eigenständiger Steam-Austauschkanal ist für diese Version noch nicht bestätigt.","es":"Todavía no se ha confirmado un canal independiente de intercambio de Steam para esta versión.","fr":"Un canal d’échange Steam autonome n’est pas encore confirmé pour cette version.","pt-BR":"Um canal independente de troca do Steam ainda não foi confirmado para esta versão.","pl":"Samodzielny kanał wymiany Steam nie został jeszcze potwierdzony dla tej wersji.","zh-CN":"此版本尚未确认独立 Steam 交换通道。","ja":"このビルドでは独立した Steam 共有経路はまだ確認されていません。","ar":"لم يتم تأكيد قناة تبادل Steam مستقلة لهذا الإصدار بعد."},
+  "Контролируемый канал проверки. Работа через Steam и вход в мир не проверены.": {"en":"Controlled test channel. Steam operation and entering a world have not been tested.","de":"Kontrollierter Testkanal. Steam-Betrieb und Weltbeitritt wurden nicht geprüft.","es":"Canal de prueba controlado. No se han probado el funcionamiento mediante Steam ni la entrada a un mundo.","fr":"Canal de test contrôlé. Le fonctionnement via Steam et l’entrée dans un monde n’ont pas été testés.","pt-BR":"Canal de teste controlado. O funcionamento pelo Steam e a entrada em um mundo não foram testados.","pl":"Kontrolowany kanał testowy. Działanie przez Steam i wejście do świata nie zostały sprawdzone.","zh-CN":"受控测试通道。尚未测试 Steam 运行和进入世界。","ja":"管理されたテスト経路です。Steam での動作とワールドへの参加は未検証です。","ar":"قناة اختبار مضبوطة. لم يتم اختبار العمل عبر Steam أو دخول العالم."},
+  "Подготовленные файлы сохраняются. Вход в мир выполняется отдельно.": {"en":"Prepared files are retained. Entering a world is a separate step.","de":"Vorbereitete Dateien bleiben erhalten. Der Weltbeitritt erfolgt separat.","es":"Los archivos preparados se conservan. La entrada a un mundo se realiza por separado.","fr":"Les fichiers préparés sont conservés. L’entrée dans un monde est une étape distincte.","pt-BR":"Os arquivos preparados são mantidos. A entrada em um mundo é uma etapa separada.","pl":"Przygotowane pliki zostają zachowane. Wejście do świata to osobny krok.","zh-CN":"已准备的文件会保留。进入世界是单独的步骤。","ja":"準備済みのファイルは保持されます。ワールドへの参加は別の操作です。","ar":"تُحفظ الملفات المجهزة. دخول العالم خطوة منفصلة."},
+  "Комната доступна": {"en":"Room available","de":"Raum verfügbar","es":"Sala disponible","fr":"Salon disponible","pt-BR":"Sala disponível","pl":"Pokój dostępny","zh-CN":"房间可用","ja":"ルームは利用可能","ar":"الغرفة متاحة"},
+  "Актуальность комнаты не подтверждена": {"en":"Room availability is not currently confirmed","de":"Aktuelle Raumverfügbarkeit nicht bestätigt","es":"La disponibilidad actual de la sala no está confirmada","fr":"La disponibilité actuelle du salon n’est pas confirmée","pt-BR":"A disponibilidade atual da sala não está confirmada","pl":"Aktualna dostępność pokoju nie jest potwierdzona","zh-CN":"尚未确认房间当前可用","ja":"ルームの現在の状態は未確認","ar":"توفر الغرفة حاليًا غير مؤكّد"},
+  "Комната закрыта": {"en":"Room closed","de":"Raum geschlossen","es":"Sala cerrada","fr":"Salon fermé","pt-BR":"Sala fechada","pl":"Pokój zamknięty","zh-CN":"房间已关闭","ja":"ルームは閉鎖済み","ar":"الغرفة مغلقة"},
+  "Передача разрешена": {"en":"Transfer permitted","de":"Übertragung erlaubt","es":"Transferencia permitida","fr":"Transfert autorisé","pt-BR":"Transferência permitida","pl":"Transfer dozwolony","zh-CN":"已允许传输","ja":"転送が許可されました","ar":"النقل مسموح"},
+  "Описание принято": {"en":"Description accepted","de":"Beschreibung angenommen","es":"Descripción aceptada","fr":"Description acceptée","pt-BR":"Descrição aceita","pl":"Opis przyjęty","zh-CN":"已接受描述","ja":"説明を受け入れました","ar":"تم قبول الوصف"},
+  "Разрешение отозвано": {"en":"Permission revoked","de":"Erlaubnis widerrufen","es":"Permiso revocado","fr":"Autorisation révoquée","pt-BR":"Permissão revogada","pl":"Zgoda cofnięta","zh-CN":"权限已撤销","ja":"許可は取り消されました","ar":"تم سحب الإذن"},
+  "Получение файлов…": {"en":"Receiving files…","de":"Dateien werden empfangen…","es":"Recibiendo archivos…","fr":"Réception des fichiers…","pt-BR":"Recebendo arquivos…","pl":"Odbieranie plików…","zh-CN":"正在接收文件…","ja":"ファイルを受信中…","ar":"جارٍ استلام الملفات…"},
+  "Файлы приняты и проверены": {"en":"Files received and verified","de":"Dateien empfangen und geprüft","es":"Archivos recibidos y verificados","fr":"Fichiers reçus et vérifiés","pt-BR":"Arquivos recebidos e verificados","pl":"Pliki odebrane i zweryfikowane","zh-CN":"文件已接收并验证","ja":"ファイルを受信し検証しました","ar":"تم استلام الملفات والتحقق منها"},
+  "Получение прервано": {"en":"Receiving interrupted","de":"Empfang unterbrochen","es":"Recepción interrumpida","fr":"Réception interrompue","pt-BR":"Recebimento interrompido","pl":"Odbieranie przerwane","zh-CN":"接收已中断","ja":"受信は中断されました","ar":"توقف الاستلام"},
+  "Получение отменено": {"en":"Receiving cancelled","de":"Empfang abgebrochen","es":"Recepción cancelada","fr":"Réception annulée","pt-BR":"Recebimento cancelado","pl":"Odbieranie anulowane","zh-CN":"接收已取消","ja":"受信はキャンセルされました","ar":"تم إلغاء الاستلام"},
+  "Получение недоступно": {"en":"Receiving unavailable","de":"Empfang nicht verfügbar","es":"Recepción no disponible","fr":"Réception indisponible","pt-BR":"Recebimento indisponível","pl":"Odbieranie niedostępne","zh-CN":"无法接收","ja":"受信できません","ar":"الاستلام غير متاح"},
+  "Получить описание": {"en":"Get description","de":"Beschreibung abrufen","es":"Obtener descripción","fr":"Obtenir la description","pt-BR":"Obter descrição","pl":"Pobierz opis","zh-CN":"获取描述","ja":"説明を取得","ar":"الحصول على الوصف"},
+  "Отозвать разрешение": {"en":"Revoke permission","de":"Erlaubnis widerrufen","es":"Revocar permiso","fr":"Révoquer l’autorisation","pt-BR":"Revogar permissão","pl":"Cofnij zgodę","zh-CN":"撤销权限","ja":"許可を取り消す","ar":"سحب الإذن"},
+  "Получить файлы": {"en":"Receive files","de":"Dateien empfangen","es":"Recibir archivos","fr":"Recevoir les fichiers","pt-BR":"Receber arquivos","pl":"Odbierz pliki","zh-CN":"接收文件","ja":"ファイルを受信","ar":"استلام الملفات"},
+  "Продолжить получение": {"en":"Resume receiving","de":"Empfang fortsetzen","es":"Reanudar recepción","fr":"Reprendre la réception","pt-BR":"Retomar recebimento","pl":"Wznów odbieranie","zh-CN":"继续接收","ja":"受信を再開","ar":"استئناف الاستلام"},
+  "Отменить получение": {"en":"Cancel receiving","de":"Empfang abbrechen","es":"Cancelar recepción","fr":"Annuler la réception","pt-BR":"Cancelar recebimento","pl":"Anuluj odbieranie","zh-CN":"取消接收","ja":"受信をキャンセル","ar":"إلغاء الاستلام"},
+  "Обновить комнаты": {"en":"Refresh rooms","de":"Räume aktualisieren","es":"Actualizar salas","fr":"Actualiser les salons","pt-BR":"Atualizar salas","pl":"Odśwież pokoje","zh-CN":"刷新房间","ja":"ルームを更新","ar":"تحديث الغرف"},
+  "Разрешить получение сборки": {"en":"Allow instance transfer","de":"Instanzübertragung erlauben","es":"Permitir transferencia de la instancia","fr":"Autoriser le transfert de l’instance","pt-BR":"Permitir transferência da instância","pl":"Zezwól na przesłanie instancji","zh-CN":"允许传输实例","ja":"インスタンスの転送を許可","ar":"السماح بنقل النسخة"},
+  "Нет подтверждённых комнат.": {"en":"No confirmed rooms.","de":"Keine bestätigten Räume.","es":"No hay salas confirmadas.","fr":"Aucun salon confirmé.","pt-BR":"Nenhuma sala confirmada.","pl":"Brak potwierdzonych pokoi.","zh-CN":"没有已确认的房间。","ja":"確認済みのルームはありません。","ar":"لا توجد غرف مؤكدة."},
+  "Участник": {"en":"Participant","de":"Teilnehmer","es":"Participante","fr":"Participant","pt-BR":"Participante","pl":"Uczestnik","zh-CN":"参与者","ja":"参加者","ar":"مشارك"},
+  "Не удалось прочитать состояние обмена.": {"en":"Could not read the exchange state.","de":"Der Austauschstatus konnte nicht gelesen werden.","es":"No se pudo leer el estado del intercambio.","fr":"Impossible de lire l’état de l’échange.","pt-BR":"Não foi possível ler o estado da troca.","pl":"Nie udało się odczytać stanu wymiany.","zh-CN":"无法读取交换状态。","ja":"共有の状態を読み取れませんでした。","ar":"تعذرت قراءة حالة التبادل."},
+  "Не удалось выполнить действие обмена.": {"en":"Could not complete the exchange action.","de":"Die Austauschaktion konnte nicht ausgeführt werden.","es":"No se pudo completar la acción de intercambio.","fr":"Impossible d’effectuer l’action d’échange.","pt-BR":"Não foi possível concluir a ação de troca.","pl":"Nie udało się wykonać operacji wymiany.","zh-CN":"无法完成交换操作。","ja":"共有操作を完了できませんでした。","ar":"تعذر إكمال إجراء التبادل."},
+  "Нет подтверждённых участников для передачи.": {"en":"No confirmed participants are available for transfer.","de":"Keine bestätigten Teilnehmer für die Übertragung verfügbar.","es":"No hay participantes confirmados para la transferencia.","fr":"Aucun participant confirmé pour le transfert.","pt-BR":"Nenhum participante confirmado disponível para transferência.","pl":"Brak potwierdzonych uczestników do przesyłania.","zh-CN":"没有可供传输的已确认参与者。","ja":"転送できる確認済みの参加者はいません。","ar":"لا يوجد مشاركون مؤكّدون للنقل."},
+  "Проверить файлы для передачи": {"en":"Review files to transfer","de":"Zu übertragende Dateien prüfen","es":"Revisar archivos para transferir","fr":"Vérifier les fichiers à transférer","pt-BR":"Revisar arquivos para transferir","pl":"Sprawdź pliki do przesłania","zh-CN":"检查要传输的文件","ja":"転送するファイルを確認","ar":"مراجعة الملفات المراد نقلها"},
+  "Отметь только файлы, которые разрешаешь передать этому участнику.": {"en":"Select only the files you permit this participant to receive.","de":"Wähle nur Dateien, die dieser Teilnehmer erhalten darf.","es":"Selecciona solo los archivos que permites recibir a este participante.","fr":"Sélectionnez uniquement les fichiers que ce participant est autorisé à recevoir.","pt-BR":"Selecione apenas os arquivos que este participante pode receber.","pl":"Zaznacz tylko pliki, które ten uczestnik może otrzymać.","zh-CN":"仅选择允许此参与者接收的文件。","ja":"この参加者に受信を許可するファイルだけを選択してください。","ar":"حدّد فقط الملفات التي تسمح لهذا المشارك باستلامها."},
+  "Разрешить передачу выбранных файлов": {"en":"Allow selected file transfer","de":"Übertragung ausgewählter Dateien erlauben","es":"Permitir transferencia de archivos seleccionados","fr":"Autoriser le transfert des fichiers sélectionnés","pt-BR":"Permitir transferência dos arquivos selecionados","pl":"Zezwól na przesłanie wybranych plików","zh-CN":"允许传输所选文件","ja":"選択したファイルの転送を許可","ar":"السماح بنقل الملفات المحددة"},
+  "Разрешаю получение новых исполняемых файлов из этого описания.": {"en":"I allow receiving new executable files from this description.","de":"Ich erlaube den Empfang neuer ausführbarer Dateien aus dieser Beschreibung.","es":"Permito recibir nuevos archivos ejecutables de esta descripción.","fr":"J’autorise la réception de nouveaux fichiers exécutables de cette description.","pt-BR":"Permito receber novos arquivos executáveis desta descrição.","pl":"Zezwalam na odbiór nowych plików wykonywalnych z tego opisu.","zh-CN":"我允许接收此描述中的新可执行文件。","ja":"この説明に含まれる新しい実行可能ファイルの受信を許可します。","ar":"أسمح باستلام ملفات تنفيذية جديدة من هذا الوصف."},
+  "Разрешаю загрузку недостающих файлов из разрешённого каталога.": {"en":"I allow downloading missing files from the permitted catalogue.","de":"Ich erlaube das Herunterladen fehlender Dateien aus dem zugelassenen Katalog.","es":"Permito descargar los archivos que faltan del catálogo autorizado.","fr":"J’autorise le téléchargement des fichiers manquants depuis le catalogue autorisé.","pt-BR":"Permito baixar os arquivos ausentes do catálogo autorizado.","pl":"Zezwalam na pobieranie brakujących plików z dozwolonego katalogu.","zh-CN":"我允许从获准的目录下载缺少的文件。","ja":"許可されたカタログから不足しているファイルをダウンロードすることを許可します。","ar":"أسمح بتنزيل الملفات الناقصة من الكتالوج المسموح."},
+  "Самодельные файлы доступны только при действующем разрешении хозяина.": {"en":"Custom files are available only with the host’s active permission.","de":"Eigene Dateien sind nur mit gültiger Erlaubnis des Gastgebers verfügbar.","es":"Los archivos personalizados solo están disponibles con un permiso vigente del anfitrión.","fr":"Les fichiers personnalisés nécessitent une autorisation active de l’hôte.","pt-BR":"Arquivos personalizados só estão disponíveis com a permissão ativa do anfitrião.","pl":"Własne pliki są dostępne tylko za aktualną zgodą gospodarza.","zh-CN":"自定义文件仅在主机有效授权下可用。","ja":"独自のファイルはホストの許可が有効な間だけ受信できます。","ar":"الملفات المخصصة متاحة فقط بإذن سارٍ من المضيف."},
+  "Принять описание и получить файлы": {"en":"Accept description and receive files","de":"Beschreibung annehmen und Dateien empfangen","es":"Aceptar descripción y recibir archivos","fr":"Accepter la description et recevoir les fichiers","pt-BR":"Aceitar descrição e receber arquivos","pl":"Przyjmij opis i odbierz pliki","zh-CN":"接受描述并接收文件","ja":"説明を受け入れてファイルを受信","ar":"قبول الوصف واستلام الملفات"},
+  "Подготовка использует уже принятые и проверенные файлы. Исходная сборка сохраняется.": {"en":"Preparation uses files already received and verified. The original instance is retained.","de":"Die Vorbereitung nutzt bereits empfangene und geprüfte Dateien. Die ursprüngliche Instanz bleibt erhalten.","es":"La preparación utiliza archivos ya recibidos y verificados. La instancia original se conserva.","fr":"La préparation utilise les fichiers déjà reçus et vérifiés. L’instance d’origine est conservée.","pt-BR":"A preparação usa arquivos já recebidos e verificados. A instância original é mantida.","pl":"Przygotowanie używa odebranych i zweryfikowanych plików. Oryginalna instancja zostaje zachowana.","zh-CN":"准备过程使用已接收并验证的文件。原始实例会保留。","ja":"受信・検証済みのファイルを使って準備します。元のインスタンスは保持されます。","ar":"يستخدم التجهيز الملفات المستلمة والمتحقق منها. تُحفظ النسخة الأصلية."},
+  "Выбранная комната или её описание изменились. Обнови список.": {"en":"The selected room or its description changed. Refresh the list.","de":"Der ausgewählte Raum oder seine Beschreibung hat sich geändert. Aktualisiere die Liste.","es":"La sala seleccionada o su descripción han cambiado. Actualiza la lista.","fr":"Le salon sélectionné ou sa description a changé. Actualisez la liste.","pt-BR":"A sala selecionada ou sua descrição mudou. Atualize a lista.","pl":"Wybrany pokój lub jego opis zmienił się. Odśwież listę.","zh-CN":"所选房间或其描述已更改。请刷新列表。","ja":"選択したルームまたは説明が変更されました。一覧を更新してください。","ar":"تغيّرت الغرفة المحددة أو وصفها. حدّث القائمة."},
+  "Описание запрошено. Полученные сведения появятся в этой панели.": {"en":"Description requested. Received details will appear in this panel.","de":"Beschreibung angefordert. Empfangene Details erscheinen in diesem Bereich.","es":"Descripción solicitada. La información recibida aparecerá en este panel.","fr":"Description demandée. Les informations reçues apparaîtront dans ce panneau.","pt-BR":"Descrição solicitada. Os detalhes recebidos aparecerão neste painel.","pl":"Poproszono o opis. Otrzymane dane pojawią się w tym panelu.","zh-CN":"已请求描述。收到的详情将显示在此面板中。","ja":"説明を要求しました。受信した情報はこのパネルに表示されます。","ar":"تم طلب الوصف. ستظهر التفاصيل المستلمة في هذه اللوحة."},
   "Текущий состав совпадает": {
     "en": "Current contents match", "de": "Aktuelle Inhalte stimmen überein", "es": "El contenido actual coincide",
     "fr": "Le contenu actuel correspond", "pt-BR": "O conteúdo atual coincide", "pl": "Bieżąca zawartość jest zgodna",

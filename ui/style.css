@@ -612,6 +612,23 @@ small,
 .profile-panels .side-panel .actions { align-items: stretch; }
 .profile-panels .side-panel .actions > .btn { flex: 1 1 0; min-width: 0; white-space: normal; }
 .friends-panels > .friends-join { grid-column: 1 / -1; }
+.room-exchange-root { grid-column: 1 / -1; min-width: 0; }
+.room-exchange { min-width: 0; }
+.room-exchange-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; list-style: none; padding: 0; margin: 16px 0 0; }
+.room-exchange-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.room-exchange-card > strong { display: block; }
+.room-exchange-card > p { margin: 8px 0; }
+.room-exchange .actions, .room-exchange-form .actions { flex-wrap: wrap; }
+.room-exchange .btn, .room-exchange-form .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: start; }
+.room-exchange-form { min-width: 0; overflow-wrap: anywhere; }
+.room-exchange-form .field { width: 100%; min-width: 0; min-height: 44px; }
+.room-exchange-consent { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.room-exchange-consent input { flex: 0 0 var(--checkbox-size); margin-top: 3px; accent-color: var(--lime); }
+.room-exchange-consent span { min-width: 0; }
+@media (max-width: 760px) {
+  .room-exchange-list { grid-template-columns: minmax(0, 1fr); }
+  .room-exchange .actions > .btn, .room-exchange-form .actions > .btn { width: 100%; }
+}
 .run-snapshots { margin-bottom: 20px; }
 .run-snapshot-heading, .run-snapshot-heading > div:first-child {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;

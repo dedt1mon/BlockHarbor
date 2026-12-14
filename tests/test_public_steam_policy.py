@@ -2,7 +2,7 @@
 
 import unittest
 
-from tools.public_steam_policy import verify_public_runtime
+from tools.public_steam_policy import STEAM_ROOM_RUNTIME_FILES, verify_public_runtime
 
 
 class PublicSteamPolicyTests(unittest.TestCase):
@@ -32,3 +32,19 @@ class PublicSteamPolicyTests(unittest.TestCase):
         result = verify_public_runtime(["main.py"])
         self.assertEqual(result["steamComponent"], "none")
         self.assertIsNone(result["appId"])
+
+    def test_only_complete_exact_development_room_component_is_allowed(self):
+        names = ["main.py", "launcher/e4steam_catalog.json", *sorted(STEAM_ROOM_RUNTIME_FILES)]
+        result = verify_public_runtime(names, profile="development")
+        self.assertEqual(result["nativeHelper"], "steam-room-development-480")
+        self.assertEqual(result["twoClientAcceptance"], "NOT_RUN")
+        with self.assertRaises(ValueError):
+            verify_public_runtime(names)
+        for member in STEAM_ROOM_RUNTIME_FILES:
+            with self.subTest(member=member), self.assertRaises(ValueError):
+                verify_public_runtime([name for name in names if name != member], profile="development")
+        for bad in (names + [names[-1]], names + ["bundled/steam-room/windows-x64/extra.dll"],
+                    [name.upper() if name in STEAM_ROOM_RUNTIME_FILES else name for name in names],
+                    names + ["runtime/steam_api64.dll"]):
+            with self.subTest(names=bad), self.assertRaises(ValueError):
+                verify_public_runtime(bad, profile="development")

@@ -24,7 +24,8 @@ from build_native_window import build_native_window
 from prepare_neoforge_bundle import prepare as prepare_neoforge_bundle, verify_staged
 from windows_signing import Signer
 from windows_payload import read_payload
-from public_steam_policy import verify_public_runtime
+from public_steam_policy import development_steam_member, verify_public_runtime
+from verify_steam_room_runtime import validate_bundle as validate_steam_room_bundle
 from product_identity import make_identity, source_identity, write_go_identity, write_metadata
 
 TOOLS = Path(__file__).resolve().parent
@@ -156,6 +157,8 @@ def pack_program(stage, target, *, identity=None):
     """Append the compressed runtime and application as one verified PE overlay."""
     identity = identity or make_identity("stable")
     write_metadata(stage, identity)
+    if identity.profile.development:
+        validate_steam_room_bundle(PROJECT)
     # Do not publish an EXE which silently returns to the unavailable upstream
     # Maven servers because a pinned installer/library/source object was omitted.
     verify_staged(stage)
@@ -163,6 +166,8 @@ def pack_program(stage, target, *, identity=None):
     for base in (stage, PROJECT):
         for path in base.rglob("*"):
             rel = path.relative_to(base)
+            if development_steam_member(rel.as_posix()) and not identity.profile.development:
+                continue
             # A development smoke test may unpack a bundle beside the source.
             # Release bytes always come from the verified, freshly staged copy.
             if (base == PROJECT and len(rel.parts) > 1
@@ -194,7 +199,7 @@ def pack_program(stage, target, *, identity=None):
                         or (len(rel.parts) == 1 and rel.name in ROOT_DOCUMENTS)):
                     continue
             files.append((rel.as_posix(), path))
-    verify_public_runtime(name for name, _ in files)
+    verify_public_runtime((name for name, _ in files), profile=identity.profile.name)
     with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryFile() as packed:
         source = Path(temporary) / "BlockHarbor-development.zip"
         with ZipFile(source, "w") as archive:

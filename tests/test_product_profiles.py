@@ -142,7 +142,8 @@ class ProductIdentityTests(unittest.TestCase):
         (stage / "BlockHarbor.exe").write_bytes(native_header())
         identity = product.make_identity("development", COMMIT)
         target = self.root / "development.exe"
-        with patch.object(build_windows, "PROJECT", project), patch.object(build_windows, "verify_staged"):
+        with (patch.object(build_windows, "PROJECT", project), patch.object(build_windows, "verify_staged"),
+              patch.object(build_windows, "validate_steam_room_bundle")):
             build_windows.pack_program(stage, target, identity=identity)
         self.assertEqual(packaging.read_packaged_identity(target), identity)
         self.assertEqual(product.decode_identity(local_identity.read_bytes()), product.make_identity("stable"))

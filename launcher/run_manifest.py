@@ -14,6 +14,7 @@ import json
 import os
 import re
 import stat
+import tempfile
 import time
 import unicodedata
 import zipfile
@@ -608,6 +609,163 @@ def _publish(root, storage, objects, manifests, staged, snapshot, temporary):
             _ordinary(manifests, directory=True)
             _ordinary(destination, missing=True, private=True)
             os.replace(prepared, destination)
+
+
+def import_verified_object(root, manifest, entry, *, read_object, check=lambda: None):
+    """Retain one complete authorized object without publishing its recipe.
+
+    A cancelled or disconnected receive can reuse these verified bytes later.
+    The manifest must itself be supported and the entry an exact member. This
+    does not create a run, a profile, a ready target or a manifest document.
+    """
+    from . import run_materialize
+
+    value = validate_manifest(manifest)
+    entry = _file(entry)
+    if not run_materialize.capability(value)["supported"] or entry not in value["files"]:
+        raise _error("файл не входит в подтверждённый рецепт получения.")
+    if not callable(read_object) or not callable(check):
+        raise _error("не подтверждён источник полученного файла.")
+    root = _root(root)
+    root_info = _ordinary(root, directory=True)
+    storage = storage_directory(root, create=True)
+    storage_info = _ordinary(storage, directory=True)
+    objects = _object_directory(root, create=True)
+    object_info = _ordinary(objects, directory=True)
+    manifests = _directory(storage, "manifests", create=True)
+    manifest_info = _ordinary(manifests, directory=True)
+
+    def bound():
+        lifecycle.check()
+        check()
+        for path, before in ((root, root_info), (storage, storage_info), (objects, object_info), (manifests, manifest_info)):
+            if not os.path.samestat(before, _ordinary(path, directory=True)):
+                raise _error("папка кэша получения изменилась.")
+
+    bound()
+    destination = objects / entry["sha256"]
+    if _ordinary(destination, missing=True, private=True) is not None:
+        _verify(destination, entry, private=True)
+        bound()
+        return
+    temporary = Path(tempfile.mkdtemp(prefix="room-object-", dir=storage))
+    temporary_info = _ordinary(temporary, directory=True)
+    copied = temporary / entry["sha256"]
+    owned = None
+    published = False
+    try:
+        _copy_verified_entry(entry, copied, lambda output: read_object(entry, output), preserve_on_error=True)
+        owned = _ordinary(copied, private=True)
+        _verify(copied, entry, private=True)
+        bound()
+        with _publication_lock(storage):
+            bound()
+            if not os.path.samestat(temporary_info, _ordinary(temporary, directory=True)):
+                raise _error("папка полученного файла изменилась.")
+            retained = _retained(objects)
+            documents = _retained(manifests, manifests=True)
+            if entry["sha256"] in retained:
+                _verify(destination, entry, private=True)
+                return
+            if (len(retained) >= MAX_OBJECTS
+                    or sum(retained.values()) + sum(documents.values()) + entry["size"] > MAX_STORED_BYTES):
+                raise _error("достигнут лимит хранения снимков. Предыдущие снимки сохранены.")
+            if not os.path.samestat(owned, _ordinary(copied, private=True)):
+                raise _error("полученный файл был заменён.")
+            with lifecycle.guard():
+                bound()
+                if _ordinary(destination, missing=True, private=True) is not None:
+                    _verify(destination, entry, private=True)
+                else:
+                    os.replace(copied, destination)
+                    published = True
+    finally:
+        try:
+            if (published and os.path.samestat(storage_info, _ordinary(storage, directory=True))
+                    and os.path.samestat(temporary_info, _ordinary(temporary, directory=True))):
+                # Successful rename consumed our candidate. Any remaining
+                # file is ambiguous; even a same-inode Windows path stamp
+                # cannot rule out a write with restored mtime. Preserve it.
+                temporary.rmdir()
+        except (OSError, ValueError):
+            pass
+
+
+def import_verified(root, manifest, *, read_object, check=lambda: None):
+    """Store a permitted recipe and verified objects, never a local-run record.
+
+    The room service owns peer/offer permission and durable receive intent. This
+    narrow storage boundary grants none of those permissions: it accepts only a
+    supported canonical input recipe, calls the supplied reader for its exact
+    entries, independently rehashes new files and uses the existing bounded CAS
+    publication lock. Existing corrupt objects are errors, never overwritten.
+    ``check`` can revoke the containing operation before publication. A later
+    cancellation may retain verified cache bytes, but cannot create a profile.
+    """
+    from types import SimpleNamespace
+    from . import run_materialize
+
+    lifecycle.check()
+    value = validate_manifest(manifest)
+    if not run_materialize.capability(value)["supported"]:
+        raise _error("этот рецепт нельзя сохранить для подготовки сборки.")
+    if not callable(read_object) or not callable(check):
+        raise _error("не подтверждён источник полученных файлов.")
+    root = _root(root)
+    storage = storage_directory(root, create=True)
+    objects = _object_directory(root, create=True)
+    manifests = _directory(storage, "manifests", create=True)
+    parent = _ordinary(storage, directory=True)
+    namespace_info = [(path, _ordinary(path, directory=True)) for path in (root, objects, manifests)]
+    temporary = Path(tempfile.mkdtemp(prefix="room-import-", dir=storage))
+    owned_directory = _ordinary(temporary, directory=True)
+    owned = {}
+    staged = []
+    raw = _canonical(value)
+    snapshot = SimpleNamespace(snapshot_id=hashlib.sha256(raw).hexdigest(), _raw=raw)
+    published = False
+    try:
+        check()
+        unique = {entry["sha256"]: entry for entry in value["files"]}
+        for digest, entry in unique.items():
+            lifecycle.check()
+            check()
+            if (not os.path.samestat(parent, _ordinary(storage, directory=True))
+                    or not os.path.samestat(owned_directory, _ordinary(temporary, directory=True))):
+                raise _error("папка получаемого рецепта изменилась.")
+            destination = objects / digest
+            if _ordinary(destination, missing=True, private=True) is not None:
+                _verify(destination, entry, private=True)
+                continue
+            copied = temporary / digest
+            _copy_verified_entry(entry, copied, lambda output, selected=entry: read_object(selected, output), preserve_on_error=True)
+            owned[copied] = _ordinary(copied, private=True)
+            # Do not let a caller's claimed return hashes certify other bytes.
+            _verify(copied, entry, private=True)
+            staged.append((copied, entry))
+        check()
+        if (not os.path.samestat(parent, _ordinary(storage, directory=True))
+                or not os.path.samestat(owned_directory, _ordinary(temporary, directory=True))):
+            raise _error("папка получаемого рецепта изменилась.")
+        if any(not os.path.samestat(before, _ordinary(path, directory=True)) for path, before in namespace_info):
+            raise _error("папка кэша получения изменилась.")
+        _publish(root, storage, objects, manifests, staged, snapshot, temporary)
+        published = True
+        # A canonical manifest without a local process association is only a
+        # retained recipe. RunSnapshots still requires its separate authority.
+        return snapshot.snapshot_id
+    finally:
+        # Never recursively remove a substituted directory or an unknown file.
+        try:
+            if (published and os.path.samestat(parent, _ordinary(storage, directory=True))
+                    and os.path.samestat(owned_directory, _ordinary(temporary, directory=True))):
+                # All ordinary new candidates were consumed by publication.
+                # A raced existing CAS object or foreign replacement can leave
+                # a nonempty directory. Keep those bytes rather than unlinking
+                # on the basis of Windows path timestamps alone.
+                temporary.rmdir()
+        except (OSError, ValueError):
+            pass
 
 
 @dataclass(frozen=True)

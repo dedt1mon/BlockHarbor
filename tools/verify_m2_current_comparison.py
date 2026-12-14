@@ -118,6 +118,50 @@ def _poll(service, prepared, expected, *, timeout=40):
     raise AssertionError("Current readers did not reach expected comparison: " + json.dumps(last, sort_keys=True))
 
 
+def _coherent_current(service, prepared, expected):
+    """Keep the phase snapshot and comparison from one successful poll attempt.
+
+    These are independently checked reads, not a promise that a later state()
+    remains complete while auxiliary producers publish their next heartbeat.
+    Both readiness conditions share the existing M1 poll's single deadline.
+    """
+    latest = {"state": None, "comparison": None}
+
+    def ready(state):
+        latest["state"] = state
+        latest["comparison"] = _compare(service, prepared)
+        if latest["comparison"].get("components") != expected:
+            return False
+        _checked(latest["comparison"], expected)
+        return all(m1._matches(m1._item(state, p), p["phases"][-1]) for p in prepared)
+
+    try:
+        state = m1._poll(service, prepared, ready, timeout=40)
+    except AssertionError as error:
+        # Preserve the last reads; diagnostics must not poll again or turn a
+        # transient/invalid observation into different evidence after failure.
+        raise AssertionError(str(error) + "\nLast current checkpoint: " +
+                             json.dumps(latest, sort_keys=True)) from error
+    return state, latest["comparison"]
+
+
+def _assert_distinct_identities(state, prepared):
+    first = [m1._item(state, p) for p in prepared]
+    _require(all(item["composition"]["status"] == "complete" for item in first)
+             and len({item["composition"]["digest"] for item in first}) == 2
+             and len({item["worldSessionId"] for item in first}) == 2,
+             "Local identities must differ while content components match\nAccepted public state: " +
+             json.dumps(state, sort_keys=True))
+    return first
+
+
+def _assert_reopened_identities(reopened, prepared, first):
+    _require(all(m1._item(reopened, p)["worldSessionId"] != old["worldSessionId"]
+                 for p, old in zip(prepared, first)),
+             "Reopened worlds reused their original local identity\nAccepted public state: " +
+             json.dumps(reopened, sort_keys=True))
+
+
 def _drive(prepared):
     _require(len(prepared) == 2 and len({p["active"]["runId"] for p in prepared}) == 2
              and len({p["active"]["profile"] for p in prepared}) == 2
@@ -127,13 +171,9 @@ def _drive(prepared):
     service = worlds.WorldObservations(prepared[0]["stateRoot"])
     equal = {"execution": "unknown", **dict.fromkeys(COMPONENTS, "exact")}
     unavailable = dict.fromkeys(comparison.COMPONENTS, "unavailable")
-    timeline = [{"phase": "same-content", "comparison": _poll(service, prepared, equal)}]
-    state = service.state(_active(prepared))
-    first = [m1._item(state, p) for p in prepared]
-    _require(all(item["composition"]["status"] == "complete" for item in first)
-             and len({item["composition"]["digest"] for item in first}) == 2
-             and len({item["worldSessionId"] for item in first}) == 2,
-             "Local identities must differ while content components match")
+    state, current = _coherent_current(service, prepared, equal)
+    timeline = [{"phase": "same-content", "comparison": current}]
+    first = _assert_distinct_identities(state, prepared)
     source_ids = [p["revision"]["modInputs"]["snapshotId"] for p in prepared]
     _require(len(set(source_ids)) == 1, "Two consumers must start with identical captured selected inputs")
     restarted = worlds.WorldObservations(prepared[0]["stateRoot"])
@@ -181,10 +221,9 @@ def _drive(prepared):
     timeline.append({"phase": "both-worlds-closed", "comparison": _poll(service, prepared, unavailable)})
     _advance(left, 7)
     _advance(prepared[1], 7)
-    timeline.append({"phase": "reopened-equal-content", "comparison": _poll(service, prepared, equal)})
-    reopened = service.state(_active(prepared))
-    _require(all(m1._item(reopened, p)["worldSessionId"] != old["worldSessionId"]
-                 for p, old in zip(prepared, first)), "Reopened worlds reused their original local identity")
+    reopened, current = _coherent_current(service, prepared, equal)
+    timeline.append({"phase": "reopened-equal-content", "comparison": current})
+    _assert_reopened_identities(reopened, prepared, first)
     for p in prepared:
         m1._write(p["root"] / "m1-ack-7.json", {"schema": 1, "index": 7, "phase": m1.PHASES[6]})
     for p in prepared:

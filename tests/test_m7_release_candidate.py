@@ -33,7 +33,8 @@ def installer_resource(language, descriptions, *, version="3.0.0", product_name=
     pairs = [(value, codepages.get(value, 1252)) for value in descriptions]
     translation = version_block("Translation", b"".join(struct.pack("<HH", *pair) for pair in pairs))
     major, minor, patch_number = map(int, version.split("."))
-    fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, (major << 16) | minor, patch_number << 16,
+    # makensis 3.13 leaves dwStrucVersion zero in each localized RT_VERSION.
+    fixed = struct.pack("<13I", 0xFEEF04BD, 0, (major << 16) | minor, patch_number << 16,
                         (major << 16) | minor, patch_number << 16, 0x3F, 0, 0x40004, 1, 0, 0, 0)
     return version_block("VS_VERSION_INFO", fixed, children=[
         version_block("StringFileInfo", children=[table]),
@@ -174,6 +175,26 @@ class ReleaseCandidateTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Native"):
                         self.verify()
                 self.assert_no_manifest()
+
+    def test_nsis_and_portable_fixed_resource_headers_are_checked_separately(self):
+        def read(path, installer, word, value):
+            rows = self.resources(path)
+            name, language, raw = rows[-1]
+            fixed = candidate.verify_installer_languages.parse_version_block(raw)["value"]
+            changed = bytearray(raw)
+            struct.pack_into("<I", changed, raw.index(fixed) + word * 4, value)
+            rows[-1] = (name, language, bytes(changed))
+            with patch.object(candidate.verify_installer_languages, "read_version_resources", return_value=rows):
+                return candidate._native_versions(path, installer=installer)
+
+        for structure in (0, 0x10000):
+            self.assertEqual(read(self.setup, True, 1, structure)["resources"], 10)
+        with self.assertRaisesRegex(ValueError, "Native fixed"):
+            read(self.portable, False, 1, 0)
+        for path, installer in ((self.setup, True), (self.portable, False)):
+            for word, value in ((0, 0), (1, 0x20000), (2, 2 << 16), (3, 1), (4, 2 << 16), (5, 1)):
+                with self.subTest(installer=installer, word=word), self.assertRaisesRegex(ValueError, "Native fixed"):
+                    read(path, installer, word, value)
 
     def test_missing_language_and_old_portable_fixed_version_are_rejected(self):
         with patch.object(candidate.verify_installer_languages, "read_version_resources",

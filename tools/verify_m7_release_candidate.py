@@ -231,8 +231,11 @@ def _native_versions(path, *, installer):
                  and block["length"] == len(raw) and len(block["value"]) == 52,
                  "Invalid native version-resource root")
         fixed = struct.unpack("<13I", block["value"])
-        _require(fixed[:2] == (0xFEEF04BD, 0x10000) and fixed[2:4] == numeric
-                 and fixed[4:6] == numeric,
+        # NSIS 3.13 writes zero for dwStrucVersion. The Go launcher always
+        # writes 1.0. This field is independent of both 64-bit version pairs.
+        _require(fixed[0] == 0xFEEF04BD and (fixed[1] == 0x10000 or (installer and fixed[1] == 0)),
+                 "Native fixed version-resource header is invalid")
+        _require(fixed[2:4] == numeric and fixed[4:6] == numeric,
                  "Native fixed file/product version differs from 3.0.0")
         tables = block["children"]["StringFileInfo"]["children"]
         _require(len(tables) == 1, "Ambiguous native version string table")

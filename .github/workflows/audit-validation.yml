@@ -670,7 +670,8 @@ jobs:
           $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
           python tools/build_installer.py --profile stable --launcher $candidatePortable --output $candidateSetup --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
           if ($LASTEXITCODE -ne 0) { throw 'Ordinary M7 stable candidate build failed' }
-          python -u tools/smoke_windows_m7_upgrade.py --setup $candidateSetup --portable $candidatePortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --download-stable-setup --output artifacts/windows-m7-upgrade/report.json
+          # Development already downloaded this installer. M7 verifies its pin again before each use.
+          python -u tools/smoke_windows_m7_upgrade.py --setup $candidateSetup --portable $candidatePortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --output artifacts/windows-m7-upgrade/report.json
           if ($LASTEXITCODE -ne 0) { throw 'Stable 2.7.14 to 3.0.0 migration and retained-data checks failed' }
           python -u tools/verify_m7_release_candidate.py --directory $candidate --version $version --build-id $buildId --migration-report artifacts/windows-m7-upgrade/report.json --output artifacts/m7-release-candidate/report.json
           if ($LASTEXITCODE -ne 0) { throw 'M7 candidate identity, version and update manifest checks failed' }

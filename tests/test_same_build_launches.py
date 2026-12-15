@@ -52,9 +52,13 @@ class SameBuildIntegrationTests(unittest.TestCase):
                 patch.object(execution_lifecycle, "begin", side_effect=AssertionError("A Python stand-in must not prepare a JVM")) as factory, \
                 patch.object(TcpRooms, "register", side_effect=AssertionError("No fabricated Minecraft world observer")) as observer:
             self.assertIs(product.room_features_enabled(), True)
-            report = run_scenario(Path(tmp), timeout=45)
-            records = [run_snapshots._read_record(Path(tmp) / "data", path.stem)
-                       for path in run_manifest.run_directory(Path(tmp) / "data").glob("*.json")]
+            # Windows TEMP can use an 8.3 alias. Use the same canonical parent
+            # as run_scenario, leaving the data directory itself checked.
+            root = Path(tmp).resolve(strict=True)
+            data = root / "data"
+            report = run_scenario(root, timeout=45)
+            records = [run_snapshots._read_record(data, path.stem)
+                       for path in run_manifest.run_directory(data).glob("*.json")]
             self.assertEqual(len(records), 5)
             self.assertEqual(sorted(row["slot"] for row in records), [0, 0, 1, 1, 2])
             self.assertEqual({row["process"]["pid"] for row in records}, {row["pid"] for row in report["processes"]})

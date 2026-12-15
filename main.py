@@ -3274,7 +3274,7 @@ class App:
                     if join_service is not None and "join_context" not in launch_options:
                         raise ValueError("Выбранный запуск не поддерживает подтверждённый вход через Steam.")
                 else:
-                    # Stable retains its existing launch/stand-in contract.
+                    # Legacy/source profiles retain their existing launch contract.
                     record = game._record(folder)
                     loader_version = record.get("loader_version") if (
                         record.get("id") == installed

@@ -126,6 +126,14 @@ class FullUninstallTransitionTests(unittest.TestCase):
             for link in shortcuts:
                 link.write_bytes(b"owned shortcut fixture")
             catalog = read_catalog(profile=profile.name)["ru"]
+            version = "2.7.14" if profile == smoke.STABLE else "3.0.0"
+            registration = {
+                profile.app_registry_key: {"InstallLocation": (str(folder), 1)},
+                profile.uninstall_registry_key: {"InstallLocation": (str(folder), 1),
+                                                  "DisplayVersion": (version, 1),
+                                                  "DisplayName": (profile.display_name, 1)},
+            }
+            registration_reads = []
             state = {"page": "choices", "pending": False, "polls": 0, "closed": False, "removed": False}
             process = Mock(returncode=0)
             process.poll.side_effect = lambda: 0 if state["closed"] else None
@@ -173,22 +181,28 @@ class FullUninstallTransitionTests(unittest.TestCase):
             native.user.GetDlgItem.return_value = 11
             native.user.IsWindowVisible.return_value = True
             native.user.IsWindowEnabled.side_effect = lambda _button: state["page"] == "finish"
+
+            def registered(selected):
+                self.assertEqual(selected, profile)
+                registration_reads.append((state["page"], state["removed"]))
+                return {} if state["removed"] else registration
+
             with patch.object(smoke.subprocess, "Popen", return_value=process), \
-                    patch.object(smoke, "verify_registration"), \
-                    patch.object(smoke, "registered", side_effect=lambda _profile: {} if state["removed"] else {"owned": True}), \
+                    patch.object(smoke, "registered", side_effect=registered), \
                     patch.object(smoke, "menu_shortcut", return_value=shortcuts[0]), \
                     patch.object(smoke, "desktop_shortcut", return_value=shortcuts[1]), \
                     patch.object(smoke, "kill_owned"), \
                     patch.object(smoke.time, "sleep"):
                 if leave_data:
                     with self.assertRaisesRegex(AssertionError, "left its owned data root"):
-                        smoke.full_uninstall(native, folder, profile, data, ownership)
+                        smoke.full_uninstall(native, folder, profile, data, ownership, version=version)
                     self.assertFalse(state["closed"], "Failed data-removal assertion must not click Finish")
                 else:
-                    smoke.full_uninstall(native, folder, profile, data, ownership)
+                    smoke.full_uninstall(native, folder, profile, data, ownership, version=version)
                     self.assertTrue(state["closed"])
                     self.assertFalse(data.exists())
                 self.assertEqual(state["polls"], 4, "Must pass the stale confirmation and disabled finish states")
+                self.assertEqual(registration_reads[:2], [("choices", False), ("confirmation", False)])
 
     def test_stale_confirmation_is_not_finished_for_either_product_or_cleanup_result(self):
         for profile in (smoke.STABLE, smoke.DEVELOPMENT):
@@ -198,6 +212,52 @@ class FullUninstallTransitionTests(unittest.TestCase):
 
     def test_true_finish_page_does_not_replace_actual_data_removal_assertion(self):
         self.exercise(smoke.DEVELOPMENT, "RemoteRetainedBody", leave_data=True)
+
+    def test_wrong_product_version_blocks_launch_or_destructive_confirmation(self):
+        for profile, expected, wrong in ((smoke.STABLE, "2.7.14", "3.0.0"),
+                                         (smoke.DEVELOPMENT, "3.0.0", "2.7.14")):
+            for at_confirmation in (False, True):
+                with self.subTest(profile=profile.name, at_confirmation=at_confirmation), \
+                        tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    folder, data = root / "installed", root / profile.data_directory
+                    folder.mkdir()
+                    executable = folder / "BlockHarbor.exe"
+                    executable.write_bytes(b"owned application fixture")
+                    ownership = smoke.prepare_data(data)
+
+                    def registration(version):
+                        return {profile.app_registry_key: {"InstallLocation": (str(folder), 1)},
+                                profile.uninstall_registry_key: {"InstallLocation": (str(folder), 1),
+                                                                  "DisplayVersion": (version, 1),
+                                                                  "DisplayName": (profile.display_name, 1)}}
+
+                    values = [registration(expected), registration(wrong)] if at_confirmation else [registration(wrong)]
+                    process = Mock()
+                    process.poll.return_value = None
+                    native = Mock()
+                    native.windows.return_value = [10]
+                    native.control.return_value = 20
+                    native.send.return_value = 1
+                    native.user.GetDlgItem.return_value = 11
+                    with patch.object(smoke, "registered", side_effect=values) as registered, \
+                            patch.object(smoke.subprocess, "Popen", return_value=process) as spawn, \
+                            patch.object(smoke, "wait_for_uninstall_finish") as finish, \
+                            patch.object(smoke, "kill_owned") as kill:
+                        with self.assertRaisesRegex(AssertionError, "Wrong installed numeric version"):
+                            smoke.full_uninstall(native, folder, profile, data, ownership, version=expected)
+                        if at_confirmation:
+                            spawn.assert_called_once()
+                            native.click.assert_called_once_with(11)
+                            kill.assert_called_once_with(process)
+                        else:
+                            spawn.assert_not_called()
+                            native.click.assert_not_called()
+                            kill.assert_not_called()
+                        self.assertEqual(registered.call_count, 2 if at_confirmation else 1)
+                        finish.assert_not_called()
+                    smoke.require_owned_data(data, ownership)
+                    self.assertEqual(executable.read_bytes(), b"owned application fixture")
 
 
 class PinnedStableInputTests(unittest.TestCase):

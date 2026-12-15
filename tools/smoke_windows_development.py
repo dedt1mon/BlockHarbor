@@ -452,9 +452,9 @@ def wait_for_uninstall_finish(native, process, timer, profile):
     return timer.wait(find, "Owned full-uninstall finish page did not appear", 45)
 
 
-def full_uninstall(native, folder, profile, data, ownership):
+def full_uninstall(native, folder, profile, data, ownership, *, version):
     require_owned_data(data, ownership)
-    verify_registration(profile, folder, STABLE_VERSION)
+    verify_registration(profile, folder, version)
     process = subprocess.Popen(subprocess.list2cmdline([str(folder / "Uninstall.exe")]) + " _?=" + str(folder),
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     timer = Deadline(150)
@@ -473,7 +473,7 @@ def full_uninstall(native, folder, profile, data, ownership):
         native.click(native.user.GetDlgItem(window, 1))
         window = page_with("ВСЕ локальные данные")
         require_owned_data(data, ownership)
-        verify_registration(profile, folder, STABLE_VERSION)
+        verify_registration(profile, folder, version)
         native.click(native.user.GetDlgItem(window, 1))
         window = wait_for_uninstall_finish(native, process, timer, profile)
         assert not os.path.lexists(data), "Full uninstall left its owned data root"
@@ -572,7 +572,8 @@ def run(args, report):
                 stable_intact()
                 checkpoint("development-app-only-removal")
                 install(args.setup, folders["development"])
-                full_uninstall(native, folders["development"], DEVELOPMENT, data["development"], owned["development"])
+                full_uninstall(native, folders["development"], DEVELOPMENT, data["development"], owned["development"],
+                               version=args.version)
                 assert not vaults["development"].targets(), "Full dev removal left its credential namespace"
                 stable_intact()
                 checkpoint("development-full-removal-preserved-live-stable")
@@ -585,14 +586,16 @@ def run(args, report):
                 dev_before = seed_user_files(dev, data["development"], "Fresh development world", "4096")
                 dev_registration = registered(DEVELOPMENT)
                 dev_shortcuts = shortcut_hashes(DEVELOPMENT)
-                full_uninstall(native, folders["stable"], STABLE, data["stable"], owned["stable"])
+                full_uninstall(native, folders["stable"], STABLE, data["stable"], owned["stable"],
+                               version=STABLE_VERSION)
                 assert not vaults["stable"].targets(), "Full stable removal left its credential namespace"
                 assert dev("api/state")["profiles"][0]["name"] == "Fresh development world"
                 release.verify_upgrade_state(data["development"], dev_before)
                 assert registered(DEVELOPMENT) == dev_registration and shortcut_hashes(DEVELOPMENT) == dev_shortcuts, "Stable removal changed the dev installation"
                 assert release.digest(folders["development"] / "BlockHarbor.exe") == release.digest(args.portable), "Stable removal changed the dev executable"
                 checkpoint("stable-full-removal-preserved-live-development")
-            full_uninstall(native, folders["development"], DEVELOPMENT, data["development"], owned["development"])
+            full_uninstall(native, folders["development"], DEVELOPMENT, data["development"], owned["development"],
+                           version=args.version)
             ensure_clean_host()
             checkpoint("owned-fixtures-removed", status="passed")
         finally:

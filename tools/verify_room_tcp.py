@@ -143,7 +143,9 @@ def _native_probe():
         path.write_bytes(b"original-owned-receipt")
         replacement.write_bytes(b"replacement-owned-receipt")
         with _report_reader(path) as original:
-            os.replace(replacement, path)
+            # Windows MoveFileEx rejects an open destination even with DELETE
+            # sharing; use the application's POSIX-semantics publication.
+            sessions._replace_record(replacement, path)
             _require(original.read() == b"original-owned-receipt", "Open receipt changed after atomic publication")
         _require(path.read_bytes() == b"replacement-owned-receipt", "Atomic publication did not expose the new receipt")
     return {"process": identity, "loopbackHost": "127.0.0.1", "ownedListener": "PASS",

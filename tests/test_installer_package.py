@@ -36,12 +36,15 @@ class InstallerPackageTests(unittest.TestCase):
         struct.pack_into("<I", binary, 0x80 + 24 + 108, 16)
         return bytes(binary)
 
-    def package(self, profile=None, metadata_members=()):
+    def package(self, profile=None, metadata_members=(), *, version=builder.VERSION):
         binary = self.native_binary()
         payload = io.BytesIO()
         with zipfile.ZipFile(payload, "w") as z:
             # Repeated fixture builds must not differ at DOS time boundaries.
             z.writestr(zipfile.ZipInfo("main.py", (2026, 1, 1, 0, 0, 0)), "print('BlockHarbor')\n")
+            if version is not None and not any(name.casefold() == "launcher/version.py" for name, _ in metadata_members):
+                module = f'VERSION = "{version}"\nDATA_SCHEMA = 1\n'
+                z.writestr(zipfile.ZipInfo("launcher/version.py", (2026, 1, 1, 0, 0, 0)), module)
             if profile is not None:
                 metadata = encode_identity(make_identity(profile, "a" * 40))
                 z.writestr(zipfile.ZipInfo("launcher/_build_profile.json", (2026, 1, 1, 0, 0, 0)), metadata)
@@ -76,6 +79,48 @@ class InstallerPackageTests(unittest.TestCase):
             path.write_bytes(original[:512])
             with self.assertRaisesRegex(ValueError, "complete embedded package"):
                 builder.verify_launcher(path)
+
+    def test_installer_refuses_to_relabel_a_portable_with_another_version(self):
+        module = b'"""Application version."""\nVERSION = "3.0.0"\nDATA_SCHEMA = 1\n'
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "BlockHarbor.exe"
+            path.write_bytes(self.package("stable", [("launcher/version.py", module)]))
+            self.assertEqual(builder.verify_launcher(path, version="3.0.0"), path.stat().st_size)
+            for profile in ("stable", "development"):
+                path.write_bytes(self.package(profile, [("launcher/version.py", module)]))
+                with self.subTest(profile=profile), \
+                        self.assertRaisesRegex(ValueError, "launcher version.*installer version"):
+                    builder.verify_launcher(path, profile, version="2.7.14")
+            path.write_bytes(self.package("stable", [("launcher/version.py", module)]))
+            with (mock.patch.object(sys, "argv", ["build_installer.py", "--launcher", str(path),
+                                                  "--version", "2.7.14"]),
+                  mock.patch.object(builder, "build_cleanup") as compile_cleanup,
+                  mock.patch.object(builder, "build_theme") as compile_theme,
+                  self.assertRaisesRegex(ValueError, "launcher version.*installer version")):
+                builder.main()
+            compile_cleanup.assert_not_called()
+            compile_theme.assert_not_called()
+
+    def test_version_evidence_is_unique_bounded_literal_source_and_is_never_executed(self):
+        good = b'VERSION = "3.0.0"\nDATA_SCHEMA = 1\n'
+        cases = [
+            [],
+            [("LAUNCHER/VERSION.PY", good)],
+            [("launcher/version.py", good), ("launcher/VERSION.py", good)],
+            [("launcher/version.py", good + b'VERSION = "2.7.14"\n')],
+            [("launcher/version.py", b'VERSION = "3." + "0.0"\nDATA_SCHEMA = 1\n')],
+            [("launcher/version.py", good + b'import no_import_is_allowed\n')],
+            [("launcher/version.py", b'VERSION = "3.0.0"\nDATA_SCHEMA = True\n')],
+            [("launcher/version.py", good + b'VERSION += ".1"\n')],
+            [("launcher/version.py", b'\xff')],
+            [("launcher/version.py", good + b'#' * 8192)],
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "BlockHarbor.exe"
+            for index, members in enumerate(cases):
+                with self.subTest(index=index), self.assertRaises(ValueError):
+                    path.write_bytes(self.package("stable", members, version=None))
+                    builder.verify_launcher(path, version="3.0.0")
 
     def signed_structure(self, padding=0):
         # This is synthetic parser data, never a trusted or production signature.
@@ -213,7 +258,7 @@ class InstallerPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             launcher = root / "BlockHarbor.exe"
-            launcher.write_bytes(self.package("development"))
+            launcher.write_bytes(self.package("development", version="2.7.14"))
             profile = get_profile("development")
             compiled = []
 

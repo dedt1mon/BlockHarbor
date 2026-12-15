@@ -24,8 +24,11 @@ RUN, PROFILE, WORLD, GUEST, PEER, TARGET, HOST, CONNECTION = map(identifier, ran
 
 
 class TcpFixture(FixtureAPI):
-    def __init__(self):
+    def __init__(self, product_profile="development"):
         super().__init__()
+        if product_profile not in ("development", "stable"):
+            raise ValueError("Unknown TCP UI product profile")
+        self.product_profile = product_profile
         self.racing_notification = False
         self.notifications = []
         self.language = "ru"
@@ -48,7 +51,8 @@ class TcpFixture(FixtureAPI):
     def state(self):
         self.sync()
         value = super().state()
-        value.update(language=self.language, buildProfile="development", profiles=[self.profile], active=PROFILE,
+        value.update(language=self.language, buildProfile=self.product_profile, roomFeaturesEnabled=True,
+                     profiles=[self.profile], active=PROFILE,
                      roomTcp=copy.deepcopy(self.tcp), roomExchange=copy.deepcopy(self.exchange),
                      roomCapabilities=describe(self.profile, system="win32", machine="AMD64", tcp_component=True))
         return value
@@ -85,13 +89,13 @@ class TcpFixture(FixtureAPI):
         return {"ok": True, "roomTcp": copy.deepcopy(self.tcp), "roomExchange": copy.deepcopy(self.exchange)}
 
 
-def run_case(browser, output, width, height, dpr):
+def run_case(browser, output, width, height, dpr, *, product_profile="development"):
     label = f"{width}x{height}-{int(dpr * 100)}pct"
     context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=dpr,
                                   reduced_motion="reduce", color_scheme="dark")
     page = context.new_page()
     page.set_default_timeout(12000)
-    api = TcpFixture()
+    api = TcpFixture(product_profile)
     errors, csp, checks, screenshots = [], [], [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: csp.append(message.text) if message.type == "error" and "Content Security Policy" in message.text else None)
@@ -183,6 +187,7 @@ def run_case(browser, output, width, height, dpr):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/room-tcp-ui"))
+    parser.add_argument("--profile", choices=("development", "stable"), default="development")
     parser.add_argument("--browser", default=next((shutil.which(name) for name in ("chromium", "google-chrome", "chromium-browser") if shutil.which(name)), None))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -190,6 +195,7 @@ def main():
              "ui/room-capabilities.js", "ui/i18n-extra.js", "tools/smoke_room_tcp_ui.py", "tools/smoke_ui_browser.py")
     report = {"format": "BlockHarborRoomTcpUI/1", "coverage": "Production HTML/CSS/JS/CSP with controlled API; CSS/DPR emulation.",
               "liveSteam": "NOT_RUN", "gameMain": "NOT_RUN", "twoPC": "NOT_RUN", "nativeDPI": "NOT_RUN", "platform": sys.platform,
+              "productProfile": args.profile, "roomFeaturesEnabled": True,
               "sourceHashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files}, "cases": []}
     try:
         from playwright.sync_api import sync_playwright
@@ -198,7 +204,7 @@ def main():
             report["browser"] = browser.version
             try:
                 for width, height, dpr in ((1280, 720, 1), (640, 360, 2)):
-                    result = run_case(browser, args.output, width, height, dpr)
+                    result = run_case(browser, args.output, width, height, dpr, product_profile=args.profile)
                     report["cases"].append(result)
                     print(result["result"] + ": " + result["case"], flush=True)
             finally:

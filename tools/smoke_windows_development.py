@@ -623,8 +623,9 @@ def main():
     parser.add_argument("--download-stable-setup", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("artifacts/windows-development/isolation.json"))
     args = parser.parse_args()
-    if args.version != STABLE_VERSION:
-        parser.error("M0 Development must retain the numeric stable version until its packaging contract changes")
+    from launcher.version import VERSION
+    if args.version != VERSION:
+        parser.error("Development version must match the current source; the stable baseline remains independently pinned")
     report = {"schema": 1, "status": "failed", "version": args.version, "buildId": args.build_id,
               "stage": "preflight", "completedStages": [], "runtimeShutdowns": [],
               "minecraftLaunched": False, "steamMultiplayerTested": False,

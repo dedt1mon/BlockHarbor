@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import platform
 from pathlib import Path
 import re
+import sys
 
 
 METADATA_PATH = "launcher/_build_profile.json"
@@ -129,6 +131,39 @@ def profile():
 
 def build_id():
     return _identity.build_id
+
+
+def room_feature_build_eligible(identity, *, version=None):
+    """Keep feature selection separate from writable product identity.
+
+    Windows packaging can run on another OS, so this predicate deliberately
+    has no host check. The stable source fallback has no build ID and cannot
+    activate the 3.0.0 candidate's room features.
+    """
+    if not isinstance(identity, BuildIdentity):
+        return False
+    try:
+        expected = make_identity(identity.profile.name, identity.build_id)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    if identity != expected:
+        return False
+    if version is None:
+        from .version import VERSION
+        version = VERSION
+    return identity.profile.development or (version == "3.0.0" and bool(identity.build_id))
+
+
+def room_features_enabled():
+    """Enable the fixed candidate only on its supported runtime platform."""
+    if not room_feature_build_eligible(_identity):
+        return False
+    # Preserve Development's local/test primitives. Individual adapters and
+    # the native carrier still apply their own platform and recipe checks.
+    return _identity.profile.development or (
+        sys.platform == "win32" and sys.maxsize > 2 ** 32
+        and platform.machine().lower() in {"amd64", "x86_64"}
+    )
 
 
 def display_version(version):

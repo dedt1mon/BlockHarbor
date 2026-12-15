@@ -17,14 +17,14 @@ function deferred() {
 }
 
 function harness() {
-  const requests = [], actions = [], modals = [], dialogs = [], builds = [], nodes = new Map();
+  const requests = [], actions = [], modals = [], dialogs = [], builds = [], nodes = new Map(), events = new Map();
   const dummy = {isConnected: true, open: true, hidden: false, textContent: "", disabled: false,
     addEventListener() {}, classList: {toggle() {}}, setAttribute() {}, querySelector() {return this;}};
   let closes = 0;
   const context = {
     BlockHarborI18n: i18n,
     document: {hidden: false, querySelectorAll: () => [], querySelector: selector => nodes.get(selector) || dummy,
-      addEventListener() {}, body: {append: dialog => dialogs.push(dialog)}, createElement(tag) {
+      addEventListener(type, listener) {events.set(type, listener);}, body: {append: dialog => dialogs.push(dialog)}, createElement(tag) {
         assert.equal(tag, "dialog");
         const listeners = {};
         const button = () => ({focus() {}, addEventListener(type, callback) {this[type] = callback;}});
@@ -59,7 +59,7 @@ function harness() {
     steam:${JSON.stringify(supported)}, job:{busy:false}, preparingProfiles:[]};
     api = recordRequest; modal = recordModal; runJob = recordAction;
     closeDialog = recordClose; moveNotice = () => {}; createBox = recordBuild;`);
-  return {run, context, nodes, requests, actions, modals, dialogs, builds, get closes() {return closes;},
+  return {run, context, nodes, events, requests, actions, modals, dialogs, builds, get closes() {return closes;},
     steam(value) {run(`state.steam = ${JSON.stringify(value)}`);}};
 }
 
@@ -284,6 +284,62 @@ test("manual TCP guidance needs an exact current profile, Development build and 
     h.dialogs[0].cancel.click(); await pending;
     assert.deepEqual(h.actions, [], name);
   }
+});
+
+test("stable candidate uses the explicit backend capability while preserving the manual consent flow", async () => {
+  const h = harness(); selectManualTcp(h);
+  h.run(`state.buildProfile = 'stable'; state.roomFeaturesEnabled = true;
+    state.runSnapshots = {phase:'M1a'}; state.roomExchange = null; state.roomJoin = null; state.roomAppearance = null;`);
+  assert.deepEqual(Array.from(h.run("[hasRoomFeatures(), hasRunSnapshots(), hasRoomExchange(), hasRoomJoin(), hasRoomAppearance()]")),
+    [true, true, true, true, true]);
+  assert.match(h.run("friendsView()"), /После запуска открой «Друзья → Vanilla через Steam»/);
+  assert.doesNotMatch(h.run("friendsView()"), /class="steam-steps"|class="panel friends-join"/);
+  const pending = h.run("dispatch('play')"); await flush();
+  assert.match(h.dialogs[0].innerHTML, /Сетевая игра → Прямое подключение/);
+  assert.equal(h.actions.length, 0);
+  h.dialogs[0].accept.click(); await pending;
+  assert.deepEqual(JSON.parse(JSON.stringify(h.actions)), [{action:"play", data:{id:"one", allowWithoutSteam:true}}]);
+  assert.equal(h.run("state.buildProfile"), "stable");
+  assert.equal(h.run("state.roomCapabilities.liveAcceptance"), "NOT_RUN");
+});
+
+test("only exact true enables room panels and explicit denial overrides old Development fixtures", async () => {
+  for (const profile of ["stable", "development"]) {
+    for (const value of ["false", "null", "'true'", "1", "{}", "[]", "undefined"]) {
+      const h = harness(); selectManualTcp(h);
+      h.run(`state.buildProfile = ${JSON.stringify(profile)}; state.roomFeaturesEnabled = ${value};
+        state.runSnapshots = {phase:'M1a'}; state.roomExchange = null; state.roomJoin = null; state.roomAppearance = null;`);
+      assert.deepEqual(Array.from(h.run("[hasRoomFeatures(), hasRunSnapshots(), hasRoomExchange(), hasRoomJoin(), hasRoomAppearance()]")),
+        [false, false, false, false, false], profile + "/" + value);
+      const html = h.run("friendsView()");
+      assert.doesNotMatch(html, /data-room-tcp-root|После запуска открой «Друзья → Vanilla через Steam»/);
+      assert.match(html, /class="steam-steps"/);
+      const pending = h.run("dispatch('play')"); await flush();
+      assert.match(h.dialogs[0].innerHTML, /Продолжить без Steam/);
+      h.dialogs[0].cancel.click(); await pending;
+      assert.deepEqual(h.actions, []);
+    }
+  }
+  const legacy = harness(); selectManualTcp(legacy);
+  assert.equal(legacy.run("hasRoomFeatures()"), true);
+  legacy.run("state.buildProfile = 'stable'");
+  assert.equal(legacy.run("hasRoomFeatures()"), false);
+});
+
+test("a revoked backend capability invalidates TCP cache and cannot dispatch a retained button", async () => {
+  const h = harness(), calls = [];
+  h.context.RoomTcpUI = {
+    accept: () => calls.push("accept"), invalidate: () => calls.push("invalidate"), handle: () => calls.push("handle"),
+    render: () => '<section data-tcp-fixture>TCP fixture</section>',
+  };
+  h.run("state.buildProfile = 'stable'; state.roomFeaturesEnabled = true; acceptRoomTcpState({}, {})");
+  const control = {dataset:{tcpAction:"refresh"}, disabled:false};
+  await h.events.get("click")({target:{closest:() => control}});
+  assert.match(h.run("friendsView()"), /data-tcp-fixture/);
+  h.run("state.roomFeaturesEnabled = false; acceptRoomTcpState({}, {})");
+  await h.events.get("click")({target:{closest:() => control}});
+  assert.doesNotMatch(h.run("friendsView()"), /data-tcp-fixture|data-room-tcp-root/);
+  assert.deepEqual(calls, ["accept", "handle", "invalidate"]);
 });
 
 test("install, import and default compatibility callers keep the ordinary unsupported warning", async () => {

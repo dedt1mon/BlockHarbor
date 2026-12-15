@@ -193,7 +193,7 @@ class CatalogCopyApiTests(unittest.TestCase):
             (self.fixture.folder / "mods/selected.jar").write_bytes(candidate_fixtures.MOD)
             exact = self.search(empty=False)
             with self.assertRaises(ValueError): self.start(exact, allowCatalog=True)
-            with patch.object(product, "_identity", product.make_identity("stable", api_fixtures.BUILD_ID)):
+            with patch.object(product, "_identity", product.make_identity("stable")):
                 stable = main.App(self.root / "stable")
             self.addCleanup(stable.close, timeout=3)
             with self.assertRaises(ValueError):

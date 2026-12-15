@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from launcher import product
+from launcher import product, version
 from tools import product_identity as packaging
 from tools import windows_resources
 
@@ -169,6 +169,63 @@ class ProductIdentityTests(unittest.TestCase):
         self.assertIn("complete packaged EXE", message.getvalue())
         install.assert_not_called()
         self.assertFalse(output.exists())
+
+    def test_stable_packer_includes_the_fixed_carrier_and_all_adapter_gates_only_for_candidate(self):
+        with patch.object(sys, "path", [str(packaging.PROJECT / "tools"), *sys.path]):
+            import build_windows
+        from tools.public_steam_policy import STEAM_ROOM_RUNTIME_FILES
+        for index, (release, build_id, enabled) in enumerate((
+            ("3.0.0", COMMIT, True), ("2.7.14", COMMIT, False), ("3.0.0", "", False),
+        )):
+            with self.subTest(version=release, build_id=build_id):
+                project, stage = self.root / f"source-{index}", self.root / f"stage-{index}"
+                project.mkdir(); stage.mkdir()
+                (project / "main.py").write_text("# fixture", encoding="utf-8")
+                for name in STEAM_ROOM_RUNTIME_FILES:
+                    path = project / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(name.encode("ascii"))
+                (stage / "BlockHarbor.exe").write_bytes(native_header())
+                identity = product.make_identity("stable", build_id)
+                target = self.root / f"stable-{index}.exe"
+                with (patch.object(version, "VERSION", release),
+                      patch.object(build_windows, "PROJECT", project), patch.object(build_windows, "verify_staged"),
+                      patch.object(build_windows, "validate_steam_room_bundle") as carrier,
+                      patch.object(build_windows, "validate_world_join_bundle") as join,
+                      patch.object(build_windows, "validate_room_appearance_bundle") as appearance,
+                      patch.object(build_windows, "validate_room_tcp_bundle") as tcp):
+                    build_windows.pack_program(stage, target, identity=identity)
+                    for gate in (carrier, join, appearance, tcp):
+                        if enabled:
+                            gate.assert_called_once_with(project)
+                        else:
+                            gate.assert_not_called()
+                self.assertEqual(packaging.read_packaged_identity(target), identity)
+                with ZipFile(target) as archive:
+                    self.assertEqual(set(archive.namelist()) & STEAM_ROOM_RUNTIME_FILES,
+                                     STEAM_ROOM_RUNTIME_FILES if enabled else set())
+                    if enabled:
+                        for name in STEAM_ROOM_RUNTIME_FILES:
+                            self.assertEqual(archive.read(name), name.encode("ascii"))
+
+    def test_installed_carrier_policy_uses_actual_exe_identity_and_version_without_weakening_old_stable(self):
+        from tools import smoke_windows_release as smoke
+        from tools.public_steam_policy import STEAM_ROOM_RUNTIME_FILES
+        identity = product.encode_identity(product.make_identity("stable", COMMIT))
+        names = ["main.py", *STEAM_ROOM_RUNTIME_FILES]
+        candidate = self.package([(product.METADATA_PATH, identity),
+                                  ("launcher/version.py", b'VERSION = "3.0.0"\nDATA_SCHEMA = 1\n')])
+        self.assertEqual(smoke.verify_packaged_steam_policy(candidate, names)["nativeHelper"], "steam-room-stable-480")
+        for raw in (b'VERSION = "2.7.14"\nDATA_SCHEMA = 1\n',
+                    b'VERSION = "3.0.0"\n', b'VERSION = "3.0." + "0"\nDATA_SCHEMA = 1\n'):
+            invalid = self.package([(product.METADATA_PATH, identity), ("launcher/version.py", raw)])
+            with self.subTest(version=raw), self.assertRaises(ValueError):
+                smoke.verify_packaged_steam_policy(invalid, names)
+        historical = self.package([("launcher/version.py", b'VERSION = "2.7.13"\n')])
+        with patch.object(smoke, "read_packaged_version", side_effect=AssertionError("No new allowance for historical metadata")):
+            self.assertEqual(smoke.verify_packaged_steam_policy(historical, ["main.py"])["nativeHelper"], "not-released")
+            with self.assertRaises(ValueError):
+                smoke.verify_packaged_steam_policy(historical, names)
 
 
 if __name__ == "__main__":

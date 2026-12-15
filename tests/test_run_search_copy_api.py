@@ -498,7 +498,7 @@ class SearchCopyApiTests(unittest.TestCase):
         self.assert_active(self.fixture.original)
 
     def test_stable_does_not_offer_or_accept_search_copy(self):
-        with patch.object(product, "_identity", product.make_identity("stable", BUILD_ID)):
+        with patch.object(product, "_identity", product.make_identity("stable")):
             stable = main.App(self.root / "stable")
         self.addCleanup(stable.close, timeout=3)
         self.assertIsNone(stable.run_snapshots)

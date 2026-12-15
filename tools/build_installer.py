@@ -22,7 +22,7 @@ try:
     from .installer_artwork import generate as generate_artwork
     from .installer_diagnostics import NSIS_FAILURE_DEFINES
     from .installer_localization import stage_include as stage_localization
-    from .product_identity import get_profile, read_packaged_identity, write_go_identity
+    from .product_identity import get_profile, read_packaged_identity, read_packaged_version, write_go_identity
     from .windows_payload import read_payload
     from .windows_signing import Signer
 except ImportError:
@@ -31,19 +31,22 @@ except ImportError:
     from installer_artwork import generate as generate_artwork
     from installer_diagnostics import NSIS_FAILURE_DEFINES
     from installer_localization import stage_include as stage_localization
-    from product_identity import get_profile, read_packaged_identity, write_go_identity
+    from product_identity import get_profile, read_packaged_identity, read_packaged_version, write_go_identity
     from windows_payload import read_payload
     from windows_signing import Signer
 
 TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
+from launcher.version import VERSION
 
 
-def verify_launcher(path, profile="stable"):
+def verify_launcher(path, profile="stable", *, version=None):
     selected = get_profile(profile)
     identity = read_packaged_identity(path)
     if identity.profile != selected:
         raise ValueError("The launcher product profile does not match the installer profile")
+    if version is not None and read_packaged_version(path) != version:
+        raise ValueError("The packaged launcher version does not match the installer version")
     return path.stat().st_size
 
 
@@ -145,7 +148,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher", type=Path, required=True)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--version", default="2.6.26")
+    parser.add_argument("--version", default=VERSION)
     parser.add_argument("--profile", choices=("stable", "development"), default="stable")
     parser.add_argument("--makensis", default="makensis", help="NSIS 3.13+ compiler")
     parser.add_argument("--go", default="go", help="Go 1.25+ compiler for the safe data cleanup helper")
@@ -167,7 +170,7 @@ def main():
         if url.scheme != "https" or not url.hostname or url.username or url.password:
             parser.error("--project-url must be a public HTTPS URL without credentials")
     launcher = args.launcher.resolve()
-    size = verify_launcher(launcher, args.profile)
+    size = verify_launcher(launcher, args.profile, version=args.version)
     signer = Signer.from_environment()
     if signer.enabled:
         # The exact signed portable must be embedded, not signed after packing.

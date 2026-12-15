@@ -771,9 +771,9 @@ class RoomTransport:
 
 
 def create_transport():
-    """Select only the fixed packaged Development carrier; stable stays closed."""
+    """Select the fixed carrier only for an eligible product and runtime."""
     from . import product
-    if not product.profile().development:
+    if not product.room_features_enabled():
         return RoomTransport(UnavailableProvider())
     from .steam_room_provider import SteamRoomProvider
     return RoomTransport(SteamRoomProvider())

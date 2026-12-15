@@ -1,9 +1,11 @@
-# BlockHarbor 2.7.14
+# BlockHarbor — подготовка 3.0.0
 
-> **Ветка разработки 3.0.0: `develop/3.0.0`.** База приложения — стабильная 2.7.14.
+> **Ветка разработки 3.0.0: `develop/3.0.0`.** Опубликованный стабильный выпуск — 2.7.14; текущий код готовит кандидат 3.0.0.
 > [План, изоляция тестовой установки и условия выпуска](docs/development/3.0.0.md).
+> M6 завершён на source `35e119acd855dbbeafe99b81d1290ae17e957386`, build `fb9ec3f64aa31bd547cf4c6023e6dbbd11e0394a`: Validation №152, Focused №112 и Security №163 прошли; содержимое выданного установщика и 32 исходных отчёта проверены.
+> **В работе [M7: приёмка и подготовка выпуска](docs/development/m7-release-acceptance.md).** Проверяются включение M1–M6 в точном Windows-пакете, обновление с 2.7.14, сохранность данных и обычный кандидат установщика. Живые сценарии двух ПК учитываются отдельно. [Примечания будущего выпуска](docs/releases/v3.0.0.md).
 > [Проверка и получение Development-установщика](docs/development/m0-windows-acceptance.md): пакет выдаётся после успешного Windows CI. Ссылки ниже ведут на стабильный выпуск.
-> [Объединённый M2: сравнение текущего состава и подготовка сборки](docs/development/m2-completion-checklist.md). Выбранные файлы и подтверждённый состав двух работающих игр сравниваются отдельно; подготовка сохраняет отмену, продолжение и проверку перед запуском. Следующие этапы — M3–M7.
+> [Объединённый M2: сравнение текущего состава и подготовка сборки](docs/development/m2-completion-checklist.md). Выбранные файлы и подтверждённый состав двух работающих игр сравниваются отдельно; подготовка сохраняет отмену, продолжение и проверку перед запуском.
 > [M3: комнаты и разрешённые файлы до запуска игры](docs/development/m3-room-exchange.md). Адресные разрешения, проверенное получение и переход к подготовке M2 дополнены самостоятельным Steam-компонентом для Development Windows x64. Приёмка двух настоящих Steam-клиентов учитывается отдельно от автоматических проверок.
 > [M1a: снимки состава перед запуском и локальное сравнение](docs/development/m1-capture.md). Это первый шаг к мирам друзей; совместимость мира и передача сборок ещё не подтверждаются.
 > [M1b: отдельная локальная сборка из сохранённого снимка](docs/development/m1-local-copy.md). Копируются сохранённые выбранные файлы; миры и личные настройки не переносятся.
@@ -380,10 +382,10 @@ py -3.13 -m venv .venv
 
 ```powershell
 py -3.13 tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.9.exe --version 2.7.9 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
+py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-3.0.0.exe --version 3.0.0 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
 ```
 
-Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.9 --installer ..\BlockHarbor-Setup-2.7.9.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
+Для локальной подготовки кандидата: `py -3.13 tools/release_update_manifest.py --version 3.0.0 --installer ..\BlockHarbor-Setup-3.0.0.exe --output ..\BlockHarbor-update.json --no-rollback`. CI M7 проверяет манифест и разрешает rollback только по отдельному native-отчёту. Публикация setup, манифеста и `SHA256SUMS.txt` выполняется штатным release workflow после приёмки M7.
 
 Если NSIS отсутствует в `PATH`, укажи компилятор явно через `--makensis "C:\Program Files (x86)\NSIS\makensis.exe"`. Для переносимого компилятора можно передать каталог данных NSIS через `--nsisdir`. Обе команды сборки принимают `--go` с путём к компилятору Go. Самостоятельный `BlockHarbor.exe` также запускается двойным щелчком и содержит тот же пакет приложения.
 

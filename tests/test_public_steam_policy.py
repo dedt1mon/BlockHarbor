@@ -2,6 +2,7 @@
 
 import unittest
 
+from launcher import product
 from tools.public_steam_policy import STEAM_ROOM_RUNTIME_FILES, verify_public_runtime
 
 
@@ -48,3 +49,30 @@ class PublicSteamPolicyTests(unittest.TestCase):
                     names + ["runtime/steam_api64.dll"]):
             with self.subTest(names=bad), self.assertRaises(ValueError):
                 verify_public_runtime(bad, profile="development")
+
+    def test_stable_carrier_requires_exact_candidate_version_and_sealed_identity(self):
+        names = ["main.py", *sorted(STEAM_ROOM_RUNTIME_FILES)]
+        identity = product.make_identity("stable", "1" * 40)
+        result = verify_public_runtime(names, identity=identity, version="3.0.0")
+        self.assertEqual(result["nativeHelper"], "steam-room-stable-480")
+        self.assertEqual(result["appId"], 480)
+        self.assertEqual(result["twoClientAcceptance"], "NOT_RUN")
+        for release in ("2.7.14", "3.0.1", "3.0.0-rc.1"):
+            with self.subTest(release=release), self.assertRaises(ValueError):
+                verify_public_runtime(names, identity=identity, version=release)
+        for absent in (None, product.make_identity("stable")):
+            with self.subTest(identity=absent), self.assertRaises(ValueError):
+                verify_public_runtime(names, identity=absent, version="3.0.0")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            verify_public_runtime(names, profile="development", identity=identity, version="3.0.0")
+
+    def test_stable_candidate_still_rejects_incomplete_duplicate_and_extra_sdk_members(self):
+        names = ["main.py", *sorted(STEAM_ROOM_RUNTIME_FILES)]
+        identity = product.make_identity("stable", "1" * 40)
+        invalid = [names + [names[-1]], names + ["bundled/steam-room/windows-x64/extra.dll"],
+                   names + ["runtime/steam_api64.dll"], names + ["steam/blockharbor-steam.exe"],
+                   [name.upper() if name in STEAM_ROOM_RUNTIME_FILES else name for name in names]]
+        invalid.extend([name for name in names if name != member] for member in STEAM_ROOM_RUNTIME_FILES)
+        for value in invalid:
+            with self.subTest(names=value), self.assertRaises(ValueError):
+                verify_public_runtime(value, identity=identity, version="3.0.0")

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 from collections import UserDict
+from contextlib import redirect_stderr
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from zipfile import ZipFile
 from launcher import product
 from tools.installer_localization import read_catalog
 from tools import smoke_windows_development as smoke
+from launcher.version import VERSION
 
 
 class Response(io.BytesIO):
@@ -36,6 +38,36 @@ class WindowsEnvironment(UserDict):
 
     def __getitem__(self, key):
         return super().__getitem__(key.upper())
+
+
+class DevelopmentVersionContractTests(unittest.TestCase):
+    def test_current_development_version_is_independent_of_the_pinned_stable_baseline(self):
+        self.assertEqual(smoke.STABLE_VERSION, "2.7.14")
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "isolation.json"
+            argv = ["smoke_windows_development.py", "--setup", "development.exe",
+                    "--portable", "BlockHarbor.exe", "--version", VERSION,
+                    "--build-id", "a" * 40, "--stable-setup", "stable-2.7.14.exe",
+                    "--output", str(output)]
+
+            def completed(args, report):
+                self.assertEqual(args.version, VERSION)
+                self.assertEqual(args.stable_setup.name, "stable-2.7.14.exe")
+                report.update(status="passed", stage="complete")
+
+            with (patch.object(smoke.sys, "argv", argv), patch.object(smoke, "run", side_effect=completed) as run,
+                  patch("builtins.print")):
+                smoke.main()
+            run.assert_called_once()
+            self.assertEqual(json.loads(output.read_text())["version"], VERSION)
+            output.unlink()
+            argv[argv.index("--version") + 1] = "99.0.0"
+            with (patch.object(smoke.sys, "argv", argv), patch.object(smoke, "run") as run,
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error):
+                smoke.main()
+            self.assertEqual(error.exception.code, 2)
+            run.assert_not_called()
+            self.assertFalse(output.exists())
 
 
 class PackagedRuntimeStartupTests(unittest.TestCase):

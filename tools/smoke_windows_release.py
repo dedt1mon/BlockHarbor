@@ -27,11 +27,13 @@ if __package__:
     from .windows_payload import read_payload
     from .windows_signing import Signer
     from .public_steam_policy import verify_public_runtime
+    from .product_identity import read_packaged_identity, read_packaged_version
 else:
     from installer_diagnostics import DIAGNOSTIC_EXIT_CODES
     from windows_payload import read_payload
     from windows_signing import Signer
     from public_steam_policy import verify_public_runtime
+    from product_identity import read_packaged_identity, read_packaged_version
 
 APP_REG = r"Software\BlockHarbor"
 UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
@@ -54,6 +56,15 @@ MAX_PREVIOUS_SETUP_BYTES = 256 * 1024**2
 PREVIOUS_DOWNLOAD_SECONDS = 180
 UPGRADE_SETTINGS = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled",
                     "autoUpdate", "checkUpdatesOnStart", "language")
+
+
+def verify_packaged_steam_policy(installed, names):
+    identity = read_packaged_identity(installed)
+    # Historical stable payloads may predate both identity metadata and the
+    # current version module shape. They retain the closed default policy;
+    # only a build with a full ID can request the candidate's exact allowance.
+    version = read_packaged_version(installed) if identity.build_id else None
+    return verify_public_runtime(names, profile=identity.profile.name, identity=identity, version=version)
 
 
 def ensure_ci():
@@ -757,14 +768,15 @@ def test_runtime(installed, root, version, *, shutdowns=None, on_shutdown=None):
         assert packaged.is_relative_to(app_cache.resolve())
         receipt = json.loads((packaged / ".installed.json").read_text(encoding="utf-8"))
         assert receipt["Package"] == payload_hash.hex()
-        steam_policy = verify_public_runtime(row["Name"] for row in receipt["Entries"])
+        steam_policy = verify_packaged_steam_policy(installed, (row["Name"] for row in receipt["Entries"]))
         assert steam_policy["steamComponent"] == "e4steam-mod"
         assert steam_policy["appId"] == 480
         assert steam_policy["twoClientAcceptance"] == "NOT_RUN"
         policy_reports = Path.cwd() / "artifacts" / "windows-release-smoke"
         policy_reports.mkdir(parents=True, exist_ok=True)
         (policy_reports / "public-steam-policy.json").write_text(json.dumps(steam_policy, indent=2), encoding="utf-8")
-        print("PASS: actual public runtime includes the e4steam catalog; separate native helper remains excluded; live two-client acceptance NOT_RUN")
+        print("PASS: actual public runtime includes the e4steam catalog; native helper " +
+              steam_policy["nativeHelper"] + "; live two-client acceptance NOT_RUN")
         restored = extract_development_sources(packaged, receipt)
         print(f"PASS: restored {restored} verified development files for packaged CI acceptance only")
         # A checkout-only native smoke cannot prove the publisher catalog was

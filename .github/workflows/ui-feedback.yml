@@ -87,6 +87,7 @@ jobs:
           bh_browser="$(command -v google-chrome)"
           test -x "$bh_browser"
           python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/room-tcp
+          python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --profile stable --output artifacts/ui-feedback/room-tcp-stable
       - name: Save focused browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

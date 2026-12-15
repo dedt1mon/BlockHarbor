@@ -343,7 +343,7 @@ async function updateAppState(isCurrent = () => true) {
     acceptRoomExchangeState(current, worldRequest.started);
     acceptRoomJoinState(current, joinRequest);
     acceptRoomAppearanceState(current, appearanceRequest);
-    globalThis.RoomTcpUI?.accept(current, tcpRequest);
+    acceptRoomTcpState(current, tcpRequest);
     return true;
   } catch (error) {
     // An obsolete full-state request must not replace a newer operation's
@@ -802,8 +802,17 @@ async function showSteamCheck() {
   modal((bhAppText("Проверка игры по сети")), body);
 }
 
+function hasRoomFeatures() {
+  if (Object.hasOwn(state || {}, "roomFeaturesEnabled")) return state.roomFeaturesEnabled === true;
+  // Older Development fixtures predate the explicit backend capability.
+  return state?.buildProfile === "development";
+}
+function acceptRoomTcpState(payload, request) {
+  if (hasRoomFeatures()) globalThis.RoomTcpUI?.accept(payload, request);
+  else globalThis.RoomTcpUI?.invalidate(request);
+}
 function hasRunSnapshots() {
-  return state?.buildProfile === "development" && state?.runSnapshots?.phase === "M1a";
+  return hasRoomFeatures() && state?.runSnapshots?.phase === "M1a";
 }
 function runSnapshotRows() {
   if (!hasRunSnapshots() || !Array.isArray(state.runSnapshots.runs)) return [];
@@ -2627,7 +2636,7 @@ function decodeRoomExchangePreview(value) {
     ? {...value, composition, files} : null;
 }
 function hasRoomExchange() {
-  return state?.buildProfile === "development" && Object.hasOwn(state, "roomExchange");
+  return hasRoomFeatures() && Object.hasOwn(state, "roomExchange");
 }
 function roomExchangeValue() {
   const value = hasRoomExchange() ? decodeRoomExchangeState(state.roomExchange) : null;
@@ -2654,7 +2663,7 @@ function acceptRoomExchangeState(payload, started) {
   clearTimeout(roomExchangeTimer);
   roomExchangeTimer = 0;
   roomExchangeLease = null;
-  if (state?.buildProfile !== "development" || !Object.hasOwn(payload || {}, "roomExchange")) return;
+  if (!hasRoomFeatures() || !Object.hasOwn(payload || {}, "roomExchange")) return;
   state.roomExchange = decodeRoomExchangeState(payload.roomExchange);
   const now = runWorldObservationNow(), expires = started + 5000;
   if (state.roomExchange && !document.hidden && Number.isFinite(started) && Number.isFinite(now) && now >= started && now < expires) {
@@ -2746,7 +2755,7 @@ function roomExchangePanel() {
     esc(bhAppText("Совместимость не подтверждена")) + '.</p></section>';
 }
 function updateRoomExchangeState(job) {
-  if (state?.buildProfile !== "development") return;
+  if (!hasRoomFeatures()) return;
   // Poll/render callers cannot renew a room lease: only the authenticated
   // response acceptance above owns its bounded request-start timestamp.
   const signature = JSON.stringify([roomExchangeValue(), roomExchangeLive(), state?.job?.busy, roomExchangeSubmission, state?.runSnapshots]);
@@ -3091,7 +3100,7 @@ function decodeRoomJoinState(value) {
   return {format: roomJoinFormat, capability: {...capability}, ...lists};
 }
 function hasRoomJoin() {
-  return state?.buildProfile === "development" && Object.hasOwn(state, "roomJoin");
+  return hasRoomFeatures() && Object.hasOwn(state, "roomJoin");
 }
 function beginRoomJoinStateRequest() {
   return {started: runWorldObservationNow(), sequence: ++roomJoinSequence, mutation: roomJoinMutationVersion, visibility: roomJoinVisibilityEpoch};
@@ -3342,7 +3351,7 @@ async function roomJoinCardAction(action, id, revision) {
 function friendsView() {
   const profile = active();
   const steam = state.steam || {};
-  const capabilityMatrix = state.buildProfile === "development" &&
+  const capabilityMatrix = hasRoomFeatures() &&
     globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
   const manualTcp = Boolean(profile?.id && profile.id === state.active &&
     profile.version === "1.21.1" && profile.loader === "vanilla" &&
@@ -3367,8 +3376,8 @@ function friendsView() {
     head((bhAppText("Игра через Steam")), homeBuildPicker()) +
     (hasRoomJoin() ? '<div class="room-join-root" data-room-join-root>' + roomJoinPanel() + '</div>' : '') +
     (hasRoomAppearance() ? '<div class="room-appearance-root" data-room-appearance-root>' + roomAppearancePanel(true) + '</div>' : '') +
-    '<div data-room-tcp-root>' + (globalThis.RoomTcpUI?.render() || "") + '</div>' +
-    (globalThis.RoomCapabilitiesUI?.render(state.roomCapabilities) || "") +
+    (hasRoomFeatures() ? '<div data-room-tcp-root>' + (globalThis.RoomTcpUI?.render() || "") + '</div>' : '') +
+    (hasRoomFeatures() ? globalThis.RoomCapabilitiesUI?.render(state.roomCapabilities) || "" : "") +
     runSnapshotsPanel() +
     '<div class="friends-panels">' + (hasRoomExchange() ? '<div class="room-exchange-root" data-room-exchange-root>' + roomExchangePanel() + '</div>' : '') + '<section class="panel"><div class="line">' +
     ic("cube") +
@@ -3438,7 +3447,7 @@ function decodeRoomAppearanceState(value) {
   return {format: roomAppearanceFormat, capability: {...capability}, main: {...main}, sessions, wardrobe};
 }
 function hasRoomAppearance() {
-  return state?.buildProfile === "development" && Object.hasOwn(state, "roomAppearance");
+  return hasRoomFeatures() && Object.hasOwn(state, "roomAppearance");
 }
 function beginRoomAppearanceStateRequest() {
   return {started: runWorldObservationNow(), sequence: ++roomAppearanceSequence,
@@ -4169,7 +4178,7 @@ async function startPlayRequest(id, {guestPreparationId = null, isCurrent = () =
     await window.ProfileUI?.flushProfile();
     if (!isCurrent()) return;
     const selected = state.profiles.find(profile => profile.id === id);
-    const matrix = state.buildProfile === "development" && state.active === id &&
+    const matrix = hasRoomFeatures() && state.active === id &&
       globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
     const manualTcp = Boolean(selected?.version === "1.21.1" && selected.loader === "vanilla" &&
       matrix?.platform === "windows-x64" && matrix.selection.version === selected.version &&
@@ -4348,7 +4357,7 @@ async function tick(wake = false) {
     acceptRoomExchangeState(j, worldRequest.started);
     acceptRoomJoinState(j, joinRequest);
     acceptRoomAppearanceState(j, appearanceRequest);
-    globalThis.RoomTcpUI?.accept(j, tcpRequest);
+    acceptRoomTcpState(j, tcpRequest);
     if (typeof j.gameRunning === "boolean") state.gameRunning = j.gameRunning;
     if (Array.isArray(j.runningProfiles)) state.runningProfiles = j.runningProfiles;
     if (j.runningCounts && typeof j.runningCounts === "object" && !Array.isArray(j.runningCounts)) state.runningCounts = j.runningCounts;
@@ -4832,7 +4841,7 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
   try {
-    if (el.dataset.tcpAction) return await globalThis.RoomTcpUI?.handle(el);
+    if (el.dataset.tcpAction) return hasRoomFeatures() ? await globalThis.RoomTcpUI?.handle(el) : undefined;
     if (el.dataset.roomAppearance)
       return showRoomAppearanceDialog(el.dataset.roomAppearance, el.dataset.appearanceRun, el.dataset.appearanceSession,
         Number(el.dataset.appearanceRevision));

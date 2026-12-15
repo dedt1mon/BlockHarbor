@@ -154,14 +154,14 @@ class SteamRoomProviderTests(unittest.TestCase):
         (self.root / native._RECEIPT).write_text(json.dumps(receipt), encoding="utf-8")
 
     def test_fixed_factory_and_capability_do_not_initialize_steam(self):
-        with mock.patch.object(product, "profile", return_value=product.get_profile("stable")), \
+        with mock.patch.object(product, "_identity", product.make_identity("stable")), \
                 mock.patch.object(native.subprocess, "Popen") as popen:
             link = transport.create_transport()
             self.addCleanup(link.close)
             self.assertEqual(link.capability(), transport.unavailable())
             self.assertFalse(link.refresh())
             popen.assert_not_called()
-        with mock.patch.object(product, "profile", return_value=product.get_profile("development")), \
+        with mock.patch.object(product, "_identity", product.make_identity("development", "1" * 40)), \
                 mock.patch.object(native, "_supported", return_value=True), \
                 mock.patch.object(native.subprocess, "Popen") as popen:
             link = transport.create_transport()

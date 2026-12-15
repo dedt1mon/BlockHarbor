@@ -240,7 +240,7 @@ class App:
         self.child = None
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
-        self.run_snapshots = RunSnapshots(root) if product.profile().development else None
+        self.run_snapshots = RunSnapshots(root) if product.room_features_enabled() else None
         self.world_observations = WorldObservations(root) if self.run_snapshots is not None else None
         self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
         self.room_candidate_search = None  # A separate authority for an accepted remote target.
@@ -789,6 +789,7 @@ class App:
             "appDisplayName": product.profile().display_name,
             "buildProfile": product.profile().name,
             "buildId": product.build_id(),
+            "roomFeaturesEnabled": self.run_snapshots is not None,
             **({"runSnapshots": self.run_snapshots.state(self.coordinator.active_runs())}
                if self.run_snapshots is not None else {}),
             **({"worldObservations": job["worldObservations"]} if "worldObservations" in job else {}),

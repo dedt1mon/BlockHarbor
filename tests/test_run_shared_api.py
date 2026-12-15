@@ -44,7 +44,7 @@ class SharedInputApiTests(unittest.TestCase):
             self.app.ui_job_snapshot(include_activity=False)
         self.assertEqual(state["runSnapshots"]["sharedInputs"], "explicit-shared-inputs-v1")
         self.assertEqual(state["runSnapshots"]["sharedDatapacks"], "explicit-global-datapack-zips-v1")
-        with patch.object(product, "_identity", product.make_identity("stable", BUILD_ID)):
+        with patch.object(product, "_identity", product.make_identity("stable")):
             stable = main.App(self.root / "stable")
         self.addCleanup(stable.close, timeout=3)
         for action, params in (("getRunSharedInputs", {"profileId": self.profile}),

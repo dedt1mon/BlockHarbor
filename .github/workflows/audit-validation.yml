@@ -222,6 +222,7 @@ jobs:
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --output artifacts/room-tcp-ui
+          python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --profile stable --output artifacts/room-tcp-stable-ui
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -241,6 +242,7 @@ jobs:
             artifacts/room-join-ui
             artifacts/room-appearance-ui
             artifacts/room-tcp-ui
+            artifacts/room-tcp-stable-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
             artifacts/execution-mod-agent-source.json
@@ -643,9 +645,38 @@ jobs:
           M4: room-join.json и world-join-agent.json проверяют точный запрос, отдельное разрешение, запуск и исходники адаптера. Контролируемые процессы и игровые consumer hooks не заменяют реальную приёмку двух Steam-клиентов; фактический вход учитывается отдельным игровым подтверждением.
           M5: room-appearance.json и room-appearance-agent.json проверяют основной и сессионный выбор, привязку игрока M4, разрешённую доставку PNG, ревизии и собственный адаптер точного Quick Skin. Игровой ACK относится к вызову consumer на потоке клиента; GameMain, отображение на GPU и видимость у второго настоящего игрока требуют отдельной приёмки.
           M6: tcp-world-agent.json, tcp-world-launch.json и room-tcp.json проверяют точный Vanilla 1.21.1, наблюдение собственного мира, разрешение конкретному другу и поток TCP через существующее соединение Steam. Гость вручную вводит адрес 127.0.0.1 в Minecraft. Аутентификация игры сохранена. Реальные Steam, GameMain и два компьютера: NOT_RUN; skins, autojoin и UDP voice этим компонентом не добавляются.
+          M7: m7-upgrade.json проверяет настоящий переход опубликованной 2.7.14 в stable-профиль 3.0.0 на собственных тестовых данных Windows, повторную установку и сохранность данных при возврате. m7-release-candidate.json связывает версию приложения, PE, установщик, манифест и контрольные суммы точного кандидата. Публичный Stable 3.0.0 этим артефактом не выпускается; живая приёмка двух ПК остаётся отдельной.
           Нативный компонент M3: steam-room-runtime.json. Проверены точные исходники и файлы, SDK 1.65 и загрузка настоящего Windows x64 EXE с DLL. Эта проверка не вызывает SteamAPI_Init; вход Steam и обмен двух клиентов требуют отдельной пользовательской приёмки. В приложении подключение запускается явной кнопкой в панели комнат.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
+      - name: Verify actual stable 3.0.0 migration and final candidate packaging without publishing
+        if: ${{ !cancelled() && steps.development.outcome == 'success' }}
+        id: m7_candidate
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
+          $buildId = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -ne '3.0.0' -or $buildId -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the exact M7 candidate' }
+          $candidate = Join-Path $env:BH_AUDIT_OUTPUT 'release-candidate'
+          New-Item -ItemType Directory -Force $candidate | Out-Null
+          $candidatePortable = Join-Path $candidate 'BlockHarbor.exe'
+          $candidateSetup = Join-Path $candidate "BlockHarbor-Setup-$version.exe"
+          Copy-Item "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" $candidatePortable
+          $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
+          $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
+          $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
+          python tools/build_installer.py --profile stable --launcher $candidatePortable --output $candidateSetup --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
+          if ($LASTEXITCODE -ne 0) { throw 'Ordinary M7 stable candidate build failed' }
+          python -u tools/smoke_windows_m7_upgrade.py --setup $candidateSetup --portable $candidatePortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --download-stable-setup --output artifacts/windows-m7-upgrade/report.json
+          if ($LASTEXITCODE -ne 0) { throw 'Stable 2.7.14 to 3.0.0 migration and retained-data checks failed' }
+          python -u tools/verify_m7_release_candidate.py --directory $candidate --version $version --build-id $buildId --migration-report artifacts/windows-m7-upgrade/report.json --output artifacts/m7-release-candidate/report.json
+          if ($LASTEXITCODE -ne 0) { throw 'M7 candidate identity, version and update manifest checks failed' }
+          $devArtifact = Join-Path $env:BH_AUDIT_OUTPUT 'development-artifact'
+          Copy-Item artifacts/windows-m7-upgrade/report.json (Join-Path $devArtifact 'm7-upgrade.json')
+          Copy-Item artifacts/m7-release-candidate/report.json (Join-Path $devArtifact 'm7-release-candidate.json')
       - name: Save early Windows installer diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -655,6 +686,8 @@ jobs:
             artifacts/windows-release-smoke
             artifacts/windows-desktop
             artifacts/windows-development
+            artifacts/windows-m7-upgrade
+            artifacts/m7-release-candidate
             artifacts/execution-mods/report.json
             artifacts/execution-mod-agent-source.json
             artifacts/execution-configs/report.json
@@ -789,6 +822,8 @@ jobs:
           if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
           python tools/smoke_room_tcp_ui.py --browser $bhBrowser --output artifacts/room-tcp-ui
           if ($LASTEXITCODE -ne 0) { throw 'Vanilla TCP UI checks failed' }
+          python tools/smoke_room_tcp_ui.py --browser $bhBrowser --profile stable --output artifacts/room-tcp-stable-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Stable 3.0.0 Vanilla TCP UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -844,18 +879,30 @@ jobs:
             artifacts/room-join-ui
             artifacts/room-appearance-ui
             artifacts/room-tcp-ui
+            artifacts/room-tcp-stable-ui
             artifacts/go-*-windows.jsonl
             artifacts/windows-release-smoke
             artifacts/windows-desktop
             artifacts/windows-development
+            artifacts/windows-m7-upgrade
+            artifacts/m7-release-candidate
           if-no-files-found: ignore
           retention-days: 14
       - name: Save verified Development installer for ordinary Windows testing
-        if: ${{ success() && steps.development.outcome == 'success' }}
+        if: ${{ success() && steps.development.outcome == 'success' && steps.m7_candidate.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BlockHarbor-Development-windows-x64-${{ github.sha }}
           path: ${{ env.BH_AUDIT_OUTPUT }}/development-artifact/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Save verified stable-profile 3.0.0 candidate without publishing a release
+        if: ${{ success() && steps.m7_candidate.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: BlockHarbor-3.0.0-windows-x64-candidate-${{ github.sha }}
+          path: ${{ env.BH_AUDIT_OUTPUT }}/release-candidate/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

@@ -30,6 +30,7 @@ from verify_world_join_agent import validate_bundle as validate_world_join_bundl
 from verify_room_appearance_agent import validate_bundle as validate_room_appearance_bundle
 from verify_room_tcp import validate_bundle as validate_room_tcp_bundle
 from product_identity import make_identity, source_identity, write_go_identity, write_metadata
+from launcher.product import room_feature_build_eligible
 
 TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
@@ -160,7 +161,8 @@ def pack_program(stage, target, *, identity=None):
     """Append the compressed runtime and application as one verified PE overlay."""
     identity = identity or make_identity("stable")
     write_metadata(stage, identity)
-    if identity.profile.development:
+    room_features = room_feature_build_eligible(identity)
+    if room_features:
         validate_steam_room_bundle(PROJECT)
         validate_world_join_bundle(PROJECT)
         validate_room_appearance_bundle(PROJECT)
@@ -172,7 +174,7 @@ def pack_program(stage, target, *, identity=None):
     for base in (stage, PROJECT):
         for path in base.rglob("*"):
             rel = path.relative_to(base)
-            if development_steam_member(rel.as_posix()) and not identity.profile.development:
+            if development_steam_member(rel.as_posix()) and not room_features:
                 continue
             # A development smoke test may unpack a bundle beside the source.
             # Release bytes always come from the verified, freshly staged copy.
@@ -205,7 +207,7 @@ def pack_program(stage, target, *, identity=None):
                         or (len(rel.parts) == 1 and rel.name in ROOT_DOCUMENTS)):
                     continue
             files.append((rel.as_posix(), path))
-    verify_public_runtime((name for name, _ in files), profile=identity.profile.name)
+    verify_public_runtime((name for name, _ in files), profile=identity.profile.name, identity=identity)
     with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryFile() as packed:
         source = Path(temporary) / "BlockHarbor-development.zip"
         with ZipFile(source, "w") as archive:

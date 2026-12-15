@@ -152,7 +152,7 @@ def stage_source(destination, *, build_label, allow_dirty):
     destination.mkdir(parents=True)
     for name in ("launcher", "ui", "bundled"):
         shutil.copytree(PROJECT / name, destination / name, symlinks=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "neoforge-21.1.267"))
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "neoforge-21.1.267", "steam-room"))
     for name in ("main.py", "THIRD_PARTY.md", "LICENSE", "PRIVACY.md", "CODE_SIGNING.md", "requirements.txt"):
         if (PROJECT / name).is_symlink():
             raise ValueError("Packaging sources must not contain symlinks")

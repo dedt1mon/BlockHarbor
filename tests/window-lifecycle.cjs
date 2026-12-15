@@ -7,11 +7,11 @@ const { webcrypto } = require("node:crypto");
 const source = fs.readFileSync(path.join(__dirname, "../ui/window.js"), "utf8");
 const token = "window-session-token-from-launcher";
 
-function page({ marker = "", beacon = true, stored = false } = {}) {
+function page({ marker = "", beacon = true, stored = false, title = "BlockHarbor" } = {}) {
   const events = new Map(), calls = [], sent = [];
   const values = new Map(stored ? [["blockharbor-key", token]] : []);
   const window = { addEventListener(name, callback) { events.set(name, [...(events.get(name) || []), callback]); } };
-  const context = { window, document: { title: "BlockHarbor", readyState: "loading" },
+  const context = { window, document: { title, readyState: "loading" },
     location: { search: marker ? "?window=" + marker : "", hash: stored ? "" : "#" + token },
     sessionStorage: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
     crypto: webcrypto, Uint8Array, URLSearchParams, Blob, setTimeout, clearTimeout,
@@ -59,5 +59,10 @@ function page({ marker = "", beacon = true, stored = false } = {}) {
   assert.equal(native.context.document.title, "BlockHarbor");
   assert.equal(native.calls.filter(call => call.url === "/api/window").length, 1);
   assert.deepEqual(JSON.parse(native.calls.find(call => call.url === "/api/action").body), { action: "fitWindow", marker: "a".repeat(24) });
+  const development = page({ marker: "b".repeat(24), title: "BlockHarbor Development" });
+  assert.equal(development.context.document.title, "BlockHarbor Development [" + "b".repeat(24) + "]");
+  development.fire("load");
+  await new Promise(setImmediate);
+  assert.equal(development.context.document.title, "BlockHarbor Development");
   console.log("PASS: browser close, hidden window, reload, beacon fallback, page restore, native registration");
 })().catch(error => { console.error(error); process.exitCode = 1; });

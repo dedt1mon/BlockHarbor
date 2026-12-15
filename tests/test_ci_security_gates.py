@@ -170,6 +170,103 @@ class WorkflowTrustTests(unittest.TestCase):
         self.assertNotIn("repository:", publish)
         self.assertNotIn("publish-sarif", needs(job(workflow("security-audit.yml"), "security-gate")))
 
+    def test_datapack_source_and_genuine_consumer_proofs_are_mandatory_on_both_platforms(self):
+        source = workflow("audit-validation.yml")
+        commands = (
+            "python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json",
+            "python -u tools/verify_execution_datapack_consumer.py --output artifacts/execution-datapack-consumer/report.json",
+            "python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json",
+            "python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json",
+        )
+        for platform in ("linux", "windows"):
+            with self.subTest(platform=platform):
+                validation = job(source, platform)
+                self.assertIn("java-version: '21.0.13+100000002.0.LTS'", validation)
+                steps = re.split(r"(?m)^      - ", validation)
+                for command in commands:
+                    matching = [step for step in steps if "        run: " + command + "\n" in step]
+                    self.assertEqual(len(matching), 1)
+                    self.assertNotRegex(matching[0], r"(?m)^        (?:if|continue-on-error):")
+                for report in ("artifacts/execution-datapack-agent.json",
+                               "artifacts/execution-datapack-consumer/report.json",
+                               "artifacts/execution-datapack-discovery/report.json",
+                               "artifacts/execution-resource-reload/report.json"):
+                    self.assertIn("            " + report + "\n", validation)
+        windows = job(source, "windows")
+        self.assertIn("Copy-Item artifacts/execution-datapack-agent.json (Join-Path $devArtifact 'execution-datapack-agent.json')", windows)
+        self.assertIn("Copy-Item artifacts/execution-datapack-consumer/report.json (Join-Path $devArtifact 'execution-datapack-consumer.json')", windows)
+        self.assertIn("Copy-Item artifacts/execution-datapack-discovery/report.json (Join-Path $devArtifact 'execution-datapack-discovery.json')", windows)
+        self.assertIn("Copy-Item artifacts/execution-resource-reload/report.json (Join-Path $devArtifact 'execution-resource-reload.json')", windows)
+
+    def test_dynamic_resource_proof_and_original_sidecar_are_mandatory(self):
+        self._assert_original_consumer_sidecar("dynamic-resources", 10)
+
+    def test_complete_m1_live_consumer_proof_and_original_sidecar_are_mandatory(self):
+        self._assert_original_consumer_sidecar("m1-composition", 12)
+
+    def test_m2_current_comparison_and_guest_preparation_proofs_are_mandatory(self):
+        for tool, directory, filename, maximum_minutes in (
+            ("verify_m2_current_comparison", "m2-current-comparison", "verification.json", 12),
+            ("verify_run_guest_preparation", "run-guest-preparation", "report.json", 3),
+        ):
+            report = "artifacts/" + directory + "/" + filename
+            command = "python -u tools/" + tool + ".py --output " + report
+            with self.subTest(tool=tool):
+                self._assert_original_sidecar(command, report, directory + ".json", maximum_minutes)
+                for platform in ("linux", "windows"):
+                    validation = job(workflow("audit-validation.yml"), platform)
+                    self.assertLess(validation.index("tools/verify_execution_m1_composition.py"), validation.index(command))
+                    self.assertLess(validation.index(command), validation.index("tools/run_test_suite.py"))
+
+    def test_m2_proof_sources_include_the_actual_readers_and_application_fixture(self):
+        root = WORKFLOWS.parents[1]
+        current = (root / "tools/verify_m2_current_comparison.py").read_text(encoding="utf-8")
+        guest = (root / "tools/verify_run_guest_preparation.py").read_text(encoding="utf-8")
+        for source in (current, guest):
+            self.assertIn("sourceSha256", source)
+            self.assertIn("sourceCommit", source)
+            self.assertIn('"minecraftMainInvoked": False', source)
+        self.assertIn("*m1._sources()", current)
+        self.assertIn('ROOT / "launcher/run_current_comparison.py"', current)
+        for path in ("tools/fixtures/run_guest_preparation.py", "tests/test_run_preparation.py", "main.py", "requirements.txt"):
+            self.assertIn('ROOT / "' + path + '"', guest)
+        self.assertIn('ROOT.joinpath("launcher").rglob("*.py")', guest)
+        self.assertIn('ROOT.joinpath("launcher").rglob("*.json")', guest)
+
+    def _assert_original_consumer_sidecar(self, name, maximum_minutes):
+        report = "artifacts/execution-" + name + "/report.json"
+        command = "python -u tools/verify_execution_" + name.replace("-", "_") + ".py --output " + report
+        self._assert_original_sidecar(command, report, "execution-" + name + ".json", maximum_minutes)
+
+    def _assert_original_sidecar(self, command, report, sidecar, maximum_minutes):
+        source = workflow("audit-validation.yml")
+        evidence = {"linux": ("audit-browser-linux",),
+                    "windows": ("audit-windows-mod-route", "audit-windows-installer-diagnostics",
+                                "audit-windows-validation")}
+        for platform, artifacts in evidence.items():
+            with self.subTest(platform=platform):
+                validation = job(source, platform)
+                steps = re.split(r"(?m)^      - ", validation)
+                matching = [step for step in steps if "        run: " + command + "\n" in step]
+                self.assertEqual(len(matching), 1)
+                self.assertNotRegex(matching[0], r"(?m)^        (?:if|continue-on-error):")
+                timeout = re.search(r"(?m)^        timeout-minutes: ([0-9]+)$", matching[0])
+                self.assertIsNotNone(timeout)
+                self.assertTrue(1 <= int(timeout.group(1)) <= maximum_minutes)
+                for artifact in artifacts:
+                    uploads = [step for step in steps if "          name: " + artifact + "\n" in step]
+                    self.assertEqual(len(uploads), 1, artifact)
+                    self.assertIn("        if: always()\n", uploads[0])
+                    self.assertIn("actions/upload-artifact@", uploads[0])
+                    self.assertIn("            " + report + "\n", uploads[0])
+        windows = job(source, "windows")
+        copies = [step for step in re.split(r"(?m)^      - ", windows)
+                  if "          Copy-Item " + report
+                  + " (Join-Path $devArtifact '" + sidecar + "')\n" in step]
+        self.assertEqual(len(copies), 1)
+        self.assertIn("        id: development\n", copies[0])
+        self.assertIn("tools/build_installer.py --profile development", copies[0])
+
     def test_no_privileged_pr_trigger_unpinned_action_or_fail_open_override_is_added(self):
         for filename in ("security-audit.yml", "security-analysis.yml", "release.yml", "audit-validation.yml"):
             with self.subTest(workflow=filename):

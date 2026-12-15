@@ -2,11 +2,14 @@
 
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from launcher import game, game_runs, prism, skin_network
+import main
+from launcher import execution_lifecycle, game, game_runs, prism, product, run_manifest, run_snapshots, skin_network, version
+from launcher.room_tcp_service import TcpRooms
 from main import App
 from tools.smoke_multilaunch import OfflineRuntime, attach_frame, counts, launch, run_scenario, wait_job
 
@@ -34,6 +37,54 @@ class SameBuildIntegrationTests(unittest.TestCase):
         self.assertEqual(report["phases"][1]["observedCounts"], [2, 1, 0])
         self.assertEqual(report["phases"][2]["observedCounts"], [2, 3, 2, 1, 0])
         self.assertTrue(report["phases"][2]["savedWorldAndScreenshot"])
+
+    def active_product_scenario(self, profile):
+        build = "1234567890abcdef1234567890abcdef12345678"
+        # Simulate only the product/main eligibility predicates. Process birth
+        # identities, file ownership and child execution keep the actual host OS.
+        windows = SimpleNamespace(platform="win32", maxsize=2**63 - 1)
+        machine = SimpleNamespace(machine=lambda: "AMD64")
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(product, "_identity", product.make_identity(profile, build)), \
+                patch.object(version, "VERSION", "3.0.0"), \
+                patch.object(product, "sys", windows), patch.object(product, "platform", machine), \
+                patch.object(main, "sys", windows), patch.object(main, "platform", machine), \
+                patch.object(execution_lifecycle, "begin", side_effect=AssertionError("A Python stand-in must not prepare a JVM")) as factory, \
+                patch.object(TcpRooms, "register", side_effect=AssertionError("No fabricated Minecraft world observer")) as observer:
+            self.assertIs(product.room_features_enabled(), True)
+            # Windows TEMP can use an 8.3 alias. Use the same canonical parent
+            # as run_scenario, leaving the data directory itself checked.
+            root = Path(tmp).resolve(strict=True)
+            data = root / "data"
+            report = run_scenario(root, timeout=45)
+            records = [run_snapshots._read_record(data, path.stem)
+                       for path in run_manifest.run_directory(data).glob("*.json")]
+            self.assertEqual(len(records), 5)
+            self.assertEqual(sorted(row["slot"] for row in records), [0, 0, 1, 1, 2])
+            self.assertEqual({row["process"]["pid"] for row in records}, {row["pid"] for row in report["processes"]})
+            for row in records:
+                self.assertEqual(row["capture"], "captured-before-start")
+                self.assertIsNone(row["reason"])
+                self.assertEqual(row["runtime"], {"minecraft": "1.21.1", "loader": "vanilla", "loaderVersion": None, "installedId": "1.21.1"})
+            factory.assert_not_called()
+            observer.assert_not_called()
+        self.assertTrue(report["ok"], report)
+        self.assertEqual((report["buildProfile"], report["buildId"], report["roomFeaturesEnabled"]), (profile, build, True))
+        self.assertEqual((report["preparedLaunches"], report["captureRechecks"]), (6, 6))
+        self.assertEqual((report["jvmFactoryRequests"], report["worldObserverRequests"]), (6, 6))
+        self.assertEqual(report["networkDeniedAttempts"], 0)
+        self.assertEqual(report["phases"][1]["observedCounts"], [2, 1, 0])
+        self.assertEqual(report["phases"][2]["observedCounts"], [2, 3, 2, 1, 0])
+        self.assertTrue(report["phases"][2]["savedWorldAndScreenshot"])
+        self.assertFalse(report["javaLaunched"])
+        self.assertFalse(report["minecraftLaunched"])
+        self.assertEqual((report["jvmFactoryExecution"], report["worldObserverExecution"], report["liveSteam"]), ("NOT_RUN",) * 3)
+
+    def test_stable_300_windows_identity_keeps_real_prepare_capture_and_reopen(self):
+        self.active_product_scenario("stable")
+
+    def test_development_keeps_real_prepare_capture_and_reopen(self):
+        self.active_product_scenario("development")
 
     def test_automatic_heap_is_measured_after_each_preparation_with_another_window_open(self):
         with tempfile.TemporaryDirectory() as tmp, OfflineRuntime(Path(tmp) / "children") as runtime:

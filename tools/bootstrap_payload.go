@@ -3,6 +3,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -28,6 +29,118 @@ type entry struct {
 	Name string
 	Size int64
 	Hash string
+}
+
+// Development may never follow an existing directory alias into stable data.
+// Check the writable bootstrap route before creating logs or repairing a cache.
+func validateBootstrapPaths(data, digest string) error {
+	if !filepath.IsAbs(data) || len(digest) != 64 {
+		return errors.New("Некорректная папка подготовки приложения.")
+	}
+	paths := []struct {
+		name string
+		dir  bool
+	}{
+		{data, true},
+		{filepath.Join(data, "logs"), true},
+		{filepath.Join(data, "logs", "startup.log"), false},
+		{filepath.Join(data, "app"), true},
+		{filepath.Join(data, "app", "2.0-"+digest[:16]), true},
+	}
+	for _, path := range paths {
+		info, err := os.Lstat(path.name)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 ||
+			(path.dir && !info.IsDir()) || (!path.dir && !info.Mode().IsRegular()) {
+			return errors.New("Папки BlockHarbor Development перенаправлены или повреждены. Выбери отдельную тестовую установку.")
+		}
+	}
+	return nil
+}
+
+// The compiled bootstrap chooses the writable product root. Refuse a mixed
+// payload before opening that root, even when its ZIP/footer are otherwise valid.
+func verifyProductIdentity(source payload, expected string) error {
+	invalid := errors.New("Профиль встроенного пакета не совпадает с приложением.")
+	if expected != "stable" && expected != "development" {
+		return invalid
+	}
+	archive, err := zip.NewReader(source.data, source.data.Size())
+	if err != nil {
+		return err
+	}
+	var found *zip.File
+	for _, file := range archive.File {
+		if strings.EqualFold(file.Name, "launcher/_build_profile.json") {
+			if found != nil || file.Name != "launcher/_build_profile.json" || file.UncompressedSize64 > 4096 {
+				return invalid
+			}
+			found = file
+		}
+	}
+	if found == nil {
+		if expected == "stable" { // Legacy stable packages have no identity file.
+			return nil
+		}
+		return invalid
+	}
+	stream, err := found.Open()
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(stream, 4097))
+	stream.Close()
+	if err != nil || len(data) > 4096 {
+		return invalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return invalid
+	}
+	values := map[string]json.RawMessage{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		key, ok := token.(string)
+		if err != nil || !ok || (key != "schema" && key != "profile" && key != "buildId") {
+			return invalid
+		}
+		if _, duplicate := values[key]; duplicate {
+			return invalid
+		}
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return invalid
+		}
+		values[key] = value
+	}
+	if end, err := decoder.Token(); err != nil || end != json.Delim('}') || len(values) != 3 {
+		return invalid
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		return invalid
+	}
+	var schema int
+	var name, buildID *string
+	if json.Unmarshal(values["schema"], &schema) != nil || schema != 1 ||
+		json.Unmarshal(values["profile"], &name) != nil || name == nil || *name != expected ||
+		json.Unmarshal(values["buildId"], &buildID) != nil || buildID == nil {
+		return invalid
+	}
+	if *buildID == "" && expected == "stable" {
+		return nil
+	}
+	digest, err := hex.DecodeString(*buildID)
+	if err != nil || len(digest) != 20 || hex.EncodeToString(digest) != *buildID {
+		return invalid
+	}
+	return nil
 }
 
 // A completion notice is per bootstrap child, not a shared status file. Explicit

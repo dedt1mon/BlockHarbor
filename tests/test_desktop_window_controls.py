@@ -88,11 +88,11 @@ class NativeWindowControlTests(unittest.TestCase):
                 self.frame.control(command)
 
     def test_only_owned_helper_reports_custom_caption_without_modifying_browser_styles(self):
-        for kind in (window.NATIVE_HOST_CLASS, "Chrome_WidgetWin_1", "MozillaWindowClass", "Notepad"):
+        for kind in ("BlockHarborWindow", "Chrome_WidgetWin_1", "MozillaWindowClass", "Notepad"):
             with self.subTest(kind=kind):
                 self.frame._identity.return_value = (kind, "BlockHarbor", 320)
-                self.assertEqual(self.frame.app_chrome(), kind == window.NATIVE_HOST_CLASS)
-        self.frame._identity.return_value = (window.NATIVE_HOST_CLASS, "BlockHarbor", 320)
+                self.assertEqual(self.frame.app_chrome(), kind == "BlockHarborWindow")
+        self.frame._identity.return_value = ("BlockHarborWindow", "BlockHarbor", 320)
         self.frame.user.GetPropW.return_value = 0
         self.assertFalse(self.frame.app_chrome())
         self.frame.user.SetWindowLongPtrW.assert_not_called()
@@ -182,7 +182,7 @@ class DesktopNativeApiTests(unittest.TestCase):
             return (result if raw else json.loads(result)), response.headers
 
     def test_state_observes_genuine_page_and_fit_handshakes_without_triggering_them(self):
-        self.frame._identity.return_value = (window.NATIVE_HOST_CLASS, "BlockHarbor", 320)
+        self.frame._identity.return_value = ("BlockHarborWindow", "BlockHarbor", 320)
         with self.assertRaises(HTTPError) as failure:
             self.request("/api/state", auth=False)
         self.assertEqual(failure.exception.code, 403)
@@ -243,7 +243,7 @@ class DesktopNativeApiTests(unittest.TestCase):
                          (17, window.WM_SYSCOMMAND, window.SC_MINIMIZE, 0, 3, 1000))
 
     def test_fit_window_reports_custom_caption_only_after_native_setup_and_errors_surface(self):
-        self.frame._identity.return_value = (window.NATIVE_HOST_CLASS, "BlockHarbor", 320)
+        self.frame._identity.return_value = ("BlockHarborWindow", "BlockHarbor", 320)
         result, _ = self.request("/api/action", {"action": "fitWindow", "marker": self.app.window.marker})
         self.assertEqual(result, {"attached": True, "customChrome": True})
         self.frame.user.SetWindowLongPtrW.assert_not_called()

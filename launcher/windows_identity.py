@@ -12,7 +12,8 @@ import subprocess
 import uuid
 from pathlib import Path
 
-APP_ID = "BlockHarbor.Launcher"
+from . import product
+
 HRESULT = ctypes.c_int32
 
 
@@ -48,9 +49,9 @@ def property_values(executable):
         raise ValueError("Неверный путь BlockHarbor.exe.")
     return [
         (2, subprocess.list2cmdline([str(path)])),
-        (4, "BlockHarbor"),
+        (4, product.profile().display_name),
         (3, str(path) + ",0"),
-        (5, APP_ID),
+        (5, product.profile().app_user_model_id),
     ]
 
 
@@ -162,7 +163,7 @@ def mark_shortcut(shortcut, executable):
         # Shortcut arguments are intentionally preserved (per-build shortcuts).
         # RelaunchCommand on the HWND is for the generic launcher, whereas a
         # shortcut only needs its identity to match that HWND.
-        if not api.set_values(store, [(5, APP_ID)]):
+        if not api.set_values(store, [(5, product.profile().app_user_model_id)]):
             return False
         return api.method(store, 7, HRESULT)(store) >= 0
     except (OSError, AttributeError, TypeError, ValueError):
@@ -181,7 +182,10 @@ def mark_default_shortcuts(executable):
         api = _Shell()
         desktop = api.known_folder("b4bfcc3a-db2c-424c-b029-7fe99a87c641")
         programs = api.known_folder("a77f5d77-2e2b-44c3-a6a2-aba601054a51")
-        for path in [desktop / "BlockHarbor.lnk" if desktop else None, programs / "BlockHarbor" / "BlockHarbor.lnk" if programs else None]:
+        identity = product.profile()
+        filename = identity.shortcut_name + ".lnk"
+        for path in [desktop / filename if desktop else None,
+                     programs / identity.shortcut_group / filename if programs else None]:
             if path:
                 mark_shortcut(path, executable)
     except (OSError, AttributeError, TypeError, ValueError):

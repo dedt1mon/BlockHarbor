@@ -12,18 +12,18 @@ from pathlib import Path
 import subprocess
 import sys
 
-APP_KEY = r"Software\BlockHarbor"
-UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
+from . import product
 
 
 def _registration():
     import winreg
 
     access = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APP_KEY, 0, access) as key:
+    identity = product.profile()
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, identity.app_registry_key, 0, access) as key:
         location, kind = winreg.QueryValueEx(key, "InstallLocation")
         protocol, protocol_kind = winreg.QueryValueEx(key, "UninstallWaitProtocol")
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY, 0, access) as key:
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, identity.uninstall_registry_key, 0, access) as key:
         registered, registered_kind = winreg.QueryValueEx(key, "InstallLocation")
     if kind != winreg.REG_SZ or registered_kind != winreg.REG_SZ:
         raise ValueError("Не удалось подтвердить папку установленного BlockHarbor.")

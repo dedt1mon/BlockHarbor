@@ -9,7 +9,7 @@ function bhCompatibilityHtml(parts, ...values) {
 const steamCompatibilityKey = (version, loader) => JSON.stringify([version, loader]);
 let steamCompatibilityPrompt = null;
 
-function showSteamCompatibilityWarning(report, variants) {
+function showSteamCompatibilityWarning(report, variants, {manualTcp = false} = {}) {
   // A separate dialog preserves the new-build form or modpack preview below it.
   if (steamCompatibilityPrompt) return Promise.resolve(false);
   const previousFocus = document.activeElement;
@@ -18,15 +18,21 @@ function showSteamCompatibilityWarning(report, variants) {
   dialog.setAttribute("aria-labelledby", "steamCompatibilityTitle");
   dialog.setAttribute("aria-describedby", "steamCompatibilityDescription");
   const uncertain = Boolean(report.unknown);
+  const manual = manualTcp === true && !uncertain && report.version === "1.21.1" && report.loader === "vanilla" &&
+    variants.length === 1 && variants[0].version === report.version && variants[0].loader === report.loader;
   const details = variants.slice(0, 6).map(item => `<span class="pill">Minecraft ${esc(item.version)} · ${esc(loaders[item.loader] || item.loader)}</span>`).join("");
-  dialog.innerHTML = (bhCompatibilityHtml)`<div class="dialog-top"><h2 id="steamCompatibilityTitle">Игра без подключения через Steam</h2><button type="button" class="icon-button" data-steam-cancel aria-label="Закрыть предупреждение">${ic("close")}</button></div>
-    ${details ? `<div class="tags steam-compatibility-versions">${details}${variants.length > 6 ? (bhCompatibilityHtml)`<span class="pill">Ещё ${variants.length - 6}</span>` : ""}</div>` : ""}
-    <div id="steamCompatibilityDescription"><p>${uncertain
+  const description = manual
+    ? (bhCompatibilityHtml)`<p>${esc(bhCompatibilityText("После запуска открой «Друзья → Vanilla через Steam» в лаунчере. Подготовь подключение и вручную введи выданный адрес в Minecraft: «Сетевая игра → Прямое подключение»."))}</p>
+      <p class="note">${esc(bhCompatibilityText("Этот канал передаёт игровые TCP-данные. Приватные скины комнаты, автоматический вход и отдельный голосовой канал здесь пока недоступны."))}</p>`
+    : (bhCompatibilityHtml)`<p>${uncertain
       ? (bhCompatibilityText("Для выбранного выпуска пока нельзя подтвердить встроенную поддержку Steam. Точную версию Minecraft и загрузчик проверим после чтения файла сборки."))
       : (bhCompatibilityText("К сожалению, для этой версии Minecraft и выбранного загрузчика нет совместимого встроенного подключения через Steam."))}</p>
     <p>Приносим извинения за неудобство. Вы можете продолжить без него: играть в одиночном режиме, на обычных серверах или по локальной сети, а также использовать другие способы подключения.</p>
-    <p class="note">Отсутствие поддержки Steam не мешает установке и запуску самой игры.</p></div>
-    <div class="dialog-actions"><button type="button" class="btn" data-steam-cancel>Отмена</button><button type="button" class="btn main" data-steam-continue>Продолжить без Steam</button></div>`;
+    <p class="note">Отсутствие поддержки Steam не мешает установке и запуску самой игры.</p>`;
+  dialog.innerHTML = (bhCompatibilityHtml)`<div class="dialog-top"><h2 id="steamCompatibilityTitle">${esc(bhCompatibilityText(manual ? "Vanilla через Steam" : "Игра без подключения через Steam"))}</h2><button type="button" class="icon-button" data-steam-cancel aria-label="Закрыть предупреждение">${ic("close")}</button></div>
+    ${details ? `<div class="tags steam-compatibility-versions">${details}${variants.length > 6 ? (bhCompatibilityHtml)`<span class="pill">Ещё ${variants.length - 6}</span>` : ""}</div>` : ""}
+    <div id="steamCompatibilityDescription">${description}</div>
+    <div class="dialog-actions"><button type="button" class="btn" data-steam-cancel>Отмена</button><button type="button" class="btn main" data-steam-continue>${esc(bhCompatibilityText(manual ? "Продолжить" : "Продолжить без Steam"))}</button></div>`;
   document.body.append(dialog);
   return new Promise(resolve => {
     let settled = false;
@@ -51,7 +57,7 @@ function showSteamCompatibilityWarning(report, variants) {
   });
 }
 
-async function confirmSteamCompatibility(profile, {report = null, acceptedPairs = new Set(), isCurrent = () => true} = {}) {
+async function confirmSteamCompatibility(profile, {report = null, acceptedPairs = new Set(), isCurrent = () => true, manualTcp = false} = {}) {
   if (!isCurrent()) return null;
   const query = new URLSearchParams(profile.id ? {id: profile.id} : {version: profile.version, loader: profile.loader});
   const info = report || await api("/api/steam/compatibility?" + query);
@@ -59,7 +65,10 @@ async function confirmSteamCompatibility(profile, {report = null, acceptedPairs 
   const variants = (info.variants || [info]).filter(item => !item.supported && item.version && item.loader);
   const keys = variants.map(item => steamCompatibilityKey(item.version, item.loader));
   const needsWarning = !info.supported && !info.acknowledged && (info.unknown || !keys.length || keys.some(key => !acceptedPairs.has(key)));
-  if (needsWarning && !(await showSteamCompatibilityWarning(info, variants))) return null;
+  // This changes launch guidance only. The current e4steam reply still owns
+  // allowWithoutSteam; install/import callers retain the default warning.
+  const manual = manualTcp === true && typeof profile.id === "string" && info.id === profile.id && !info.variants;
+  if (needsWarning && !(await showSteamCompatibilityWarning(info, variants, {manualTcp: manual}))) return null;
   if (!isCurrent()) return null;
   return {allowWithoutSteam: !info.supported, acceptedPairs: new Set([...acceptedPairs, ...keys])};
 }

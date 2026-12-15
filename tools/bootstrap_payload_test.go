@@ -7,12 +7,98 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func identityPayload(t *testing.T, names []string, contents []string) payload {
+	t.Helper()
+	buffer := new(bytes.Buffer)
+	archive := zip.NewWriter(buffer)
+	for i, name := range names {
+		file, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write([]byte(contents[i])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return payload{data: io.NewSectionReader(bytes.NewReader(buffer.Bytes()), 0, int64(buffer.Len()))}
+}
+
+func TestProductIdentityRejectsMixedOrAmbiguousPackages(t *testing.T) {
+	const name = "launcher/_build_profile.json"
+	dev := `{"schema":1,"profile":"development","buildId":"0123456789abcdef0123456789abcdef01234567"}`
+	stable := `{"schema":1,"profile":"stable","buildId":""}`
+	for _, item := range []struct {
+		label, expected string
+		names, values   []string
+		accept          bool
+	}{
+		{"development", "development", []string{name}, []string{dev}, true},
+		{"stable", "stable", []string{name}, []string{stable}, true},
+		{"legacy-stable", "stable", nil, nil, true},
+		{"legacy-is-not-dev", "development", nil, nil, false},
+		{"dev-in-stable", "stable", []string{name}, []string{dev}, false},
+		{"stable-in-dev", "development", []string{name}, []string{stable}, false},
+		{"duplicate-member", "development", []string{name, name}, []string{dev, dev}, false},
+		{"wrong-case", "development", []string{"launcher/_BUILD_PROFILE.json"}, []string{dev}, false},
+		{"duplicate-key", "development", []string{name}, []string{strings.Replace(dev, `"schema":1`, `"schema":1,"schema":1`, 1)}, false},
+		{"extra-key", "development", []string{name}, []string{strings.Replace(dev, `"schema":1`, `"schema":1,"root":"other"`, 1)}, false},
+		{"missing-build", "development", []string{name}, []string{strings.Replace(dev, "0123456789abcdef0123456789abcdef01234567", "", 1)}, false},
+		{"null-build", "stable", []string{name}, []string{`{"schema":1,"profile":"stable","buildId":null}`}, false},
+		{"oversized", "development", []string{name}, []string{dev + strings.Repeat(" ", 4097)}, false},
+		{"trailing-json", "development", []string{name}, []string{dev + `{}`}, false},
+	} {
+		t.Run(item.label, func(t *testing.T) {
+			err := verifyProductIdentity(identityPayload(t, item.names, item.values), item.expected)
+			if (err == nil) != item.accept {
+				t.Fatalf("accept=%v, error=%v", item.accept, err)
+			}
+		})
+	}
+}
+
+func TestDevelopmentBootstrapRejectsRedirectedWritablePaths(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	for _, relative := range []string{".", "logs", filepath.Join("logs", "startup.log"), "app", filepath.Join("app", "2.0-"+digest[:16])} {
+		t.Run(relative, func(t *testing.T) {
+			base := t.TempDir()
+			stable, development := filepath.Join(base, "stable"), filepath.Join(base, "development")
+			if err := os.Mkdir(stable, 0700); err != nil {
+				t.Fatal(err)
+			}
+			target := stable
+			if strings.HasSuffix(relative, "startup.log") {
+				target = filepath.Join(stable, "log")
+				if err := os.WriteFile(target, []byte("stable log"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := filepath.Join(development, relative)
+			if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Skip("Symlinks unavailable; Windows junction and hard-link checks run separately")
+			}
+			if err := validateBootstrapPaths(development, digest); err == nil {
+				t.Fatal("accepted a redirected writable development path")
+			}
+		})
+	}
+	if err := validateBootstrapPaths(filepath.Join(t.TempDir(), "fresh-development"), digest); err != nil {
+		t.Fatal("fresh isolated data root was rejected:", err)
+	}
+}
 
 func nativeHeader() []byte {
 	b := make([]byte, 512)

@@ -24,6 +24,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
+from . import product
 from .lifecycle import CancellationScope, OperationCancelled, bind, check as check_cancelled, current_scope, response as cancellable_response
 from .transfers import _atomic_json, open_https
 from .tls import certificate_message
@@ -1164,7 +1165,7 @@ class UpdateService:
                 return target
         try:
             import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\BlockHarbor", 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, product.profile().app_registry_key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
                 target = Path(winreg.QueryValueEx(key, "InstallLocation")[0]) / "BlockHarbor.exe"
             if target.is_absolute() and target.is_file() and not target.is_symlink():
                 return target

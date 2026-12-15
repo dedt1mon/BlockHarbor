@@ -1,14 +1,37 @@
 # Safe Windows data removal
 
 The helper only operates on the current user's standard LocalAppData
-`BlockHarbor` directory after validating both registered installation paths.
+directory for its compiled product: `BlockHarbor` for stable builds and
+`BlockHarbor-Dev` for development builds. It validates both product-specific
+registered installation paths before removal.
 There is no configurable data-root argument. Personal data is preserved by
 default in the wizard and on every silent uninstall.
+
+The installer builder stages this dependency-free Go package and generates
+fixed identity constants from `launcher/product.py`. It does not edit the
+checkout to switch profiles. The portable's embedded identity must match the
+requested installer profile before either helper or installer is built.
+
+The separate `--check-install-target --install-dir` mode is read-only and runs
+before installation or application removal. It rejects overlap with the other
+product's default data/install folders or registered install locations,
+resolves existing ancestors and junctions, and classifies an existing portable
+from bounded ZIP metadata without executing it. Historical packages without
+metadata count as stable. A corrupt or ambiguous unregistered executable
+fails closed. Repair or removal of a corrupt registered executable requires
+both of the current product's registry paths to match its canonical directory
+after every other-product boundary check; valid foreign metadata is always
+rejected. Development also refuses a redirected or non-directory data root
+before NSIS can seed language or privacy preferences. This mode does not show
+a helper dialog, so a rejected silent setup returns an error rather than
+waiting for an invisible modal window.
 
 ## Shared-skin full removal (2.6.29)
 
 Explicit full removal also clears the current Windows user's generic
-`BlockHarbor/SharedSkin/v1/<origin-sha256>/<nickname>` credentials. App-only
+`BlockHarbor/SharedSkin/v1/<origin-sha256>/<nickname>` credentials for stable
+builds, or `BlockHarbor-Dev/SharedSkin/v1/<origin-sha256>/<nickname>` for
+development builds. The other product's keys are excluded. App-only
 and silent uninstall, and cancellation before cleanup starts, preserve them.
 No credential or HTTP operation runs before registration/path validation,
 directory and EXE pins, bootstrap/session/legacy/game guards, and publication

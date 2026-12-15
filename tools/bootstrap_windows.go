@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -16,13 +17,13 @@ var kernel = syscall.NewLazyDLL("kernel32.dll")
 
 func wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 func showError(msg string) {
-	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(msg))), uintptr(unsafe.Pointer(wide("BlockHarbor"))), 0x10)
+	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(msg))), uintptr(unsafe.Pointer(wide(productDisplayName))), 0x10)
 }
 
 func prepare(data string, source payload, log io.Writer) (string, bool, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	name, _ := syscall.UTF16PtrFromString("Local\\BlockHarbor-Setup-" + source.digest[:16])
+	name, _ := syscall.UTF16PtrFromString(productBootstrapMutexPrefix + source.digest[:16])
 	handle, _, err := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(name)))
 	if handle == 0 {
 		return "", false, err
@@ -39,6 +40,40 @@ func prepare(data string, source payload, log io.Writer) (string, bool, error) {
 	return provisionLogged(filepath.Join(data, "app"), source, log)
 }
 
+func openBootstrapLog(path string, isolated bool) (*os.File, error) {
+	log, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+	if err != nil || !isolated {
+		return log, err
+	}
+	var info syscall.ByHandleFileInformation
+	buffer := make([]uint16, 32768)
+	length, _, pathErr := kernel.NewProc("GetFinalPathNameByHandleW").Call(
+		log.Fd(), uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)), 0)
+	actual := ""
+	if length > 0 && length < uintptr(len(buffer)) {
+		actual = syscall.UTF16ToString(buffer[:length])
+		if strings.HasPrefix(actual, `\\?\UNC\`) {
+			actual = `\\` + actual[8:]
+		} else {
+			actual = strings.TrimPrefix(actual, `\\?\`)
+		}
+	}
+	if err := syscall.GetFileInformationByHandle(syscall.Handle(log.Fd()), &info); err != nil {
+		log.Close()
+		return nil, err
+	}
+	if actual == "" {
+		log.Close()
+		return nil, fmt.Errorf("Не удалось проверить файл журнала Development: %v", pathErr)
+	}
+	if info.NumberOfLinks != 1 || info.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
+		!strings.EqualFold(filepath.Clean(actual), filepath.Clean(path)) {
+		log.Close()
+		return nil, fmt.Errorf("Журнал BlockHarbor Development перенаправлен или используется другим файлом.")
+	}
+	return log, nil
+}
+
 func run() error {
 	executable, err := os.Executable()
 	if err != nil {
@@ -53,17 +88,33 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := verifyProductIdentity(source, productName); err != nil {
+		return err
+	}
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return err
 	}
-	data := filepath.Join(base, "BlockHarbor")
+	if productName == "development" {
+		// Resolve the user's base once, then reject aliases beneath our own
+		// product directory rather than following them into another product.
+		base, err = filepath.EvalSymlinks(base)
+		if err != nil {
+			return err
+		}
+	}
+	data := filepath.Join(base, productDataDirectory)
+	if productName == "development" {
+		if err := validateBootstrapPaths(data, source.digest); err != nil {
+			return err
+		}
+	}
 	logs := filepath.Join(data, "logs")
 	if err = os.MkdirAll(logs, 0700); err != nil {
 		return err
 	}
 	logPath := filepath.Join(logs, "startup.log")
-	log, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+	log, err := openBootstrapLog(logPath, productName == "development")
 	if err != nil {
 		return err
 	}

@@ -20,8 +20,10 @@ from zipfile import ZipFile
 
 try:
     from .windows_resources import write_object
+    from .product_identity import make_identity, source_identity, write_go_identity
 except ImportError:
     from windows_resources import write_object
+    from product_identity import make_identity, source_identity, write_go_identity
 
 TOOLS = Path(__file__).resolve().parent
 MAX_PACKAGE = 24 * 1024 * 1024
@@ -149,7 +151,8 @@ def install_loader(package, runtime, lock):
                                                indent=2) + "\n", encoding="utf-8")
 
 
-def build_native_window(go, cache, stage):
+def build_native_window(go, cache, stage, *, identity=None):
+    identity = identity or make_identity("stable")
     stage = Path(stage).resolve()
     lock = json.loads((TOOLS / "webview2-lock.json").read_text(encoding="utf-8"))
     package = sdk_package(cache, lock)
@@ -165,8 +168,10 @@ def build_native_window(go, cache, stage):
         source = Path(temporary)
         for name in ("native_window_windows.go", "native_window_policy.go"):
             shutil.copyfile(TOOLS / name, source / name)
+        write_go_identity(source / "product_identity.go", identity.profile)
         (source / "go.mod").write_text("module blockharbor-native-window\n\ngo 1.20\n", encoding="ascii")
-        write_object(TOOLS.parent / "ui" / "icon.ico", source / "windows_amd64.syso")
+        write_object(TOOLS.parent / "ui" / "icon.ico", source / "windows_amd64.syso",
+                     profile=identity.profile, build_id=identity.build_id)
         subprocess.run([str(go), "build", "-trimpath", "-buildvcs=false", "-ldflags",
                         "-H=windowsgui -s -w -buildid=", "-o", str(output), "."],
                        check=True, cwd=source, env=environment)
@@ -178,5 +183,8 @@ if __name__ == "__main__":
     parser.add_argument("--go", default="go")
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--stage", type=Path, required=True)
+    parser.add_argument("--profile", choices=("stable", "development"), default="stable")
+    parser.add_argument("--build-id")
     args = parser.parse_args()
-    print(build_native_window(args.go, args.cache, args.stage))
+    print(build_native_window(args.go, args.cache, args.stage,
+                              identity=source_identity(args.profile, args.build_id)))

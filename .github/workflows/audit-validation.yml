@@ -17,7 +17,7 @@ concurrency:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -31,14 +31,15 @@ jobs:
           node-version: '22'
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Install application and browser test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Install fonts for Chinese, Japanese and Arabic UI rendering
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y fonts-noto-cjk fonts-noto-core
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install --no-install-recommends -y fonts-noto-cjk fonts-noto-core
       - name: Set up the pinned JDK for owned bridge source verification
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -46,6 +47,85 @@ jobs:
           java-version: '21.0.13+100000002.0.LTS'
       - name: Rebuild every owned bridge class and test the shipped JAR on the real JVM
         run: python -u tools/verify_room_bridge_source.py --output artifacts/room-bridge-source.json
+      - name: Rebuild the owned mod-route agent from source with the pinned JDK
+        run: python -u tools/verify_execution_mod_agent_source.py --output artifacts/execution-mod-agent-source.json
+      - name: Rebuild the owned initial-config agent from source with the pinned JDK
+        run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
+      - name: Rebuild the owned local-world observer from source with the pinned JDK
+        run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
+      - name: Rebuild the world-join adapter and verify the exact e4steam consumer hooks
+        timeout-minutes: 4
+        run: python -u tools/verify_world_join_agent.py --output artifacts/world-join-agent/report.json
+      - name: Verify the private Quick Skin appearance adapter and genuine consumer contracts
+        timeout-minutes: 4
+        run: python -u tools/verify_room_appearance_agent.py --output artifacts/room-appearance-agent/report.json
+      - name: Verify the exact Vanilla observer, genuine client contracts and source rebuild
+        timeout-minutes: 4
+        run: python -u tools/verify_tcp_world_agent.py --output artifacts/tcp-world-agent/report.json
+      - name: Retain the genuine Vanilla classpath through the actual launch builder
+        timeout-minutes: 8
+        run: python -u tools/verify_tcp_world_launch.py --output artifacts/tcp-world-launch/report.json
+      - name: Rebuild the owned selected-script agent and verify strict consumer contracts
+        run: python -u tools/verify_execution_script_agent.py --output artifacts/execution-script-agent.json
+      - name: Rebuild the owned datapack-route agent from source with the pinned JDK
+        run: python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json
+      - name: Verify the official Windows library selection and mod discovery policy
+        timeout-minutes: 6
+        run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
+      - name: Verify private classpath copies after launcher exit with two real JVMs
+        timeout-minutes: 3
+        run: python -u tools/smoke_execution_revision.py --output artifacts/execution-revision/report.json
+      - name: Verify NeoForge bootstrap and private Maven inputs with real JVMs
+        timeout-minutes: 5
+        run: python -u tools/smoke_neoforge_execution.py --output artifacts/neoforge-execution/report.json
+      - name: Verify both pinned FML mod routes and delayed reads with real JVMs
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_mods.py --output artifacts/execution-mods/report.json
+      - name: Verify selective initial NeoForge config reads, saves and reloads with real JVMs
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_configs.py --output artifacts/execution-configs/report.json
+      - name: Verify the pinned world-observer producer and synthetic lifecycle with real JVMs
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_world.py --output artifacts/execution-world/report.json
+      - name: Verify retained datapack ZIP reads through the pinned Paxi and Minecraft consumers
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_datapack_consumer.py --output artifacts/execution-datapack-consumer/report.json
+      - name: Verify retained Paxi order input through genuine discovery and resource selection
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json
+      - name: Verify genuine resource loading, accepted SERVER config and failure boundaries
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
+      - name: Verify genuine selected FML configs and retained working results
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_selected_configs.py --output artifacts/execution-selected-configs/report.json
+      - name: Verify genuine selected KubeJS and Rhino consumers
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_script_consumer.py --output artifacts/execution-script-consumer/report.json
+      - name: Verify genuine KubeJS lazy resource reads and manager revocation
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_dynamic_resources.py --output artifacts/execution-dynamic-resources/report.json
+      - name: Verify the complete M1 composition with live genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_execution_m1_composition.py --output artifacts/execution-m1-composition/report.json
+      - name: Verify current M2 comparison with independent genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_m2_current_comparison.py --output artifacts/m2-current-comparison/verification.json
+      - name: Verify durable guest preparation and guarded launch through actual application routes
+        timeout-minutes: 3
+        run: python -u tools/verify_run_guest_preparation.py --output artifacts/run-guest-preparation/report.json
+      - name: Verify pregame room exchange and recovery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_exchange.py --output artifacts/room-exchange/report.json
+      - name: Verify exact world admission and guarded guest join in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_join.py --output artifacts/room-join/report.json
+      - name: Verify per-window appearance and authorized room delivery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_appearance.py --output artifacts/room-appearance/report.json
+      - name: Verify credited TCP, explicit world permissions and native socket ownership
+        timeout-minutes: 3
+        run: python -u tools/verify_room_tcp.py --output artifacts/room-tcp/report.json
       - name: Python regressions and authenticated HTTP integration
         run: python tools/run_test_suite.py --output artifacts/tests-linux.json
       - name: JavaScript and server contract tests
@@ -107,6 +187,42 @@ jobs:
         run: |
           bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           python tools/smoke_ui_language.py --browser "$bh_browser" --output artifacts/language-ui
+      - name: Development run composition UI
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_run_snapshots_ui.py --browser "$bh_browser" --output artifacts/run-snapshots-ui
+      - name: Pregame room exchange UI and explicit permissions
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_room_exchange_ui.py --browser "$bh_browser" --output artifacts/room-exchange-ui
+      - name: Exact world join UI and separate admission
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_room_join_ui.py --browser "$bh_browser" --output artifacts/room-join-ui
+      - name: Per-window appearance UI and explicit room sharing
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_room_appearance_ui.py --browser "$bh_browser" --output artifacts/room-appearance-ui
+      - name: Vanilla TCP permissions, manual join and capability UI
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --output artifacts/room-tcp-ui
+          python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --profile stable --output artifacts/room-tcp-stable-ui
       - name: Save browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -121,15 +237,55 @@ jobs:
             artifacts/refinements-ui
             artifacts/datapacks-ui
             artifacts/language-ui
+            artifacts/run-snapshots-ui
+            artifacts/room-exchange-ui
+            artifacts/room-join-ui
+            artifacts/room-appearance-ui
+            artifacts/room-tcp-ui
+            artifacts/room-tcp-stable-ui
             artifacts/tests-linux.json
             artifacts/room-bridge-source.json
+            artifacts/execution-mod-agent-source.json
+            artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
+            artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
+            artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
+            artifacts/room-join/report.json
+            artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
+            artifacts/tcp-world-agent/report.json
+            artifacts/tcp-world-launch/report.json
+            artifacts/room-tcp/report.json
+            artifacts/execution-mod-libraries.json
+            artifacts/execution-revision/report.json
+            artifacts/neoforge-execution/report.json
+            artifacts/execution-mods/report.json
+            artifacts/execution-configs/report.json
             artifacts/go-*-linux.jsonl
           if-no-files-found: ignore
           retention-days: 14
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 55
+    # Validation 129 spent 28m04s before Python; allow its 45m budget,
+    # the remaining UI/artifacts, and hosted-runner variance.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -148,10 +304,143 @@ jobs:
           node-version: '22'
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
+      - name: Set up the pinned JDK for execution revision verification
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+100000002.0.LTS'
       - name: Install application and browser test dependencies
         run: python -m pip install -r requirements.txt playwright==1.62.0
+      - name: Rebuild the owned mod-route agent on the pinned Windows JDK
+        run: python -u tools/verify_execution_mod_agent_source.py --output artifacts/execution-mod-agent-source.json
+      - name: Rebuild the owned initial-config agent on the pinned Windows JDK
+        run: python -u tools/verify_execution_config_agent_source.py --output artifacts/execution-config-agent-source.json
+      - name: Rebuild the owned local-world observer on the pinned Windows JDK
+        run: python -u tools/verify_execution_world_agent_source.py --output artifacts/execution-world-agent-source.json
+      - name: Rebuild the world-join adapter and verify the exact e4steam consumer hooks
+        timeout-minutes: 4
+        run: python -u tools/verify_world_join_agent.py --output artifacts/world-join-agent/report.json
+      - name: Verify the private Quick Skin appearance adapter and genuine consumer contracts
+        timeout-minutes: 4
+        run: python -u tools/verify_room_appearance_agent.py --output artifacts/room-appearance-agent/report.json
+      - name: Verify the exact Vanilla observer, genuine client contracts and source rebuild
+        timeout-minutes: 4
+        run: python -u tools/verify_tcp_world_agent.py --output artifacts/tcp-world-agent/report.json
+      - name: Retain the genuine Vanilla classpath through the actual launch builder
+        timeout-minutes: 8
+        run: python -u tools/verify_tcp_world_launch.py --output artifacts/tcp-world-launch/report.json
+      - name: Rebuild the owned selected-script agent and verify strict consumer contracts
+        run: python -u tools/verify_execution_script_agent.py --output artifacts/execution-script-agent.json
+      - name: Rebuild the owned datapack-route agent on the pinned Windows JDK
+        run: python -u tools/verify_execution_datapack_agent.py --output artifacts/execution-datapack-agent.json
+      - name: Verify pinned stock modules and reject extra library discovery routes
+        timeout-minutes: 6
+        run: python -u tools/verify_execution_mod_libraries.py --output artifacts/execution-mod-libraries.json
+      - name: Verify private classpath copies after launcher exit with two real Windows JVMs
+        timeout-minutes: 3
+        run: python -u tools/smoke_execution_revision.py --output artifacts/execution-revision/report.json
+      - name: Verify NeoForge bootstrap and private Maven inputs with real Windows JVMs
+        timeout-minutes: 5
+        run: python -u tools/smoke_neoforge_execution.py --output artifacts/neoforge-execution/report.json
+      - name: Verify Windows suspended handoff and crash recovery with real JVMs
+        timeout-minutes: 5
+        run: python -u tools/smoke_windows_handoff.py --output artifacts/windows-handoff/report.json
+      - name: Verify complete managed Java images and conservative runtime handoff on Windows
+        timeout-minutes: 10
+        run: python -u tools/smoke_execution_runtime.py --output artifacts/execution-runtime/report.json
+      - name: Verify both pinned FML mod routes and delayed reads on Windows
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_mods.py --output artifacts/execution-mods/report.json
+      - name: Verify selective initial NeoForge config reads, saves and reloads on Windows
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_configs.py --output artifacts/execution-configs/report.json
+      - name: Verify the pinned world-observer producer and synthetic lifecycle on Windows
+        timeout-minutes: 8
+        run: python -u tools/smoke_execution_world.py --output artifacts/execution-world/report.json
+      - name: Verify retained datapack ZIP reads through the pinned Paxi and Minecraft consumers on Windows
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_datapack_consumer.py --output artifacts/execution-datapack-consumer/report.json
+      - name: Verify retained Paxi order input through genuine discovery and resource selection on Windows
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_datapack_discovery.py --output artifacts/execution-datapack-discovery/report.json
+      - name: Verify genuine resource loading, accepted SERVER config and failure boundaries
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_resource_reload.py --output artifacts/execution-resource-reload/report.json
+      - name: Verify genuine selected FML configs and retained working results
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_selected_configs.py --output artifacts/execution-selected-configs/report.json
+      - name: Verify genuine selected KubeJS and Rhino consumers
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_script_consumer.py --output artifacts/execution-script-consumer/report.json
+      - name: Verify genuine KubeJS lazy resource reads and manager revocation
+        timeout-minutes: 10
+        run: python -u tools/verify_execution_dynamic_resources.py --output artifacts/execution-dynamic-resources/report.json
+      - name: Verify the complete M1 composition with live genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_execution_m1_composition.py --output artifacts/execution-m1-composition/report.json
+      - name: Verify current M2 comparison with independent genuine consumers
+        timeout-minutes: 12
+        run: python -u tools/verify_m2_current_comparison.py --output artifacts/m2-current-comparison/verification.json
+      - name: Verify durable guest preparation and guarded launch through actual application routes
+        timeout-minutes: 3
+        run: python -u tools/verify_run_guest_preparation.py --output artifacts/run-guest-preparation/report.json
+      - name: Verify pregame room exchange and recovery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_exchange.py --output artifacts/room-exchange/report.json
+      - name: Verify exact world admission and guarded guest join in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_join.py --output artifacts/room-join/report.json
+      - name: Verify per-window appearance and authorized room delivery in owned processes
+        timeout-minutes: 3
+        run: python -u tools/verify_room_appearance.py --output artifacts/room-appearance/report.json
+      - name: Verify credited TCP, explicit world permissions and native socket ownership
+        timeout-minutes: 3
+        run: python -u tools/verify_room_tcp.py --output artifacts/room-tcp/report.json
+      - name: Save Windows execution evidence immediately
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: audit-windows-mod-route
+          path: |
+            artifacts/execution-mods/report.json
+            artifacts/execution-mod-agent-source.json
+            artifacts/execution-configs/report.json
+            artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
+            artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
+            artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
+            artifacts/room-join/report.json
+            artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
+            artifacts/tcp-world-agent/report.json
+            artifacts/tcp-world-launch/report.json
+            artifacts/room-tcp/report.json
+            artifacts/steam-room-runtime/report.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Verify the exact Steam room runtime on native Windows without initializing Steam
+        if: ${{ !cancelled() }}
+        id: steam_room_runtime
+        timeout-minutes: 2
+        run: python -u tools/verify_steam_room_runtime.py --output artifacts/steam-room-runtime/report.json
       - name: Build portable application without publishing
         if: ${{ !cancelled() }}
         id: portable
@@ -162,7 +451,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
           $env:BLOCKHARBOR_RELEASE_EXE = "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe"
-          go test -json tools/bootstrap_payload.go tools/bootstrap_payload_test.go | Tee-Object -FilePath artifacts/go-bootstrap-windows.jsonl
+          go test -json tools/bootstrap_payload.go tools/bootstrap_payload_test.go tools/bootstrap_windows.go tools/bootstrap_windows_test.go tools/product_identity.go | Tee-Object -FilePath artifacts/go-bootstrap-windows.jsonl
           if ($LASTEXITCODE -ne 0) { throw 'Windows bootstrap regressions failed' }
           Push-Location tools/data_cleanup
           try {
@@ -203,12 +492,192 @@ jobs:
         run: ./tools/ensure_ci_webview2.ps1
       - name: Verify native installer privacy choices and launcher startup
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        id: desktop
         timeout-minutes: 10
         shell: pwsh
         run: |
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           python tools/smoke_windows_desktop.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --output artifacts/windows-desktop --require-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Native installer privacy and desktop verification failed' }
+      - name: Build and verify Development alongside released stable 2.7.14
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' && steps.desktop.outcome == 'success' }}
+        id: development
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
+          $buildId = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $buildId -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the checked-out commit' }
+          $devArtifact = Join-Path $env:BH_AUDIT_OUTPUT 'development-artifact'
+          New-Item -ItemType Directory -Force $devArtifact | Out-Null
+          $devPortable = "$env:BH_AUDIT_OUTPUT\development-portable\BlockHarbor.exe"
+          $devSetup = Join-Path $devArtifact "BlockHarbor-Development-Setup-$version.exe"
+          $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
+          $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
+          $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
+          python tools/build_windows.py --profile development --build-id $buildId --output "$env:BH_AUDIT_OUTPUT\development-portable"
+          if ($LASTEXITCODE -ne 0) { throw 'Development portable build failed' }
+          python tools/build_installer.py --profile development --launcher $devPortable --output $devSetup --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
+          if ($LASTEXITCODE -ne 0) { throw 'Development installer build failed' }
+          python tools/verify_installer_languages.py --profile development --setup $devSetup --output artifacts/windows-development/installer-languages.json
+          if ($LASTEXITCODE -ne 0) { throw 'Development installer product and language resources failed verification' }
+          python tools/smoke_windows_development.py --setup $devSetup --portable $devPortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --download-stable-setup --output artifacts/windows-development/isolation.json
+          if ($LASTEXITCODE -ne 0) { throw 'Stable and Development side-by-side acceptance failed' }
+          Copy-Item artifacts/windows-development/isolation.json (Join-Path $devArtifact 'windows-isolation.json')
+          Copy-Item artifacts/execution-revision/report.json (Join-Path $devArtifact 'execution-revision.json')
+          Copy-Item artifacts/neoforge-execution/report.json (Join-Path $devArtifact 'neoforge-execution.json')
+          Copy-Item artifacts/windows-handoff/report.json (Join-Path $devArtifact 'windows-handoff.json')
+          Copy-Item artifacts/execution-runtime/report.json (Join-Path $devArtifact 'execution-runtime.json')
+          Copy-Item artifacts/execution-mods/report.json (Join-Path $devArtifact 'execution-mods.json')
+          Copy-Item artifacts/execution-mod-agent-source.json (Join-Path $devArtifact 'execution-mod-agent-source.json')
+          Copy-Item artifacts/execution-mod-libraries.json (Join-Path $devArtifact 'execution-mod-libraries.json')
+          Copy-Item artifacts/execution-configs/report.json (Join-Path $devArtifact 'execution-configs.json')
+          Copy-Item artifacts/execution-config-agent-source.json (Join-Path $devArtifact 'execution-config-agent-source.json')
+          Copy-Item artifacts/execution-world/report.json (Join-Path $devArtifact 'execution-world.json')
+          Copy-Item artifacts/execution-world-agent-source.json (Join-Path $devArtifact 'execution-world-agent-source.json')
+          Copy-Item artifacts/execution-datapack-agent.json (Join-Path $devArtifact 'execution-datapack-agent.json')
+          Copy-Item artifacts/execution-datapack-consumer/report.json (Join-Path $devArtifact 'execution-datapack-consumer.json')
+          Copy-Item artifacts/execution-datapack-discovery/report.json (Join-Path $devArtifact 'execution-datapack-discovery.json')
+          Copy-Item artifacts/execution-resource-reload/report.json (Join-Path $devArtifact 'execution-resource-reload.json')
+          Copy-Item artifacts/execution-selected-configs/report.json (Join-Path $devArtifact 'execution-selected-configs.json')
+          Copy-Item artifacts/execution-script-agent.json (Join-Path $devArtifact 'execution-script-agent.json')
+          Copy-Item artifacts/execution-script-consumer/report.json (Join-Path $devArtifact 'execution-script-consumer.json')
+          Copy-Item artifacts/execution-dynamic-resources/report.json (Join-Path $devArtifact 'execution-dynamic-resources.json')
+          Copy-Item artifacts/execution-m1-composition/report.json (Join-Path $devArtifact 'execution-m1-composition.json')
+          Copy-Item artifacts/m2-current-comparison/verification.json (Join-Path $devArtifact 'm2-current-comparison.json')
+          Copy-Item artifacts/run-guest-preparation/report.json (Join-Path $devArtifact 'run-guest-preparation.json')
+          Copy-Item artifacts/room-exchange/report.json (Join-Path $devArtifact 'room-exchange.json')
+          Copy-Item artifacts/room-join/report.json (Join-Path $devArtifact 'room-join.json')
+          Copy-Item artifacts/world-join-agent/report.json (Join-Path $devArtifact 'world-join-agent.json')
+          Copy-Item artifacts/room-appearance-agent/report.json (Join-Path $devArtifact 'room-appearance-agent.json')
+          Copy-Item artifacts/room-appearance/report.json (Join-Path $devArtifact 'room-appearance.json')
+          Copy-Item artifacts/tcp-world-agent/report.json (Join-Path $devArtifact 'tcp-world-agent.json')
+          Copy-Item artifacts/tcp-world-launch/report.json (Join-Path $devArtifact 'tcp-world-launch.json')
+          Copy-Item artifacts/room-tcp/report.json (Join-Path $devArtifact 'room-tcp.json')
+          Copy-Item artifacts/steam-room-runtime/report.json (Join-Path $devArtifact 'steam-room-runtime.json')
+          $checksums = Get-ChildItem $devArtifact -Filter '*.exe' | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $checksums | Set-Content (Join-Path $devArtifact 'SHA256SUMS.txt') -Encoding utf8
+          @"
+          BlockHarbor Development — Windows x64
+          Numeric package version: $version
+          Source commit: $buildId
+
+          Для обычной установки запусти BlockHarbor-Development-Setup-$version.exe.
+          Python, Git, Java и среда разработки для запуска лаунчера не нужны.
+
+          Имя приложения: BlockHarbor Development.
+          Установка: %LOCALAPPDATA%\Programs\BlockHarbor-Dev.
+          Данные и сборки: %LOCALAPPDATA%\BlockHarbor-Dev.
+          Установки и данные стабильной 2.7.14 остаются отдельными.
+          Встроенное обновление Development отключено. Новый тестовый пакет устанавливается вручную.
+
+          Это тестовый CI-артефакт разработки 3.0.0, не финальный выпуск и не обновление stable.
+          Во вкладке Друзья Development доступна проверка состава местных запусков.
+          Для поддержанного Minecraft 1.21.1 / NeoForge 21.1.267 карточка каждого окна также показывает состояние локального мира.
+          Без свежего подтверждения состояние мира становится недоступным; наблюдение не копирует сохранение и не открывает комнату друзей.
+          В поддержанном открытом мире дополнительно наблюдается применение серверных ресурсов: ожидание, подтверждённое завершение или ошибка перезагрузки. Без доказанной привязки применение остаётся неподтверждённым.
+          Эта отметка не закрепляет полный состав мира и не подтверждает совместимость сборок.
+          Из поддержанного снимка можно создать отдельную локальную сборку с сохранёнными файлами.
+          Миры и личные настройки исходной сборки не копируются; новая сборка запускается обычной кнопкой Играть.
+          Совпадение выбранных файлов пока не подтверждает совместимость работающего мира.
+          Встроенный Fabric на Windows x64 запускает поддержанную команду с отдельными копиями библиотек.
+          Для Minecraft 1.21.1 с NeoForge 21.1.267 также закрепляются модули и выбранные входы загрузчика.
+          Другие версии NeoForge сохраняют обычный запуск; версия загрузчика автоматически не меняется.
+          Для этого NeoForge на Windows x64 выбранный управляемый образ Java 21.0.13.1-1 также получает отдельную полную копию.
+          Другая версия или явно выбранная Java сохраняет обычное владение; Java автоматически не заменяется ради этого механизма.
+          Если физический путь отдельной Java не представим в системной кодировке Windows, сохраняются исходный Java executable и прежний статус библиотек.
+          Для поддержанного набора модов этого NeoForge собственный ранний адаптер направляет оба штатных этапа FML к отдельным копиям JAR.
+          Карточка «Отдельные Java, библиотеки и моды» появляется после подтверждения адаптера в живом процессе.
+          ZIP, вложенные папки, именованные Java-модули и собственные маршруты поиска модов пока сохраняют прежний статус без закрепления модов.
+          Для этого NeoForge поддержаны начальные общие настройки из существующего корректного neoforge-common.toml: только пять известных полей, без комментариев и личных данных.
+          Строка «Начальные общие настройки NeoForge сохранены» появляется после подтверждённого чтения отдельной рабочей копии самим FML.
+          Игра может менять эту копию. После подтверждённого завершения Java перед возвратом известных полей повторно проверяется исходный файл; обнаруженный конфликт сохраняет его и отдельный результат.
+          При одновременной записи после последней проверки фактически вытесненная версия сохраняется в частной резервной копии; обе версии остаются доступными, результат отмечается как конфликт.
+          Для точных Paxi 5.1.3 и YUNG's API 5.1.9 явно выбранные ZIP из config/paxi/datapacks открываются штатным поставщиком Paxi из отдельных сохранённых копий.
+          Явно выбранный корректный config/paxi/datapack_load_order.json со списком выбранных ZIP также читается из сохранённой копии. Авторский файл не переписывается.
+          Обнаружение и порядок датапаков, их включение в мире и совместимость работающего мира этим маршрутом не подтверждаются.
+          Выбранные обычные TOML-настройки поддержанного FML читаются из отдельных рабочих копий; SERVER world override наблюдается после принятия самим FML.
+          Изменённые рабочие настройки сохраняются после завершения точного процесса в .blockharbor-config-backups; произвольные поля автоматически не сливаются с оригиналом.
+          Выбранные startup/client/server-скрипты точного KubeJS 2101.7.2-build.381 и Rhino 2101.2.7-build.81 читаются из сохранённых входов. Другие engines, плагины и неизвестные discovered scripts остаются частичным наблюдением.
+          Обычные ZIP и папки ресурсов мира получают собственные входы; учитываются порядок, фильтры, overlays, реальные стеки и победители.
+          Для точного KubeJS обычные динамические байты сохраняются из настоящего чтения Resource.open → GeneratedData; повторный вызов ленивого supplier ради каталога не выполняется.
+          Для точного пустого VirtualDataPack и constant-empty INTERNAL_RELOAD проверяется узкая исходная рецептура, включая Lazy identity, фактический порядок и фильтры. KubeFile требует настоящего чтения остальных ключей; служебный getter не вызывается каталогом и его исходное поведение сохраняется.
+          Непрочитанные обычные ключи и неизвестные providers сохраняют частичный статус. Изменение снимает подтверждение менеджера окончательно; восстановление требует нового настоящего менеджера.
+          Единый статус состава связывает сохранённый запуск, общие настройки, скрипты, SERVER-настройки и ресурсы конкретного мира. Он не разрешает передачу файлов и не подтверждает сетевую совместимость.
+          Для полного поддержанного выбора нужен явно выбранный config/neoforge-client.toml: NeoForge действительно регистрирует CLIENT-конфигурацию, и невыбранный consumer остаётся видимым ограничением.
+          Итоговая проверка M1: запустить свою поддержанную сборку, открыть мир, выполнить доступную обычную перезагрузку ресурсов, выйти в меню и открыть мир снова. Пока он открыт, экспортировать существующую диагностику сборки и сообщить, какие действия выполнены и были ли ошибки. Краткий M1-отчёт отражает текущий момент; невыполненные сценарии не объявляются проверенными.
+          Миры целиком, произвольные файлы модов и состояние всей операционной системы не закрепляются.
+          При неподдержанном формате команды сохраняется обычный запуск; статус виден в проверке состава.
+          Ревизии живой Java сохраняются после закрытия лаунчера. Завершённые убираются при следующей операции.
+          Поддержанные новые запуски Windows записывают точный процесс до разрешения Java выполнять код.
+          Старые неопределённые журналы запуска сохраняют прежнее осторожное восстановление.
+          Неопределённый запуск с отдельной Java сохраняет её файлы: образ мог использоваться Windows ещё до записи PID.
+          M3 предоставляет комнаты и разрешённые файлы до Minecraft гостя. M4 добавляет отдельное разрешение входа, запуск подготовленного профиля и адаптер выбранного мира; доставка скинов остаётся этапом M5.
+          Текущий этап и проверки: https://github.com/dedt1mon/BlockHarbor/pull/24
+          Проверка Windows: windows-isolation.json. Minecraft и Steam multiplayer этим smoke не запускались.
+          Проверка двух реальных JVM: execution-revision.json. Это собственная fixture, не Minecraft/Fabric.
+          NeoForge bootstrap и Maven-входы: neoforge-execution.json. Запуск Minecraft этим smoke не подтверждается.
+          Аварийные границы передачи процесса Windows: windows-handoff.json. Это собственные JVM/Python fixtures.
+          Полный образ Java, позднее чтение runtime и восстановление: execution-runtime.json. Minecraft и Steam этим smoke не запускались.
+          Штатные FML discovery и позднее чтение модов: execution-mods.json. Используются настоящие upstream loader classes с собственными fixtures, не Minecraft.
+          Соответствие собственного адаптера исходникам: execution-mod-agent-source.json.
+          Политика штатных опубликованных библиотек: execution-mod-libraries.json; generated Minecraft payload этим отчётом не проверяется.
+          Чтение, сохранение и повторная загрузка общих настроек настоящим FML: execution-configs.json. Это проверка точного consumer с собственными fixtures, не запуск Minecraft.
+          Соответствие собственного адаптера начальных настроек исходникам: execution-config-agent-source.json.
+          Наблюдение локального мира: execution-world.json. Проверены точный producer NeoForge и собственные lifecycle fixtures; это не запуск настоящего мира Minecraft.
+          Соответствие собственного наблюдателя исходникам: execution-world-agent-source.json.
+          Соответствие собственного адаптера датапаков исходникам и проверки его строгого контракта: execution-datapack-agent.json.
+          Чтение выбранных сохранённых ZIP настоящими классами Paxi и Minecraft: execution-datapack-consumer.json. Этот отчёт не подтверждает запуск игры, включение датапака в мире или совместимость работающего мира.
+          Чтение сохранённого порядка и выбор ресурсов настоящими Paxi Mixins и PackRepository: execution-datapack-discovery.json. Это отдельный стенд с подготовленным descriptor; полный запуск Minecraft, регистрация модов FML и работающий мир им не проверяются.
+          Настоящая загрузка и каталог ресурсов, ZIP/папки мира и SERVER-настройки: execution-resource-reload.json. Проверяются реальные Minecraft resource managers, стеки и победители, порядок/фильтры/overlays, независимые байты, неизвестные providers, сбой/отмена и настоящий FML serverSpec с контролируемой identity сервера. Full GameMain и игровой мир этим стендом не подтверждаются.
+          Выбранные настройки и актуальная регистрация FML: execution-selected-configs.json.
+          Исходники script-agent и настоящие KubeJS/Rhino consumer paths: execution-script-agent.json и execution-script-consumer.json. Границы controlled fixtures указаны в отчётах; ручной игровой PASS они не заменяют.
+          Настоящие ленивые чтения KubeJS и отзыв подтверждения менеджера: execution-dynamic-resources.json. Исходный отчёт сохраняет commit, хеши собственных исходников, upstream/классов/agents и runtime. Контролируемый стенд не подтверждает GameMain, открытый мир, применение на сервере, штатное обнаружение модов, launcher capture, process lease или игровой PASS.
+          Единый M1 через настоящие producers и readers: execution-m1-composition.json. Два живых JVM, production capture/CAS/routes, общий состав из пяти компонентов, reload, отзыв/восстановление, freshness, закрытие/повторное открытие и остановка процесса. Метаданные запуска, привязка мира и применение контролируемые; native suspended handoff, GameMain, stock plugin discovery и ручная игровая приёмка этим стендом не подтверждаются. Краткий текущий статус M1 добавлен в обычный экспорт диагностики.
+          Текущее сравнение M2: m2-current-comparison.json. Две настоящие JVM подтверждают конфиги, скрипты, серверный конфиг и применённые ресурсы; контролируемая схема запуска остаётся unknown и не получает полного exact или гарантии совместимости.
+          Подготовка гостя M2: run-guest-preparation.json. Настоящие маршруты приложения связывают поиск, CAS/местные файлы/явное согласие на каталог, независимую копию, native Windows публикацию, завершение процесса и восстановление, повторную проверку и запуск. Ответы поставщиков, Java discovery и дочерний Python-процесс контролируемые; GameMain, мир и приёмка на двух ПК остаются NOT_RUN. Личный выбор файлов не переписывается.
+          Основа обмена M3: room-exchange.json. Два принадлежащих стенду Python-процесса проверяют адресное разрешение, бинарную передачу, прерывание, продолжение, проверенный CAS и передачу состава в M2; третий свежий процесс проверяет сохранение готовой цели без транспорта. Личности и наблюдение источника контролируемые. Steam, Minecraft GameMain и двух-ПК приёмка остаются NOT_RUN.
+          M4: room-join.json и world-join-agent.json проверяют точный запрос, отдельное разрешение, запуск и исходники адаптера. Контролируемые процессы и игровые consumer hooks не заменяют реальную приёмку двух Steam-клиентов; фактический вход учитывается отдельным игровым подтверждением.
+          M5: room-appearance.json и room-appearance-agent.json проверяют основной и сессионный выбор, привязку игрока M4, разрешённую доставку PNG, ревизии и собственный адаптер точного Quick Skin. Игровой ACK относится к вызову consumer на потоке клиента; GameMain, отображение на GPU и видимость у второго настоящего игрока требуют отдельной приёмки.
+          M6: tcp-world-agent.json, tcp-world-launch.json и room-tcp.json проверяют точный Vanilla 1.21.1, наблюдение собственного мира, разрешение конкретному другу и поток TCP через существующее соединение Steam. Гость вручную вводит адрес 127.0.0.1 в Minecraft. Аутентификация игры сохранена. Реальные Steam, GameMain и два компьютера: NOT_RUN; skins, autojoin и UDP voice этим компонентом не добавляются.
+          M7: m7-upgrade.json проверяет настоящий переход опубликованной 2.7.14 в stable-профиль 3.0.0 на собственных тестовых данных Windows, повторную установку и сохранность данных при возврате. m7-release-candidate.json связывает версию приложения, PE, установщик, манифест и контрольные суммы точного кандидата. Публичный Stable 3.0.0 этим артефактом не выпускается; живая приёмка двух ПК остаётся отдельной.
+          Нативный компонент M3: steam-room-runtime.json. Проверены точные исходники и файлы, SDK 1.65 и загрузка настоящего Windows x64 EXE с DLL. Эта проверка не вызывает SteamAPI_Init; вход Steam и обмен двух клиентов требуют отдельной пользовательской приёмки. В приложении подключение запускается явной кнопкой в панели комнат.
+          Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
+          "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
+      - name: Verify actual stable 3.0.0 migration and final candidate packaging without publishing
+        if: ${{ !cancelled() && steps.development.outcome == 'success' }}
+        id: m7_candidate
+        timeout-minutes: 15
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
+          $buildId = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -ne '3.0.0' -or $buildId -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the exact M7 candidate' }
+          $candidate = Join-Path $env:BH_AUDIT_OUTPUT 'release-candidate'
+          New-Item -ItemType Directory -Force $candidate | Out-Null
+          $candidatePortable = Join-Path $candidate 'BlockHarbor.exe'
+          $candidateSetup = Join-Path $candidate "BlockHarbor-Setup-$version.exe"
+          Copy-Item "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" $candidatePortable
+          $compiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\makensis.exe'
+          $nsisRoot = Join-Path $env:MSYS2_LOCATION 'clang64\share\nsis'
+          $themeCompiler = Join-Path $env:MSYS2_LOCATION 'clang64\bin\clang.exe'
+          python tools/build_installer.py --profile stable --launcher $candidatePortable --output $candidateSetup --version $version --makensis $compiler --nsisdir $nsisRoot --go go --cc $themeCompiler --project-url 'https://github.com/dedt1mon/BlockHarbor'
+          if ($LASTEXITCODE -ne 0) { throw 'Ordinary M7 stable candidate build failed' }
+          # Development already downloaded this installer. M7 verifies its pin again before each use.
+          python -u tools/smoke_windows_m7_upgrade.py --setup $candidateSetup --portable $candidatePortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --output artifacts/windows-m7-upgrade/report.json
+          if ($LASTEXITCODE -ne 0) { throw 'Stable 2.7.14 to 3.0.0 migration and retained-data checks failed' }
+          python -u tools/verify_m7_release_candidate.py --directory $candidate --version $version --build-id $buildId --migration-report artifacts/windows-m7-upgrade/report.json --output artifacts/m7-release-candidate/report.json
+          if ($LASTEXITCODE -ne 0) { throw 'M7 candidate identity, version and update manifest checks failed' }
+          $devArtifact = Join-Path $env:BH_AUDIT_OUTPUT 'development-artifact'
+          Copy-Item artifacts/windows-m7-upgrade/report.json (Join-Path $devArtifact 'm7-upgrade.json')
+          Copy-Item artifacts/m7-release-candidate/report.json (Join-Path $devArtifact 'm7-release-candidate.json')
       - name: Save early Windows installer diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -217,6 +686,39 @@ jobs:
           path: |
             artifacts/windows-release-smoke
             artifacts/windows-desktop
+            artifacts/windows-development
+            artifacts/windows-m7-upgrade
+            artifacts/m7-release-candidate
+            artifacts/execution-mods/report.json
+            artifacts/execution-mod-agent-source.json
+            artifacts/execution-configs/report.json
+            artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
+            artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
+            artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
+            artifacts/room-join/report.json
+            artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
+            artifacts/tcp-world-agent/report.json
+            artifacts/tcp-world-launch/report.json
+            artifacts/room-tcp/report.json
+            artifacts/steam-room-runtime/report.json
           if-no-files-found: ignore
           retention-days: 14
       # Match the release graph: exercise the real package first and preserve
@@ -224,7 +726,11 @@ jobs:
       # if an earlier acceptance step failed; no failing job can pass the gate.
       - name: Python regressions on Windows
         if: ${{ !cancelled() }}
-        timeout-minutes: 15
+        # Validation 129 hit 25m while cases progressed; measured slowdown
+        # against 128 estimates ~37m total. Keep the entire suite bounded.
+        timeout-minutes: 45
+        env:
+          BH_STEAM_ROOM_CXX: ${{ steps.msys2.outputs.msys2-location }}\clang64\bin\clang++.exe
         run: python -u tools/run_test_suite.py --output artifacts/tests-windows.json
       - name: Chromium UI scenarios on Windows
         if: ${{ !cancelled() }}
@@ -272,6 +778,53 @@ jobs:
           if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
           python tools/smoke_ui_language.py --browser $bhBrowser --output artifacts/language-ui
           if ($LASTEXITCODE -ne 0) { throw 'Live language UI checks failed' }
+      - name: Development run composition UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_run_snapshots_ui.py --browser $bhBrowser --output artifacts/run-snapshots-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Development run composition UI checks failed' }
+      - name: Pregame room exchange UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_room_exchange_ui.py --browser $bhBrowser --output artifacts/room-exchange-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Pregame room exchange UI checks failed' }
+      - name: Exact world join UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_room_join_ui.py --browser $bhBrowser --output artifacts/room-join-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Exact world join UI checks failed' }
+      - name: Per-window appearance UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_room_appearance_ui.py --browser $bhBrowser --output artifacts/room-appearance-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Per-window appearance UI checks failed' }
+      - name: Vanilla TCP permissions, manual join and capability UI on Windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $bhBrowser = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (!(Test-Path $bhBrowser)) { throw 'Installed Chrome was not found' }
+          python tools/smoke_room_tcp_ui.py --browser $bhBrowser --output artifacts/room-tcp-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Vanilla TCP UI checks failed' }
+          python tools/smoke_room_tcp_ui.py --browser $bhBrowser --profile stable --output artifacts/room-tcp-stable-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Stable 3.0.0 Vanilla TCP UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -286,12 +839,74 @@ jobs:
             artifacts/refinements-ui
             artifacts/datapacks-ui
             artifacts/tests-windows.json
+            artifacts/execution-revision/report.json
+            artifacts/neoforge-execution/report.json
+            artifacts/windows-handoff/report.json
+            artifacts/execution-runtime/report.json
+            artifacts/execution-mods/report.json
+            artifacts/execution-mod-agent-source.json
+            artifacts/execution-mod-libraries.json
+            artifacts/execution-configs/report.json
+            artifacts/execution-config-agent-source.json
+            artifacts/execution-world-agent-source.json
+            artifacts/execution-world
+            artifacts/execution-datapack-agent.json
+            artifacts/execution-datapack-consumer/report.json
+            artifacts/execution-datapack-discovery/report.json
+            artifacts/execution-resource-reload/report.json
+            artifacts/execution-selected-configs/report.json
+            artifacts/execution-script-agent.json
+            artifacts/execution-script-consumer/report.json
+            artifacts/execution-script-consumer/corrupt-private.log
+            artifacts/execution-script-consumer/foreign-provider.log
+            artifacts/execution-script-consumer/wrong-module.log
+            artifacts/execution-script-consumer/duplicate-agent.log
+            artifacts/execution-dynamic-resources/report.json
+            artifacts/execution-m1-composition/report.json
+            artifacts/m2-current-comparison/verification.json
+            artifacts/run-guest-preparation/report.json
+            artifacts/room-exchange/report.json
+            artifacts/room-join/report.json
+            artifacts/world-join-agent/report.json
+            artifacts/room-appearance-agent/report.json
+            artifacts/room-appearance/report.json
+            artifacts/tcp-world-agent/report.json
+            artifacts/tcp-world-launch/report.json
+            artifacts/room-tcp/report.json
+            artifacts/steam-room-runtime/report.json
             artifacts/language-ui
+            artifacts/run-snapshots-ui
+            artifacts/room-exchange-ui
+            artifacts/room-join-ui
+            artifacts/room-appearance-ui
+            artifacts/room-tcp-ui
+            artifacts/room-tcp-stable-ui
             artifacts/go-*-windows.jsonl
             artifacts/windows-release-smoke
             artifacts/windows-desktop
+            artifacts/windows-development
+            artifacts/windows-m7-upgrade
+            artifacts/m7-release-candidate
           if-no-files-found: ignore
           retention-days: 14
+      - name: Save verified Development installer for ordinary Windows testing
+        if: ${{ success() && steps.development.outcome == 'success' && steps.m7_candidate.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: BlockHarbor-Development-windows-x64-${{ github.sha }}
+          path: ${{ env.BH_AUDIT_OUTPUT }}/development-artifact/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Save verified stable-profile 3.0.0 candidate without publishing a release
+        if: ${{ success() && steps.m7_candidate.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: BlockHarbor-3.0.0-windows-x64-candidate-${{ github.sha }}
+          path: ${{ env.BH_AUDIT_OUTPUT }}/release-candidate/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
   validation-gate:
     name: Validation gate

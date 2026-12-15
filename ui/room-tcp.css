@@ -1,0 +1,14 @@
+.room-tcp, .room-capabilities { min-width: 0; margin-block: 12px; }
+.room-tcp > summary, .room-capabilities > summary { cursor: pointer; font-weight: 650; padding-block: 4px; }
+.tcp-body { display: grid; gap: 12px; padding-block-start: 12px; }
+.tcp-body > .btn { justify-self: start; }
+.tcp-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line, #343740); border-radius: 12px; min-width: 0; }
+.tcp-card label { display: grid; gap: 6px; min-width: 0; }
+.tcp-card select { width: 100%; min-width: 0; }
+.tcp-card > .btn { justify-self: start; }
+.tcp-card p { margin: 0; }
+.tcp-card strong, .tcp-card span { overflow-wrap: anywhere; }
+.tcp-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.tcp-actions code { overflow-wrap: anywhere; }
+.room-capabilities table { width: 100%; }
+@media (max-width: 720px) { .tcp-card { padding: 10px; } .tcp-actions .btn { max-width: 100%; white-space: normal; } }

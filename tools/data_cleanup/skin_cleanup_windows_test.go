@@ -267,11 +267,11 @@ func TestWindowsSQLiteSkinBackupsNeverFollowRollbackJunction(t *testing.T) {
 
 func TestWindowsMissingDataRootStillTakesGuardsAndRemovesCredentials(t *testing.T) {
 	parent,dir:=fixture(t)
-	canonical:=filepath.Join(dir,"BlockHarbor")
+	canonical:=filepath.Join(dir,productDataDirectory)
 	pin,err:=pinCleanupDataRoot(parent,canonical)
 	if err!=nil {t.Fatal("missing root preflight",err)}
 	defer pin.close()
-	root,err:=parent.OpenRoot("BlockHarbor")
+	root,err:=parent.OpenRoot(productDataDirectory)
 	if err!=nil {t.Fatal(err)}
 	defer root.Close()
 	c:=&coordinator{root:root,canonical:canonical,pins:map[string]*directoryPin{},locks:map[string]syscall.Handle{}}
@@ -301,7 +301,7 @@ func TestWindowsRootJunctionAndCreateRaceRefuseFullCleanupWithoutChangingTarget(
 	for _,race:=range []bool{false,true} {
 		t.Run(map[bool]string{false:"existing",true:"appeared-during-create"}[race],func(t *testing.T){
 			parent,dir:=fixture(t)
-			canonical:=filepath.Join(dir,"BlockHarbor")
+			canonical:=filepath.Join(dir,productDataDirectory)
 			outside:=t.TempDir()
 			marker:=filepath.Join(outside,"keep.txt")
 			if err:=os.WriteFile(marker,[]byte("external data"),0600);err!=nil {t.Fatal(err)}
@@ -311,7 +311,7 @@ func TestWindowsRootJunctionAndCreateRaceRefuseFullCleanupWithoutChangingTarget(
 			}
 			if !race {junction()}
 			pin,err:=pinCleanupDataRootWith(parent,canonical,func(name string,_ fs.FileMode)error{
-				if name!="BlockHarbor" || !race {t.Fatal("unexpected directory creation")}
+				if name!=productDataDirectory || !race {t.Fatal("unexpected directory creation")}
 				junction()
 				return fs.ErrExist
 			})

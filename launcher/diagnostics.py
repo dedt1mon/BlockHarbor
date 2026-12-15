@@ -239,6 +239,10 @@ def analyze(store, pid, exit_code=None, *, instance_dir=None):
 
 def report_text(store, result):
     data = {"launcher": "BlockHarbor " + VERSION, "minecraft": result["profile"]["version"], "loader": result["profile"]["loader"], "exitCode": result["exitCode"], "findings": result["findings"], "logs": result["logs"], "warnings": result["warnings"]}
+    if "currentComposition" in result:
+        # Added only by the backend's one-time authenticated world capture.
+        # The saved report describes capturedAt, not a live permission token.
+        data["currentComposition"] = result["currentComposition"]
     return redact(json.dumps(data, ensure_ascii=False, indent=2), store.root)
 
 

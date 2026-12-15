@@ -15,7 +15,7 @@
     attempts = 0,
     attached = false,
     leaving = false;
-  if (launchMarker && marker) document.title = "BlockHarbor [" + marker + "]";
+  if (launchMarker && marker) document.title = originalTitle + " [" + marker + "]";
 
   function pageEvent(event) {
     const body = JSON.stringify({ token, event, page });

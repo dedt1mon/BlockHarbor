@@ -104,6 +104,7 @@ def run_case(browser, output, width, height, dpr):
         settle(page)
         geometry(page)
         assert not errors and not csp and not api.errors, [errors, csp, api.errors]
+        assert page.locator(".friends-panels .steam-steps, .friends-panels .friends-join").count() == 0, "Vanilla TCP must not show e4steam invitation steps"
         controls = page.locator(".room-tcp .btn, .room-tcp select").evaluate_all(
             "els => els.filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect().height)")
         assert all(size >= 43.5 for size in controls), controls
@@ -123,6 +124,9 @@ def run_case(browser, output, width, height, dpr):
         wait_for_ui(page, "typeof state !== 'undefined' && state && window.RoomTcpUI")
         page.locator('aside [data-view="friends"]').click()
         wait_for_ui(page, "view === 'friends' && document.querySelector('.room-tcp')")
+        guidance = page.locator(".friends-panels").inner_text()
+        assert "Друзья → Vanilla через Steam" in guidance and "Сетевая игра → Прямое подключение" in guidance, guidance
+        assert not any(text in guidance for text in ("Для друзей Steam", "Пригласить друзей", "Shift + Tab", "s-…-….steam")), guidance
         assert page.evaluate("""peer => {
           const value = roomExchangeValue();
           return value?.capability.provider === 'authenticated-fixture' && value.capability.available === true &&

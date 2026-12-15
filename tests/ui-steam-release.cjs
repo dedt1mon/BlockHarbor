@@ -125,6 +125,46 @@ test("restored guidance is translated in all ten locales and user-provided names
   } finally {i18n.setLanguage("ru");}
 });
 
+test("Friends replaces legacy invitations only for the exact active Development Vanilla TCP selection", () => {
+  const hint = "После запуска открой «Друзья → Vanilla через Steam» в лаунчере. Подготовь подключение и вручную введи выданный адрес в Minecraft: «Сетевая игра → Прямое подключение».";
+  const h = harness(); selectManualTcp(h);
+  try {
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      const html = h.run("friendsView()");
+      assert.ok(html.includes(h.run(`esc(bhAppText(${JSON.stringify(hint)}))`)), code);
+      assert.doesNotMatch(html, /class="steam-steps"|class="panel friends-join"|s-…-…\.steam|Shift \+ Tab/, code);
+      assert.match(html, /data-act="openSteam"/, code);
+      if (code !== "ru") assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
+    }
+  } finally {i18n.setLanguage("ru");}
+  const cases = [
+    ["Stable build", "state.buildProfile = 'stable'"],
+    ["no active profile", "state.active = 'missing'"],
+    ["stale matrix after selection", "state.profiles.push({id:'two',name:'Other',version:'1.20.1',loader:'fabric'}); state.active = 'two'"],
+    ["another version", "state.profiles[0].version = '1.21.2'"],
+    ["another loader", "state.profiles[0].loader = 'fabric'"],
+    ["unexpected loader pin", "state.profiles[0].loaderVersion = 'unexpected'"],
+    ["missing matrix", "delete state.roomCapabilities"],
+    ["missing decoder", "delete globalThis.RoomCapabilitiesUI"],
+    ["invalid matrix", "state.roomCapabilities.ready = true"],
+    ["matrix version mismatch", "state.roomCapabilities.selection.version = '1.21.2'"],
+    ["unsupported platform", `state.roomCapabilities.platform = 'unsupported';
+      for (const row of state.roomCapabilities.routes) for (const name of Object.keys(row.capabilities))
+        row.capabilities[name] = {status:'unavailable', reason:'platform-unavailable'};`],
+    ["component pending", `for (const name of ['transport','worldDetection','automaticJoin'])
+      state.roomCapabilities.routes[2].capabilities[name] = {status:'unavailable', reason:'tcp-component-pending'};`],
+  ];
+  for (const [name, change] of cases) {
+    const other = harness(); selectManualTcp(other); other.run(change);
+    const html = other.run("friendsView()");
+    assert.doesNotMatch(html, /После запуска открой «Друзья → Vanilla через Steam»/, name);
+    assert.match(html, /Для друзей Steam/, name);
+    assert.match(html, /Пригласить друзей/, name);
+    assert.match(html, /s-…-…\.steam/, name);
+  }
+});
+
 test("network check preserves the mod code and offers only repairs reported for a supported pair", async () => {
   const h = harness();
   h.context.reply = {profile: "Fixture", version: "1.20.1", loader: "fabric", loaderVersion: "",

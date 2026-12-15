@@ -3342,8 +3342,14 @@ async function roomJoinCardAction(action, id, revision) {
 function friendsView() {
   const profile = active();
   const steam = state.steam || {};
-  const capabilityMatrix = globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
-  const manualTcp = capabilityMatrix?.routes.find(row => row.id === "tcp")?.capabilities.transport.status === "component";
+  const capabilityMatrix = state.buildProfile === "development" &&
+    globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
+  const manualTcp = Boolean(profile?.id && profile.id === state.active &&
+    profile.version === "1.21.1" && profile.loader === "vanilla" &&
+    capabilityMatrix?.platform === "windows-x64" && capabilityMatrix.selection.version === profile.version &&
+    capabilityMatrix.selection.loader === profile.loader &&
+    capabilityMatrix.selection.loaderVersion === (profile.loaderVersion ?? "") &&
+    capabilityMatrix.routes.find(row => row.id === "tcp")?.capabilities.transport.status === "component");
   const readiness = !profile
     ? (bhAppText("Для совместной игры создай сборку с поддержкой Steam или загрузи ZIP друга."))
     : manualTcp
@@ -3374,17 +3380,18 @@ function friendsView() {
     "<p>" +
     esc(readiness) +
     "</p>" +
+    (manualTcp ? '<p class="note">' + esc(bhAppText("После запуска открой «Друзья → Vanilla через Steam» в лаунчере. Подготовь подключение и вручную введи выданный адрес в Minecraft: «Сетевая игра → Прямое подключение».")) + '</p>' : '') +
     '<div class="actions steam-actions">' +
     btn("openSteam", (bhAppText("Открыть Steam")), "users") +
     '<a class="btn" href="' + pages.steamInstall + '" target="_blank" rel="noopener noreferrer">' + ic("download") + (bhAppText('Скачать Steam</a></div></section>')) +
-    (bhAppText('<section class="panel"><h3>Пригласить друга</h3>')) +
+    (manualTcp ? '</div>' : (bhAppText('<section class="panel"><h3>Пригласить друга</h3>')) +
     (bhAppText('<ol class="steam-steps"><li>В одиночном мире нажми <strong>Esc → Открыть для сети</strong>.</li>')) +
     (bhAppText("<li>Выбери <strong>Для друзей Steam</strong> и открой мир.</li>")) +
     (bhAppText("<li>Нажми <strong>Пригласить друзей</strong> и выбери друга в оверлее Steam.</li></ol></section>")) +
     (bhAppText('<section class="panel friends-join"><h3>Принять приглашение</h3>')) +
     (bhAppText('<ol class="steam-steps"><li>Запусти сборку и дождись главного меню Minecraft.</li>')) +
     (bhAppText("<li>Прими приглашение друга в Steam. Оверлей обычно открывается сочетанием <strong>Shift + Tab</strong>.</li>")) +
-    (bhAppText('<li>Подтверди вход в Minecraft. Хозяин должен оставаться в мире.</li></ol><p class="note">Если приглашение не приходит, хозяин может открыть мир в режиме «Для друзей Steam». Вставь его полный зелёный адрес <code>s-…-….steam</code> из чата в «Сетевая игра → Прямое подключение». После повторного открытия мира понадобится новый адрес.</p><p class="note">С включённым VPN Steam выбирает доступное прямое соединение или ретранслятор Valve. Если подключение зависло, проверьте на обоих компьютерах, разрешает ли VPN игровой трафик Steam и UDP. Когда VPN поддерживает раздельную маршрутизацию, Steam и Java можно направить через рабочий маршрут.</p></section></div>'))
+    (bhAppText('<li>Подтверди вход в Minecraft. Хозяин должен оставаться в мире.</li></ol><p class="note">Если приглашение не приходит, хозяин может открыть мир в режиме «Для друзей Steam». Вставь его полный зелёный адрес <code>s-…-….steam</code> из чата в «Сетевая игра → Прямое подключение». После повторного открытия мира понадобится новый адрес.</p><p class="note">С включённым VPN Steam выбирает доступное прямое соединение или ретранслятор Valve. Если подключение зависло, проверьте на обоих компьютерах, разрешает ли VPN игровой трафик Steam и UDP. Когда VPN поддерживает раздельную маршрутизацию, Steam и Java можно направить через рабочий маршрут.</p></section></div>')))
   );
 }
 const roomAppearanceFormat = "BlockHarborRoomAppearance/1";

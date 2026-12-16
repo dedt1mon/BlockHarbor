@@ -141,7 +141,7 @@ def room_feature_build_eligible(identity, *, version=None):
 
     Windows packaging can run on another OS, so this predicate deliberately
     has no host check. The stable source fallback has no build ID and cannot
-    activate the 3.0.0 candidate's room features.
+    activate the packaged 3.0 game features.
     """
     if not isinstance(identity, BuildIdentity):
         return False
@@ -154,7 +154,7 @@ def room_feature_build_eligible(identity, *, version=None):
     if version is None:
         from .version import VERSION
         version = VERSION
-    return identity.profile.development or (version == "3.0.0" and bool(identity.build_id))
+    return identity.profile.development or (version in ("3.0.0", "3.0.1") and bool(identity.build_id))
 
 
 def local_execution_enabled():

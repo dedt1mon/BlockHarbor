@@ -1061,9 +1061,9 @@ class BuildCare:
             self.history(clone, "Копия сборки", profile["name"] + (" · с мирами" if worlds else " · без миров"))
             return "Создана сборка «" + name + "»."
 
-    def _metadata(self, path, kind, loader, stamp):
+    def _metadata(self, path, kind, loader, stamp, minecraft=""):
         lifecycle.check()
-        key = str(path), stamp, kind, loader
+        key = str(path), stamp, kind, loader, minecraft
         with self.lock:
             if key in self._meta:
                 self._meta.move_to_end(key)
@@ -1075,7 +1075,7 @@ class BuildCare:
             if readable:
                 with zipfile.ZipFile(path) as archive:
                     if kind == "mods":
-                        info = compatibility._metadata(path, stamp, loader)
+                        info = compatibility._metadata(path, stamp, loader, minecraft)
                         data["ids"] = sorted(info.provided)
                         primary = next(iter(info.direct), next(iter(info.provided), ""))
                         if primary:
@@ -1149,7 +1149,7 @@ class BuildCare:
                 if (kind == "mods" and name not in managed and name in candidates
                         and builtin_mods.verified_component(path, profile["version"], profile["loader"])):
                     managed.add(name)
-                meta = self._metadata(path, kind, profile["loader"], stamp)
+                meta = self._metadata(path, kind, profile["loader"], stamp, profile["version"])
                 known = catalog.get((kind, name))
                 # A rename changes ctime; size and mtime still identify our local
                 # receipt while enabled/disabled. Full hashes bind update plans.
@@ -1227,14 +1227,15 @@ class BuildCare:
                 self._toggle_transaction(pid, kind, rows, mode == "enable")
                 renamed = {(kind, r["name"]): r["filename"] + (".disabled" if mode == "disable" else "") for r in rows}
                 self._inherit_content(pid, rows, renamed)
-                loader = self.store.profile(pid)["loader"]
+                profile = self.store.profile(pid)
+                loader = profile["loader"]
                 for row in rows:
                     name = renamed[(kind, row["name"])]
                     path = root / kind / name
                     stamp = file_stamp(path)
-                    old_key = str(root / kind / row["name"]), tuple(row["stamp"]), kind, loader
+                    old_key = str(root / kind / row["name"]), tuple(row["stamp"]), kind, loader, profile["version"]
                     if old_key in self._meta:
-                        self._meta[(str(path), stamp, kind, loader)] = dict(self._meta[old_key])
+                        self._meta[(str(path), stamp, kind, loader, profile["version"])] = dict(self._meta[old_key])
                         while len(self._meta) > 2048:
                             self._meta.popitem(last=False)
                     changes.append({**row, "previousName": row["name"], "name": name,

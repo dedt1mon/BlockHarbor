@@ -8,11 +8,11 @@
 поставки и перечислены ниже. Minecraft и Steam устанавливаются отдельно;
 лицензия BlockHarbor не предоставляет прав на эти продукты.
 
-BlockHarbor 2.7.13 для Windows x64. Имена файлов, адреса загрузки и контрольные суммы SHA-256 зафиксированы в `tools/windows-lock.json`. Исходники оболочки `BlockHarbor.exe` находятся в `tools/bootstrap_windows.go` и `tools/bootstrap_payload.go`, компонента удаления данных — в `tools/data_cleanup`. В установленном приложении файлы разработки, тесты и документация собраны в `source/BlockHarbor-development.zip`; перед сборкой из этой копии распакуй архив в корень распакованной версии приложения с сохранением каталогов. Полное дерево исходников также доступно в [теге v2.7.13](https://github.com/dedt1mon/BlockHarbor/tree/v2.7.13). Сборка приложения и установщика из исходников выполняется командами ниже.
+BlockHarbor 3.0.1 для Windows x64. Имена файлов, адреса загрузки и контрольные суммы SHA-256 зафиксированы в `tools/windows-lock.json`. Исходники оболочки `BlockHarbor.exe` находятся в `tools/bootstrap_windows.go` и `tools/bootstrap_payload.go`, компонента удаления данных — в `tools/data_cleanup`. В установленном приложении файлы разработки, тесты и документация собраны в `source/BlockHarbor-development.zip`; перед сборкой из этой копии распакуй архив в корень распакованной версии приложения с сохранением каталогов. Полное дерево исходников также доступно в [теге v3.0.1](https://github.com/dedt1mon/BlockHarbor/tree/v3.0.1). Сборка приложения и установщика из исходников выполняется командами ниже.
 
 ```powershell
 python tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.13.exe --version 2.7.13
+python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-3.0.1.exe --version 3.0.1
 ```
 
 Для сборки приложения и компонента удаления нужны Python 3.10 или новее, компилятор Go 1.25 или новее и интернет для первой загрузки. Для установщика нужен NSIS 3.13 или новее. В CI для поставляемой оболочки и компонента удаления закреплён Go 1.27.5. Каталог назначения должен быть новым или пустым. Команда сохраняет проверенные архивы во временном каталоге пользователя и использует их при повторной сборке. Результат сборки — один `BlockHarbor.exe` со встроенным ZIP, Python и приложением. При первом запуске пакет проверяется по SHA-256 и распаковывается в пользовательский каталог. Файлы лицензий, исходники Python/интерфейса и архив разработки доступны внутри распакованной версии в `%LOCALAPPDATA%\BlockHarbor\app`. Лицензии и исходные комплекты сторонних компонентов в `runtime` и `bundled` сохраняют прежние пути; они не перенесены в архив разработки.
@@ -136,3 +136,7 @@ Quick Skin 5.0.2 NeoForge 1.21.1. Он подключается только к 
 Дополнительный источник использует выпуски в официальных репозиториях авторов на GitHub. В `launcher/author_releases.json` перечислены репозитории, совместимые версии, прямые ссылки на опубликованные файлы, их размеры и SHA-512. Сами дополнения загружаются при установке. При обновлении списка сохраняются сведения о том, к какому проекту относится файл, включая проекты, опубликованные на обеих площадках.
 
 Среди авторских проектов есть мод Lithium, шейдер Bliss и ресурс-пак Faithful 32x. [Lithium](https://github.com/CaffeineMC/lithium/releases) · [Bliss](https://github.com/X0nk/Bliss-Shader/releases) · [Faithful 32x](https://github.com/Faithful-Resource-Pack/Faithful-32x-Java/releases)
+
+## Сборки с GitHub
+
+В `launcher/author_packs.json` перечислены выбранные выпуски [Adrenaline](https://github.com/skywardmc/adrenaline/releases) и [Additive](https://github.com/skywardmc/additive/releases) от SkywardMC. Установщик содержит только сведения о выпусках. При установке лаунчер скачивает архив автора, проверяет размер и SHA-512 и обрабатывает его как Modrinth-сборку. У каждого входящего в сборку проекта свои условия использования. Проверка контрольной суммы подтверждает совпадение файла с выбранным выпуском и не гарантирует отсутствие вредоносного кода.

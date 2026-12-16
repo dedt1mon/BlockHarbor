@@ -831,7 +831,7 @@ def check_home_color_correction(page, api, output, label):
     })""")
     before = snapshot()
     assert before["first"] == "home"
-    assert page.locator(".appversion").text_content() == "V3.0.0"
+    assert page.locator(".appversion").text_content() == "V3.0.1"
     pixels = before["pixels"]
     assert pixels["width"] >= pixels["cssWidth"] * min(3, pixels["dpr"]), pixels
     assert pixels["height"] >= pixels["cssHeight"] * min(3, pixels["dpr"]), pixels
@@ -1136,7 +1136,18 @@ def check_download_dock(page, api, output, label):
         assert bounds["height"] <= 84, bounds
         assert panel.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
         assert panel.evaluate("el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(el).boxShadow === 'none'")
-        assert panel.locator("[data-download-toggle]").get_attribute("aria-expanded") == "true"
+        grip = panel.locator("[data-download-toggle]")
+        assert grip.get_attribute("aria-expanded") == "true"
+        # The drawer must not create a footer or shift a dialog when toggled.
+        dialog = page.locator("#dialog")
+        original_bounds = dialog.bounding_box()
+        for expanded in ("false", "true"):
+            grip.click()
+            settle(page)
+            assert grip.get_attribute("aria-expanded") == expanded
+            assert grip.evaluate("el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'")
+            assert dialog.bounding_box() == original_bounds
+            assert page.locator("main").evaluate("el => parseFloat(getComputedStyle(el).marginBlockEnd) === 0")
         assert panel.locator("[data-download-cancel]").evaluate("""el => {const r=el.getBoundingClientRect();
           return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button') === el;}""")
         if api.native:

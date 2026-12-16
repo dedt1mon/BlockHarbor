@@ -15,16 +15,16 @@
     "ja": "プライバシー",
     "ar": "الخصوصية"
   },
-  "Делиться ником и скином. В сборках с общим сервисом скин доступен всем по нику.": {
-    "en": "Share my name and skin. In instances using the shared service, anyone can look up my skin by name.",
-    "de": "Name und Skin teilen. Bei Instanzen mit dem gemeinsamen Dienst kann jeder meinen Skin über den Namen abrufen.",
-    "es": "Compartir nombre y skin. En instancias con el servicio compartido, cualquiera puede consultar mi skin por mi nombre.",
-    "fr": "Partager mon pseudo et mon skin. Dans les instances utilisant le service partagé, tout le monde peut trouver mon skin par mon pseudo.",
-    "pt-BR": "Compartilhar nome e skin. Nas instalações com o serviço compartilhado, qualquer pessoa pode consultar a skin pelo meu nome.",
-    "pl": "Udostępniaj mój nick i skórkę. W paczkach ze wspólną usługą każdy może znaleźć skórkę po moim nicku.",
-    "zh-CN": "分享昵称和皮肤。使用共享服务的实例中，任何人都可通过昵称查找我的皮肤。",
-    "ja": "名前とスキンを共有する。共有サービスを使う構成では、誰でも名前でスキンを検索できます。",
-    "ar": "مشاركة اسمي ومظهري. في الحزم التي تستخدم الخدمة المشتركة يمكن لأي شخص العثور على مظهري بالاسم."
+  "Делиться ником и скином": {
+    "en": "Share my name and skin",
+    "de": "Name und Skin teilen",
+    "es": "Compartir nombre y skin",
+    "fr": "Partager mon pseudo et mon skin",
+    "pt-BR": "Compartilhar nome e skin",
+    "pl": "Udostępniaj mój nick i skórkę",
+    "zh-CN": "分享昵称和皮肤",
+    "ja": "名前とスキンを共有する",
+    "ar": "مشاركة اسمي ومظهري"
   },
   "Компоненты Steam готовы в этой сборке.": {
     "en": "Steam components are ready in this instance.",

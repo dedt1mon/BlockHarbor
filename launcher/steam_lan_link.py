@@ -52,6 +52,8 @@ class _Lease:
     skin_sent: bool = False
     skin_received: bool = False
     wait_until: float = 0.0
+    skin_retry: float = 0.0
+    skin_attempts: int = 0
 
     def alive(self):
         return self.clock() < self.expires
@@ -165,14 +167,22 @@ class SteamLanLink:
             return False  # A profile read failure must never expose the player.
 
     def _send_skin(self, peer, lease, now):
-        if lease.skin_sent or not lease.alive() or not self._can_exchange_skins():
+        lease.skin_retry = 0.0
+        if (lease.skin_sent or lease.skin_attempts >= 4 or not lease.alive()
+                or not self._can_exchange_skins()):
             return
         # One bounded RGBA frame over the ordered Steam lane. A 128-bit tag
         # binds this cosmetic to the already granted per-peer world tunnel.
         frame = _SKIN + lease.tunnel.nonce[:16] + self.skins.outgoing
+        # A saturated stream queue may reject the first frame on either
+        # end. Retry only unqueued offers and always recheck sharing first.
+        if not lease.skin_attempts:
+            lease.wait_until = now + 0.65
+        lease.skin_attempts += 1
         if self._send(peer, frame):
             lease.skin_sent = True
-            lease.wait_until = now + 0.45
+        elif lease.skin_attempts < 4:
+            lease.skin_retry = now + 0.05 * lease.skin_attempts
 
     def _control(self, peer, data, now):
         if data.startswith(_SKIN):
@@ -272,7 +282,7 @@ class SteamLanLink:
             return False
         # Normally one Steam round-trip. Older launchers can ignore the optional
         # frame and still join, with a hard upper bound on the cosmetic wait.
-        if lease.skin_sent and not lease.skin_received and self._clock() < lease.wait_until:
+        if (lease.skin_sent or lease.skin_retry) and not lease.skin_received and self._clock() < lease.wait_until:
             return False
         address = job.tunnel.address
         if address is None or address[0] != "127.0.0.1" or not channel.join(job.menu, address[1]):
@@ -318,6 +328,9 @@ class SteamLanLink:
                 if peer not in peers or endpoint is None and not discover and not self._target(peer):
                     del registry[peer]
         self._poll(now)
+        for peer, lease in tuple(self._leases.items()):
+            if lease.skin_retry and now >= lease.skin_retry:
+                self._send_skin(peer, lease, now)
         if self._endpoint is not None:
             return ()
 

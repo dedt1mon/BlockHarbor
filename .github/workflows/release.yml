@@ -492,16 +492,16 @@ jobs:
           }
           [System.IO.File]::WriteAllLines((Join-Path $release "SHA256SUMS.txt"), $sums, [System.Text.UTF8Encoding]::new($false))
 
-      - name: Verify 2.7.14 migration, rollback and the exact stable 3.0.0 package
-        if: env.RELEASE_VERSION == '3.0.0'
+      - name: Verify 2.7.14 migration, rollback and the exact stable 3.0.1 package
+        if: env.RELEASE_VERSION == '3.0.1'
         shell: pwsh
         run: |
           $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
           $verified = Join-Path $env:RUNNER_TEMP "blockharbor-m7"
           New-Item -ItemType Directory -Path $verified | Out-Null
-          $setup = Join-Path $verified "BlockHarbor-Setup-3.0.0.exe"
+          $setup = Join-Path $verified "BlockHarbor-Setup-3.0.1.exe"
           $portable = Join-Path $verified "BlockHarbor.exe"
-          Copy-Item (Join-Path $release "BlockHarbor-Setup-3.0.0.exe") $setup
+          Copy-Item (Join-Path $release "BlockHarbor-Setup-3.0.1.exe") $setup
           Copy-Item (Join-Path $release "BlockHarbor.exe") $portable
           python -u tools/smoke_windows_m7_upgrade.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --build-id $env:GITHUB_SHA --stable-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.14-Setup.exe") --download-stable-setup --output artifacts/windows-release-smoke/migration.json
           if ($LASTEXITCODE -ne 0) { throw "Upgrade from 2.7.14 or rollback failed" }
@@ -516,7 +516,7 @@ jobs:
           $portable = Join-Path $release "BlockHarbor.exe"
           python tools/verify_installer_languages.py --setup $setup --output artifacts/windows-release-smoke/installer-languages.json
           if ($LASTEXITCODE -ne 0) { throw "Installer multilingual version resource verification failed" }
-          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.13-Setup.exe") --download-previous-setup
+          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-3.0.0-Setup.exe") --download-previous-setup
           if ($LASTEXITCODE -ne 0) { throw "Windows install and packaged runtime smoke test failed" }
 
       - name: Save Windows release diagnostics

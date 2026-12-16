@@ -327,6 +327,8 @@ test("stable privacy settings stay collapsed and reflect the retained choices", 
   assert.match(html,/<details class="launch-privacy"><summary>Приватность<\/summary>/);
   assert.match(html,/id="privacySteam" checked>/);
   assert.match(html,/id="privacySkin">/);
+  assert.match(html, /Делиться ником и скином/);
+  assert.doesNotMatch(html, /доступен всем по нику/);
   assert.doesNotMatch(h.run('state.buildProfile="development"; generalSettings()'), /launch-privacy/);
 });
 

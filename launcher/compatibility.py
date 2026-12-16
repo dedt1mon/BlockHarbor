@@ -155,10 +155,23 @@ def _rule(info, relation, key, bounds):
         info.rules.append((relation, key.lower(), limits))
 
 
-def _read(jar, loader):
+def _read(jar, loader, minecraft=""):
     info = Metadata()
-    for label in _LABELS.get(loader, ()):
-        data = read_descriptor(jar, label)
+    labels = _LABELS.get(loader, ())
+    legacy = None
+    # Some backports also ship mods.toml from a newer source tree. FML
+    # through 1.12 reads mcmod.info. Only let a valid, explicitly matching
+    # legacy descriptor displace modern rules in such a dual-format JAR.
+    if (loader == "forge" and re.fullmatch(r"1[.](?:[0-9]|1[0-2])(?:[.][0-9]+)?", minecraft or "")
+            and "mcmod.info" in jar.NameToInfo and DESCRIPTORS[2] in jar.NameToInfo):
+        legacy = read_descriptor(jar, "mcmod.info")
+        entries = legacy.get("modList", [])
+        if entries and all(row.get("mcversion") == minecraft
+                           and isinstance(row.get("modid"), str)
+                           and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", row["modid"]) for row in entries):
+            labels = ("mcmod.info",)
+    for label in labels:
+        data = legacy if label == "mcmod.info" and legacy is not None else read_descriptor(jar, label)
         if not data:
             continue
         if label == "fabric.mod.json":
@@ -262,11 +275,11 @@ def _read(jar, loader):
 
 
 @lru_cache(maxsize=768)
-def _metadata(path, stamp, loader):
+def _metadata(path, stamp, loader, minecraft=""):
     result = Metadata()
     try:
         with metadata_zip(path) as jar:
-            result = _read(jar, loader)
+            result = _read(jar, loader, minecraft)
             result.direct.update(result.provided)
             if not result.provided and not result.server_only:
                 for other in _LABELS:
@@ -288,7 +301,7 @@ def _metadata(path, stamp, loader):
                     if raw is None:
                         continue
                     with metadata_zip(io.BytesIO(raw)) as inner:
-                        child = _read(inner, loader)
+                        child = _read(inner, loader, minecraft)
                         result.provided.update({k: v for k, v in child.provided.items() if k not in result.provided})
                         result.rules.extend(child.rules)
                 except (ValueError, RuntimeError, OSError, zipfile.BadZipFile):
@@ -371,7 +384,7 @@ def _any_match(version, bounds):
 
 def local_report(profile, existing, additions, *, strict_versions=False):
     """Check only relations involving incoming files, including installed reverse rules."""
-    mods = {name: _metadata(path, file_stamp(path), profile["loader"])
+    mods = {name: _metadata(path, file_stamp(path), profile["loader"], profile["version"])
             for name, path in [*existing.items(), *additions.items()]}
     return _evaluate_report(profile, existing, additions, mods, strict_versions=strict_versions)
 
@@ -713,7 +726,7 @@ def instance_report(store, pid, *, refresh=False):
                 meta = cached[1]
             else:
                 # Do not seed the integrity metadata cache with a weak stat key.
-                meta = _metadata.__wrapped__(folder / name, stamp, profile["loader"])
+                meta = _metadata.__wrapped__(folder / name, stamp, profile["loader"], profile["version"])
             remaining -= len(meta.provided) + len(meta.rules)
             if remaining < 0:
                 limited = True

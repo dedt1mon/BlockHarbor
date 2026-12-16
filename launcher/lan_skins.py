@@ -125,6 +125,11 @@ class PeerSkins:
             if vanilla_skin.legacy_model(self.version):
                 model = "classic"
             pending.append((stem.with_suffix(".skin"), (model + ":" + digest).encode("ascii")))
+            # Retro E4Steam assigns the joining guest a Steam-derived UUID.
+            # A second, name-bound alias is needed only for pre-CSL Forge.
+            if self.version == "1.7.10" and isinstance(peer_id, UUID) and peer_id.version == 3:
+                alias = self.run / ("bh-retro-" + str(peer_id) + ".name")
+                pending.append((alias, raw))
         self.written[key] = []
         for path, data in pending:
             if path.resolve() != path or path.exists() or path.is_symlink():

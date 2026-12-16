@@ -49,10 +49,10 @@ REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
 })
-PREVIOUS_VERSION = "2.7.13"
-PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.13/BlockHarbor-Setup-2.7.13.exe"
-PREVIOUS_SETUP_BYTES = 81360490
-PREVIOUS_SETUP_SHA256 = "581579d2d987a18416b429c2a8aa3482e010dea6315fab1f2ce9625eb6c8d3ea"
+PREVIOUS_VERSION = "3.0.0"
+PREVIOUS_SETUP_URL = "https://github.com/dedt1mon/BlockHarbor/releases/download/v3.0.0/BlockHarbor-Setup-3.0.0.exe"
+PREVIOUS_SETUP_BYTES = 114123229
+PREVIOUS_SETUP_SHA256 = "a273a5bc91c76ffb904ec8bedc2b8f68b053c54d86953b1cbcb6e08b9570edfd"
 MAX_PREVIOUS_SETUP_BYTES = 256 * 1024**2
 PREVIOUS_DOWNLOAD_SECONDS = 180
 UPGRADE_SETTINGS = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled",
@@ -736,7 +736,7 @@ def test_runtime(installed, root, version, *, shutdowns=None, on_shutdown=None):
         assert state["steam"]["installed"] is False
         assert state["steam"]["twoClientAcceptance"] == "NOT_RUN"
         reads = ["careState", "careWorlds", "experienceState", "performanceState", "diagnostics", "updateState"]
-        if version == "3.0.0":
+        if version in ("3.0.0", "3.0.1"):
             assert state["buildProfile"] == "stable"
             assert state["roomFeaturesEnabled"] is False
             assert state["localExecutionEnabled"] is True and state["gameLanEnabled"] is True

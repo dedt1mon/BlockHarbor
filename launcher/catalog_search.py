@@ -196,7 +196,7 @@ class SearchService:
                   **catalog_sources.describe(profile, kind, query, source,
                                              primary_unavailable=page.get("primaryUnavailable", False))}
         if unavailable:
-            result.update(partial=True, message="Часть выпусков не удалось проверить. Показаны только дополнения с подтверждённой версией Minecraft и загрузчиком; повтори поиск позже.")
+            result["partial"] = True
         return result
 
 

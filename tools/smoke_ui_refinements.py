@@ -1116,6 +1116,7 @@ def check_screens(page, api, output, width, height, case):
     assert any(row["path"] == "/api/releases" for row in api.requests[requests_before_refresh:]), "Refresh versions did not reload its catalog"
     case["headers"]["new-build"] = header_metrics(page)
     page.screenshot(path=str(output / f"{width}-new-build.png"))
+    assert page.locator("#buildName").evaluate("el => el.autocomplete === 'off' && !el.spellcheck && el.form.autocomplete === 'off' && !el.list")
     page.locator("#buildName").fill("Сборка без лишних подтверждений")
     page.locator("#newForm [name=createBuildSubmit]").click()
     wait_for_ui(page, "!document.querySelector('#dialog').open")
@@ -1153,14 +1154,31 @@ def check_screens(page, api, output, width, height, case):
     settle(page)
     assert abs(pager.bounding_box()["y"] - pager_top) <= 1, "Scrolling moved pack pagination"
     page.screenshot(path=str(output / f"{width}-pack-catalog.png"))
+    github = page.locator("[data-pack-github]")
+    assert github.get_attribute("aria-pressed") == "false"
+    github.click()
+    settle(page)
+    assert github.get_attribute("aria-pressed") == "true"
+    assert any(row["query"].get("action") == ["packSearch"] and row["query"].get("source") == ["github"]
+               for row in api.requests)
+    assert github.evaluate("el => el.form.scrollWidth <= el.form.clientWidth + 1")
+    page.screenshot(path=str(output / f"{width}-pack-github.png"))
+    github.click()
+    settle(page)
+    assert github.get_attribute("aria-pressed") == "false"
     trigger = page.locator("[data-pack-project]").first
     assert trigger.inner_text().strip() == "Установить"
     trigger.click()
     releases = page.locator(".pack-card").first.locator("[data-pack-version]")
     releases.first.wait_for(state="visible")
     assert releases.count() == 2
-    assert "NeoForge" in releases.first.inner_text() and "Бета" in releases.first.inner_text()
-    assert "Minecraft 1.20.1" in releases.last.inner_text() and "Fabric" in releases.last.inner_text()
+    descriptions = page.locator(".pack-card").first.locator(".catalog-version")
+    assert "NeoForge" in descriptions.first.inner_text() and "Бета" in descriptions.first.inner_text()
+    assert "Minecraft 1.20.1" in descriptions.last.inner_text() and "Fabric" in descriptions.last.inner_text()
+    assert descriptions.first.evaluate("el => !el.closest('button, a, [role=button]')")
+    assert releases.first.inner_text().strip() == "Установить"
+    assert page.locator(".pack-art").first.evaluate("el => Math.min(el.offsetWidth, el.offsetHeight) >= 56")
+    descriptions.first.click()
     assert page.locator('.pack-dialog[data-pack-view="catalog"] .pack-search').is_visible()
     assert trigger.get_attribute("aria-expanded") == "true"
     assert abs(pager.bounding_box()["y"] - pager_top) <= 1

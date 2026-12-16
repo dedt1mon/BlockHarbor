@@ -719,6 +719,8 @@ static void themeWindow(HWND window) {
     }
 }
 
+#include "folders.h"
+
 static BOOL themeLanguageList(HWND dialog) {
     HWND original = FindWindowExW(dialog, NULL, L"ComboBox", NULL);
     if (!original || GetPropW(original, P_LANGUAGE_LIST)) return FALSE;

@@ -138,6 +138,27 @@ class Appearance(unittest.TestCase):
             png, = side.run.glob("bh-peer-*.png")
             self.assertEqual(skins._load_skin(png).size,(64,32))
 
+    def test_both_busy_queues_retry_before_legacy_client_caches_the_profile(self):
+        a = self.player("Alpha", self.a, "classic")
+        b = self.player("Beta", self.b, "slim")
+        counts = {}
+        original = lan.SteamLanLink._send
+
+        def busy_once(link, peer, raw):
+            if raw.startswith(lan._SKIN):
+                counts[link] = counts.get(link, 0) + 1
+                if counts[link] == 1:
+                    return False
+            return original(link, peer, raw)
+
+        with patch.object(lan.SteamLanLink, "_send", busy_once):
+            self.accept(a, b)
+            self.drive(60)
+        self.assertEqual(counts, {self.host: 2, self.guest: 2})
+        self.assertEqual(a.players, {"beta": GUEST})
+        self.assertEqual(b.players, {"alpha": HOST})
+        self.assertEqual(self.channel.join.call_count, 1)
+
     def test_older_peer_never_blocks_connection(self):
         a=self.player("Alpha",self.a,"classic")
         self.accept(None,a)

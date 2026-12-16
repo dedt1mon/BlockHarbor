@@ -2,6 +2,13 @@
 .catalog-browse { grid-template-rows: auto minmax(0, 1fr) auto; }
 .catalog-search { align-items: stretch; }
 .catalog-search > .btn { flex: none; }
+.btn.catalog-github { padding-inline: 12px; }
+.btn.catalog-github[aria-pressed="true"] {
+  color: var(--selection-text, var(--lime));
+  background: var(--selection-fill);
+  border-color: var(--selection-border);
+  box-shadow: inset 0 -3px var(--lime);
+}
 /* Keep more room above the navigation while bringing its controls closer to
    the dialog bottom. Symmetric padding would move a bottom-anchored row up. */
 dialog:has(.catalog[data-catalog-view="browse"]) { padding-bottom: 10px; }
@@ -52,7 +59,7 @@ dialog:has(.catalog[data-catalog-view="detail"]) #dialogBody { flex: 0 1 auto; o
 @media (max-width: 480px) {
   .catalog-search { flex-wrap: wrap; }
   .catalog-search > input { flex-basis: 100%; }
-  .catalog-search > .btn { flex: 1; }
+  .catalog-search > .btn { flex: 1; padding-inline: 6px; min-width: 0; overflow-wrap: anywhere; }
   .catalog-pager { gap: 8px; }
 }
 @media (max-height: 560px) {
@@ -130,24 +137,26 @@ dialog:has(.catalog[data-catalog-view="detail"]) #dialogBody { flex: 0 1 auto; o
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.catalog-release { padding: 4px 0; }
+.catalog-release { padding: 9px 2px; }
 .catalog-release + .catalog-release { border-top: 1px solid var(--line); }
 .catalog-version {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   text-align: start;
-  gap: 8px;
   flex: 1;
   min-width: 0;
-  background: transparent;
-  border-radius: 6px;
-  padding: 7px;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
-.catalog-version:hover { background: var(--selection-fill); }
-.catalog-version small { display: block; margin-top: 3px; }
-.catalog-version > span:last-child { color: var(--lime); font-weight: 610; flex-shrink: 0; max-width: 48%; }
+.catalog-version small { display: block; margin-top: 3px; color: var(--muted); }
+.catalog-release > .catalog-install-release {
+  min-height: var(--control-compact);
+  padding: 6px 14px;
+  max-width: 44%;
+  font-size: 12px;
+}
+@media (max-width: 480px) {
+  .catalog-release { gap: 6px; }
+  .catalog-release > .catalog-install-release { padding-inline: 8px; max-width: 39%; }
+}
 @media (max-width: 660px) {
   .catalog-choice { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-inline: 2px; }
   .catalog-row-actions { justify-content: flex-end; }

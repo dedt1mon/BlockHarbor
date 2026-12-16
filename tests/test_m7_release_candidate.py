@@ -23,7 +23,7 @@ from tests.test_product_profiles import native_header
 COMMIT = "a" * 40
 
 
-def installer_resource(language, descriptions, *, version="3.0.0", product_name="BlockHarbor"):
+def installer_resource(language, descriptions, *, version="3.0.1", product_name="BlockHarbor"):
     codepages = {1049: 1251, 1045: 1250, 2052: 936, 1041: 932, 1025: 1256}
     values = {"FileDescription": descriptions[language], "ProductName": product_name,
               "FileVersion": version, "ProductVersion": version}
@@ -51,14 +51,14 @@ class ReleaseCandidateTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             original = candidate.ROOT / name
             path.write_bytes(original.read_bytes() if original.exists() else b"# concurrent owned source fixture\n")
-        self.version_source = b'"""Candidate version fixture."""\nVERSION = "3.0.0"\nDATA_SCHEMA = 1\n'
-        self.ui_source = b'<html><span data-app-version>3.0.0</span></html>\n'
+        self.version_source = b'"""Candidate version fixture."""\nVERSION = "3.0.1"\nDATA_SCHEMA = 1\n'
+        self.ui_source = b'<html><span data-app-version>3.0.1</span></html>\n'
         (self.sources / "launcher/version.py").write_bytes(self.version_source)
         (self.sources / "ui/index.html").write_bytes(self.ui_source)
         self.directory = self.root / "candidate"
         self.directory.mkdir()
         self.portable = self.directory / "BlockHarbor.exe"
-        self.setup = self.directory / "BlockHarbor-Setup-3.0.0.exe"
+        self.setup = self.directory / "BlockHarbor-Setup-3.0.1.exe"
         self.setup.write_bytes(native_header())
         self.package()
         catalog = candidate.verify_installer_languages.read_catalog()
@@ -84,12 +84,12 @@ class ReleaseCandidateTests(unittest.TestCase):
 
     def resources(self, path):
         if path.name == "BlockHarbor.exe":
-            with patch.object(windows_resources, "VERSION", (3, 0, 0, 0)):
+            with patch.object(windows_resources, "VERSION", (3, 0, 1, 0)):
                 return [(1, 1033, windows_resources.version_resource())]
         return [(1, language, installer_resource(language, self.descriptions)) for language in self.descriptions]
 
     def verify(self, **kwargs):
-        return candidate.verify(self.directory, version="3.0.0", build_id=COMMIT,
+        return candidate.verify(self.directory, version="3.0.1", build_id=COMMIT,
                                 root=self.sources, **kwargs)
 
     def assert_no_manifest(self):
@@ -102,9 +102,9 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(report["packaged"]["profile"], "stable")
         self.assertEqual(report["packaged"]["buildId"], COMMIT)
-        self.assertEqual(report["packaged"]["version"], "3.0.0")
+        self.assertEqual(report["packaged"]["version"], "3.0.1")
         self.assertEqual(report["installerLanguages"], 10)
-        self.assertEqual(report["nativeVersions"]["portable"]["fileVersion"], "3.0.0.0")
+        self.assertEqual(report["nativeVersions"]["portable"]["fileVersion"], "3.0.1.0")
         self.assertEqual(report["updater"]["localReads"], 4)
         self.assertEqual(report["updater"]["networkRequests"], 0)
         self.assertFalse(report["manifest"]["rollbackSafe"])
@@ -119,7 +119,7 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.assertEqual(manifest, report["manifest"])
         self.assertEqual(manifest["installer"]["sha256"], hashlib.sha256(original[self.setup.name]).hexdigest())
         self.assertEqual(json.loads((self.directory / "public-release-assets.json").read_bytes()),
-                         ["BlockHarbor-Setup-3.0.0.exe", "BlockHarbor.exe", "BlockHarbor-update.json",
+                         ["BlockHarbor-Setup-3.0.1.exe", "BlockHarbor.exe", "BlockHarbor-update.json",
                           "BlockHarbor-signatures.json", "SHA256SUMS.txt"])
         path = self.root / "report.json"
         candidate._write_json(path, report)
@@ -141,7 +141,7 @@ class ReleaseCandidateTests(unittest.TestCase):
 
     def test_static_fallback_and_payload_source_must_match(self):
         for raw in (b'<span data-app-version>2.7.14</span>',
-                    b'<span data-app-version>3.0.0</span><span data-app-version>3.0.0</span>'):
+                    b'<span data-app-version>3.0.1</span><span data-app-version>3.0.1</span>'):
             with self.subTest(raw=raw):
                 (self.sources / "ui/index.html").write_bytes(raw)
                 self.package(ui=raw)
@@ -163,7 +163,7 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.assert_no_manifest()
 
     def test_wrong_setup_version_and_development_pe_name_are_rejected(self):
-        for version, name in (("2.7.14", "BlockHarbor"), ("3.0.0", "BlockHarbor Development")):
+        for version, name in (("2.7.14", "BlockHarbor"), ("3.0.1", "BlockHarbor Development")):
             with self.subTest(version=version, name=name):
                 def resource(path):
                     if path.name == "BlockHarbor.exe":

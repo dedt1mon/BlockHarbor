@@ -373,7 +373,7 @@ def verify_development_interface(address, build_id):
                     page.goto(address, wait_until="domcontentloaded", timeout=30000)
                     page.wait_for_function("document.title === 'BlockHarbor Development' && "
                                            "document.querySelector('meta[name=blockharbor-build]')?.content === " + json.dumps(build_id) +
-                                           " && document.querySelector('.appversion')?.textContent === 'V3.0.0' && !document.querySelector('.brand')",
+                                           " && document.querySelector('.appversion')?.textContent === 'V3.0.1' && !document.querySelector('.brand')",
                                            timeout=15000)
                     geometry = page.evaluate("""() => ['aside nav', '.appversion'].map(selector => {
                         const element = document.querySelector(selector);

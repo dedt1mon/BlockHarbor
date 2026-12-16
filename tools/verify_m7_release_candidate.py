@@ -32,7 +32,7 @@ from tools import (prepare_release_downloads, product_identity,
                    windows_payload, windows_signing)
 
 FORMAT = "BlockHarborM7ReleaseCandidate/1"
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 BASELINE = "2.7.14"
 MAX_REPORT = 2 * 1024**2
 MAX_BINARY = 512 * 1024**2
@@ -224,7 +224,8 @@ def _native_versions(path, *, installer):
     languages = sorted(language for _name, language, _raw in resources)
     expected_languages = sorted(value[1] for value in verify_installer_languages.LANGUAGES.values()) if installer else [1033]
     _require(languages == expected_languages, "Unexpected native version-resource languages")
-    numeric = (3 << 16, 0)
+    major, minor, patch = map(int, VERSION.split("."))
+    numeric = ((major << 16) | minor, patch << 16)
     for _name, _language, raw in resources:
         block = verify_installer_languages.parse_version_block(raw)
         _require(block["key"] == "VS_VERSION_INFO" and block["type"] == 0
@@ -236,7 +237,7 @@ def _native_versions(path, *, installer):
         _require(fixed[0] == 0xFEEF04BD and (fixed[1] == 0x10000 or (installer and fixed[1] == 0)),
                  "Native fixed version-resource header is invalid")
         _require(fixed[2:4] == numeric and fixed[4:6] == numeric,
-                 "Native fixed file/product version differs from 3.0.0")
+                 "Native fixed file/product version differs from 3.0.1")
         tables = block["children"]["StringFileInfo"]["children"]
         _require(len(tables) == 1, "Ambiguous native version string table")
         fields = next(iter(tables.values()))["children"]
@@ -308,7 +309,7 @@ def _migration(path, root, build_id, records):
 def verify(directory, *, version, build_id, root=ROOT, migration_report=None):
     _require(sys.platform == "win32", "Candidate PE and Authenticode inspection requires native Windows")
     _require(version == VERSION and type(build_id) is str and re.fullmatch(r"[0-9a-f]{40}", build_id),
-             "M7 requires version 3.0.0 and a full lowercase source commit")
+             "M7 requires version 3.0.1 and a full lowercase source commit")
     root, directory = Path(root), Path(directory)
     _require(directory.is_dir() and not directory.is_symlink(), "Candidate directory must be a real directory")
     _require(_commit(root) == build_id, "Candidate build ID differs from checkout HEAD")

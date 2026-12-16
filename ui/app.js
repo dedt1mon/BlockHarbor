@@ -669,7 +669,7 @@ function mountInstalledIcons() {
       installedIconImages.set(url, cached);
       continue;
     }
-    const image = new Image(36, 36);
+    const image = new Image(52, 52);
     image.alt = "";
     image.loading = "lazy";
     image.decoding = "async";
@@ -1314,7 +1314,7 @@ function showRunGuestCopy(searchJob, snapshotId, sourceRow) {
   const name = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
   modal(bhAppText("Подготовка гостевой сборки"), '<form id="runGuestCopyForm" class="stack run-snapshot-copy"><p>' +
     esc(runSnapshotLabel(sourceRow)) + '<br>' + esc(runSnapshotRuntime(sourceRow)) + '</p><label>' + esc(bhAppText("Название сборки")) +
-    '<input name="copyName" class="field" maxlength="48" required value="' + esc(name) + '"></label><p class="note">' + esc(runSnapshotCopyNotice()) +
+    '<input name="copyName" class="field" maxlength="48" required autocomplete="off" spellcheck="false" value="' + esc(name) + '"></label><p class="note">' + esc(runSnapshotCopyNotice()) +
     '</p><p class="note">' + esc(bhAppText("Будут созданы отдельная сборка и файлы Minecraft. Игра сама не запустится.")) + '</p>' +
     runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' + ic("download") +
     esc(bhAppText("Создать и подготовить")) + '</button></div><p data-run-guest-status role="status" aria-live="polite"></p></form>', {contentSized: true});
@@ -1813,7 +1813,7 @@ function showRunSnapshotCopy(runId, snapshotId) {
   const defaultName = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
   modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
     esc(runSnapshotLabel(row)) + '<br>' + esc(runSnapshotRuntime(row)) + '</p><label>' + esc(bhAppText("Название сборки")) +
-    '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
+    '<input name="copyName" class="field" maxlength="48" required autocomplete="off" spellcheck="false" value="' + esc(defaultName) + '"></label><p class="note">' +
     esc(runSnapshotCopyNotice()) + '</p>' + runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' +
     ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-snapshot-copy-status role="status" aria-live="polite" hidden></p></form>',
     {contentSized: true});
@@ -1921,7 +1921,7 @@ function showRunSnapshotSearchCopy(searchJob, snapshotId, sourceRow) {
   const defaultName = Array.from((profile?.name || bhAppText("Сборка")) + " · " + bhAppText("Копия снимка")).slice(0, 48).join("");
   modal(bhAppText("Создать отдельную сборку"), '<form id="runSnapshotSearchCopyForm" class="stack run-snapshot-copy"><p class="run-snapshot-copy-source">' +
     esc(runSnapshotLabel(sourceRow)) + '<br>' + esc(runSnapshotRuntime(sourceRow)) + '</p><label>' + esc(bhAppText("Название сборки")) +
-    '<input name="copyName" class="field" maxlength="48" required value="' + esc(defaultName) + '"></label><p class="note">' +
+    '<input name="copyName" class="field" maxlength="48" required autocomplete="off" spellcheck="false" value="' + esc(defaultName) + '"></label><p class="note">' +
     esc(runSnapshotCopyNotice()) + '</p>' + runSnapshotCatalogChoice() + '<div class="dialog-actions"><button type="submit" class="btn main">' +
     ic("copy") + esc(bhAppText("Создать сборку")) + '</button></div><p data-run-search-copy-status role="status" aria-live="polite" hidden></p></form>',
     {contentSized: true});
@@ -2930,7 +2930,7 @@ function showRoomExchangeCopy(search) {
   if (!target || roomExchangeBusy()) return;
   modal(bhAppText("Создать и подготовить"), '<form id="roomExchangeForm" class="stack room-exchange-form"><p>' +
     esc(bhAppText("Подготовка использует уже принятые и проверенные файлы. Исходная сборка сохраняется.")) +
-    '</p><label>' + esc(bhAppText("Название")) + '<input class="field" name="name" maxlength="48" required value="' +
+    '</p><label>' + esc(bhAppText("Название")) + '<input class="field" name="name" maxlength="48" required autocomplete="off" spellcheck="false" value="' +
     esc(target.label.slice(0, 48)) + '"></label><button type="submit" class="btn main">' + esc(bhAppText("Создать и подготовить")) +
     '</button><p class="note" role="status" data-room-status></p></form>', {contentSized: true});
   const form = $("#roomExchangeForm"), navigation = navigationRequest;
@@ -3803,7 +3803,7 @@ function generalSettings() {
         esc(bhAppText("Я согласен открывать Steam вместе с BlockHarbor")) + '</label>' +
         '<label class="inline-check"><input type="checkbox" id="privacySkin"' +
         ((general.skinSharingEnabled ?? state.skinSharingEnabled) ? ' checked' : '') + '>' +
-        esc(bhAppText("Делиться ником и скином. В сборках с общим сервисом скин доступен всем по нику.")) +
+        esc(bhAppText("Делиться ником и скином")) +
         '</label></details>'
       : '') +
     '<p id="settingsSaveStatus" class="note settings-save-error" role="status" aria-live="polite" hidden></p>' +
@@ -4118,7 +4118,7 @@ function finishBuild(form, destination) {
 function createBox(preferredLoader = "forge") {
   modal(
     (bhAppText("Новая сборка")),
-    (bhAppText('<form id="newForm" class="stack"><label>Название<input class="field" id="buildName" placeholder="Название сборки" maxlength="48" required autofocus></label><div class="field-group"><label>Версия Minecraft<select class="field" id="version" required>')) +
+    (bhAppText('<form id="newForm" class="stack" autocomplete="off"><label>Название<input class="field" id="buildName" placeholder="Название сборки" maxlength="48" required autocomplete="off" spellcheck="false" autofocus></label><div class="field-group"><label>Версия Minecraft<select class="field" id="version" required>')) +
       buildVersionOptions(state.versions, [], "1.20.1") +
       bhAppText('</select></label><label>Загрузчик<select class="field" id="loader">') +
       Object.entries(loaders)
@@ -4543,7 +4543,7 @@ async function dispatch(action) {
     case "cleanroomCopy": {
       const source = active();
       if (!source || source.version !== "1.12.2" || source.loader !== "forge" || state.capabilities?.cleanroom !== true) return;
-      modal((bhAppText("Тестовая копия Cleanroom")), (bhAppText('<form id="cleanroomCopyForm" class="stack"><p>Моды, настройки и миры сборки «')) + esc(source.name) + (bhAppText('» будут скопированы в отдельную сборку. Проверяй совместимость и открывай миры в этой копии.</p><label>Название копии<input class="field" name="copyName" maxlength="48" required value="')) + esc((source.name + (bhAppText(" · Cleanroom тест"))).slice(0, 48)) + (bhAppText('"></label><div id="cleanroomCopyStatus" class="note" role="status">Проверяем состав сборки…</div><p class="note">Открытие мира и сохранение проверяются отдельно. Совместимость всех старых модов не гарантируется.</p><button class="btn main" type="submit" disabled>Создать тестовую копию</button></form>')), {contentSized: true});
+      modal((bhAppText("Тестовая копия Cleanroom")), (bhAppText('<form id="cleanroomCopyForm" class="stack"><p>Моды, настройки и миры сборки «')) + esc(source.name) + (bhAppText('» будут скопированы в отдельную сборку. Проверяй совместимость и открывай миры в этой копии.</p><label>Название копии<input class="field" name="copyName" maxlength="48" required autocomplete="off" spellcheck="false" value="')) + esc((source.name + (bhAppText(" · Cleanroom тест"))).slice(0, 48)) + (bhAppText('"></label><div id="cleanroomCopyStatus" class="note" role="status">Проверяем состав сборки…</div><p class="note">Открытие мира и сохранение проверяются отдельно. Совместимость всех старых модов не гарантируется.</p><button class="btn main" type="submit" disabled>Создать тестовую копию</button></form>')), {contentSized: true});
       const form = $("#cleanroomCopyForm");
       const review = await api("/api/cleanroom/migration?" + new URLSearchParams({id: source.id}));
       if (!form.isConnected || !$("#dialog").open) return;

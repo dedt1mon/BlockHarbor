@@ -17,6 +17,18 @@ rounded backing bitmap cannot cover the installation path or Browse button:
 Win32 group boxes surround sibling controls instead of owning child controls.
 The same exclusion applies to a late repaint and to `WM_PRINTCLIENT`.
 
+## Directory picker
+
+`folders.h` adds a native modal dialog to the MUI directory page. It filters
+folder names in the current directory with a case-insensitive Unicode search.
+Enumeration yields to the GUI after each 128 entries. The list uses a native
+selection and keyboard model, a wheel handler and a draggable thumb. High
+contrast keeps the system list and scrollbar. Folder browsing does not launch
+shell extensions or write to the filesystem. Confirming updates the MUI
+directory edit, leaving the existing destination checks in place. Cancelling
+keeps the original selection. If the picker cannot be created, the original
+NSIS command remains available.
+
 ## Build
 
 `tools/build_installer.py --cc <compiler>` builds the x64 DLL, validates its PE

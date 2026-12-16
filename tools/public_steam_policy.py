@@ -3,7 +3,7 @@
 The owner explicitly selected e4steam's App ID 480 transport for 2.7.13.
 On 2026-12-14 the owner confirmed author permission to adapt the mod and use
 its App ID. Only the exact M3 runtime directory is allowed in Development
-and the sealed stable 3.0.0 candidate; the earlier TCP experiment and stray
+and sealed stable 3.0 releases; the earlier TCP experiment and stray
 SDK files remain excluded. Packaging
 success never establishes live Steam or two-player acceptance.
 """

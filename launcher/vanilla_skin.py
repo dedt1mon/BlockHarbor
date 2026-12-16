@@ -72,20 +72,18 @@ def _cache_texture(cache, version, pixels, model="classic"):
     return key
 
 
+def _check_natives(instance, natives):
+    if (natives.parent != instance / ".blockharbor-natives" or natives.resolve() != natives
+            or not natives.name.startswith("launch-") or not natives.name.isascii()):
+        raise skins.SkinError("Папка игрового окна перенаправлена.")
+
+
 def argument(cache, instance, natives, version, player_id, selected, *, loader="vanilla"):
     """Build a local JVM argument. The working directory is the game instance."""
     if not supported(version, loader) or not isinstance(selected, LocalSkin):
         return None
     skins._check_model(selected.model)
-    if (natives.parent != instance / ".blockharbor-natives" or natives.resolve() != natives
-            or not natives.name.startswith("launch-") or not natives.name.isascii()):
-        raise skins.SkinError("Папка игрового окна перенаправлена.")
-    if (_AGENT.resolve() != _AGENT or not _AGENT.is_file()
-            or _AGENT.stat().st_size != _CATALOG["size"]):
-        raise skins.SkinError("Адаптер скина недоступен.")
-    raw = _AGENT.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != _CATALOG["sha256"]:
-        raise skins.SkinError("Адаптер скина повреждён.")
+    _check_natives(instance, natives)
     if not selected.pixels:
         # An all-zero key marks a receive-only local session.
         key = "0" * 64
@@ -98,14 +96,27 @@ def argument(cache, instance, natives, version, player_id, selected, *, loader="
             output.write(png)
     else:
         key = _cache_texture(cache, version, selected.pixels, selected.model)
-    # Each process already has an isolated temp directory for native files.
-    # A relative agent path also handles Cyrillic account names on Windows.
-    path = natives / "bh-skin.jar"
-    with lifecycle.guard(), path.open("xb") as stream:
-        stream.write(raw)
     target = _CATALOG["releases"][version]
     model = "classic" if legacy_model(version) else selected.model
     args = ":".join((str(UUID(player_id)), model, key, target["class"], target["sha256"]))
     if loader == "forge":
         args += ":forge"
+    return agent_argument(instance, natives, "bh-skin.jar", args)
+
+
+def agent_argument(instance, natives, filename, args):
+    """Install only an integrity-checked agent in this process's native directory."""
+    if filename not in ("bh-skin.jar", "bh-retro.jar"):
+        raise ValueError("Unknown skin agent")
+    _check_natives(instance, natives)
+    if (_AGENT.resolve() != _AGENT or not _AGENT.is_file()
+            or _AGENT.stat().st_size != _CATALOG["size"]):
+        raise skins.SkinError("Адаптер скина недоступен.")
+    raw = _AGENT.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != _CATALOG["sha256"]:
+        raise skins.SkinError("Адаптер скина повреждён.")
+    # Relative ASCII paths also handle Cyrillic account names on Windows.
+    path = natives / filename
+    with lifecycle.guard(), path.open("xb") as stream:
+        stream.write(raw)
     return "-javaagent:" + str(path.relative_to(instance)) + "=" + args

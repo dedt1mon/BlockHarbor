@@ -157,11 +157,11 @@ def resolve_imports(app, pid, sources, status):
     # Most manual additions need no external files. Avoid re-reading every
     # installed JAR when the incoming descriptors only refer to the loader.
     check_sources()
-    loader = app.store.profile(pid)["loader"]
+    profile = app.store.profile(pid)
 
     def has_requirements(name, stamp):
         lifecycle.check()
-        meta = compatibility._metadata(folder / name, stamp, loader)
+        meta = compatibility._metadata(folder / name, stamp, profile["loader"], profile["version"])
         return any(relation == "required" and key != "minecraft" and key not in compatibility._PLATFORM
                    for relation, key, _ in meta.rules)
 

@@ -60,7 +60,8 @@ class FilterFixture(FixtureAPI):
             # Distinct results make reset observable, including the production
             # page-history path which intentionally sends no second HTTP request.
             route.fulfill(json={"hits": [], "offset": 0, "limit": 20, "total": 0,
-                                "totalIsEstimate": False, "verified": True})
+                                "totalIsEstimate": False, "verified": True,
+                                "partial": True, "message": "Old partial search notice"})
             return
         if url.path != "/api/catalog/filters":
             return super().route(route)
@@ -139,6 +140,7 @@ def main():
                 assert json.loads(searches[-1]["query"]["filters"][0]) == {"dependencies": [DEPENDENCY]}
                 assert page.locator(".catalog-choice").count() == 0
                 assert "не найдено" in page.locator(".catalog-results").inner_text()
+                assert page.locator(".catalog-feedback").is_hidden(), "Partial metadata must not add a banner"
                 assert fixture.profile == original_profile, "Filtering must not change the current build"
                 assert not fixture.actions, "Filtering must not mutate the current build"
                 searches_before_reset = len(searches)
@@ -159,6 +161,43 @@ def main():
                 page.locator("[data-filter-cancel]").click()
                 geometry(page, dialog=True)
                 page.screenshot(path=str(args.output / f"{kind}-reset-{width}x{height}.png"))
+                assert page.locator(".catalog-icon").first.evaluate("el => Math.min(el.offsetWidth, el.offsetHeight) >= 56")
+                page.locator("[data-versions]").first.click()
+                row = page.locator(".catalog-release").first
+                text = row.locator(".catalog-version")
+                assert "2.0-beta" in text.inner_text() and text.evaluate("el => !el.closest('button, [role=button]')")
+                text.click()
+                assert not fixture.actions and page.locator("[data-install-selection]").count() == 0
+                install = row.locator("button[data-install-project]")
+                assert install.inner_text().strip() == "Установить"
+                assert install.get_attribute("data-version") == "beta-2"
+                marker = row.locator("button[data-mark-version]")
+                assert marker.get_attribute("data-version") == "beta-2"
+                assert marker.bounding_box()["x"] > install.bounding_box()["x"]
+                marker.click()
+                assert marker.get_attribute("aria-pressed") == "true"
+                assert "Новый тестовый выпуск" in marker.get_attribute("aria-label")
+                assert not fixture.actions
+                geometry(page, dialog=True)
+                page.screenshot(path=str(args.output / f"{kind}-versions-{width}x{height}.png"))
+                github = page.locator("[data-catalog-github]")
+                assert github.get_attribute("aria-pressed") == "false"
+                github.click()
+                settle(page)
+                assert github.get_attribute("aria-pressed") == "true"
+                geometry(page, dialog=True)
+                page.screenshot(path=str(args.output / f"{kind}-github-{width}x{height}.png"))
+                page.locator("[data-page=next]").click()
+                settle(page)
+                pages = [r["query"]["offset"][0] for r in fixture.requests
+                         if r["path"] == "/api/catalog/search" and r["query"].get("source") == ["github"]]
+                assert set(pages) == {"0", "20"}, pages
+                github.click()
+                settle(page)
+                assert github.get_attribute("aria-pressed") == "false"
+                assert page.locator("[data-install-selection]").is_visible(), "Changing source cleared the cart"
+                assert len([r for r in fixture.requests if r["path"] == "/api/catalog/search"
+                            and r["query"].get("source") == ["all"]]) == len(searches)
                 assert not fixture.errors, fixture.errors
                 assert not errors, errors
                 report["cases"].append({"category": kind, "viewport": [width, height], "status": "passed",

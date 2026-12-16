@@ -101,7 +101,7 @@ class SameBuildIntegrationTests(unittest.TestCase):
         machine = SimpleNamespace(machine=lambda: "AMD64")
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(product, "_identity", product.make_identity(profile, build)), \
-                patch.object(version, "VERSION", "3.0.0"), \
+                patch.object(version, "VERSION", "3.0.1"), \
                 patch.object(product, "sys", windows), patch.object(product, "platform", machine), \
                 patch.object(main, "sys", windows), patch.object(main, "platform", machine), \
                 patch.object(execution_lifecycle, "begin", side_effect=AssertionError("A Python stand-in must not prepare a JVM")) as factory, \

@@ -11,6 +11,8 @@
   --ink: #19251a;
   --control-height: 44px;
   --control-compact: 36px;
+  --catalog-art: clamp(56px, 7vw, 76px);
+  --installed-art: clamp(44px, 5vw, 52px);
   --control-radius: 9px;
   --surface-radius: 12px;
   --control-border: #3a4642;
@@ -945,11 +947,11 @@ small,
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: var(--installed-art);
+  height: var(--installed-art);
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 9px;
   background: #26382e;
   color: #adc895;
 }
@@ -958,8 +960,8 @@ small,
   grid-area: 1 / 1;
 }
 .installed-icon > i {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 .installed-icon > img {
   visibility: hidden;
@@ -2015,11 +2017,11 @@ dialog:has(.catalog) #dialogBody {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: var(--catalog-art);
+  height: var(--catalog-art);
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 12px;
   background: #27342f;
   color: #a8c6a2;
 }
@@ -2028,8 +2030,8 @@ dialog:has(.catalog) #dialogBody {
   grid-area: 1 / 1;
 }
 .catalog-icon > i {
-  width: 21px;
-  height: 21px;
+  width: 28px;
+  height: 28px;
 }
 .catalog-icon > img {
   visibility: hidden;
@@ -2131,10 +2133,6 @@ dialog:has(.catalog) #dialogBody {
   .catalog-result {
     gap: 9px;
     padding-inline: 2px;
-  }
-  .catalog-icon {
-    width: 40px;
-    height: 40px;
   }
 }
 @media (max-width: 820px) {

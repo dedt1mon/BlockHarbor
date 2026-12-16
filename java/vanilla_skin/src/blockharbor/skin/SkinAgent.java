@@ -58,6 +58,10 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
 
     public static void premain(String parameters, Instrumentation instrumentation) {
         try {
+            if ("retro".equals(parameters)) {
+                instrumentation.addTransformer(new RetroSkins(), false);
+                return;
+            }
             SkinAgent agent = new SkinAgent(parameters);
             active = agent;
             instrumentation.addTransformer(agent, false);
@@ -80,7 +84,7 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
         return directory().resolve(file);
     }
 
-    private static Path directory() throws Exception {
+    static Path directory() throws Exception {
         return Paths.get(SkinAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getParent();
     }
 
@@ -141,13 +145,18 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
         try {
             UUID player = (UUID) profile.getClass().getMethod("getId").invoke(profile);
             if (secure && owner.id.equals(player)) return original;
-            Look look = owner.lookup(player);
-            if (look == null) return original;
+            UUID localId = player;
             if (!owner.id.equals(player)) {
                 String name = (String) profile.getClass().getMethod("getName").invoke(profile);
-                if (name == null || !player.equals(UUID.nameUUIDFromBytes(
-                        ("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)))) return original;
+                if (name == null || player == null || player.version() != 3) return original;
+                localId = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+                // Forge 1.7.10 can use the UUID assigned to a guest by Retro.
+                // Require the launcher's binding to BOTH this bridge and name.
+                if (owner.id.equals(localId) || (!player.equals(localId) &&
+                        !(owner.forge && RetroSkins.matches(player, name)))) return original;
             }
+            Look look = owner.lookup(localId);
+            if (look == null) return original;
             ClassLoader loader = profile.getClass().getClassLoader();
             Object key = Class.forName(TEXTURE + "$Type", false, loader).getField("SKIN").get(null);
             // Never replace an authenticated remote texture.

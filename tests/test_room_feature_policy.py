@@ -17,7 +17,7 @@ BUILD = "1234567890abcdef1234567890abcdef12345678"
 
 
 class RoomFeaturePolicyTests(unittest.TestCase):
-    def environment(self, identity, *, release="3.0.0", system="win32", machine="AMD64", bits=64):
+    def environment(self, identity, *, release="3.0.1", system="win32", machine="AMD64", bits=64):
         self.enterContext(patch.object(product, "_identity", identity))
         self.enterContext(patch.object(version, "VERSION", release))
         self.enterContext(patch.object(product, "sys", SimpleNamespace(
@@ -27,15 +27,15 @@ class RoomFeaturePolicyTests(unittest.TestCase):
     def test_only_exact_stable_candidate_and_platform_enable_the_runtime(self):
         stable = product.make_identity("stable", BUILD)
         for release, system, machine, bits, expected in (
-            ("3.0.0", "win32", "AMD64", 64, True),
-            ("3.0.0", "win32", "x86_64", 64, True),
+            ("3.0.1", "win32", "AMD64", 64, True),
+            ("3.0.1", "win32", "x86_64", 64, True),
             ("2.7.14", "win32", "AMD64", 64, False),
-            ("3.0.1", "win32", "AMD64", 64, False),
-            ("3.0.0-rc.1", "win32", "AMD64", 64, False),
-            ("3.0.0", "linux", "x86_64", 64, False),
-            ("3.0.0", "darwin", "arm64", 64, False),
-            ("3.0.0", "win32", "arm64", 64, False),
-            ("3.0.0", "win32", "AMD64", 32, False),
+            ("3.0.2", "win32", "AMD64", 64, False),
+            ("3.0.1-rc.1", "win32", "AMD64", 64, False),
+            ("3.0.1", "linux", "x86_64", 64, False),
+            ("3.0.1", "darwin", "arm64", 64, False),
+            ("3.0.1", "win32", "arm64", 64, False),
+            ("3.0.1", "win32", "AMD64", 32, False),
         ):
             with self.subTest(release=release, system=system, machine=machine, bits=bits):
                 self.environment(stable, release=release, system=system, machine=machine, bits=bits)
@@ -61,7 +61,7 @@ class RoomFeaturePolicyTests(unittest.TestCase):
         self.assertIs(product.room_feature_build_eligible(identity, version="2.7.14"), False)
         for invalid in (None, product.BuildIdentity(identity.profile, "HEAD"),
                         product.BuildIdentity(replace(identity.profile, data_directory="BlockHarbor-Dev"), BUILD)):
-            self.assertIs(product.room_feature_build_eligible(invalid, version="3.0.0"), False)
+            self.assertIs(product.room_feature_build_eligible(invalid, version="3.0.1"), False)
 
     def test_development_primitives_and_identity_stay_separate(self):
         identity = product.make_identity("development", BUILD)
@@ -70,7 +70,7 @@ class RoomFeaturePolicyTests(unittest.TestCase):
         self.assertIs(product.room_features_enabled(), False)
         self.assertEqual(product.profile().data_directory, "BlockHarbor-Dev")
         self.assertEqual(product.profile().credential_prefix, "BlockHarbor-Dev/SharedSkin/v1/")
-        self.assertEqual(product.display_version("3.0.0"), "3.0.0 · Development " + BUILD[:12])
+        self.assertEqual(product.display_version("3.0.1"), "3.0.1 · Development " + BUILD[:12])
 
     def app(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

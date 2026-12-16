@@ -1472,6 +1472,64 @@ def choose_installer_language(native, process, timer, output, report, locale, *,
     return record
 
 
+def exercise_folder_picker(native, process, wizard, timer, directory, edit, root, output, report):
+    """Exercise Browse on a known isolated folder, without installing there."""
+    tree = root / "Папки для установки"
+    tree.mkdir()
+    for i in range(24):
+        (tree / ("Каталог " + str(i))).mkdir()
+    selected = tree / "Игровая папка"
+    selected.mkdir()
+    browse = next(row["hwnd"] for row in native.controls(wizard)
+                  if row["id"] == 1001 and row["class"] == "Button")
+
+    def change(handle, value):
+        text = ctypes.create_unicode_buffer(str(value))
+        assert native.send(handle, 0x000C, 0, ctypes.addressof(text)), "Unable to set the owned edit field"
+
+    def current():
+        text = ctypes.create_unicode_buffer(32768)
+        native.send(edit, 0x000D, len(text), ctypes.addressof(text))
+        return Path(text.value).resolve()
+
+    def open_picker():
+        native.click(browse)
+        picker = page(native, process, timer, "Поиск папок в текущем каталоге", 10)
+        assert picker != wizard and not native.user.IsWindowEnabled(wizard), "Browse must own a modal window"
+        return picker
+
+    def close_picker(picker, confirm):
+        native.click(native.user.GetDlgItem(picker, 1 if confirm else 2))
+        timer.wait(lambda: not native.user.IsWindow(picker) and native.user.IsWindowEnabled(wizard),
+                   "Folder browser did not return to its owning wizard", 5)
+
+    change(edit, tree)
+    picker = open_picker()
+    folder_list = native.user.GetDlgItem(picker, 2114)
+    assert native.send(folder_list, 0x018B) == 25, "Folder browser did not start in the configured directory"
+    assert native.user.IsWindowVisible(native.user.GetDlgItem(picker, 2115)), "Missing themed scrollbar"
+    native.send(folder_list, 0x020A, (0xffff & -120) << 16, 0)
+    assert native.send(folder_list, 0x018E) > 0, "Mouse wheel did not scroll the folder list"
+    shot = native.capture(picker, output / "setup-folder-browser.png")
+    report["captures"].append(shot)
+    assert shot["palettePixels"]["background"] > 1000 and shot["palettePixels"]["accent"] > 20
+    close_picker(picker, False)
+    assert current() == tree.resolve(), "Cancelling Browse changed the destination"
+    picker = open_picker()
+    query, folder_list = (native.user.GetDlgItem(picker, key) for key in (2113, 2114))
+    change(query, "no-such-folder")
+    assert native.send(folder_list, 0x018B) == 0 and not native.user.IsWindowEnabled(native.user.GetDlgItem(picker, 1))
+    change(query, "игровАЯ")
+    assert native.send(folder_list, 0x018B) == 1, "Folder search did not match the localized name"
+    report["captures"].append(native.capture(picker, output / "setup-folder-search.png"))
+    close_picker(picker, True)
+    target = selected / "BlockHarbor"
+    assert current() == target.resolve() and not target.exists(), "Browse changed the filesystem or lost its selection"
+    change(edit, directory)
+    assert current() == directory.resolve(), "Directory edit did not restore the actual fixture destination"
+    report["folderPicker"] = {"wheel": True, "cancel": True, "query": True, "selected": True}
+
+
 def preview_installer_languages(native, setup, root, timer, output, report, environment, actual_data):
     """Read every non-Russian wizard before cancelling, without installing."""
     from installer_localization import read_catalog
@@ -2192,6 +2250,7 @@ def run(args, report):
             time.sleep(0.15)  # Let the compositor present this repaint without moving/reactivating the window.
             directory_shot = capture(window, "setup-directory", focus=False)
             check_directory(directory_shot, normal_colours=True)
+            exercise_folder_picker(native, setup, window, timer, folder, directory_edit, root, args.output, report)
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Отключить обмен общими никами и скинами")
             native.check(native.control(window, "Отключить обмен общими никами и скинами"), True)
@@ -2225,14 +2284,26 @@ def run(args, report):
             timer.wait(lambda: native.send(desktop_box, 0xF0) == 1, "Themed checkbox did not respond to Space", 3)
             native.key(window, desktop_box, 0x20)
             timer.wait(lambda: native.send(desktop_box, 0xF0) == 0, "Themed checkbox did not toggle off with Space", 3)
-            native.check(native.control(window, "Закрепление на панели задач"), True)
+            for label in ("Закрепить на панели задач", "Закрепить в меню «Пуск»"):
+                native.check(native.control(window, label), True)
+            native.click(native.user.GetDlgItem(window, 3))
+            window = page(native, setup, timer, "Отключить обмен общими никами и скинами")
+            native.click(native.user.GetDlgItem(window, 1))
+            window = page(native, setup, timer, "Создать ярлык на рабочем столе")
+            for label, expected in (("Создать ярлык на рабочем столе", 0),
+                                    ("Закрепить на панели задач", 1), ("Закрепить в меню «Пуск»", 1)):
+                checkbox = native.control(window, label)
+                assert checkbox and native.send(checkbox, 0xF0) == expected, "Back lost a Windows shortcut choice"
             capture(window, "setup-shortcuts")
             native.click(native.user.GetDlgItem(window, 1))
-            window = page(native, setup, timer, "Нажми клавишу Win", 150)
+            window = page(native, setup, timer, "Нажми «Показать ярлык»", 150)
+            assert native.control(window, "Закрепить на панели задач") and native.control(window, "Закрепить на начальном экране")
             capture(window, "setup-pin-help")
             native.click(native.user.GetDlgItem(window, 1))
             window = page(native, setup, timer, "Запустить BlockHarbor")
             native.check(native.control(window, "Запустить BlockHarbor"), False)
+            shortcut = native.control(window, "Показать ярлык для закрепления")
+            assert shortcut and native.send(shortcut, 0xF0) == 0, "Explorer must only open by explicit request"
             capture(window, "setup-finish")
             native.click(native.user.GetDlgItem(window, 1))
             timer.wait(lambda: setup.poll() is not None, "Setup finish button did not exit", 20)

@@ -465,11 +465,14 @@ def assert_background_install(page):
           const body = document.getElementById(el.getAttribute('aria-controls'));
           return {center: r.x + r.width / 2, top: r.top, bottom: r.bottom, edge: innerHeight - r.bottom,
             contentTop: body.getBoundingClientRect().top, inert: body.inert,
+            background: getComputedStyle(el).backgroundColor,
+            mainMargin: parseFloat(getComputedStyle(document.querySelector("main")).marginBlockEnd),
             stroke: parseFloat(s.width) / parseFloat(s.height), height: r.height,
             clickable: document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)?.closest('button') === el};
         }""")
         assert abs(position["center"] - bounds["mainCenter"]) <= 2, position
         assert position["clickable"] and position["height"] >= 24 and position["stroke"] > 5, position
+        assert position["background"] == "rgba(0, 0, 0, 0)" and position["mainMargin"] == 0, position
         assert toggle.get_attribute("aria-expanded") == str(expanded).lower()
         assert position["inert"] != expanded and dock.locator("progress").is_visible() == expanded
         if expanded:

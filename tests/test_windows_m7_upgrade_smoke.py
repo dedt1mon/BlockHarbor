@@ -28,13 +28,13 @@ def controlled_report_fixture(*, root=smoke.ROOT, commit=COMMIT, setup=None, por
     portable = portable or {"sha256": "d" * 64, "bytes": 4096}
     value.update(status="passed", stage="complete", completedStages=list(smoke.STAGES), nativeWindows=True,
                  platform={"os": "win32", "machine": "AMD64", "bits": 64}, sourceSha256=smoke.source_hashes(root),
-                 candidate={"profile": "stable", "version": "3.0.0", "buildId": commit,
+                 candidate={"profile": "stable", "version": "3.0.1", "buildId": commit,
                             "setup": dict(setup), "portable": dict(portable)},
                  credentialsPreserved=True, appOnlyUninstallPreservedData=True, ownedCleanup=True,
                  rollback=dict(smoke.ROLLBACK))
-    transitions = (("baseline-install", "2.7.14", False, "ru"), ("candidate-upgrade", "3.0.0", True, None),
-                   ("candidate-reinstall", "3.0.0", True, "ru"), ("baseline-reinstall", "2.7.14", False, None),
-                   ("candidate-return", "3.0.0", True, None))
+    transitions = (("baseline-install", "2.7.14", False, "ru"), ("candidate-upgrade", "3.0.1", True, None),
+                   ("candidate-reinstall", "3.0.1", True, "ru"), ("baseline-reinstall", "2.7.14", False, None),
+                   ("candidate-return", "3.0.1", True, None))
     value["installations"] = [{"operation": operation, "version": version, "upgrade": upgrade, "language": language,
                                 "setupSha256": smoke.BASELINE["sha256"] if version == "2.7.14" else setup["sha256"],
                                 "exitCode": 0} for operation, version, upgrade, language in transitions]
@@ -44,7 +44,7 @@ def controlled_report_fixture(*, root=smoke.ROOT, commit=COMMIT, setup=None, por
                                   "taskkillExitCode": 0, "bootstrapExitCode": 1, "processHandleClosed": True,
                                   "exclusiveProbe": dict(probe)} for i, (label, version) in enumerate(smoke.RUNTIMES)]
     value["readiness"] = {name: {**probe, "filesProbed": 1, "activationLocks": 0} for name in smoke.UPGRADES}
-    state = {"profile": "stable", "version": "3.0.0", "buildId": commit, "roomFeaturesEnabled": False,
+    state = {"profile": "stable", "version": "3.0.1", "buildId": commit, "roomFeaturesEnabled": False,
              "localExecutionEnabled": True, "gameLanEnabled": True, "privacyControls": True}
     value["candidateStates"] = {name: copy.deepcopy(state) for name in ("candidate", "candidate-reopen", "candidate-return")}
     old = {"profiles": 2, "userFiles": 11, "semanticSha256": "1" * 64}
@@ -60,7 +60,7 @@ class CandidateInputTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.source = self.root / "checkout"
         (self.source / "launcher").mkdir(parents=True)
-        self.version = b'VERSION = "3.0.0"\nDATA_SCHEMA = 1\n'
+        self.version = b'VERSION = "3.0.1"\nDATA_SCHEMA = 1\n'
         (self.source / "launcher/version.py").write_bytes(self.version)
         self.portable = self.root / "portable.exe"
 
@@ -81,17 +81,17 @@ class CandidateInputTests(unittest.TestCase):
     def test_real_overlay_requires_exact_stable_identity_version_schema_and_source_bytes(self):
         self.package()
         before = self.portable.read_bytes()
-        self.assertEqual(smoke.verify_candidate(self.portable, COMMIT, "3.0.0", root=self.source),
+        self.assertEqual(smoke.verify_candidate(self.portable, COMMIT, "3.0.1", root=self.source),
                          {"sha256": hashlib.sha256(before).hexdigest(), "bytes": len(before)})
         variants = ({"profile": "development"}, {"build_id": "b" * 40}, {"metadata": False}, {"duplicate": True},
                     {"version": b'VERSION = "2.7.14"\nDATA_SCHEMA = 1\n'},
-                    {"version": b'VERSION = "3.0.0"\nDATA_SCHEMA = 2\n'},
+                    {"version": b'VERSION = "3.0.1"\nDATA_SCHEMA = 2\n'},
                     {"version": b'# changed package source\n' + self.version})
         for arguments in variants:
             with self.subTest(arguments=arguments):
                 self.package(**arguments)
                 with self.assertRaises(ValueError):
-                    smoke.verify_candidate(self.portable, COMMIT, "3.0.0", root=self.source)
+                    smoke.verify_candidate(self.portable, COMMIT, "3.0.1", root=self.source)
 
     def test_corrupt_or_redirected_portable_is_rejected_without_program_execution(self):
         self.package()
@@ -100,7 +100,7 @@ class CandidateInputTests(unittest.TestCase):
         self.portable.write_bytes(raw)
         with patch.object(smoke.subprocess, "Popen", side_effect=AssertionError("must not execute")):
             with self.assertRaises(ValueError):
-                smoke.verify_candidate(self.portable, COMMIT, "3.0.0", root=self.source)
+                smoke.verify_candidate(self.portable, COMMIT, "3.0.1", root=self.source)
         self.package()
         link = self.root / "linked.exe"
         try:
@@ -116,7 +116,7 @@ class HostAndInputBoundaries(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.args = SimpleNamespace(setup=self.root / "candidate-setup.exe", portable=self.root / "portable.exe",
                                     stable_setup=self.root / "stable.exe", download_stable_setup=False,
-                                    version="3.0.0", build_id=COMMIT, output=self.root / "report.json")
+                                    version="3.0.1", build_id=COMMIT, output=self.root / "report.json")
 
     def test_existing_or_non_hosted_user_is_rejected_before_fixture_or_native_writes(self):
         with patch.object(smoke.subprocess, "check_output", return_value=COMMIT), \
@@ -147,7 +147,7 @@ class HostAndInputBoundaries(unittest.TestCase):
     def test_cli_never_overwrites_an_input_or_an_existing_original_report(self):
         self.args.setup.write_bytes(b"keep existing executable")
         argv = ["--setup", str(self.args.setup), "--portable", str(self.args.portable), "--stable-setup", str(self.args.stable_setup),
-                "--version", "3.0.0", "--build-id", COMMIT, "--output", str(self.args.setup)]
+                "--version", "3.0.1", "--build-id", COMMIT, "--output", str(self.args.setup)]
         with patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
             smoke.main(argv)
         self.assertEqual(self.args.setup.read_bytes(), b"keep existing executable")
@@ -159,7 +159,7 @@ class HostAndInputBoundaries(unittest.TestCase):
 
     def test_cli_failure_records_stage_without_secret_or_user_path(self):
         argv = ["--setup", str(self.args.setup), "--portable", str(self.args.portable), "--stable-setup", str(self.args.stable_setup),
-                "--version", "3.0.0", "--build-id", COMMIT, "--output", str(self.args.output)]
+                "--version", "3.0.1", "--build-id", COMMIT, "--output", str(self.args.output)]
         with patch.object(smoke.subprocess, "check_output", return_value=COMMIT), \
                 patch.object(smoke.development, "ensure_clean_host", side_effect=RuntimeError("Bearer PRIVATE /Users/owner")), \
                 patch("sys.stderr", io.StringIO()) as errors:
@@ -210,7 +210,7 @@ class DataAndStateContracts(unittest.TestCase):
                 call = caller(app)
                 smoke.verify_user_state(call("api/state"), before, 6144)
                 self.assertEqual(smoke._preserved(data, before), receipt)
-                smoke._create(call, "Создано версией 3.0.0", "1.21.1")
+                smoke._create(call, "Создано версией 3.0.1", "1.21.1")
                 call("api/action", {"action": "settings", "memory": "8192"})
                 new_profiles = [row for row in call("api/state")["profiles"] if row["id"] not in {p[0] for p in before["profiles"]}]
             finally:
@@ -232,7 +232,7 @@ class DataAndStateContracts(unittest.TestCase):
                 smoke._preserved(data, after)
 
     def test_packaged_state_must_enable_features_without_initializing_steam(self):
-        state = {"appVersion": "3.0.0", "appDisplayVersion": "3.0.0", "appDisplayName": "BlockHarbor",
+        state = {"appVersion": "3.0.1", "appDisplayVersion": "3.0.1", "appDisplayName": "BlockHarbor",
                  "buildProfile": "stable", "buildId": COMMIT, "roomFeaturesEnabled": False,
                  "localExecutionEnabled": True, "gameLanEnabled": True, "privacyControls": True}
         self.assertTrue(smoke.verify_candidate_state(state, COMMIT)["gameLanEnabled"])

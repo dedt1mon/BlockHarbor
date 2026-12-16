@@ -77,6 +77,7 @@ function openModrinth(profile, category) {
           <form class="catalog-search" role="search">
             <input type="search" class="field" maxlength="120" aria-label="Поиск дополнений" autofocus>
             <button class="btn" type="submit">${ic("search")}Найти</button>
+            <button type="button" class="btn catalog-github" data-catalog-github aria-pressed="false" dir="ltr">GitHub</button>
             <button type="button" class="btn" data-catalog-filters aria-expanded="false" aria-controls="catalogFilterPanel">Фильтры</button>
           </form>
           <div class="catalog-pages"></div>
@@ -128,7 +129,8 @@ function openModrinth(profile, category) {
   input.focus();
   const number = ({format: value => (globalThis.BlockHarborI18n ? globalThis.BlockHarborI18n.number(value) : new Intl.NumberFormat("ru-RU").format(value))});
   const history = new Map();
-  let page = null,
+  let source = "all",
+    page = null,
     targetPage = null,
     controller = null,
     retryAction = null;
@@ -216,8 +218,8 @@ function openModrinth(profile, category) {
       const img = new Image();
       img.alt = "";
       img.loading = "lazy";
-      img.width = 48;
-      img.height = 48;
+      img.width = 76;
+      img.height = 76;
       img.decoding = "async";
       img.crossOrigin = "anonymous";
       img.referrerPolicy = "no-referrer";
@@ -325,7 +327,6 @@ function openModrinth(profile, category) {
     }
     for (const item of entry.data.hits) if (item.installed) cart.delete(item.id);
     renderCartControls();
-    if (entry.data.partial) status.textContent = entry.data.message;
     updatePager();
     if (focusWasInList) {
       (navigationButton && !pager.hidden ? navigationButton : input).focus({
@@ -340,7 +341,7 @@ function openModrinth(profile, category) {
     const next = offset + limit;
     if (!(limit > 0 && next < total)) return;
     const params = new URLSearchParams({id:profile.id, kind:category, q:page.query, offset:next,
-      ...page.preset, source:"all"});
+      ...page.preset, source});
     const pending = {controller:new AbortController(), key:String(params)};
     upcoming = pending;
     addonPage(profile, category, params, pending.controller.signal).catch(() => {}).finally(() => {
@@ -358,12 +359,12 @@ function openModrinth(profile, category) {
   ) {
     cancel();
     clearStatus();
-    const params = { q: query, offset, ...preset, source: "all" };
+    const params = { q: query, offset, ...preset, source };
     if (upcoming && upcoming.key !== String(new URLSearchParams({id:profile.id, kind:category, ...params}))) {
       upcoming.controller.abort();
       upcoming = null;
     }
-    const key = JSON.stringify([query, offset, preset.filters, preset.sort]);
+    const key = JSON.stringify([query, offset, preset.filters, preset.sort, source]);
     if (history.get(key)?.until > Date.now()) {
       showPage(history.get(key), navigationButton);
       return;
@@ -417,9 +418,9 @@ function openModrinth(profile, category) {
       const info = [v.name && v.number && !v.name.includes(v.number) ? v.number : "",
         labels[v.type], v.size ? fmt(v.size) : ""].filter(Boolean).join(" · ");
       return `<div class="catalog-release">
-        <button type="button" class="catalog-version" data-install-project="${esc(item.id)}" data-version="${esc(v.id)}">
-          <span><strong dir="auto">${name}</strong><small>${esc(info)}</small></span><span>${bhCatalogText("Установить")}</span>
-        </button>
+        <div class="catalog-version"><strong dir="auto">${name}</strong><small>${esc(info)}</small></div>
+        <button type="button" class="btn catalog-install-release" data-install-project="${esc(item.id)}" data-version="${esc(v.id)}"
+          aria-label="${bhCatalogText("Установить")} · ${name}">${bhCatalogText("Установить")}</button>
         <button type="button" class="btn catalog-mark" data-mark-version="${esc(item.id)}" data-version="${esc(v.id)}">${ic("plus")}</button>
       </div>`;
     }).join(""));
@@ -501,7 +502,7 @@ function openModrinth(profile, category) {
       const selected = cart.get(button.dataset.markVersion)?.version === button.dataset.version;
       button.setAttribute("aria-pressed", String(selected));
       const label = selected ? bhCatalogText("Убрать из выбранного") : bhCatalogText("Добавить в выбранное");
-      button.setAttribute("aria-label", label + " · " + button.previousElementSibling.querySelector("strong").textContent);
+      button.setAttribute("aria-label", label + " · " + button.closest(".catalog-release").querySelector(".catalog-version strong").textContent);
       button.innerHTML = ic(selected ? "check" : "plus");
     }
   }
@@ -568,6 +569,17 @@ function openModrinth(profile, category) {
       return;
     }
     if (!catalog.contains(el)) return;
+    if ("catalogGithub" in el.dataset) {
+      source = source === "all" ? "github" : "all";
+      el.setAttribute("aria-pressed", String(source === "github"));
+      // Keep the cart, but never leave another source's cards on a failed search.
+      if (page) page.scroll = page.list.scrollTop;
+      page = null;
+      pages.replaceChildren();
+      pager.hidden = true;
+      await search();
+      return;
+    }
     const projectId = el.dataset.installProject || el.dataset.mark || el.dataset.markVersion || el.dataset.versions;
     if (projectId) {
       const item = page?.data.hits.find(hit => hit.id === projectId);

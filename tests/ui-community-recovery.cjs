@@ -51,6 +51,11 @@ function harness({failFirst = false, communitySharing} = {}) {
     mount: () => context.window.PackHubUI.mount(),
     render: () => context.window.PackHubUI.render(),
     click: dataset => listeners.click({target: {closest: () => ({dataset})}}),
+    toggleGithub: () => listeners.click({target: {closest: () => ({
+      dataset: {packGithub: ""}, setAttribute() {},
+      form: {elements: {q: {value: "", setAttribute() {}}}},
+      closest: () => ({querySelectorAll: () => []}),
+    })}}),
     publish: () => listeners.submit({target: {matches: selector => selector === "[data-pack-publish]"}, preventDefault() {}}),
     search: q => listeners.submit({target: {q, matches: selector => selector === "[data-pack-search]"}, preventDefault() {}}),
   };
@@ -114,4 +119,20 @@ test("disabled or absent sharing capability makes stale controls inert and retai
     h.observe();
     assert.equal(h.requests.length, 2);
   }
+});
+
+test("GitHub modpacks have their own search and suspend the community feed until deselected", async () => {
+  const h = harness({communitySharing:true});
+  await h.toggleGithub();
+  h.advance(60000);
+  h.observe();
+  await flush();
+  assert.deepEqual(h.requests.map(r => [r.action, r.source]), [["packSearch", "github"]]);
+  assert.match(h.render(), /class="community-results"[^>]* hidden/);
+  await h.toggleGithub();
+  await flush();
+  assert.doesNotMatch(h.render(), /class="community-results"[^>]* hidden/);
+  assert.deepEqual(h.requests.slice(1).map(r => [r.action, r.source]), [
+    ["communitySearch", undefined], ["packSearch", undefined],
+  ]);
 });

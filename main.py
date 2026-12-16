@@ -1024,6 +1024,9 @@ class App:
                     self.launch_runs[run_id]["javaPid"] = process.pid
                 self.metrics.start(profile["id"], process, run_id=run_id)
             if process.poll() is None:
+                retro = getattr(process, "blockharbor_retro_skins", None) if not prism else None
+                if retro is not None:
+                    retro.allow_exchange = lambda: privacy.skin_sharing_enabled(self.store)
                 if steam_lan.eligible(profile.get("version"), profile.get("loader")):
                     try:
                         channel = getattr(process, "blockharbor_lan", None) if not prism else None

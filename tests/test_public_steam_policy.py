@@ -53,18 +53,18 @@ class PublicSteamPolicyTests(unittest.TestCase):
     def test_stable_carrier_requires_exact_candidate_version_and_sealed_identity(self):
         names = ["main.py", *sorted(STEAM_ROOM_RUNTIME_FILES)]
         identity = product.make_identity("stable", "1" * 40)
-        result = verify_public_runtime(names, identity=identity, version="3.0.0")
+        result = verify_public_runtime(names, identity=identity, version="3.0.1")
         self.assertEqual(result["nativeHelper"], "steam-room-stable-480")
         self.assertEqual(result["appId"], 480)
         self.assertEqual(result["twoClientAcceptance"], "NOT_RUN")
-        for release in ("2.7.14", "3.0.1", "3.0.0-rc.1"):
+        for release in ("2.7.14", "3.0.2", "3.0.1-rc.1"):
             with self.subTest(release=release), self.assertRaises(ValueError):
                 verify_public_runtime(names, identity=identity, version=release)
         for absent in (None, product.make_identity("stable")):
             with self.subTest(identity=absent), self.assertRaises(ValueError):
-                verify_public_runtime(names, identity=absent, version="3.0.0")
+                verify_public_runtime(names, identity=absent, version="3.0.1")
         with self.assertRaisesRegex(ValueError, "does not match"):
-            verify_public_runtime(names, profile="development", identity=identity, version="3.0.0")
+            verify_public_runtime(names, profile="development", identity=identity, version="3.0.1")
 
     def test_stable_candidate_still_rejects_incomplete_duplicate_and_extra_sdk_members(self):
         names = ["main.py", *sorted(STEAM_ROOM_RUNTIME_FILES)]
@@ -75,4 +75,4 @@ class PublicSteamPolicyTests(unittest.TestCase):
         invalid.extend([name for name in names if name != member] for member in STEAM_ROOM_RUNTIME_FILES)
         for value in invalid:
             with self.subTest(names=value), self.assertRaises(ValueError):
-                verify_public_runtime(value, identity=identity, version="3.0.0")
+                verify_public_runtime(value, identity=identity, version="3.0.1")

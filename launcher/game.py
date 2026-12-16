@@ -1635,6 +1635,7 @@ def _start_java(
         options["jvmArguments"].extend(cleanroom.launch_options(record))
     lease = revision = None
     lan_channel = None
+    retro_exchange = None
     child_environment = None
     captured = None
     capture_done = False
@@ -1778,6 +1779,18 @@ def _start_java(
                     vanilla_skin = vanilla.LocalSkin(b"", "classic")
             except (OSError, ValueError, TypeError):
                 lifecycle.check()
+        if (matching_id and loader == "forge" and lan_channel is None and revision is None
+                and token == "0" and player_id == _java_offline_uuid(username)):
+            from . import retro_skins, vanilla_skin as vanilla
+            try:
+                retro_exchange = retro_skins.prepare(cache, instance, natives, game_version, loader,
+                                                      username, vanilla_skin)
+                if retro_exchange is not None:
+                    command = [command[0], retro_exchange.argument, *command[1:]]
+                    if vanilla_skin is None and vanilla.supported(game_version, loader):
+                        vanilla_skin = vanilla.LocalSkin(b"", "classic")
+            except (OSError, ValueError, TypeError):
+                lifecycle.check()
         if (vanilla_skin is not None and revision is None and token == "0"
                 and player_id == _java_offline_uuid(username) and (record.get("loader") == "forge"
                      or record.get("loader") == "vanilla" and installed == record.get("version"))):
@@ -1892,18 +1905,23 @@ def _start_java(
         # its natives or lose the only Popen handle after a successful spawn.
     if lan_channel is not None:
         process.blockharbor_lan = lan_channel
+    if retro_exchange is not None:
+        process.blockharbor_retro_skins = retro_exchange
     scope = lifecycle.current_scope()
     def clean_natives():
+        delay = 0.06 if retro_exchange is not None else 0.5
         while process.poll() is None:
+            if retro_exchange is not None:
+                retro_exchange.poll()
             if scope:
-                if scope.event.wait(0.5):
+                if scope.event.wait(delay):
                     return  # Next idle launch cleans these private native files.
             else:
-                time.sleep(0.5)
+                time.sleep(delay)
         if scope and scope.event.is_set():
             return
         if natives.resolve().parent == native_root.resolve() and not natives.is_symlink():
-            receiver = getattr(lan_channel, "skins", None)
+            receiver = retro_exchange.receiver if retro_exchange else getattr(lan_channel, "skins", None)
             if receiver is not None:
                 try:
                     receiver.cleanup()

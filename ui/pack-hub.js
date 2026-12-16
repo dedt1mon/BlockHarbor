@@ -9,7 +9,7 @@ function bhPackHubHtml(parts, ...values) {
 // The catalog uses the existing modal host; filters, results and chosen releases
 // stay independent of the build list and background refreshes.
 (() => {
-  const catalog = {q: "", version: "", loader: "", category: "", sort: "relevance", offset: 0, nextOffset: 0, page: null, fetchedAt: 0, error: "", busy: false, needsSearch: true};
+  const catalog = {github: false, q: "", version: "", loader: "", category: "", sort: "relevance", offset: 0, nextOffset: 0, page: null, fetchedAt: 0, error: "", busy: false, needsSearch: true};
   const categories = {get adventure() { return (bhPackHubText("Приключения")); }, get challenging() { return (bhPackHubText("Испытания")); }, get combat() { return (bhPackHubText("Сражения")); }, get "kitchen-sink"() { return (bhPackHubText("Всё вместе")); }, get lightweight() { return (bhPackHubText("Лёгкие сборки")); }, get magic() { return (bhPackHubText("Магия")); }, get multiplayer() { return (bhPackHubText("Для друзей")); }, get optimization() { return (bhPackHubText("Оптимизация")); }, get quests() { return (bhPackHubText("Квесты")); }, get technology() { return (bhPackHubText("Технологии")); }};
   const community = {page: null, fetchedAt: 0, attemptedAt: 0, busy: false, error: "", needsSearch: true, controller: null};
   const publicationCache = new Map();
@@ -19,7 +19,8 @@ function bhPackHubHtml(parts, ...values) {
   let publicationRequest = 0;
   let pendingPublication = null, selectedCommunity = null;
   const sharingEnabled = () => typeof state !== "undefined" && state?.capabilities?.communitySharing === true;
-  const exactCommunityId = () => sharingEnabled() && (/^BH-[0-9A-F]{12}$/i.test(catalog.q.trim())
+  const showCommunity = () => !catalog.github && sharingEnabled();
+  const exactCommunityId = () => showCommunity() && (/^BH-[0-9A-F]{12}$/i.test(catalog.q.trim())
     || /^https:\/\/blockharbor-community-catalog\.ded8timon\.chatgpt\.site\/v1\/builds\/BH-[0-9A-F]{12}(?:\/archive)?$/i.test(catalog.q.trim()));
   let expanded = null;
   const releaseInstalls = new Map();
@@ -214,7 +215,7 @@ function bhPackHubHtml(parts, ...values) {
       button.dataset.packProject === focusProject || button.dataset.packCommunity === focusCommunity);
     (previous || host.querySelector('[name="q"]'))?.focus({preventScroll: true});
     if ((!catalog.page || catalog.needsSearch) && !catalog.busy) search(catalog.nextOffset);
-    if (sharingEnabled() && !community.busy && (community.needsSearch || Date.now() - community.fetchedAt >= 15000)) searchCommunity(community.page?.offset || 0);
+    if (showCommunity() && !community.busy && (community.needsSearch || Date.now() - community.fetchedAt >= 15000)) searchCommunity(community.page?.offset || 0);
   }
 
   function results() {
@@ -244,7 +245,7 @@ function bhPackHubHtml(parts, ...values) {
   }
 
   function communityResults() {
-    if (!sharingEnabled()) return "";
+    if (!showCommunity()) return "";
     const page = community.page;
     let status = "";
     if (community.error) status = `<p class="pack-status pack-error" role="status">${esc(community.error)} ${button("data-pack-community-retry", (bhPackHubText("Повторить")))}</p>`;
@@ -260,7 +261,7 @@ function bhPackHubHtml(parts, ...values) {
   }
 
   function communityPager() {
-    if (!sharingEnabled()) return "";
+    if (!showCommunity()) return "";
     const page = community.page;
     if (!page || page.total <= page.limit) return "";
     return (bhPackHubHtml)`<div class="pack-pager" aria-label="Страницы сборок игроков">${button('data-pack-community-page="prev"' + (community.busy || !page.offset ? " disabled" : ""), (bhPackHubText("Назад")), "back")}
@@ -269,14 +270,14 @@ function bhPackHubHtml(parts, ...values) {
   }
 
   function updateCommunityResults(host) {
-    if (!sharingEnabled() || !host?.isConnected) return;
+    if (!showCommunity() || !host?.isConnected) return;
     host.innerHTML = communityResults();
     const pagination = host.closest(".pack-hub")?.querySelector(".community-page-host");
     if (pagination) pagination.innerHTML = communityPager();
   }
 
   async function searchCommunity(offset = 0, quiet = false) {
-    if (!sharingEnabled()) return;
+    if (!showCommunity()) return;
     community.controller?.abort();
     const controller = new AbortController();
     community.controller = controller;
@@ -288,7 +289,7 @@ function bhPackHubHtml(parts, ...values) {
     if (!quiet) updateCommunityResults(host);
     try {
       const page = await feature("communitySearch", {q: catalog.q, category: catalog.category, version: catalog.version, loader: catalog.loader, offset}, {signal: controller.signal});
-      if (controller.signal.aborted || !sharingEnabled()) return;
+      if (controller.signal.aborted || !showCommunity()) return;
       community.page = page;
       community.fetchedAt = Date.now();
       community.needsSearch = false;
@@ -314,7 +315,7 @@ function bhPackHubHtml(parts, ...values) {
     catalog.needsSearch = true;
     updateResults();
     document.querySelector(".pack-results")?.scrollTo(0, 0);
-    if (sharingEnabled()) searchCommunity();
+    if (showCommunity()) searchCommunity();
     search();
   }
 
@@ -360,7 +361,7 @@ function bhPackHubHtml(parts, ...values) {
   }
 
   function refreshOpenCommunity() {
-    if (sharingEnabled() && !document.hidden && document.querySelector('.pack-dialog[data-pack-view="catalog"]') &&
+    if (showCommunity() && !document.hidden && document.querySelector('.pack-dialog[data-pack-view="catalog"]') &&
         !community.busy && Date.now() - community.attemptedAt >= 15000)
       searchCommunity(community.page?.offset || 0, true);
   }
@@ -473,7 +474,7 @@ function bhPackHubHtml(parts, ...values) {
       !row.expiresAt || row.expiresAt * 1000 > Date.now());
     const knownPublished = previous.length > 0;
     modal((bhPackHubText("Поделиться сборкой")), (bhPackHubHtml)`<form id="communityPublishForm" class="community-publish ${knownPublished ? "is-published" : "is-checking"}" data-pack-publish="${esc(id)}">
-      <label>Название в каталоге<input class="field" name="name" value="${esc(profile.name)}" required maxlength="48"></label>
+      <label>Название в каталоге<input class="field" name="name" value="${esc(profile.name)}" required maxlength="48" autocomplete="off" spellcheck="false"></label>
       <div class="field-group"><label>Версия Minecraft<input class="field" readonly value="${esc(profile.version)}"></label>
       <label>Загрузчик<input class="field" readonly value="${esc(loaders[profile.loader] || profile.loader)}"></label></div>
       <label>Категория<select class="field" name="category" aria-label="Категория" required><option value="">Выбери категорию</option>${Object.entries(categories).map(([value, label]) => option(value, label, "")).join("")}</select></label>
@@ -565,16 +566,18 @@ function bhPackHubHtml(parts, ...values) {
     }
   }
 
+  const packSearchLabel = () => showCommunity() ? (bhPackHubText("Название сборки, ID или ссылка")) : (bhPackHubText("Название модпака"));
+
   function renderPacks() {
     const sharing = sharingEnabled();
-    const searchLabel = sharing ? (bhPackHubText("Название сборки, ID или ссылка")) : (bhPackHubText("Название модпака"));
-    return (bhPackHubHtml)`<section class="pack-hub"><div class="pack-intro"><p>Готовые сборки устанавливаются отдельно, со своей версией Minecraft и настройками.</p></div><form class="pack-search" data-pack-search role="search"><input type="search" class="field" name="q" maxlength="180" placeholder="${searchLabel}" aria-label="${searchLabel}" value="${esc(catalog.q)}"><button class="btn main" type="submit">${ic("search")}Найти</button></form>
+    const searchLabel = packSearchLabel();
+    return (bhPackHubHtml)`<section class="pack-hub"><div class="pack-intro"><p>Готовые сборки устанавливаются отдельно, со своей версией Minecraft и настройками.</p></div><form class="pack-search" data-pack-search role="search"><input type="search" class="field" name="q" maxlength="180" placeholder="${searchLabel}" aria-label="${searchLabel}" value="${esc(catalog.q)}"><button class="btn main" type="submit">${ic("search")}Найти</button><button type="button" class="btn catalog-github" data-pack-github aria-pressed="${catalog.github}" dir="ltr">GitHub</button></form>
       <div class="pack-filters"><label>Minecraft<select class="field" data-pack-filter="version">${option("", (bhPackHubText("Все версии")), catalog.version)}${(state.versions || []).map(v => option(v, v, catalog.version)).join("")}</select></label>
       <label>Загрузчик<select class="field" data-pack-filter="loader">${option("", (bhPackHubText("Любой")), catalog.loader)}${Object.entries(loaders).map(([v, label]) => option(v, label, catalog.loader)).join("")}</select></label>
       <label>Категория<select class="field" data-pack-filter="category">${Object.entries({"": (bhPackHubText("Все категории")), ...categories}).map(([v, label]) => option(v, label, catalog.category)).join("")}</select></label>
       <label>Сортировка<select class="field" data-pack-filter="sort">${Object.entries({relevance: (bhPackHubText("По релевантности")), downloads: (bhPackHubText("По загрузкам")), follows: (bhPackHubText("По подписчикам")), newest: (bhPackHubText("Сначала новые")), updated: (bhPackHubText("Недавно обновлённые"))}).map(([v, label]) => option(v, label, catalog.sort)).join("")}</select></label></div>
-      <div class="pack-results">${sharing ? (bhPackHubHtml)`<section class="community-results" aria-label="Сборки игроков BlockHarbor">${communityResults()}</section>` : ""}
-      <section class="pack-modrinth" aria-label="Модпаки"${exactCommunityId() ? " hidden" : ""}><h3 class="pack-source-title">Модпаки</h3><p class="pack-status${catalog.error ? " pack-error" : ""}" role="status">${esc(catalog.error || (catalog.busy ? (bhPackHubText("Загружаем каталог…")) : ""))}</p><div class="pack-source-results" aria-busy="${catalog.busy}">${results()}</div></section></div><footer class="pack-pagination">${sharing ? `<div class="community-page-host">${communityPager()}</div>` : ""}<div class="pack-page-host">${pager()}</div></footer></section>`;
+      <div class="pack-results">${sharing ? (bhPackHubHtml)`<section class="community-results" aria-label="Сборки игроков BlockHarbor"${catalog.github ? " hidden" : ""}>${communityResults()}</section>` : ""}
+      <section class="pack-modrinth" aria-label="Модпаки"${exactCommunityId() ? " hidden" : ""}><h3 class="pack-source-title">Модпаки</h3><p class="pack-status${catalog.error ? " pack-error" : ""}" role="status">${esc(catalog.error || (catalog.busy ? (bhPackHubText("Загружаем каталог…")) : ""))}</p><div class="pack-source-results" aria-busy="${catalog.busy}">${results()}</div></section></div><footer class="pack-pagination">${sharing ? `<div class="community-page-host"${catalog.github ? " hidden" : ""}>${communityPager()}</div>` : ""}<div class="pack-page-host">${pager()}</div></footer></section>`;
   }
 
   function loadArt() {
@@ -583,7 +586,7 @@ function bhPackHubHtml(parts, ...values) {
       if (slot.querySelector("img")) continue;
       const url = slot.dataset.packIcon;
       if (!/^https:\/\/cdn\.modrinth\.com\//.test(url)) continue;
-      const image = new Image(48, 48);
+      const image = new Image(76, 76);
       image.alt = "";
       image.loading = "lazy";
       image.decoding = "async";
@@ -610,6 +613,7 @@ function bhPackHubHtml(parts, ...values) {
 
   function browse(offset, signal) {
     const params = {q:catalog.q, version:catalog.version, loader:catalog.loader, category:catalog.category, sort:catalog.sort, offset};
+    if (catalog.github) params.source = "github";
     const request = () => feature("packSearch", params, {signal});
     return typeof readBrowsePage === "function"
       ? readBrowsePage("packs/" + document.documentElement.lang + JSON.stringify(params), request, signal)
@@ -687,9 +691,9 @@ function bhPackHubHtml(parts, ...values) {
         v.loaders?.map(id => Object.hasOwn(loaders, id) ? loaders[id] : id).join(", "),
         Object.hasOwn(labels, v.type) ? labels[v.type] : "", v.size ? fmt(v.size) : ""].filter(Boolean).join(" · ");
       return `<div class="catalog-release">
-        <button type="button" class="catalog-version" data-pack-version="${esc(v.id)}">
-          <span><strong dir="auto">${esc(title)}</strong><small>${esc(info)}</small></span><span>${bhPackHubText("Установить")}</span>
-        </button>
+        <div class="catalog-version"><strong dir="auto">${esc(title)}</strong><small>${esc(info)}</small></div>
+        <button type="button" class="btn catalog-install-release" data-pack-version="${esc(v.id)}"
+          aria-label="${bhPackHubText("Установить")} · ${esc(title)}">${bhPackHubText("Установить")}</button>
       </div>`;
     }).join("");
   }
@@ -793,7 +797,7 @@ function bhPackHubHtml(parts, ...values) {
     previewSteamAccepted = acceptedPairs;
     selectedProject = project;
     packModal((bhPackHubText("Установить модпак")), (bhPackHubHtml)`${button(`data-pack-back="${project ? "releases" : "catalog"}"`, project ? (bhPackHubText("К выпускам")) : (bhPackHubText("К каталогу")), "back", "pack-back")}<section class="pack-preview"><h3>${esc(data.title)}</h3><p>${esc(data.summary)}</p><div class="tags"><span class="pill">Minecraft ${esc(data.minecraft)}</span><span class="pill">${esc(loaders[data.loader] || data.loader)} ${esc(data.loaderVersion || "")}</span><span class="pill">${data.files} файлов</span><span class="pill">${fmt(data.downloadBytes)} загрузка</span></div>
-      <label>Название новой сборки<input class="field" data-pack-name maxlength="48" value="${esc(data.name)}"></label>
+      <label>Название новой сборки<input class="field" data-pack-name maxlength="48" autocomplete="off" spellcheck="false" value="${esc(data.name)}"></label>
       ${data.optional.length ? (bhPackHubHtml)`<h4>Необязательные компоненты</h4><div class="pack-optional">${data.optional.map(row => `<label><input type="checkbox" data-pack-optional value="${esc(row.path)}"><span>${esc(row.path)}</span><small>${fmt(row.size)}</small></label>`).join("")}</div>` : ""}
       ${data.unsupported ? (bhPackHubHtml)`<p class="note">${data.unsupported} файлов только для выделенного сервера будут пропущены.</p>` : ""}
       <p class="note">Текущие сборки останутся на месте. Файлы проверяются по размеру, SHA-1 и SHA-512.</p><div class="dialog-actions">${button("data-pack-install", (bhPackHubText("Установить отдельную сборку")), "download", "main")}</div></section>`, "preview");
@@ -840,6 +844,22 @@ function bhPackHubHtml(parts, ...values) {
     if (!Object.keys(d).some(key => key.startsWith("pack"))) return;
     if (!sharingEnabled() && ["packShare", "packCopyId", "packCopyLink", "packWithdraw", "packPublicationRetry", "packPolicyRetry", "packCommunity", "packCommunityRetry", "packCommunityPage"].some(key => key in d)) return;
     try {
+      if ("packGithub" in d) {
+        stopSearch();
+        catalog.github = !catalog.github;
+        target.setAttribute("aria-pressed", String(catalog.github));
+        const field = target.form.elements.q;
+        catalog.q = field.value;
+        field.placeholder = packSearchLabel();
+        field.setAttribute("aria-label", field.placeholder);
+        catalog.page = community.page = null;
+        catalog.error = community.error = "";
+        for (const host of target.closest(".pack-hub").querySelectorAll(".community-results, .community-page-host")) {
+          host.hidden = catalog.github;
+          host.replaceChildren();
+        }
+        return searchCatalog();
+      }
       if (d.packShare) return showPublish(d.packShare);
       if ("packCopyId" in d) {
         const input = target.closest(".community-id").querySelector("input");
@@ -951,7 +971,7 @@ function bhPackHubHtml(parts, ...values) {
       loadArt();
       if (!document.querySelector(".pack-hub")) return;
       if (!catalog.page && !catalog.busy && !catalog.error) search();
-      if (sharingEnabled() && community.needsSearch && !community.busy && !community.error) searchCommunity();
+      if (showCommunity() && community.needsSearch && !community.busy && !community.error) searchCommunity();
     },
     preview: previewPack,
     async dispatch(action) {

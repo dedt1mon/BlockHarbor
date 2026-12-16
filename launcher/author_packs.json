@@ -148,42 +148,6 @@
           "sha512": "40a35ba91ac9a6e06a39da372504e591782233f84aec7108123805b88f313ed292b02ccc3e8c8a5b94d470bdb99fb88b41dfd949523eaa34887be9c5bd896df7",
           "url": "https://github.com/skywardmc/additive/releases/download/26.6.0/Additive-26.6.0%2Bmc1.21.11.fabric.mrpack",
           "sha1": "e99eec9a1266598818b959eb811ebcfbc18798f7"
-        },
-        {
-          "id": "yvKnh9ld",
-          "game": "26.1.2",
-          "loader": "fabric",
-          "name": "26.6.0+mc26.1.2.fabric",
-          "number": "26.6.0+mc26.1.2.fabric",
-          "published": "2026-12-13T23:05:11.772239Z",
-          "size": 14708,
-          "sha512": "23e91fb812b7cddf6db2c5d84e37b23d01391e9a6f5ef7e6d087ac21d846a395f90d8f8c67962c7ac639a814e7453283ec81c96a71fdc7cf43fbbbba66aa0740",
-          "url": "https://github.com/skywardmc/additive/releases/download/26.6.0/Additive-26.6.0%2Bmc26.1.2.fabric.mrpack",
-          "sha1": "0f9c030d31eb888711adb6cb936274967704816c"
-        },
-        {
-          "id": "xC6Vun2O",
-          "game": "26.2",
-          "loader": "fabric",
-          "name": "26.6.0+mc26.2.fabric",
-          "number": "26.6.0+mc26.2.fabric",
-          "published": "2026-12-13T23:05:19.000383Z",
-          "size": 15010,
-          "sha512": "748427827a71558132b6cb6ad62544be74999c8a7f5295355a5e0965be7521d46f7cb4d84706b9e64fbd88bad7741f4fd6aede03e484fb99d7d5e0e3264c5a84",
-          "url": "https://github.com/skywardmc/additive/releases/download/26.6.0/Additive-26.6.0%2Bmc26.2.fabric.mrpack",
-          "sha1": "8b8bbb331a8e6d6d3cdbcc84bf1c9c3b48300a68"
-        },
-        {
-          "id": "d2b07SSg",
-          "game": "26.3",
-          "loader": "fabric",
-          "name": "26.6.0+mc26.3.fabric",
-          "number": "26.6.0+mc26.3.fabric",
-          "published": "2026-12-13T23:05:26.056597Z",
-          "size": 14876,
-          "sha512": "0b489db53608c5ddb242c7c4746077e2ff07f46ab75b167722480b24a8988a6a19317c911d687773b4b7121075ca4d36855a507b595ecdad6f8057047d91cd13",
-          "url": "https://github.com/skywardmc/additive/releases/download/26.6.0/Additive-26.6.0%2Bmc26.3.fabric.mrpack",
-          "sha1": "b62d10c352b8e31f4f038e85bcdaf861de7fc5a5"
         }
       ]
     }

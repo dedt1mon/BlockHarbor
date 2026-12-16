@@ -23,6 +23,9 @@ class PublisherPackTests(unittest.TestCase):
         self.assertEqual({h["title"] for h in results["hits"]}, {"Adrenaline", "Additive"})
         self.assertEqual(self.search(q="SKYWARDMC Adrenaline")["total"], 1)
         self.assertFalse(self.search(loader="forge")["hits"])
+        # No automatic fallback to a live source for omitted releases.
+        for game in ("26.1.2", "26.2", "26.3"):
+            self.assertFalse(self.search(q="Additive", version=game)["hits"])
         self.assertFalse(self.search(version="1.12.2")["hits"])
         self.assertFalse(self.search(category="magic")["hits"])
         self.assertFalse(self.search(offset=12)["hits"])
@@ -30,7 +33,7 @@ class PublisherPackTests(unittest.TestCase):
             self.assertNotIn("releases", item)
             with self.subTest(project=item["id"]):
                 versions = self.hub.versions(item["id"], compact=True)
-                self.assertEqual(len(versions["versions"]), 6)
+                self.assertEqual(len(versions["versions"]), {"Adrenaline": 6, "Additive": 3}[item["title"]])
                 self.assertNotIn("url", json.dumps(versions))
                 for row in versions["versions"]:
                     entry = author_packs.release(item["id"], row["id"])

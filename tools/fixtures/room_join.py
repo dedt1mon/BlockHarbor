@@ -285,9 +285,11 @@ class Fixture:
         self.hj.attach(context["runId"], self.host_game, process)
         self.host.refresh()
         self.guest.refresh()
-        hh = self.ht.authenticated("steam:" + GUEST_STEAM, "Owned guest")
-        gh = self.gt.authenticated("steam:" + HOST_STEAM, "Owned host")
-        self.hp.links[hh], self.gp.links[gh] = (self.gp, gh), (self.hp, hh)
+        # Publish both in-memory links before a background poll can send hello.
+        with self.ht._lock, self.gt._lock:
+            hh = self.ht.authenticated("steam:" + GUEST_STEAM, "Owned guest")
+            gh = self.gt.authenticated("steam:" + HOST_STEAM, "Owned host")
+            self.hp.links[hh], self.gp.links[gh] = (self.gp, gh), (self.hp, hh)
         self.wait(lambda: self.host.cached_state()["peers"] and self.guest.cached_state()["peers"])
         preview = self.host.preview_host(context["runId"], self.source.snapshot_id)
         self.offer = self.host.grant(preview["previewId"], 1, self.host.cached_state()["peers"][0]["id"],

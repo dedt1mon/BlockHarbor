@@ -16,7 +16,7 @@ import shutil
 import sys
 import traceback
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, ROOT, geometry, settle, wait_for_ui
+from smoke_ui_browser import open_archived_panel, FixtureAPI, ORIGIN, TOKEN, ROOT, geometry, settle, wait_for_ui
 from launcher.room_transport import create_transport, startable, unavailable
 
 
@@ -274,7 +274,7 @@ def run_case(browser, output, width, height, dpr):
     try:
         page.goto(ORIGIN + "/#" + TOKEN)
         wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
-        page.locator('aside [data-view="friends"]').click()
+        open_archived_panel(page, "exchange")
         wait_for_ui(page, "view === 'friends' && document.querySelector('.room-exchange')")
         assert page.evaluate("state.profiles.length === 0 && !state.gameRunning")
         assert api.exchange["capability"]["available"] is False
@@ -444,7 +444,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     files = ("main.py", "ui/app.js", "ui/style.css", "ui/i18n-extra.js", "tools/smoke_room_exchange_ui.py", "tools/smoke_ui_browser.py")
-    report = {"format": "BlockHarborRoomExchangeUI/1", "coverage": "Production UI/CSP with controlled local API; CSS/DPR emulation.",
+    report = {"format": "BlockHarborRoomExchangeUI/1", "coverage": "Archived controls mounted in a test-only host after checking the hidden route. Production UI/CSP with controlled local API; CSS/DPR emulation.",
               "liveSteam": "NOT_RUN", "gameMain": "NOT_RUN", "twoPC": "NOT_RUN", "nativeDPI": "NOT_RUN",
               "platform": sys.platform, "sourceHashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files}, "cases": []}
     try:

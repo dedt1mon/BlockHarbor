@@ -322,6 +322,10 @@ class PackagedProfileTests(unittest.TestCase):
                             for _ in range(copies):
                                 archive.writestr(product.METADATA_PATH,
                                                  product.encode_identity(product.make_identity(profile, build_id)))
+                            if accepted:
+                                for member in smoke.steam_runtime.FILES | {smoke.steam_runtime.RECEIPT}:
+                                    name = smoke.steam_runtime.DIRECTORY + "/" + member
+                                    archive.write(smoke.steam_runtime.ROOT / name, name)
                     with patch.object(smoke, "read_payload", return_value=SimpleNamespace(start=0, size=path.stat().st_size)):
                         if accepted:
                             smoke.verify_development_payload(path, expected)
@@ -330,7 +334,53 @@ class PackagedProfileTests(unittest.TestCase):
                                 smoke.verify_development_payload(path, expected)
 
 
+    def test_native_lan_helper_required_even_while_rooms_are_paused(self):
+        identity = product.make_identity("development", "b" * 40)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "portable.exe"
+            for changed in (False, True):
+                with ZipFile(path, "w") as archive:
+                    archive.writestr(product.METADATA_PATH, product.encode_identity(identity))
+                    if changed:
+                        for member in smoke.steam_runtime.FILES | {smoke.steam_runtime.RECEIPT}:
+                            name = smoke.steam_runtime.DIRECTORY + "/" + member
+                            raw = (smoke.steam_runtime.ROOT / name).read_bytes()
+                            archive.writestr(name, b"X" + raw[1:] if member == smoke.steam_runtime.OVERLAY else raw)
+                with self.subTest(changed=changed), patch.object(smoke, "read_payload",
+                        return_value=SimpleNamespace(start=0, size=path.stat().st_size)), self.assertRaises(ValueError):
+                    smoke.verify_development_payload(path, identity.build_id)
+
+
 class OwnedFixtureTests(unittest.TestCase):
+    def test_installed_development_routes_vanilla_to_lan_and_rejects_archived_exchange(self):
+        import main
+        from launcher import steam_room_provider
+        identity = product.make_identity("development", "a" * 40)
+        with (tempfile.TemporaryDirectory() as temporary, patch.object(product, "_identity", identity),
+              patch.object(steam_room_provider, "_supported", return_value=True)):
+            root = Path(temporary) / "dev"
+            smoke.prepare_data(root)
+            app = main.App(root)
+            try:
+                app.initialize_first_run()
+                app.store.create("Development fixture", "1.20.1", "vanilla")
+
+                def call(path, body=None):
+                    if path == "api/state":
+                        return app.state()
+                    self.assertEqual((path, body), ("api/action", {"action": "roomExchangeRefresh"}))
+                    with self.assertRaises(ValueError):
+                        app.room_exchange_action(body["action"], {})
+                    raise smoke.ApiFailure(400)
+
+                smoke.verify_development_lan(call)
+                for field, value in (("roomExchange", None), ("roomFeaturesEnabled", True),
+                                     ("gameLanEnabled", False), ("localExecutionEnabled", False)):
+                    with self.subTest(field=field), self.assertRaises(AssertionError):
+                        smoke.verify_development_lan(lambda _: dict(app.state(), **{field: value}))
+            finally:
+                app.close()
+
     def test_seeded_fixture_runs_through_real_settings_validation_and_preserves_uuid(self):
         import main
 

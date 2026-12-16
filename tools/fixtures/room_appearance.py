@@ -154,11 +154,13 @@ class OwnedGame(m4.OwnedGame):
         # separate immutable channel; no accidental equality to M4 is assumed.
         identity.update(nonce=secrets.token_hex(32), sessionId=context.session_id)
         descriptor = directory / "descriptor.json"
-        descriptor.write_text(json.dumps({"format": "BlockHarborRoomAppearance/1", **identity,
-            "quickSkin": str(directory.parent / "controlled-quickskin.jar"), "quickSkinSha256": "1" * 64}))
-        digest = hashlib.sha256(descriptor.read_bytes()).hexdigest()
         if context.png is not None:
             (directory / "blobs" / (context.sha256 + ".png")).write_bytes(context.png)
+        # The controlled IPC reader can already be running. Publish the
+        # descriptor last, in a single rename, after the texture is available.
+        m4._atomic(descriptor, {"format": "BlockHarborRoomAppearance/1", **identity,
+            "quickSkin": str(directory.parent / "controlled-quickskin.jar"), "quickSkinSha256": "1" * 64})
+        digest = hashlib.sha256(descriptor.read_bytes()).hexdigest()
         def verify():
             if hashlib.sha256(descriptor.read_bytes()).hexdigest() != digest:
                 raise ValueError("Controlled appearance descriptor changed")
@@ -251,8 +253,10 @@ class Fixture(m4.Fixture):
         self.test.enterContext(patch.object(app.experience, "prepare_game_wardrobe", return_value={}))
         self.test.enterContext(patch.object(app, "_execution_factory", return_value=lambda: None))
         exchange.refresh()
-        hh, gh = self.ht.authenticated("steam:" + steam_id, "Owned third"), transport.authenticated("steam:" + m4.HOST_STEAM, "Owned host")
-        self.hp.links[hh], provider.links[gh] = (provider, gh), (self.hp, hh)
+        # Publish both in-memory links before a background poll can send hello.
+        with self.ht._lock, transport._lock:
+            hh, gh = self.ht.authenticated("steam:" + steam_id, "Owned third"), transport.authenticated("steam:" + m4.HOST_STEAM, "Owned host")
+            self.hp.links[hh], provider.links[gh] = (provider, gh), (self.hp, hh)
         self.wait(lambda: exchange.cached_state()["peers"] and len(self.host.cached_state()["peers"]) == 2)
         peer_id = self.host._public_peers["steam:" + steam_id]
         preview = self.host.preview_host("a" * 32, self.source.snapshot_id)

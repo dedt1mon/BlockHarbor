@@ -334,6 +334,59 @@ class FixtureAPI:
             route.fulfill(status=500, json={"error": str(error)})
 
 
+def open_archived_panel(page, panel):
+    """Verify the shipped navigation first, then exercise retained modules in an isolated test host.
+
+    The launcher no longer offers a Friends page. No product script or HTML is
+    patched. Only these mock-transport scenarios mount the old panel functions.
+    """
+    assert panel in ("exchange", "join", "appearance", "snapshots", "tcp")
+    assert not page.locator('[data-view="friends"]').count()
+    if not page.evaluate("Boolean(window.__roomTestHost)"):
+        assert not page.locator(".friends-panels, .room-tcp, .room-join, .room-exchange, .run-snapshots").count()
+        assert not page.locator('script[src="/room-tcp.js"], script[src="/friend-connect.js"]').count()
+        assert page.evaluate("""() => {
+          const current = view, before = navigationRequest;
+          navigate('friends');
+          return view === current && navigationRequest === before && current !== 'friends';
+        }""")
+        if panel == "tcp":
+            # The retired TCP client is not loaded in a normal launcher window.
+            page.add_style_tag(url=ORIGIN + "/room-tcp.css")
+            page.add_script_tag(url=ORIGIN + "/room-tcp.js")
+            page.evaluate("""() => {
+              RoomTcpUI.configure({act, notice, getExchange: () => roomExchangeValue(), schedule: schedulePoll,
+                onExchange: reply => acceptRoomExchangeState(reply, performance.now())});
+              acceptRoomTcpState(state, RoomTcpUI.begin());
+            }""")
+        page.evaluate("""panel => {
+          const renderLauncher = render;
+          window.__roomTestHost = panel;
+          render = () => {
+            if (view !== "friends") return renderLauncher();
+            const body = {
+              exchange: () => '<div data-room-exchange-root>' + roomExchangePanel() + '</div>',
+              join: () => '<div data-room-join-root>' + roomJoinPanel() + '</div>' +
+                          '<div data-room-exchange-root>' + roomExchangePanel() + '</div>',
+              appearance: () => '<div data-room-appearance-root>' + roomAppearancePanel(true) + '</div>',
+              snapshots: () => '',
+              tcp: () => '<div data-room-tcp-root>' + RoomTcpUI.render() + '</div>' +
+                         RoomCapabilitiesUI.render(state.roomCapabilities),
+            }[panel]();
+            const snapshots = panel === "snapshots" ? head("M1", homeBuildPicker()) + runSnapshotsPanel() : '';
+            document.querySelector('#view').innerHTML = snapshots +
+              '<div class="friends-panels">' + body + '</div>';
+          };
+        }""", panel)
+    assert page.evaluate("window.__roomTestHost") == panel
+    page.evaluate("""() => {
+      navigationRequest++;
+      view = 'friends';
+      render();
+      document.querySelector('main').scrollTop = 0;
+    }""")
+
+
 def wait_for_ui(page, expression, *, arg=None, timeout=30000):
     """Poll a trusted test predicate without Playwright's in-page eval.
 

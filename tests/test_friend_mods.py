@@ -247,6 +247,17 @@ class ModSyncTests(Base):
                 self.clean()
         self.cdn.assert_not_called()
 
+    def test_legacy_cdn_escaped_names_and_leading_slashes(self):
+        key = self.add("legacymod")
+        item = self.versions[key.hex()]["files"][0]
+        item["filename"] = "legacymod%2B1.jar"
+        old = item["url"]
+        item["url"] = old.replace("/data/", "//data/")
+        self.files[item["url"]] = self.files[old]
+        plan = self.prepare((key,))
+        self.assertEqual(plan.count, 1)
+        plan.close()
+
     def test_truncation_corruption_and_excess_data_never_publish(self):
         for contents in (lambda raw: raw[1:], lambda raw: bytes(len(raw)), lambda raw: raw + b"x"):
             digest = self.add("sample")
@@ -368,4 +379,5 @@ class LiveCatalogTests(Base):
         self.assertEqual(data["project_id"], "P7dR8mSH")
         self.assertIn(self.version, data["game_versions"])
         file = next((f for f in data["files"] if f["primary"]), data["files"][0])
+        print("Fabric API legacy artifact", file["filename"], file["url"], file.get("file_type"), file["size"])
         self.exercise([bytes.fromhex(file["hashes"]["sha512"])])

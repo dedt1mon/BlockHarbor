@@ -173,15 +173,17 @@ def _catalog(missing, version, loader, cancelled):
         if len(matches) != 1:
             raise ValueError(_UNAVAILABLE)
         item = matches[0]
-        name = store.clean_filename(item["filename"])
+        # Historical records can encode a plus sign in either the metadata
+        # or the CDN path. Validate the decoded name before any filesystem use.
+        name = store.clean_filename(unquote(store.clean_filename(item["filename"]), errors="strict"))
         size = item["size"]
         url = transfers.allowed_url(item["url"], modrinth._CDN_HOSTS)
-        parts = unquote(urlsplit(url).path, errors="strict").split("/")
+        parts = unquote(urlsplit(url).path, errors="strict").lstrip("/").split("/")
         if (not name.lower().endswith(".jar") or modrinth._NON_RUNTIME_JAR.search(name)
                 or item.get("file_type") not in (None, "unknown")
                 or not name.isprintable() or type(size) is not int or not 0 < size <= store.MAX_ADDON
-                or len(parts) != 6 or parts[:4] != ["", "data", pid, "versions"]
-                or parts[4] in ("", ".", "..") or parts[-1] != name):
+                or len(parts) != 5 or parts[:3] != ["data", pid, "versions"]
+                or parts[3] in ("", ".", "..") or parts[-1] != name):
             raise ValueError(_UNAVAILABLE)
         files.append(_File(name, digest, size, url))
     if sum(f.size for f in files) > MAX_DOWNLOAD:

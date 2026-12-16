@@ -1,207 +1,151 @@
-"""Production conflict dialog with deterministic metadata and mutation fixtures.
+"""Production UI regression for the incident-only tab and in-place build names.
 
-Exercises an explicit Errors-tab action, explanatory cards, guided navigation,
-a real content toggle, unknown checks and responsive geometry. No mod code runs.
+Exercises deterministic local API fixtures. No mods are downloaded or executed.
 """
 from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import json
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 from smoke_ui_browser import ORIGIN, TOKEN, geometry, wait_for_ui
 from smoke_ui_refinements import RefinementAPI
 
 
-class ModAdviceAPI(RefinementAPI):
+class IncidentAPI(RefinementAPI):
     def __init__(self):
         super().__init__()
-        self.variant = 1
-        self.fail_reports = False
-        self.rows = [
-            {"name": "problem.jar", "title": "Одинаковое название", "description": "Мод с заявленной несовместимостью", "version": "1.0", "size": 1024, "enabled": True},
-            {"name": "base.jar", "title": "Одинаковое название", "description": "Базовый компонент", "version": "1.0", "size": 2048, "enabled": True},
-        ]
-        self.contents["mods"] = self.rows
-        self.payload = '<img src=x onerror="globalThis.modMetadataExecuted=true">'
-
-    def state(self):
-        value = super().state()
-        value["contents"] = {**self.contents, "mods": [row for row in self.rows if row["enabled"]]}
-        return value
-
-    @staticmethod
-    def identity(file, mid, name="Одинаковое название"):
-        return {"file": file, "id": mid, "name": name, "version": "1.0", "ids": [mid] if file else []}
-
-    def mod_conflicts(self, pid, refresh=False):
-        value = super().mod_conflicts(pid, refresh)
-        value["summary"]["disabled"] = sum(not row["enabled"] for row in self.rows)
-        value["revision"] = hashlib.sha256(json.dumps([pid, self.variant, self.rows], sort_keys=True).encode()).hexdigest()
-        value["findings"] = []
-        if any(row["name"] == "problem.jar" and row["enabled"] for row in self.rows):
-            reason = f"Изменённый конфликт {self.variant}: problem.jar объявляет несовместимость с base.jar. " + self.payload
-            value["status"] = "conflicts"
-            value["conflicts"] = [reason]
-            value["required"] = [{"id": "missing-library", "name": self.payload, "version": ">=2", "installed": False}]
-            value["summary"].update(conflicts=1, missing=1)
-            value["findings"] = [
-                {"code": "declared-conflict", "severity": "conflict", "confidence": "confirmed",
-                 "source": self.identity("problem.jar", "problem"), "target": self.identity("base.jar", "base"),
-                 "related": [], "relatedTotal": 0, "constraint": ">=1", "reason": reason,
-                 "recommendation": "Сравни выпуски обоих модов. Если подходящего сочетания нет, открой выбранный файл и отключи его обычным переключателем с проверкой зависимостей.",
-                 "search": {"query": "base", "label": "Найти версии в каталоге"}},
-                {"code": "missing-dependency", "severity": "conflict", "confidence": "confirmed",
-                 "source": self.identity("problem.jar", "problem"), "target": self.identity("", "missing-library", self.payload),
-                 "related": [], "relatedTotal": 0, "constraint": ">=2", "reason": "Обязательная зависимость не найдена.",
-                 "recommendation": "Найди зависимость для версии Minecraft и загрузчика сборки, проверь диапазон версии.",
-                 "search": {"query": "missing-library", "label": "Найти зависимость"}},
-            ]
-        return value
+        self.build_error_rows["profile-a"] = []
+        self.evidence = 'example.jar <img src=x onerror="globalThis.metadataExecuted=true">'
 
     def action(self, data):
-        if data["action"] != "careToggle":
+        if data["action"] != "renameBuild":
             return super().action(data)
-        assert data["id"] == self.active and data["kind"] == "mods"
-        assert type(data["enabled"]) is bool and data["names"] == ["problem.jar"]
         self.actions.append(copy.deepcopy(data))
-        row = next(row for row in self.rows if row["name"] == "problem.jar")
-        previous = row["name"]
-        row.update(name="problem.jar.disabled", enabled=False)
-        return {"ok": True, "message": "Мод отключён.", "changes": [{**row, "previousName": previous}]}
+        row = next(profile for profile in self.profiles if profile["id"] == data["id"])
+        assert data["expected"] == row["name"] and data["name"].strip()
+        row["name"] = data["name"]
+        return {"ok": True, "name": row["name"]}
 
-    def route(self, route):
-        request = route.request
-        url = urlsplit(request.url)
-        if self.fail_reports and url.path == "/api/mod-conflicts":
-            assert request.headers.get("authorization") == "Bearer " + TOKEN
-            self.requests.append({"path": url.path, "query": parse_qs(url.query)})
-            route.fulfill(status=503, json={"error": "Fixture: report temporarily unavailable"})
-            return
-        return super().route(route)
+    def feature(self, action, query=None):
+        data = super().feature(action, query)
+        if action == "buildErrors":
+            # Never render an additional metadata object returned by an older server.
+            data.update(warnings=["Версия зависимости не подтверждена"], summary={"checked": 5}, json="JSON")
+        return data
 
 
-def advice_reads(api):
-    return [row for row in api.requests if row["path"] == "/api/mod-conflicts"]
+def check_titles(page, api):
+    page.locator('aside [data-view="builds"]').click()
+    row = page.locator('.build-row[data-profile="profile-a"] .build-name strong')
+    name = "Мой мир <test> & 2"
+    assert not page.locator('[data-act="renameBuild"], #renameBuildForm').count()
+    row.dblclick()
+    edit = page.locator(".build-title-input")
+    edit.fill(name)
+    edit.press("Enter")
+    wait_for_ui(page, 'name => document.querySelector(\'.build-row[data-profile="profile-a"] .build-name strong\')?.textContent === name', arg=name)
+    assert row.locator("test").count() == 0
+    assert not page.locator("dialog[open]").count()
+    page.locator('[data-build-settings="profile-a"]').click()
+    head = page.locator('[data-rename-title="profile-a"]')
+    head.focus()
+    head.press("F2")
+    edit.fill("Не сохранять")
+    edit.press("Escape")
+    assert head.inner_text() == name
+    head.dblclick()
+    edit.fill("Переименовано 42")
+    edit.press("Enter")
+    wait_for_ui(page, 'document.querySelector("[data-rename-title]")?.textContent === "Переименовано 42"')
+    assert not page.locator('dialog[open], [data-act="renameBuild"]').count()
+    assert [row["name"] for row in api.actions if row["action"] == "renameBuild"] == [name, "Переименовано 42"]
+    assert api.profiles[1]["name"] == "Вторая сборка"
 
 
-def open_conflicts(page, expected="issues"):
+def check_history(page, api, screenshot):
     page.locator('[data-kind="errors"]').click()
-    button = page.locator('[data-mod-conflicts-open="profile-a"]')
-    button.wait_for(state="visible")
-    assert page.locator(".build-error-actions > button").all_text_contents() == [
-        "Конфликты модов", "Проверить сборку", "Очистить"]
-    assert button.evaluate("""el => Boolean(el.compareDocumentPosition(
-      document.querySelector('[data-experience="diagnostics"]')) & Node.DOCUMENT_POSITION_FOLLOWING)""")
-    button.click()
-    wait_for_ui(page, "status => document.querySelector('[data-mod-conflicts-dialog]')?.dataset.status === status", arg=expected)
-    return page.locator("[data-mod-conflicts-dialog]")
+    panel = page.locator("#buildErrorsPanel")
+    clear = panel.locator('[data-experience="clearBuildErrors"]')
+    export = panel.locator('[data-experience="exportBuildErrors"]')
+    listing = panel.locator("[data-error-list]")
+    wait_for_ui(page, "document.querySelector('[data-error-list]')?.textContent.includes('Пока нет записанных ошибок.')")
+    assert clear.is_disabled()
+    assert export.is_hidden() and export.is_disabled()
+    assert panel.locator("button:visible").all_inner_texts() == ["Очистить"]
+    assert not panel.locator("[data-mod-conflicts-panel], [data-experience=diagnostics]").count()
+    assert not any(word in panel.text_content() for word in ("JSON", "Проверить", "Повторить проверку", "Версия зависимости", "JAR"))
+    page.locator('aside [data-view="home"]').click()
+    wait_for_ui(page, "view === 'home'")
+    api.build_error_rows["profile-a"] = [{"id": 1, "evidence": api.evidence}]
+    api.job.update(gameExit={"id": "exit-7", "code": 7, "profile": "profile-a", "message": "Test"})
+    page.evaluate("tick(true)")
+    wait_for_ui(page, "view === 'addons' && kind === 'errors' && !!document.querySelector('[data-error-list] details')")
+    assert page.locator("#gameExit").count() == 0
+    listing.locator("summary").click()
+    assert panel.locator("button:visible").all_inner_texts() == ["Выгрузить", "Очистить"]
+    assert export.is_enabled()
+    export.click()
+    wait_for_ui(page, "document.querySelector('[data-experience=exportBuildErrors]')?.disabled === false")
+    assert [a for a in api.actions if a["action"] == "exportBuildErrors"] == [
+        {"action": "exportBuildErrors", "id": "profile-a"}]
+    assert listing.locator("details[open]").count() == 1
+    assert api.evidence in listing.text_content()
+    assert not listing.locator("img").count()
+    assert not page.evaluate("globalThis.metadataExecuted")
+    assert "Ошибка другой сборки" not in listing.text_content()
+    assert not page.locator("dialog[open]").count()
+    geometry(page, dialog=False)
+    page.screenshot(path=str(screenshot))
+
+    # An incident recorded while clearing must survive the first click.
+    clear.click()
+    wait_for_ui(page, "document.querySelector('[data-error-list]')?.textContent.includes('Новая ошибка после открытия истории')")
+    assert api.evidence not in listing.text_content()
+    clear.click()
+    wait_for_ui(page, "document.querySelector('[data-error-list]')?.textContent.includes('Пока нет записанных ошибок.')")
+    assert clear.is_disabled()
+    assert export.is_hidden() and export.is_disabled()
+    assert [a["throughId"] for a in api.actions if a["action"] == "experienceClearBuildErrors"] == [1, 3]
+    assert len(api.build_error_rows["profile-b"]) == 1
+
+    page.locator('aside [data-view="home"]').click()
+    page.evaluate("tick(true)")
+    assert page.evaluate("view === 'home'"), "Duplicate crash notification stole focus"
+    api.job.update(gameExit=None, id="failed-1", action="play", profileId="profile-a", busy=False, ok=False)
+    page.evaluate("tick(true)")
+    wait_for_ui(page, "view === 'addons' && kind === 'errors'")
+    assert not any(r["path"] == "/api/mod-conflicts" or r.get("query", {}).get("action") == ["diagnostics"] for r in api.requests)
 
 
 def run(output, browser_path=None):
     from playwright.sync_api import sync_playwright
 
     output.mkdir(parents=True, exist_ok=True)
-    report = {"coverage": "Production browser UI with local metadata fixtures; no real game launch or native DPI claim", "cases": []}
+    report = {"coverage": "Recorded build errors and inline rename with local fixtures", "cases": []}
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=browser_path, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
         try:
             for width, height in ((1366, 768), (900, 600), (640, 360)):
                 context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
                 page = context.new_page()
-                api = ModAdviceAPI()
-                errors = []
+                api, errors = IncidentAPI(), []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.route("**/*", api.route)
                 page.goto(ORIGIN + "/#" + TOKEN)
-                wait_for_ui(page, "typeof state !== 'undefined' && state && window.ModConflictsUI && view === 'home'")
-                assert page.locator("[data-mod-conflicts], [data-mod-conflicts-open]").count() == 0
-                assert "Возможны конфликты модов" not in page.locator("main").inner_text()
-                assert not advice_reads(api)
-
-                # Launch has its ordinary path; the advisory is an explicit tool.
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/action" and response.request.post_data_json.get("action") == "play"):
-                    page.locator('[data-act="play"]').click()
-                wait_for_ui(page, "job => !playSubmission && state.job.busy && state.job.id === job && state.job.kind === 'play'", arg=api.job["id"])
-                assert sum(row["action"] == "play" for row in api.actions) == 1
-                assert page.locator("#dialog").evaluate("el => !el.open")
-                assert not advice_reads(api)
-                api.finish_job()
-                api.job.update(runningCounts={}, runningProfiles=[], preparingProfiles=[], gameRunning=False, localGameRunning=False)
-                page.evaluate("tick(true)")
-                wait_for_ui(page, "!pendingPlayJob && !playSubmission && !state.job.busy")
-
-                page.get_by_role("button", name="Содержимое", exact=True).click()
-                page.locator('[data-care-toggle="problem.jar"]').wait_for(state="visible")
-                assert page.locator("[data-mod-conflicts], [data-mod-conflicts-open]").count() == 0
-                assert "Возможны конфликты модов" not in page.locator("main").inner_text()
-                assert not advice_reads(api)
-                panel = open_conflicts(page)
-                assert page.locator("#dialog").evaluate("el => el.open")
-                assert panel.locator("img, script").count() == 0
-                assert page.evaluate("globalThis.modMetadataExecuted !== true")
-                assert api.payload in panel.text_content()
-                assert "problem.jar" in panel.inner_text() and "base.jar" in panel.inner_text()
-                assert "Что можно сделать" in panel.inner_text()
-                assert panel.locator('[data-mod-conflicts-action="continue"], [data-mod-conflicts-action="disable"]').count() == 0
-                geometry(page, True)
-                page.screenshot(path=str(output / f"{width}x{height}-conflict-dialog.png"))
-
-                api.variant = 2
-                panel.locator('[data-mod-conflicts-action="refresh"]').click()
-                wait_for_ui(page, "document.querySelector('[data-mod-conflicts-dialog]')?.textContent.includes('Изменённый конфликт 2')")
-                assert all(row["query"].get("refresh") == ["1"] for row in advice_reads(api))
-
-                # Guided catalog lookup preserves the active profile and mod ID.
-                panel.get_by_role("button", name="Найти зависимость", exact=True).click()
-                wait_for_ui(page, "document.querySelector('.catalog-search input')?.value === 'missing-library'")
-                page.locator(".catalog-choice").first.wait_for(state="visible")
-                searches = [row for row in api.requests if row["path"] == "/api/catalog/search"]
-                assert any(row["query"].get("q") == ["missing-library"] and row["query"].get("kind") == ["mods"] for row in searches)
-                assert not any(row["action"] in {"catalogInstall", "catalogBatchInstall", "careToggle"} for row in api.actions)
-                page.locator("#dialogClose").click()
-
-                # Exact-file navigation delegates mutation to the existing content UI.
-                panel = open_conflicts(page)
-                panel.get_by_role("button", name="Показать problem.jar", exact=True).first.click()
-                wait_for_ui(page, "view === 'addons' && kind === 'mods' && document.querySelector('[data-care-search]')?.value === 'problem.jar'")
-                assert page.locator("#dialog").evaluate("el => !el.open")
-                assert page.locator('[data-care-row="base.jar"]').is_hidden()
-                page.locator('[data-care-toggle="problem.jar"]').uncheck()
-                wait_for_ui(page, "document.querySelector('[data-care-toggle=\"problem.jar.disabled\"]')?.checked === false")
-                assert sum(row["action"] == "careToggle" for row in api.actions) == 1
-                previous_reads = len(advice_reads(api))
-                page.evaluate("ModConflictsUI.mount()")
-                assert len(advice_reads(api)) == previous_reads
-                panel = open_conflicts(page, "clear")
-                assert "Отключено: 1" in panel.inner_text()
-                assert "Заявленных конфликтов не найдено" in panel.inner_text()
-                geometry(page, True)
-                page.screenshot(path=str(output / f"{width}x{height}-disabled-clear.png"))
-                page.locator("#dialogClose").click()
-
-                api.fail_reports = True
-                panel = open_conflicts(page, "unknown")
-                assert "Проверка модов недоступна" in panel.inner_text()
-                assert "Заявленных конфликтов не найдено" not in panel.inner_text()
-                assert panel.locator('[data-mod-conflicts-action="refresh"]').is_visible()
-                geometry(page, True)
-                page.screenshot(path=str(output / f"{width}x{height}-unavailable.png"))
-                page.locator("#dialogClose").click()
-                page.locator('aside [data-view="home"]').click()
-                wait_for_ui(page, "view === 'home'")
-                assert page.locator("[data-mod-conflicts], [data-mod-conflicts-open]").count() == 0
-                assert "Возможны конфликты модов" not in page.locator("main").inner_text()
-                assert not api.errors, api.errors
-                assert not errors, errors
-                assert len(advice_reads(api)) >= 5
+                wait_for_ui(page, "typeof state !== 'undefined' && state && window.BuildTitle && view === 'home'")
+                try:
+                    check_titles(page, api)
+                    check_history(page, api, output / f"{width}x{height}-incident.png")
+                    assert not api.errors, api.errors
+                    assert not errors, errors
+                except Exception:
+                    page.screenshot(path=str(output / f"{width}x{height}-failure.png"))
+                    raise
                 report["cases"].append({"viewport": [width, height], "status": "passed",
-                    "checks": ["no-inline-hosts", "no-automatic-checks", "normal-play", "errors-button-order", "explicit-modal",
-                               "exact-files-and-advice", "metadata-escaped", "forced-refresh", "guided-dependency-search",
-                               "guided-file-navigation", "ordinary-toggle", "disabled-mods-clear", "failed-check-not-clear", "geometry"]})
+                    "checks": ["double-click", "keyboard", "escape", "history-only", "crash-navigation", "launch-failure",
+                               "escaped-evidence", "export-snapshot", "clear-snapshot", "build-isolation", "no-scans", "geometry"]})
                 context.close()
         finally:
             browser.close()

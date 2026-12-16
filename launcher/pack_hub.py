@@ -20,6 +20,7 @@ import threading
 import time
 import unicodedata
 import zipfile
+from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -276,6 +277,7 @@ class PackHub:
             raise ValueError("Папка подготовки модпаков перенаправлена.")
         self.staging.mkdir(exist_ok=True)
         self.previews = {}
+        self._catalog_hits = OrderedDict()
         self.lock = threading.RLock()
 
     def recover_staging(self):
@@ -302,15 +304,27 @@ class PackHub:
                 raise ValueError("Неизвестная категория модпака.")
             facets.append(["categories:" + category])
         raw = modrinth._get("/search", query=query.strip(), facets=json.dumps(facets), limit=12, offset=offset, index=sort)
-        return {"hits": [{"id": modrinth._id(h["project_id"]), "title": h["title"],
-                          "description": h.get("description", ""), "author": h.get("author", ""),
-                          "icon": modrinth._icon_url(h.get("icon_url"), h["project_id"]),
-                          "downloads": h.get("downloads", 0), "versions": h.get("versions", [])[-12:]}
-                         for h in raw.get("hits", [])], "total": raw.get("total_hits", 0), "offset": offset, "limit": 12}
+        hits = [{"id": modrinth._id(h["project_id"]), "title": h["title"],
+                 "description": h.get("description", ""), "author": h.get("author", ""),
+                 "icon": modrinth._icon_url(h.get("icon_url"), h["project_id"]), **modrinth.presentation(h),
+                 "downloads": h.get("downloads", 0), "versions": h.get("versions", [])[-12:]}
+                for h in raw.get("hits", [])[:12] if h.get("project_type", "modpack") == "modpack"]
+        # The search already supplied the project and its display metadata.
+        # Reuse it for browsing only; prepare_release validates the authoritative
+        # project and release again before any archive can be downloaded.
+        with self.lock:
+            for hit in hits:
+                self._catalog_hits[hit["id"]] = (time.monotonic(), {**hit, "project_type": "modpack"})
+                self._catalog_hits.move_to_end(hit["id"])
+                if len(self._catalog_hits) > 96:
+                    self._catalog_hits.popitem(last=False)
+        return {"hits": hits, "total": raw.get("total_hits", 0), "offset": offset, "limit": 12}
 
-    def versions(self, project):
+    def versions(self, project, *, compact=False):
         project = modrinth._id(project)
-        meta = modrinth._get("/project/" + project)
+        with self.lock:
+            cached = self._catalog_hits.get(project)
+        meta = cached[1] if cached and time.monotonic() - cached[0] < 300 else modrinth._get("/project/" + project)
         if meta.get("project_type") != "modpack" or meta.get("id") != project:
             raise ValueError("Выбери модпак из каталога.")
         rows = modrinth._get("/project/" + project + "/version", include_changelog="false")
@@ -325,9 +339,9 @@ class PackHub:
                                "type": row.get("version_type", "release"), "published": row.get("date_published", ""),
                                "minecraft": [v for v in versions if isinstance(v, str)] if isinstance(versions, list) else [],
                                "loaders": [v for v in loaders if isinstance(v, str)] if isinstance(loaders, list) else [],
-                               "size": file["size"], "steam": steam_variants(versions, loaders)})
+                               "size": file["size"], **({} if compact else {"steam": steam_variants(versions, loaders)})})
         return {"project": project, "title": meta.get("title", project), "description": meta.get("description", ""),
-                "versions": sorted(result, key=lambda row: row["published"], reverse=True)}
+                **modrinth.presentation(meta), "versions": sorted(result, key=lambda row: row["published"], reverse=True)}
 
     @staticmethod
     def _release_file(row):
@@ -588,7 +602,7 @@ class PackHub:
         if action == "packSearch":
             return self.search(p)
         if action == "packVersions":
-            return self.versions(p["project"])
+            return self.versions(p["project"], compact=p.get("compact") == "1")
         if action == "packPreview":
             return self.prepare_release(p["project"], p["version"], status)
         if action == "packState":

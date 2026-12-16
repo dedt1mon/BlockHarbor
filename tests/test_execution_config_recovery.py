@@ -153,7 +153,7 @@ class ReopenedConfigRecoveryTests(unittest.TestCase):
             self.app.job["busy"] = True
             self.app.background_maintenance()
             self.app.job["busy"] = False
-            with patch.object(self.app, "run_snapshots", None):
+            with patch.object(self.app, "execution_snapshots", None):
                 self.app.background_maintenance()
             detector.assert_called_once()
             start.assert_not_called()

@@ -202,7 +202,11 @@ test("flush waits for the acknowledged final edit and fails within a bounded tim
   h.emit("change", "nick", "PendingName");
   const stalled = assert.rejects(h.ui.flushProfile(), /Не удалось сохранить/);
   // Abort the transport at 8 seconds; the draft stays available for retry.
-  assert.equal(h.next(), 8000); await settle(); await stalled;
+  assert.equal(h.next(), 8000); await settle();
+  assert.match(h.requests[2].url, /^\/api\/profile-receipt\?/);
+  assert.equal(h.requests[2].options.method, undefined);
+  await h.accept(2, {ok: false});
+  await stalled;
   assert.equal(h.run("characterDraft().nickname"), "PendingName");
   assert.equal(h.run("state.nickname"), "CapturedName");
 });
@@ -288,4 +292,114 @@ test("the real wardrobe handler preserves a newer job/account and subsequent nic
   assert.deepEqual(changed(h.requests[3]), {nickname: "AfterWardrobe"});
   await h.accept(3);
   assert.equal(h.run("state.nickname"), "AfterWardrobe");
+});
+
+test("an exact read-back of the persisted skin clears a lost reply without another upload", async () => {
+  const h = harness(), file = {name:"mine.png",size:1024};
+  const picked = h.ui.pickFile(file); await h.accept(0); await picked;
+  await h.fail(1, "lost", {connection:true});
+  assert.match(h.requests[2].url, /^\/api\/profile-receipt\?/);
+  assert.equal(h.requests[2].options.method, undefined);
+  assert.equal(h.run("characterDraft().file"), file);
+  await h.accept(2, {profileSession:h.requests[1].data.profileSession, profile:{skin:true,model:"classic"}});
+  await h.ui.flushProfile();
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.run("characterDraft().file"), null);
+  assert.equal(h.fields.profileSaveStatus.hidden, true);
+});
+test("unconfirmed or stale receipts keep the edit and retry reads only", async () => {
+  const h = harness(), file = {name:"mine.png",size:1024};
+  const picked = h.ui.pickFile(file); await h.accept(0); await picked;
+  await h.fail(1, "lost", {connection:true});
+  await h.accept(2, {ok:false});
+  assert.equal(h.next(),1000);
+  assert.equal(h.requests[3].options.method, undefined);
+  await h.accept(3, {profileSession:"stale",profile:{skin:true,model:"classic"}});
+  assert.equal(h.run("characterDraft().file"),file);
+  assert.equal(h.fields.profileSaveRetry.hidden, false);
+  assert.equal(h.next(),2000);
+  await h.accept(4, {profileSession:h.requests[1].data.profileSession, profile:{skin:true,model:"classic"}});
+  assert.equal(h.run("characterDraft().file"),null);
+  assert.equal(h.requests.filter(x=>x.options.body === file).length,2);
+});
+test("an uncertain wardrobe mutation can only be confirmed by the same save identifier and name", async () => {
+  const h = harness(), input={value:"  Пример  "}, button={disabled:false};
+  const form = {isConnected:true,querySelector:s=>s==="#wardrobeName"?input:button};
+  h.context.form = form;
+  h.run("notice = (message, danger) => { window.lastDanger = Boolean(danger) }");
+  const src=fs.readFileSync(path.join(__dirname,"../ui/experience.js"),"utf8");
+  h.run(src.replace("  function wardrobe() {","  bindWardrobeSave(form); function wardrobe() {"));
+  const first=form.onsubmit({preventDefault(){}});
+  await form.onsubmit({preventDefault(){}});
+  await settle();
+  assert.equal(h.requests.length,1);
+  const {saveId,name}=h.requests[0].data;
+  assert.equal(name,"Пример");
+  await h.fail(0,"lost",{connection:true});
+  assert.equal(h.requests[1].data.action,"experienceSkinReceipt");
+  await h.accept(1,{saveId:"old",name}); await first;
+  assert.equal(h.context.window.lastDanger,true);
+  assert.equal(button.disabled,false);
+  const retry=form.onsubmit({preventDefault(){}});
+  await settle();
+  assert.equal(h.requests[2].options.method,undefined);
+  await h.accept(2,{saveId,name}); await retry;
+  assert.equal(h.context.window.lastDanger,false);
+  assert.equal(h.requests.filter(x=>x.options.method==="POST").length,1);
+});
+
+test("even tiny picker files are uploaded without fetch keepalive and a fast wardrobe click waits for the PNG", async () => {
+  const h = harness(), file = {name:"classic.png",size:210};
+  const picked = h.ui.pickFile(file);
+  let saved = false;
+  const save = h.ui.withSavedProfile(() => { saved = true; });
+  await h.accept(0); await picked;
+  assert.equal(h.requests[1].options.body, file);
+  assert.equal(h.requests[1].options.keepalive, false);
+  assert.equal(saved, false);
+  await h.accept(1); await save;
+  assert.equal(saved, true);
+  assert.equal(h.run("state.skin"), true);
+  assert.equal(h.run("characterDraft().file"), null);
+});
+
+test("explicit retry of a missing skin resends the same file under its original revision and verifies a duplicate", async () => {
+  const h = harness(), file = {name:"again.png",size:1000};
+  const picked = h.ui.pickFile(file); await h.accept(0); await picked;
+  await h.fail(1,"lost",{connection:true});
+  await h.accept(2,{ok:false});
+  assert.equal(h.fields.profileSaveRetry.hidden,false);
+  const retry=h.ui.retry();
+  assert.equal(h.requests[3].url,h.requests[1].url);
+  assert.equal(h.requests[3].options.body,file);
+  assert.equal(h.requests[3].options.keepalive,false);
+  await h.accept(3,{ignored:true});
+  assert.equal(h.requests[4].url,h.requests[2].url);
+  assert.equal(h.run("characterDraft().file"),file);
+  await h.accept(4,{profileSession:h.requests[1].data.profileSession,profile:{model:"classic",skin:true}});
+  await retry;
+  assert.equal(h.run("characterDraft().file"),null);
+  assert.equal(h.fields.profileSaveRetry.hidden,true);
+});
+
+test("a missing wardrobe receipt allows manual retry with the same saveId", async () => {
+  const h=harness(), input={value:"Тест"}, button={disabled:false};
+  const form={isConnected:true,querySelector:s=>s==="#wardrobeName"?input:button};
+  h.context.form=form;
+  h.run("notice = (message, danger) => { window.lastDanger = Boolean(danger) }");
+  const src=fs.readFileSync(path.join(__dirname,"../ui/experience.js"),"utf8");
+  h.run(src.replace("  function wardrobe() {","  bindWardrobeSave(form); function wardrobe() {"));
+  const first=form.onsubmit({preventDefault(){}});
+  await settle();
+  const {saveId,name}=h.requests[0].data;
+  await h.fail(0,"lost",{connection:true});
+  await h.accept(1,{ok:false}); await first;
+  assert.equal(button.disabled,false);
+  assert.equal(h.context.window.lastDanger,true);
+  const retry=form.onsubmit({preventDefault(){}});
+  await settle();
+  assert.equal(h.requests[2].options.method,"POST");
+  assert.deepEqual(h.requests[2].data,h.requests[0].data);
+  await h.accept(2,{saveId,name}); await retry;
+  assert.equal(h.context.window.lastDanger,false);
 });

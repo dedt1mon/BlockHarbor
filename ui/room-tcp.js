@@ -56,9 +56,10 @@
     return '<button type="button" class="btn" data-tcp-action="' + action + '" ' + attrs + (disabled || busy ? " disabled" : "") + '>' + esc(t(text)) + '</button>';
   }
   function runLabel(row) { return row.label + " · " + t("Окно") + " " + (row.slot + 1); }
-  function render() {
+  function render(contextual = false) {
     if (!present) return "";
     const value = current();
+    if (contextual && !value?.supported) return "";
     let body = '<p class="note">' + esc(t("Minecraft 1.21.1 · Vanilla. У обоих игроков должна быть эта версия игры.")) + '</p>';
     if (!value) return '<section class="panel room-tcp"><h3>' + esc(t("Vanilla через Steam")) + '</h3><p role="status">' + esc(t("Обнови состояние комнат перед подключением.")) + '</p>' + button("refresh", "Обновить комнаты") + '</section>';
     if (!value.supported) return '<details class="panel room-tcp"><summary>' + esc(t("Vanilla через Steam")) + '</summary><p class="note">' + esc(t("Этот способ подключения доступен в Windows x64.")) + '</p></details>';
@@ -66,7 +67,9 @@
     body += '<p class="note">' + esc(t("Хозяин открывает мир для сети и разрешает вход выбранному другу. Гость подключается по локальному адресу ниже. Правила входа Minecraft сохраняются.")) + '</p>';
     body += button("refresh", "Обновить комнаты");
     if (!value.runs.length) body += '<p class="note">' + esc(t("Запусти Vanilla 1.21.1 встроенным способом из этой версии лаунчера.")) + '</p>';
+    if (contextual) body = "";
     for (const run of value.runs) {
+      if (contextual && !(run.canHost && friends.length)) continue;
       body += '<article class="tcp-card"><strong>' + esc(runLabel(run)) + '</strong>';
       if (run.canHost) {
         body += '<label>' + esc(t("Кому разрешить вход")) + '<select class="field" data-tcp-peer="' + run.runId + '"><option value="">' + esc(t("Выбери друга")) + '</option>' +
@@ -83,27 +86,30 @@
       for (const peer of host.peers) body += '<div class="tcp-actions"><span>' + esc(peer.name) + '</span>' + button("revoke", "Отозвать доступ", 'data-tcp-host="' + host.id + '" data-tcp-peer-id="' + peer.id + '"') + '</div>';
       body += button("close", "Закрыть доступ всем", 'data-tcp-host="' + host.id + '"') + '</article>';
     }
-    if (!value.rooms.length) body += '<p class="note">' + esc(t("Доступные миры появятся здесь после разрешения хозяина.")) + '</p>';
+    if (!contextual && !value.rooms.length) body += '<p class="note">' + esc(t("Доступные миры появятся здесь после разрешения хозяина.")) + '</p>';
     for (const room of value.rooms) {
       body += '<article class="tcp-card"><strong>' + esc(room.label) + '</strong><span>' + esc(room.peerName) + '</span>';
-      if (guests.length) body += '<label>' + esc(t("Игровое окно для входа")) + '<select class="field" data-tcp-guest="' + room.id + '">' + guests.map(run => '<option value="' + run.runId + '">' + esc(runLabel(run)) + '</option>').join("") + '</select></label>';
+      if (contextual && guests.length === 1) body += '<input type="hidden" data-tcp-guest="' + room.id + '" value="' + guests[0].runId + '">';
+      else if (guests.length) body += '<label>' + esc(t("Игровое окно для входа")) + '<select class="field" data-tcp-guest="' + room.id + '">' + guests.map(run => '<option value="' + run.runId + '">' + esc(runLabel(run)) + '</option>').join("") + '</select></label>';
       else body += '<p class="note">' + esc(t("Открой Vanilla 1.21.1 и останься в главном меню.")) + '</p>';
       body += button("connect", "Подготовить подключение", 'data-tcp-target="' + room.id + '"', !guests.length || value.connections.some(row => row.roomId === room.id && row.phase !== "closed")) + '</article>';
     }
     for (const connection of value.connections) {
+      if (contextual && connection.phase === "closed") continue;
       body += '<article class="tcp-card"><strong>' + esc(connection.label) + '</strong><p role="status">' + esc(t(connection.phase === "closed" ? "Подключение закрыто." :
         connection.phase === "tcp-connected" ? "TCP-соединение установлено. Результат входа смотри в Minecraft." : "Адрес готов. В Minecraft: «Сетевая игра → Прямое подключение».")) + '</p>';
       if (connection.address) body += '<div class="tcp-actions"><code>' + esc(connection.address) + '</code>' + button("copy", "Скопировать адрес", 'data-tcp-connection="' + connection.id + '"') + '</div>';
       if (connection.phase !== "closed") body += button("disconnect", "Отключиться", 'data-tcp-connection="' + connection.id + '"');
       body += '</article>';
     }
+    if (contextual) return body ? '<section class="panel tcp-body">' + body + '</section>' : "";
     body += '<p class="note">' + esc(t("Этот канал передаёт игровые TCP-данные. Приватные скины комнаты, автоматический вход и отдельный голосовой канал здесь пока недоступны.")) + '</p>';
     return '<details class="panel room-tcp"><summary>' + esc(t("Vanilla через Steam")) + '</summary><div class="tcp-body">' + body + '</div></details>';
   }
   function update() {
     const target = root.document?.querySelector("[data-room-tcp-root]");
     if (!target) return;
-    const html = render();
+    const html = render(target.dataset.contextual === "true");
     if (target.dataset.signature === html) return;
     const open = target.querySelector("details")?.open;
     const selected = Array.from(target.querySelectorAll("select"), control => [control.getAttribute("data-tcp-peer") || control.getAttribute("data-tcp-guest"), control.value]);
@@ -111,7 +117,7 @@
     if (open && target.querySelector("details")) target.querySelector("details").open = true;
     for (const [key, value] of selected) {
       const control = target.querySelector('[data-tcp-peer="' + key + '"], [data-tcp-guest="' + key + '"]');
-      if (control && Array.from(control.options).some(option => option.value === value)) control.value = value;
+      if (control?.options && Array.from(control.options).some(option => option.value === value)) control.value = value;
     }
   }
   async function handle(control) {

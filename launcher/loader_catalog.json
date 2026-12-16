@@ -2,6 +2,15 @@
   "format": 1,
   "fetchedAt": "2026-11-18T23:55:06.837012Z",
   "minecraft": [
+    "26.4.1-rc-3",
+    "26.4.1-rc-2",
+    "26.4.1-rc-1",
+    "26.4",
+    "26.4-rc-2",
+    "26.4-rc-1",
+    "26.4-pre-3",
+    "26.4-pre-2",
+    "26.4-pre-1",
     "26.4-snapshot-10",
     "26.4-snapshot-9",
     "26.4-snapshot-8",
@@ -932,6 +941,15 @@
     "fabric": {
       "source": "https://meta.fabricmc.net/v2/versions/game",
       "versions": [
+        "26.4.1-rc-3",
+        "26.4.1-rc-2",
+        "26.4.1-rc-1",
+        "26.4",
+        "26.4-rc-2",
+        "26.4-rc-1",
+        "26.4-pre-3",
+        "26.4-pre-2",
+        "26.4-pre-1",
         "26.4-snapshot-10",
         "26.4-snapshot-9",
         "26.4-snapshot-8",
@@ -1449,6 +1467,10 @@
     "quilt": {
       "source": "https://meta.quiltmc.org/v3/versions/game",
       "versions": [
+        "26.4-pre-1",
+        "26.4-snapshot-10",
+        "26.4-snapshot-9",
+        "26.4-snapshot-8",
         "26.4-snapshot-7",
         "26.4-snapshot-6",
         "26.4-snapshot-5",
@@ -1903,6 +1925,7 @@
     "forge": {
       "source": "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml",
       "versions": [
+        "26.4",
         "26.3",
         "26.2",
         "26.1.2",
@@ -2053,6 +2076,14 @@
         "1.1"
       ],
       "releases": {
+        "26.4": [
+          "26.4-67.0.5",
+          "26.4-67.0.4",
+          "26.4-67.0.3",
+          "26.4-67.0.2",
+          "26.4-67.0.1",
+          "26.4-67.0.0"
+        ],
         "1.7.10-pre4": [
           "1.7.10_pre4-10.12.2.1149-prerelease",
           "1.7.10_pre4-10.12.2.1148-prerelease",
@@ -2070,6 +2101,7 @@
     "neoforge": {
       "source": "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml",
       "versions": [
+        "26.4",
         "26.3",
         "26.2",
         "26.1.2",
@@ -2104,6 +2136,42 @@
         "1.20.2"
       ],
       "releases": {
+        "26.4": [
+          "26.4.0.34-beta",
+          "26.4.0.33-beta",
+          "26.4.0.32-beta",
+          "26.4.0.31-beta",
+          "26.4.0.30-beta",
+          "26.4.0.28-beta",
+          "26.4.0.27-beta",
+          "26.4.0.26-beta",
+          "26.4.0.25-beta",
+          "26.4.0.24-beta",
+          "26.4.0.23-beta",
+          "26.4.0.22-beta",
+          "26.4.0.21-beta",
+          "26.4.0.20-beta",
+          "26.4.0.19-beta",
+          "26.4.0.18-beta",
+          "26.4.0.17-beta",
+          "26.4.0.16-beta",
+          "26.4.0.15-beta",
+          "26.4.0.14-beta",
+          "26.4.0.13-beta",
+          "26.4.0.12-beta",
+          "26.4.0.11-beta",
+          "26.4.0.10-beta",
+          "26.4.0.9-beta",
+          "26.4.0.8-beta",
+          "26.4.0.7-beta",
+          "26.4.0.6-beta",
+          "26.4.0.5-beta",
+          "26.4.0.4-beta",
+          "26.4.0.3-beta",
+          "26.4.0.2-beta",
+          "26.4.0.1-beta",
+          "26.4.0.0-beta"
+        ],
         "26.3": [
           "26.3.0.113",
           "26.3.0.112",

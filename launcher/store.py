@@ -181,6 +181,32 @@ def _check_purge_error(function, path, exc_info):
 
 
 class Store:
+    # Keep the original keys for the first launcher and every pre-upgrade
+    # installation. Extra windows get their own player, never a new build.
+    player_slot = 1
+    PLAYER_FIELDS = frozenset({"nickname", "realName", "model", "skinDigest", "mode", "clientId"})
+
+    def player_key(self, name):
+        if self.player_slot == 1 or name not in self.PLAYER_FIELDS:
+            return name
+        return "launcherPlayer:" + str(self.player_slot) + ":" + name
+
+    def player_items(self, values):
+        return [(self.player_key(key), value) for key, value in values.items()]
+
+    def appearance_values(self, db):
+        keys = {self.player_key(name): name for name in ("skinDigest", "model", "skinSharingEnabled")}
+        return {keys[key]: value for key, value in db.execute(
+            "SELECT key,value FROM settings WHERE key IN (?,?,?)", tuple(keys))}
+
+    def wardrobe_rows(self, db, *, skin_id=None, limit=80):
+        # A missing owner identifies a pre-upgrade skin belonging to slot one.
+        return db.execute("""
+            SELECT w.* FROM wardrobe w LEFT JOIN wardrobe_players p ON w.id=p.skin
+             WHERE COALESCE(p.player,1)=? AND (? IS NULL OR w.id=?)
+             ORDER BY w.created DESC LIMIT ?
+        """, (self.player_slot, skin_id, skin_id, limit))
+
     def __init__(self, root, *, recover=True):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -193,6 +219,7 @@ class Store:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, loader TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS wardrobe_players(skin TEXT PRIMARY KEY, player INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS deleted_profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, loader TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS build_errors(id INTEGER PRIMARY KEY, pid TEXT NOT NULL, created REAL NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL, advice TEXT NOT NULL, stage TEXT NOT NULL, evidence TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS build_errors_by_profile ON build_errors(pid,id);
@@ -214,7 +241,7 @@ class Store:
             with db:
                 yield db
 
-    def _create(self, db, name, version, loader, *, pid=None):
+    def _create(self, db, name, version, loader, *, pid=None, activate=True):
         pid = pid or uuid.uuid4().hex
         folder = self.instances / pid
         try:
@@ -223,17 +250,26 @@ class Store:
             db.execute(
                 "INSERT INTO profiles VALUES (?, ?, ?, ?)", (pid, name, version, loader)
             )
-            db.execute("REPLACE INTO settings VALUES ('active', ?)", (pid,))
+            if activate:
+                db.execute("REPLACE INTO settings VALUES ('active', ?)", (pid,))
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
             raise
         return pid
 
-    def create(self, name, version, loader, *, prepare=None):
+    def create(self, name, version, loader, *, prepare=None, activate=None, steam_notice=False):
         params = input_profile(name, version, loader)
+
+        def publish(db, uid=None):
+            # Keep per-build notice consent and publication in one transaction.
+            uid = uid or uuid.uuid4().hex
+            if steam_notice:
+                db.execute("REPLACE INTO settings VALUES (?, ?)", ("steamNotice:" + uid, params[1] + "|" + params[2]))
+            return self._create(db, *params, pid=uid, activate=activate is None or activate())
+
         if prepare is None:
             with lifecycle.guard(), self.connection() as db:
-                return self._create(db, *params)
+                return publish(db)
 
         # Download before publishing this profile or acquiring a database write lock.
         pid = uuid.uuid4().hex
@@ -243,10 +279,25 @@ class Store:
             lifecycle.check()
             prepare(folder)
             with lifecycle.guard(), self.connection() as db:
-                return self._create(db, *params, pid=pid)
+                return publish(db, pid)
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
             raise
+
+    def rename_profile(self, pid, name, expected):
+        """Keep all files, sessions and history attached to the immutable profile ID."""
+        if (not isinstance(pid, str) or not re.fullmatch(r"[a-f0-9]{32}", pid)
+                or not isinstance(expected, str) or not 1 <= len(expected) <= 48):
+            raise ValueError("Некорректная сборка.")
+        with lifecycle.guard(), self.connection() as db:
+            row = db.execute("SELECT version, loader FROM profiles WHERE id=?", (pid,)).fetchone()
+            if row is None:
+                raise ValueError("Сборка не найдена.")
+            title, _, _ = input_profile(name, row["version"], row["loader"])
+            if db.execute("UPDATE profiles SET name=? WHERE id=? AND name=?",
+                          (title, pid, expected)).rowcount != 1:
+                raise ValueError("Название уже изменено в другом окне. Обнови список сборок.")
+            return title
 
     def _profile_directory(self, parent, pid):
         if not isinstance(pid, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", pid):
@@ -409,10 +460,9 @@ class Store:
 
     def folder(self, pid):
         self.profile(pid)
-        folder = self.instances / pid
-        if folder.resolve().parent != self.instances.resolve():
-            raise ValueError("Каталог сборки перемещён или является внешней ссылкой.")
-        return folder
+        # A redirect into a sibling build is still a different build. Apply
+        # the same exact, non-aliased path check as archive/restore and purge.
+        return self._profile_directory(self.instances, pid)
 
     def all(self):
         with self.connection() as db:
@@ -443,7 +493,8 @@ class Store:
             raise ValueError("Неизвестная категория дополнений.")
         root = self.folder(pid)
         dest = root / kind
-        if dest.resolve().parent != root.resolve():
+        if (dest.resolve() != root.resolve() / kind or dest.is_symlink()
+                or os.path.lexists(dest) and getattr(dest.lstat(), "st_file_attributes", 0) & 0x400):
             raise ValueError("Папка дополнений находится вне сборки.")
         dest.mkdir(exist_ok=True)
         return dest
@@ -476,13 +527,19 @@ class Store:
             result[kind] = rows
         return result
 
-    def import_file(self, pid, kind, name, incoming):
+    def import_file(self, pid, kind, name, incoming, *, allow_loader_mismatch=False):
         lifecycle.check()
         filename = clean_filename(name)
         dest = self.content_folder(pid, kind) / filename
         if dest.suffix.lower() != KINDS[kind]:
             raise ValueError("Для этой категории нужен файл " + KINDS[kind])
-        verify_pack(incoming, kind, self.profile(pid)["loader"])
+        try:
+            verify_pack(incoming, kind, self.profile(pid)["loader"])
+        except PackLoaderMismatch:
+            # The user selected this JAR. Keep path, archive and category checks
+            # strict; loader compatibility is advisory on this route only.
+            if not allow_loader_mismatch or kind != "mods":
+                raise
         # All content mutations in the UI are serialized. Never overwrite an existing file.
         try:
             with dest.open("xb") as out:

@@ -259,12 +259,12 @@ function deferred() {
 const response = (data, ok = true) => ({ok, json: async () => data});
 function languageHarness() {
   const events = new Map(), requests = [], states = [], notices = [], progress = [];
-  const defaults = {mode: "local", ram: "4096", clientId: "", skinSharingEnabled: true};
+  const defaults = {mode: "local", ram: "4096", clientId: ""};
   let fields = {};
   const field = (id, value, checked = false) => ({id, value, checked, type: "text", disabled: false,
     closest() { return null; }, addEventListener() {}, focus() {}, selectionStart: null, selectionEnd: null});
   const rebuild = () => {
-    for (const [id, value] of Object.entries(defaults)) fields[id] = field(id, typeof value === "string" ? value : "on", value === true);
+    for (const [id, value] of Object.entries(defaults)) fields[id] = field(id, value);
     fields.interfaceLanguage = field("interfaceLanguage", "ru");
     fields.languageSaveStatus = {textContent: "", hidden: false};
     fields.advancedAuth = {hidden: true}; fields.authAction = {hidden: true};
@@ -307,12 +307,34 @@ function languageHarness() {
     }};
 }
 
+test("the launch profile reveals developer controls in tab order without any launch checkboxes", () => {
+  const h = languageHarness();
+  for (const mode of ["local", "prism", "direct"]) {
+    const html = h.run(`state.mode = "${mode}"; generalSettings()`);
+    assert.doesNotMatch(html, /type="checkbox"|launch-checks|steamAutoStart|skinSharingEnabled|Публиковать ник и скин/);
+    assert.match(html, /id="mode".*id="clientId".*id="authAction".*data-act="signin".*id="interfaceLanguage".*id="ram"/s);
+    assert.equal(html.includes('id="advancedAuth" hidden'), mode !== "direct");
+    assert.equal(html.includes('id="authAction" hidden'), mode !== "direct");
+  }
+  const signed = h.run('state.account = "TestUser"; state.steamAutoStart = false; generalSettings()');
+  assert.match(signed, /id="authAction"><button[^>]*data-act="logout"/);
+  assert.doesNotMatch(signed, /type="checkbox"|steamAutoStart/);
+});
+
+test("stable privacy settings stay collapsed and reflect the retained choices", () => {
+  const h=languageHarness();
+  const html=h.run('Object.assign(state,{buildProfile:"stable", privacyControls:true, skinSharingEnabled:false, steamAutoStart:true}); generalSettings()');
+  assert.match(html,/<details class="launch-privacy"><summary>Приватность<\/summary>/);
+  assert.match(html,/id="privacySteam" checked>/);
+  assert.match(html,/id="privacySkin">/);
+  assert.doesNotMatch(h.run('state.buildProfile="development"; generalSettings()'), /launch-privacy/);
+});
+
 test("actual language change handler sends one partial update and retains drafts and running job", async () => {
   const h = languageHarness();
   h.fields.mode.value = "direct";
   h.fields.ram.value = "8192";
   h.fields.clientId.value = "unsaved-client-id";
-  h.fields.skinSharingEnabled.checked = false;
   const pending = h.change("en");
   assert.equal(h.fields.interfaceLanguage.disabled, true);
   assert.deepEqual(h.requests[0].data, {action: "settings", language: "en"});
@@ -326,7 +348,6 @@ test("actual language change handler sends one partial update and retains drafts
   assert.equal(h.fields.ram.value, "12288");
   assert.equal(h.fields.mode.value, "direct");
   assert.equal(h.fields.clientId.value, "unsaved-client-id");
-  assert.equal(h.fields.skinSharingEnabled.checked, false);
   assert.equal(h.fields.advancedAuth.hidden, false);
   assert.equal(h.fields.languageSaveStatus.textContent, "");
   assert.equal(h.fields.languageSaveStatus.hidden, true);
@@ -403,27 +424,18 @@ test("a full state response requested before the saved language cannot roll it b
   assert.equal(h.run("state.job.id"), "active-download");
 });
 
-test("module-level conflict titles follow live locale changes while exact filenames stay intact", () => {
-  // Load the module before choosing a locale: cached translated labels would
-  // otherwise stay Russian for the whole process.
-  const conflicts = require("../ui/mod-conflicts.js");
-  const original = globalThis.BlockHarborI18n;
-  const finding = {code: "wrong-loader", severity: "warning", confidence: "unknown",
-    source: {name: "Удалить", file: "Моды.jar", id: "example", ids: ["example"], version: "1.0"},
-    target: null, related: [], relatedTotal: 0, reason: "Raw diagnostic: Настройки", recommendation: "Raw recommendation", search: null};
+test("catalog, Friends and recorded error labels follow the locale without translating filenames", () => {
+  const labels = ["Установить", "Выбрать выпуск", "Подключиться", "Установить моды", "Приглашений пока нет.",
+    "Ошибки сборки", "Загружаем записи…", "Очистить", "Название сборки"];
   try {
-    globalThis.BlockHarborI18n = i18n;
-    for (const locale of ["en", "de", "ru", "zh-CN"]) {
-      i18n.setLanguage(locale);
-      const markup = conflicts.findingMarkup(finding, 0);
-      assert.ok(markup.includes(i18n.text("Мод для другого загрузчика")));
-      assert.ok(markup.includes("Моды.jar"));
-      assert.ok(markup.includes("Raw diagnostic: Настройки"));
-      assert.ok(markup.includes("<strong>Удалить</strong>"));
+    for (const {code} of i18n.languages) {
+      i18n.setLanguage(code);
+      for (const key of labels) {
+        const expected = code === "ru" ? key : (core[key] || extra[key])[code];
+        assert.equal(i18n.source(key),expected,code + " " + key);
+      }
+      assert.equal(i18n.html`<b>Ошибки сборки</b><pre>${"Моды.jar"}</pre>`,
+        "<b>" + i18n.text("Ошибки сборки") + "</b><pre>Моды.jar</pre>");
     }
-  } finally {
-    i18n.setLanguage("ru");
-    if (original === undefined) delete globalThis.BlockHarborI18n;
-    else globalThis.BlockHarborI18n = original;
-  }
+  } finally {i18n.setLanguage("ru");}
 });

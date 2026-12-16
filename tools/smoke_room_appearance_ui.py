@@ -178,7 +178,7 @@ def run_case(browser, output, width, height, dpr):
         checks.append(name)
         if screenshot:
             if not dialog:
-                page.locator(focus or "#roomAppearanceTitle").scroll_into_view_if_needed()
+                page.locator(focus or ("#roomAppearanceTitle" if page.evaluate("view") == "friends" else "#nick")).scroll_into_view_if_needed()
             filename = label + "-" + name + ".png"
             page.screenshot(path=str(output / filename))
             screenshots.append(filename)
@@ -193,8 +193,23 @@ def run_case(browser, output, width, height, dpr):
         wait_for_ui(page, "!activePoll")
         settle(page)
 
-    def button(action, run):
-        return page.locator('[data-room-appearance="' + action + '"][data-appearance-run="' + run + '"]')
+    def navigate(view):
+        page.locator('aside [data-view="' + view + '"]').click()
+        wait_for_ui(page, "view === '" + view + "' && !activePoll")
+        if view == "profile":
+            assert page.locator(".room-appearance, [data-room-appearance-root], [data-room-appearance]").count() == 0
+            assert page.locator(".profile-heading").is_visible()
+            assert page.locator("#wardrobe").count() == 1
+        else:
+            assert page.locator(".room-appearance").count() == 1
+
+    def exercise_internal_dialog(action, run):
+        # The profile page has no per-window editor. Exercise the retained
+        # internal protocol separately, without inserting any test controls.
+        page.evaluate("""([action, run]) => {
+            const row = roomAppearanceValue().sessions.find(item => item.runId === run);
+            showRoomAppearanceDialog(action, row.runId, row.appearanceSessionId, row.revision);
+        }""", [action, run])
 
     def card(run):
         return page.locator('[data-appearance-window="' + run + '"]')
@@ -202,22 +217,25 @@ def run_case(browser, output, width, height, dpr):
     try:
         page.goto(ORIGIN + "/#" + TOKEN)
         wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
-        page.locator('aside [data-view="profile"]').click()
-        wait_for_ui(page, "view === 'profile' && document.querySelector('.room-appearance')")
+        navigate("profile")
+        assert page.locator("[data-appearance-sharing]").count() == 2
         assert api.actions == [] and page.locator('[data-appearance-sharing]:checked').count() == 0
         assert page.locator('.profile-heading').is_visible()
-        check("independent-window-controls", screenshot=True)
+        check("simple-profile-with-per-session-consent", screenshot=True)
+        navigate("friends")
         page.locator('[data-act="refreshRoomAppearance"]').click()
         wait_for_ui(page, "!roomAppearanceSubmission && roomAppearanceLive()")
         assert api.job_counter == 0 and api.appearance["main"]["digest"] == MAIN
         check("refresh-has-no-launch-or-public-write")
 
         for run, skin, expected in ((RUN, SKIN, DIGEST), (RUN2, SKIN2, OTHER)):
-            button("select", run).click()
+            navigate("profile")
+            exercise_internal_dialog("select", run)
             page.locator('#roomAppearanceForm [name="skin"]').select_option(skin)
-            check("explicit-window-choice-" + run[-1:], dialog=True, screenshot=True)
+            check("internal-window-protocol-" + run[-1:], dialog=True, screenshot=True)
             page.locator('#roomAppearanceForm [type="submit"]').click()
             wait_for_ui(page, "!document.querySelector('#dialog').open && !roomAppearanceSubmission")
+            navigate("friends")
             assert "Ожидаем подтверждения скина" in card(run).inner_text()
             assert api.appearance["main"]["digest"] == MAIN and not api.skin_sharing_enabled
             check("accepted-command-is-not-game-ack-" + run[-1:], screenshot=True, focus='[data-appearance-window="' + run + '"]')
@@ -227,8 +245,10 @@ def run_case(browser, output, width, height, dpr):
             assert next(row for row in api.appearance["sessions"] if row["runId"] == run)["digest"] == expected
             check("controlled-game-ack-" + run[-1:])
 
+        navigate("profile")
         page.locator('[data-appearance-sharing][data-appearance-run="' + RUN + '"]').check()
         wait_for_ui(page, "!roomAppearanceSubmission && roomAppearanceValue()?.sessions[0].sharing === 'room'")
+        navigate("friends")
         assert "Передача ожидает подтверждения комнаты" in card(RUN).inner_text()
         assert not api.skin_sharing_enabled and api.appearance["sessions"][1]["sharing"] == "local"
         check("room-sharing-separate-from-public", screenshot=True, focus='[data-appearance-window="' + RUN + '"]')
@@ -242,7 +262,8 @@ def run_case(browser, output, width, height, dpr):
         assert api.appearance["main"]["digest"] == MAIN
         assert page.evaluate("state.model") == "classic"
         check("game-choice-keeps-main-and-other-window", screenshot=True, focus='[data-appearance-window="' + RUN + '"]')
-        button("make-main", RUN).click()
+        navigate("profile")
+        exercise_internal_dialog("make-main", RUN)
         assert "Публикация по нику выключена" in page.locator("#roomAppearanceForm").inner_text()
         check("explicit-main-promotion-opt-out", dialog=True, screenshot=True)
         page.locator('#roomAppearanceForm [type="submit"]').click()
@@ -251,7 +272,7 @@ def run_case(browser, output, width, height, dpr):
         assert not api.skin_sharing_enabled and api.appearance["sessions"][1]["model"] == "classic"
         check("promotion-preserves-other-window-and-privacy")
 
-        button("select", RUN2).click()
+        exercise_internal_dialog("select", RUN2)
         api.game_event(RUN2, digest=DIGEST)
         poll()
         assert page.locator('#roomAppearanceForm [type="submit"]').is_disabled()
@@ -259,7 +280,7 @@ def run_case(browser, output, width, height, dpr):
         page.locator("#dialogClose").click()
 
         api.defer_action = "roomAppearanceSelect"
-        button("select", RUN2).click()
+        exercise_internal_dialog("select", RUN2)
         page.locator('#roomAppearanceForm [name="skin"]').select_option(SKIN)
         page.locator('#roomAppearanceForm [type="submit"]').click()
         wait_for_ui(page, "roomAppearanceSubmission")
@@ -271,22 +292,22 @@ def run_case(browser, output, width, height, dpr):
         assert page.evaluate("view") == "friends" and not page.locator("#dialog").evaluate("el => el.open")
         assert page.locator('[data-room-appearance="select"]').count() == 0
         check("late-ack-keeps-navigation-and-friends-summary", screenshot=True)
-        page.locator('aside [data-view="profile"]').click()
-        wait_for_ui(page, "view === 'profile'")
 
         api.appearance["sessions"] = [api.appearance["sessions"][1], session(runId=RUN3, appearanceSessionId=SESSION3, digest=OTHER, model="slim")]
         refresh()
         assert card(RUN).count() == 0 and card(RUN2).count() == 1 and card(RUN3).count() == 1
         check("closed-window-replaced-by-new-session", screenshot=True)
 
+        navigate("profile")
         api.appearance["main"].update(publicSharingEnabled=True, revision="e" * 64)
         api.skin_sharing_enabled = True
         for locale in LOCALES:
             api.language = locale
             refresh()
-            assert page.locator("#roomAppearanceTitle").inner_text() == page.evaluate("BlockHarborI18n.text('Внешность игровых окон')")
+            assert page.locator("#roomAppearanceTitle").count() == 0
+            assert page.evaluate("BlockHarborI18n.text('Передавать скин участникам комнаты')") in page.locator("[data-room-skin-consent]").inner_text()
             assert page.locator("html").get_attribute("dir") == ("rtl" if locale == "ar" else "ltr")
-            button("make-main", RUN3).click()
+            exercise_internal_dialog("make-main", RUN3)
             assert page.locator('[data-appearance-public]').inner_text() == page.evaluate(
                 "BlockHarborI18n.text('Публикация по нику включена: выбранный основной скин будет доступен через публичный сервис.')")
             check("locale-" + locale, dialog=True, screenshot=locale in {"en", "de", "ar"})
@@ -318,7 +339,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     files = ("main.py", "ui/app.js", "ui/style.css", "ui/i18n-extra.js", "tools/smoke_room_appearance_ui.py", "tools/smoke_ui_browser.py")
-    report = {"format": "BlockHarborRoomAppearanceUI/1", "coverage": "Production UI/CSP with controlled local API; CSS/DPR emulation.",
+    report = {"format": "BlockHarborRoomAppearanceUI/1", "coverage": "Profile and Friends UI/CSP with controlled local API, retained internal dialog protocol, CSS/DPR emulation.",
               "liveSteam": "NOT_RUN", "gameMain": "NOT_RUN", "twoPC": "NOT_RUN", "nativeDPI": "NOT_RUN",
               "platform": sys.platform, "sourceHashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files}, "cases": []}
     try:

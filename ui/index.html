@@ -7,22 +7,21 @@
     <title>BlockHarbor</title>
     <link rel="icon" type="image/svg+xml" sizes="any" href="/icon.svg" />
     <link rel="stylesheet" href="/style.css" />
-    <link rel="stylesheet" href="/room-tcp.css" />
     <link rel="stylesheet" href="/experience.css" />
     <link rel="stylesheet" href="/build-care.css" />
-    <link rel="stylesheet" href="/mod-conflicts.css" />
     <link rel="stylesheet" href="/datapacks.css" />
     <link rel="stylesheet" href="/updates.css" />
     <link rel="stylesheet" href="/pack-hub.css" />
     <link rel="stylesheet" href="/catalog-ux.css" />
     <link rel="stylesheet" href="/download-progress.css" />
     <link rel="stylesheet" href="/desktop.css" />
+    <link rel="stylesheet" href="/selection.css" />
     <link rel="stylesheet" href="/play-activity.css" />
     <link rel="stylesheet" href="/rtl.css" />
   </head>
   <body>
     <div id="windowBar" popover="manual" hidden aria-label="Окно BlockHarbor" data-i18n-aria-label="Окно BlockHarbor">
-      <span class="window-caption"><svg class="brand-mark" shape-rendering="geometricPrecision" viewBox="0 0 48 48" aria-hidden="true"><defs><pattern id="brandFacesCaption" width="48" height="48" patternUnits="userSpaceOnUse"><path class="brand-face-left" d="M0 0H48V48H0Z"/><path class="brand-face-right" d="M24 0H48V48H24Z"/><path class="brand-face-top" d="M0 0H48V12.2857142857L24 26 0 12.2857142857Z"/></pattern></defs><path class="brand-silhouette" fill="url(#brandFacesCaption)" d="M24 2 45 14v20L24 46 3 34V14Z"/></svg><span data-product-name>BlockHarbor</span></span>
+      <span class="window-caption" aria-hidden="true"></span>
       <div class="window-controls">
         <button type="button" data-native-window="downloads" title="Открыть папку Загрузки" data-i18n-title="Открыть папку Загрузки" aria-label="Открыть папку Загрузки" data-i18n-aria-label="Открыть папку Загрузки"><i data-icon="folder"></i></button>
         <button type="button" data-native-window="minimize" title="Свернуть" data-i18n-title="Свернуть" aria-label="Свернуть" data-i18n-aria-label="Свернуть"><svg viewBox="0 0 16 16"><path d="M3 8h10" stroke="currentColor"/></svg></button>
@@ -31,27 +30,21 @@
       </div>
     </div>
     <aside>
-      <div class="brand">
-        <svg class="brand-mark" shape-rendering="geometricPrecision" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><defs><pattern id="brandFacesSidebar" width="48" height="48" patternUnits="userSpaceOnUse"><path class="brand-face-left" d="M0 0H48V48H0Z"/><path class="brand-face-right" d="M24 0H48V48H24Z"/><path class="brand-face-top" d="M0 0H48V12.2857142857L24 26 0 12.2857142857Z"/></pattern></defs><path class="brand-silhouette" fill="url(#brandFacesSidebar)" d="M24 2 45 14v20L24 46 3 34V14Z"/></svg>
-        <div data-product-name>BlockHarbor</div>
-      </div>
       <nav aria-label="Навигация" data-i18n-aria-label="Навигация">
         <button data-view="home" class="nav sel">
-          <i data-icon="home"></i><span data-i18n="Главная">Главная</span></button
-        ><button data-view="builds" class="nav">
-          <i data-icon="layers"></i><span data-i18n="Сборки">Сборки</span></button
-        ><button data-view="friends" class="nav">
-          <i data-icon="users"></i><span data-i18n="Друзья">Друзья</span></button
-        ><button data-view="profile" class="nav">
+          <i data-icon="home"></i><span data-i18n="Главная">Главная</span></button>
+        <button data-view="builds" class="nav">
+          <i data-icon="layers"></i><span data-i18n="Сборки">Сборки</span></button>
+        <button data-view="gallery" class="nav"><i data-icon="image"></i><span data-i18n="Скриншоты">Скриншоты</span></button>
+        <button data-view="profile" class="nav">
           <i data-icon="user"></i><span data-i18n="Профиль">Профиль</span>
         </button>
-        <button data-view="gallery" class="nav"><i data-icon="image"></i><span data-i18n="Скриншоты">Скриншоты</span></button>
       </nav>
       <div class="aside-bottom">
         <button class="nav" data-view="settings">
           <i data-icon="settings"></i><span data-i18n="Настройки">Настройки</span>
         </button>
-        <div class="appversion"><b></b> BlockHarbor <span data-app-version>3.0.0</span></div>
+        <div class="appversion" dir="ltr">V<span data-app-version>3.0.0</span></div>
       </div>
     </aside>
     <main>
@@ -60,23 +53,12 @@
           <span data-i18n="Лаунчер">Лаунчер</span><span class="slash">/</span
           ><strong id="crumb"><span data-i18n="Главная">Главная</span></strong>
         </div>
-        <div class="header-actions"><button class="icon-button batch-toggle" data-batch-open aria-label="Установка дополнений" data-i18n-aria-label="Установка дополнений" title="Установка дополнений" data-i18n-title="Установка дополнений" hidden><i data-icon="download"></i></button><span class="notification-anchor"><span id="notificationArrival" class="notification-arrival" role="status" aria-live="polite" aria-atomic="true" hidden></span><button class="icon-button notification-bell" data-experience="notifications" aria-label="История уведомлений" data-i18n-aria-label="История уведомлений" title="История уведомлений" data-i18n-title="История уведомлений"><i data-icon="bell"></i><span class="notification-dot" aria-hidden="true" hidden></span></button></span><button class="icon-button header-downloads" data-act="openDownloads" aria-label="Открыть папку Загрузки" data-i18n-aria-label="Открыть папку Загрузки" title="Открыть папку Загрузки" data-i18n-title="Открыть папку Загрузки"><i data-icon="folder"></i></button>
+        <div class="header-actions"><span class="notification-anchor"><span id="connectionState" role="status" hidden><span class="connection-message"><span data-i18n="Восстанавливаем связь с приложением…">Восстанавливаем связь с приложением…</span></span><button type="button" class="btn" data-act="reconnect"><span data-i18n="Повторить">Повторить</span></button></span><span id="notificationArrival" class="notification-arrival" role="status" aria-live="polite" aria-atomic="true" hidden></span><button class="icon-button notification-bell" data-experience="notifications" aria-label="История уведомлений" data-i18n-aria-label="История уведомлений" title="История уведомлений" data-i18n-title="История уведомлений"><i data-icon="bell"></i><span class="notification-dot" aria-hidden="true" hidden></span></button></span><button class="icon-button header-downloads" data-act="openDownloads" aria-label="Открыть папку Загрузки" data-i18n-aria-label="Открыть папку Загрузки" title="Открыть папку Загрузки" data-i18n-title="Открыть папку Загрузки"><i data-icon="folder"></i></button>
         <button id="accountChip" class="account-chip" data-view="profile">
           <i data-icon="user"></i><span id="topUser"><span data-i18n="Мой профиль">Мой профиль</span></span>
         </button>
         </div>
       </header>
-      <div id="connectionState" role="status" hidden><p><span data-i18n="Восстанавливаем связь с приложением…">Восстанавливаем связь с приложением…</span></p><button type="button" class="btn" data-act="reconnect"><span data-i18n="Повторить">Повторить</span></button></div>
-      <div id="gameExit" hidden>
-        <span id="gameExitMessage" role="status" aria-live="polite"></span><button class="btn" data-experience="showBuildErrors"><span data-i18n="Ошибки сборки">Ошибки сборки</span></button>
-        <button
-          class="icon-button"
-          data-act="dismissExit"
-          aria-label="Скрыть сообщение о завершении игры" data-i18n-aria-label="Скрыть сообщение о завершении игры"
-        >
-          <i data-icon="close"></i>
-        </button>
-      </div>
       <section id="view" aria-label="Содержимое" data-i18n-aria-label="Содержимое"></section>
     </main>
     <div
@@ -87,12 +69,27 @@
       hidden
     ></div>
     <section id="downloadProgress" popover="manual" aria-label="Текущая загрузка" data-i18n-aria-label="Текущая загрузка" hidden>
-      <div class="download-progress-heading"><strong data-download-title></strong><strong data-download-percent aria-live="off"></strong></div>
-      <p class="download-progress-message" data-download-message role="status" aria-live="polite"></p>
-      <progress max="1" aria-label="Загрузка файлов" data-i18n-aria-label="Загрузка файлов"></progress>
-      <p class="download-progress-metric" data-download-metric hidden></p>
-      <p class="download-progress-summary" data-download-summary hidden></p>
-      <div class="download-progress-actions"><button type="button" class="btn" data-download-details hidden><span data-i18n="Подробнее">Подробнее</span></button><button type="button" class="btn" data-download-cancel><span data-i18n="Отменить загрузку">Отменить загрузку</span></button></div>
+      <button type="button" data-download-toggle aria-expanded="true" aria-controls="downloadProgressBody"></button>
+      <div id="downloadProgressBody">
+        <div class="download-progress-heading"><strong data-download-title></strong><strong data-download-percent aria-live="off"></strong></div>
+        <p class="download-progress-message" data-download-message role="status" aria-live="polite"></p>
+        <progress max="1" aria-label="Загрузка файлов" data-i18n-aria-label="Загрузка файлов" aria-describedby="downloadMetric downloadSummary"></progress>
+        <p id="downloadMetric" data-download-metric hidden></p>
+        <p id="downloadSummary" data-download-summary hidden></p>
+        <div class="download-progress-tools">
+          <div data-download-pages hidden>
+            <button type="button" data-download-prev aria-label="Предыдущая загрузка" data-i18n-aria-label="Предыдущая загрузка" title="Предыдущая загрузка" data-i18n-title="Предыдущая загрузка"></button>
+            <span data-download-count dir="ltr"></span>
+            <button type="button" data-download-next aria-label="Следующая загрузка" data-i18n-aria-label="Следующая загрузка" title="Следующая загрузка" data-i18n-title="Следующая загрузка"></button>
+          </div>
+          <div class="download-progress-actions">
+            <button type="button" data-download-details hidden></button>
+            <button type="button" data-download-cancel hidden></button>
+            <button type="button" data-download-retry hidden><span data-i18n="Повторить">Повторить</span></button>
+            <button type="button" data-download-dismiss hidden aria-label="Закрыть" title="Закрыть" data-i18n-aria-label="Закрыть" data-i18n-title="Закрыть"></button>
+          </div>
+        </div>
+      </div>
     </section>
     <dialog id="dialog" aria-labelledby="dialogTitle">
       <div class="dialog-top">
@@ -119,13 +116,13 @@
     <script src="/window.js"></script>
     <script src="/catalog-filters.js"></script>
     <script src="/compatibility.js"></script>
-    <script src="/mod-conflicts.js"></script>
+    <script src="/selection.js"></script>
+    <script src="/build-title.js"></script>
     <script src="/catalog.js"></script>
     <script src="/batch-install.js"></script>
     <script src="/download-arrival.js"></script>
     <script src="/play-activity.js"></script>
     <script src="/room-capabilities.js"></script>
-    <script src="/room-tcp.js"></script>
     <script src="/app.js"></script>
     <script src="/download-progress.js"></script>
     <script src="/appearance.js"></script>

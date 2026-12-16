@@ -75,8 +75,11 @@ class RefinementAPI(FixtureAPI):
                                            for row in reversed(rows)]}] if rows else []}
         if action == "packVersions":
             return {"title": "Небольшая сборка", "description": "Короткое описание выпуска.",
-                    "versions": [{"id": "pack-release", "number": "1.0", "name": "1.0", "type": "release",
-                                  "minecraft": ["1.20.1"], "loaders": ["fabric"]}]}
+                    "versions": [
+                        {"id": "pack-beta", "number": "2.0", "name": "2.0", "type": "beta",
+                         "minecraft": ["1.21"], "loaders": ["neoforge"]},
+                        {"id": "pack-release", "number": "1.0", "name": "1.0", "type": "release",
+                         "minecraft": ["1.20.1"], "loaders": ["fabric"]}]}
         if action == "experienceGallery":
             return {"images": copy.deepcopy(self.images), "trash": copy.deepcopy(self.trash),
                     "total": len(self.images), "limit": 200}
@@ -132,7 +135,7 @@ class RefinementAPI(FixtureAPI):
     def action(self, data):
         action = data["action"]
         custom = {"play", "gameRunsFolder", "create", "deleteBuild", "restoreBuild", "purgeBuild", "careDeleteSnapshot",
-                  "packPreview", "packInstall", "experienceClearBuildErrors",
+                  "packPreview", "packInstall", "experienceClearBuildErrors", "exportBuildErrors",
                   "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots"}
         if action not in custom:
             return super().action(data)
@@ -143,6 +146,9 @@ class RefinementAPI(FixtureAPI):
         if action == "gameRunsFolder":
             assert any(row["id"] == data["id"] and row.get("extraGameFolders") for row in self.profiles)
             return {"ok": True}
+        if action == "exportBuildErrors":
+            assert data["id"] == self.active and self.build_error_rows[self.active]
+            return {"ok": True, "name": "BlockHarbor-build-errors.json"}
         if action == "experienceClearBuildErrors":
             assert data["id"] == self.active and type(data["throughId"]) is int
             if self.racing_build_error:
@@ -235,7 +241,12 @@ class RefinementAPI(FixtureAPI):
             if url.path == "/api/feature":
                 result = self.feature(query["action"][0], query)
             elif url.path == "/api/releases":
-                result = {"versions": ["1.20.1"], "allVersions": [{"id": "1.20.1", "type": "release"}]}
+                versions = ["1.20.1", *(f"1.{i}" for i in range(20, 0, -1))]
+                result = {"versions": versions, "allVersions": [
+                    {"id": "25w16a", "type": "snapshot"},
+                    *({"id": version, "type": "release"} for version in versions),
+                    *({"id": f"25w{i:02d}a", "type": "snapshot"} for i in range(15, 0, -1)),
+                    {"id": "b1.7.3", "type": "old_beta"}, {"id": "a1.2.6", "type": "old_alpha"}]}
             elif url.path == "/api/loaders":
                 result = {"version": query["version"][0],
                           "loaders": [{"id": name, "supported": True, "message": "Готово"}
@@ -651,6 +662,62 @@ def check_multiple_windows(page, api, output, width, case):
                                "separateFoldersAvailableAfterExit": True}
 
 
+def check_dialog_picker(page, selector, *, already_open=False):
+    control = page.locator(selector)
+    if not already_open:
+        control.click()
+    settle(page)
+    observed = control.evaluate("""el => {
+      const d = el.closest('dialog').getBoundingClientRect(), s = getComputedStyle(el, '::picker(select)');
+      const x = parseFloat(s.left), y = parseFloat(s.top), w = parseFloat(s.width), h = parseFloat(s.height);
+      const first = document.activeElement.getBoundingClientRect();
+      return {open: el.matches(':open'), width: w, height: h,
+        contained: x > d.left && x+w < d.right && y > d.top && y+h < d.bottom,
+        readable: w >= 180 && h >= Math.min(150, el.options.length * 34),
+        focused: first.left >= x-1 && first.right <= x+w+1 && first.top >= y-1 && first.bottom <= y+h+1,
+        inset: parseFloat(s.borderTopWidth) >= 5 && parseFloat(s.borderBottomWidth) >= 5};
+    }""")
+    assert all(observed.values()), (selector, observed)
+
+
+def check_build_version_list(page, api, output, label):
+    field = page.locator("#version")
+    assert page.locator('#allBuildVersions, #newForm input[type="checkbox"]').count() == 0
+    assert field.input_value() == "1.20.1"
+    assert field.locator("option").count() == 39
+    assert field.locator("optgroup").count() == 0
+    types = field.evaluate("el => Array.from(el.options, o => o.dataset.type)")
+    assert types == ["release"] * 21 + ["snapshot"] * 16 + ["old_beta", "old_alpha"]
+    for kind, name in (("release", "Релиз"), ("snapshot", "Снапшот"), ("old_beta", "Бета"), ("old_alpha", "Альфа")):
+        assert field.locator(f'option[data-type="{kind}"]').first.get_attribute("data-label") == name
+    if page.evaluate("CSS.supports('appearance', 'base-select') && CSS.supports('width', 'anchor-size(width)')"):
+        for selector in ("#version", "#loader"):
+            check_dialog_picker(page, selector)
+            margins = page.locator("#dialog").evaluate("""el => {
+                const r = el.getBoundingClientRect();
+                return [r.top, innerHeight - r.bottom, r.left, innerWidth - r.right];
+            }""")
+            top, bottom, left, right = margins
+            assert abs(top - bottom) <= 1 and abs(left - right) <= 1, (selector, margins)
+            if selector == "#version":
+                page.screenshot(path=str(output / f"{label}-new-build-versions.png"))
+            page.keyboard.press("Escape")
+            settle(page)
+    assert field.input_value() == "1.20.1"
+    before = len(api.requests)
+    for value in ("25w16a", "b1.7.3", "a1.2.6"):
+        field.select_option(value)
+        settle(page)
+        assert field.input_value() == value and page.locator("#buildSteamStatus").is_hidden()
+    page.locator('#newForm [data-act="versions"]').click()
+    settle(page)
+    assert field.input_value() == "a1.2.6"
+    assert not any(row["path"] == "/api/steam/compatibility" for row in api.requests[before:])
+    field.select_option("1.20.1")
+    settle(page)
+    assert page.locator("#buildSteamStatus").is_visible()
+
+
 def check_screens(page, api, output, width, height, case):
     check_multiple_windows(page, api, output, width, case)
     case["stage"] = "download-progress"
@@ -666,7 +733,9 @@ def check_screens(page, api, output, width, height, case):
     assert progress.locator("progress").evaluate("el => el.value === 25 && el.max === 100")
     assert "25%" in progress.locator("[data-download-metric]").inner_text()
     assert progress.locator("[data-download-details]").is_hidden(), "Pack progress still offers a downloads shortcut"
-    assert progress.locator("button:visible").count() == 1, "Only cancellation belongs in active pack download progress"
+    assert progress.locator("button:visible").count() == 2
+    assert progress.locator("[data-download-toggle]").is_visible() and progress.locator("[data-download-cancel]").is_visible()
+    assert progress.evaluate("el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'")
     assert page.locator("#notice").is_hidden()
     page.evaluate("modal('Ход установки', '<p>Проверяем постоянную панель загрузки.</p>')")
     settle(page)
@@ -676,7 +745,7 @@ def check_screens(page, api, output, width, height, case):
     assert abs(rect["x"] + rect["width"] / 2 - main["x"] - main["width"] / 2) <= 1, (rect, main)
     assert rect["x"] >= main["x"] + 17 and rect["width"] <= main["width"] - 35, (rect, main)
     assert abs(height - rect["y"] - rect["height"] - 12) <= 1, rect
-    assert abs(rect["width"] - min(480, main["width"] - 32)) <= 1 and rect["height"] <= 84, rect
+    assert abs(rect["width"] - min(480, main["width"] - 36)) <= 1 and rect["height"] <= 84, rect
     assert progress.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
     assert progress.locator("[data-download-cancel]").evaluate("""el => {
       const r=el.getBoundingClientRect();
@@ -728,7 +797,7 @@ def check_screens(page, api, output, width, height, case):
     page.locator("#mode").wait_for(state="visible")
     assert page.locator("#supportAmount").count() == 0
 
-    case["stage"] = "profile-friends"
+    case["stage"] = "profile-navigation"
     navigate(page, "profile", ".profile-panels")
     panels = page.locator(".profile-panels > .panel")
     assert panels.count() == 2
@@ -767,44 +836,11 @@ def check_screens(page, api, output, width, height, case):
     assert page.locator('[data-act="saveSettings"]').count() == 0
     check_layout(page)
     case["microsoftModeSelection"] = {"selectedMode": "prism", "persistedMode": "prism", "automaticallySaved": True, "profilePromotionAbsent": True}
-    navigate(page, "friends", ".friends-panels")
-    assert "Только по приглашению" not in page.locator(".friends-panels").inner_text()
-    assert page.locator('.friends-panels [data-act="checkSteam"]').count() == 0
-    steam_download = page.locator('.steam-actions a[href="https://store.steampowered.com/about/"]')
-    assert steam_download.is_visible() and steam_download.inner_text().strip() == "Скачать Steam"
-    for steam_state, expected in (
-        ({"supported": True, "installed": True, "canEnable": False}, "Компоненты Steam готовы в этой сборке."),
-        ({"supported": True, "installed": False, "canEnable": False}, "подготовит сетевые компоненты при следующем запуске"),
-        ({"supported": False, "installed": False, "canEnable": True}, "доступна поддержка Steam со сборкой Fabric"),
-        ({"supported": False, "installed": False, "canEnable": False, "message": ""}, "нет встроенной поддержки Steam"),
-    ):
-        api.steam_state = steam_state
-        page.evaluate("refresh()")
-        settle(page)
-        content = page.locator(".friends-panels").inner_text()
-        assert expected in content, content
-        assert "Esc → Открыть для сети" in content and "Для друзей Steam" in content
-        assert "Пригласить друзей" in content and "Shift + Tab" in content
-        assert "После повторного открытия мира понадобится новый адрес" in content
-        assert "готовится к выпуску" not in content and "Public Servers готовы" not in content
-        controls = page.locator(".steam-actions > button, .steam-actions > a")
-        assert [control.inner_text().strip() for control in controls.all()] == ["Открыть Steam", "Скачать Steam"], steam_state
-        assert controls.nth(0).get_attribute("data-act") == "openSteam"
-        assert controls.nth(1).get_attribute("href") == "https://store.steampowered.com/about/"
-        assert page.locator('.friends-panels [data-act="enableSteam"], .friends-panels [data-act="prepareSteam"], .friends-panels [data-act="steamBuild"], .friends-panels [data-act="create"], .friends-panels [data-act="importBuild"], .friends-panels [data-act="checkSteam"]').count() == 0
-    api.steam_state = {}
-    page.evaluate("refresh()")
-    settle(page)
-    case["steamActions"] = {"labels": ["Открыть Steam", "Скачать Steam"], "readinessStates": 4,
-                            "pairSpecificReadiness": True, "lanAndInviteGuidance": True,
-                            "liveSteamTested": False, "twoClientAcceptance": "NOT_RUN"}
-    cards = page.locator(".friends-panels > .panel:not(.friends-join)")
-    first, second = (cards.nth(i).bounding_box() for i in range(2))
-    assert abs(first["y"] - second["y"]) <= 1 and abs(first["height"] - second["height"]) <= 1, (first, second)
-    headings = [cards.nth(i).locator("h3").first.bounding_box() for i in range(2)]
-    assert abs(headings[0]["y"] - headings[1]["y"]) <= 1, headings
+    assert not page.locator('aside [data-view="friends"], [data-friend-root], .friends-panels').count()
+    page.evaluate("navigate('friends')")
+    assert page.evaluate("view") == "settings"
+    assert not page.locator("#steamAutoStart, #skinSharingEnabled, #reducedMotion").count()
     check_layout(page)
-    page.screenshot(path=str(output / f"{width}-friends.png"))
 
     case["stage"] = "screenshots"
     navigate(page, "gallery", ".gallery-delete")
@@ -905,8 +941,11 @@ def check_screens(page, api, output, width, height, case):
     page.evaluate("kind='errors';navigate('addons')")
     clear_errors = page.locator('[data-experience="clearBuildErrors"]')
     wait_for_ui(page, "document.querySelector('[data-experience=clearBuildErrors]')?.disabled === false")
-    case["errorActions"] = row_metrics(page.locator(".build-error-actions"), ":scope > button")
-    assert [row["text"] for row in case["errorActions"]] == ["Конфликты модов", "Проверить сборку", "Очистить"]
+    export_errors = page.locator('[data-experience="exportBuildErrors"]')
+    assert page.locator(".build-error-actions > button:visible").all_inner_texts() == ["Выгрузить", "Очистить"]
+    assert export_errors.is_visible() and export_errors.is_enabled()
+    assert clear_errors.is_visible() and clear_errors.is_enabled()
+    case["errorActions"] = [{"text": button.inner_text(), **button.bounding_box()} for button in (export_errors, clear_errors)]
     clear_errors.click()
     settle(page)
     last_action(api, "experienceClearBuildErrors", id="profile-a", throughId=1)
@@ -918,12 +957,16 @@ def check_screens(page, api, output, width, height, case):
     settle(page)
     last_action(api, "experienceClearBuildErrors", id="profile-a", throughId=3)
     assert clear_errors.is_disabled() and "Пока нет записанных ошибок." in page.locator("[data-error-list]").inner_text()
+    assert export_errors.is_hidden() and export_errors.is_disabled()
     assert len(api.build_error_rows["profile-b"]) == 1, "Clear affected another build"
     check_layout(page)
 
     case["stage"] = "backup-delete-and-notification-history"
-    page.evaluate("kind='worlds';navigate('addons')")
-    page.locator('[data-care="history"]').first.wait_for(state="visible")
+    # History is no longer an action on the per-world datapacks screen.
+    # Exercise retained backup data through the legacy view API separately.
+    assert page.locator('[data-kind="worlds"]').inner_text().strip() == "Датапаки"
+    assert not page.locator('[data-care="history"]').count()
+    page.evaluate("document.querySelector('#view').innerHTML=BuildCareUI.worlds(active())")
     page.locator('[data-care="history"]').first.click()
     delete_copy = page.locator('[data-care-delete-snapshot="copy-a"]')
     delete_copy.wait_for(state="visible")
@@ -1059,7 +1102,8 @@ def check_screens(page, api, output, width, height, case):
     assert page.locator("#newForm #loader option").evaluate_all("options => options.map(option => option.value)") == ["forge", "fabric", "neoforge", "quilt", "vanilla"]
     assert page.locator("#loaderStatus").get_attribute("data-state") == "supported"
     assert page.locator("[name=createBuildSubmit]").evaluate("el => el.form.id") == "newForm"
-    wait_for_ui(page, "document.querySelector('#buildSteamStatus')?.textContent.includes('недоступно')")
+    wait_for_ui(page, "document.querySelector('#buildSteamStatus')?.textContent.includes('пока не реализовано')")
+    check_build_version_list(page, api, output, width)
     case["createActions"] = row_metrics(page.locator("#newForm .new-build-actions"), ":scope > button")
     case["initialLoader"] = "forge"
     case["loaderOrder"] = ["forge", "fabric", "neoforge", "quilt", "vanilla"]
@@ -1092,6 +1136,10 @@ def check_screens(page, api, output, width, height, case):
     sharing_disabled(page, api)
     assert page.locator('.pack-search [name="q"]').get_attribute("placeholder") == "Название модпака"
     assert page.locator("[data-pack-project]").count() == 8
+    if page.evaluate("CSS.supports('appearance', 'base-select') && CSS.supports('width', 'anchor-size(width)')"):
+        for key in ("version", "loader", "category", "sort"):
+            check_dialog_picker(page, f'[data-pack-filter="{key}"]')
+            page.keyboard.press("Escape")
     pager = page.locator(".pack-pagination")
     pager_top = pager.bounding_box()["y"]
     case["packPagerPosition"] = pagination_position(page, "packs")
@@ -1105,28 +1153,35 @@ def check_screens(page, api, output, width, height, case):
     settle(page)
     assert abs(pager.bounding_box()["y"] - pager_top) <= 1, "Scrolling moved pack pagination"
     page.screenshot(path=str(output / f"{width}-pack-catalog.png"))
-    page.locator("[data-pack-project]").first.click()
-    page.locator("[data-pack-version]").wait_for(state="visible")
+    trigger = page.locator("[data-pack-project]").first
+    assert trigger.inner_text().strip() == "Установить"
+    trigger.click()
+    releases = page.locator(".pack-card").first.locator("[data-pack-version]")
+    releases.first.wait_for(state="visible")
+    assert releases.count() == 2
+    assert "NeoForge" in releases.first.inner_text() and "Бета" in releases.first.inner_text()
+    assert "Minecraft 1.20.1" in releases.last.inner_text() and "Fabric" in releases.last.inner_text()
+    assert page.locator('.pack-dialog[data-pack-view="catalog"] .pack-search').is_visible()
+    assert trigger.get_attribute("aria-expanded") == "true"
+    assert abs(pager.bounding_box()["y"] - pager_top) <= 1
+    assert not any(row["action"] in ("packPreview", "packInstall") for row in api.actions)
+    page.keyboard.press("Escape")
+    assert page.locator("#dialog").is_visible() and trigger.get_attribute("aria-expanded") == "false"
+    trigger.locator("svg").click()
+    releases.last.wait_for(state="visible")
     check_layout(page, dialog=True)
     case["headers"]["release"] = header_metrics(page)
+    page.screenshot(path=str(output / f"{width}-pack-releases.png"))
     page.set_viewport_size({"width": 640, "height": height})
     check_layout(page, dialog=True)
-    compact = header_metrics(page)
-    case["headers"]["release-640-initial"] = compact
-    # Both layouts are valid: controls may fit naturally, or remain reachable
-    # by scrolling the one-line header. Overflow itself is not a requirement.
-    header = page.locator("#dialog > .dialog-top")
-    header.evaluate("el => el.scrollLeft = el.scrollWidth")
-    settle(page)
     case["headers"]["release-640"] = header_metrics(page)
-    for selector in ("[data-pack-back]", "[data-pack-prepare]"):
-        button = page.locator("#dialogHeaderActions " + selector)
-        button.evaluate("el => { el.focus(); el.scrollIntoView({block:'nearest', inline:'nearest'}); }")
-        settle(page)
-        assert button.evaluate("""el => {const r = el.getBoundingClientRect();
-          return document.elementFromPoint(r.x + r.width/2, r.y + r.height/2)?.closest('button') === el;}"""), selector + " is not reachable in the compact header"
+    release = releases.last
+    release.scroll_into_view_if_needed()
+    assert release.evaluate("""el => { const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el;
+    }"""), "The selected inline release is not reachable at narrow widths"
     page.screenshot(path=str(output / f"{width}-header-640.png"))
-    page.locator("[data-pack-prepare]").click()
+    release.click()
     wait_for_ui(page, "state.job && state.job.busy")
     settle(page)
     last_action(api, "packPreview", project="pack-0", version="pack-release")

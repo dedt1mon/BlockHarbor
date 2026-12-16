@@ -16,7 +16,7 @@ E4STEAM_RUNTIME_FILES = frozenset({
 })
 STEAM_ROOM_DIRECTORY = "bundled/steam-room/windows-x64"
 STEAM_ROOM_RUNTIME_FILES = frozenset(STEAM_ROOM_DIRECTORY + "/" + name for name in (
-    "blockharbor-steam-room.exe", "steam_api64.dll", "steam_appid.txt", "steam-room-build.json",
+    "blockharbor-steam-room.exe", "blockharbor-steam-overlay.dll", "steam_api64.dll", "steam_appid.txt", "steam-room-build.json",
 ))
 
 

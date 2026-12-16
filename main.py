@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import socket
+import socketserver
 import sqlite3
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from launcher import (
     aliases,
     build_archive,
+    build_queue,
     builtin_mods,
     cards,
     catalog_batch,
@@ -56,6 +58,7 @@ from launcher import (
     skin_network,
     skins,
     steam_network,
+    steam_lan,
     staging,
     system_messages,
     uninstall,
@@ -74,7 +77,7 @@ from launcher.store import (
 from launcher.window import DesktopWindow
 from launcher.version import VERSION
 from launcher.build_care import BuildCare
-from launcher import build_errors
+from launcher import build_errors, missing_mods
 from launcher.diagnostics import SessionMetrics, analyze, report_text
 from launcher import run_composition_diagnostics
 from launcher.experience import Experience
@@ -97,12 +100,14 @@ STATIC = {
     "/app.js": "app.js",
     "/room-capabilities.js": "room-capabilities.js",
     "/room-tcp.js": "room-tcp.js",
+    "/friend-connect.js": "friend-connect.js",
     "/room-tcp.css": "room-tcp.css",
     "/catalog.js": "catalog.js",
     "/batch-install.js": "batch-install.js",
     "/compatibility.js": "compatibility.js",
-    "/mod-conflicts.js": "mod-conflicts.js",
-    "/mod-conflicts.css": "mod-conflicts.css",
+    "/selection.js": "selection.js",
+    "/selection.css": "selection.css",
+    "/build-title.js": "build-title.js",
     "/catalog-filters.js": "catalog-filters.js",
     "/style.css": "style.css",
     "/island.js": "island.js",
@@ -155,8 +160,9 @@ def launcher_html(payload):
     name = escape(product.profile().display_name)
     text = text.replace("<body>", '<body data-build-profile="development">')
     text = text.replace("<title>BlockHarbor</title>", "<title>" + name + "</title>")
-    text = text.replace("data-product-name>BlockHarbor<", "data-product-name>" + name + "<")
-    text = re.sub(r"(?<=data-app-version>)[^<]*", lambda _: escape(product.display_version(VERSION)), text)
+    # Keep the native window identity, but keep the navigation free of branding.
+    text = text.replace("<head>", '<head><meta name="blockharbor-build" content="' +
+                        escape(product.build_id()) + '">')
     return text.encode("utf-8")
 
 
@@ -164,10 +170,22 @@ ROOM_EXCHANGE_ACTIONS = frozenset({
     "roomExchangeRefresh", "roomExchangePreviewHost", "roomExchangeGrant", "roomExchangeRevoke",
     "roomExchangeGetOffer", "roomExchangeAccept", "roomExchangeReceive", "roomExchangeResume",
     "roomExchangeCancel", "roomExchangeSearch", "roomExchangePrepare",
+    "roomExchangeConnect", "roomExchangeInvite",
 })
 ROOM_JOIN_ACTIONS = frozenset({"roomJoinRefresh", "roomJoinGrant", "roomJoinRevoke", "roomJoinStart", "roomJoinCancel"})
 ROOM_APPEARANCE_ACTIONS = frozenset({"roomAppearanceRefresh", "roomAppearanceSelect", "roomAppearanceSharing", "roomAppearanceMakeMain"})
 ROOM_TCP_ACTIONS = frozenset({"roomTcpRefresh", "roomTcpGrant", "roomTcpRevoke", "roomTcpClose", "roomTcpConnect", "roomTcpDisconnect"})
+
+
+class StarterAlreadyPrepared(Exception):
+    """Another window committed the same deferred request."""
+
+
+def _steam_start_enabled(settings):
+    # Preserve explicit stable choices on upgrade. Default to a quiet start
+    # only on the packaged 3.0.0 Windows release or Development.
+    default = "1" if product.game_features_enabled() else "0"
+    return product.profile().development or settings.get("steamAutoStart", default) == "1"
 
 
 class App:
@@ -213,7 +231,8 @@ class App:
             from launcher import curseforge
             curseforge.capture_environment_key()
         fresh_data = not (Path(root) / "settings.sqlite3").exists()
-        self.store = WindowStore(root, recover=False)
+        coordinator = getattr(self, "coordinator", None)
+        self.store = WindowStore(root, recover=False, player_slot=coordinator.slot if coordinator else 1)
         privacy.consume_installer_preferences(self.store)
         localization.consume_installer_preferences(self.store)
         skin_network.initialize_identity(self.store)
@@ -231,16 +250,22 @@ class App:
         self.settings_save_lock = threading.RLock()
         self.settings_save_sessions = {}
         self.profile_autosave = profile_autosave.ProfileAutosave(self)
+        self.local_imports = missing_mods.LocalImports()
         self.catalog_lock = threading.Lock()
         self.catalog_search = catalog_search.SearchService(self.scope)
         self.jobs_lock = threading.Lock()
+        self.selection_lock = threading.RLock()
+        self.builds = build_queue.BuildQueue(self.later, self._publish_build)
         self.job = {"id": "", "busy": False, "message": "", "ok": True}
         self.catalog_scope = None
         self.last_seen = time.monotonic()
         self.child = None
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
-        self.run_snapshots = RunSnapshots(root) if product.room_features_enabled() else None
+        # Local execution still owns the per-process files, recovery and capture
+        # used by simultaneous players. Expose them to rooms only when enabled.
+        self.execution_snapshots = RunSnapshots(root) if product.local_execution_enabled() else None
+        self.run_snapshots = self.execution_snapshots if product.room_features_enabled() else None
         self.world_observations = WorldObservations(root) if self.run_snapshots is not None else None
         self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
         self.room_candidate_search = None  # A separate authority for an accepted remote target.
@@ -252,15 +277,16 @@ class App:
         self.snapshot_copies = None
         self.snapshot_preparation = None
         self.guest_preparations = None
-        if self.run_snapshots is not None:
+        if self.execution_snapshots is not None:
             from launcher import execution_lifecycle
+            self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
+        if self.run_snapshots is not None:
             from launcher.run_copy_recovery import SnapshotCopies
             from launcher.run_preparation import SnapshotPreparation
             from launcher.run_guest_preparation import GuestPreparations
             self.snapshot_copies = SnapshotCopies(self.store, busy=self._snapshot_preparation_busy)
             self.snapshot_preparation = SnapshotPreparation(self.store)
             self.guest_preparations = GuestPreparations(self.store)
-            self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
         self.game_started_at = {}
         self.process_lock = threading.Lock()
         self.game_exit = None
@@ -275,7 +301,8 @@ class App:
         self._execution_recovery_seen = frozenset()
         self._next_execution_recovery_check = 0.0
         self.shutdown = None
-        self.experience = Experience(self.store, running=self.profile_running)
+        self.experience = Experience(self.store, running=self.profile_running, coordinator=self.coordinator,
+                                     on_skin_choice=self.apply_player_skin)
         self.play_activity = PlayActivity(self.store)
         self.transfers = TransferManager(self.store.root, namespace=self.coordinator.namespace)
         self.care = BuildCare(self.store, self.transfers, on_clone=self._clone_details, owner=self.coordinator.owner, recover=False)
@@ -305,12 +332,27 @@ class App:
                 db.execute("REPLACE INTO settings VALUES ('starterComponentsPending', ?)", (pid,))
             db.execute("REPLACE INTO settings VALUES ('starterPending', '0')")
 
+    @contextmanager
+    def _publish_build(self, status):
+        with self.coordinator.operation(wait=True, timeout=10, status=status):
+            self.require_mutations_allowed()
+            pid = status.row["profileId"]
+            if pid:
+                if self.store.get("starterComponentsPending") != pid:
+                    raise StarterAlreadyPrepared()
+                self.require_profile_idle(pid)
+                profile = self.store.profile(pid)
+                if (profile["version"], profile["loader"]) != (status.row["version"], status.row["loader"]):
+                    raise ValueError("Настройки сборки изменились. Открой лаунчер заново.")
+            with self.selection_lock:
+                yield
+
     def start_starter_components_in_background(self):
         """One deferred attempt per desktop opening, with durable retry after failure."""
         def schedule():
             with self.lock:
                 pid = self.store.get("starterComponentsPending")
-                if not pid or self.job_snapshot()["busy"]:
+                if not pid:
                     return
                 profiles = {row["id"]: row for row in self.store.all()}
                 if pid not in profiles:
@@ -326,20 +368,23 @@ class App:
                 if self.profile_running(pid):
                     return
 
+                profile = profiles[pid]
+
                 def prepare(status):
-                    # A second window may have finished the same request while
-                    # this job waited for the shared game-files operation lock.
-                    if self.store.get("starterComponentsPending") != pid:
-                        return "Встроенные компоненты сборки готовы."
-                    profile = self.store.profile(pid)
-                    builtin_mods.prepare(self.store.root, self.store.folder(pid),
-                                         profile["version"], profile["loader"], status=status)
-                    with lifecycle.guard(), self.store.connection() as db:
-                        db.execute("DELETE FROM settings WHERE key='starterComponentsPending' AND value=?", (pid,))
+                    try:
+                        if self.store.get("starterComponentsPending") == pid:
+                            builtin_mods.prepare(self.store.root, self.store.folder(pid),
+                                                 profile["version"], profile["loader"], status=status)
+                            status.commit()
+                            with lifecycle.guard(), self.store.connection() as db:
+                                db.execute("DELETE FROM settings WHERE key='starterComponentsPending' AND value=?", (pid,))
+                    except StarterAlreadyPrepared:
+                        pass
                     return {"ok": True, "message": "Встроенные компоненты начальной сборки готовы.", "profileId": pid}
 
                 try:
-                    self.start_job(prepare, profile=pid, cancellable=True)
+                    self.require_mutations_allowed()
+                    self.builds.submit(profile["name"], profile["version"], profile["loader"], prepare, profile=pid)
                 except (ValueError, lifecycle.OperationCancelled):
                     pass  # Closing, updater handoff or another job can win startup.
         try:
@@ -348,15 +393,13 @@ class App:
             return None
 
     def start_steam(self):
-        # An earlier release started Steam unconditionally. Missing consent is
-        # deliberately off for both new installations and migrated settings.
-        if self.store.get("steamAutoStart", "0") != "1":
+        if not _steam_start_enabled(self.store):
             return
         try:
             friends.start_background()
         except OSError:
             with lifecycle.guard():
-                self.experience.notify("Не удалось запустить Steam автоматически. Открой его в разделе «Друзья».", "warning")
+                self.experience.notify("Не удалось запустить Steam автоматически. Открой Steam вручную.", "warning")
 
     def start_steam_in_background(self):
         # Registry/process discovery is optional startup work. Use the existing
@@ -382,7 +425,7 @@ class App:
         self.community.recover_staging()
         self.packs.recover_staging()
         staging.prune_abandoned(self.store.root, "catalog-")
-        if self.run_snapshots is not None:
+        if self.execution_snapshots is not None:
             from launcher import execution_lifecycle
             execution_lifecycle.prune(self.store.root, on_config_outcome=self._configuration_outcome)
         if self.snapshot_copies is not None:
@@ -480,6 +523,9 @@ class App:
             downloads = getattr(self, "downloads", None)
             if downloads:
                 cleanup(downloads.close)
+            for run in tuple(getattr(self, "launch_runs", {}).values()):
+                if run.get("steamLan"):
+                    cleanup(lambda: run["steamLan"].close(timeout=remaining(0.5)))
             room_exchange = getattr(self, "room_exchange", None)
             room_join = getattr(self, "room_join", None)
             room_appearance = getattr(self, "room_appearance", None)
@@ -597,7 +643,7 @@ class App:
                 db.execute("INSERT OR REPLACE INTO build_details(profile,description,group_name,color,cover) VALUES(?,?,?,?,?)", (destination, *row))
 
     def _can_update(self):
-        if self.closing.is_set() or self.transfers.active():
+        if self.closing.is_set() or self.transfers.active() or self.builds.busy():
             return False
         state = self.coordinator.snapshot()
         return (state["launcherCount"] <= 1 and not state["runningProfiles"] and not self.game_running()
@@ -650,14 +696,14 @@ class App:
         require_idle_files(self.store.folder(pid))
 
     def _require_execution_idle(self, pid=None):
-        if getattr(self, "run_snapshots", None) is not None:
+        if getattr(self, "execution_snapshots", None) is not None:
             from launcher import execution_lifecycle
             execution_lifecycle.require_idle(self.store.root, pid)
 
     def _execution_factory(self, prepared, run_id, profile_id, slot):
         # The implementation is exercised on both CI hosts; automatic product
         # use stays limited to reviewed built-in launch recipes on Windows x64.
-        if (self.run_snapshots is None or sys.platform != "win32"
+        if (self.execution_snapshots is None or sys.platform != "win32"
                 or platform.machine().lower() not in {"amd64", "x86_64"}
                 or sys.maxsize <= 2**32):
             return None
@@ -685,7 +731,13 @@ class App:
 
     def feature_action(self, action, params, *, read=False):
         self.scope.check()
+        if action == "experienceSaveSkin" and not read:
+            # This saves the player's choice. Publishing it to Minecraft
+            # folders is a separate, coalesced background operation.
+            return self.profile_autosave.add_to_wardrobe(params)
         service = next((item for item in self.features if action in item.ACTIONS), None)
+        if service is self.sharing and product.friends_paused():
+            raise ValueError("Обмен с друзьями временно отключён.")
         if service is self.community:
             features.require_community_sharing()
         reads = getattr(service, "READ_ACTIONS", {"updateState"} if service is self.updates else set())
@@ -693,7 +745,7 @@ class App:
         # responsive during downloads without acquiring the game-files lock.
         concurrent = {"diagnostics", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare",
                       "transferCancel", "transferClear", "updateCancelInstall", "updateAutomatic", "updateState", "experienceFavorite",
-                      "experiencePreferences", "experienceResetPreferences", "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
+                      "experiencePreferences", "experienceResetPreferences", "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors", "exportBuildErrors", "experienceDownloadScreenshot"}
         if read or action in reads | concurrent:
             return self._feature_action(action, params, read=read)
         with self.coordinator.operation():
@@ -717,7 +769,7 @@ class App:
         if read and action not in reads:
             raise ValueError("Это действие требует запроса на изменение.")
         # Downloads are independent of Minecraft and must remain cancellable.
-        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceResetPreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
+        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceResetPreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors", "exportBuildErrors", "experienceDownloadScreenshot"}
         if action in reads or action in {"packPreview", "shareCreate", "shareInvite", "shareInspect", "shareCompare"}:
             return service.handle(action, params)
         with self.lock:
@@ -767,10 +819,14 @@ class App:
         activity = self._activity_state(pid, profiles=profiles)
         job["playActivity"] = activity
         version, loader = (active["version"], active["loader"]) if active else ("", "")
-        supported = bool(active and e4steam.support(version, loader))
+        steam_info = e4steam.compatibility(version, loader)
+        supported = bool(active and steam_info["supported"])
+        via_lan = steam_info["reason"] == "steam-lan"
+        local_skin = bool(settings.get("mode", "local") == "local"
+                            and skin_network.vanilla_skin.supported(version, loader))
         content = s.content(pid) if active else {kind: [] for kind in KINDS}
         folder = s.folder(pid) if active else None
-        ready = supported and e4steam.installed(
+        ready = supported and not via_lan and e4steam.installed(
             folder, version, loader, sizes={row["size"] for row in content["mods"]}
         )
         managed = skin_sync.managed_files(folder, version, loader, content["mods"])
@@ -790,6 +846,9 @@ class App:
             "buildProfile": product.profile().name,
             "buildId": product.build_id(),
             "roomFeaturesEnabled": self.run_snapshots is not None,
+            "localExecutionEnabled": self.execution_snapshots is not None,
+            "gameLanEnabled": product.friends_paused() and steam_lan._platform(),
+            "privacyControls": not product.profile().development,
             **({"runSnapshots": self.run_snapshots.state(self.coordinator.active_runs())}
                if self.run_snapshots is not None else {}),
             **({"worldObservations": job["worldObservations"]} if "worldObservations" in job else {}),
@@ -806,7 +865,7 @@ class App:
             "capabilities": features.capabilities(),
             "experience": {"preferences": self.experience.preferences()},
             **{key: job[key] for key in ("notificationUnread", "notificationLatest")},
-            "steamAutoStart": settings.get("steamAutoStart", "0") == "1",
+            "steamAutoStart": _steam_start_enabled(settings),
             "skinSharingEnabled": privacy.skin_sharing_enabled(s),
             "uninstall": system_messages.translate_field(uninstall.availability(), "reason", language),
             "profiles": profiles,
@@ -815,18 +874,18 @@ class App:
             "playActivity": activity,
             "contents": content,
             "steam": {
-                **e4steam.release_info(version, loader),
+                **steam_info,
                 "supported": supported,
                 "version": version,
                 "loader": loader,
                 "canContinue": True,
-                "acknowledged": bool(active and active["steamNoticeAcknowledged"]),
+                "acknowledged": steam_info["acknowledged"] or bool(active and active["steamNoticeAcknowledged"]),
                 "message": system_messages.translate(
-                    e4steam.compatibility(version, loader)["message"] if active else "Сначала создай или выбери сборку.",
+                    steam_info["message"] if active else "Сначала создай или выбери сборку.",
                     language,
                 ),
                 "installed": ready,
-                "canEnable": loader == "vanilla" and e4steam.support(version, "fabric"),
+                "canEnable": not via_lan and loader == "vanilla" and e4steam.support(version, "fabric"),
                 "reason": system_messages.translate(
                     "" if supported else (
                         "Для Steam нужен загрузчик модов."
@@ -839,8 +898,8 @@ class App:
             "skinSharing": system_messages.translate_field(
                 skin_network.sharing_status(s, settings.get("nickname", "")), "message", language)
             if settings.get("mode", "local") == "local" else {"state": "official", "message": "", "canPlay": True, "recoverySaved": False},
-            "skinSupport": bool(aliases.skin_release(version, loader)),
-            "canUseFabricSkin": loader == "vanilla"
+            "skinSupport": local_skin or bool(aliases.skin_release(version, loader)),
+            "canUseFabricSkin": not local_skin and loader == "vanilla"
             and bool(aliases.skin_release(version, "fabric")),
             "realName": settings.get("realName", ""),
             "nickname": settings.get("nickname", ""),
@@ -946,8 +1005,8 @@ class App:
                 self.room_appearance.attach(run_id)
             if getattr(self, "room_tcp", None) is not None and not prism:
                 self.room_tcp.attach(run_id, process, self.coordinator.claims.get(run_id, {}).get("process"))
-            if self.run_snapshots is not None:
-                self.run_snapshots.attach(
+            if self.execution_snapshots is not None:
+                self.execution_snapshots.attach(
                     run_id, profile["id"], slot,
                     self.coordinator.claims.get(run_id, {}).get("process"),
                     supported=not prism,
@@ -961,10 +1020,30 @@ class App:
             if self.closing.is_set():
                 return
             if type(getattr(process, "pid", None)) is int:
+                if not prism:
+                    self.launch_runs[run_id]["javaPid"] = process.pid
                 self.metrics.start(profile["id"], process, run_id=run_id)
-            if process.poll() is None and not self.parked_for_game:
-                self.window.game_started()
-                self.parked_for_game = True
+            if process.poll() is None:
+                if steam_lan.eligible(profile.get("version"), profile.get("loader")):
+                    try:
+                        channel = getattr(process, "blockharbor_lan", None) if not prism else None
+                        appearance = getattr(channel, "skins", None)
+                        if appearance is not None:
+                            # Recheck at every new peer handoff. The user can
+                            # revoke sharing in another open launcher window.
+                            appearance.allow_exchange = lambda: privacy.skin_sharing_enabled(self.store)
+                        self.launch_runs[run_id]["steamLan"] = steam_lan.attach(
+                            self.coordinator, run_id, profile, localization.current(self.store), self.experience.notify,
+                            channel=channel,
+                            report=lambda *args: build_errors.record_steam(self.store, profile["id"], *args))
+                    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+                        pass  # Optional Steam discovery must never interrupt an already running JVM.
+                track = getattr(self.window, "track_game", None)
+                if callable(track):
+                    track(process)
+                if not self.parked_for_game:
+                    self.window.game_started()
+                    self.parked_for_game = True
 
     def _prism_waiting(self, run_id, process):
         with self.process_lock:
@@ -1010,14 +1089,20 @@ class App:
         self.metrics.finish((run or {}).get("profile", run_id), 0, run_id=run_id)
 
     def _game_finished(self, code, name, run_id=""):
+        check_missing = False
         run = self.launch_runs.pop(run_id, {})
+        if run.get("steamLan"):
+            run["steamLan"].close()
         pid = run.get("profile", run_id)
         slot = run.get("slot", 0)
         if pid:
             started = self.game_started_at.pop(run_id, None)
             if code and not self.closing.is_set():
                 try:
-                    build_errors.record_exit(self.store, pid, code, started, folder=run.get("folder"), slot=slot)
+                    check_missing = build_errors.record_exit(
+                        self.store, pid, code, started, folder=run.get("folder"), slot=slot,
+                        java_pid=run.get("javaPid"),
+                    )
                 except (OSError, ValueError, sqlite3.Error):
                     pass  # Always finish process cleanup even if the journal is unavailable.
             self.coordinator.release(run_id)
@@ -1027,14 +1112,15 @@ class App:
                 self.room_join.process_ended(run_id)
             if getattr(self, "room_tcp", None) is not None:
                 self.room_tcp.process_ended(run_id)
-            if self.run_snapshots is not None:
-                self.run_snapshots.discard(run_id)
+            if self.execution_snapshots is not None:
+                self.execution_snapshots.discard(run_id)
                 # Recovery performs bounded filesystem I/O in the normal
                 # operation worker, never while process_state holds its lock.
                 self.pending_execution_recovery = True
             self.metrics.finish(pid, code, run_id=run_id)
-            if slot == 0:
-                self.pending_world_backups.add(pid)
+            # Every window now uses the canonical saves directory. Maintenance
+            # waits for the entire build to be idle before taking a backup.
+            self.pending_world_backups.add(pid)
         if code:
             self.game_exit = {
                 "id": secrets.token_hex(6),
@@ -1043,6 +1129,8 @@ class App:
                 "slot": slot,
                 "message": f"Сборка «{name}» завершилась с кодом {code}. Подробности в разделе «Ошибки сборки».",
             }
+            if check_missing is True:
+                self.game_exit["checkMissing"] = True
             self.experience.notify(self.game_exit["message"], "error")
 
     def background_maintenance(self):
@@ -1057,7 +1145,7 @@ class App:
         if not self.lock.acquire(blocking=False):
             return
         try:
-            if self.run_snapshots is not None and not self.job_snapshot()["busy"]:
+            if self.execution_snapshots is not None and not self.job_snapshot()["busy"]:
                 now = time.monotonic()
                 if now >= self._next_execution_recovery_check:
                     self._next_execution_recovery_check = now + 5.0
@@ -1177,6 +1265,8 @@ class App:
         # the internal job_snapshot used by that installation guard.
         snapshot = self.job_snapshot()
         language = localization.current(self.store)
+        snapshot["builds"] = [system_messages.translate_field(row, "message", language)
+                              for row in self.builds.snapshot()]
         # Presentation only: internal status, history and arbitrary nested data
         # remain untouched, and a running operation follows language changes.
         if "message" in snapshot:
@@ -1242,6 +1332,8 @@ class App:
         if self.run_snapshots is not None:
             try:
                 snapshot["roomExchange"] = self.room_exchange_state()
+                if getattr(self.room_exchange, "worlds", None):
+                    snapshot["friendWorlds"] = self.room_exchange.world_state()
             except lifecycle.OperationCancelled:
                 raise
             except (OSError, ValueError, sqlite3.Error):
@@ -1818,7 +1910,7 @@ class App:
                 sources = LocalRoomSources(self.store, self.run_snapshots, self.world_observations,
                                            self.coordinator.active_runs)
                 self.room_exchange = RoomExchange(self.store, create_transport(), source_resolver=sources.resolve,
-                                                  busy=self._snapshot_preparation_busy)
+                                                  busy=self._snapshot_preparation_busy, discovery=True)
             return self.room_exchange
 
     def room_exchange_state(self):
@@ -1854,6 +1946,14 @@ class App:
 
     def room_appearance_state(self):
         return self.room_appearance_service().cached_state()
+
+    def apply_player_skin(self):
+        if self.room_appearance is not None:
+            try:
+                self.room_appearance.apply_player_skin(self.player_name())
+            except (OSError, ValueError, sqlite3.Error):
+                # The profile is saved locally even if the game stops.
+                pass
 
     def room_capabilities(self, profile):
         from launcher.room_capabilities import describe
@@ -1988,6 +2088,8 @@ class App:
             raise ValueError("Некорректный запрос обмена.")
         fields = {
             "roomExchangeRefresh": set(),
+            "roomExchangeConnect": {"peerId", "roomId", "revision"} | ({"approvalId"} if "approvalId" in params else set()),
+            "roomExchangeInvite": {"runId", "snapshotId", "peerId"},
             "roomExchangePreviewHost": {"runId", "snapshotId"},
             "roomExchangeGrant": {"previewId", "revision", "peerId", "contentIds"},
             "roomExchangeRevoke": {"offerId", "revision"},
@@ -2030,6 +2132,14 @@ class App:
         if action != "roomExchangeCancel":
             self.require_mutations_allowed()
         service = self.room_exchange_service()
+        if action == "roomExchangeConnect":
+            from launcher.room_connect import connect
+            return self.start_job(lambda status: connect(self, service, params, status), cancellable=True,
+                                  job_data={"kind": "friend-connect"})
+        if action == "roomExchangeInvite":
+            from launcher.room_connect import invite
+            item_id = invite(service, self.room_join_service(), params)
+            return {"roomExchange": self.room_exchange_state(), "itemId": item_id}
         if action == "roomExchangePreviewHost":
             from launcher.room_exchange import validate_preview
             return validate_preview(service.preview_host(params["runId"], params["snapshotId"]))
@@ -2415,7 +2525,7 @@ class App:
                         raise ValueError(
                             "Сборка изменилась во время сохранения. Открой профиль заново."
                         )
-                db.executemany("REPLACE INTO settings VALUES (?, ?)", values.items())
+                db.executemany("REPLACE INTO settings VALUES (?, ?)", store.player_items(values))
             store.remember(values)
             self.experience.sync_game_wardrobes()
             return "Успешно сохранено"
@@ -2459,9 +2569,10 @@ class App:
             def receipt(saved_revision, **extra):
                 fields = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled", "language")
                 saved = {key: self.store.get(key) for key in fields if key in p}
-                for key in ("steamAutoStart", "skinSharingEnabled"):
-                    if key in saved:
-                        saved[key] = saved[key] == "1"
+                if "steamAutoStart" in saved:
+                    saved["steamAutoStart"] = _steam_start_enabled(saved)
+                if "skinSharingEnabled" in saved:
+                    saved["skinSharingEnabled"] = privacy.skin_sharing_enabled(self.store)
                 return {"ok": True, "settingsRevision": saved_revision, "settings": saved, **extra}
 
             moment = time.monotonic()
@@ -2490,6 +2601,12 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "friendInviteRequest":
+            self.require_mutations_allowed()
+            if set(p) != {"peerId", "token"}:
+                raise ValueError("Некорректный запрос.")
+            self.room_exchange_service().ask_for_invite(p["peerId"], p["token"])
+            return {"ok": True}
         if action in ROOM_TCP_ACTIONS:
             return self.room_tcp_action(action, p)
         if action in ROOM_APPEARANCE_ACTIONS:
@@ -2664,7 +2781,10 @@ class App:
         # different build. Every filesystem mutation uses the shared operation lock.
         if action in {"select", "logout", "folder", "gameRunsFolder", "openSteam", "openDownloads", "saveSkin", "saveDiagnostics"}:
             return self._action(action, p)
-        with self.coordinator.operation():
+        if action in {"retryBuild", "dismissBuild"}:
+            self.require_mutations_allowed()
+            return self.builds.resolve(p.get("id"), retry=action == "retryBuild")
+        with self.coordinator.operation(wait=action == "create", timeout=2):
             return self._action(action, p)
 
     def _action(self, action, p):
@@ -2691,6 +2811,24 @@ class App:
                 self.care.before_change(profile["id"], "Изменение дальности в игре")
                 distances.apply(folder, profile["version"], p["expected"])
             return distances.preview(folder, profile["version"])
+        if action == "resolveLocalMods" and product.game_features_enabled():
+            if set(p) != {"id", "receipts"}:
+                raise ValueError("Некорректный запрос.")
+            return self.local_imports.start(self, p["id"], p["receipts"])
+        if action in ("missingMods", "installMissingMods"):
+            pid, event = p.get("id"), p.get("event")
+            expected = {"id", "event"} if action == "missingMods" else {"id", "event", "revision"}
+            failure = self.game_exit or {}
+            if (set(p) != expected or failure.get("id") != event or failure.get("profile") != pid
+                    or not failure.get("checkMissing") or not isinstance(pid, str)):
+                raise ValueError("Ошибка запуска уже не актуальна.")
+            self.require_profile_idle(pid)
+            if action == "missingMods":
+                return missing_mods.inspect(s, pid)
+            return self.start_job(
+                lambda status: missing_mods.install(self, pid, event, p["revision"], status),
+                profile=pid, job_data={"kind": "missing-mods", "profileId": pid}, cancellable=True,
+            )
         if action == "installModrinth":
             pid = p["id"]
             s.profile(pid)
@@ -2710,7 +2848,7 @@ class App:
                     transfer=self.transfers,
                     after_publish=lambda releases: [self.care.remember_project(pid, release, {"title": release.title, "description": release.description}) for release in releases],
                     on_progress=status.progress, review_request=request,
-                    publisher=self.care.publish_addons,
+                    publisher=self.care.publish_addons, advisory=True,
                 ), profile=pid, job_data=catalog_batch.initial_snapshot(pid, selected), cancellable=True
             )
         if action == "create":
@@ -2729,21 +2867,23 @@ class App:
                     return {"ok": True, "message": "Создана отдельная тестовая сборка Cleanroom.", "profileId": result["id"]}
 
                 return self.start_job(create_cleanroom, cancellable=True)
+            steam_notice = allow_without_steam and not e4steam.support(version, loader)
             if builtin_mods.supported(version, loader):
+                selected = s.get("active")
 
                 def create_with_components(status):
                     def prepare(folder):
                         builtin_mods.prepare(s.root, folder, version, loader, status=status)
+                        status.commit()
 
-                    pid = s.create(name, version, loader, prepare=prepare)
-                    if allow_without_steam:
-                        e4steam.acknowledge_notice(s, pid, version, loader)
+                    # Late completions must not steal selection from another build.
+                    pid = s.create(name, version, loader, prepare=prepare, steam_notice=steam_notice,
+                                   activate=lambda: self.builds.last_requested == status.row["id"]
+                                   and s.get("active") == selected)
                     return {"ok": True, "message": "Сборка создана. Встроенные компоненты готовы.", "profileId": pid}
 
-                return self.start_job(create_with_components, cancellable=True)
-            pid = s.create(name, version, loader)
-            if allow_without_steam:
-                e4steam.acknowledge_notice(s, pid, version, loader)
+                return self.builds.submit(name, version, loader, create_with_components)
+            pid = s.create(name, version, loader, steam_notice=steam_notice)
         elif action == "cleanroomCopy":
             from launcher import cleanroom
 
@@ -2796,31 +2936,17 @@ class App:
             s.move_profile(pid, restore=action == "restoreBuild")
             if action == "deleteBuild":
                 self.prism_launches.pop(pid, None)
+        elif action == "renameBuild":
+            if set(p) != {"id", "name", "expected"}:
+                raise ValueError("Некорректный запрос.")
+            return {"ok": True, "name": s.rename_profile(p["id"], p["name"], p["expected"])}
         elif action == "select":
-            s.profile(p["id"])
-            s.set("active", p["id"])
+            with self.selection_lock:
+                s.profile(p["id"])
+                s.set("active", p["id"])
         elif action == "remove":
-            if p["kind"] == "mods":
-                profile = s.profile(p["id"])
-                version, loader = profile["version"], profile["loader"]
-                if p["name"] in builtin_mods.managed_files(s.folder(p["id"]), version, loader):
-                    raise ValueError("Этот файл входит во встроенные компоненты выбранной сборки.")
-                if p["name"] == room_bridge.FILENAME and room_bridge.installed(s.folder(p["id"])):
-                    raise ValueError("Этот компонент передаёт лаунчеру состояние комнаты Steam.")
-                if skin_sync.managed_file(
-                    s.folder(p["id"]), version, loader, p["name"]
-                ):
-                    raise ValueError(
-                        "Этот файл нужен для передачи скинов участникам мира."
-                    )
-                if p["name"] in e4steam.protected_names(
-                    version, loader
-                ) and e4steam.installed(s.folder(p["id"]), version, loader):
-                    raise ValueError(
-                        "Этот файл входит в поддержку Steam выбранной сборки."
-                    )
-            self.care.before_change(p["id"], "Удаление дополнения " + p["name"])
-            s.remove(p["id"], p["kind"], p["name"])
+            self.require_profile_idle(p["id"])
+            return self.care.mutate(p["id"], p["kind"], [p["name"]], "remove", force=True)
         elif action == "saveNickname":
             nick = self.requested_nickname(p)
             s.set("nickname", nick)
@@ -2859,7 +2985,7 @@ class App:
                 if not 1024 <= memory <= 32768:
                     raise ValueError("Можно выделить от 1024 до 32768 МБ памяти.")
             changed_client = "clientId" in p and client_id != s.get("clientId")
-            steam_auto = p.get("steamAutoStart", s.get("steamAutoStart", "0") == "1")
+            steam_auto = p.get("steamAutoStart", _steam_start_enabled(s))
             if not isinstance(steam_auto, bool):
                 raise ValueError("Подтверди выбор автоматического запуска Steam.")
             skin_sharing = p.get("skinSharingEnabled", privacy.skin_sharing_enabled(s))
@@ -2872,6 +2998,12 @@ class App:
             # save must not publish its omitted local values over newer defaults
             # selected in another window.
             values = {key: value for key, value in normalized.items() if key in p}
+            # Ignore legacy flags without overwriting the previous preferences
+            # in case the player rolls back to a client with these controls.
+            if product.profile().development:
+                values.pop("steamAutoStart", None)
+            if privacy.fixed_shared_skins():
+                values.pop("skinSharingEnabled", None)
             if "language" in p:
                 values["language"] = localization.validate(p["language"])
             s.set_many(values)
@@ -3051,6 +3183,8 @@ class App:
                 raise ValueError("Запланировано обновление лаунчера. Отмени его в «Настройки → Загрузки и обновления» перед новым запуском игры.")
 
             pro = s.profile(p["id"])
+            if any(row["busy"] and row["profileId"] == pro["id"] for row in self.builds.snapshot()):
+                raise ValueError("Дождись завершения подготовки этой сборки.")
             guest_id = p.get("guestPreparationId")
             join_id = p.get("roomJoinId")
             join_service = self.room_join_service() if join_id is not None else None
@@ -3080,6 +3214,10 @@ class App:
             nick = ""
             if mode == "local":
                 nick = self.requested_nickname(p)
+                # Persist the accepted explicit choice now. A launch queued
+                # behind another window must never roll back a later edit.
+                if "nickname" in p and nick != s.get("nickname"):
+                    s.set("nickname", nick)
             # A queued launch keeps one identity even if another window logs
             # out, renames the account or changes the launch mode meanwhile.
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
@@ -3115,15 +3253,15 @@ class App:
                 if join_service is not None:
                     join_service.guard(join_id, guest_id, pro["id"])
                 source = s.folder(pro["id"]).resolve()
-                run_id = self.coordinator.claim(pro["id"], concurrent=True)
+                run_id = self.coordinator.claim(pro["id"], concurrent=True, share_worlds=True)
                 try:
                     slot = self.coordinator.run_slot(run_id)
                     if appearance_primary is not None:
-                        appearance_service.prepare_run(run_id, pro["id"], slot, appearance_primary)
+                        appearance_service.prepare_run(run_id, pro["id"], slot, appearance_primary, player_name=target)
                     if join_service is not None:
                         join_service.claimed(join_id, run_id, slot)
                     self.metrics.prepare(pro["id"], run_id=run_id)
-                    folder = game_runs.prepare(s.root, pro["id"], source, slot, status)
+                    folder = game_runs.prepare(s.root, pro["id"], source, slot, status, share_worlds=True)
                     with self.process_lock:
                         self.launch_runs[run_id] = {"profile": pro["id"], "folder": folder, "slot": slot}
                     return launch_claimed(status, run_id, folder, slot)
@@ -3142,8 +3280,8 @@ class App:
                                 self.room_tcp.discard(run_id)
                             self.launch_runs.pop(run_id, None)
                             self.coordinator.release(run_id)
-                            if self.run_snapshots is not None:
-                                self.run_snapshots.discard(run_id)
+                            if self.execution_snapshots is not None:
+                                self.execution_snapshots.discard(run_id)
                             self.metrics.finish(pro["id"], 0, run_id=run_id)
 
             def memory_for_launch():
@@ -3153,21 +3291,20 @@ class App:
             def launch_claimed(status, run_id, folder, slot):
                 if allow_without_steam:
                     e4steam.acknowledge_notice(s, pro["id"], pro["version"], pro["loader"])
-                if mode == "local":
-                    s.set("nickname", nick)
                 image = self.skin_path()
-                skin_network.prepare_player(
+                skin_result = skin_network.prepare_player(
                     s, folder, pro["version"], pro["loader"], target,
                     image if image.is_file() else None, s.get("model", "classic"),
                     mode=mode, status=status, notify=self.experience.notify,
                 )
-                if e4steam.ensure_if_supported(
+                omitted = builtin_mods.omitted(folder, pro["version"], pro["loader"])
+                if "steam" not in omitted and e4steam.ensure_if_supported(
                     folder,
                     pro["version"],
                     pro["loader"],
                     status,
                     cache_dir=s.root / "steam-mod-cache",
-                ):
+                ) and "bridge" not in omitted:
                     room_bridge.prepare(folder, pro["version"], pro["loader"])
                 def prepare_wardrobe(loader_version=None):
                     # Restore missing dependencies first. A swallowed optional
@@ -3220,7 +3357,7 @@ class App:
                     skin_network.enforce_privacy(s, folder)
                     if join_service is not None:
                         join_service.guard(join_id, guest_id, pro["id"])
-                if self.run_snapshots is not None:
+                if self.execution_snapshots is not None:
                     from launcher import run_shared_inputs
                     # One completed install choice feeds cosmetics, command
                     # construction and the capture of this actual slot folder.
@@ -3231,7 +3368,7 @@ class App:
                     loader_version = prepared.loader_version
                     launch_options = {
                         "prepared": prepared,
-                        "capture": lambda value: self.run_snapshots.capture(
+                        "capture": lambda value: self.execution_snapshots.capture(
                             run_id, pro["id"], slot, value,
                             **run_shared_inputs.capture_options(
                                 self.store, pro["id"], required_manifest=guest_manifest,
@@ -3242,6 +3379,7 @@ class App:
                     execution_factory = self._execution_factory(prepared, run_id, pro["id"], slot)
                     if execution_factory is not None:
                         launch_options["execution_factory"] = execution_factory
+                    if execution_factory is not None and self.run_snapshots is not None:
                         launch_options["observe_world"] = prepared.loader == "neoforge"
                         if prepared.loader == "vanilla":
                             try:
@@ -3259,7 +3397,9 @@ class App:
                                     and e4steam.installed(folder, pro["version"], pro["loader"]))
                         if eligible:
                             current_join = join_service or self.room_join_service()
-                            local_identity = current_join.exchange.transport.local_identity()
+                            from launcher.room_connect import host_identity
+                            local_identity = (current_join.exchange.transport.local_identity()
+                                              if join_service is not None else host_identity(current_join))
                             if local_identity is not None and current_join.capability["supported"]:
                                 if join_service is not None:
                                     local_identity = join_service.guard(join_id, guest_id, pro["id"])
@@ -3285,6 +3425,10 @@ class App:
                 prepare_wardrobe(loader_version)
                 memory = memory_for_launch()
                 if mode == "local":
+                    if isinstance(skin_result, dict):
+                        selected = skin_result.get("vanilla") or skin_result.get("lan_skin")
+                        if selected is not None:
+                            launch_options["vanilla_skin"] = selected
                     process = game.launch_local(
                         cache, folder, nick, memory_mb=memory, status=status,
                         before_start=before_game_start,
@@ -3312,7 +3456,7 @@ class App:
             if not folder.is_dir():
                 raise ValueError("Папки дополнительных окон появятся после повторного запуска сборки.")
             if sys.platform == "win32":
-                os.startfile(str(folder))
+                self.window.open_windows_folder(folder)
             else:
                 subprocess.Popen(
                     ["open" if sys.platform == "darwin" else "xdg-open", str(folder)],
@@ -3329,9 +3473,29 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     request_queue_size = 64
 
+    def server_bind(self):
+        # A numeric loopback origin never needs a reverse DNS lookup. An
+        # offline Windows resolver may otherwise stall startup for seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "BlockHarbor"
+    # Simple writes have fixed wire schemas. Account roles, external paths
+    # and options for other operations must never travel with these actions.
+    action_fields = {
+        **dict.fromkeys(("select", "folder", "gameRunsFolder", "deleteBuild", "purgeBuild", "restoreBuild"), {"id"}),
+        "create": {"name", "version", "loader", "allowWithoutSteam"},
+        "retryBuild": {"id"}, "dismissBuild": {"id"},
+        "resolveLocalMods": {"id", "receipts"},
+        "friendInviteRequest": {"peerId", "token"},
+        "settings": {"settingsSession", "settingsRevision", "mode", "memory", "clientId",
+                     "steamAutoStart", "skinSharingEnabled", "language"},
+        "saveNickname": {"nickname"},
+        "saveProfile": {"nickname", "realName", "model"},
+        "logout": set(),
+    }
 
     def log_message(self, *args):
         pass
@@ -3360,7 +3524,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.app
 
     def reply(
-        self, code, body, content="application/json; charset=utf-8", cache="no-store"
+        self, code, body, content="application/json; charset=utf-8", cache="no-store", *, skin_model=None
     ):
         # Only the dedicated error field of failed API responses is system
         # text. Never walk successful payloads, logs, metadata, or user fields.
@@ -3373,6 +3537,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
+        if skin_model in ("slim", "classic"):
+            self.send_header("X-BlockHarbor-Skin-Model", skin_model)
         self.security_headers()
         self.end_headers()
         self.wfile.write(body)
@@ -3423,6 +3589,26 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Некорректная длина запроса.")
         return int(values[0])
 
+    def request_target(self):
+        """Only unambiguous, origin-form requests from the desktop UI."""
+        try:
+            target = urlsplit(self.path)
+            if (not self.path.startswith("/") or target.netloc or target.scheme
+                    or "#" in self.path or "\\" in target.path or "//" in target.path
+                    or any(part in (".", "..") for part in target.path.split("/"))):
+                raise ValueError
+            if target.query:
+                # All API parameters are single-valued, including blank values
+                # and keys whose spelling was percent-encoded by the browser.
+                values = parse_qs(target.query, keep_blank_values=True, max_num_fields=64, errors="strict")
+                if any(not key or len(items) != 1 or "\x00" in key or "\x00" in items[0]
+                       for key, items in values.items()):
+                    raise ValueError
+            return target
+        except ValueError:
+            self.reply(400, {"error": "Некорректный запрос."})
+            return None
+
     def json_object(self, length):
         raw = self.rfile.read(length)
         if len(raw) != length:
@@ -3445,14 +3631,34 @@ class Handler(BaseHTTPRequestHandler):
                 invalid_number(value)
             return number
 
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
-                          parse_constant=invalid_number, parse_float=finite_number)
+        try:
+            data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                              parse_constant=invalid_number, parse_float=finite_number)
+        except (UnicodeError, RecursionError):
+            raise ValueError("Некорректный запрос.") from None
         if not isinstance(data, dict):
             raise ValueError("Ожидается объект запроса.")
+
+        def validate(value, depth=0):
+            if depth > 32:
+                raise ValueError("Некорректный запрос.")
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    validate(key, depth + 1)
+                    validate(child, depth + 1)
+            elif isinstance(value, list):
+                for child in value:
+                    validate(child, depth + 1)
+            elif isinstance(value, str) and re.search(r"[\x00\ud800-\udfff]", value):
+                raise ValueError("Некорректный запрос.")
+
+        validate(data)
         return data
 
     def do_GET(self):
-        u = urlsplit(self.path)
+        u = self.request_target()
+        if u is None:
+            return
         attachment = u.path.startswith("/api/build-download/")
         content_icon = u.path.startswith("/api/content-icon/")
         media_image = u.path.startswith("/api/media/")
@@ -3469,6 +3675,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, path.read_bytes(), "image/png", cache="private, max-age=31536000, immutable")
                 except (ValueError, OSError):
                     return self.reply(404, b"", "image/png")
+            if u.path == "/api/profile-receipt":
+                params = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+                return self.reply(200, self.app.profile_autosave.read_receipt(params))
             if u.path == "/api/feature":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 action = q.pop("action", "")
@@ -3707,7 +3916,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
     def do_POST(self):
-        if urlsplit(self.path).path == "/api/window":
+        u = self.request_target()
+        if u is None:
+            return
+        if u.path == "/api/window":
             if not self.trusted(False):
                 return
             try:
@@ -3715,6 +3927,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 1024:
                     raise ValueError("Некорректное событие окна.")
                 data = self.json_object(length)
+                if u.query or set(data) != {"token", "event", "page"}:
+                    raise ValueError("Некорректное событие окна.")
                 supplied = data.get("token")
                 if not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode(), self.app.token.encode()):
                     return self.reply(403, {"error": "Сессия окна недействительна."})
@@ -3725,8 +3939,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         error_target = None
         try:
-            u = urlsplit(self.path)
             length = self.body_length()
+            if u.path.startswith(("/api/build-import/", "/api/datapacks/")) and u.path.count("/") != 3:
+                raise ValueError("Некорректный запрос.")
             if u.path.startswith("/api/datapacks/"):
                 endpoint = u.path.rsplit("/", 1)[-1]
                 if endpoint not in {"preview", "install", "change", "discard"}:
@@ -3798,6 +4013,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 1024:
                     raise ValueError("Некорректный запрос выгрузки.")
                 data = self.json_object(length)
+                if (u.query or set(data) - {"id", "worlds", "loaderFiles", "saveToDownloads"}
+                        or any(type(value) is not bool for key, value in data.items() if key != "id")):
+                    raise ValueError("Некорректный запрос выгрузки.")
                 pid, worlds = data["id"], data.get("worlds") is True
                 archive = tempfile.TemporaryFile(dir=self.app.store.root)
                 loader_file_count = 0
@@ -3901,15 +4119,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 <= length <= 1024 * 1024:
                     raise ValueError("Файл скина превышает 1 МБ.")
                 parameters = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+                if set(parameters) - {"nickname", "realName", "model", "id", "fabric", "skinDestination",
+                                      "profileSession", "profileRevision"}:
+                    raise ValueError("Некорректный запрос.")
                 raw = self.rfile.read(length)
                 if len(raw) != length:
                     raise ValueError("Передача скина прервана.")
                 if u.path == "/api/skin-preview":
                     preview = io.BytesIO()
+                    detected = skins.detect_skin_model(raw)
                     skins.skin_preview(raw, parameters.get("model", "classic")).save(
                         preview, format="PNG"
                     )
-                    return self.reply(200, preview.getvalue(), "image/png")
+                    return self.reply(200, preview.getvalue(), "image/png", skin_model=detected)
                 if parameters.get("skinDestination") == "profile":
                     revision = parameters.get("profileRevision")
                     if revision is not None:
@@ -3979,29 +4201,36 @@ class Handler(BaseHTTPRequestHandler):
                             self.app.require_profile_idle(q["id"])
                             if q.get("check") != "1":
                                 error_target = (q["id"], "Добавление файла " + q["name"])
-                            inspection = modrinth.manual_check(
-                                self.app.store, q["id"], q["kind"], q["name"], tmp
-                            )
                             if q.get("check") == "1":
-                                return self.reply(200, inspection)
-                            if inspection["blocked"]:
-                                raise ValueError(" ".join(inspection["conflicts"][:3]))
-                            if any(not row["installed"] for row in inspection["required"]):
-                                raise ValueError("Моду нужны дополнительные файлы. Добавь его через подбор зависимостей.")
+                                return self.reply(200, modrinth.manual_check(
+                                    self.app.store, q["id"], q["kind"], q["name"], tmp
+                                ))
                             self.app.care.before_change(q["id"], "Добавление файла " + q["name"])
                             self.app.store.import_file(
-                                q["id"], q["kind"], q["name"], tmp
+                                q["id"], q["kind"], q["name"], tmp, allow_loader_mismatch=True
                             )
-                            return self.reply(
-                                200, {"ok": True, "warnings": inspection["warnings"]}
-                            )
+                            if q["kind"] == "mods" and product.game_features_enabled():
+                                pid, name = q["id"], q["name"]
+                                file = self.app.store.content_folder(pid, "mods") / name
+                                token = self.app.local_imports.remember(pid, name, modrinth.file_stamp(file))
+                                if operation == "batch":
+                                    return self.reply(200, {"ok": True, "receipt": token})
+                                job = self.app.local_imports.start(self.app, pid, [token])
+                                return self.reply(200, {"ok": True, **job})
+                            return self.reply(200, {"ok": True})
                 return self.reply(200, {"ok": True})
-            if u.path != "/api/action" or not 1 <= length <= 2 * 1024 * 1024:
+            if u.path != "/api/action" or u.query or not 1 <= length <= 2 * 1024 * 1024:
                 raise ValueError("Некорректный запрос.")
             data = self.json_object(length)
             action = data.pop("action", None)
             if not isinstance(action, str) or not action:
                 raise ValueError("Неизвестная операция.")
+            if action in self.action_fields and data.keys() - self.action_fields[action]:
+                raise ValueError("Некорректный запрос.")
+            if action == "settings" and "memory" in data and data["memory"] != "auto":
+                value = data["memory"]
+                if type(value) not in (int, str) or not re.fullmatch(r"[0-9]{1,5}", str(value)):
+                    raise ValueError("Можно выделить от 1024 до 32768 МБ памяти.")
             if action == "fitWindow":
                 attached = self.app.window.adjust(data.get("marker"))
                 return self.reply(200, {"attached": attached, "customChrome": getattr(self.app.window, "custom_chrome", False)})

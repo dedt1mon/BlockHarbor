@@ -369,11 +369,11 @@ def _any_match(version, bounds):
     return True if True in states else None if None in states else False
 
 
-def local_report(profile, existing, additions):
+def local_report(profile, existing, additions, *, strict_versions=False):
     """Check only relations involving incoming files, including installed reverse rules."""
     mods = {name: _metadata(path, file_stamp(path), profile["loader"])
             for name, path in [*existing.items(), *additions.items()]}
-    return _evaluate_report(profile, existing, additions, mods)
+    return _evaluate_report(profile, existing, additions, mods, strict_versions=strict_versions)
 
 
 def _finish_report(result):
@@ -383,7 +383,7 @@ def _finish_report(result):
     return result
 
 
-def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain=False):
+def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain=False, strict_versions=False):
     """Evaluate an already read snapshot; an advisory may bound its work."""
     result = report()
     if explain:
@@ -575,14 +575,6 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                             reason_params={"file": name, "other": description, "id": key, "range": expr})
                 continue
             found = [f for f, _, v in matches if _any_match(v, bounds) is not False]
-            if relation == "required" and found and not any(_any_match(v, bounds) is True for _, _, v in matches):
-                result["warnings"].append(
-                    f"{name} требует {key} {expr}. Не удалось подтвердить соответствие версии по описанию файла."
-                )
-                finding("dependency-unverified", "unknown", result["warnings"][-1],
-                        "Проверь точную версию зависимого файла и требование автора. Каталог проверит версию Minecraft, загрузчик и зависимости выбранного выпуска; одно совпадение названия не подтверждает совместимость.",
-                        source=name, target=found[0], key=key, bounds=expr, confidence="unknown", search=key,
-                        reason_key="dependency-unverified", reason_params={"file": name, "id": key, "range": expr})
             if incoming and key != "minecraft":
                 group = "required" if relation == "required" else "optional"
                 result[group].append(
@@ -607,7 +599,7 @@ def _evaluate_report(profile, existing, additions, mods, *, budget=None, explain
                 and all(_any_match(v, bounds) is False for _, _, v in matches)
             ):
                 other = matches[0][0] or label
-                group = "conflicts" if key == "minecraft" else "warnings"
+                group = "conflicts" if key == "minecraft" or strict_versions else "warnings"
                 result[group].append(
                     f"{name} требует {key} {expr}. Выбрана версия {profile['version']}."
                     if key == "minecraft"

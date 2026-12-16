@@ -22,9 +22,11 @@ FORMAT = "BlockHarborSteamRoomVerification/1"
 DIRECTORY = "bundled/steam-room/windows-x64"
 EXE = "blockharbor-steam-room.exe"
 DLL = "steam_api64.dll"
+OVERLAY = "blockharbor-steam-overlay.dll"
 RECEIPT = "steam-room-build.json"
-FILES = {EXE, DLL, "steam_appid.txt"}
-SOURCES = {"tools/steam_room/steam_room.cpp", "tools/steam_room/wire.hpp", "tools/build_steam_room.py"}
+FILES = {EXE, DLL, OVERLAY, "steam_appid.txt"}
+SOURCES = {"tools/steam_room/steam_room.cpp", "tools/steam_room/wire.hpp",
+           "tools/steam_room/overlay.cpp", "tools/build_steam_room.py"}
 SDK_DLL = {"size": 319128, "sha256": "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d"}
 SDK_HEADER = {"size": 13091, "sha256": "2e936125192e54277657bc022688694c9e5ec40801d4e4fcdd939724b80d3670"}
 SDK_LINK = {"size": 369416, "sha256": "7b68c738457211a088bdcf583ca08a294b48345dbb59a8aa3c8c63f3646c894c"}
@@ -121,7 +123,7 @@ def validate_bundle(project=ROOT):
         raw = _bytes(folder / name, 16 * 1024**2)
         _require(len(raw) == record["size"] and hashlib.sha256(raw).hexdigest() == record["sha256"],
                  "Native runtime bytes changed: " + name)
-        if name in {EXE, DLL}:
+        if name in {EXE, DLL, OVERLAY}:
             _require(len(raw) >= 256 and raw[:2] == b"MZ", "Native Windows file is not PE")
             offset = struct.unpack_from("<I", raw, 0x3C)[0]
             _require(offset + 26 <= len(raw) and raw[offset:offset + 4] == b"PE\0\0"

@@ -44,8 +44,8 @@ def controlled_report_fixture(*, root=smoke.ROOT, commit=COMMIT, setup=None, por
                                   "taskkillExitCode": 0, "bootstrapExitCode": 1, "processHandleClosed": True,
                                   "exclusiveProbe": dict(probe)} for i, (label, version) in enumerate(smoke.RUNTIMES)]
     value["readiness"] = {name: {**probe, "filesProbed": 1, "activationLocks": 0} for name in smoke.UPGRADES}
-    state = {"profile": "stable", "version": "3.0.0", "buildId": commit, "roomFeaturesEnabled": True,
-             "runPhase": "M1a", "roomKeys": list(smoke.ROOM_KEYS), "capability": dict(smoke.IDLE_PROVIDER)}
+    state = {"profile": "stable", "version": "3.0.0", "buildId": commit, "roomFeaturesEnabled": False,
+             "localExecutionEnabled": True, "gameLanEnabled": True, "privacyControls": True}
     value["candidateStates"] = {name: copy.deepcopy(state) for name in ("candidate", "candidate-reopen", "candidate-return")}
     old = {"profiles": 2, "userFiles": 11, "semanticSha256": "1" * 64}
     new = {"profiles": 3, "userFiles": 16, "semanticSha256": "2" * 64}
@@ -233,14 +233,14 @@ class DataAndStateContracts(unittest.TestCase):
 
     def test_packaged_state_must_enable_features_without_initializing_steam(self):
         state = {"appVersion": "3.0.0", "appDisplayVersion": "3.0.0", "appDisplayName": "BlockHarbor",
-                 "buildProfile": "stable", "buildId": COMMIT, "roomFeaturesEnabled": True,
-                 "runSnapshots": {"phase": "M1a"}, **{key: {} for key in smoke.ROOM_KEYS}}
-        state["roomExchange"] = {"capability": dict(smoke.IDLE_PROVIDER), "rooms": [], "peers": []}
-        self.assertTrue(smoke.verify_candidate_state(state, COMMIT)["roomFeaturesEnabled"])
+                 "buildProfile": "stable", "buildId": COMMIT, "roomFeaturesEnabled": False,
+                 "localExecutionEnabled": True, "gameLanEnabled": True, "privacyControls": True}
+        self.assertTrue(smoke.verify_candidate_state(state, COMMIT)["gameLanEnabled"])
         changes = (lambda v: v.update(buildProfile="development"), lambda v: v.update(buildId="b" * 40),
-                   lambda v: v.update(roomFeaturesEnabled=1), lambda v: v.pop("roomTcp"),
-                   lambda v: v["roomExchange"]["capability"].update(available=True),
-                   lambda v: v["roomExchange"].update(peers=[{"id": "unrequested"}]))
+                   lambda v: v.update(roomFeaturesEnabled=True), lambda v: v.update(roomFeaturesEnabled=0),
+                   lambda v: v.update(roomTcp={}), lambda v: v.pop("privacyControls"),
+                   lambda v: v.update(localExecutionEnabled=False), lambda v: v.update(gameLanEnabled=1),
+                   lambda v: v.update(roomExchange={"peers": [{"id": "unrequested"}]}))
         for change in changes:
             value = copy.deepcopy(state)
             change(value)

@@ -163,6 +163,8 @@ class RoomJoins:
         for join_id in affected:
             self._finish(join_id, "disconnected", "process-ended")
         self.adapters.discard(run_id)
+        if getattr(self.exchange, "worlds", None):
+            self.exchange.observe_worlds(self.adapters.presence_reports())
 
     def appearance_host(self, context, header):
         """The server-observed GameProfile is authoritative for this Steam peer."""
@@ -720,6 +722,12 @@ class RoomJoins:
             while not self._stop.is_set():
                 try:
                     if time.monotonic() - last_rows >= 1:
+                        if self.capability["supported"] and getattr(self.exchange, "worlds", None):
+                            reports = self.adapters.presence_reports()
+                            if self.exchange.observe_worlds(reports):
+                                # The game itself selected Steam Friends and the native
+                                # client is already active. No grants or file sharing.
+                                self._submit(("discover",), self.exchange.refresh)
                         self._refresh_rows()
                         last_rows = time.monotonic()
                     with self._lock:

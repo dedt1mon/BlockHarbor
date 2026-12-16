@@ -16,7 +16,7 @@ class InterfaceThemeTests(unittest.TestCase):
     def test_existing_installation_defaults_keep_colors_and_accessibility(self):
         self.store.set_many({"uiScale": "110", "reducedMotion": "1", "checkUpdatesOnStart": "0"})
         self.assertEqual(self.experience.preferences(), {
-            "theme": "dark", "accent": "green", "themeColor": "#101516", "accentColor": "#c5f478",
+            "fontFamily": "", "theme": "dark", "accent": "green", "themeColor": "#101516", "accentColor": "#c5f478",
             "surfaceColor": None, "textColor": None,
             "scale": 110, "reducedMotion": True, "checkUpdatesOnStart": False,
         })
@@ -99,10 +99,56 @@ class InterfaceThemeTests(unittest.TestCase):
         self.assertEqual({key: values[key] for key in ("checkUpdatesOnStart", "steamAutoStart", "nickname", "ram")},
                          {"checkUpdatesOnStart": "0", "steamAutoStart": "1", "nickname": "KeepPlayer", "ram": "8192"})
         self.assertEqual(self.experience.preferences(), {
-            "theme": "dark", "accent": "green", "themeColor": "#101516", "surfaceColor": "#192021",
+            "fontFamily": "", "theme": "dark", "accent": "green", "themeColor": "#101516", "surfaceColor": "#192021",
             "accentColor": "#c5f478", "textColor": "#f1f3ec", "scale": 100,
             "reducedMotion": False, "checkUpdatesOnStart": False,
         })
+
+    def test_detail_colors_follow_theme_until_pinned_and_reset_independently(self):
+        base = {"scale": 100, "reducedMotion": False}
+        details = {"mainBackground": "#18172c", "panel": "#271c24", "mainText": "#FFE6F9",
+                   "activeLabel": "#322121", "primaryButton": "#93c942", "deleteButton": "#8d55af", "toggle": "#af82d9",
+                   "sidebar": "#112233", "activeTab": "#FEDCBA", "secondaryText": "#DDEEFF",
+                   "divider": "#345678", "button": "#524577", "input": "#312071",
+                   "scrollbar": "#778899", "progress": "#BCDEEF", "highlight": "#FDA243"}
+        self.store.set("uiTheme", "violet")
+        self.experience.handle("experiencePreferences", {**base, "detailColors": details})
+        self.experience.handle("experiencePreferences", {**base, "checkUpdatesOnStart": False})
+        saved = Experience(Store(self.store.root)).preferences()
+        self.assertEqual(saved["detailColors"], {key: value.lower() for key, value in details.items()})
+        self.assertIsNone(saved["surfaceColor"])
+        self.assertEqual(saved["theme"], "violet")
+        self.experience.handle("experiencePreferences", {**base, "detailColors": {"sidebar": "#112233"}})
+        self.assertEqual(self.experience.preferences()["detailColors"], {"sidebar": "#112233"})
+        self.experience.handle("experiencePreferences", {**base, "detailColors": {}})
+        self.assertNotIn("detailColors", self.experience.preferences())
+        self.experience.handle("experiencePreferences", {**base, "detailColors": details})
+        self.experience.handle("experienceResetPreferences", {})
+        self.assertNotIn("detailColors", self.experience.preferences())
+        self.assertFalse(self.experience.preferences()["checkUpdatesOnStart"])
+
+    def test_changing_and_resetting_selection_preserves_all_prior_theme_values(self):
+        base = {"scale": 100, "reducedMotion": False}
+        previous = {"themeColor": "#19152c", "surfaceColor": "#332156",
+                    "accentColor": "#d381ec", "textColor": "#fffefa"}
+        self.experience.handle("experiencePreferences", {**previous, **base, "detailColors": {"progress": "#fe2010"}})
+        for step in ({"progress": "#fe2010", "highlight": "#ff3355"}, {"progress": "#fe2010"}, {}):
+            self.experience.handle("experiencePreferences", {**base, "detailColors": step})
+            saved = Experience(Store(self.store.root)).preferences()
+            self.assertEqual({key: saved[key] for key in previous}, previous)
+            self.assertEqual(saved.get("detailColors", {}), step)
+
+    def test_only_known_detail_keys_and_hex_values_can_be_saved(self):
+        self.store.set("uiDetail:sidebar", "invalid")
+        before = self.experience.preferences()
+        self.assertNotIn("detailColors", before)
+        for details in (None, [], {"any": "#000000"}, {"progress": "#abc"},
+                        {"input": 1}, {"button": "#123456", "sidebar": "red;"}):
+            with self.subTest(details=details), self.assertRaises(ValueError):
+                self.experience.handle("experiencePreferences", {
+                    "detailColors": details, "scale": 120, "reducedMotion": True,
+                })
+            self.assertEqual(self.experience.preferences(), before)
 
     def test_invalid_saved_new_fields_preserve_automatic_legacy_appearance(self):
         self.store.set_many({"uiThemeColor": "#123456", "uiSurfaceColor": "not a color", "uiTextColor": "#fff"})

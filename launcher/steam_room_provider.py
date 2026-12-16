@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 
+from . import steam_invites
 from .room_transport import MAX_PEERS, STEAM_PROVIDER, STEAM_REASONS, StalePeer
 from .room_wire import MAX_FRAME
 
@@ -31,9 +32,11 @@ from .room_wire import MAX_FRAME
 _BUNDLED = Path(__file__).resolve().parents[1] / "bundled" / "steam-room" / "windows-x64"
 _EXECUTABLE = "blockharbor-steam-room.exe"
 _LIBRARY = "steam_api64.dll"
+_OVERLAY = "blockharbor-steam-overlay.dll"
 _RECEIPT = "steam-room-build.json"
-_FILES = {_EXECUTABLE, _LIBRARY, "steam_appid.txt"}
-_SOURCES = {"tools/steam_room/steam_room.cpp", "tools/steam_room/wire.hpp", "tools/build_steam_room.py"}
+_FILES = {_EXECUTABLE, _LIBRARY, _OVERLAY, "steam_appid.txt"}
+_SOURCES = {"tools/steam_room/steam_room.cpp", "tools/steam_room/wire.hpp",
+           "tools/steam_room/overlay.cpp", "tools/build_steam_room.py"}
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
 _SDK_HEADER = {"size": 13091, "sha256": "2e936125192e54277657bc022688694c9e5ec40801d4e4fcdd939724b80d3670"}
 _SDK_RUNTIME = {"size": 319128, "sha256": "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d"}
@@ -42,17 +45,64 @@ MAX_IPC = 70 * 1024
 MAX_QUEUED_BYTES = 1024 * 1024
 MAX_PEER_BYTES = 128 * 1024
 MAX_PENDING_SENDS = 32
+# The SDK helper drops a peer on overflow of its eight-slot packet queue.
+# Leave one slot for native handshake traffic, even in bursts of tiny frames.
+MAX_PEER_SENDS = 7
 START_SECONDS = 10
 CONTROL_SECONDS = 10
 REFRESH_SECONDS = 5
 _INIT, _REFRESH, _SEND, _CLOSE, _STOP = range(1, 6)
 _READY, _UP, _DOWN, _FRAME, _CREDIT, _REFRESHED = range(128, 134)
 _ERROR = 255
+_EXIT_STAGES = {64: "pipe-setup", 65: "pipe-isolation", 66: "single-instance",
+                67: "steam-init", 69: "steam-context", 70: "native-loop"}
+_FAILURE_DETAIL = re.compile(
+    r"(?:setup=(?:unsupported-platform|helper-missing)"
+    r"|event=(?:bundle-verification|process-create)"
+    r"|phase=(?:before|after)-ready event=(?:ready-timeout|ipc-start|refresh-queue|close-queue"
+    r"|native-error|read-eof|read-error|ipc-invalid|write-error|process-exit|control-timeout|credit-timeout"
+    r"|disconnected) exit=(?:running|unknown|0x[0-9A-F]{8}(?: \((?:" + "|".join(_EXIT_STAGES.values())
+    + r")\))?))(?: (?:winerror|errno)=[0-9]{1,10})?"
+)
+
+
+def safe_failure_detail(value):
+    """Accept only local event labels and numeric codes, even from a saved record."""
+    return value if type(value) is str and len(value) <= 180 and _FAILURE_DETAIL.fullmatch(value) else ""
 
 
 def _capability(reason=None):
     return {"available": reason is None, "provider": STEAM_PROVIDER,
             "reason": reason, "liveSteam": "NOT_RUN"}
+
+
+def _os_code(error):
+    # Paths, account names and SDK diagnostics must never enter an export.
+    for name in ("winerror", "errno"):
+        code = getattr(error, name, None)
+        if type(code) is int and 0 <= code <= 0xFFFFFFFF:
+            return f" {name}={code}"
+    return ""
+
+
+def _exit_status(process, *, drain=False):
+    # Capture the *unforced* status. On Windows the last pipe handle can
+    # close a little before the process handle becomes signalled.
+    try:
+        code = process.poll()
+        if code is None and drain:
+            code = process.wait(timeout=0.1)
+    except subprocess.TimeoutExpired:
+        return "running"
+    except OSError:
+        return "unknown"
+    if code is None:
+        return "running"
+    if type(code) is not int:
+        return "unknown"
+    stage = _EXIT_STAGES.get(code)
+    result = f"0x{code & 0xFFFFFFFF:08X}"
+    return result + (f" ({stage})" if stage else "")
 
 
 def _supported():
@@ -104,7 +154,7 @@ def _read(path, limit):
     return raw
 
 
-def inspect_bundle():
+def _inspect_bundle():
     """Verify the fixed packaged files immediately before their owned launch.
 
     This is package integrity, not a signature or an external SDK enrollment.
@@ -136,12 +186,15 @@ def inspect_bundle():
                 or key in {"redistributable_bin/win64/steam_api64.dll", "redistributable_bin/win64/steam_api64.lib"})):
             raise ValueError("Invalid SDK member identity")
         _file_record(value)
+    libraries = {}
     for name, record in receipt["files"].items():
         _file_record(record)
         limit = 16 * 1024 * 1024 if name == _EXECUTABLE else 4 * 1024 * 1024
         raw = _read(root / name, limit)
         if len(raw) != record["size"] or hashlib.sha256(raw).hexdigest() != record["sha256"]:
             raise ValueError("Native bundle bytes differ from their receipt")
+        if name in {_LIBRARY, _OVERLAY}:
+            libraries[name] = raw
         if name == "steam_appid.txt" and raw != b"480\n":
             raise ValueError("Unexpected native App ID")
     sdk_library = receipt["sdkFiles"].get("redistributable_bin/win64/steam_api64.dll")
@@ -150,7 +203,25 @@ def inspect_bundle():
             or "public/steam/isteamnetworkingmessages.h" not in receipt["sdkFiles"]
             or receipt["sdkFiles"].get("redistributable_bin/win64/steam_api64.lib") != _SDK_LINK):
         raise ValueError("Native runtime is not the recorded SDK redistributable")
-    return root / _EXECUTABLE
+    return root / _EXECUTABLE, libraries
+
+
+def inspect_bundle():
+    return _inspect_bundle()[0]
+
+
+def steam_environment(inherited):
+    """Make a child-only copy for the Development Steam helper or overlay."""
+    env = {k: v for k, v in inherited.items() if k.casefold() not in {"steamappid", "steamgameid"}}
+    env.update(SteamAppId="480", SteamGameId="480")
+    return env
+
+
+def overlay_libraries():
+    """Provide the exact two verified byte buffers for this launch only."""
+    if not _supported():
+        return {}
+    return _inspect_bundle()[1]
 
 
 def _file_record(value):
@@ -175,6 +246,29 @@ def _read_exact(stream, count):
             raise EOFError("Native room helper pipe closed")
         chunks.extend(raw)
     return bytes(chunks)
+
+
+def _frame_size(stream, *, starting):
+    # Some Steamworks builds write a diagnostic to stdout during InitEx.
+    # Only consume a short list of complete SDK lines *before* READY. Never
+    # resync within binary data or log the Steam ID/path from those lines.
+    for line in range(7):
+        raw = _read_exact(stream, 4)
+        size = struct.unpack("!I", raw)[0]
+        if 5 <= size <= MAX_IPC:
+            return size
+        if not starting or line == 6 or raw not in (b"[S_A", b"Stea", b"Sett"):
+            raise ValueError("Invalid native IPC length")
+        data = bytearray(raw)
+        while len(data) < 512 and data[-1] != 10:
+            data.extend(_read_exact(stream, 1))
+        if not data.endswith(b"\n") or not data.startswith((
+                b"[S_API] SteamAPI_Init(): ", b"SteamInternal_SetMinidumpSteamID:  Caching Steam ID:",
+                b"SteamInternal_SetMinidumpSteamID:  Setting Steam ID:", b"Setting breakpad minidump AppID = ")):
+            raise ValueError("Unexpected SDK startup output")
+        if any(ch < 32 or ch == 127 for ch in data[:-1].removesuffix(b"\r")):
+            raise ValueError("Invalid SDK startup output")
+    raise ValueError("Too many SDK startup lines")
 
 
 def _steam_id(value):
@@ -209,6 +303,7 @@ class _Attempt:
     generation: int = 0
     last_refresh: float = 0.0
     self_id: int | None = None
+    invites: steam_invites.SteamInvites | None = None
 
 
 class SteamRoomProvider:
@@ -221,10 +316,16 @@ class SteamRoomProvider:
         self._closed = False
         self._reason = ("unsupported-platform" if not _supported() else
                         "not-started" if (_BUNDLED / _RECEIPT).is_file() else "helper-missing")
+        self._failure_detail = "" if self._reason == "not-started" else "setup=" + self._reason
 
     def capability(self):
         with self._lock:
             return _capability(self._reason)
+
+    def failure_detail(self):
+        """Bounded local diagnostics, separate from the public capability."""
+        with self._lock:
+            return safe_failure_detail(self._failure_detail)
 
     def local_identity(self):
         """The current native READY identity; never browser supplied."""
@@ -248,25 +349,31 @@ class SteamRoomProvider:
                 if old is not None and self._current(old) and old.initialized:
                     return
                 self._attempt = None
+                self._failure_detail = ""
             if old is not None:
                 self._dispose(old)
             try:
                 executable = inspect_bundle()
-            except (OSError, ValueError, UnicodeError):
+            except (OSError, ValueError, UnicodeError) as error:
                 with self._lock:
                     self._reason = "integrity-error"
+                    self._failure_detail = "event=bundle-verification" + _os_code(error)
                 return
             with self._lock:
                 if self._closed:
                     return
             try:
-                process = subprocess.Popen([str(executable), "--room-exchange"], cwd=executable.parent,
+                # Only the verified Development helper uses this SDK identity.
+                # Never inherit an unrelated game ID from a parent process.
+                env = steam_environment(os.environ)
+                process = subprocess.Popen([str(executable), "--room-exchange"], cwd=executable.parent, env=env,
                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                            bufsize=0, close_fds=True,
                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            except OSError:
+            except OSError as error:
                 with self._lock:
                     self._reason = "initialization-failed"
+                    self._failure_detail = "event=process-create" + _os_code(error)
                 return
             attempt = _Attempt(process, receiver)
             with self._lock:
@@ -288,13 +395,29 @@ class SteamRoomProvider:
                 for thread in attempt.threads:
                     thread.start()
                 if not attempt.ready.wait(START_SECONDS):
-                    self._failed(attempt, "initialization-failed")
-            except Exception:
-                self._failed(attempt, "initialization-failed")
+                    self._failed(attempt, "initialization-failed", "ready-timeout")
+            except Exception as error:
+                self._failed(attempt, "initialization-failed", "ipc-start", error)
                 self._dispose(attempt)
                 raise
             if attempt.stop.is_set():
                 self._dispose(attempt)
+
+    def invite_api(self):
+        with self._lock:
+            active = self._attempt
+            return active.invites if active is not None and self._current(active) else None
+
+    def _invite_request(self, attempt, kind, body):
+        # The invitation state uses this same lock. Keep room control and
+        # data credits independent from optional, transient UI requests.
+        if (not self._current(attempt) or not attempt.initialized or attempt.request >= 2**32 - 1
+                or attempt.outgoing.qsize() >= 36):
+            return None
+        request = attempt.request + 1
+        attempt.outgoing.put_nowait(_envelope(kind, request, body))
+        attempt.request = request
+        return request
 
     def _control(self, attempt, kind, body=b""):
         with self._lock:
@@ -319,7 +442,7 @@ class SteamRoomProvider:
         try:
             self._control(attempt, _REFRESH)
         except (ValueError, queue.Full):
-            self._failed(attempt, "disconnected")
+            self._failed(attempt, "disconnected", "refresh-queue")
             return False
         return self.capability()["available"]
 
@@ -341,9 +464,10 @@ class SteamRoomProvider:
                 raise StalePeer("Steam peer connection generation changed")
             identity, row = found
             total = sum(item[2] for item in attempt.credits.values())
-            owned = sum(item[2] for item in attempt.credits.values() if item[:2] == (identity, row.generation))
+            owned = [item[2] for item in attempt.credits.values() if item[:2] == (identity, row.generation)]
             if (len(attempt.credits) >= MAX_PENDING_SENDS or total + len(raw) > MAX_QUEUED_BYTES
-                    or owned + len(raw) > MAX_PEER_BYTES or attempt.outgoing.qsize() >= 32):
+                    or len(owned) >= MAX_PEER_SENDS or sum(owned) + len(raw) > MAX_PEER_BYTES
+                    or attempt.outgoing.qsize() >= 32):
                 raise BufferError("Steam room carrier credit is full")
             if attempt.token >= 2**64 - 1:
                 raise StalePeer("Steam room carrier token exhausted")
@@ -376,7 +500,7 @@ class SteamRoomProvider:
                 failed = True
         attempt.receiver.disconnected(peer, "closed")
         if failed:
-            self._failed(attempt, "disconnected")
+            self._failed(attempt, "disconnected", "close-queue")
 
     def _event(self, attempt, kind, request, body):
         with self._lock:
@@ -394,9 +518,17 @@ class SteamRoomProvider:
                     raise ValueError("Unbound native READY")
                 attempt.self_id = _steam_id(struct.unpack("!Q", body[5:])[0])
                 del attempt.controls[request]
+                attempt.invites = steam_invites.SteamInvites(
+                    self._lock, attempt.self_id, lambda k, b: self._invite_request(attempt, k, b))
                 attempt.initialized = True
                 self._reason = None
+                self._failure_detail = ""
                 attempt.ready.set()
+                return
+            elif kind in steam_invites.EVENTS:
+                if not attempt.initialized or attempt.invites is None:
+                    raise ValueError("Steam invitation before initialization")
+                attempt.invites.receive(kind, request, body)
                 return
             elif kind == _REFRESHED:
                 if body or attempt.controls.get(request, (None,))[0] != _REFRESH or not attempt.initialized:
@@ -406,7 +538,7 @@ class SteamRoomProvider:
             elif request or not attempt.initialized:
                 raise ValueError("Unexpected native event identity")
         if kind == _ERROR:
-            self._failed(attempt, reason)
+            self._failed(attempt, reason, "native-error")
             return
         if kind == _UP:
             if len(body) < 19:
@@ -469,16 +601,16 @@ class SteamRoomProvider:
     def _read(self, attempt):
         try:
             while not attempt.stop.is_set():
-                size = struct.unpack("!I", _read_exact(attempt.process.stdout, 4))[0]
-                if not 5 <= size <= MAX_IPC:
-                    raise ValueError("Invalid native IPC length")
+                size = _frame_size(attempt.process.stdout, starting=not attempt.initialized)
                 raw = _read_exact(attempt.process.stdout, size)
                 kind, request = struct.unpack("!BI", raw[:5])
                 self._event(attempt, kind, request, raw[5:])
-        except (EOFError, OSError):
-            self._failed(attempt, "disconnected")
+        except EOFError:
+            self._failed(attempt, "disconnected", "read-eof")
+        except OSError as error:
+            self._failed(attempt, "disconnected", "read-error", error)
         except Exception:
-            self._failed(attempt, "integrity-error")
+            self._failed(attempt, "integrity-error", "ipc-invalid")
 
     def _write(self, attempt):
         try:
@@ -494,8 +626,10 @@ class SteamRoomProvider:
                         raise OSError("Native room helper pipe closed")
                     view = view[count:]
                 attempt.process.stdin.flush()
-        except (OSError, ValueError):
-            self._failed(attempt, "disconnected")
+        except (OSError, ValueError) as error:
+            # Preserve a final structured error already buffered on stdout.
+            if not attempt.stop.wait(0.2):
+                self._failed(attempt, "disconnected", "write-error", error)
 
     def _watch(self, attempt):
         while not attempt.stop.wait(0.1):
@@ -503,24 +637,34 @@ class SteamRoomProvider:
                 if not self._current(attempt):
                     return
                 now = time.monotonic()
-                expired = any(now - row[1] >= CONTROL_SECONDS for row in attempt.controls.values())
-                expired |= any(now - row[3] >= CONTROL_SECONDS for row in attempt.credits.values())
+                control_expired = any(now - row[1] >= CONTROL_SECONDS for row in attempt.controls.values())
+                credit_expired = any(now - row[3] >= CONTROL_SECONDS for row in attempt.credits.values())
                 refresh = attempt.initialized and now - attempt.last_refresh >= REFRESH_SECONDS
-            if expired or attempt.process.poll() is not None:
-                self._failed(attempt, "disconnected")
+            if attempt.process.poll() is not None:
+                if not attempt.stop.wait(0.2):
+                    self._failed(attempt, "disconnected", "process-exit")
+                return
+            if control_expired or credit_expired:
+                self._failed(attempt, "disconnected", "control-timeout" if control_expired else "credit-timeout")
                 return
             if refresh:
                 try:
                     self._control(attempt, _REFRESH)
                 except (ValueError, queue.Full):
-                    self._failed(attempt, "disconnected")
+                    self._failed(attempt, "disconnected", "refresh-queue")
                     return
 
-    def _failed(self, attempt, reason):
+    def _failed(self, attempt, reason, event="disconnected", error=None):
+        with self._lock:
+            if not self._current(attempt):
+                return
+        status = _exit_status(attempt.process, drain=event in {"native-error", "read-eof", "read-error"})
         with self._lock:
             if not self._current(attempt):
                 return
             self._reason = reason
+            phase = "after-ready" if attempt.initialized else "before-ready"
+            self._failure_detail = f"phase={phase} event={event} exit={status}" + _os_code(error)
             attempt.stop.set()
             attempt.ready.set()
             peers = tuple(attempt.peers.values())
@@ -531,7 +675,8 @@ class SteamRoomProvider:
         for row in peers:
             attempt.receiver.disconnected(row.handle, "unavailable")
         try:
-            attempt.process.terminate()
+            if attempt.process.poll() is None:
+                attempt.process.terminate()
         except OSError:
             pass
 

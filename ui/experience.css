@@ -102,6 +102,10 @@
   --selection-fill: color-mix(in srgb, var(--lime) 6.5%, var(--card));
   --selection-border: color-mix(in srgb, var(--lime) 28%, var(--line));
   --focus-ring: var(--lime);
+  /* The preview and the document-level overlay must share the same
+     highlight even when the card and workspace use opposite themes. */
+  --text-highlight: var(--default-highlight);
+  --highlight-ink: var(--default-highlight-ink);
   background: var(--bg);
 }
 /* Foregrounds follow the surface they are painted on. Main and panel colors
@@ -111,12 +115,12 @@
   .pack-card, .datapack-row, .datapack-warnings, .datapack-note, .datapack-dependencies,
   .build-import-file, .build-import-warnings p, .build-import-error,
   dialog, #notice, #gameExit, .update-problem, .appearance-popover, .welcome-panel,
-  .notification-arrival, .download-arrival, .play-activity__layout, .play-activity--unavailable p,
+  .notification-arrival, .download-arrival,
   .field, .build-picker select, .btn, .tag, .pill, .tile-icon, .installed-icon,
   .catalog-icon, .build-row .mini-icon, .build-remove, .gallery-icon, .transfer-icon,
   .appearance-color-close, .account-chip i, .icon-button:hover, .diagnostic-finding pre,
-  .notification-item.unread, .update-pending, .transfer-stage, .care-warnings, .batch-review,
-  .catalog-filter-chip, .catalog-dep-hit, .dependency-group, .batch-overview, .batch-item, .batch-actions,
+  .notification-item.unread, .update-pending, .transfer-stage, .care-warnings,
+  .catalog-filter-chip, .catalog-dep-hit, .dependency-group,
   .catalog-result:hover, .catalog-result[aria-current="true"], .catalog-mark[aria-pressed="true"],
   .catalog-choice[data-installed="true"] > .catalog-mark,
   .tabs button:hover, .tabs .on, .tabs [aria-selected="true"]) {
@@ -152,13 +156,24 @@
 :root[data-theme] .nav:not(.sel) { color: var(--muted); }
 :root[data-theme] .nav:not(.sel):hover { color: var(--text); }
 :root[data-theme] .account-chip { color: var(--text); }
-:root[data-theme] .account-chip i { background: var(--selection-fill); border-color: var(--selection-border); }
+:root[data-theme] .account-chip i { border-color: var(--nav-border); }
 :where(:root[data-theme]) .btn { background: var(--button-fill); border-color: var(--control-border); color: var(--text); }
 :where(:root[data-theme]) .btn:hover:not(:disabled) { background: var(--button-hover); border-color: var(--control-hover); }
-:where(:root[data-theme]) .btn.main { background: var(--accent-fill, var(--lime)); border-color: var(--accent-border, var(--accent-fill)); color: var(--ink); }
-:where(:root[data-theme]) .btn.main:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-border, var(--accent-hover)); }
-:root[data-theme] :is(.updater-auto-control input:checked, .care-switch input:checked + span,
-  .datapack-footer [data-datapack-action="install"]) { background: var(--accent-fill); border-color: var(--accent-border); }
+:root[data-theme] :is(.btn.main, .datapack-footer [data-datapack-action="install"]) {
+  background: var(--primary-fill);
+  border-color: var(--primary-border);
+  color: var(--primary-ink);
+}
+:root[data-theme] :is(.btn.main, .datapack-footer [data-datapack-action="install"]):hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+:root[data-theme] :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--toggle-fill); }
+:root[data-theme] :is(.updater-auto-control input:checked, .care-switch input:checked + span) {
+  background: var(--toggle-fill);
+  border-color: var(--toggle-border);
+}
+:root[data-theme] .updater-auto-control input:checked::before,
+:root[data-theme] .care-switch input:checked + span::after { background: var(--toggle-ink); }
 :where(:root[data-theme]) .btn.danger,
 :where(:root[data-theme]) .btn.remove-confirm { background: var(--danger-fill); border-color: var(--danger-border); color: var(--danger-text); }
 :where(:root[data-theme]) .btn.danger:hover:not(:disabled),
@@ -205,8 +220,8 @@
 :root[data-theme] :is(.transfer-info, .update-download-progress) progress { background: var(--line); }
 :root[data-theme] :is(.transfer-info, .update-download-progress) progress::-webkit-progress-bar,
 :root[data-theme] #downloadProgress progress::-webkit-progress-bar { background: var(--line); }
-:root[data-theme] :is(.care-warnings, .batch-review, .datapack-warnings) { border-color: var(--warning-border); background: var(--warning-fill); }
-:root[data-theme] :is(.batch-item-error.is-warning, .batch-item[data-status="needs_review"] .batch-item-status, .community-policy-status[data-mode="unverified"]) { color: var(--warning-text); }
+:root[data-theme] :is(.care-warnings, .datapack-warnings) { border-color: var(--warning-border); background: var(--warning-fill); }
+:root[data-theme] .community-policy-status[data-mode="unverified"] { color: var(--warning-text); }
 :root[data-theme] .dependency-group.soft-conflict { border-color: var(--warning-border); }
 :root[data-theme] .dependency-group.hard-conflict { border-color: var(--danger-border); color: var(--danger-text); }
 :root[data-theme] .catalog-filter-chip[data-state="include"] { border-color: var(--selection-border); background: var(--selection-fill); }
@@ -219,17 +234,18 @@
   background-image: linear-gradient(45deg, transparent 49%, var(--muted) 50%, var(--muted) 72%, transparent 73%), linear-gradient(135deg, transparent 27%, var(--muted) 28%, var(--muted) 50%, transparent 51%);
 }
 @supports (appearance: base-select) and selector(::picker(select)) {
+  :root[data-theme] :is(select.field, .build-picker select) { background-image: none; }
   :root[data-theme] select:open { border-color: var(--focus-ring); }
-  :root[data-theme] ::picker(select) { color: var(--text); background: var(--card); border-color: var(--control-border); scrollbar-color: var(--scrollbar-thumb) var(--card); }
-  :root[data-theme] select option:checked { color: var(--lime); background: var(--selection-fill); }
-  :root[data-theme] select option:hover,
+  :root[data-theme] ::picker(select) { color: var(--panel-text); }
+  :root[data-theme] select option:enabled:hover,
   :root[data-theme] select option:focus-visible { background: var(--card2); }
+  :root[data-theme] select option:checked { color: var(--selection-text); background: var(--selection-fill); }
 }
 /* Keep the original panorama and left gradient. Text can follow its picker
    without tinting or covering the illustration with the panel color. */
 :root[data-theme] .hero { border-color: var(--control-border); }
 :root[data-theme] .hero :is(h2, .eyebrow) { color: var(--hero-text); }
-:root[data-theme] .hero .tag,
+:root[data-theme] .hero .tag { background: transparent; color: var(--hero-text); }
 :root[data-theme] .hero .secondary { background: var(--hero-surface); border-color: var(--hero-border); color: var(--hero-text); }
 :root[data-theme] .hero .secondary:hover { background: var(--hero-hover); }
 :root[data-theme] .hero .eyebrow::before { background: var(--lime); }
@@ -258,12 +274,9 @@
 .memory-stepper > button:disabled { opacity: .35; cursor: default; }
 .memory-stepper > button > i { width: 14px; height: 14px; pointer-events: none; }
 .memory-stepper > [data-memory-step="1"] > i { transform: rotate(180deg); }
-.appearance-colors, .appearance-options, .appearance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; width: 100%; }
+.appearance-options, .appearance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; width: 100%; }
 .appearance-options { align-items: end; }
 .appearance-options > label { min-width: 0; }
-.appearance-options > .appearance-motion { min-height: var(--control-height); white-space: normal; line-height: 1.4; gap: 10px; }
-.appearance-motion > input { flex: 0 0 var(--checkbox-size); margin: 0; }
-.appearance-motion > span { min-width: 0; overflow-wrap: anywhere; }
 .appearance-actions { grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: stretch; }
 .appearance-actions > .btn { width: 100%; height: 100%; }
 .appearance-actions > .btn[hidden] { display: none; }
@@ -296,16 +309,72 @@
 .appearance-hue::-moz-range-thumb { width: 10px; height: 16px; border: 2px solid #fff; border-radius: 5px; background: transparent; box-shadow: 0 0 0 1px #0009; }
 .appearance-color-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; font-size: 10px; color: var(--muted); }
 @media (max-width: 480px) {
-  .appearance-colors, .appearance-options, .appearance-actions { grid-template-columns: minmax(0, 1fr); }
+  .appearance-actions { grid-template-columns: minmax(0, 1fr); }
 }
 @media (forced-colors: active) {
   .appearance-swatch-fill, .appearance-color-square, .appearance-hue { forced-color-adjust: none; }
   .appearance-popover { border-color: ButtonText; }
 }
-.steam-startup-setting .inline-check, .skin-sharing-setting { white-space: normal; align-items: flex-start; line-height: 1.55; }
-.steam-startup-setting input, .skin-sharing-setting > input { flex: 0 0 var(--checkbox-size); margin-top: 2px; }
-.steam-startup-setting > p { margin: 8px 0 0; }
-.steam-startup-setting legend { font-size: 13px; margin-bottom: 12px; font-weight: 600; }
+/* Size the controls from the actual card width at any display scaling. */
+.launch-settings, .appearance-settings { container-type: inline-size; }
+/* Eight tracks keep the profile selector anchored while direct sign-in
+   adds two controls. Language and memory then share the next row equally. */
+.launch-fields {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px 20px;
+}
+.launch-fields > * { grid-column: span 3; min-width: 0; }
+.launch-fields > .language-setting, .launch-fields > #authAction { grid-column: span 2; }
+.launch-fields > #advancedAuth:not([hidden]) ~ :is(.language-setting, .memory-setting) { grid-column: span 4; }
+.launch-fields #authAction .btn { width: 100%; padding: 4px 10px; }
+.launch-fields #mode, .launch-fields #clientId { font-size: 12px; }
+.launch-fields label, .appearance-options > label {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.launch-fields #languageSaveStatus { display: block; margin-top: 5px; }
+.launch-fields select, .appearance-options select { text-overflow: ellipsis; font-weight: 500; }
+.launch-fields select > button {
+  all: unset;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (width < 720px) {
+  .launch-fields #authAction .btn { font-size: 12px; padding-inline: 6px; }
+  .launch-fields #authAction .btn i { display: none; }
+}
+@container (width < 590px) {
+  .launch-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .launch-fields > *, .launch-fields > .language-setting, .launch-fields > #authAction,
+  .launch-fields > #advancedAuth:not([hidden]) ~ :is(.language-setting, .memory-setting) { grid-column: auto; }
+  .launch-fields:has(> #advancedAuth:not([hidden])) > label[for="mode"],
+  .launch-fields > #advancedAuth[hidden] ~ .memory-setting { grid-column: 1 / -1; }
+  .launch-fields > #advancedAuth, .launch-fields > #authAction { grid-column: 1 / -1; }
+}
+@container (490px <= width < 590px) {
+  .launch-fields:has(> #advancedAuth:not([hidden])) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .launch-fields > #advancedAuth { grid-column: span 4; }
+  .launch-fields > #authAction { grid-column: span 2; }
+  .launch-fields > #advancedAuth:not([hidden]) ~ :is(.language-setting, .memory-setting) { grid-column: span 3; }
+}
+@container (width < 510px) {
+  .appearance-settings .appearance-options { gap: 12px 16px; }
+}
+@container (width < 405px) {
+  .launch-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@container (width < 350px) {
+  .appearance-settings .appearance-options { grid-template-columns: minmax(0, 1fr); }
+}
 .settings-toolbar { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 24px; }
 .settings-toolbar > .settings-tabs { margin-bottom: 0; flex: 0 1 auto; min-width: 0; }
 .settings-uninstall { margin-left: auto; min-width: 0; }
@@ -349,9 +418,9 @@
 .game-panel-title > i { color: var(--lime); }
 .game-panel-title > i svg { width: 27px; height: 27px; }
 
-/* Destructive controls keep their subtle tinted fill and colored outline.
-   Their hue follows the palette without becoming a solid accent button. */
-:root :is(.btn.danger, .btn.remove-confirm, .icon-button.danger, .build-remove,
+/* All destructive actions share the same normal and hover colors.
+   Error notifications keep separate semantic colors. */
+:root[data-theme] :is(.btn.danger, .btn.remove-confirm, .icon-button.danger, .build-remove,
   .gallery-delete, .care-item-delete, .care-point-delete,
   [data-care="remove"], [data-experience="deleteSkin"], [data-experience="deleteSelectedScreenshots"],
   [data-experience="purgeScreenshots"], [data-datapack-action="remove"], [data-datapack-removal]) {
@@ -359,7 +428,7 @@
   background: var(--delete-fill);
   border: 1px solid var(--delete-border);
 }
-:root :is(.btn.danger, .btn.remove-confirm, .icon-button.danger, .build-remove,
+:root[data-theme] :is(.btn.danger, .btn.remove-confirm, .icon-button.danger, .build-remove,
   .gallery-delete, .care-item-delete, .care-point-delete,
   [data-care="remove"], [data-experience="deleteSkin"], [data-experience="deleteSelectedScreenshots"],
   [data-experience="purgeScreenshots"], [data-datapack-action="remove"], [data-datapack-removal]):hover:not(:disabled) {
@@ -374,3 +443,113 @@
   .game-panel-title { gap: 9px; }
   .game-panel-title > i svg { width: 23px; height: 23px; }
 }
+
+/* Per-object colors stay local. The title bar, warnings and primary actions
+   retain their own backgrounds and foreground contrast. */
+:root[data-theme] aside {
+  --side: var(--sidebar-fill);
+  --text: var(--sidebar-text);
+  --muted: var(--sidebar-muted);
+}
+:root[data-theme] aside .nav:not(.sel):hover { color: var(--panel-text); }
+:root[data-theme] aside .nav.sel,
+:root[data-theme] .tabs button:is(.on, [aria-selected="true"]),
+:root[data-theme] .account-chip i {
+  background: var(--nav-fill);
+  color: var(--nav-text);
+}
+/* Active rows share the navigation tint, while labels, controls and
+   user-assigned build colors retain their own foregrounds. */
+:root[data-theme] :is(.build-row.active, .gallery-card.selected, .datapack-world.selected,
+  .care-row:has(.care-select:checked), .catalog-result[aria-current="true"]) {
+  --selection-fill: var(--nav-fill);
+  --selection-border: var(--nav-border);
+  --text: var(--active-card-text);
+  --muted: var(--active-card-muted);
+  --lime: var(--nav-text);
+  color: var(--text);
+}
+:root[data-theme] .build-row.active .mini-icon { color: var(--build-accent, var(--nav-text)); }
+:root[data-theme] .appearance-color-close {
+  --button-fill: var(--regular-button-fill);
+  --button-hover: var(--regular-button-hover);
+  --muted: var(--regular-button-text);
+  --text: var(--regular-button-text);
+}
+:root[data-theme] .diagnostic-finding pre { --text: var(--code-ink); }
+
+:where(:root[data-theme]) :is(.field, .build-picker select) {
+  --control-fill: var(--input-fill);
+  --text: var(--input-text);
+  --muted: var(--input-muted);
+}
+:where(:root[data-theme]) :is(.memory-stepper, .search-field > i) { --muted: var(--input-muted); --text: var(--input-text); }
+:root[data-theme] select option { --text: var(--panel-text); color: var(--text); }
+:where(:root[data-theme]) .btn {
+  --button-fill: var(--regular-button-fill);
+  --button-hover: var(--regular-button-hover);
+  --text: var(--regular-button-text);
+}
+
+/* The launch card stays above the palette at every window width.
+   Choose the column count from the actual space in the palette. */
+#settingsPanel .settings-grid:has(> .appearance-settings) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.appearance-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(145px, (100% - 48px) / 4)), 1fr));
+  gap: 16px;
+  width: 100%;
+}
+.appearance-selection-preview {
+  padding-block-end: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+.appearance-selection-preview mark {
+  background: color-mix(in srgb, var(--text-highlight, var(--lime)) 40%, transparent);
+  color: inherit;
+  border-radius: 5px;
+  padding: 1px 3px;
+}
+.bh-selecting .appearance-selection-preview mark { background: transparent; }
+.appearance-colors .appearance-color {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  gap: 0;
+}
+.appearance-colors legend { max-width: 100%; overflow-wrap: anywhere; font-weight: 500; line-height: 1.3; }
+.appearance-color-fields { margin-block-start: auto; }
+.appearance-popover-heading > strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.appearance-inherit {
+  display: grid; place-items: center; color: var(--muted);
+  flex: 0 0 28px; height: 28px; border-radius: 7px;
+  background: transparent; padding: 0; cursor: pointer;
+}
+.appearance-inherit:disabled { opacity: .4; cursor: default; }
+.appearance-inherit:hover:not(:disabled) { background: var(--card2); color: var(--text); }
+.appearance-inherit svg { width: 16px; height: 16px; }
+
+/* Use a common fill in the launcher footer, transfers, updates and imports.
+   Keep the existing muted import shade until a progress color is chosen. */
+:root[data-theme] :is(#downloadProgress progress, progress) {
+  --line: var(--progress-track);
+  --bar-fill: var(--progress-color, var(--bar-default, var(--default-progress, var(--lime))));
+  accent-color: var(--bar-fill);
+  border-radius: 999px;
+  overflow: hidden;
+}
+:root[data-theme] .build-import-progress progress { --bar-default: var(--muted); }
+:root[data-theme] :is(#downloadProgress progress, progress)::-webkit-progress-bar { border-radius: 999px; }
+:root[data-theme] :is(#downloadProgress progress, progress)::-webkit-progress-value { background: var(--bar-fill); border-radius: 999px; }
+:root[data-theme] :is(#downloadProgress progress, progress)::-moz-progress-bar { background: var(--bar-fill); border-radius: 999px; }
+
+.launch-privacy { min-width: 0; font-size: .91rem; }
+.launch-privacy summary { cursor: pointer; width: fit-content; padding-block: 4px; }
+.launch-privacy .inline-check { margin-top: 10px; white-space: normal; align-items: flex-start; cursor: pointer; }
+.launch-privacy .inline-check input { margin: .2em 0 0; flex: none; }

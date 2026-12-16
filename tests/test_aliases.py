@@ -87,6 +87,19 @@ class AliasTests(unittest.TestCase):
             aliases.ensure_skin_support(self.instance)
         self.assertEqual(list(self.mods.iterdir()), [])
 
+    def test_wardrobe_cdn_retry_uses_same_path_and_digest(self):
+        raw = b"expected bytes"
+        url = "https://cdn.modrinth.com/data/foo/versions/bar/Quick%20Skin.jar"
+        release = aliases.ModRelease("Quick Skin", frozenset({"quickskin"}), url,
+                                     len(raw), hashlib.sha512(raw).hexdigest())
+        with patch.object(aliases, "open_https", side_effect=[TimeoutError(), io.BytesIO(raw)]) as fetch:
+            self.assertEqual(aliases._download(release), raw)
+            self.assertEqual([c.args[0] for c in fetch.call_args_list],
+                             [url, url.replace("cdn.", "cdn-raw.")])
+        with patch.object(aliases, "open_https", side_effect=[OSError(), io.BytesIO(b"x" * len(raw))]):
+            with self.assertRaisesRegex(ValueError, "SHA-512"):
+                aliases._download(release)
+
     def test_junction_mod_directory_is_rejected_even_inside_instance(self):
         with (patch.object(Path, "is_junction", lambda path: path == self.mods, create=True),
               patch.object(aliases, "_download") as download,

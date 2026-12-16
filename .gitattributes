@@ -4,3 +4,4 @@
 *.jar binary
 *.exe binary
 *.dll binary
+packaging/offline/builtins-v1.part-* binary

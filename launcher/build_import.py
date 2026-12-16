@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import build_archive, lifecycle, loader_catalog, local_scan, pack_sources, staging
 from .pack_hub import RECEIPT, _path, _unique_name
-from .store import MAX_ADDON, input_profile, verify_pack
+from .store import MAX_ADDON, PackLoaderMismatch, input_profile, verify_pack
 from .transfers import TransferCancelled, TransferNetworkError
 
 MAX_PREVIEWS = 4
@@ -456,7 +456,7 @@ class ImportService:
             raise ValueError("Скачанный файл не прошёл проверку перед установкой.")
 
     def _check_content(self, folder, manifest, record, status):
-        status("Проверяем совместимость файлов сборки…")
+        status("Подготавливаем файлы сборки…")
         for directory in ("mods",):
             parent = folder / directory
             if parent.is_dir():
@@ -466,8 +466,13 @@ class ImportService:
                     if path.is_file() and path.name.lower().endswith(".litemod"):
                         raise ValueError("Файл LiteLoader не поддерживается выбранным загрузчиком сборки.")
                     if path.is_file() and path.name.lower().endswith((".jar", ".jar.disabled")):
-                        verify_pack(path, "mods", manifest["loader"])
-        status("Проверяем сборку перед завершением импорта…")
+                        # A different mod loader is diagnostic information, not a
+                        # reason to discard a user's otherwise well-formed pack.
+                        try:
+                            verify_pack(path, "mods", manifest["loader"])
+                        except PackLoaderMismatch:
+                            pass
+        status("Завершаем импорт сборки…")
         try:
             result = local_scan.scan(folder, status=status)
         except local_scan.ScanBlocked as exc:
@@ -509,7 +514,7 @@ class ImportService:
                 with self.lock:
                     record.update(state="complete", result=result, message="Сборка импортирована.",
                                   progress={"done": len(record["selected"]), "total": len(record["selected"])})
-                message = "Сборка «" + result["name"] + "» импортирована. " + record["scan"]["message"]
+                message = "Сборка «" + result["name"] + "» импортирована."
                 return {"ok": True, "message": message, "importResult": result}
         except (lifecycle.OperationCancelled, TransferCancelled):
             with self.lock:

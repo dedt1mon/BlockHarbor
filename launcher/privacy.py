@@ -13,15 +13,22 @@ import os
 import secrets
 from pathlib import Path
 
+from . import product
+
 PENDING = "installer-privacy.json"
 SNAPSHOT = "privacy-preferences.ini"
 _KEYS = ("skinSharingEnabled", "autoUpdate")
 
 
+def fixed_shared_skins():
+    """Development's installer discloses the public registry before installation."""
+    return product.profile().development
+
+
 def skin_sharing_enabled(store):
-    # Retain the previous release's working skin behaviour until the player
-    # explicitly chooses otherwise in settings or the installation wizard.
-    return store.get("skinSharingEnabled", "1") == "1"
+    # An old per-player preference stays in the DB for older clients. New
+    # Development windows use one policy at all launch and receiver boundaries.
+    return fixed_shared_skins() or store.get("skinSharingEnabled", "1") == "1"
 
 
 def _safe(root, name):
@@ -71,7 +78,8 @@ def consume_installer_preferences(store):
                 continue
             if type(choice) is not int or choice not in (0, 1):
                 raise ValueError()
-            changes[key] = str(choice)
+            if key != "skinSharingEnabled" or not fixed_shared_skins():
+                changes[key] = str(choice)
     except (ValueError, TypeError, UnicodeError) as exc:
         raise ValueError("Не удалось прочитать выбор приватности из установщика. Повтори установку или измени файл installer-privacy.json в папке данных.") from exc
     # A receipt also protects against a failed deletion after a successful

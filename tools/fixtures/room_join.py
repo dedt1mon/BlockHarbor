@@ -251,6 +251,7 @@ class Fixture:
                         frame.name + ":" + str(frame.lineno) for frame in traceback.extract_tb(cause.__traceback__)))
                 raise
         test.enterContext(patch.object(room_join_adapter.RunBridge, "read", new=observed_read))
+        test.enterContext(patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True))
         test.enterContext(patch.object(product, "_identity", product.make_identity("development", "1234567890abcdef1234567890abcdef12345678")))
         test.enterContext(patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}))
         test.enterContext(patch.object(run_preparation, "_windows_x64", return_value=True))

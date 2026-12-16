@@ -214,6 +214,8 @@ def main():
             "APP_SIZE": (size + cleanup.stat().st_size + theme.stat().st_size + 1023) // 1024 + 256,
             "LOCALE_INCLUDE": stage_localization(Path(temp) / "installer-locales.nsh", profile=args.profile),
         }
+        if profile.development:
+            defines["BH_FIXED_SHARED_SKINS"] = 1
         defines.update(NSIS_FAILURE_DEFINES)
         if args.diagnostic_failure_codes:
             defines["BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES"] = 1

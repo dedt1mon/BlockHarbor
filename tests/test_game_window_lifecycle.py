@@ -165,6 +165,120 @@ class RegisteredFrameLifecycleTests(unittest.TestCase):
         open_tab.assert_called_once_with(self.host.url)
 
 
+class DevelopmentHiddenWindowTests(unittest.TestCase):
+    """Use the real Development frame lifecycle with simulated Windows APIs."""
+
+    def setUp(self):
+        self.enterContext(patch.object(window, "sys", SimpleNamespace(platform="win32")))
+        self.enterContext(patch.object(window.product, "_identity", window.product.make_identity("development", "f" * 40)))
+        self.host = window.DesktopWindow(self.enterContext(tempfile.TemporaryDirectory()))
+        self.frame = self.host.native = native_frame()
+        self.host.url = "http://127.0.0.1:7001/#test"
+        self.host.marker = "a" * 24
+        self.host.placement = Mock()
+        self.frame.hwnd, self.frame.pid = 88, 3124
+        self.frame.frame_property = "BlockHarbor.frame." + self.host.marker
+        self.frame.registration_marker = self.host.marker
+        self.frame.user.SetPropW(88, self.frame.frame_property, 1)
+        self.frame._identity = Mock(return_value=("Chrome_WidgetWin_1", "BlockHarbor Development", 3124))
+
+    def test_hide_entirely_and_restore_on_the_game_monitor_once(self):
+        def restore(parked):
+            self.assertTrue(parked)
+            self.frame.user.ShowWindow.assert_called_once_with(88, 0)
+        self.host.placement.restore.side_effect = restore
+        self.host.game_started()
+        self.host.game_started()
+        self.frame.user.ShowWindow.assert_called_once_with(88, 0)
+        self.assertFalse(self.host.closed())
+        self.assertFalse(self.host.page_closed())
+        self.host.placement.sample.assert_called_with(True)
+        self.host.game_ended()
+        self.host.game_ended()
+        self.host.placement.restore.assert_called_once_with(True)
+        self.assertEqual(self.frame.user.ShowWindow.call_args_list, [call(88, 0), call(88, 5)])
+        self.frame.user.SendMessageTimeoutW.assert_not_called()
+        self.frame.user.SetForegroundWindow.assert_called_once_with(88)
+        self.assertFalse(self.host.parked)
+
+    def test_second_launcher_keeps_its_own_visibility(self):
+        other = window.DesktopWindow(self.host.profile.parent, namespace="second")
+        other.native = native_frame()
+        other.url = "http://127.0.0.1:7002/#other"
+        other.native.hwnd, other.native.pid = 97, 6001
+        other.native.frame_property = "BlockHarbor.frame." + "b" * 24
+        other.native.user.SetPropW(97, other.native.frame_property, 1)
+        other.native._identity = Mock(return_value=("Chrome_WidgetWin_1", "BlockHarbor Development", 6001))
+        self.host.game_started()
+        self.assertFalse(other.parked)
+        other.native.user.ShowWindow.assert_not_called()
+        other.game_started()
+        self.host.game_ended()
+        self.assertTrue(other.parked)
+        other.native.user.ShowWindow.assert_called_once_with(97, 0)
+        other.game_ended()
+        self.assertEqual(other.native.user.ShowWindow.call_args_list, [call(97, 0), call(97, 5)])
+        self.assertEqual(self.frame.user.ShowWindow.call_args_list, [call(88, 0), call(88, 5)])
+
+    def test_late_registration_hides_native_helper_until_game_exit(self):
+        self.frame.hwnd, self.frame.pid = None, 0
+        self.host.awaiting_registration = True
+        self.frame._identity.return_value = ("BlockHarborDevelopmentWindow",
+                                             "BlockHarbor Development [" + self.host.marker + "]", 3124)
+        self.frame.user.EnumWindows.side_effect = lambda callback, _: callback(88, 0)
+        self.host.game_started()
+        self.frame.user.ShowWindow.assert_not_called()
+        self.assertTrue(self.host.adjust(self.host.marker))
+        self.assertTrue(self.host.registration_state()["customChrome"])
+        self.frame.user.ShowWindow.assert_called_once_with(88, 0)
+        self.host.game_ended()
+        self.assertEqual(self.frame.user.ShowWindow.call_args_list, [call(88, 0), call(88, 5)])
+        self.frame.user.SendMessageTimeoutW.assert_not_called()
+
+    def test_pid_discovery_can_hide_and_restore_before_page_handshake(self):
+        self.frame.hwnd, self.frame.pid = None, 0
+        self.host.host_process = SimpleNamespace(pid=3124, poll=lambda: None)
+        self.host.awaiting_registration = True
+        self.frame.user.EnumWindows.side_effect = lambda callback, _: callback(88, 0)
+        self.host.game_started()
+        self.assertFalse(self.host.closed())
+        self.assertTrue(self.host.awaiting_registration)
+        self.frame.user.ShowWindow.assert_called_once_with(88, 0)
+        self.host.game_ended()
+        self.assertEqual(self.frame.user.ShowWindow.call_args_list, [call(88, 0), call(88, 5)])
+        self.assertFalse(self.host.parked)
+        self.frame.user.SetForegroundWindow.assert_called_once_with(88)
+
+    def test_game_ends_before_any_frame_exists_without_opening_a_second_one(self):
+        self.frame.hwnd, self.frame.pid = None, 0
+        self.host.awaiting_registration = True
+        with patch.object(self.host, "show") as show:
+            self.host.game_started()
+            self.host.game_ended()
+        show.assert_not_called()
+        self.frame.user.ShowWindow.assert_not_called()
+        self.assertFalse(self.host.parked)
+        self.assertFalse(self.host.restore_after_game)
+
+    def test_recycled_or_closed_frame_is_never_restored(self):
+        self.host.game_started()
+        self.frame.user.SetPropW(88, self.frame.frame_property, 0)
+        self.assertTrue(self.host.closed())
+        self.host.game_ended()
+        self.host.placement.restore.assert_not_called()
+        self.frame.user.ShowWindow.assert_called_once_with(88, 0)
+        self.frame.user.SetForegroundWindow.assert_not_called()
+
+    def test_stable_windows_preserves_its_original_hide_and_show(self):
+        with patch.object(window.product, "_identity", window.product.make_identity("stable")):
+            self.frame._identity.return_value = ("Chrome_WidgetWin_1", "BlockHarbor", 3124)
+            self.host.game_started()
+            self.host.game_ended()
+        self.frame.user.SendMessageTimeoutW.assert_not_called()
+        self.assertEqual(self.frame.user.ShowWindow.call_args_list, [call(88, 0), call(88, 5)])
+        self.frame.user.SetForegroundWindow.assert_called_once_with(88)
+
+
 class GameProcessLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("launcher.aliases.ensure_skin_support"))

@@ -187,7 +187,7 @@ def _preflight(version, loader, loader_version, existing, incoming):
                 rejected = True
     if rejected:
         raise skins.SkinError("Компоненты гардероба конфликтуют с модами сборки или требуют дополнительную зависимость. "
-                              "Файлы сохранены. Проверь Содержимое → Моды → Конфликты.")
+                              "Файлы сохранены. Подробности в разделе «Ошибки сборки».")
 
 
 def ensure(instance, version, loader, assets, *, install=False, status=lambda _: None,

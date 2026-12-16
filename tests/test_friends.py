@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from launcher import e4steam, friends, game
+from launcher import builtin_mods, e4steam, friends, game
 from main import App
 
 
@@ -117,17 +117,19 @@ class FriendsTests(unittest.TestCase):
             prepare.assert_not_called()
         self.assertEqual(self.store.profile(pid)["loader"], "vanilla")
 
-    def test_core_file_cannot_be_deleted_if_complete_and_managed(self):
+    def test_removed_core_stays_removed_during_next_launch(self):
         name = next(iter(e4steam.protected_names("1.20.1", "fabric")))
         f = self.store.folder(self.pid) / "mods" / name
         f.write_bytes(b"fixture")
         with patch.object(e4steam, "installed", return_value=True):
             row = self.app.state()["contents"]["mods"][0]
             self.assertTrue(row["managed"])
-            with self.assertRaisesRegex(ValueError, "Steam"):
-                self.app.action(
-                    "remove", {"id": self.pid, "kind": "mods", "name": name}
-                )
-        with patch.object(e4steam, "installed", return_value=False):
             self.app.action("remove", {"id": self.pid, "kind": "mods", "name": name})
+        self.assertFalse(f.exists())
+        self.assertIn("steam", builtin_mods.omitted(self.store.folder(self.pid), "1.20.1", "fabric"))
+        with patch.object(e4steam, "ensure_if_supported") as prepare, \
+                patch.object(game, "install", side_effect=ValueError("Reached install")) as install:
+            self.job("play", id=self.pid)
+            install.assert_called_once()
+            prepare.assert_not_called()
         self.assertFalse(f.exists())

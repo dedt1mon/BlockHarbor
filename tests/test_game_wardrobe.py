@@ -105,6 +105,15 @@ class GameWardrobeTests(unittest.TestCase):
         self.sync(install=True)
         self.assertEqual(self.download.call_count, 2, "an offline repeat reuses verified files")
 
+    def test_first_launch_reuses_only_verified_blockharbor_creation_cache(self):
+        cache = self.root / "component-cache"
+        cache.mkdir()
+        for release, raw in self.releases.items():
+            path = cache / (release.sha512 + ".jar")
+            path.write_bytes(raw if release == game_wardrobe._QUICKSKIN else b"x" * len(raw))
+        self.assertTrue(self.sync(install=True)["ready"])
+        self.download.assert_called_once_with(game_wardrobe._ARCHITECTURY)
+
     def test_failed_dependency_download_never_publishes_half_a_mod_set(self):
         def fail(release):
             if release == game_wardrobe._QUICKSKIN:

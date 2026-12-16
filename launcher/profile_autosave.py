@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
 import time
@@ -21,6 +22,7 @@ class ProfileAutosave:
         self.lock = threading.RLock()
         self.sessions = {}
         self.sync_pending = False
+        self.apply_pending = False
         self.sync_worker = None
 
     @staticmethod
@@ -106,24 +108,23 @@ class ProfileAutosave:
                     if pixels is not None:
                         values["skinDigest"] = skins.save_texture(app.store.root, pixels)
                     if "model" in values and pixels is None:
-                        # Existing windows deliberately keep their own texture.
-                        # A model-only edit must also fit the latest persisted
-                        # default PNG, which another window may have replaced.
-                        # Its wardrobe/explicit Java path need not use our
+                        # A model-only edit must also fit this slot's latest
+                        # persisted PNG. Its wardrobe/Java path need not use our
                         # registry lock, so validate and write in one SQLite
                         # transaction without overwriting that omitted PNG.
                         with app.store.connection() as db:
                             db.execute("BEGIN IMMEDIATE")
-                            row = db.execute("SELECT value FROM settings WHERE key='skinDigest'").fetchone()
+                            row = db.execute("SELECT value FROM settings WHERE key=?",
+                                             (app.store.player_key("skinDigest"),)).fetchone()
                             persisted_skin = app.skin_path(row[0] if row else "")
                             if persisted_skin.is_file():
                                 skins.appearance_skin(persisted_skin, model)
-                            db.executemany("REPLACE INTO settings VALUES (?, ?)", values.items())
+                            db.executemany("REPLACE INTO settings VALUES (?, ?)", app.store.player_items(values))
                         app.store.remember(values)
                     elif values:
                         app.store.set_many(values)
                     if ordered:
-                        self.sessions[session] = (revision, moment)
+                        self.sessions[session] = (revision, moment, dict(values), skin_present)
                     result = self._receipt(params, uploaded, revision, skin_present=skin_present)
 
         if pixels is not None or "model" in values:
@@ -136,9 +137,53 @@ class ProfileAutosave:
                 pass
         return result
 
-    def _schedule_sync(self):
+    def read_receipt(self, params):
+        """A lost HTTP reply cannot be inferred from the presence of some skin."""
+        if set(params) != {"profileSession", "profileRevision"} or not re.fullmatch(
+                r"[1-9][0-9]{0,15}", str(params["profileRevision"])):
+            raise ValueError("Некорректный запрос автосохранения профиля.")
+        _, session, revision = self._ordering({**params, "profileRevision": int(params["profileRevision"])})
+        store = self.app.store
+        with self.lock:
+            prior = self.sessions.get(session)
+            if not prior or prior[0] != revision or time.monotonic() - prior[1] > SESSION_TTL:
+                return {"ok": False}
+            values, present = prior[2:]
+            with store.connection() as db:
+                db.execute("BEGIN")
+                for key, expected in store.player_items(values):
+                    row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+                    if not row or row[0] != expected:
+                        return {"ok": False}
+            if "skinDigest" in values:
+                path = self.app.skin_path(values["skinDigest"])
+                if (not path.is_file() or path.is_symlink() or path.stat().st_size > 1024 * 1024
+                        or hashlib.sha256(path.read_bytes()).hexdigest() != values["skinDigest"]):
+                    return {"ok": False}
+            profile = {name: value for name, value in values.items() if name != "skinDigest"}
+            if present is not None:
+                profile["skin"] = present
+            return {"ok": True, "profileSession": session, "profileRevision": revision, "profile": profile}
+
+    def add_to_wardrobe(self, params):
+        app = self.app
+        with app.activity(), self.lock, app.coordinator.registry(), lifecycle.guard():
+            app.require_mutations_allowed()
+            app.coordinator._require_no_update()
+            result = app.experience._save_skin(params, defer_sync=True)
+        try:
+            self._schedule_sync(apply_skin=False)
+        except Exception:
+            # The next game launch also synchronizes the saved wardrobe.
+            pass
+        return result
+
+    def _schedule_sync(self, *, apply_skin=True):
         with self.lock:
             self.sync_pending = True
+            # Adding a wardrobe entry must not select the main profile in
+            # an active room. Preserve any pending explicit player choice.
+            self.apply_pending |= apply_skin
             if self.sync_worker is not None:
                 return
             with self.app.lifecycle_lock:
@@ -164,13 +209,17 @@ class ProfileAutosave:
                             self.sync_worker = None
                             return
                         self.sync_pending = False
+                        apply_skin, self.apply_pending = self.apply_pending, False
                     try:
                         with self.app.coordinator.operation(wait=True, timeout=5):
                             self.app.require_mutations_allowed()
+                            if apply_skin:
+                                self.app.apply_player_skin()
                             self.app.experience.sync_game_wardrobes()
                     except SessionBusy:
                         with self.lock:
                             self.sync_pending = True
+                            self.apply_pending |= apply_skin
                         lifecycle.wait(0.5)
                     except lifecycle.OperationCancelled:
                         raise

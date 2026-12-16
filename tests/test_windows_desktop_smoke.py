@@ -402,6 +402,52 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     smoke.require_installer_rtl(broken)
 
+    def test_installer_buttons_use_the_whole_footer_and_share_rounding_pixels(self):
+        for dpi in (96, 120, 144, 192):
+            margin, gap = (round(value * dpi / 96) for value in (16, 10))
+            for ids in ((1,), (1, 2), (3, 1, 2), (2, 1, 3)):
+                with self.subTest(dpi=dpi, controls=ids):
+                    left = 103 + margin
+                    buttons = []
+                    for index, control_id in enumerate(ids):
+                        right = left + 150 + (index == 0)
+                        buttons.append({"id": control_id, "bounds": [left, 400, right, 430]})
+                        left = right + gap
+                    width = right + margin - 103
+                    smoke.require_installer_footer(buttons, 103, width, dpi)
+                    for extra_space in (-40, 40):
+                        with self.assertRaises(AssertionError):
+                            smoke.require_installer_footer(buttons, 103, width + extra_space, dpi)
+                    if len(ids) > 1:
+                        buttons[0]["bounds"][2] += gap
+                        with self.assertRaises(AssertionError):
+                            smoke.require_installer_footer(buttons, 103, width, dpi)
+
+    def test_language_picker_uses_full_width_and_localized_buttons_at_every_dpi(self):
+        for dpi in (96, 120, 144, 192):
+            margin, gap = (round(value * dpi / 96) for value in (16, 10))
+            left = 73 + margin
+            right = left + 301 + gap
+            for selected, ok, cancel in (("Русский", "ОК", "Отмена"), ("日本語", "OK", "キャンセル"),
+                                         ("العربية", "موافق", "إلغاء")):
+                with self.subTest(dpi=dpi, selected=selected):
+                    first, last = ("cancel", "ok") if selected == "العربية" else ("ok", "cancel")
+                    evidence = {"selected": selected, "clientLeft": 73, "clientWidth": right + margin - 73,
+                                "dpi": dpi, "field": [left, 300, right, 400 - gap],
+                                "ok": {"text": ok}, "cancel": {"text": cancel}}
+                    evidence[first]["bounds"] = [left, 400, left + 150, 432]
+                    evidence[last]["bounds"] = [right - 151, 400, right, 432]
+                    smoke.require_language_layout(evidence)
+                    for invalid in ([left + 30, 300, right, 380], [left, 300, right - 30, 380],
+                                    [left, 300, right, 408]):
+                        with self.assertRaises(AssertionError):
+                            smoke.require_language_layout({**evidence, "field": invalid})
+                    with self.assertRaises(AssertionError):
+                        smoke.require_language_layout({**evidence, "clientWidth": evidence["clientWidth"] + 40})
+                    evidence["cancel"]["text"] = "Cancel"
+                    with self.assertRaises(AssertionError):
+                        smoke.require_language_layout(evidence)
+
     def test_arabic_choice_gate_requires_the_visible_right_indicator_and_its_real_state(self):
         for dpi in (96, 144, 192):
             scale = dpi / 96

@@ -11,6 +11,9 @@ using Bytes = std::vector<std::uint8_t>;
 using Nonce = std::array<std::uint8_t, 32>;
 constexpr std::uint8_t Protocol = 1;
 constexpr std::uint32_t AppId = 480;
+// The Steam connect string is an inert version marker shared by the dialog
+// and manual picker. Never accept or relay arbitrary launch arguments.
+constexpr char InvitePrefix[] = "blockharbor-r17-";
 constexpr int Channel = 37382;
 constexpr std::size_t MaxIpc = 70 * 1024;
 constexpr std::size_t MaxFrame = 65536;

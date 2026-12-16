@@ -1,4 +1,4 @@
-/* Search, installed state and content-sized details/selection share the modal. */
+/* Catalog search, immediate installation and multi-selection. */
 .catalog-browse { grid-template-rows: auto minmax(0, 1fr) auto; }
 .catalog-search { align-items: stretch; }
 .catalog-search > .btn { flex: none; }
@@ -12,17 +12,41 @@ dialog:has(.catalog[data-catalog-view="browse"]) { padding-bottom: 10px; }
 .catalog-installed .ic { width: 14px; height: 14px; }
 .catalog-choice[data-installed="true"] > .catalog-mark { color: var(--lime); border-color: var(--selection-border); background: var(--selection-fill); opacity: 1; }
 
-/* Details and the selection grow with their contents, up to the dialog's
-   viewport limit. One body scroller then keeps every row/action reachable. */
-dialog:has(.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"])) #dialogBody { flex: 0 1 auto; overflow-y: auto; scrollbar-gutter: stable; }
-.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) { height: auto; min-height: 0; }
-.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) .catalog-output { flex: none; display: block; }
-.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) .catalog-detail { height: auto; overflow: visible; }
+/* Keep the single selection action beside Close without clipping on narrow
+   displays or at larger text scales. The catalog title yields space first. */
+.dialog-top:has([data-install-selection]) { gap: 10px; }
+.dialog-top:has([data-install-selection]) > #dialogClose { box-shadow: none; }
+.dialog-top:has([data-install-selection]) h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+}
+.dialog-header-actions:has([data-install-selection]) {
+  flex: 0 0 auto;
+  max-width: min(55%, calc(100% - 52px));
+}
+.dialog-header-actions > .btn[data-install-selection] {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 570px) {
+  .dialog-top:has([data-install-selection]) { gap: 6px; }
+  .dialog-top:has([data-install-selection]) h2 { font-size: 16px; }
+  .dialog-header-actions > .btn[data-install-selection] { padding: 6px 8px; }
+}
+
+dialog:has(.catalog[data-catalog-view="detail"]) #dialogBody { flex: 0 1 auto; overflow-y: auto; scrollbar-gutter: stable; }
+.catalog[data-catalog-view="detail"] { height: auto; min-height: 0; }
+.catalog[data-catalog-view="detail"] .catalog-output { flex: none; display: block; }
+.catalog[data-catalog-view="detail"] .catalog-detail { height: auto; overflow: visible; }
 .catalog[data-catalog-view="detail"] .catalog-project { margin-top: 0; }
 .catalog[data-catalog-view="detail"] .catalog-project > div { min-width: 0; }
-.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"]) .catalog-context { white-space: normal; }
-.catalog-cart-items li > span { min-width: 0; flex: 1; }
-.catalog-cart-items [data-cart-remove] { flex: none; }
+.catalog[data-catalog-view="detail"] .catalog-context { white-space: normal; }
 .catalog-feedback:has([role="status"]:empty):has([data-catalog-retry][hidden]) { display: none; }
 
 @media (max-width: 480px) {
@@ -47,4 +71,85 @@ dialog:has(.catalog:is([data-catalog-view="detail"], [data-catalog-view="cart"])
   .catalog[data-catalog-view="filters"] { height: 100%; min-height: 0; }
   .catalog[data-catalog-view="filters"] .catalog-output { flex: 1; display: grid; }
   .catalog[data-catalog-view="filters"] .catalog-filter-panel { min-height: 0; max-height: none; }
+}
+
+/* Single installs live in the row. The caret expands compatible files
+   directly below it without changing search context, page, or dialog. */
+.catalog-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 0 12px;
+  padding: 14px 6px;
+  align-items: center;
+}
+.catalog-choice .catalog-result {
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 60px;
+  padding: 0;
+  background: transparent;
+  text-align: start;
+}
+.catalog-choice .catalog-description { display: block; white-space: pre-line; }
+.catalog-choice small { color: var(--muted); line-height: 1.4; font-size: 12px; }
+.catalog-row-actions, .catalog-split, .catalog-release {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.catalog-split { gap: 0; align-items: stretch; min-width: 0; }
+.catalog-split > .btn {
+  min-height: var(--control-compact);
+  max-width: 180px;
+  padding: 6px 12px;
+}
+.catalog-split > [data-install-project] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.catalog-split > [data-versions] {
+  width: 34px;
+  padding: 0;
+  flex: none;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  box-shadow: inset 1px 0 #15262142;
+}
+.catalog-split > [aria-expanded="true"] .ic { transform: rotate(180deg); }
+.catalog-split > .btn:focus-visible { z-index: 1; }
+.catalog-versions {
+  grid-column: 1 / -1;
+  background: var(--card2);
+  margin-top: 12px;
+  padding: 4px 10px;
+  border-radius: var(--control-radius);
+  max-height: min(225px, 30dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.catalog-release { padding: 4px 0; }
+.catalog-release + .catalog-release { border-top: 1px solid var(--line); }
+.catalog-version {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 7px;
+  overflow-wrap: anywhere;
+}
+.catalog-version:hover { background: var(--selection-fill); }
+.catalog-version small { display: block; margin-top: 3px; }
+.catalog-version > span:last-child { color: var(--lime); font-weight: 610; flex-shrink: 0; max-width: 48%; }
+@media (max-width: 660px) {
+  .catalog-choice { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-inline: 2px; }
+  .catalog-row-actions { justify-content: flex-end; }
+  .catalog-versions { margin-top: 0; padding-inline: 4px; }
 }

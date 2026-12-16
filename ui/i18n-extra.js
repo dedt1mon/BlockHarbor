@@ -4,6 +4,61 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Всего": {"en":"Total","de":"Gesamt","es":"Total","fr":"Total","pt-BR":"Total","pl":"Łącznie","zh-CN":"累计","ja":"合計","ar":"الإجمالي"},
+  "Подряд": {"en":"Streak","de":"In Folge","es":"Racha","fr":"Série","pt-BR":"Sequência","pl":"Z rzędu","zh-CN":"连续","ja":"連続","ar":"متتالية"},
+  "Шрифт текста": {"en": "Text font", "de": "Schriftart", "es": "Fuente del texto", "fr": "Police du texte", "pt-BR": "Fonte do texto", "pl": "Czcionka tekstu", "zh-CN": "文本字体", "ja": "テキストのフォント", "ar": "خط النص"},
+  "Скрыть загрузки": {"en": "Hide downloads", "de": "Downloads ausblenden", "es": "Ocultar descargas", "fr": "Masquer les téléchargements", "pt-BR": "Ocultar downloads", "pl": "Ukryj pobieranie", "zh-CN": "隐藏下载", "ja": "ダウンロードを隠す", "ar": "إخفاء التنزيلات"},
+  "Показать загрузки": {"en": "Show downloads", "de": "Downloads anzeigen", "es": "Mostrar descargas", "fr": "Afficher les téléchargements", "pt-BR": "Mostrar downloads", "pl": "Pokaż pobieranie", "zh-CN": "显示下载", "ja": "ダウンロードを表示", "ar": "عرض التنزيلات"},
+  "Следующая загрузка": {"en": "Next download", "de": "Nächster Download", "es": "Siguiente descarga", "fr": "Téléchargement suivant", "pt-BR": "Próximo download", "pl": "Następne pobieranie", "zh-CN": "下一个下载", "ja": "次のダウンロード", "ar": "التنزيل التالي"},
+  "Предыдущая загрузка": {"en": "Previous download", "de": "Vorheriger Download", "es": "Descarga anterior", "fr": "Téléchargement précédent", "pt-BR": "Download anterior", "pl": "Poprzednie pobieranie", "zh-CN": "上一个下载", "ja": "前のダウンロード", "ar": "التنزيل السابق"},
+  "Рабочая область": {"en": "Workspace", "de": "Arbeitsbereich", "es": "Área de trabajo", "fr": "Espace de travail", "pt-BR": "Área de trabalho", "pl": "Obszar roboczy", "zh-CN": "工作区", "ja": "作業領域", "ar": "مساحة العمل"},
+  "Карточки и панели": {"en": "Cards and panels", "de": "Karten und Bereiche", "es": "Tarjetas y paneles", "fr": "Cartes et panneaux", "pt-BR": "Cartões e painéis", "pl": "Karty i panele", "zh-CN": "卡片和面板", "ja": "カードとパネル", "ar": "البطاقات واللوحات"},
+  "Основной текст": {"en": "Main text", "de": "Haupttext", "es": "Texto principal", "fr": "Texte principal", "pt-BR": "Texto principal", "pl": "Tekst główny", "zh-CN": "主要文本", "ja": "メインテキスト", "ar": "النص الرئيسي"},
+  "Фон активной вкладки": {"en": "Active tab background", "de": "Aktiver Tab – Hintergrund", "es": "Fondo de pestaña activa", "fr": "Fond de l’onglet actif", "pt-BR": "Fundo da aba ativa", "pl": "Tło aktywnej karty", "zh-CN": "当前标签背景", "ja": "アクティブタブの背景", "ar": "خلفية التبويب النشط"},
+  "Значок и текст вкладки": {"en": "Tab icon and text", "de": "Symbol und Text im Tab", "es": "Icono y texto de pestaña", "fr": "Icône et texte d’onglet", "pt-BR": "Ícone e texto da aba", "pl": "Ikona i tekst karty", "zh-CN": "标签图标和文字", "ja": "タブのアイコンと文字", "ar": "رمز التبويب ونصه"},
+  "Главные кнопки": {"en": "Primary buttons", "de": "Hauptschaltflächen", "es": "Botones principales", "fr": "Boutons principaux", "pt-BR": "Botões principais", "pl": "Główne przyciski", "zh-CN": "主要按钮", "ja": "メインボタン", "ar": "الأزرار الرئيسية"},
+  "Кнопки удаления": {"en": "Delete buttons", "de": "Löschschaltflächen", "es": "Botones de eliminar", "fr": "Boutons de suppression", "pt-BR": "Botões de exclusão", "pl": "Przyciski usuwania", "zh-CN": "删除按钮", "ja": "削除ボタン", "ar": "أزرار الحذف"},
+  "Переключатели": {"en": "Switches", "de": "Schalter", "es": "Interruptores", "fr": "Interrupteurs", "pt-BR": "Interruptores", "pl": "Przełączniki", "zh-CN": "开关", "ja": "スイッチ", "ar": "المفاتيح"},
+  "Выдели этот текст": {"en": "Select this text", "de": "Diesen Text markieren", "es": "Selecciona este texto", "fr": "Sélectionne ce texte", "pt-BR": "Selecione este texto", "pl": "Zaznacz ten tekst", "zh-CN": "选择此文本", "ja": "このテキストを選択", "ar": "حدد هذا النص"},
+  "Выделение текста": {"en": "Text selection", "de": "Textauswahl", "es": "Selección de texto", "fr": "Sélection de texte", "pt-BR": "Seleção de texto", "pl": "Zaznaczenie tekstu", "zh-CN": "文本选择", "ja": "テキスト選択", "ar": "تحديد النص"},
+  "Боковое меню": {"en": "Sidebar", "de": "Seitenleiste", "es": "Barra lateral", "fr": "Barre latérale", "pt-BR": "Barra lateral", "pl": "Pasek boczny", "zh-CN": "侧边栏", "ja": "サイドバー", "ar": "القائمة الجانبية"},
+  "Активная вкладка": {"en": "Active tab", "de": "Aktiver Tab", "es": "Pestaña activa", "fr": "Onglet actif", "pt-BR": "Aba ativa", "pl": "Aktywna karta", "zh-CN": "当前选项卡", "ja": "選択中のタブ", "ar": "علامة التبويب النشطة"},
+  "Вторичный текст": {"en": "Secondary text", "de": "Sekundärtext", "es": "Texto secundario", "fr": "Texte secondaire", "pt-BR": "Texto secundário", "pl": "Tekst pomocniczy", "zh-CN": "次要文字", "ja": "補足テキスト", "ar": "النص الثانوي"},
+  "Разделители": {"en": "Dividers", "de": "Trennlinien", "es": "Separadores", "fr": "Séparateurs", "pt-BR": "Divisores", "pl": "Separatory", "zh-CN": "分隔线", "ja": "区切り線", "ar": "الفواصل"},
+  "Обычные кнопки": {"en": "Standard buttons", "de": "Standardschaltflächen", "es": "Botones normales", "fr": "Boutons standard", "pt-BR": "Botões padrão", "pl": "Zwykłe przyciski", "zh-CN": "普通按钮", "ja": "標準ボタン", "ar": "الأزرار العادية"},
+  "Поля ввода": {"en": "Input fields", "de": "Eingabefelder", "es": "Campos de entrada", "fr": "Champs de saisie", "pt-BR": "Campos de entrada", "pl": "Pola wprowadzania", "zh-CN": "输入框", "ja": "入力欄", "ar": "حقول الإدخال"},
+  "Полоса прокрутки": {"en": "Scrollbar", "de": "Bildlaufleiste", "es": "Barra de desplazamiento", "fr": "Barre de défilement", "pt-BR": "Barra de rolagem", "pl": "Pasek przewijania", "zh-CN": "滚动条", "ja": "スクロールバー", "ar": "شريط التمرير"},
+  "Полоса загрузки": {"en": "Progress bar", "de": "Fortschrittsbalken", "es": "Barra de progreso", "fr": "Barre de progression", "pt-BR": "Barra de progresso", "pl": "Pasek postępu", "zh-CN": "进度条", "ja": "進行状況バー", "ar": "شريط التقدم"},
+  "Вернуть цвет темы": {"en": "Use theme color", "de": "Designfarbe verwenden", "es": "Usar color del tema", "fr": "Utiliser la couleur du thème", "pt-BR": "Usar cor do tema", "pl": "Użyj koloru motywu", "zh-CN": "使用主题颜色", "ja": "テーマの色に戻す", "ar": "استخدام لون السمة"},
+  "Установить": {"en": "Install", "de": "Installieren", "es": "Instalar", "fr": "Installer", "pt-BR": "Instalar", "pl": "Zainstaluj", "zh-CN": "安装", "ja": "インストール", "ar": "تثبيت"},
+  "Установить моды": {"en": "Install mods", "de": "Mods installieren", "es": "Instalar mods", "fr": "Installer les mods", "pt-BR": "Instalar mods", "pl": "Zainstaluj mody", "zh-CN": "安装模组", "ja": "MOD をインストール", "ar": "تثبيت التعديلات"},
+  "Приглашений пока нет.": {"en": "No invitations yet.", "de": "Noch keine Einladungen.", "es": "Aún no hay invitaciones.", "fr": "Aucune invitation pour le moment.", "pt-BR": "Ainda não há convites.", "pl": "Brak zaproszeń.", "zh-CN": "暂无邀请。", "ja": "招待はまだありません。", "ar": "لا توجد دعوات حتى الآن."},
+  "Пригласить и поделиться файлами сборки": {"en": "Invite and share instance files", "de": "Einladen und Instanzdateien teilen", "es": "Invitar y compartir los archivos de la instancia", "fr": "Inviter et partager les fichiers de l’instance", "pt-BR": "Convidar e compartilhar arquivos da instância", "pl": "Zaproś i udostępnij pliki instancji", "zh-CN": "邀请并分享实例文件", "ja": "招待してインスタンスのファイルを共有", "ar": "دعوة ومشاركة ملفات النسخة"},
+  "Подключиться": {"en": "Join", "de": "Beitreten", "es": "Unirse", "fr": "Rejoindre", "pt-BR": "Entrar", "pl": "Dołącz", "zh-CN": "加入", "ja": "参加する", "ar": "انضمام"},
+  "Отозвать приглашение": {"en": "Revoke invitation", "de": "Einladung zurückziehen", "es": "Cancelar invitación", "fr": "Annuler l’invitation", "pt-BR": "Cancelar convite", "pl": "Cofnij zaproszenie", "zh-CN": "撤回邀请", "ja": "招待を取り消す", "ar": "إلغاء الدعوة"},
+  "Для подключения нужны дополнительные файлы.": {"en": "You need additional files to join.", "de": "Zum Beitreten sind weitere Dateien erforderlich.", "es": "Necesitas archivos adicionales para unirte.", "fr": "D’autres fichiers sont nécessaires pour rejoindre le monde.", "pt-BR": "Você precisa de arquivos adicionais para entrar.", "pl": "Aby dołączyć, potrzebujesz dodatkowych plików.", "zh-CN": "需要额外文件才能加入。", "ja": "参加するには追加ファイルが必要です。", "ar": "تحتاج إلى ملفات إضافية للانضمام."},
+  "Устанавливай моды только от тех, кому доверяешь. Лаунчер подготовит отдельную сборку и подключится к миру.": {"en": "Only install mods from people you trust. The launcher will prepare a separate instance and join the world.", "de": "Installiere nur Mods von Personen, denen du vertraust. Der Launcher bereitet eine eigene Instanz vor und verbindet dich mit der Welt.", "es": "Instala mods solo de personas de confianza. El lanzador preparará una instancia independiente y te conectará al mundo.", "fr": "Installe uniquement les mods de personnes de confiance. Le lanceur préparera une instance distincte et te connectera au monde.", "pt-BR": "Instale mods apenas de pessoas em quem você confia. O inicializador preparará uma instância separada e entrará no mundo.", "pl": "Instaluj mody tylko od zaufanych osób. Launcher przygotuje osobną instancję i połączy Cię ze światem.", "zh-CN": "请仅安装来自可信玩家的模组。启动器将准备一个单独的实例并加入该世界。", "ja": "信頼できる相手からの MOD のみをインストールしてください。ランチャーは別のインスタンスを用意し、ワールドに接続します。", "ar": "لا تثبّت إلا تعديلات من أشخاص تثق بهم. سيجهّز المشغّل نسخة منفصلة وينضم إلى العالم."},
+  "Приглашение изменилось. Нажми «Подключиться» заново.": {"en": "The invitation has changed. Select Join again.", "de": "Die Einladung hat sich geändert. Klicke erneut auf „Beitreten“.", "es": "La invitación ha cambiado. Pulsa «Unirse» otra vez.", "fr": "L’invitation a changé. Clique de nouveau sur « Rejoindre ».", "pt-BR": "O convite mudou. Selecione Entrar novamente.", "pl": "Zaproszenie się zmieniło. Ponownie wybierz „Dołącz”.", "zh-CN": "邀请已更改。请再次点击“加入”。", "ja": "招待が変更されました。もう一度「参加する」を選択してください。", "ar": "تغيّرت الدعوة. اضغط على «انضمام» مجددًا."},
+  "Не хватает модов": {"en": "Missing mods", "de": "Fehlende Mods", "es": "Faltan mods", "fr": "Mods manquants", "pt-BR": "Mods ausentes", "pl": "Brakujące mody", "zh-CN": "缺少模组", "ja": "不足している MOD", "ar": "تعديلات مفقودة"},
+  "Для запуска этой сборки нужны следующие моды.": {"en": "This instance requires the following mods to start.", "de": "Diese Instanz benötigt die folgenden Mods zum Starten.", "es": "Se necesitan los siguientes mods para iniciar esta instancia.", "fr": "Les mods suivants sont nécessaires pour lancer cette instance.", "pt-BR": "Os seguintes mods são necessários para iniciar esta instância.", "pl": "Do uruchomienia tej instancji potrzebne są następujące mody.", "zh-CN": "启动此实例需要以下模组。", "ja": "このインスタンスの起動には以下の MOD が必要です。", "ar": "تحتاج هذه النسخة إلى التعديلات التالية لتشغيلها."},
+  "После запуска открой «Друзья». Для входа введи адрес из приглашения в Minecraft вручную через «Сетевая игра → Прямое подключение».": {"en": "After starting the game, open Friends. In Minecraft, select Multiplayer → Direct Connection and enter the address from the invitation.", "de": "Öffne nach dem Start „Freunde“. Gib in Minecraft unter „Mehrspieler → Direktverbindung“ die Adresse aus der Einladung ein.", "es": "Tras iniciar el juego, abre Amigos. En Minecraft, elige Multijugador → Conexión directa e introduce la dirección de la invitación.", "fr": "Après le lancement, ouvre « Amis ». Dans Minecraft, choisis « Multijoueur → Connexion directe » et saisis l’adresse de l’invitation.", "pt-BR": "Após iniciar o jogo, abra Amigos. No Minecraft, escolha Multijogador → Conexão direta e digite o endereço do convite.", "pl": "Po uruchomieniu gry otwórz „Znajomi”. W Minecraft wybierz „Tryb wieloosobowy → Połączenie bezpośrednie” i wpisz adres z zaproszenia.", "zh-CN": "启动后打开“好友”。在 Minecraft 中选择“多人游戏 → 直接连接”，手动输入邀请中的地址。", "ja": "起動後に「フレンド」を開いてください。Minecraft の「マルチプレイ → ダイレクト接続」で招待のアドレスを入力してください。", "ar": "بعد التشغيل، افتح «الأصدقاء». في Minecraft، اختر «اللعب الجماعي ← اتصال مباشر» وأدخل العنوان الموجود في الدعوة يدويًا."},
+  "Сборка для повышения производительности Minecraft.": {"en": "A modpack focused on improving Minecraft performance.", "de": "Dieses Modpack soll die Leistung von Minecraft verbessern.", "es": "Un paquete de mods para mejorar el rendimiento de Minecraft.", "fr": "Un modpack qui vise à améliorer les performances de Minecraft.", "pt-BR": "Um pacote de mods para melhorar o desempenho do Minecraft.", "pl": "Paczka modów poprawiająca wydajność Minecraft.", "zh-CN": "旨在提升 Minecraft 性能的整合包。", "ja": "Minecraft の動作を軽くするためのモッドパックです。", "ar": "حزمة تعديلات تهدف إلى تحسين أداء Minecraft."},
+  "Лёгкая сборка для игры с меньшей нагрузкой на компьютер.": {"en": "A lightweight pack designed to use fewer system resources.", "de": "Ein leichtes Modpack mit geringem Ressourcenbedarf.", "es": "Un paquete ligero diseñado para consumir menos recursos.", "fr": "Un modpack léger qui demande peu de ressources.", "pt-BR": "Um pacote leve para consumir menos recursos do computador.", "pl": "Lekka paczka o niższych wymaganiach sprzętowych.", "zh-CN": "专为降低系统资源占用而设计的轻量整合包。", "ja": "パソコンの負荷を抑える軽量モッドパックです。", "ar": "حزمة خفيفة تستهلك موارد أقل من الجهاز."},
+  "Сборка для тех, кто любит исследовать мир и искать приключения.": {"en": "Explore the world and set out on adventures with this pack.", "de": "Dieses Modpack lädt zum Erkunden und zu Abenteuern ein.", "es": "Un paquete para explorar el mundo y vivir aventuras.", "fr": "Un modpack pour explorer le monde et partir à l’aventure.", "pt-BR": "Um pacote para explorar o mundo e viver aventuras.", "pl": "Paczka dla miłośników odkrywania świata i przygód.", "zh-CN": "适合喜欢探索世界、寻找冒险的玩家。", "ja": "世界を探索し、冒険を楽しむためのモッドパックです。", "ar": "حزمة لمحبي استكشاف العالم وخوض المغامرات."},
+  "Сборка для игроков, которым нужны более сложные испытания.": {"en": "A pack for players looking for a greater challenge.", "de": "Ein Modpack für alle, die größere Herausforderungen suchen.", "es": "Un paquete para quienes buscan desafíos más difíciles.", "fr": "Un modpack pour les joueurs en quête de défis plus corsés.", "pt-BR": "Um pacote para quem procura desafios mais difíceis.", "pl": "Paczka dla graczy szukających większych wyzwań.", "zh-CN": "适合想要挑战更高难度的玩家。", "ja": "もっと難しい課題に挑みたいプレイヤー向けです。", "ar": "حزمة لمن يبحثون عن تحديات أصعب."},
+  "В этой сборке основной упор сделан на сражения.": {"en": "This pack focuses on combat.", "de": "Dieses Modpack legt den Schwerpunkt auf Kämpfe.", "es": "Este paquete se centra en el combate.", "fr": "Ce modpack est axé sur les combats.", "pt-BR": "Este pacote é focado em combates.", "pl": "Ta paczka koncentruje się na walce.", "zh-CN": "这个整合包以战斗为主。", "ja": "戦闘を中心に楽しめるモッドパックです。", "ar": "تركز هذه الحزمة على القتال."},
+  "В сборке собраны моды для разных стилей игры.": {"en": "This pack combines mods for a variety of play styles.", "de": "Dieses Modpack bietet Mods für verschiedene Spielstile.", "es": "Este paquete combina mods para distintos estilos de juego.", "fr": "Ce modpack réunit des mods pour différents styles de jeu.", "pt-BR": "Este pacote reúne mods para vários estilos de jogo.", "pl": "Paczka łączy mody pasujące do różnych stylów gry.", "zh-CN": "包含适合不同游玩风格的模组。", "ja": "さまざまな遊び方に対応するモッドを集めたパックです。", "ar": "تجمع هذه الحزمة تعديلات تناسب أساليب لعب مختلفة."},
+  "Сборка для игры с магией и сверхъестественными способностями.": {"en": "A pack focused on magic and supernatural abilities.", "de": "Ein Modpack rund um Magie und übernatürliche Kräfte.", "es": "Un paquete centrado en la magia y los poderes sobrenaturales.", "fr": "Un modpack consacré à la magie et aux pouvoirs surnaturels.", "pt-BR": "Um pacote focado em magia e habilidades sobrenaturais.", "pl": "Paczka poświęcona magii i nadprzyrodzonym zdolnościom.", "zh-CN": "以魔法和超自然能力为主题的整合包。", "ja": "魔法と不思議な力をテーマにしたモッドパックです。", "ar": "حزمة تركز على السحر والقدرات الخارقة."},
+  "Сборка рассчитана на совместную игру с друзьями.": {"en": "This pack is designed for playing with friends.", "de": "Dieses Modpack ist für gemeinsame Spiele mit Freunden gedacht.", "es": "Este paquete está pensado para jugar con amigos.", "fr": "Ce modpack est conçu pour jouer entre amis.", "pt-BR": "Este pacote foi criado para jogar com amigos.", "pl": "Paczka przygotowana z myślą o grze ze znajomymi.", "zh-CN": "专为和朋友一起游玩而设计。", "ja": "友達と一緒に遊ぶためのモッドパックです。", "ar": "صُممت هذه الحزمة للعب مع الأصدقاء."},
+  "Задания помогают освоить сборку и выбрать следующую цель в игре.": {"en": "Quests guide you through the pack and help you pick your next goal.", "de": "Aufgaben führen durch das Modpack und helfen, das nächste Ziel zu finden.", "es": "Las misiones te guían por el paquete y te ayudan a elegir tu próximo objetivo.", "fr": "Les quêtes vous guident dans le modpack et vous aident à choisir votre prochain objectif.", "pt-BR": "As missões apresentam o pacote e ajudam a escolher o próximo objetivo.", "pl": "Zadania ułatwiają poznanie paczki i wybranie kolejnego celu.", "zh-CN": "任务会引导你了解整合包，帮助你选择下一个目标。", "ja": "クエストを進めながら、次の目標を見つけられます。", "ar": "تساعدك المهام على التعرف إلى الحزمة واختيار هدفك التالي."},
+  "Сборка посвящена технологиям и техническим механизмам.": {"en": "This pack focuses on technology and machinery.", "de": "Dieses Modpack dreht sich um Technik und Maschinen.", "es": "Este paquete se centra en la tecnología y la maquinaria.", "fr": "Ce modpack est axé sur les technologies et les machines.", "pt-BR": "Este pacote é focado em tecnologia e máquinas.", "pl": "Paczka skupia się na technice i maszynach.", "zh-CN": "以科技和机械为主题的整合包。", "ja": "技術と機械を中心にしたモッドパックです。", "ar": "تركز هذه الحزمة على التقنية والآلات."},
+  "Переименовать": {"en": "Rename", "de": "Umbenennen", "es": "Renombrar", "fr": "Renommer", "pt-BR": "Renomear", "pl": "Zmień nazwę", "zh-CN": "重命名", "ja": "名前を変更", "ar": "إعادة تسمية"},
+  "Переименовать сборку": {"en": "Rename instance", "de": "Instanz umbenennen", "es": "Renombrar instancia", "fr": "Renommer l’instance", "pt-BR": "Renomear instância", "pl": "Zmień nazwę instancji", "zh-CN": "重命名实例", "ja": "インスタンス名を変更", "ar": "إعادة تسمية النسخة"},
+  "Для этой версии Minecraft подключение через Steam пока не реализовано.": {"en": "Steam connections are not yet available for this version of Minecraft.", "de": "Für diese Minecraft-Version sind Steam-Verbindungen noch nicht verfügbar.", "es": "La conexión por Steam todavía no está disponible para esta versión de Minecraft.", "fr": "La connexion via Steam n’est pas encore disponible pour cette version de Minecraft.", "pt-BR": "A conexão pelo Steam ainda não está disponível nesta versão do Minecraft.", "pl": "Połączenia przez Steam nie są jeszcze dostępne dla tej wersji Minecrafta.", "zh-CN": "此 Minecraft 版本暂不支持通过 Steam 连接。", "ja": "このバージョンの Minecraft では Steam 経由の接続にまだ対応していません。", "ar": "الاتصال عبر Steam غير متاح بعد لهذا الإصدار من Minecraft."},
+  "Добавить датапак": {"en": "Add data pack", "de": "Datenpaket hinzufügen", "es": "Añadir paquete de datos", "fr": "Ajouter un pack de données", "pt-BR": "Adicionar pacote de dados", "pl": "Dodaj pakiet danych", "zh-CN": "添加数据包", "ja": "データパックを追加", "ar": "إضافة حزمة بيانات"},
+  "Удалить датапак": {"en": "Remove data pack", "de": "Datenpaket entfernen", "es": "Eliminar paquete de datos", "fr": "Supprimer le pack de données", "pt-BR": "Remover pacote de dados", "pl": "Usuń pakiet danych", "zh-CN": "移除数据包", "ja": "データパックを削除", "ar": "إزالة حزمة البيانات"},
+  "Нет датапаков": {"en": "No data packs", "de": "Keine Datenpakete", "es": "Sin paquetes de datos", "fr": "Aucun pack de données", "pt-BR": "Nenhum pacote de dados", "pl": "Brak pakietów danych", "zh-CN": "暂无数据包", "ja": "データパックはありません", "ar": "لا توجد حزم بيانات"},
+  "Загрузка сборки…": {"en": "Importing instance…", "de": "Instanz wird importiert…", "es": "Importando instancia…", "fr": "Importation de l’instance…", "pt-BR": "Importando instância…", "pl": "Importowanie instancji…", "zh-CN": "正在导入实例…", "ja": "インスタンスをインポート中…", "ar": "جارٍ استيراد النسخة…"},
   "Для этого режима сначала подключи Steam в панели комнат, затем запусти поддерживаемую сборку и войди в мир.": {"en":"For this mode, first connect Steam in the rooms panel, then launch a supported instance and enter a world.","de":"Verbinde für diesen Modus zuerst Steam im Raumbereich, starte dann eine unterstützte Instanz und betrete eine Welt.","es":"Para este modo, conecta primero Steam en el panel de salas y después inicia una instancia compatible y entra en un mundo.","fr":"Pour ce mode, connectez d’abord Steam dans le panneau des salons, puis lancez une instance compatible et entrez dans un monde.","pt-BR":"Para este modo, primeiro conecte o Steam no painel de salas, depois inicie uma instância compatível e entre em um mundo.","pl":"Aby użyć tego trybu, najpierw połącz Steam w panelu pokoi, a potem uruchom obsługiwaną instancję i wejdź do świata.","zh-CN":"使用此模式前，请先在房间面板连接 Steam，再启动受支持的实例并进入世界。","ja":"このモードでは、まずルームパネルで Steam に接続してから、対応するインスタンスを起動してワールドに入ってください。","ar":"لاستخدام هذا الوضع، اتصل أولًا بـ Steam في لوحة الغرف، ثم شغّل نسخة لعبة مدعومة وادخل عالمًا."},
   "Внешность игровых окон": {"en":"Game window appearance","de":"Aussehen der Spielfenster","es":"Apariencia de las ventanas de juego","fr":"Apparence des fenêtres de jeu","pt-BR":"Aparência das janelas do jogo","pl":"Wygląd okien gry","zh-CN":"游戏窗口外观","ja":"ゲームウィンドウの外観","ar":"مظهر نوافذ اللعبة"},
   "Обновить внешность": {"en":"Refresh appearance","de":"Aussehen aktualisieren","es":"Actualizar apariencia","fr":"Actualiser l’apparence","pt-BR":"Atualizar aparência","pl":"Odśwież wygląd","zh-CN":"刷新外观状态","ja":"外観の状態を更新","ar":"تحديث حالة المظهر"},
@@ -2648,17 +2703,6 @@
     "ja": "アドオンのインストール",
     "ar": "تثبيت الإضافات"
   },
-  "Результат установки дополнений": {
-    "en": "Add-on installation results",
-    "de": "Installationsergebnis der Erweiterungen",
-    "es": "Resultado de la instalación de complementos",
-    "fr": "Résultat de l’installation des extensions",
-    "pt-BR": "Resultado da instalação de complementos",
-    "pl": "Wynik instalacji dodatków",
-    "zh-CN": "附加内容安装结果",
-    "ja": "アドオンのインストール結果",
-    "ar": "نتائج تثبيت الإضافات"
-  },
   "Состояние установки дополнений": {
     "en": "Add-on installation status",
     "de": "Installationsstatus der Erweiterungen",
@@ -2680,17 +2724,6 @@
     "zh-CN": "需要确认兼容性",
     "ja": "互換性の確認が必要",
     "ar": "يلزم تأكيد التوافق"
-  },
-  "Установка дополнений выполняется": {
-    "en": "Add-on installation in progress",
-    "de": "Erweiterungen werden installiert",
-    "es": "Instalación de complementos en curso",
-    "fr": "Installation des extensions en cours",
-    "pt-BR": "Instalação de complementos em andamento",
-    "pl": "Trwa instalacja dodatków",
-    "zh-CN": "正在安装附加内容",
-    "ja": "アドオンのインストールを実行中",
-    "ar": "جارٍ تثبيت الإضافات"
   },
   "Общий прогресс установки": {
     "en": "Overall installation progress",
@@ -5024,17 +5057,6 @@
     "ja": "推定結果数。このページで確認済み：",
     "ar": "عدد النتائج تقديري. المؤكد في هذه الصفحة:"
   },
-  "Ищем совместимые дополнения…": {
-    "en": "Searching compatible add-ons…",
-    "de": "Kompatible Erweiterungen werden gesucht…",
-    "es": "Buscando complementos compatibles…",
-    "fr": "Recherche d’extensions compatibles…",
-    "pt-BR": "Buscando complementos compatíveis…",
-    "pl": "Wyszukiwanie zgodnych dodatków…",
-    "zh-CN": "正在搜索兼容的附加内容…",
-    "ja": "対応するアドオンを検索しています…",
-    "ar": "جارٍ البحث عن إضافات متوافقة…"
-  },
   "Релиз": {
     "en": "Release",
     "de": "Release",
@@ -5144,17 +5166,6 @@
     "zh-CN": "安装并包含依赖项",
     "ja": "依存関係もインストール",
     "ar": "التثبيت مع الاعتماديات"
-  },
-  "К установке (": {
-    "en": "To install (",
-    "de": "Zur Installation (",
-    "es": "Para instalar (",
-    "fr": "À installer (",
-    "pt-BR": "Para instalar (",
-    "pl": "Do instalacji (",
-    "zh-CN": "待安装 (",
-    "ja": "インストール対象（",
-    "ar": "للتثبيت ("
   },
   "Убрать из выбранного:": {
     "en": "Remove from selection:",
@@ -7070,6 +7081,61 @@
     "ja": "ダウンロードフォルダーへの保存をランチャーが確認できませんでした。",
     "ar": "لم يؤكد المشغّل حفظ لقطة الشاشة في التنزيلات."
   },
+  "Сохранить отчёт об ошибках в папку «Загрузки»": {
+    "en": "Save the error report to Downloads",
+    "de": "Fehlerbericht im Ordner „Downloads“ speichern",
+    "es": "Guardar el informe de errores en Descargas",
+    "fr": "Enregistrer le rapport d’erreurs dans Téléchargements",
+    "pt-BR": "Salvar o relatório de erros em Downloads",
+    "pl": "Zapisz raport błędów w folderze Pobrane",
+    "zh-CN": "将错误报告保存到“下载”文件夹",
+    "ja": "エラーレポートをダウンロードフォルダーに保存",
+    "ar": "حفظ تقرير الأخطاء في مجلد التنزيلات"
+  },
+  "Отчёт об ошибках сохранён в папке «Загрузки»": {
+    "en": "Error report saved to Downloads",
+    "de": "Fehlerbericht im Ordner „Downloads“ gespeichert",
+    "es": "Informe de errores guardado en Descargas",
+    "fr": "Rapport d’erreurs enregistré dans Téléchargements",
+    "pt-BR": "Relatório de erros salvo em Downloads",
+    "pl": "Raport błędów zapisano w folderze Pobrane",
+    "zh-CN": "错误报告已保存到“下载”文件夹",
+    "ja": "エラーレポートをダウンロードフォルダーに保存しました",
+    "ar": "تم حفظ تقرير الأخطاء في مجلد التنزيلات"
+  },
+  "Лаунчер не подтвердил сохранение отчёта в «Загрузки».": {
+    "en": "The launcher could not confirm that the report was saved to Downloads.",
+    "de": "Der Launcher konnte nicht bestätigen, dass der Bericht im Ordner „Downloads“ gespeichert wurde.",
+    "es": "El lanzador no pudo confirmar que el informe se guardara en Descargas.",
+    "fr": "Le lanceur n’a pas pu confirmer l’enregistrement du rapport dans Téléchargements.",
+    "pt-BR": "O launcher não conseguiu confirmar se o relatório foi salvo em Downloads.",
+    "pl": "Launcher nie potwierdził zapisania raportu w folderze Pobrane.",
+    "zh-CN": "启动器无法确认报告是否已保存到“下载”文件夹。",
+    "ja": "レポートがダウンロードフォルダーに保存されたことを確認できませんでした。",
+    "ar": "تعذّر على المشغّل تأكيد حفظ التقرير في مجلد التنزيلات."
+  },
+  "В этой сборке нет сохранённых ошибок.": {
+    "en": "This instance has no recorded errors.",
+    "de": "Für diese Instanz sind keine Fehler gespeichert.",
+    "es": "No hay errores registrados para esta instancia.",
+    "fr": "Aucune erreur enregistrée pour cette instance.",
+    "pt-BR": "Não há erros registrados para esta instância.",
+    "pl": "Ta instancja nie ma zapisanych błędów.",
+    "zh-CN": "此实例没有已记录的错误。",
+    "ja": "このインスタンスには記録されたエラーがありません。",
+    "ar": "لا توجد أخطاء مسجّلة لهذه النسخة."
+  },
+  "Не удалось сохранить отчёт. Проверь свободное место и доступ к папке «Загрузки».": {
+    "en": "Could not save the report. Check the free disk space and permissions for Downloads.",
+    "de": "Der Bericht konnte nicht gespeichert werden. Prüfe den freien Speicherplatz und den Zugriff auf den Ordner „Downloads“.",
+    "es": "No se pudo guardar el informe. Comprueba el espacio libre y los permisos de la carpeta Descargas.",
+    "fr": "Impossible d’enregistrer le rapport. Vérifie l’espace libre et les droits d’accès au dossier Téléchargements.",
+    "pt-BR": "Não foi possível salvar o relatório. Verifique o espaço livre e as permissões de acesso à pasta Downloads.",
+    "pl": "Nie udało się zapisać raportu. Sprawdź wolne miejsce i uprawnienia do folderu Pobrane.",
+    "zh-CN": "无法保存报告。请检查磁盘可用空间和“下载”文件夹的访问权限。",
+    "ja": "レポートを保存できませんでした。空き容量とダウンロードフォルダーへのアクセス権を確認してください。",
+    "ar": "تعذّر حفظ التقرير. تحقّق من المساحة المتوفرة وأذونات الوصول إلى مجلد التنزيلات."
+  },
   "Удалённые скриншоты ·": {
     "en": "Deleted screenshots ·",
     "de": "Gelöschte Screenshots ·",
@@ -7509,17 +7575,6 @@
     "zh-CN": "依赖项版本不兼容",
     "ja": "依存関係のバージョンが非互換",
     "ar": "إصدار اعتمادية غير متوافق"
-  },
-  "Версия зависимости не подтверждена": {
-    "en": "Dependency version not confirmed",
-    "de": "Abhängigkeitsversion nicht bestätigt",
-    "es": "Versión de dependencia sin confirmar",
-    "fr": "Version de dépendance non confirmée",
-    "pt-BR": "Versão da dependência não confirmada",
-    "pl": "Wersja zależności niepotwierdzona",
-    "zh-CN": "依赖项版本尚未确认",
-    "ja": "依存関係のバージョン未確認",
-    "ar": "إصدار الاعتمادية غير مؤكد"
   },
   "Другая версия Minecraft": {
     "en": "Different Minecraft version",
@@ -9225,16 +9280,16 @@
     "ja": "連続",
     "ar": "متتالية"
   },
-  "Считается игра в любой сборке. Серия сбрасывается после целого дня без игры.": {
-    "en": "Play in any instance counts. The streak resets after a full day without playing.",
-    "de": "Spielen in jeder Instanz zählt. Die Serie endet nach einem ganzen Tag ohne Spiel.",
-    "es": "Cuenta jugar en cualquier instancia. La racha se reinicia tras un día completo sin jugar.",
-    "fr": "Jouer dans n’importe quelle instance compte. La série est réinitialisée après une journée entière sans jouer.",
-    "pt-BR": "Jogar em qualquer instância conta. A sequência é reiniciada após um dia inteiro sem jogar.",
-    "pl": "Liczy się gra w dowolnej instancji. Seria zeruje się po całym dniu bez gry.",
-    "zh-CN": "在任意实例中游玩都会计入记录。整天未游玩后，连续记录将重置。",
-    "ja": "どのインスタンスでのプレイも対象です。丸一日プレイしなかった場合、連続記録はリセットされます。",
-    "ar": "يُحتسب اللعب في أي نسخة. يُصفَّر التتابع بعد يوم كامل دون لعب."
+  "Считается игра только в этой сборке. Серия сбрасывается после целого дня без игры.": {
+    "en": "Only play in this instance counts. The streak resets after a full day without playing.",
+    "de": "Nur das Spielen in dieser Instanz zählt. Die Serie endet nach einem ganzen Tag ohne Spiel.",
+    "es": "Solo cuenta jugar en esta instancia. La racha se reinicia tras un día completo sin jugar.",
+    "fr": "Seules les parties dans cette instance comptent. La série est réinitialisée après une journée entière sans jouer.",
+    "pt-BR": "Só conta jogar nesta instância. A sequência é reiniciada após um dia inteiro sem jogar.",
+    "pl": "Liczy się tylko gra w tej instancji. Seria zeruje się po całym dniu bez gry.",
+    "zh-CN": "仅计入此实例的游玩记录。整天未游玩后，连续记录将重置。",
+    "ja": "このインスタンスでのプレイのみが対象です。丸一日プレイしなかった場合、連続記録はリセットされます。",
+    "ar": "يُحتسب اللعب في هذه النسخة فقط. يُصفَّر التتابع بعد يوم كامل دون لعب."
   },
   "Дни в Minecraft": {
     "en": "Days in Minecraft",
@@ -9280,16 +9335,16 @@
     "ja": "日間、このインスタンスでプレイ",
     "ar": "يومًا في النسخة المحددة"
   },
-  "Серия Minecraft": {
-    "en": "Minecraft streak",
-    "de": "Minecraft-Serie",
-    "es": "Racha de Minecraft",
-    "fr": "Série Minecraft",
-    "pt-BR": "Sequência no Minecraft",
-    "pl": "Seria Minecraft",
-    "zh-CN": "Minecraft 连续游玩",
-    "ja": "Minecraft の連続プレイ日数",
-    "ar": "تتابع أيام Minecraft"
+  "Серия сборки": {
+    "en": "Instance streak",
+    "de": "Instanz-Serie",
+    "es": "Racha de la instancia",
+    "fr": "Série de cette instance",
+    "pt-BR": "Sequência da instância",
+    "pl": "Seria instancji",
+    "zh-CN": "此实例连续游玩",
+    "ja": "このインスタンスの連続プレイ日数",
+    "ar": "تتابع أيام هذه النسخة"
   },
   "В очереди": {
     "en": "Queued",
@@ -10963,6 +11018,215 @@
     "zh-CN": "无法确认房间状态。",
     "ja": "ルームの状態を確認できませんでした。",
     "ar": "تعذّر تأكيد حالة الغرفة."
+  },
+  "Запросить вход": {
+    "en": "Ask to join",
+    "de": "Beitritt anfragen",
+    "es": "Solicitar acceso",
+    "fr": "Demander à rejoindre",
+    "pt-BR": "Pedir para entrar",
+    "pl": "Poproś o dołączenie",
+    "zh-CN": "申请加入",
+    "ja": "参加をリクエスト",
+    "ar": "طلب الانضمام"
+  },
+  "Запрос отправлен": {
+    "en": "Request sent",
+    "de": "Anfrage gesendet",
+    "es": "Solicitud enviada",
+    "fr": "Demande envoyée",
+    "pt-BR": "Pedido enviado",
+    "pl": "Prośba wysłana",
+    "zh-CN": "申请已发送",
+    "ja": "リクエスト送信済み",
+    "ar": "تم إرسال الطلب"
+  },
+  "Просит приглашение в твой мир": {
+    "en": "Wants an invite to your world",
+    "de": "Möchte eine Einladung in deine Welt",
+    "es": "Quiere una invitación a tu mundo",
+    "fr": "Souhaite être invité dans ton monde",
+    "pt-BR": "Quer um convite para o seu mundo",
+    "pl": "Prosi o zaproszenie do twojego świata",
+    "zh-CN": "希望你邀请其加入你的世界",
+    "ja": "あなたのワールドへの招待を希望しています",
+    "ar": "يريد دعوة إلى عالمك"
+  },
+  "Мир открыт для друзей Steam": {
+    "en": "World open to Steam friends",
+    "de": "Welt für Steam-Freunde geöffnet",
+    "es": "Mundo abierto a amigos de Steam",
+    "fr": "Monde ouvert aux amis Steam",
+    "pt-BR": "Mundo aberto aos amigos do Steam",
+    "pl": "Świat otwarty dla znajomych ze Steam",
+    "zh-CN": "世界已向 Steam 好友开放",
+    "ja": "Steam フレンドにワールドを公開中",
+    "ar": "العالم مفتوح لأصدقاء Steam"
+  },
+  "Открой мир для сети и выбери «Друзья Steam». Затем вернись в это окно.": {
+    "en": "Open your world to LAN and choose “Steam Friends”. Then return to this window.",
+    "de": "Öffne deine Welt im LAN und wähle „Steam-Freunde“. Kehre dann zu diesem Fenster zurück.",
+    "es": "Abre tu mundo en LAN y elige «Amigos de Steam». Luego vuelve a esta ventana.",
+    "fr": "Ouvre ton monde au LAN et choisis « Amis Steam ». Puis reviens à cette fenêtre.",
+    "pt-BR": "Abra seu mundo para LAN e escolha “Amigos do Steam”. Depois, volte a esta janela.",
+    "pl": "Udostępnij świat w LAN i wybierz „Znajomi ze Steam”. Następnie wróć do tego okna.",
+    "zh-CN": "将世界对局域网开放，选择“Steam 好友”，然后返回此窗口。",
+    "ja": "ワールドを LAN に公開し、「Steam フレンド」を選択してから、この画面に戻ってください。",
+    "ar": "افتح عالمك للشبكة المحلية واختر «أصدقاء Steam»، ثم عُد إلى هذه النافذة."
+  },
+  "У гостя Minecraft запустится после подключения. Если игра уже открыта, сохрани мир и закрой её.": {
+    "en": "Minecraft will start on the guest’s PC once connected. If the game is already open, save your world and close the game.",
+    "de": "Minecraft startet auf dem Gast-PC, sobald die Verbindung steht. Falls das Spiel schon läuft, speichere deine Welt und beende das Spiel.",
+    "es": "Minecraft se iniciará en el PC del invitado al conectarse. Si el juego ya está abierto, guarda tu mundo y cierra el juego.",
+    "fr": "Minecraft se lancera sur le PC de l’invité une fois la connexion établie. Si le jeu est déjà ouvert, sauvegarde ton monde et ferme le jeu.",
+    "pt-BR": "O Minecraft será iniciado no PC do convidado após a conexão. Se o jogo já estiver aberto, salve seu mundo e feche o jogo.",
+    "pl": "Minecraft uruchomi się na komputerze gościa po nawiązaniu połączenia. Jeśli gra jest już otwarta, zapisz świat i zamknij grę.",
+    "zh-CN": "连接成功后，访客的电脑会自动启动 Minecraft。如果游戏已在运行，请先保存世界并退出游戏。",
+    "ja": "接続するとゲストの PC で Minecraft が起動します。すでにゲームを開いている場合は、ワールドを保存してゲームを終了してください。",
+    "ar": "ستبدأ Minecraft على جهاز الضيف بعد الاتصال. إذا كانت اللعبة مفتوحة بالفعل، فاحفظ عالمك وأغلق اللعبة."
+  },
+  "Войдите в Steam и откройте «Друзья» в BlockHarbor на обоих ПК.": {
+    "en": "On both PCs, sign in to Steam and open Friends in BlockHarbor.",
+    "de": "Melde dich auf beiden PCs bei Steam an und öffne „Freunde“ in BlockHarbor.",
+    "es": "En ambos equipos, inicia sesión en Steam y abre «Amigos» en BlockHarbor.",
+    "fr": "Sur les deux PC, connecte-toi à Steam et ouvre « Amis » dans BlockHarbor.",
+    "pt-BR": "Nos dois PCs, entre no Steam e abra “Amigos” no BlockHarbor.",
+    "pl": "Na obu komputerach zaloguj się do Steam i otwórz „Znajomi” w BlockHarbor.",
+    "zh-CN": "请在两台电脑上分别登录 Steam，然后在 BlockHarbor 中打开“好友”。",
+    "ja": "両方の PC で Steam にサインインし、BlockHarbor の「フレンド」を開いてください。",
+    "ar": "على كلا الجهازين، سجّل الدخول إلى Steam وافتح «الأصدقاء» في BlockHarbor."
+  },
+  "Поиск друзей в Steam…": {
+    "en": "Looking for Steam friends…",
+    "de": "Steam-Freunde werden gesucht…",
+    "es": "Buscando amigos en Steam…",
+    "fr": "Recherche d’amis sur Steam…",
+    "pt-BR": "Procurando amigos no Steam…",
+    "pl": "Wyszukiwanie znajomych na Steam…",
+    "zh-CN": "正在查找 Steam 好友…",
+    "ja": "Steam フレンドを検索中…",
+    "ar": "جارٍ البحث عن أصدقاء على Steam…"
+  },
+  "По адресу": {
+    "en": "By address",
+    "de": "Per Adresse",
+    "es": "Por dirección",
+    "fr": "Par adresse",
+    "pt-BR": "Por endereço",
+    "pl": "Przez adres",
+    "zh-CN": "通过地址",
+    "ja": "アドレスで接続",
+    "ar": "باستخدام العنوان"
+  },
+  "Адрес мира из чата Minecraft": {
+    "en": "World address from Minecraft chat",
+    "de": "Weltadresse aus dem Minecraft-Chat",
+    "es": "Dirección del mundo del chat de Minecraft",
+    "fr": "Adresse du monde copiée depuis le chat de Minecraft",
+    "pt-BR": "Endereço do mundo no chat do Minecraft",
+    "pl": "Adres świata z czatu Minecrafta",
+    "zh-CN": "Minecraft 聊天中的世界地址",
+    "ja": "Minecraft のチャットに表示されたワールドのアドレス",
+    "ar": "عنوان العالم من دردشة Minecraft"
+  },
+  "Добавить в список серверов": {
+    "en": "Add to server list",
+    "de": "Zur Serverliste hinzufügen",
+    "es": "Añadir a la lista de servidores",
+    "fr": "Ajouter à la liste des serveurs",
+    "pt-BR": "Adicionar à lista de servidores",
+    "pl": "Dodaj do listy serwerów",
+    "zh-CN": "添加到服务器列表",
+    "ja": "サーバーリストに追加",
+    "ar": "إضافة إلى قائمة الخوادم"
+  },
+  "В Minecraft открой «Сетевая игра» → «Прямое подключение» и вставь адрес из чата хозяина.": {
+    "en": "In Minecraft, open Multiplayer → Direct Connection and paste the address the host sent in chat.",
+    "de": "Öffne in Minecraft „Mehrspieler“ → „Direktverbindung“ und füge die Adresse ein, die der Gastgeber im Chat gesendet hat.",
+    "es": "En Minecraft, abre «Multijugador» → «Conexión directa» y pega la dirección que el anfitrión envió por el chat.",
+    "fr": "Dans Minecraft, ouvre « Multijoueur » → « Connexion directe » et colle l’adresse envoyée par l’hôte dans le chat.",
+    "pt-BR": "No Minecraft, abra “Multijogador” → “Conexão direta” e cole o endereço que o anfitrião enviou no chat.",
+    "pl": "W grze Minecraft wybierz „Tryb wieloosobowy” → „Połączenie bezpośrednie” i wklej adres podany przez gospodarza na czacie.",
+    "zh-CN": "在 Minecraft 中打开“多人游戏” → “直接连接”，粘贴房主在聊天中发送的地址。",
+    "ja": "Minecraft で「マルチプレイ」→「ダイレクト接続」を開き、ホストがチャットで送ったアドレスを貼り付けてください。",
+    "ar": "في Minecraft، افتح «اللعب الجماعي» ← «اتصال مباشر» والصق العنوان الذي أرسله المضيف في الدردشة."
+  },
+  "Для входа через лаунчер нужна сборка NeoForge 1.21.1 с загрузчиком 21.1.267. Для других версий используй адрес мира.": {
+    "en": "To join through the launcher, use a NeoForge 1.21.1 instance with loader 21.1.267. For other versions, use the world address.",
+    "de": "Für den Beitritt über den Launcher brauchst du eine NeoForge-Instanz für 1.21.1 mit Loader 21.1.267. Nutze bei anderen Versionen die Weltadresse.",
+    "es": "Para unirte desde el lanzador necesitas una instancia de NeoForge 1.21.1 con el cargador 21.1.267. Para otras versiones, usa la dirección del mundo.",
+    "fr": "Pour rejoindre via le lanceur, il te faut une instance NeoForge 1.21.1 avec le chargeur 21.1.267. Pour les autres versions, utilise l’adresse du monde.",
+    "pt-BR": "Para entrar pelo launcher, use uma instância do NeoForge 1.21.1 com o carregador 21.1.267. Para outras versões, use o endereço do mundo.",
+    "pl": "Aby dołączyć przez launcher, użyj instancji NeoForge 1.21.1 z modułem ładującym 21.1.267. W innych wersjach użyj adresu świata.",
+    "zh-CN": "通过启动器加入需要使用加载器版本为 21.1.267 的 NeoForge 1.21.1 实例。其他版本请使用世界地址。",
+    "ja": "ランチャーから参加するには、ローダーのバージョンが 21.1.267 の NeoForge 1.21.1 インスタンスが必要です。他のバージョンではワールドのアドレスを使ってください。",
+    "ar": "للانضمام من المشغّل، استخدم نسخة NeoForge 1.21.1 مع أداة تحميل التعديلات بإصدار 21.1.267. للإصدارات الأخرى، استخدم عنوان العالم."
+  },
+  "Друг в сети. Ожидаем открытия мира или приглашения.": {
+    "en": "Your friend is online. Waiting for them to open their world or send an invite.",
+    "de": "Dein Freund ist online. Wir warten, bis er seine Welt öffnet oder dich einlädt.",
+    "es": "Tu amigo está en línea. Esperando a que abra su mundo o envíe una invitación.",
+    "fr": "Ton ami est en ligne. En attente de l’ouverture de son monde ou d’une invitation.",
+    "pt-BR": "Seu amigo está online. Aguardando ele abrir o mundo ou enviar um convite.",
+    "pl": "Znajomy jest online. Czekamy, aż otworzy świat lub wyśle zaproszenie.",
+    "zh-CN": "好友在线。正在等待对方开放世界或发送邀请。",
+    "ja": "フレンドはオンラインです。ワールドの公開または招待を待っています。",
+    "ar": "صديقك متصل. ننتظر أن يفتح عالمه أو يرسل دعوة."
+  },
+  "Не удалось подключиться к Steam. Проверь вход в аккаунт и обнови список.": {
+    "en": "Couldn’t connect to Steam. Check that you’re signed in and refresh the list.",
+    "de": "Keine Verbindung zu Steam. Prüfe, ob du angemeldet bist, und aktualisiere die Liste.",
+    "es": "No se pudo conectar con Steam. Comprueba que hayas iniciado sesión y actualiza la lista.",
+    "fr": "Connexion à Steam impossible. Vérifie que tu es connecté à ton compte et actualise la liste.",
+    "pt-BR": "Não foi possível conectar ao Steam. Verifique se você entrou na sua conta e atualize a lista.",
+    "pl": "Nie udało się połączyć ze Steam. Sprawdź, czy jesteś zalogowany, i odśwież listę.",
+    "zh-CN": "无法连接到 Steam。请确认已登录账号，然后刷新列表。",
+    "ja": "Steam に接続できませんでした。サインインしていることを確認して、一覧を更新してください。",
+    "ar": "تعذّر الاتصال بـ Steam. تأكد من تسجيل الدخول إلى حسابك ثم حدّث القائمة."
+  },
+  "Войди в Steam перед запуском Minecraft и перезапусти игру через BlockHarbor.": {
+    "en": "Sign in to Steam before starting Minecraft, then restart the game through BlockHarbor.",
+    "de": "Melde dich vor dem Start von Minecraft bei Steam an und starte das Spiel über BlockHarbor neu.",
+    "es": "Inicia sesión en Steam antes de abrir Minecraft y reinicia el juego desde BlockHarbor.",
+    "fr": "Connecte-toi à Steam avant de lancer Minecraft, puis relance le jeu depuis BlockHarbor.",
+    "pt-BR": "Entre no Steam antes de iniciar o Minecraft e reinicie o jogo pelo BlockHarbor.",
+    "pl": "Zaloguj się do Steam przed uruchomieniem Minecrafta i uruchom grę ponownie przez BlockHarbor.",
+    "zh-CN": "启动 Minecraft 前请先登录 Steam，然后通过 BlockHarbor 重新启动游戏。",
+    "ja": "Minecraft を起動する前に Steam にサインインし、BlockHarbor からゲームを再起動してください。",
+    "ar": "سجّل الدخول إلى Steam قبل تشغيل Minecraft، ثم أعد تشغيل اللعبة من BlockHarbor."
+  },
+  "Вход через лаунчер доступен для NeoForge 1.21.1. Открой мир в режиме «Друзья Steam».": {
+    "en": "You can join through the launcher on NeoForge 1.21.1. Open your world in “Steam Friends” mode.",
+    "de": "Mit NeoForge 1.21.1 kannst du über den Launcher beitreten. Öffne deine Welt im Modus „Steam-Freunde“.",
+    "es": "Puedes unirte desde el lanzador con NeoForge 1.21.1. Abre tu mundo en el modo «Amigos de Steam».",
+    "fr": "Tu peux rejoindre via le lanceur avec NeoForge 1.21.1. Ouvre ton monde en mode « Amis Steam ».",
+    "pt-BR": "Com o NeoForge 1.21.1, você pode entrar pelo launcher. Abra seu mundo no modo “Amigos do Steam”.",
+    "pl": "W wersji NeoForge 1.21.1 możesz dołączyć przez launcher. Otwórz świat w trybie „Znajomi ze Steam”.",
+    "zh-CN": "NeoForge 1.21.1 支持通过启动器加入。请以“Steam 好友”模式开放世界。",
+    "ja": "NeoForge 1.21.1 ではランチャーから参加できます。「Steam フレンド」モードでワールドを公開してください。",
+    "ar": "يمكنك الانضمام من المشغّل مع NeoForge 1.21.1. افتح عالمك في وضع «أصدقاء Steam»."
+  },
+  "После запуска Minecraft открой «Сетевая игра» → «Мир друга».": {
+    "en": "Once Minecraft starts, open Multiplayer → Friend’s World.",
+    "de": "Öffne nach dem Start von Minecraft „Mehrspieler“ → „Welt eines Freundes“.",
+    "es": "Cuando se inicie Minecraft, abre «Multijugador» → «Mundo de un amigo».",
+    "fr": "Une fois Minecraft lancé, ouvre « Multijoueur » → « Monde d’un ami ».",
+    "pt-BR": "Quando o Minecraft iniciar, abra “Multijogador” → “Mundo de um amigo”.",
+    "pl": "Po uruchomieniu Minecrafta wybierz „Tryb wieloosobowy” → „Świat znajomego”.",
+    "zh-CN": "启动 Minecraft 后，打开“多人游戏” → “好友的世界”。",
+    "ja": "Minecraft の起動後、「マルチプレイ」→「フレンドのワールド」を開いてください。",
+    "ar": "بعد تشغيل Minecraft، افتح «اللعب الجماعي» ← «عالم صديق»."
+  },
+  "Мир друга": {
+    "en": "Friend’s World",
+    "de": "Welt eines Freundes",
+    "es": "Mundo de un amigo",
+    "fr": "Monde d’un ami",
+    "pt-BR": "Mundo de um amigo",
+    "pl": "Świat znajomego",
+    "zh-CN": "好友的世界",
+    "ja": "フレンドのワールド",
+    "ar": "عالم صديق"
   },
   // M6: launch guidance for the exact manual Vanilla route.
   "После запуска открой «Друзья → Vanilla через Steam» в лаунчере. Подготовь подключение и вручную введи выданный адрес в Minecraft: «Сетевая игра → Прямое подключение».": {

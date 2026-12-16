@@ -374,6 +374,22 @@ class AppearanceIntegrationTests(unittest.TestCase):
         rows = self.fixture.appearance(host=host)["sessions"]
         return next(row for row in rows if run_id is None or row["runId"] == run_id)
 
+    def test_profile_selection_follows_own_player_and_never_grants_room_sharing(self):
+        fixture = self.fixture
+        fixture.joined()
+        fixture.wait(lambda: self.session()["canSelect"])
+        old = self.session()
+        fixture.ga.apply_player_skin("AnotherPlayer")
+        self.assertEqual(self.session()["revision"], old["revision"])
+        digest = skins.save_texture(fixture.guest_app.store.root, png((10, 30, 60, 255)))
+        fixture.guest_app.store.set_many({"skinDigest": digest, "model": "slim"})
+        fixture.guest_app.apply_player_skin()
+        fixture.wait(lambda: self.session()["digest"] == digest)
+        self.assertEqual(self.session()["sharing"], "local")
+        self.assertEqual(self.session()["model"], "slim")
+        self.assertEqual(self.session()["revision"], old["revision"] + 1)
+        self.assertNotIn("playerName", self.session())
+
     def test_initial_snapshot_is_private_and_default_local_sends_no_png(self):
         fixture = self.fixture
         before = fixture.ga._main()

@@ -9,7 +9,7 @@ function bhPackHubHtml(parts, ...values) {
 // The catalog uses the existing modal host; filters, results and chosen releases
 // stay independent of the build list and background refreshes.
 (() => {
-  const catalog = {q: "", version: "", loader: "", category: "", sort: "relevance", offset: 0, nextOffset: 0, page: null, error: "", busy: false, needsSearch: true};
+  const catalog = {q: "", version: "", loader: "", category: "", sort: "relevance", offset: 0, nextOffset: 0, page: null, fetchedAt: 0, error: "", busy: false, needsSearch: true};
   const categories = {get adventure() { return (bhPackHubText("Приключения")); }, get challenging() { return (bhPackHubText("Испытания")); }, get combat() { return (bhPackHubText("Сражения")); }, get "kitchen-sink"() { return (bhPackHubText("Всё вместе")); }, get lightweight() { return (bhPackHubText("Лёгкие сборки")); }, get magic() { return (bhPackHubText("Магия")); }, get multiplayer() { return (bhPackHubText("Для друзей")); }, get optimization() { return (bhPackHubText("Оптимизация")); }, get quests() { return (bhPackHubText("Квесты")); }, get technology() { return (bhPackHubText("Технологии")); }};
   const community = {page: null, fetchedAt: 0, attemptedAt: 0, busy: false, error: "", needsSearch: true, controller: null};
   const publicationCache = new Map();
@@ -21,17 +21,152 @@ function bhPackHubHtml(parts, ...values) {
   const sharingEnabled = () => typeof state !== "undefined" && state?.capabilities?.communitySharing === true;
   const exactCommunityId = () => sharingEnabled() && (/^BH-[0-9A-F]{12}$/i.test(catalog.q.trim())
     || /^https:\/\/blockharbor-community-catalog\.ded8timon\.chatgpt\.site\/v1\/builds\/BH-[0-9A-F]{12}(?:\/archive)?$/i.test(catalog.q.trim()));
-  const choices = new Map();
-  const releaseRows = new Map();
+  let expanded = null;
   const releaseInstalls = new Map();
   let searchGeneration = 0, selectedProject = null, prepared = null;
   let previewSteamAccepted = new Set();
-  let searchController = null, releaseController = null, catalogScroll = 0, returnFocus = null, catalogOpen = false;
+  let searchController = null, catalogScroll = 0, returnFocus = null, catalogOpen = false;
   const feature = (action, params = {}, options = {}) => api("/api/feature?" + new URLSearchParams({action, ...params}), options);
   const button = (attr, label, icon = "", cls = "") => `<button type="button" class="btn ${cls}" ${attr}>${icon ? ic(icon) : ""}${label}</button>`;
   const option = (value, label, selected) => `<option value="${esc(value)}"${selected === value ? " selected" : ""}>${esc(label)}</option>`;
   const empty = (message) => `<div class="empty">${esc(message)}</div>`;
   const number = ({format: value => (globalThis.BlockHarborI18n ? globalThis.BlockHarborI18n.number(value) : new Intl.NumberFormat("ru-RU").format(value))});
+
+  // Search descriptions are public provider text, not keys in the UI dictionary.
+  // Prefer author translations, then an already-installed on-device translator.
+  // Category summaries work offline and do not invent facts about a project.
+  const language = () => globalThis.BlockHarborI18n?.language || document.documentElement?.lang || "ru";
+  const translated = new Map(), translating = new Map();
+  function authorDescription(item, code) {
+    const normalize = key => key.toLowerCase().replace("_", "-");
+    const variants = Object.entries(item?.descriptions || {}).filter(([, value]) => typeof value === "string" && value.trim());
+    return (variants.find(([key]) => normalize(key) === normalize(code)) ||
+      variants.find(([key]) => normalize(key).split("-")[0] === normalize(code).split("-")[0]))?.[1]?.trim();
+  }
+  function isLocal(text, code) {
+    if (!text) return false;
+    if (code === "ru") return /[а-яё]{3}/i.test(text);
+    if (code === "ar") return /[\u0600-\u06ff]/.test(text);
+    if (code === "ja") return /[\u3040-\u30ff]/.test(text);
+    if (code === "zh-CN") return /[\u4e00-\u9fff]/.test(text) && !/[\u3040-\u30ff]/.test(text);
+    return code === "en" && !/[а-яё\u0600-\u06ff\u3040-\u30ff\u4e00-\u9fff]/i.test(text);
+  }
+  const descriptionKey = (code, text) => JSON.stringify([code, text]);
+  const providerText = item => typeof item?.description === "string" ? item.description.trim().slice(0, 800) : "";
+  const packSummary = Object.freeze({
+    "optimization": "Сборка для повышения производительности Minecraft.",
+    "lightweight": "Лёгкая сборка для игры с меньшей нагрузкой на компьютер.",
+    "adventure": "Сборка для тех, кто любит исследовать мир и искать приключения.",
+    "challenging": "Сборка для игроков, которым нужны более сложные испытания.",
+    "combat": "В этой сборке основной упор сделан на сражения.",
+    "kitchen-sink": "В сборке собраны моды для разных стилей игры.",
+    "magic": "Сборка для игры с магией и сверхъестественными способностями.",
+    "multiplayer": "Сборка рассчитана на совместную игру с друзьями.",
+    "quests": "Задания помогают освоить сборку и выбрать следующую цель в игре.",
+    "technology": "Сборка посвящена технологиям и техническим механизмам.",
+  });
+  function description(item, kind = "modpack") {
+    const code = language(), original = providerText(item);
+    const localized = authorDescription(item, code) || translated.get(descriptionKey(code, original));
+    if (localized) return localized;
+    if (isLocal(original, code)) return original;
+    const i18n = globalThis.BlockHarborI18n;
+    const tags = [];
+    let summary = "";
+    for (const id of Array.isArray(item?.categories) ? item.categories : []) {
+      if (typeof id !== "string") continue;
+      if (kind === "modpack" && !summary && Object.hasOwn(packSummary, id)) {
+        summary = bhPackHubText(packSummary[id]);
+        break;
+      }
+      const label = kind === "modpack" && Object.hasOwn(categories, id) ? categories[id] :
+        i18n?.catalogLabel?.("option", id, "", "category") || i18n?.catalogLabel?.("option", id, "", "feature");
+      if (label && !tags.includes(label)) tags.push(label);
+      if (tags.length >= 4) break;
+    }
+    const label = kind === "modpack" ? bhPackHubText("Модпаки") : kind === "mods" ? bhPackHubText("Мод")
+      : kind === "shaderpacks" ? bhPackHubText("Шейдер") : bhPackHubText("Ресурс-пак");
+    if (!summary && tags.length) summary = [label, ...tags].join(" · ");
+    // Keep an author's exact description when no translation model is present.
+    return [summary, original].filter(Boolean).join("\n") || label;
+  }
+
+  async function localizeDescription(element, item) {
+    const code = language(), text = providerText(item);
+    if (!element || !text || !globalThis.Translator?.availability || isLocal(text, code) || authorDescription(item, code)) return;
+    const sourceLanguage = ["ru", "ja", "zh-CN", "ar"].find(source => isLocal(text, source)) || "en";
+    const key = descriptionKey(code, text);
+    if (translated.has(key) || translating.size >= 3 && !translating.has(key)) return;
+    if (!translating.has(key)) {
+      const pair = {sourceLanguage, targetLanguage: code};
+      const read = async () => {
+        if (await globalThis.Translator.availability(pair) !== "available" || !element.isConnected) return;
+        const engine = await globalThis.Translator.create(pair);
+        try {
+          const result = await engine.translate(text);
+          if (!result?.trim()) return;
+          if (translated.size >= 128) translated.delete(translated.keys().next().value);
+          translated.set(key, result.trim().slice(0, 1600));
+        } finally { engine.destroy?.(); }
+      };
+      translating.set(key, read().catch(() => {}).finally(() => translating.delete(key)));
+    }
+    const before = element.textContent;
+    await translating.get(key);
+    if (element.isConnected && element.textContent === before && language() === code && translated.has(key))
+      element.textContent = translated.get(key);
+  }
+
+  const releasePages = new Map();
+  function releases(project) {
+    const previous = releasePages.get(project);
+    if (previous?.until > Date.now()) return previous.promise;
+    // Only display metadata is cached. Installation always validates the
+    // selected project, release, hashes and archive again on the backend.
+    const entry = {until: Date.now() + 30000};
+    const remove = () => { if (releasePages.get(project) === entry) releasePages.delete(project); };
+    entry.promise = feature("packVersions", {project, compact: "1"}).then(data => {
+      if (data?.project && data.project !== project) {
+        remove();
+        throw new Error(bhPackHubText("Выбери выпуск модпака ещё раз."));
+      }
+      if (!Array.isArray(data?.versions) || !data.versions.length || data.partial) remove();
+      else entry.until = Date.now() + 90000;
+      return data;
+    }, error => { remove(); throw error; });
+    if (releasePages.size >= 24) releasePages.delete(releasePages.keys().next().value);
+    releasePages.set(project, entry);
+    return entry.promise;
+  }
+  let warming = 0;
+  function warmRelease(project) {
+    if (!project || warming >= 2 || document.hidden || !catalogOpen) return;
+    warming++;
+    releases(project).catch(() => {}).finally(() => warming--);
+  }
+  function warmNeighbors() {
+    const page = catalog.page;
+    if (!catalogOpen || !page?.hits?.length || document.hidden || catalog.busy || catalog.needsSearch ||
+        exactCommunityId() || page.partial || page.limit <= 0) return;
+    // Never prefetch an entire catalog. One adjacent page and the top two
+    // cards are sufficient; other releases are requested by pointer intent.
+    const next = catalog.offset + page.limit;
+    if (next < page.total && next <= 100000) browse(next).catch(() => {});
+    for (const item of page.hits.slice(0, 2)) warmRelease(item.id);
+  }
+  function bindReleaseIntent(slot) {
+    const card = slot.closest(".pack-card");
+    const project = card?.querySelector("[data-pack-project]")?.dataset.packProject;
+    if (!project || card.dataset.intentBound) return;
+    card.dataset.intentBound = "true";
+    let timer;
+    card.addEventListener("pointerenter", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (card.isConnected) warmRelease(project); }, 80);
+    });
+    card.addEventListener("pointerleave", () => clearTimeout(timer));
+    card.addEventListener("focusin", () => warmRelease(project));
+  }
 
   function discardPrepared() {
     previewSteamAccepted = new Set();
@@ -68,10 +203,11 @@ function bhPackHubHtml(parts, ...values) {
 
   function openCatalog({focusProject = "", focusCommunity = ""} = {}) {
     discardPrepared();
-    releaseController?.abort();
-    releaseController = null;
+    collapseReleases();
+    if (catalog.page && Date.now() - catalog.fetchedAt >= 90000) catalog.needsSearch = true;
     packModal((bhPackHubText("Каталог сборок")), renderPacks(), "catalog");
     loadArt();
+    warmNeighbors();
     const host = document.querySelector(".pack-hub");
     host.querySelector(".pack-results").scrollTop = catalogScroll;
     const previous = [...host.querySelectorAll("[data-pack-project], [data-pack-community]")].find(button =>
@@ -84,9 +220,20 @@ function bhPackHubHtml(parts, ...values) {
   function results() {
     if (!catalog.page) return "";
     if (!catalog.page.hits.length) return empty((bhPackHubText("Модпаки не найдены. Попробуй другие фильтры.")));
-    return `<div class="pack-grid">${catalog.page.hits.map(item => (bhPackHubHtml)`<article class="pack-card">
-      <div class="pack-card-top"><span class="pack-art" data-pack-icon="${esc(item.icon)}">${ic("layers")}</span><div><h3>${esc(item.title)}</h3><span class="meta">${esc(item.author)}</span></div></div>
-      <p>${esc(item.description)}</p><div class="pack-card-footer"><span class="meta">${number.format(item.downloads)} загрузок</span>${button(`data-pack-project="${esc(item.id)}"`, (bhPackHubText("Выбрать выпуск")), "arrow")}</div>
+    const install = bhPackHubText("Установить");
+    return `<div class="pack-grid pack-list">${catalog.page.hits.map((item, index) => `<article class="pack-card catalog-choice">
+      <div class="catalog-result">
+        <span class="pack-art" data-pack-icon="${esc(item.icon)}">${ic("layers")}</span>
+        <div class="catalog-copy"><strong dir="auto">${esc(item.title)}</strong>
+          <span class="catalog-description" dir="auto">${esc(description(item))}</span>
+          <small>${item.author ? `<bdi>${esc(item.author)}</bdi> · ` : ""}${bhPackHubText("Скачиваний")} ${number.format(item.downloads || 0)}</small>
+        </div>
+      </div>
+      <div class="catalog-row-actions"><div class="catalog-split">
+        <button type="button" class="btn main" data-pack-project="${esc(item.id)}" aria-expanded="false"
+          aria-controls="packReleases${index}" aria-label="${install} · ${esc(item.title)}">${install}<span aria-hidden="true">${ic("down")}</span></button>
+      </div></div>
+      <div class="catalog-versions pack-release" id="packReleases${index}" hidden></div>
     </article>`).join("")}</div>`;
   }
 
@@ -432,6 +579,7 @@ function bhPackHubHtml(parts, ...values) {
 
   function loadArt() {
     for (const slot of document.querySelectorAll("[data-pack-icon]")) {
+      bindReleaseIntent(slot);
       if (slot.querySelector("img")) continue;
       const url = slot.dataset.packIcon;
       if (!/^https:\/\/cdn\.modrinth\.com\//.test(url)) continue;
@@ -448,6 +596,7 @@ function bhPackHubHtml(parts, ...values) {
   function updateResults() {
     const host = document.querySelector(".pack-hub");
     if (!host) return;
+    collapseReleases();
     host.querySelector(".pack-modrinth").hidden = exactCommunityId();
     host.querySelector('[data-pack-filter="sort"]').disabled = exactCommunityId();
     host.querySelector(".pack-source-results").innerHTML = results();
@@ -459,7 +608,19 @@ function bhPackHubHtml(parts, ...values) {
     loadArt();
   }
 
+  function browse(offset, signal) {
+    const params = {q:catalog.q, version:catalog.version, loader:catalog.loader, category:catalog.category, sort:catalog.sort, offset};
+    const request = () => feature("packSearch", params, {signal});
+    return typeof readBrowsePage === "function"
+      ? readBrowsePage("packs/" + document.documentElement.lang + JSON.stringify(params), request, signal)
+      : request();
+  }
+  function warmPage() {
+    if (!catalogOpen && !catalog.busy && !catalog.page && !catalog.q && !exactCommunityId())
+      browse(0).catch(() => {});
+  }
   async function search(offset = 0) {
+    collapseReleases();
     const generation = ++searchGeneration;
     searchController?.abort();
     if (exactCommunityId()) {
@@ -483,9 +644,10 @@ function bhPackHubHtml(parts, ...values) {
       host.querySelector(".pack-page-host").innerHTML = pager();
     }
     try {
-      const page = await feature("packSearch", {q: catalog.q, version: catalog.version, loader: catalog.loader, category: catalog.category, sort: catalog.sort, offset}, {signal: controller.signal});
+      const page = await browse(offset, controller.signal);
       if (generation !== searchGeneration || controller.signal.aborted) return;
       catalog.page = page;
+      catalog.fetchedAt = Date.now();
       catalog.offset = offset;
       catalog.needsSearch = false;
       catalogScroll = 0;
@@ -496,83 +658,106 @@ function bhPackHubHtml(parts, ...values) {
         catalog.busy = false;
         searchController = null;
         updateResults();
-
+        warmNeighbors();
+        if (!catalog.error) document.querySelector(".pack-results")?.scrollTo(0, 0);
       }
     }
   }
 
-  async function showReleases(project) {
-    rememberCatalog();
-    stopSearch();
-    discardPrepared();
-    releaseController?.abort();
-    const controller = new AbortController();
-    releaseController = controller;
-    selectedProject = project;
-    selectedCommunity = null;
-    packModal((bhPackHubText("Выбрать выпуск")), (bhPackHubText('<div class="pack-release" role="status">Получаем версии…</div>')), "releases", {
-      contentSized: true,
-      headerActions: button('data-pack-back="catalog"', (bhPackHubText("К каталогу")), "back") + button("data-pack-prepare disabled", (bhPackHubText("Подготовить установку")), "download", "main"),
-    });
-    const host = document.querySelector(".pack-release");
+  function collapseReleases(restoreFocus = false) {
+    if (!expanded) return;
+    const {trigger, panel} = expanded;
+    expanded = null;
+    trigger.setAttribute("aria-expanded", "false");
+    panel.hidden = true;
+    panel.replaceChildren();
+    if (restoreFocus) trigger.focus();
+  }
+
+  function currentRelease(view) {
+    return view === expanded && view.panel.isConnected && document.querySelector("#dialog").open;
+  }
+
+  function releaseList(versions) {
+    const labels = {release: bhPackHubText("Релиз"), beta: bhPackHubText("Бета"), alpha: bhPackHubText("Альфа")};
+    return versions.map(v => {
+      const title = String(v.name || v.number || v.id);
+      const info = [v.number && !title.includes(v.number) ? v.number : "",
+        v.minecraft?.length ? "Minecraft " + v.minecraft.join(", ") : "",
+        v.loaders?.map(id => Object.hasOwn(loaders, id) ? loaders[id] : id).join(", "),
+        Object.hasOwn(labels, v.type) ? labels[v.type] : "", v.size ? fmt(v.size) : ""].filter(Boolean).join(" · ");
+      return `<div class="catalog-release">
+        <button type="button" class="catalog-version" data-pack-version="${esc(v.id)}">
+          <span><strong dir="auto">${esc(title)}</strong><small>${esc(info)}</small></span><span>${bhPackHubText("Установить")}</span>
+        </button>
+      </div>`;
+    }).join("");
+  }
+
+  async function toggleReleases(trigger, keyboard) {
+    const closing = expanded?.trigger === trigger;
+    collapseReleases();
+    if (closing) return;
+    const project = trigger.dataset.packProject;
+    const card = trigger.closest(".pack-card");
+    const panel = card.querySelector(".pack-release");
+    const view = {project, trigger, panel, versions: []};
+    expanded = view;
+    trigger.setAttribute("aria-expanded", "true");
+    panel.hidden = false;
+    panel.textContent = bhPackHubText("Получаем версии…");
+    panel.scrollIntoView({block: "nearest"});
     try {
-      const data = await feature("packVersions", {project}, {signal: controller.signal});
-      if (!host.isConnected || controller.signal.aborted || selectedProject !== project) return;
-      releaseRows.set(project, data.versions);
-      const selected = data.versions.find(v => v.id === choices.get(project))?.id || data.versions.find(v => v.type === "release")?.id || data.versions[0]?.id;
-      if (!selected) {host.innerHTML = empty((bhPackHubText("У этого модпака нет доступных выпусков .mrpack."))); return;}
-      choices.set(project, selected);
-      host.innerHTML = (bhPackHubHtml)`<h3>${esc(data.title)}</h3><p>${esc(data.description)}</p><label>Выпуск<select class="field" data-pack-version="${esc(project)}">${data.versions.map(v => option(v.id, `${v.number || v.name} · ${v.minecraft.join(", ")} · ${v.loaders.join(", ")}${v.type !== "release" ? " · " + v.type : ""}`, selected)).join("")}</select></label><p class="note">Выбранный выпуск сразу установится в отдельную сборку. Необязательные компоненты не добавляются.</p><p class="note" data-pack-steam-note></p><p class="pack-status" data-pack-install-status role="status" aria-live="polite"></p>`;
-      updateReleaseSelection();
-      host.querySelector("select")?.focus({preventScroll: true});
+      const data = await releases(project);
+      if (!currentRelease(view)) return;
+      const hit = catalog.page?.hits?.find(item => item.id === project);
+      const item = {...hit, ...data, description: data.description || hit?.description};
+      const copy = card.querySelector(".catalog-description");
+      copy.textContent = description(item);
+      localizeDescription(copy, item);
+      if (!data.versions?.length) {
+        panel.textContent = bhPackHubText("У этого модпака нет доступных выпусков .mrpack.");
+        return;
+      }
+      panel.innerHTML = `<p class="pack-status" data-pack-install-status role="status"></p>${releaseList(data.versions)}`;
+      view.versions = data.versions;
+      panel.scrollTop = 0;
+      updateReleaseSelection(project);
+      if (keyboard && document.activeElement === trigger) panel.querySelector("button")?.focus({preventScroll: true});
     } catch (error) {
-      if (host.isConnected && !controller.signal.aborted) host.textContent = error.message;
+      if (currentRelease(view)) panel.textContent = error.message;
     } finally {
-      if (releaseController === controller) releaseController = null;
+      if (currentRelease(view)) panel.scrollIntoView({block: "nearest"});
     }
   }
 
-  function updateReleaseSelection() {
-    const host = document.querySelector("#dialog .pack-release");
-    const select = host?.querySelector("[data-pack-version]");
-    if (!select) return;
-    const project = select.dataset.packVersion;
-    const version = choices.get(project);
-    const release = releaseRows.get(project)?.find(row => row.id === version);
-    const pending = releaseInstalls.get(`${project}:${version}`);
-    const button = document.querySelector("#dialogHeaderActions [data-pack-prepare]");
-    if (button) {
-      button.disabled = !release || Boolean(pending);
-      button.setAttribute("aria-busy", String(Boolean(pending)));
+  function updateReleaseSelection(project) {
+    if (expanded?.project !== project || !expanded.versions.length || !currentRelease(expanded)) return;
+    const {panel} = expanded;
+    const pending = releaseInstalls.get(project);
+    for (const button of panel.querySelectorAll("[data-pack-version]")) {
+      button.disabled = Boolean(pending);
+      button.setAttribute("aria-busy", String(pending?.version === button.dataset.packVersion));
     }
-    select.disabled = Boolean(pending);
-    host.querySelector("[data-pack-install-status]").textContent = pending
-      ? pending.submitting ? (bhPackHubText("Запускаем установку…")) : (bhPackHubText("Загружаем и проверяем модпак…"))
+    panel.querySelector("[data-pack-install-status]").textContent = pending
+      ? pending.submitting ? bhPackHubText("Запускаем установку…") : bhPackHubText("Загружаем и проверяем модпак…")
       : "";
-    const steam = release?.steam;
-    host.querySelector("[data-pack-steam-note]").textContent = steam?.supported
-      ? (bhPackHubText("Если встроенное подключение через Steam недоступно, сборка установится без него."))
-      : !steam || steam.unknown
-        ? (bhPackHubText("Поддержка Steam уточнится при установке. Если совместимого компонента нет, сборка установится без него."))
-        : (bhPackHubText("Встроенное подключение через Steam доступно не для всех вариантов этого выпуска. При необходимости сборка установится без него."));
   }
 
-  async function installRelease() {
-    const host = document.querySelector("#dialog .pack-release");
-    const project = selectedProject;
-    const version = choices.get(project);
-    const release = releaseRows.get(project)?.find(row => row.id === version);
-    if (!release) throw new Error((bhPackHubText("Выбери выпуск модпака ещё раз.")));
+  async function installRelease(target) {
+    const view = expanded;
+    if (!view || !currentRelease(view) || target.closest(".pack-release") !== view.panel) return;
+    const {project, panel, versions} = view;
+    const version = target.dataset.packVersion;
+    if (!versions.some(row => row.id === version)) throw new Error(bhPackHubText("Выбери выпуск модпака ещё раз."));
+    if (releaseInstalls.has(project)) return;
     const key = `${project}:${version}`;
-    if (releaseInstalls.has(key)) return;
-    const isCurrent = () => host?.isConnected && document.querySelector("#dialog").open
-      && selectedProject === project && choices.get(project) === version;
-    if (!isCurrent()) return;
-    const request = {submitting: false, accepted: false, token: ""};
-    releaseInstalls.set(key, request);
-    const feedback = host.querySelector("[data-pack-install-status]");
+    const isCurrent = () => currentRelease(view);
+    const request = {version, submitting: false, accepted: false, token: ""};
+    releaseInstalls.set(project, request);
+    const feedback = panel.querySelector("[data-pack-install-status]");
     feedback.classList.remove("pack-error");
-    updateReleaseSelection();
+    updateReleaseSelection(project);
     let failure = null;
     window.DownloadProgressUI?.begin("pack-preview:" + key, (bhPackHubText("Загрузка сборки")), (bhPackHubText("Загружаем и проверяем модпак…")));
     try {
@@ -580,9 +765,8 @@ function bhPackHubHtml(parts, ...values) {
       request.token = data.token;
       if (!isCurrent()) return;
       request.submitting = true;
-      updateReleaseSelection();
+      updateReleaseSelection(project);
       // Required files, optional defaults and the safe name remain backend-owned.
-      // The inline Steam note is accepted together with this installation click.
       await runJob("packInstall", {token: data.token, name: data.name, allowWithoutSteam: true, discardOnFinish: true});
       request.accepted = true;
       if (isCurrent()) closeDialog();
@@ -594,8 +778,8 @@ function bhPackHubHtml(parts, ...values) {
       // This token is deliberately separate from the manual-import preview:
       // closing a dialog during job acceptance must not discard its archive.
       if (request.token && !request.accepted) await act("packDiscard", {token: request.token}).catch(() => {});
-      if (releaseInstalls.get(key) === request) releaseInstalls.delete(key);
-      updateReleaseSelection();
+      if (releaseInstalls.get(project) === request) releaseInstalls.delete(project);
+      updateReleaseSelection(project);
       if (failure && isCurrent()) {
         feedback.textContent = failure.message;
         feedback.classList.add("pack-error");
@@ -643,11 +827,11 @@ function bhPackHubHtml(parts, ...values) {
       catalog.q = document.querySelector("[data-pack-search] input")?.value || catalog.q;
       searchCatalog();
     }
-    const project = event.target.dataset.packVersion;
-    if (project) {
-      choices.set(project, event.target.value);
-      updateReleaseSelection();
-    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !expanded || !currentRelease(expanded)) return;
+    event.preventDefault();
+    collapseReleases(true);
   });
   document.addEventListener("click", async event => {
     const target = event.target.closest("button");
@@ -706,14 +890,19 @@ function bhPackHubHtml(parts, ...values) {
         return;
       }
       if (d.packBack === "catalog") return openCatalog({focusProject: selectedProject, focusCommunity: selectedCommunity});
-      if (d.packBack === "releases") return await showReleases(selectedProject);
+      if (d.packBack === "releases") {
+        openCatalog({focusProject: selectedProject});
+        const trigger = document.activeElement;
+        if (trigger?.dataset.packProject === selectedProject) await toggleReleases(trigger, true);
+        return;
+      }
       if (d.packPage) {
-        await search(Math.max(0, catalog.offset + (d.packPage === "next" ? 12 : -12)));
+        await search(Math.max(0, catalog.offset + (d.packPage === "next" ? 1 : -1) * (catalog.page?.limit || 12)));
         document.querySelector(".pack-modrinth")?.scrollIntoView({block: "start"});
         return;
       }
-      if (d.packProject) return await showReleases(d.packProject);
-      if ("packPrepare" in d) return await installRelease();
+      if (d.packProject) return await toggleReleases(target, event.detail === 0);
+      if (d.packVersion) return await installRelease(target);
       if ("packInstall" in d) {
         const current = prepared;
         if (!current) return;
@@ -740,8 +929,7 @@ function bhPackHubHtml(parts, ...values) {
     if (document.querySelector("#dialog").open) return;
     rememberCatalog();
     stopSearch();
-    releaseController?.abort();
-    releaseController = null;
+    collapseReleases();
     discardPrepared();
     if (catalogOpen) {
       catalogOpen = false;
@@ -753,7 +941,7 @@ function bhPackHubHtml(parts, ...values) {
 
   window.PackHubUI = {
     render: renderPacks,
-    openCatalog,
+    openCatalog, warmPage, description, localizeDescription,
     isPublished(id) {return sharingEnabled() && (publicationCache.get(id)?.publications || []).some(row =>
       !row.statusUnverified && (!row.expiresAt || row.expiresAt * 1000 > Date.now()));},
     refreshShareButtons,

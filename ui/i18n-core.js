@@ -4,6 +4,28 @@
   if (typeof module === "object" && module.exports) module.exports = messages;
   else root.BlockHarborMessagesCore = messages;
 })(globalThis, () => ({
+  "Приватность": {
+    "en": "Privacy",
+    "de": "Datenschutz",
+    "es": "Privacidad",
+    "fr": "Confidentialité",
+    "pt-BR": "Privacidade",
+    "pl": "Prywatność",
+    "zh-CN": "隐私",
+    "ja": "プライバシー",
+    "ar": "الخصوصية"
+  },
+  "Делиться ником и скином. В сборках с общим сервисом скин доступен всем по нику.": {
+    "en": "Share my name and skin. In instances using the shared service, anyone can look up my skin by name.",
+    "de": "Name und Skin teilen. Bei Instanzen mit dem gemeinsamen Dienst kann jeder meinen Skin über den Namen abrufen.",
+    "es": "Compartir nombre y skin. En instancias con el servicio compartido, cualquiera puede consultar mi skin por mi nombre.",
+    "fr": "Partager mon pseudo et mon skin. Dans les instances utilisant le service partagé, tout le monde peut trouver mon skin par mon pseudo.",
+    "pt-BR": "Compartilhar nome e skin. Nas instalações com o serviço compartilhado, qualquer pessoa pode consultar a skin pelo meu nome.",
+    "pl": "Udostępniaj mój nick i skórkę. W paczkach ze wspólną usługą każdy może znaleźć skórkę po moim nicku.",
+    "zh-CN": "分享昵称和皮肤。使用共享服务的实例中，任何人都可通过昵称查找我的皮肤。",
+    "ja": "名前とスキンを共有する。共有サービスを使う構成では、誰でも名前でスキンを検索できます。",
+    "ar": "مشاركة اسمي ومظهري. في الحزم التي تستخدم الخدمة المشتركة يمكن لأي شخص العثور على مظهري بالاسم."
+  },
   "Компоненты Steam готовы в этой сборке.": {
     "en": "Steam components are ready in this instance.",
     "de": "Die Steam-Komponenten sind in dieser Instanz bereit.",
@@ -872,6 +894,39 @@
     "zh-CN": "存档和备份位于此实例的“世界与备份”中。",
     "ja": "セーブデータとバックアップは、このインスタンスの「ワールドとバックアップ」にあります。",
     "ar": "تجد ملفات الحفظ والنسخ الاحتياطية في «العوالم والنسخ الاحتياطية» الخاصة بهذه النسخة."
+  },
+  "Добавить мод": {
+    "en": "Add mod",
+    "de": "Mod hinzufügen",
+    "es": "Añadir mod",
+    "fr": "Ajouter un mod",
+    "pt-BR": "Adicionar mod",
+    "pl": "Dodaj mod",
+    "zh-CN": "添加模组",
+    "ja": "MODを追加",
+    "ar": "إضافة مود"
+  },
+  "Добавить шейдер": {
+    "en": "Add shader",
+    "de": "Shader hinzufügen",
+    "es": "Añadir shader",
+    "fr": "Ajouter un shader",
+    "pt-BR": "Adicionar shader",
+    "pl": "Dodaj shader",
+    "zh-CN": "添加光影",
+    "ja": "シェーダーを追加",
+    "ar": "إضافة شيدر"
+  },
+  "Добавить ресурс-пак": {
+    "en": "Add resource pack",
+    "de": "Ressourcenpaket hinzufügen",
+    "es": "Añadir paquete de recursos",
+    "fr": "Ajouter un pack de ressources",
+    "pt-BR": "Adicionar pacote de recursos",
+    "pl": "Dodaj paczkę zasobów",
+    "zh-CN": "添加资源包",
+    "ja": "リソースパックを追加",
+    "ar": "إضافة حزمة موارد"
   },
   "Добавить файл": {
     "en": "Add file",
@@ -1962,49 +2017,16 @@
     "ja": "自分のプロフィール",
     "ar": "ملفي الشخصي"
   },
-  "Релизы": {
-    "en": "Releases",
-    "de": "Veröffentlichungen",
-    "es": "Versiones estables",
-    "fr": "Versions stables",
-    "pt-BR": "Versões estáveis",
-    "pl": "Wydania",
-    "zh-CN": "正式版本",
-    "ja": "リリース",
-    "ar": "الإصدارات المستقرة"
-  },
-  "Снапшоты": {
-    "en": "Snapshots",
-    "de": "Snapshots",
-    "es": "Snapshots",
-    "fr": "Snapshots",
-    "pt-BR": "Snapshots",
-    "pl": "Snapshoty",
-    "zh-CN": "快照版本",
+  "Снапшот": {
+    "en": "Snapshot",
+    "de": "Snapshot",
+    "es": "Snapshot",
+    "fr": "Snapshot",
+    "pt-BR": "Snapshot",
+    "pl": "Snapshot",
+    "zh-CN": "快照版",
     "ja": "スナップショット",
-    "ar": "الإصدارات التجريبية الأسبوعية"
-  },
-  "Бета-версии": {
-    "en": "Beta versions",
-    "de": "Betaversionen",
-    "es": "Versiones beta",
-    "fr": "Versions bêta",
-    "pt-BR": "Versões beta",
-    "pl": "Wersje beta",
-    "zh-CN": "Beta 版本",
-    "ja": "ベータ版",
-    "ar": "إصدارات بيتا"
-  },
-  "Альфа и ранние версии": {
-    "en": "Alpha and early versions",
-    "de": "Alpha- und frühe Versionen",
-    "es": "Versiones alfa y antiguas",
-    "fr": "Versions alpha et anciennes",
-    "pt-BR": "Versões alfa e antigas",
-    "pl": "Wersje alfa i wczesne",
-    "zh-CN": "Alpha 及早期版本",
-    "ja": "アルファ版と初期バージョン",
-    "ar": "إصدارات ألفا والإصدارات المبكرة"
+    "ar": "نسخة تجريبية"
   },
   "Другие версии": {
     "en": "Other versions",
@@ -2236,17 +2258,6 @@
     "zh-CN": "加载器",
     "ja": "ローダー",
     "ar": "المحمّل"
-  },
-  "Показывать снапшоты и старые версии": {
-    "en": "Show snapshots and older versions",
-    "de": "Snapshots und ältere Versionen anzeigen",
-    "es": "Mostrar snapshots y versiones antiguas",
-    "fr": "Afficher les snapshots et anciennes versions",
-    "pt-BR": "Mostrar snapshots e versões antigas",
-    "pl": "Pokaż snapshoty i starsze wersje",
-    "zh-CN": "显示快照和旧版本",
-    "ja": "スナップショットと古いバージョンを表示",
-    "ar": "إظهار الإصدارات التجريبية والقديمة"
   },
   "Выбрать Vanilla": {
     "en": "Choose Vanilla",
@@ -3226,17 +3237,6 @@
     "zh-CN": "关闭",
     "ja": "閉じる",
     "ar": "إغلاق"
-  },
-  "Выбранная версия": {
-    "en": "Selected version",
-    "de": "Ausgewählte Version",
-    "es": "Versión seleccionada",
-    "fr": "Version sélectionnée",
-    "pt-BR": "Versão selecionada",
-    "pl": "Wybrana wersja",
-    "zh-CN": "所选版本",
-    "ja": "選択したバージョン",
-    "ar": "الإصدار المحدد"
   },
   "Мой скин": {
     "en": "My skin",

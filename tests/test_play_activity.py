@@ -98,14 +98,18 @@ class PlayActivityTests(unittest.TestCase):
         ])
         self.assertEqual(self.activity.snapshot(self.first)["streakDays"], 0)
 
-    def test_selected_build_squares_and_global_streak_have_separate_meanings(self):
+    def test_each_build_owns_its_history_streak_and_today_flag(self):
         self.activity.record_launch(self.first, self.game)
         self.clock.advance(days=1)
         self.activity.record_launch(self.second, self.game)
         first = self.activity.snapshot(self.first)
         second = self.activity.snapshot(self.second)
-        self.assertEqual(first["streakDays"], 2)
-        self.assertEqual(second["streakDays"], 2)
+        self.assertEqual(first["streakDays"], 1)
+        self.assertEqual(second["streakDays"], 1)
+        self.assertEqual(first["totalDays"], 1)
+        self.assertEqual(second["totalDays"], 1)
+        self.assertFalse(first["playedToday"])
+        self.assertTrue(second["playedToday"])
         self.assertTrue(first["days"][-2]["played"])
         self.assertFalse(first["days"][-1]["played"])
         self.assertTrue(first["days"][-1]["anyPlayed"])
@@ -121,8 +125,9 @@ class PlayActivityTests(unittest.TestCase):
         self.clock.advance(days=1)
         self.assertEqual(self.activity.snapshot(self.first)["streakDays"], 0)
         self.activity.record_launch(self.second, self.game)
-        self.assertEqual(self.activity.snapshot(self.first)["streakDays"], 1)
-        self.assertEqual(self.activity.snapshot(self.first)["totalDays"], 4)
+        self.assertEqual(self.activity.snapshot(self.first)["streakDays"], 0)
+        self.assertEqual(self.activity.snapshot(self.first)["totalDays"], 3)
+        self.assertEqual(self.activity.snapshot(self.second)["totalDays"], 1)
 
     def test_midnight_bypasses_throttle_and_uses_local_calendar_not_utc(self):
         self.clock.value = datetime(2026, 12, 2, 23, 59, 55, tzinfo=timezone(timedelta(hours=3)))
@@ -186,9 +191,11 @@ class PlayActivityTests(unittest.TestCase):
         self.store.move_profile(self.first)
         self.clock.advance(days=1)
         self.assertFalse(self.open().record_launch(self.first, self.game))
-        self.assertEqual(self.activity.snapshot(self.second)["streakDays"], 1)
+        self.assertEqual(self.activity.snapshot(self.second)["streakDays"], 0)
         self.activity.record_launch(self.second, self.game)
-        self.assertEqual(self.activity.snapshot(self.second)["streakDays"], 2)
+        self.assertEqual(self.activity.snapshot(self.second)["streakDays"], 1)
+        self.store.move_profile(self.first, restore=True)
+        self.assertEqual(self.open().snapshot(self.first)["totalDays"], 1)
 
     def test_flames_use_exact_thresholds_and_highest_reached_color(self):
         expected = {0: None, 1: None, 9: None, 10: "orange", 24: "orange", 25: "red",

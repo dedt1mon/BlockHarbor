@@ -20,3 +20,11 @@
 .datapack-shared .datapack-row-actions{flex-shrink:1}
 .datapack-shared .datapack-row-actions .btn{white-space:normal}
 @media(max-width:600px){.datapack-world-select{padding:14px}.datapack-world-empty{padding:0 14px 14px}.datapack-world-packs .datapack-row{margin:0 12px}.datapack-heading>.actions .btn{flex:1}.datapack-heading>.actions{margin-left:0}.datapack-world>.datapack-warnings{margin:0 12px 12px}}
+
+.datapack-world-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; }
+.datapack-world-bar h3 { display:flex; align-items:center; min-width:0; gap:10px; margin:0; overflow-wrap:anywhere; }
+.datapack-world-bar h3 i {color:var(--lime)}
+.datapack-world-bar .actions {display:flex; gap:8px; flex-wrap:wrap; min-width:0}
+.datapack-world [data-world-pack] { width:calc(100% - 36px); margin:0 18px 16px; }
+.datapack-world-empty {overflow-wrap:anywhere}
+.datapack-shared summary { cursor:pointer; padding:10px 0; color:var(--muted); }

@@ -56,7 +56,7 @@ class RoomAppearance:
 
     def _main(self):
         with self.store.connection() as db:
-            values = dict(db.execute("SELECT key,value FROM settings WHERE key IN ('skinDigest','model','skinSharingEnabled')"))
+            values = self.store.appearance_values(db)
         return {**_primary(values), "publicSharingEnabled": values.get("skinSharingEnabled", "1") == "1"}
 
     def capture_primary(self):
@@ -72,10 +72,9 @@ class RoomAppearance:
 
     def _migrate_legacy(self):
         """Preserve the existing skin.png fallback without overwriting a newer main."""
-        fields = "SELECT key,value FROM settings WHERE key IN ('skinDigest','model','skinSharingEnabled')"
         for _attempt in range(2):
             with self.store.connection() as db:
-                previous = dict(db.execute(fields))
+                previous = self.store.appearance_values(db)
             if previous.get("skinDigest"):
                 return
             legacy = self.store.root / "skin.png"
@@ -87,9 +86,9 @@ class RoomAppearance:
                 committed = False
                 with self.store.connection() as db:
                     db.execute("BEGIN IMMEDIATE")
-                    current = dict(db.execute(fields))
+                    current = self.store.appearance_values(db)
                     if current == previous and not current.get("skinDigest"):
-                        db.execute("REPLACE INTO settings VALUES ('skinDigest', ?)", (digest,))
+                        db.execute("REPLACE INTO settings VALUES (?, ?)", (self.store.player_key("skinDigest"), digest))
                         committed = True
                 if committed:
                     remember = getattr(self.store, "remember", None)
@@ -97,7 +96,7 @@ class RoomAppearance:
                         remember({"skinDigest": digest})
                     return
 
-    def prepare_run(self, run_id, profile_id, slot, primary):
+    def prepare_run(self, run_id, profile_id, slot, primary, *, player_name=None):
         context = AppearanceLaunch(run_id, profile_id, slot, secrets.token_hex(16), primary["mainRevision"],
                                    primary["sha256"], primary["model"], primary["png"], secrets.token_hex(16)).validate()
         with self._lock:
@@ -110,6 +109,7 @@ class RoomAppearance:
                 "appearanceSessionId": context.session_id, "revision": 1, "appliedRevision": 0,
                 "source": "main-at-start", "skinId": "main", "digest": context.sha256, "model": context.model,
                 "sharing": "local", "phase": "preparing", "reason": "waiting", "roomJoined": False,
+                "playerName": player_name,
                 "capture": context, "png": context.png, "eventId": context.event_id, "bridge": None,
                 "commandLock": threading.RLock(), "attached": False, "dirty": True, "lastCommand": 0.0,
                 "lastEvent": 0, "lastEventId": None, "localPlayer": None, "observed": 0.0,
@@ -183,7 +183,8 @@ class RoomAppearance:
     def cached_state(self):
         primary = self._main()
         with self.store.connection() as db:
-            wardrobe = [dict(row) for row in db.execute("SELECT id,name,digest,model FROM wardrobe ORDER BY created DESC LIMIT ?", (MAX_WARDROBE,))]
+            wardrobe = [{key: row[key] for key in ("id", "name", "digest", "model")}
+                        for row in self.store.wardrobe_rows(db, limit=MAX_WARDROBE)]
         now = time.monotonic()
         with self._lock:
             rows = []
@@ -222,7 +223,7 @@ class RoomAppearance:
             else:
                 identity(skin_id)
                 with self.store.connection() as db:
-                    saved = db.execute("SELECT digest,model FROM wardrobe WHERE id=?", (skin_id,)).fetchone()
+                    saved = self.store.wardrobe_rows(db, skin_id=skin_id).fetchone()
                 require(saved is not None)
                 png, skin_model = read_wardrobe(self.store.root, saved["digest"], saved["model"]), saved["model"]
             digest = row["bridge"].cache.put_pixels(png, skin_model)[0] if png is not None else None
@@ -231,6 +232,28 @@ class RoomAppearance:
                            model=skin_model, png=png, eventId=secrets.token_hex(16), dirty=True)
             self._command(row)
         self._wake.set()
+
+    def apply_player_skin(self, player_name):
+        """Follow an explicit change in this launcher's own profile only.
+
+        A new nickname, a peer launcher, or a stale session may not update
+        someone else's character. Existing per-room consent stays unchanged.
+        """
+        if not player_name or not self.capability["supported"]:
+            return
+        with self._lock:
+            targets = [(row["runId"], row["appearanceSessionId"], row["revision"])
+                       for row in self._runs.values() if row["playerName"] == player_name
+                       and row["phase"] in {"ready-local", "room-active", "waiting-membership"}]
+        if not targets:
+            return
+        revision = self._main()["revision"]
+        for binding in targets:
+            try:
+                self.select(*binding, "main", revision)
+            except (OSError, ValueError):
+                # Another in-game choice or a closing instance wins a race.
+                continue
 
     def sharing(self, run_id, session_id, expected_revision, sharing):
         require(sharing in {"local", "room"})
@@ -259,9 +282,10 @@ class RoomAppearance:
             with getattr(self.store, "local_lock", nullcontext()):
                 with self.store.connection() as db:
                     db.execute("BEGIN IMMEDIATE")
-                    current = dict(db.execute("SELECT key,value FROM settings WHERE key IN ('skinDigest','model','skinSharingEnabled')"))
+                    current = self.store.appearance_values(db)
                     require(_primary(current)["revision"] == expected_main_revision)
-                    db.executemany("REPLACE INTO settings VALUES (?, ?)", (("skinDigest", digest), ("model", row["model"])))
+                    db.executemany("REPLACE INTO settings VALUES (?, ?)",
+                                   self.store.player_items({"skinDigest": digest, "model": row["model"]}))
                 remember = getattr(self.store, "remember", None)
                 if callable(remember):
                     remember({"skinDigest": digest, "model": row["model"]})

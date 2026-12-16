@@ -73,11 +73,17 @@ Var ThemeMessageProc
 Var ThemeLanguageProc
 Var ThemeWaitProc
 Var ThemeCloseProc
+!ifndef BH_FIXED_SHARED_SKINS
 Var PrivacySkinDisabled
+!endif
 Var PrivacyUpdatesDisabled
+!ifndef BH_FIXED_SHARED_SKINS
 Var PrivacySkinInitial
+!endif
 Var PrivacyUpdatesInitial
+!ifndef BH_FIXED_SHARED_SKINS
 Var PrivacySkinCheckbox
+!endif
 Var PrivacyUpdatesCheckbox
 Var PrivacySkinOverride
 Var PrivacyUpdatesOverride
@@ -525,7 +531,7 @@ Function ChooseLanguage
     ${If} $ThemeModule != 0
         System::Call '::$ThemeLanguageProc(i 1)'
     ${EndIf}
-    LangDLL::LangDialog "${PRODUCT_NAME} · Language" "$(BH_LanguagePrompt)" AF ${MUI_LANGDLL_LANGUAGES} "" 9 "Segoe UI"
+    LangDLL::LangDialog "${PRODUCT_NAME}" "$(BH_LanguagePrompt)" AF ${MUI_LANGDLL_LANGUAGES} "" 9 "Segoe UI"
     Pop $LANGUAGE
     ${If} $ThemeModule != 0
         System::Call '::$ThemeLanguageProc(i 0)'
@@ -599,21 +605,27 @@ Function .onInit
     Call ChooseLanguage
     Call AcquireSetupLock
     StrCpy $DesktopShortcut 1
+!ifndef BH_FIXED_SHARED_SKINS
     StrCpy $PrivacySkinDisabled 0
+!endif
     StrCpy $PrivacyUpdatesDisabled 0
     StrCpy $PrivacySkinOverride "null"
     StrCpy $PrivacyUpdatesOverride "null"
     ; A snapshot is written by the launcher after settings change. A legacy
     ; installation may not have one: untouched choices never overwrite its DB.
+!ifndef BH_FIXED_SHARED_SKINS
     ReadINIStr $0 "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\privacy-preferences.ini" "privacy" "skinSharingEnabled"
     ${If} $0 == "0"
         StrCpy $PrivacySkinDisabled 1
     ${EndIf}
+!endif
     ReadINIStr $0 "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\privacy-preferences.ini" "privacy" "autoUpdate"
     ${If} $0 == "0"
         StrCpy $PrivacyUpdatesDisabled 1
     ${EndIf}
+!ifndef BH_FIXED_SHARED_SKINS
     StrCpy $PrivacySkinInitial $PrivacySkinDisabled
+!endif
     StrCpy $PrivacyUpdatesInitial $PrivacyUpdatesDisabled
     StrCpy $TaskbarPinHelp 0
     StrCpy $StartPinHelp 0
@@ -636,18 +648,27 @@ Function .onInit
 FunctionEnd
 
 Function PrivacyPage
+!ifndef BH_FIXED_SHARED_SKINS
     !insertmacro MUI_HEADER_TEXT "$(BH_PrivacyTitle)" "$(BH_PrivacySubtitle)"
+!else
+    !insertmacro MUI_HEADER_TEXT "$(BH_PrivacyTitle)" "$(BH_DevelopmentPrivacySubtitle)"
+!endif
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
         Abort
     ${EndIf}
     nsDialogs::SetRTL $(^RTL)
+!ifndef BH_FIXED_SHARED_SKINS
     ${NSD_CreateLabel} 0 0 100% 68u "$(BH_PrivacyBody)"
     Pop $0
     ${NSD_CreateCheckbox} 0 75u 100% 20u "$(BH_DisableSkinSharing)"
     Pop $PrivacySkinCheckbox
     ${NSD_SetState} $PrivacySkinCheckbox $PrivacySkinDisabled
+!else
+    ${NSD_CreateLabel} 0 0 100% 98u "$(BH_DevelopmentPrivacyBody)"
+    Pop $0
+!endif
     ${NSD_CreateCheckbox} 0 100u 100% 20u "$(BH_DisableAutomaticUpdates)"
     Pop $PrivacyUpdatesCheckbox
     ${NSD_SetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
@@ -664,13 +685,17 @@ Function OpenPrivacyPolicy
 FunctionEnd
 
 Function PrivacyLeave
+!ifndef BH_FIXED_SHARED_SKINS
     ${NSD_GetState} $PrivacySkinCheckbox $PrivacySkinDisabled
+!endif
     ${NSD_GetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
     StrCpy $PrivacySkinOverride "null"
     StrCpy $PrivacyUpdatesOverride "null"
+!ifndef BH_FIXED_SHARED_SKINS
     ${If} $PrivacySkinDisabled != $PrivacySkinInitial
         IntOp $PrivacySkinOverride 1 - $PrivacySkinDisabled
     ${EndIf}
+!endif
     ${If} $PrivacyUpdatesDisabled != $PrivacyUpdatesInitial
         IntOp $PrivacyUpdatesOverride 1 - $PrivacyUpdatesDisabled
     ${EndIf}

@@ -1,9 +1,13 @@
 {
   "appId": 480,
   "files": {
+    "blockharbor-steam-overlay.dll": {
+      "sha256": "856fa612f9b92979178f202ffdbeedee170f0bd2e18f8053a3ec6fab335d01aa",
+      "size": 238592
+    },
     "blockharbor-steam-room.exe": {
-      "sha256": "6631e3e5bf770a704f5e3cc3036d7533718f7bfecc589bcb64926f6991aa8688",
-      "size": 1507840
+      "sha256": "84644139a9a713c0bb9d965eb3f74f5314032d3ab6bd7207a905f2caa1a21d34",
+      "size": 435200
     },
     "steam_api64.dll": {
       "sha256": "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d",
@@ -206,9 +210,10 @@
   },
   "sdkVersion": "1.65",
   "sources": {
-    "tools/build_steam_room.py": "219f6478574f8046959f7b49ffbd011e8213a7de49bf462d8b541d4159680ffc",
-    "tools/steam_room/steam_room.cpp": "0919c78261fb1fd24e812e72ebb5fc594edc0ea8a893ae9112d9b2ffd8f0a650",
-    "tools/steam_room/wire.hpp": "dc8d18441fb6bc91b34c324fbce5d9fbe8688a8aff5c1410b8774ce26aa86ef1"
+    "tools/build_steam_room.py": "94f628419a6fde8e617539e914e7ef4554d95d7166ce9df3e3af1bf637433bfb",
+    "tools/steam_room/overlay.cpp": "18f07cddb75d1ceeb995a7590cfeb23112aa860aa7796bb7cec28f8ea8845a97",
+    "tools/steam_room/steam_room.cpp": "0eed2a67c1a32e314dba16dd5c4139be6eaa73f241878e18ce8803be35f80648",
+    "tools/steam_room/wire.hpp": "65d566eda6e6afb50013597eb07d27510365253c86a537932828bcf8b53b80da"
   },
   "target": "windows-x64",
   "twoClientAcceptance": "NOT_RUN"

@@ -334,25 +334,58 @@ static void paintImage(HWND window, HDC target) {
     DeleteDC(memory);
 }
 
-static void paintFieldCorners(HWND window, HDC target) {
-    /* Keep the actual Edit control responsible for text, selection, scrolling
-     * and its caret. A window region only clips future drawing: it cannot
-     * reliably repaint the old rectangular backing left by the dialog/group
-     * behind an Edit. Paint the four corners explicitly, with the same smooth
-     * radius as the buttons, after the native control has painted itself.
-     */
+static BOOL horizontalProgress(HWND window) {
+    return classIs(window, PROGRESS_CLASSW)
+        && !(GetWindowLongPtrW(window, GWL_STYLE) & (PBS_VERTICAL | PBS_MARQUEE));
+}
+
+static int progressWidth(int width, int low, int high, int position) {
+    if (high <= low || position <= low) return 0;
+    if (position >= high) return width;
+    int64_t span = (int64_t)high - low;
+    return (int)(((int64_t)position - low) * width / span);
+}
+
+static void paintProgressFill(HWND window, HDC memory, int width, int height, int radius) {
+    PBRANGE range = {0, 0};
+    SendMessageW(window, PBM_GETRANGE, FALSE, (LPARAM)&range);
+    int position = (int)SendMessageW(window, PBM_GETPOS, 0, 0);
+    int fill = progressWidth(width, range.iLow, range.iHigh, position);
+    if (!fill) return;
+    LRESULT state = SendMessageW(window, PBM_GETSTATE, 0, 0);
+    COLORREF color = state == PBST_ERROR ? RGB(245, 128, 117)
+        : state == PBST_PAUSED ? RGB(242, 202, 105) : BH_ACCENT;
+    LONG_PTR direction = GetWindowLongPtrW(GetAncestor(window, GA_ROOT), GWL_EXSTYLE);
+    BOOL manualRtl = (direction & WS_EX_RTLREADING) && !(direction & WS_EX_LAYOUTRTL);
+    // At very low percentages keep the short fill inside the curved track.
+    if (fill < radius * 2) {
+        int diameter = radius * 2 * BH_SCALE;
+        HRGN track = CreateRoundRectRgn(0, 0, width * BH_SCALE + 1, height * BH_SCALE + 1,
+                                       diameter, diameter);
+        if (track) {
+            SelectClipRgn(memory, track);
+            DeleteObject(track);
+        }
+    }
+    rounded(memory, manualRtl ? width - fill : 0, 0, fill, height, radius, color);
+}
+
+static void paintRoundedPanel(HWND window, HDC target, BOOL progress) {
     if (!target) return;
     RECT area;
     GetClientRect(window, &area);
     int width = area.right, height = area.bottom, radius = px(window, 7);
-    if (width < radius * 2 || height < radius * 2) return;
+    if (width <= 0 || height <= 0) return;
+    if (progress) radius = min(radius, min(width, height) / 2);
+    else if (width < radius * 2 || height < radius * 2) return;
     int saved = SaveDC(target);
     if (!saved) return;
-    /* The native text margin is wider than the radius. Never copy over the
-     * middle of the field, including selected text and the insertion caret.
-     */
-    ExcludeClipRect(target, radius, 0, width - radius, height);
-    ExcludeClipRect(target, 0, radius, width, height - radius);
+    if (!progress) {
+        // The native Edit owns its text, selection and caret. Only repaint
+        // the corners left by its rectangular backing, outside the margins.
+        ExcludeClipRect(target, radius, 0, width - radius, height);
+        ExcludeClipRect(target, 0, radius, width, height - radius);
+    }
     HDC memory = CreateCompatibleDC(target);
     HBITMAP bitmap = CreateCompatibleBitmap(target, width * BH_SCALE, height * BH_SCALE);
     if (!memory || !bitmap) {
@@ -365,6 +398,7 @@ static void paintFieldCorners(HWND window, HDC target) {
     RECT scaled = {0, 0, width * BH_SCALE, height * BH_SCALE};
     FillRect(memory, &scaled, backgroundBrush);
     rounded(memory, 0, 0, width, height, radius, BH_PANEL);
+    if (progress) paintProgressFill(window, memory, width, height, radius);
     SetStretchBltMode(target, HALFTONE);
     SetBrushOrgEx(target, 0, 0, NULL);
     StretchBlt(target, 0, 0, width, height, memory, 0, 0, width * BH_SCALE, height * BH_SCALE, SRCCOPY);
@@ -378,18 +412,28 @@ static void layoutWizard(HWND window) {
     if (!GetPropW(window, P_WIZARD)) return;
     RECT area;
     GetClientRect(window, &area);
-    int width = px(window, 92), height = px(window, 28), gap = px(window, 10);
-    int right = area.right - px(window, 16), top = area.bottom - px(window, 13) - height;
+    int margin = px(window, 16), height = px(window, 28), gap = px(window, 10);
+    int top = area.bottom - px(window, 13) - height;
     LONG_PTR direction = GetWindowLongPtrW(window, GWL_EXSTYLE);
     BOOL manualRtl = (direction & WS_EX_RTLREADING) && !(direction & WS_EX_LAYOUTRTL);
-    int left = px(window, 16);
-    const int ids[] = {IDCANCEL, IDOK, 3};
+    const int ids[] = {3, IDOK, IDCANCEL}; // Back, Next/Install/Finish, Cancel.
+    HWND buttons[3];
+    int count = 0;
     for (int i = 0; i < 3; ++i) {
         HWND button = GetDlgItem(window, ids[i]);
-        if (button) SetWindowPos(button, NULL, manualRtl ? left : right - width,
-            top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
-        right -= width + gap;
-        left += width + gap;
+        // NSIS can configure the page while its parent is still hidden.
+        if (!button || !(GetWindowLongPtrW(button, GWL_STYLE) & WS_VISIBLE)) continue;
+        if (IsWindowEnabled(button)) buttons[count++] = button;
+        // Leave visibility, enablement and tab order under NSIS control.
+        // A disabled Back or Cancel must not reserve a slot on the last page.
+        else SetWindowPos(button, NULL, margin, top, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    int available = area.right - 2 * margin - (count - 1) * gap;
+    if (available >= count) for (int i = 0; i < count; ++i) {
+        int left = margin + i * gap + available * i / count;
+        int right = margin + i * gap + available * (i + 1) / count;
+        SetWindowPos(buttons[i], NULL, manualRtl ? area.right - right : left, top,
+            right - left, height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
     const int hidden[] = {1028, 1256, 1035, 1045};
     for (int i = 0; i < 4; ++i) ShowWindow(GetDlgItem(window, hidden[i]), SW_HIDE);
@@ -400,6 +444,7 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
     (void)data;
     BOOL button = classIs(window, L"Button");
     BOOL edit = classIs(window, L"Edit");
+    BOOL progress = horizontalProgress(window);
     BOOL combo = classIs(window, L"ComboBox") && ((GetWindowLongPtrW(window, GWL_STYLE) & 3) == CBS_DROPDOWNLIST);
     BOOL picture = classIs(window, L"Static") && ((GetWindowLongPtrW(window, GWL_STYLE) & SS_TYPEMASK) == SS_BITMAP);
     BOOL messageDialog = GetPropW(window, P_MESSAGE) != NULL;
@@ -407,7 +452,7 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         LRESULT result = DefSubclassProc(window, message, wparam, lparam);
         BOOL suppliedDC = message == WM_PRINTCLIENT || wparam != 0;
         HDC dc = suppliedDC ? (HDC)wparam : GetDC(window);
-        paintFieldCorners(window, dc);
+        paintRoundedPanel(window, dc, FALSE);
         if (!suppliedDC && dc) ReleaseDC(window, dc);
         return result;
     }
@@ -418,15 +463,16 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         if (message == WM_PAINT) EndPaint(window, &paint);
         return 0;
     }
-    if ((button || combo || picture) && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
+    if ((button || combo || picture || progress) && (message == WM_PAINT || message == WM_PRINTCLIENT)) {
         PAINTSTRUCT paint;
         HDC dc = message == WM_PAINT ? BeginPaint(window, &paint) : (HDC)wparam;
-        if (picture) paintImage(window, dc);
+        if (progress) paintRoundedPanel(window, dc, TRUE);
+        else if (picture) paintImage(window, dc);
         else paintButton(window, dc, combo);
         if (message == WM_PAINT) EndPaint(window, &paint);
         return 0;
     }
-    if ((button || combo || picture) && message == WM_ERASEBKGND) return 1;
+    if ((button || combo || picture || progress) && message == WM_ERASEBKGND) return 1;
     switch (message) {
     case WM_MEASUREITEM:
         if (GetPropW(window, P_LANGUAGE) && lparam) {
@@ -521,6 +567,21 @@ static LRESULT CALLBACK controlProc(HWND window, UINT message, WPARAM wparam, LP
         break;
     }
     LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+    if (progress) {
+        // The native control owns its range, step, position and accessibility.
+        // Refresh both rounded caps even if it invalidated just a narrow strip.
+        switch (message) {
+        case PBM_SETRANGE: case PBM_SETRANGE32: case PBM_SETPOS:
+        case PBM_DELTAPOS: case PBM_STEPIT: case PBM_SETSTATE:
+            InvalidateRect(window, NULL, FALSE);
+            break;
+        default: break;
+        }
+    }
+    if (button && (message == WM_ENABLE || (message == WM_WINDOWPOSCHANGED && lparam
+            && (((WINDOWPOS *)lparam)->flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW))))) {
+        layoutWizard(GetParent(window));
+    }
     if (edit) {
         switch (message) {
         case WM_SIZE: case WM_DPICHANGED: case WM_DPICHANGED_AFTERPARENT:
@@ -626,11 +687,12 @@ static void themeWindow(HWND window) {
         DwmSetWindowAttribute(window, 36, &text, sizeof(text));
         DwmSetWindowAttribute(window, 34, &border, sizeof(border));
     }
-    if (classIs(window, L"Button") || classIs(window, L"ComboBox"))
+    if (classIs(window, L"Button") || classIs(window, L"ComboBox") || classIs(window, PROGRESS_CLASSW))
         SetWindowTheme(window, L" ", L" ");
     if (classIs(window, L"Static") && ((GetWindowLongPtrW(window, GWL_STYLE) & SS_TYPEMASK) == SS_ETCHEDHORZ))
         ShowWindow(window, SW_HIDE);
-    if (classIs(window, L"Edit") || classIs(window, L"ListBox") || classIs(window, L"ComboBox")) {
+    if (classIs(window, L"Edit") || classIs(window, L"ListBox") || classIs(window, L"ComboBox")
+            || horizontalProgress(window)) {
         LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
         LONG_PTR exStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
         SetWindowLongPtrW(window, GWL_STYLE, style & ~(LONG_PTR)WS_BORDER);
@@ -642,7 +704,6 @@ static void themeWindow(HWND window) {
         }
     }
     if (classIs(window, PROGRESS_CLASSW)) {
-        SetWindowTheme(window, L" ", L" ");
         SendMessageW(window, PBM_SETBARCOLOR, 0, BH_ACCENT);
         SendMessageW(window, PBM_SETBKCOLOR, 0, BH_PANEL);
     }
@@ -746,27 +807,6 @@ static BOOL themeLanguageList(HWND dialog) {
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     ShowWindow(original, SW_HIDE);
     DestroyWindow(original);
-    // The larger field keeps the launcher's spacing at the current DPI. Move
-    // the real footer controls down by the same delta; never cover the label
-    // or enlarge a hidden popup over the buttons in the closed state.
-    RECT closed;
-    if (GetWindowRect(combo, &closed)) {
-        int delta = (closed.bottom - closed.top) - (bounds.bottom - bounds.top);
-        if (delta > 0) {
-            for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
-                RECT row;
-                if (child == combo || !GetWindowRect(child, &row)) continue;
-                MapWindowPoints(NULL, dialog, (LPPOINT)&row, 2);
-                if (row.top >= bounds.bottom)
-                    SetWindowPos(child, NULL, row.left, row.top + delta, 0, 0,
-                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
-            RECT frame;
-            if (GetWindowRect(dialog, &frame))
-                SetWindowPos(dialog, NULL, 0, 0, frame.right - frame.left,
-                    frame.bottom - frame.top + delta, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
-    }
     COMBOBOXINFO info = {0};
     info.cbSize = sizeof(info);
     if (GetComboBoxInfo(combo, &info) && info.hwndList) {
@@ -777,6 +817,130 @@ static BOOL themeLanguageList(HWND dialog) {
     if (style & WS_VISIBLE) ShowWindow(combo, SW_SHOW);
     if (focused) SetFocus(combo);
     return TRUE;
+}
+
+// LangDLL's dialog resource supplies hard-coded English buttons. Resolve the
+// current accessible string, never the private item-data pointer or list order.
+// The window title already identifies the product, including Development.
+typedef struct LanguageCopy {
+    LPCWSTR name, prompt, ok, cancel;
+} LanguageCopy;
+static const LanguageCopy languageCopies[] = {
+    {L"Русский", L"Выбери язык установки и первого запуска.", L"ОК", L"Отмена"},
+    {L"English", L"Choose a language for setup and the first launch.", L"OK", L"Cancel"},
+    {L"Deutsch", L"Sprache für Installation und ersten Start wählen.", L"OK", L"Abbrechen"},
+    {L"Español", L"Elige el idioma de instalación y del primer inicio.", L"Aceptar", L"Cancelar"},
+    {L"Français", L"Choisis la langue de l’installation et du premier démarrage.", L"OK", L"Annuler"},
+    {L"Português Brasileiro", L"Escolha o idioma da instalação e da primeira abertura.", L"OK", L"Cancelar"},
+    {L"Polski", L"Wybierz język instalacji i pierwszego uruchomienia.", L"OK", L"Anuluj"},
+    {L"中文(简体)", L"选择安装和首次启动时使用的语言。", L"确定", L"取消"},
+    {L"日本語", L"インストールと初回起動時の言語を選んでください。", L"OK", L"キャンセル"},
+    {L"العربية", L"اختر لغة التثبيت والتشغيل الأول.", L"موافق", L"إلغاء"},
+};
+
+static const LanguageCopy *languageCopy(HWND combo) {
+    WCHAR name[512];
+    LRESULT index = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+    if (index == CB_ERR) return NULL;
+    LRESULT n = SendMessageW(combo, CB_GETLBTEXTLEN, index, 0);
+    if (n < 1 || n >= 512 || SendMessageW(combo, CB_GETLBTEXT, index, (LPARAM)name) != n) return NULL;
+    for (size_t i = 0; i < ARRAYSIZE(languageCopies); ++i)
+        if (lstrcmpW(name, languageCopies[i].name) == 0) return &languageCopies[i];
+    return NULL;
+}
+
+static void layoutLanguage(HWND dialog, BOOL resize, BOOL grow) {
+    HWND combo = FindWindowExW(dialog, NULL, L"ComboBox", NULL);
+    HWND ok = GetDlgItem(dialog, IDOK), cancel = GetDlgItem(dialog, IDCANCEL);
+    if (!combo || !ok || !cancel) return;
+    HWND label = NULL, icon = NULL;
+    for (HWND item = GetWindow(dialog, GW_CHILD); item; item = GetWindow(item, GW_HWNDNEXT)) {
+        if (!classIs(item, L"Static")) continue;
+        if ((GetWindowLongPtrW(item, GWL_STYLE) & SS_TYPEMASK) == SS_ICON) icon = item;
+        else label = item;
+    }
+    RECT client, field, image;
+    if (!GetClientRect(dialog, &client) || !GetWindowRect(combo, &field)) return;
+    int margin = px(dialog, 16), gap = px(dialog, 10), top = px(dialog, 12);
+    int height = px(dialog, 32), bottom = px(dialog, 13), closed = field.bottom - field.top;
+    int iconWidth = 0, iconHeight = 0;
+    if (icon && GetWindowRect(icon, &image)) {
+        iconWidth = image.right - image.left;
+        iconHeight = image.bottom - image.top;
+    }
+    int header = max(px(dialog, 42), iconHeight);
+    int need = top + header + gap + closed + gap + height + bottom;
+    UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    if (grow) {
+        // Enlarge only if the current DPI, native icon or closed field needs it.
+        // WM_SIZE may synchronously re-enter, so it never grows the frame.
+        int dx = max(0, px(dialog, 334) - client.right);
+        int dy = max(0, need - client.bottom);
+        RECT frame;
+        if ((dx || dy) && GetWindowRect(dialog, &frame)) {
+            SetWindowPos(dialog, NULL, 0, 0, frame.right - frame.left + dx,
+                         frame.bottom - frame.top + dy, flags | SWP_NOMOVE);
+            if (!GetClientRect(dialog, &client)) return;
+        }
+    }
+    int full = client.right - margin * 2;
+    int buttonsY = client.bottom - bottom - height;
+    int fieldY = buttonsY - gap - closed;
+    if (full < gap + 2 || fieldY <= top + gap) return;
+    const LanguageCopy *copy = languageCopy(combo);
+    BOOL rtl = copy ? rtlText(copy->name) : FALSE;
+    BOOL reverse = rtl != !!(GetWindowLongPtrW(dialog, GWL_EXSTYLE) & WS_EX_LAYOUTRTL);
+    if (copy) {
+        SetWindowTextW(ok, copy->ok);
+        SetWindowTextW(cancel, copy->cancel);
+        if (label) SetWindowTextW(label, copy->prompt);
+    }
+    int reserve = iconWidth ? iconWidth + gap : 0;
+    if (icon && iconWidth)
+        SetWindowPos(icon, NULL, reverse ? client.right - margin - iconWidth : margin,
+                     top, 0, 0, flags | SWP_NOSIZE);
+    if (label) {
+        LONG_PTR style = GetWindowLongPtrW(label, GWL_STYLE);
+        SetWindowLongPtrW(label, GWL_STYLE, (style & ~(LONG_PTR)SS_TYPEMASK) | (reverse ? SS_RIGHT : SS_LEFT));
+        LONG_PTR ex = GetWindowLongPtrW(label, GWL_EXSTYLE);
+        SetWindowLongPtrW(label, GWL_EXSTYLE, rtl ? ex | WS_EX_RTLREADING : ex & ~(LONG_PTR)WS_EX_RTLREADING);
+        SetWindowPos(label, NULL, margin + (reverse ? 0 : reserve), top, full - reserve,
+                     fieldY - gap - top, flags);
+    }
+    // Moving/resizing an expanded native combo may dismiss its popup. Changing
+    // the selection itself needs only new captions and RTL footer placement.
+    if (resize) {
+        int count = (int)SendMessageW(combo, CB_GETCOUNT, 0, 0);
+        if (count > 0 && count <= 64) {
+            SetWindowPos(combo, NULL, margin, fieldY, full, closed + count * px(dialog, 30), flags);
+            SendMessageW(combo, CB_SETDROPPEDWIDTH, (WPARAM)full, 0);
+        }
+    }
+    int split = (full - gap) / 2;
+    SetWindowPos(reverse ? cancel : ok, NULL, margin, buttonsY, split, height, flags);
+    SetWindowPos(reverse ? ok : cancel, NULL, margin + split + gap, buttonsY, full - gap - split, height, flags);
+    InvalidateRect(dialog, NULL, TRUE);
+}
+
+static LRESULT CALLBACK languageProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp,
+                                     UINT_PTR subclass, DWORD_PTR data) {
+    (void)data;
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(dialog, languageProc, subclass);
+    LRESULT result = DefSubclassProc(dialog, msg, wp, lp);
+    if (msg == WM_SIZE || msg == WM_DPICHANGED) {
+        if (msg == WM_DPICHANGED) {
+            HWND combo = FindWindowExW(dialog, NULL, L"ComboBox", NULL);
+            if (combo && GetPropW(combo, P_LANGUAGE_LIST)) {
+                SendMessageW(combo, CB_SETITEMHEIGHT, 0, px(dialog, 30));
+                SendMessageW(combo, CB_SETITEMHEIGHT, (WPARAM)-1, px(dialog, 26));
+            }
+        }
+        layoutLanguage(dialog, TRUE, msg == WM_DPICHANGED);
+    } else if (msg == WM_COMMAND && (HIWORD(wp) == CBN_SELCHANGE || HIWORD(wp) == CBN_CLOSEUP)
+            && (HWND)lp == FindWindowExW(dialog, NULL, L"ComboBox", NULL)) {
+        layoutLanguage(dialog, FALSE, FALSE);
+    }
+    return result;
 }
 
 static LRESULT CALLBACK activationHook(int code, WPARAM wparam, LPARAM lparam) {
@@ -793,8 +957,12 @@ static LRESULT CALLBACK activationHook(int code, WPARAM wparam, LPARAM lparam) {
         languagePending = FALSE;
         if (language) SetPropW(window, P_LANGUAGE, (HANDLE)1);
         themeWindow(window);
-        if (language) themeLanguageList(window);
+        if (language && !highContrast) themeLanguageList(window);
         EnumChildWindows(window, themeChild, 0);
+        if (language) {
+            SetWindowSubclass(window, languageProc, BH_SUBCLASS, 0);
+            layoutLanguage(window, TRUE, TRUE);
+        }
         layoutWizard(window);
         RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
@@ -812,7 +980,7 @@ static void initialize(void) {
     }
     // NSIS executes install sections on a worker thread, while its wizard uses
     // the GUI thread. Each thread needs its own hook for its own modal windows.
-    if (!dialogHook && !highContrast) {
+    if (!dialogHook && (!highContrast || languagePending)) {
         HookRegistration *registration = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*registration));
         if (registration) {
             dialogHook = SetWindowsHookExW(WH_CBT, activationHook, NULL, GetCurrentThreadId());
@@ -848,8 +1016,10 @@ EXPORT void WINAPI BlockHarborThemePrepareMessage(HWND owner, BOOL enable) {
 // The mark is consumed only on this thread, after LangDLL has filled its
 // native list. Silent installs, /LANG and /AUTOUPDATE never arm this hook.
 EXPORT void WINAPI BlockHarborThemePrepareLanguage(BOOL enable) {
+    // High contrast keeps stock painting while retaining localized captions.
+    languagePending = enable;
     if (enable) initialize();
-    languagePending = enable && dialogHook && !highContrast;
+    if (!dialogHook) languagePending = FALSE;
 }
 
 /* NSIS may already have resized its own BMP with COLORONCOLOR. Keep a private

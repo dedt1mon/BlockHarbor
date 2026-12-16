@@ -13,7 +13,7 @@ import json
 import sqlite3
 from http.client import HTTPException
 
-from . import compatibility, lifecycle, modrinth
+from . import build_errors, compatibility, lifecycle, modrinth
 from .transfers import TransferCancelled
 
 TERMINAL = frozenset({"installed", "already_installed", "incompatible", "error", "cancelled", "needs_review"})
@@ -55,7 +55,7 @@ def _status_for_error(exc):
     return "incompatible" if isinstance(exc, modrinth.PlanConflict) else "error"
 
 
-def _components(store, profile, selected, emit=lambda *_args: None):
+def _components(store, profile, selected, emit=lambda *_args: None, *, automatic=False, replace_existing=False):
     """Discover connected roots without downloading or changing the build."""
     plans, failures = {}, {}
     for item in selected:
@@ -63,7 +63,7 @@ def _components(store, profile, selected, emit=lambda *_args: None):
         project = item["project"]
         emit(project, "checking")
         try:
-            plan = modrinth._plan_items(store, profile, [item])
+            plan = modrinth.batch_plan(store, profile, [item], automatic=automatic, replace_existing=replace_existing)
             plans[project] = plan
             chosen = next(release for release in plan if release.project == project)
             emit(project, "dependencies", title=chosen.title or chosen.name,
@@ -165,7 +165,7 @@ def check_selection(store, pid, items):
 
 def install(store, pid, items, status, mutation_lock=None, acknowledgement="", *,
             before_publish=None, transfer=None, after_publish=None,
-            on_progress=lambda _snapshot: None, review_request=None, publisher=None):
+            on_progress=lambda _snapshot: None, review_request=None, publisher=None, advisory=False):
     selected = modrinth._selections(items)
     profile = compatibility.installation_profile(store, pid)
     rows = {item["project"]: _row(item) for item in selected}
@@ -203,7 +203,8 @@ def install(store, pid, items, status, mutation_lock=None, acknowledgement="", *
 
     on_progress(snapshot())
     try:
-        groups, failures = _components(store, profile, selected, emit)
+        groups, failures = _components(store, profile, selected, emit, automatic=advisory,
+                                       replace_existing=publisher is not None)
         for group in groups:
             lifecycle.check()
             roots = {item["project"] for item in group}
@@ -213,6 +214,8 @@ def install(store, pid, items, status, mutation_lock=None, acknowledgement="", *
                 if stage_name == "published":
                     for actual in release:
                         if matches_requested(actual):
+                            if rows[actual.project].get("version") != actual.version:
+                                initial[actual.project] = False
                             previous = rows[actual.project]["status"]
                             state = previous if previous in {"installed", "already_installed"} else "already_installed" if initial.get(actual.project) else "installed"
                             emit(actual.project, state, version=actual.version,
@@ -229,7 +232,7 @@ def install(store, pid, items, status, mutation_lock=None, acknowledgement="", *
             try:
                 # A preceding independent group may have changed the inventory.
                 # Rebuild and recheck against it before any next publication.
-                for release in modrinth._plan_items(store, profile, group):
+                for release in modrinth.batch_plan(store, profile, group, automatic=advisory, replace_existing=publisher is not None):
                     if matches_requested(release):
                         existing = modrinth._files(store.content_folder(pid, release.kind), release.kind)
                         initial[release.project] = bool(modrinth._installed(existing, release))
@@ -241,7 +244,7 @@ def install(store, pid, items, status, mutation_lock=None, acknowledgement="", *
                 modrinth.install_selection(
                     store, pid, group, status, mutation_lock, accepted,
                     before_publish=before, transfer=transfer, after_publish=complete,
-                    request=request, on_stage=stage, publisher=publisher,
+                    request=request, on_stage=stage, publisher=publisher, advisory=advisory,
                 )
                 for project in roots:
                     emit(project, "already_installed" if initial.get(project) else "installed", error="", detail="")
@@ -276,6 +279,13 @@ def install(store, pid, items, status, mutation_lock=None, acknowledgement="", *
         f"Установлено: {totals['installed']}; уже установлено: {totals['alreadyInstalled']}; "
         f"не установлено: {totals['notInstalled']}."
     )
+    if advisory:
+        for row in result["items"]:
+            if row["status"] in {"incompatible", "error"}:
+                try:
+                    build_errors.record_operation(store, pid, "Установка " + row["title"], row["error"])
+                except (OSError, ValueError, sqlite3.Error):
+                    pass  # The job already carries the visible failure.
     if post_install_warnings:
         result["warnings"] = sorted(set(post_install_warnings))
         result["message"] += " Дополнительные сведения сохранены не полностью."

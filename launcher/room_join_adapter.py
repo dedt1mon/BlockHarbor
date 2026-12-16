@@ -337,6 +337,22 @@ class JoinAdapters:
             raise AdapterUnavailable("restart-required")
         return bridge
 
+    def presence_reports(self):
+        # read() binds each report to a live, owned process, fresh sequence,
+        # pinned adapter and local Steam identity. An open LAN alone is insufficient.
+        with self._lock:
+            runs = list(self._runs.items())
+        rows = []
+        for run_id, bridge in runs:
+            try:
+                report = bridge.read()
+                rows.append((run_id, report["reason"], report["worldSessionId"] if report["ready"] else None))
+            except AdapterUnavailable as error:
+                rows.append((run_id, error.reason, None))
+            except (OSError, ValueError):
+                rows.append((run_id, "adapter-unavailable", None))
+        return rows
+
     def host(self, context):
         binding = context.entry["source"].binding
         require(type(binding) is tuple and len(binding) == 10)

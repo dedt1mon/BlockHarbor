@@ -34,6 +34,19 @@ python tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbo
 
 При выборе «Microsoft через Prism» BlockHarbor получает официальный переносимый Prism Launcher 11.1.1 для Windows x64 MinGW и проверяет его SHA-256. Архив загружается отдельно. Условия лицензии и исходный код опубликованы в [репозитории Prism Launcher](https://github.com/PrismLauncher/PrismLauncher/releases/tag/11.1.1). Microsoft-вход в этом режиме обслуживает Prism. Для локальной игры используется собственный запуск BlockHarbor.
 
+## Компоненты Development R12–R14
+
+Установщик с локальным кэшем хранит исходные выпуски e4steam, CustomSkinLoader и Architectury API
+в файле `bundled/e4steam/builtins-v1.bin`. Повторяющиеся данные хранятся один раз.
+Перед установкой лаунчер восстанавливает неизменённый JAR с уведомлениями
+авторов и проверяет его по контрольной сумме из каталога. При отсутствии
+кэша используются официальные источники, перечисленные ниже.
+Для релизов без e4steam клиент Windows может использовать входящий в Development
+компонент Steam для сетевого мира Minecraft. Он использует тестовый App ID 480.
+Адаптеры оформления и приглашений Vanilla используют ASM. Условия лицензии
+сохранены в `java/vanilla_skin/ASM-LICENSE.txt` и `java/vanilla_lan/ASM-LICENSE.txt`
+в архиве исходников внутри установщика.
+
 ## Steam: авторский e4steam
 
 В **2.7.13** по решению владельца восстановлена автоматическая подготовка
@@ -79,8 +92,8 @@ Public Servers 0.1.0 и собственный индикатор комнаты
 Для обмена скинами в общем мире BlockHarbor включает оригинальные JAR мода **Skinss+** автора MineMark. Хозяин мира или выделенный сервер и клиенты участников используют совместимый выпуск. В комплекте есть отдельные JAR для Fabric и Forge на Minecraft 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.2 и 1.21.8. Имена файлов, размер, ссылки на релизы и SHA-512 записаны в `launcher/skin_sync_catalog.json`. Уведомление об авторских правах и текст лицензии MIT находятся в `bundled/skin-sync/LICENSE.txt`. [Skinss+ на Modrinth](https://modrinth.com/mod/skinss-plus)
 
 Quick Skin **5.0.2** подбирается для 39 сочетаний Minecraft/Fabric/Forge/NeoForge.
-Его оригинальные JAR и зависимости скачиваются с официального CDN Modrinth
-с проверкой размера и SHA-512; каталог `launcher/skin_components_catalog.json`
+Оригинальные JAR Quick Skin скачиваются с официального CDN Modrinth.
+Лаунчер проверяет размер и SHA-512. Каталог `launcher/skin_components_catalog.json`
 содержит также SHA-256 и ограничения загрузчика. Файлы Quick Skin не включены
 в установщик и не экспортируются в ZIP сборки. После импорта совместимый
 компонент загружается заново. Это соответствует выбранному способу поставки
@@ -88,6 +101,10 @@ Quick Skin **5.0.2** подбирается для 39 сочетаний Minecra
 [Quick Skin](https://modrinth.com/mod/quick-skin) использует
 [Architectury API](https://github.com/architectury/architectury-api), LGPL-3.0,
 и на Fabric — Fabric API. Оригинальные уведомления остаются в JAR.
+В Development R12 для 39 сочетаний игры и загрузчика доступны 32 оригинальных
+выпуска Architectury API. Совместимые пользовательские экземпляры сохраняются.
+Исходники выпусков (`sources.tar.xz`), ссылки на архивы Maven, уведомления
+и полные тексты лицензий включены в `bundled/e4steam/licenses/architectury/`.
 
 Development M5 добавляет собственный адаптер внешности для точного оригинального
 Quick Skin 5.0.2 NeoForge 1.21.1. Он подключается только к подготовленному окну

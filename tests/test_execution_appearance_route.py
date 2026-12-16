@@ -65,6 +65,46 @@ class AppearanceRouteTests(unittest.TestCase):
             runtime=dict(neo.RUNTIME), environment={}, managed_java=True, mod_capture=self.fx.capture,
             observe_world=True, join_context=self.fx.context(), appearance_context=context or self.context(), **kwargs)
 
+    def test_second_slot_shared_world_keeps_snapshot_world_join_and_appearance_private(self):
+        from launcher import execution_lifecycle, game_runs, run_manifest, run_world_observation, sessions
+        fx = self.fx
+        source = fx.root / "instances" / fx.profile
+        source.parent.mkdir()
+        fx.instance.rename(source)
+        private = source / "saves" / "Private World" / "level.dat"
+        private.parent.mkdir(parents=True)
+        private.write_bytes(b"private test world")
+        fx.instance = game_runs.prepare(fx.root, fx.profile, source, 1, share_worlds=True)
+        fx.prepared.instance = fx.instance
+        fx.run = secrets.token_hex(16)
+        fx.lease = execution_lifecycle.begin(fx.root, profile_id=fx.profile, run_id=fx.run, slot=1,
+                                             session="c" * 24, owner=sessions.process_identity(os.getpid()))
+
+        def capture():
+            return fx.snapshots.capture(fx.run, fx.profile, 1, fx.prepared).require_mod_inputs(fx.prepared)
+
+        revision = revisions.prepare(fx.lease.directory, fx.cache, fx.command, runtime=dict(neo.RUNTIME),
+            environment={}, managed_java=True, mod_capture=capture, observe_world=True,
+            join_context=fx.context(slot=1), appearance_context=replace(self.context(), slot=1))
+        revision.verify()
+        observer = revision.manifest["worldObservation"]
+        self.assertEqual(observer["slot"], 1)
+        self.assertEqual(revision.join_inputs.info["slot"], 1)
+        self.assertEqual(revision.appearance_inputs.info["slot"], 1)
+        self.assertTrue((fx.instance / "saves/Private World/level.dat").samefile(private))
+        snapshot = run_manifest.read_manifest(fx.root, observer["snapshotId"])
+        self.assertEqual(snapshot["coverage"]["world"], "not-captured")
+        self.assertNotIn("Private World", json.dumps(snapshot))
+        fx.bind(revision)
+        fx.active["slot"] = 1
+        service = run_world_observation.WorldObservations(fx.root)
+        for n in (1, 2):
+            fx.now += .2
+            fx.report(revision, state="open", world="d" * 32, sequence=n)
+            current = service.state([fx.active])["items"][0]
+        self.assertEqual(current["state"], "open")
+        self.assertEqual(current["worldSessionId"], "d" * 32)
+
     def test_one_frozen_descriptor_owns_private_seed_without_changing_instance_or_uuid(self):
         context = self.context()
         before = sorted(p.relative_to(self.fx.instance).as_posix() for p in self.fx.instance.rglob("*") if p.is_file())

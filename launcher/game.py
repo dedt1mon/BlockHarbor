@@ -352,6 +352,7 @@ def _repair_maven_libraries(cache, libraries, downloader, status):
         if not path.is_relative_to(libs_dir):
             raise ValueError("Некорректный путь библиотеки загрузчика.")
 
+        entry = legacy_forge.library_artifact(entry)
         url = preparation.artifact_hashes.library_url(cache, path, entry)
         if not url:
             # Explicit local processor output must not cause a network lookup.
@@ -607,7 +608,7 @@ def _library_files(cache: Path, metadata: dict) -> list[tuple[Path, dict]]:
         maven = Path(get_library_path(library["name"], str(cache)))
         if "downloads" not in library:
             # Fabric/Quilt and older loader profiles can still use Maven coordinates.
-            add(library, maven)
+            add(legacy_forge.library_artifact(library), maven)
         else:
             artifact = library["downloads"].get("artifact")
             if artifact is not None:
@@ -1049,6 +1050,7 @@ def _install(
             _manifest_path(cache, version).read_text(encoding="utf-8")
         )
         legacy_assets.prepare(cache, metadata, instance, status)
+        legacy_forge.prepare_mappings(instance, version, loader, status)
         if not metadata.get("javaVersion"):
             java_override = _legacy_java(cache, status, callbacks)
         if loader in ("forge", "neoforge"):
@@ -1490,7 +1492,7 @@ def launch_local(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
-    on_tcp_world_prepared=None,
+    on_tcp_world_prepared=None, vanilla_skin=None,
 ) -> subprocess.Popen:
     """Local Java singleplayer/LAN identity; no Microsoft session or server authentication."""
     if not isinstance(nickname, str) or not re.fullmatch(
@@ -1517,6 +1519,7 @@ def launch_local(
         join_context=join_context, on_join_prepared=on_join_prepared, join_required=join_required,
         appearance_context=appearance_context, on_appearance_prepared=on_appearance_prepared,
         appearance_required=appearance_required, on_tcp_world_prepared=on_tcp_world_prepared,
+        **({"vanilla_skin": vanilla_skin} if vanilla_skin is not None else {}),
     )
 
 
@@ -1564,7 +1567,7 @@ def _start_java(
     *, before_start=None, prepared: PreparedLaunch | None = None, capture=None, execution_factory=None,
     observe_world=False, join_context=None, on_join_prepared=None, join_required=True,
     appearance_context=None, on_appearance_prepared=None, appearance_required=False,
-    on_tcp_world_prepared=None,
+    on_tcp_world_prepared=None, vanilla_skin=None,
 ) -> subprocess.Popen:
     import minecraft_launcher_lib as mc
 
@@ -1631,6 +1634,7 @@ def _start_java(
         from . import cleanroom
         options["jvmArguments"].extend(cleanroom.launch_options(record))
     lease = revision = None
+    lan_channel = None
     child_environment = None
     captured = None
     capture_done = False
@@ -1734,6 +1738,59 @@ def _start_java(
                 child_environment = None
                 status("Этот способ запуска использует обычные библиотеки.")
         command = revision.command if revision is not None else _minecraft_command(installed, cache, options)
+        from . import steam_lan
+        game_version, loader = record.get("version"), record.get("loader")
+        # Modded launch IDs describe the installed loader. Only the base
+        # Minecraft release may select the bundled chat binding.
+        matching_id = installed == game_version if loader == "vanilla" else installed != game_version
+        if matching_id and steam_lan.eligible(game_version, loader):
+            from . import lan_chat
+            try:
+                channel = lan_chat.prepare(cache, instance, natives, game_version,
+                                           loader=loader, revision=revision)
+                if channel is not None:
+                    candidate = [command[0], channel.argument, *command[1:]]
+                    if revision is not None:
+                        execution_revision._windows_command(candidate)
+                    command, lan_channel = candidate, channel
+                    # The menu handoff belongs to this one JVM, including when
+                    # Steam's graphics overlay is unavailable on the guest.
+                    inherited = child_environment if child_environment is not None else os.environ
+                    if channel.overlay:
+                        from .steam_room_provider import steam_environment
+                        inherited = steam_environment(inherited)
+                    child_environment = {k: v for k, v in inherited.items() if k.upper() != "BLOCKHARBOR_LAN_KEY"}
+                    child_environment["BLOCKHARBOR_LAN_KEY"] = channel.join_key.hex()
+            except (OSError, KeyError, ValueError):
+                lifecycle.check()
+                status("Приглашение из чата недоступно. Запускается Minecraft…")
+        if record.get("version") == "26.4":
+            from . import csl_26
+            if csl_26.required(instance, "26.4", record.get("loader")):
+                command = [command[0], csl_26.argument(instance, natives), *command[1:]]
+        if lan_channel is not None and token == "0" and player_id == _java_offline_uuid(username):
+            from . import lan_skins, vanilla_skin as vanilla
+            try:
+                lan_channel.skins = lan_skins.prepare(cache, instance, natives, game_version, loader,
+                                                       username, vanilla_skin)
+                # Players with no PNG still need the peer renderer.
+                if vanilla_skin is None and vanilla.supported(game_version, loader):
+                    vanilla_skin = vanilla.LocalSkin(b"", "classic")
+            except (OSError, ValueError, TypeError):
+                lifecycle.check()
+        if (vanilla_skin is not None and revision is None and token == "0"
+                and player_id == _java_offline_uuid(username) and (record.get("loader") == "forge"
+                     or record.get("loader") == "vanilla" and installed == record.get("version"))):
+            from . import vanilla_skin as vanilla
+            try:
+                argument = vanilla.argument(cache, instance, natives, record.get("version"), player_id,
+                                            vanilla_skin, loader=record.get("loader"))
+                if argument:
+                    index = 2 if lan_channel and command[1] == lan_channel.argument else 1
+                    command = [*command[:index], argument, *command[index:]]
+            except (OSError, ValueError):
+                lifecycle.check()
+                status("Локальный скин недоступен. Запускается Minecraft…")
     except BaseException:
         discard_unstarted()
         raise
@@ -1810,7 +1867,7 @@ def _start_java(
                         stdout=subprocess.DEVNULL,
                         stderr=stderr,
                         creationflags=flags,
-                        **({"env": child_environment} if revision is not None else {}),
+                        **({"env": child_environment} if child_environment is not None else {}),
                     )
             if lease is not None:
                 # attach never checks cancellation or raises on journal I/O:
@@ -1833,6 +1890,8 @@ def _start_java(
         # A returned child must reach the caller even if a context finalizer
         # fails. Pending ownership already retains its inputs; do not remove
         # its natives or lose the only Popen handle after a successful spawn.
+    if lan_channel is not None:
+        process.blockharbor_lan = lan_channel
     scope = lifecycle.current_scope()
     def clean_natives():
         while process.poll() is None:
@@ -1844,6 +1903,12 @@ def _start_java(
         if scope and scope.event.is_set():
             return
         if natives.resolve().parent == native_root.resolve() and not natives.is_symlink():
+            receiver = getattr(lan_channel, "skins", None)
+            if receiver is not None:
+                try:
+                    receiver.cleanup()
+                except (OSError, ValueError):
+                    pass
             shutil.rmtree(natives, ignore_errors=True)
     try:
         threading.Thread(target=clean_natives, daemon=True, name="blockharbor-native-files").start()

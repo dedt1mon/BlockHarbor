@@ -600,23 +600,26 @@ class BuildImportTests(unittest.TestCase):
         self.scanner.return_value = skipped
         result = self.install(preview)
         self.successful_folder(result)
-        self.assertIn(skipped["message"], result["message"])
+        self.assertIn("импортирована", result["message"])
         self.assertNotIn("Угроз не обнаружено", result["message"])
         self.assertEqual(self.service.snapshot(preview["token"])["scan"], skipped)
 
-    def test_nested_wrong_loader_disabled_jar_and_litemod_are_rejected(self):
-        cases = [("overrides/mods/1.21.1/wrong.jar", mod_jar(loader="fabric")),
-                 ("overrides/mods/wrong.jar.disabled", mod_jar(loader="fabric")),
-                 ("overrides/mods/nested/unsupported.litemod", b"legacy")]
-        for path, payload in cases:
-            with self.subTest(path=path):
-                preview = self.stage(mr_pack(extras=[(path, payload)]))
-                result = self.install(preview)
-                self.assertFalse(result["ok"], result)
-                self.assert_not_published()
-                self.service.discard(preview["token"])
+    def test_litemod_still_rejected_as_unsupported_file_type(self):
+        preview = self.stage(mr_pack(extras=[("overrides/mods/nested/unsupported.litemod", b"legacy")]))
+        result = self.install(preview)
+        self.assertFalse(result["ok"], result)
+        self.assert_not_published()
         self.open_https.assert_not_called()
         self.scanner.assert_not_called()
+
+    def test_readable_wrong_loader_jars_in_local_pack_do_not_block_import(self):
+        preview = self.stage(mr_pack(extras=[
+            ("overrides/mods/1.21.1/wrong.jar", mod_jar(loader="fabric")),
+            ("overrides/mods/wrong.jar.disabled", mod_jar(loader="fabric"))]))
+        result = self.install(preview)
+        self.assertTrue(result["ok"], result)
+        self.open_https.assert_not_called()
+        self.scanner.assert_called_once()
 
     def test_failure_cancels_owned_parallel_download_but_not_parent_or_manager(self):
         bad_payload = mod_jar("bad")

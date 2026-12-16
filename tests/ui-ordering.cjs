@@ -20,7 +20,7 @@ function appHarness({realRefresh = false} = {}) {
   const dummy = {addEventListener() {}, classList: {toggle() {}}, querySelector() { return dummy; }};
   const context = {
     document: {hidden: false, querySelector: () => dummy, querySelectorAll: () => [], addEventListener() {}},
-    window: {addEventListener() {}, scrollTo() {}, BatchUI: {start: id => started.push(id), observe: job => observed.push(job.id)}, ExperienceUI: {observeNotifications: value => unread.push(value)}},
+    window: {addEventListener() {}, scrollTo() {}, DownloadProgressUI: {isActive: () => false, relocate() {}, remember: id => started.push(id), observe: job => observed.push(job.id)}, ExperienceUI: {observeNotifications: value => unread.push(value)}},
     location: {hash: "#test-token", pathname: "/"},
     sessionStorage: {setItem() {}, getItem: () => "test-token"}, history: {replaceState() {}},
     setTimeout: () => 1, clearTimeout() {}, URLSearchParams, AbortController,
@@ -100,7 +100,7 @@ for (const busy of [false, true]) {
     await oldPoll;
     assert.equal(h.run("state.job.id"), "initial", "Stale poll replaced global state.job");
     assert.equal(h.run("lastJob"), "new-job", "Stale poll replaced the accepted job id");
-    assert.deepEqual(h.observed, [], "Stale poll reached the batch component");
+    assert.deepEqual(h.observed, [], "Stale poll reached download progress");
     assert.deepEqual(h.unread, [], "Stale job response also replaced notification state");
     assert.equal(h.context.refreshed, 0);
     const nextPoll = h.run("tick(true)");
@@ -267,18 +267,19 @@ for (const [older, newer] of [["refresh()", "refresh()"], ["navigateFresh('setti
   });
 }
 
-test("batch component waits for the id returned by its own start request", () => {
-  const toggle = {hidden: true, title: "", setAttribute() {}, classList: {toggle(_name, value) { toggle.active = value; }}};
-  const context = {window: {}, state: {profiles: []}, document: {addEventListener() {}, querySelector: selector => selector === "[data-batch-open]" ? toggle : null}, modal() {}, loaders: {}};
-  vm.createContext(context);
-  vm.runInContext(source("batch-install.js"), context, {filename: "ui/batch-install.js"});
-  const batch = context.window.BatchUI;
-  batch.start("new-job", {id: "profile", items: [{project: "new-project", kind: "mods"}]});
-  assert.equal(toggle.active, true);
-  batch.observe({id: "old-job", kind: "catalog-install", busy: false, items: [{project: "old-project", status: "error"}]});
-  assert.equal(toggle.active, true, "Old completion replaced the new operation");
-  batch.observe({id: "new-job", kind: "catalog-install", busy: false, items: [{project: "new-project", status: "installed"}]});
-  assert.equal(toggle.active, false, "Matching completion was never accepted");
+test("partial catalog failures reach the bell once without opening a second dialog", async () => {
+  const h = appHarness();
+  vm.runInContext(source("batch-install.js"), h.context);
+  h.run("lastJob = 'new-job'");
+  for (const index of [0, 1]) {
+    const poll = h.run("tick(true)");
+    h.polls[index].resolve(response({id: "new-job", kind: "catalog-install", ok: false, busy: false, message: "Partial",
+      items: [{status: "error", title: "Project", error: "Checksum mismatch"}]}));
+    await poll;
+  }
+  assert.equal(h.notices.filter(message => message.includes("Project — Checksum mismatch")).length, 1);
+  assert.equal(h.context.refreshed, 1);
+  assert.equal(h.context.window.BatchUI.open, undefined);
 });
 
 test("a queued close from the previous modal does not cancel the newly opened scope", () => {

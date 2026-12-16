@@ -14,7 +14,7 @@ from typing import Callable, TYPE_CHECKING
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from . import builtin_mods, game, lifecycle, version_ids
+from . import builtin_mods, csl_26, game, lifecycle, version_ids
 from .store import input_profile
 from .version import VERSION
 
@@ -180,9 +180,11 @@ def _instance(
     lifecycle.check()
     # An immutable wrapper avoids editing Prism's settings while its process may
     # still hold the instance in memory. Every wrapper shares the real gameDir.
-    identity = json.dumps(
-        [os.path.normcase(str(folder)), name, version, loader, memory_mb]
-    )
+    overlay = csl_26.required(folder, version, loader)
+    fields = [os.path.normcase(str(folder)), name, version, loader, memory_mb]
+    if overlay:
+        fields.append(csl_26.DIGEST)
+    identity = json.dumps(fields)
     instance_id = "BlockHarbor-" + hashlib.sha256(identity.encode()).hexdigest()[:24]
     instances = data / "instances"
     instances.mkdir(parents=True, exist_ok=True)
@@ -197,6 +199,8 @@ def _instance(
             raise ValueError(
                 f"Повреждён профиль запуска Prism: {destination}. Папка мира находится в {folder}."
             )
+        if overlay:
+            csl_26.verify(destination / csl_26.FILENAME)
         return instance_id
     components = _components(folder, version, loader)
     # Stage outside the instances directory: Prism's file watcher must see a
@@ -204,6 +208,10 @@ def _instance(
     with tempfile.TemporaryDirectory(dir=data) as tmp:
         stage = Path(tmp) / instance_id
         stage.mkdir()
+        java_options = ""
+        if overlay:
+            java_options = csl_26.prism_options(destination)
+            csl_26.stage(stage)
         _link_game(folder, stage / "minecraft")
         (stage / "mmc-pack.json").write_text(
             json.dumps({"formatVersion": 1, "components": components}, indent=2),
@@ -211,7 +219,7 @@ def _instance(
         )
         # Display name cannot inject new INI options; input_profile rejects control characters.
         (stage / "instance.cfg").write_text(
-            f"[General]\nInstanceType=OneSix\nname=BlockHarbor · {name}\nOverrideMemory=true\nMinMemAlloc=512\nMaxMemAlloc={memory_mb}\n",
+            f"[General]\nInstanceType=OneSix\nname=BlockHarbor · {name}\nOverrideMemory=true\nMinMemAlloc=512\nMaxMemAlloc={memory_mb}\n{java_options}",
             "utf-8",
         )
         with lifecycle.guard():

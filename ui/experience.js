@@ -11,7 +11,7 @@ function bhExperienceHtml(parts, ...values) {
   const galleries = new Map();
   const wardrobeDeletes = new Set();
   const buildErrorViews = new WeakMap();
-  const buildErrorClears = new Set();
+  const buildErrorActions = new Map();
   let galleryRequest = 0;
   let notificationRequest = 0;
   let notificationObservation = 0;
@@ -28,11 +28,38 @@ function bhExperienceHtml(parts, ...values) {
   function currentPreferences() {
     return {...(state.experience?.preferences || {}), ...appearanceDraft};
   }
+  let fontList = null, fontRequest = null, fontListUntil = 0;
+  function fontFamily(name) {
+    return typeof name === "string" && name.length <= 128 && !/["\\<>;{}\p{C}]/u.test(name) ? name : "";
+  }
+  function fontOptions(p) {
+    const selected = fontFamily(p.fontFamily);
+    const names = fontList ?? (selected ? [selected] : []);
+    return '<option value="">' + esc(bhExperienceText("По умолчанию")) + '</option>' +
+      names.map(name => '<option' + (name === selected ? ' selected' : '') + '>' + esc(name) + '</option>').join("");
+  }
+  async function loadFonts() {
+    const select = $("#uiFont");
+    if (!select || Date.now() < fontListUntil) return;
+    // Keep the last choice usable while a local enumeration is in flight.
+    if (!fontRequest) fontRequest = query("experienceFonts").then(data => {
+      if (Array.isArray(data?.families) && data.families.length) {
+        fontList = data.families.filter(name => fontFamily(name));
+        fontListUntil = Date.now() + 60000;
+      }
+    }).finally(() => { fontRequest = null; });
+    try {
+      await fontRequest;
+      if (select.isConnected && fontList) select.innerHTML = fontOptions(currentPreferences());
+    } catch { /* Leave the current family and the default available offline. */ }
+  }
   function preferences() {
     const p = currentPreferences();
-    window.AppearanceColors.apply(p);
+    const resolved = window.AppearanceColors.apply(p);
+    const family = fontFamily(p.fontFamily);
+    document.documentElement.style.fontFamily = family ? JSON.stringify(family) + ", var(--interface-fonts)" : "";
     document.documentElement.style.fontSize = (15 * (p.scale || 100) / 100) + "px";
-    document.body.classList.toggle("reduced-motion", Boolean(p.reducedMotion));
+    return resolved;
   }
   function showAppearanceSaveStatus() {
     const el = document.querySelector("[data-appearance-save-status]");
@@ -71,16 +98,13 @@ function bhExperienceHtml(parts, ...values) {
     // Keep the preview through navigation and delayed /api/state snapshots.
     // Acknowledgements never replace a newer local edit with an older one.
     if (state.experience) state.experience.preferences = currentPreferences();
-    preferences();
-    appearanceQueue().queue({...window.AppearanceColors.resolve(currentPreferences()),
-      scale: currentPreferences().scale || 100, reducedMotion: Boolean(currentPreferences().reducedMotion),
-      ...(value.theme ? {theme: value.theme, accent: value.accent} : {})});
+    const resolved = preferences(), p = currentPreferences();
+    syncDetails(resolved.details, p.detailColors);
+    // Saving a detail alone must not pin a migrated theme's automatic panel
+    // and text colors. Include any earlier edits still waiting in this queue.
+    // The API still requires this flag. Only the OS motion preference now affects animations.
+    appearanceQueue().queue({...appearanceDraft, scale: p.scale || 100, reducedMotion: false});
     if (immediate) return appearanceQueue().flush();
-  }
-  function saveSelectedAppearance(immediate = false) {
-    const colors = selectedColors();
-    if (!colors) return;
-    return changeAppearance({...colors, scale: Number($("#uiScale").value), reducedMotion: $("#reducedMotion").checked}, immediate);
   }
   async function flushPreferences() {
     if (!appearanceSaver) return;
@@ -132,6 +156,10 @@ function bhExperienceHtml(parts, ...values) {
     if (!id || id <= latestNotificationId) return;
     latestNotificationId = id;
     if (latest.read || !latest.message) return;
+    // The failed launch opens its own details. Keep its entry in history
+    // without covering the diagnostics with a second transient warning.
+    if (latest.level === "error" && (latest.message === state?.job?.gameExit?.message ||
+        (state?.job?.action === "play" && state.job.ok === false && latest.message === state.job.message))) return;
     arrivals.push({message: String(latest.message), level: latest.level});
     if (arrivals.length > 6) arrivals.shift();
     showArrival();
@@ -227,20 +255,61 @@ function bhExperienceHtml(parts, ...values) {
     }
     if ($("#buildFilterEmpty")) $("#buildFilterEmpty").hidden = count > 0 || !state.profiles.length;
   }
-  function settingsPanel() {
-    const p = currentPreferences();
-    const colors = window.AppearanceColors.resolve(p);
-    const colorField = (key, title) => (bhExperienceHtml)`<fieldset class="appearance-color"><legend>${title}</legend>
+  function colorField(key, title, colors, overridden) {
+    const reset = bhExperienceText("Вернуть цвет темы");
+    const resetButton = `<button type="button" class="appearance-inherit" data-experience="inheritColor" data-detail="${key}" aria-label="${reset} · ${title}" title="${reset}" ${overridden ? "" : "disabled"}>${ic("refresh")}</button>`;
+    const preview = key === "highlight"
+      ? `<div class="appearance-selection-preview"><mark>BlockHarbor</mark> · ${bhExperienceText("Выдели этот текст")}</div>`
+      : "";
+    return (bhExperienceHtml)`<fieldset class="appearance-color"><legend>${title}</legend>
       <div class="appearance-color-fields"><button type="button" class="field appearance-swatch" id="${key}Picker" data-color-picker="${key}" data-color-title="${title}" data-color-value="${colors[key]}" aria-haspopup="dialog" aria-expanded="false" aria-controls="${key}Popover" aria-label="${title}: выбрать оттенок ${colors[key].toUpperCase()}"><span class="appearance-swatch-fill" aria-hidden="true"></span>${ic("down")}</button></div>
       <div class="appearance-popover" id="${key}Popover" data-color-popover="${key}" role="dialog" aria-labelledby="${key}PopoverTitle" hidden>
-        <div class="appearance-popover-heading"><strong id="${key}PopoverTitle">${title}</strong><button type="button" class="appearance-color-close" data-color-close aria-label="Закрыть выбор цвета">${ic("close")}</button></div>
-        <div class="appearance-color-square" data-color-square="${key}" role="group" aria-label="Насыщенность и яркость"><span class="appearance-color-marker" aria-hidden="true"></span><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="s" aria-label="Насыщенность" aria-describedby="${key}ColorKeys"><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="v" aria-label="Яркость" aria-describedby="${key}ColorKeys"></div>
+        <div class="appearance-popover-heading"><strong id="${key}PopoverTitle">${title}</strong>${resetButton}<button type="button" class="appearance-color-close" data-color-close aria-label="Закрыть выбор цвета">${ic("close")}</button></div>
+        ${preview}<div class="appearance-color-square" data-color-square="${key}" role="group" aria-label="Насыщенность и яркость"><span class="appearance-color-marker" aria-hidden="true"></span><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="s" aria-label="Насыщенность" aria-describedby="${key}ColorKeys"><input class="appearance-color-channel" type="range" min="0" max="100" step="1" data-color-axis="v" aria-label="Яркость" aria-describedby="${key}ColorKeys"></div>
         <span class="appearance-color-channel" id="${key}ColorKeys">Меняй значение стрелками. Tab переключает насыщенность, яркость и оттенок.</span>
         <label class="appearance-hue-label">Оттенок<input type="range" class="appearance-hue" min="0" max="359" step="1" data-color-axis="h"></label>
         <label class="appearance-hex-label" for="${key}Hex">HEX-код<input class="field appearance-hex" id="${key}Hex" data-color-hex="${key}" value="${colors[key].toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off"></label>
         <div class="appearance-color-status"><span data-color-coordinates></span></div>
       </div></fieldset>`;
-    return (bhExperienceHtml)`<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${colorField("themeColor", (bhExperienceText("Основной фон")))}${colorField("surfaceColor", (bhExperienceText("Панели и меню")))}${colorField("accentColor", (bhExperienceText("Цвет акцента")))}${colorField("textColor", (bhExperienceText("Цвет текста")))}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label class="inline-check appearance-motion" for="reducedMotion"><input id="reducedMotion" type="checkbox" ${p.reducedMotion?"checked":""}><span>Уменьшить анимацию</span></label></div><div class="actions appearance-actions">${expButton("resetPreferences",(bhExperienceText("По умолчанию")),"refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite" hidden></p>${expButton("retryPreferences",(bhExperienceText("Повторить сохранение")),"refresh","hidden")}</div></section>`;
+  }
+  function settingsPanel() {
+    const p = currentPreferences();
+    const {details} = window.AppearanceColors.palette(p);
+    // Keep the previously saved base theme intact. Each control owns a single
+    // override. Scale and font changes never write derived colors to disk.
+    const labels = {
+      mainBackground: bhExperienceText("Рабочая область"),
+      panel: bhExperienceText("Карточки и панели"),
+      sidebar: bhExperienceText("Боковое меню"),
+      divider: bhExperienceText("Разделители"),
+      mainText: bhExperienceText("Основной текст"),
+      secondaryText: bhExperienceText("Вторичный текст"),
+      activeTab: bhExperienceText("Фон активной вкладки"),
+      activeLabel: bhExperienceText("Значок и текст вкладки"),
+      button: bhExperienceText("Обычные кнопки"),
+      primaryButton: bhExperienceText("Главные кнопки"),
+      deleteButton: bhExperienceText("Кнопки удаления"),
+      input: bhExperienceText("Поля ввода"),
+      toggle: bhExperienceText("Переключатели"),
+      scrollbar: bhExperienceText("Полоса прокрутки"),
+      progress: bhExperienceText("Полоса загрузки"),
+      highlight: bhExperienceText("Выделение текста"),
+    };
+    const fields = Object.entries(labels).map(([key, title]) =>
+      colorField(key, title, details, Boolean(p.detailColors?.[key]))).join("");
+    return (bhExperienceHtml)`<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${fields}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label for="uiFont">Шрифт текста<select class="field" id="uiFont">${fontOptions(p)}</select></label></div><div class="actions appearance-actions">${expButton("resetPreferences",(bhExperienceText("По умолчанию")),"refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite" hidden></p>${expButton("retryPreferences",(bhExperienceText("Повторить сохранение")),"refresh","hidden")}</div></section>`;
+  }
+  function syncDetails(details, overrides = {}) {
+    for (const reset of document.querySelectorAll(".appearance-inherit")) {
+      const key = reset.dataset.detail, hex = details[key];
+      reset.disabled = !overrides[key];
+      const input = document.getElementById(key + "Hex");
+      if (colorPopover?.key === key || input.value === hex.toUpperCase() && colorModels.has(key)) continue;
+      input.value = hex.toUpperCase();
+      input.setCustomValidity("");
+      input.setAttribute("aria-invalid", "false");
+      paintColorPicker(key, hex);
+    }
   }
   function mountColorPickers() {
     colorModels.clear();
@@ -274,33 +343,18 @@ function bhExperienceHtml(parts, ...values) {
     updateMemoryStepper();
     input.focus({preventScroll: true});
   }
-  function selectedColors({report = false} = {}) {
-    const colors = {};
-    for (const key of ["themeColor", "surfaceColor", "accentColor", "textColor"]) {
-      const input = document.querySelector(`#${key}Hex`);
-      if (!input) return null;
-      const color = window.AppearanceColors.normalizeHex(input.value);
-      input.setCustomValidity(color ? "" : (bhExperienceText("Укажи HEX-код: #RRGGBB, например #24303A.")));
-      input.setAttribute("aria-invalid", String(!color));
-      if (!color) {
-        if (report) {
-          const button = document.querySelector(`#${key}Picker`);
-          if (colorPopover?.key !== key) toggleColorPicker(button);
-          input.focus({preventScroll: true});
-          input.reportValidity();
-        }
-        return null;
-      }
-      colors[key] = color;
-    }
-    return colors;
+  function saveColor(input, immediate = false) {
+    const key = input.dataset.colorHex, hex = window.AppearanceColors.normalizeHex(input.value);
+    input.setCustomValidity(hex ? "" : bhExperienceText("Укажи HEX-код: #RRGGBB, например #24303A."));
+    input.setAttribute("aria-invalid", String(!hex));
+    if (hex) return changeAppearance({detailColors: {...currentPreferences().detailColors, [key]: hex}}, immediate);
   }
   function previewColors(event) {
     const input = event.target, key = input.dataset.colorHex;
     if (!key) return;
     const color = window.AppearanceColors.normalizeHex(input.value);
     if (color) paintColorPicker(key, color);
-    saveSelectedAppearance();
+    saveColor(input);
   }
   function paintColorPicker(key, color, model) {
     const button = document.querySelector(`#${key}Picker`), panel = document.querySelector(`#${key}Popover`);
@@ -328,9 +382,10 @@ function bhExperienceHtml(parts, ...values) {
   function applyColorModel(key, model) {
     const hex = window.AppearanceColors.hsvToHex(model);
     if (!hex) return;
-    document.querySelector(`#${key}Hex`).value = hex.toUpperCase();
+    const input = document.querySelector(`#${key}Hex`);
+    input.value = hex.toUpperCase();
     paintColorPicker(key, hex, model);
-    saveSelectedAppearance();
+    saveColor(input);
   }
   function endColorDrag() {
     const drag = colorDrag;
@@ -343,6 +398,10 @@ function bhExperienceHtml(parts, ...values) {
     colorPopover = null;
     endColorDrag();
     panel.hidden = true;
+    const input = panel.querySelector("[data-color-hex]");
+    input.value = button.dataset.colorValue.toUpperCase();
+    input.setCustomValidity("");
+    input.setAttribute("aria-invalid", "false");
     button.setAttribute("aria-expanded", "false");
     if (restoreFocus && button.isConnected) button.focus({preventScroll: true});
   }
@@ -376,6 +435,66 @@ function bhExperienceHtml(parts, ...values) {
     model.s = Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100));
     model.v = Math.max(0, Math.min(100, (1 - (event.clientY - rect.top) / rect.height) * 100));
     applyColorModel(key, model);
+  }
+  function bindWardrobeSave(form) {
+    const input = form.querySelector("#wardrobeName");
+    const button = form.querySelector('[type="submit"]');
+    let pending = null, missing = false;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      input.readOnly = true;
+      try {
+        const result = await window.ProfileUI.withSavedProfile(async () => {
+          if (!pending) {
+            const saveId = window.crypto.randomUUID?.().replaceAll("-", "") ||
+              Array.from(window.crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+            pending = {name: input.value.trim(), saveId};
+            missing = true;
+          }
+          // Only a manual retry after a negative receipt may repeat a POST.
+          // The server deduplicates by this same player-scoped saveId.
+          if (missing) {
+            missing = false;
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 8000);
+            try {
+              return await api("/api/action", {method: "POST", headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({action: "experienceSaveSkin", ...pending}), signal: controller.signal});
+            } catch (error) {
+              if (!error.connection && error.name !== "AbortError") {
+                pending = null;
+                throw error;
+              }
+            } finally { clearTimeout(timeout); }
+          }
+          // The current skin, name and preview alone cannot identify this save.
+          // Keep the same id until its exact player-scoped row is confirmed.
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 1800);
+          try {
+            const receipt = await api("/api/feature?" + new URLSearchParams({
+              action:"experienceSkinReceipt", saveId:pending.saveId,
+            }), {signal:controller.signal});
+            missing = receipt?.ok === false;
+            return receipt;
+          } finally { clearTimeout(timeout); }
+        });
+        if (result?.ok !== true || result.saveId !== pending.saveId || result.name !== pending.name)
+          throw Error(bhExperienceText("Не удалось сохранить параметры персонажа."));
+        if (form.isConnected && $("#dialog").open) closeDialog();
+        notice(bhExperienceText("Скин добавлен в гардероб."));
+        await loadWardrobe();
+      } catch (error) {
+        if (form.isConnected) {
+          if (pending) button.textContent = bhExperienceText("Повторить");
+          notice(error.name === "AbortError" ? bhExperienceText("Не удалось сохранить параметры персонажа.") : error.message, true);
+          input.readOnly = !!pending;
+          button.disabled = false;
+        }
+      }
+    };
   }
   function wardrobe() {
     return (bhExperienceHtml)`<section class="panel wardrobe-panel"><div class="wardrobe-heading"><h3>Гардероб</h3>${expButton("saveSkin",(bhExperienceText("Сохранить текущий скин")),"plus")}</div><p id="gameWardrobeHint" class="note" hidden></p><div id="wardrobe" class="wardrobe-grid"><p class="note">Загружаем сохранённые скины…</p></div></section>`;
@@ -497,14 +616,25 @@ function bhExperienceHtml(parts, ...values) {
     if (!token || token !== batch?.token) return notice((bhExperienceText("Обнови галерею и выбери удалённые скриншоты заново.")), true);
     return changeScreenshots(pid, "experiencePurgeScreenshots", {batch: batchId, token}, button);
   }
+  function updateBuildErrorButtons(snapshot) {
+    const busy = buildErrorActions.get(snapshot.pid);
+    const hasErrors = snapshot.loaded && snapshot.throughId > 0;
+    for (const action of ["exportBuildErrors", "clearBuildErrors"]) {
+      const button = $("#buildErrorsPanel [data-experience='" + action + "']");
+      if (button?.dataset?.experienceProfile !== snapshot.pid) continue;
+      if (action === "exportBuildErrors") button.hidden = !hasErrors;
+      button.disabled = Boolean(busy) || !hasErrors;
+      if (busy === action) button.setAttribute("aria-busy", "true");
+      else button.removeAttribute("aria-busy");
+    }
+  }
   async function loadBuildErrors() {
     const list = $("#buildErrorsPanel [data-error-list]");
     const profile = active();
     if (!list || !profile) return;
-    const button = $("#buildErrorsPanel [data-experience='clearBuildErrors']");
     const snapshot = {pid: profile.id, throughId: 0, loaded: false};
     buildErrorViews.set(list, snapshot);
-    if (button) button.disabled = true;
+    updateBuildErrorButtons(snapshot);
     const current = () => list.isConnected && active()?.id === snapshot.pid && buildErrorViews.get(list) === snapshot;
     try {
       const data = await query("buildErrors", {id:profile.id});
@@ -522,28 +652,45 @@ function bhExperienceHtml(parts, ...values) {
     } catch (error) {
       if (current()) list.textContent = error.message;
     } finally {
-      if (current() && button) {
-        const busy = buildErrorClears.has(snapshot.pid);
-        button.disabled = busy || !snapshot.loaded || !snapshot.throughId;
-        if (busy) button.setAttribute("aria-busy", "true");
-        else button.removeAttribute("aria-busy");
-      }
+      if (current()) updateBuildErrorButtons(snapshot);
     }
   }
-  async function clearBuildErrors(button) {
+  function beginBuildErrorAction(button, action) {
     const pid = button.dataset.experienceProfile;
     const list = button.closest("#buildErrorsPanel")?.querySelector("[data-error-list]");
     const snapshot = buildErrorViews.get(list);
-    if (!snapshot?.loaded || !snapshot.throughId || snapshot.pid !== pid || active()?.id !== pid || buildErrorClears.has(pid)) return;
-    buildErrorClears.add(pid);
-    buildErrorViews.delete(list);
-    button.disabled = true;
-    button.setAttribute("aria-busy", "true");
+    if (!list?.isConnected || !snapshot?.loaded || !snapshot.throughId || snapshot.pid !== pid ||
+        active()?.id !== pid || buildErrorActions.has(pid)) return;
+    buildErrorActions.set(pid, action);
+    updateBuildErrorButtons(snapshot);
+    return snapshot;
+  }
+  async function exportBuildErrors(button) {
+    const snapshot = beginBuildErrorAction(button, "exportBuildErrors");
+    if (!snapshot) return;
+    try {
+      const arrival = window.DownloadArrivalUI?.capture(button);
+      const result = await act("exportBuildErrors", {id: snapshot.pid});
+      if (result?.ok !== true || typeof result.name !== "string" || !result.name.trim())
+        throw Error(bhExperienceText("Лаунчер не подтвердил сохранение отчёта в «Загрузки»."));
+      window.DownloadArrivalUI?.complete(arrival);
+      notice(bhExperienceText("Отчёт об ошибках сохранён в папке «Загрузки»") + " · " + result.name);
+    } finally {
+      buildErrorActions.delete(snapshot.pid);
+      // Keep the user's expanded details and scroll position intact.
+      const current = buildErrorViews.get($("#buildErrorsPanel [data-error-list]"));
+      if (current?.pid === snapshot.pid && active()?.id === snapshot.pid) updateBuildErrorButtons(current);
+    }
+  }
+  async function clearBuildErrors(button) {
+    const snapshot = beginBuildErrorAction(button, "clearBuildErrors");
+    if (!snapshot) return;
+    const pid = snapshot.pid;
     try {
       const result = await act("experienceClearBuildErrors", {id: pid, throughId: snapshot.throughId});
       notice(result.message);
     } finally {
-      buildErrorClears.delete(pid);
+      buildErrorActions.delete(pid);
       // A rerender may have replaced this panel while the request was pending.
       // Reload only the currently selected build; newer errors remain visible.
       if (active()?.id === pid) await loadBuildErrors();
@@ -565,28 +712,22 @@ function bhExperienceHtml(parts, ...values) {
   }
   async function handle(action, el) {
     const p = active();
-    if (action === "showBuildErrors") {
-      const pid = el.dataset.experienceProfile;
-      if (!state.profiles.some(item => item.id === pid)) return notice((bhExperienceText("Сборка для этой записи не найдена.")), true);
-      await act("select", {id:pid});
-      kind = "errors";
-      return navigateFresh("addons");
-    }
+    if (action === "exportBuildErrors") return exportBuildErrors(el);
     if (action === "clearBuildErrors") return clearBuildErrors(el);
     if (action === "diagnostics") return diagnosticsBox(el.dataset.experienceProfile);
     if (action === "manageDiagnosticBuild") {await act("select", {id:el.dataset.experienceProfile}); closeDialog(); view="addons"; kind="mods"; return refresh();}
     if (action === "retryPreferences") return appearanceQueue().retry();
+    if (action === "inheritColor") {
+      closeColorPicker(true);
+      const detailColors = {...currentPreferences().detailColors};
+      delete detailColors[el.dataset.detail];
+      return changeAppearance({detailColors}, true);
+    }
     if (action === "resetPreferences") {
       closeColorPicker();
-      const defaults = {theme: "dark", accent: "green", themeColor: "#101516", surfaceColor: "#192021",
-        accentColor: "#c5f478", textColor: "#f1f3ec", scale: 100, reducedMotion: false};
-      for (const key of ["themeColor", "surfaceColor", "accentColor", "textColor"]) {
-        const input = document.querySelector(`#${key}Hex`);
-        if (input) { input.value = defaults[key].toUpperCase(); input.setCustomValidity(""); input.setAttribute("aria-invalid", "false"); }
-        paintColorPicker(key, defaults[key]);
-      }
+      const defaults = {detailColors: {}, scale: 100, fontFamily: ""};
+      if ($("#uiFont")) $("#uiFont").value = "";
       if ($("#uiScale")) $("#uiScale").value = "100";
-      if ($("#reducedMotion")) $("#reducedMotion").checked = false;
       return changeAppearance(defaults, true);
     }
     if (action === "downloadScreenshot") return downloadScreenshot(el);
@@ -612,7 +753,8 @@ function bhExperienceHtml(parts, ...values) {
       await window.ProfileUI?.flushProfile();
       if (!state.skin) return notice((bhExperienceText("Сначала выбери скин игрока.")), true);
       modal((bhExperienceText("Сохранить скин в гардероб")), (bhExperienceText('<form id="wardrobeSave" class="stack"><label>Название<input class="field" id="wardrobeName" maxlength="60" value="Мой скин" required></label><button class="btn main" type="submit">Сохранить</button></form>')));
-      $("#wardrobeSave").onsubmit = async e=>{e.preventDefault();try{const name=$("#wardrobeName").value;await window.ProfileUI.withSavedProfile(()=>act("experienceSaveSkin",{name}));closeDialog();await loadWardrobe();notice((bhExperienceText("Скин добавлен в гардероб.")));}catch(e){notice(e.message,true);}}; return;
+      bindWardrobeSave($("#wardrobeSave"));
+      return;
     }
     if (action === "useSkin") {
       if (profileJob || profileSubmission) return notice((bhExperienceText("Дождись сохранения параметров профиля.")), true);
@@ -667,7 +809,17 @@ function bhExperienceHtml(parts, ...values) {
       return notice(result.message);
     }
   }
-  document.addEventListener("click",e=>{const el=e.target.closest("[data-experience]");if(!el||el.disabled)return;e.preventDefault();handle(el.dataset.experience,el).catch(e=>notice(e.message,true));});
+  document.addEventListener("click", e => {
+    const el = e.target.closest("[data-experience]");
+    if (!el || el.disabled) return;
+    e.preventDefault();
+    if (el.dataset.experience === "exportBuildErrors" && e.detail > 1) return;
+    handle(el.dataset.experience, el).catch(error => {
+      const message = el.dataset.experience === "exportBuildErrors"
+        ? globalThis.BlockHarborI18n?.text(error.message) : null;
+      notice(message ?? error.message, true);
+    });
+  });
   document.addEventListener("click", event => {
     const memoryStep = event.target.closest("[data-memory-step]");
     if (memoryStep) { event.preventDefault(); return stepMemory(memoryStep); }
@@ -716,10 +868,17 @@ function bhExperienceHtml(parts, ...values) {
     if (event.target.id === "ram") updateMemoryStepper();
   });
   document.addEventListener("change", e => {
-    if (["reducedMotion", "uiScale"].includes(e.target.id)) { saveSelectedAppearance(true); return; }
+    if (e.target.id === "uiFont") {
+      changeAppearance({fontFamily: fontFamily(e.target.value)}, true);
+      return;
+    }
+    if (e.target.id === "uiScale") {
+      changeAppearance({scale: Number(e.target.value)}, true);
+      return;
+    }
     if (!e.target.dataset.colorHex) return;
     const value = window.AppearanceColors.normalizeHex(e.target.value);
-    if (value) { e.target.value = value.toUpperCase(); saveSelectedAppearance(true); }
+    if (value) { e.target.value = value.toUpperCase(); saveColor(e.target, true); }
   });
   document.addEventListener("change",e=>{if(e.target.id==="onlyFavorites"){onlyFavorites=e.target.checked;filterRows();}});
   document.addEventListener("change", e=>{
@@ -736,9 +895,15 @@ function bhExperienceHtml(parts, ...values) {
       updateGallerySelection(pid);
     }
   });
-  // The existing picker performs format/compatibility checks for dropped files too.
+  // Capture the target at drop time even if the last file picker was cancelled elsewhere.
   document.addEventListener("dragover",e=>{if(view==="addons"&&Object.hasOwn(kinds,kind)&&e.dataTransfer?.types.includes("Files")){e.preventDefault();if($("#filePick"))$("#view").classList.add("drop-ready");}});
   document.addEventListener("dragleave",e=>{if(!e.relatedTarget)$("#view").classList.remove("drop-ready");});
-  document.addEventListener("drop",e=>{if(view!=="addons"||!e.dataTransfer?.files.length)return;e.preventDefault();if(!Object.hasOwn(kinds,kind))return notice((bhExperienceText("Открой вкладку модов, шейдеров или ресурс-паков.")),true);$("#view").classList.remove("drop-ready");const input=$("#filePick");if(!input)return notice((bhExperienceText("Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов.")),true);input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change"));});
-  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,flushPreferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){closeColorPicker();preferences();mountColorPickers();showAppearanceSaveStatus();updateMemoryStepper();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
+  document.addEventListener("drop", event => {
+    if (view !== "addons" || !event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    $("#view").classList.remove("drop-ready");
+    if (!Object.hasOwn(kinds, kind)) return notice(bhExperienceText("Открой вкладку модов, шейдеров или ресурс-паков для добавления файлов."), true);
+    addLocalFiles([...event.dataTransfer.files], {id: state.active, kind}).catch(error => notice(error.message, true));
+  });
+  window.ExperienceUI = {settingsPanel,wardrobe,gallery,filterBar,preferences,flushPreferences,media,observeNotifications,sortedProfiles:ps=>[...ps].sort((a,b)=>(b.favorite||0)-(a.favorite||0)),mount(){closeColorPicker();preferences();loadFonts();mountColorPickers();showAppearanceSaveStatus();updateMemoryStepper();observeNotifications(state.notificationUnread ?? state.experience?.notificationUnread ?? 0, state.notificationLatest ?? state.experience?.notificationLatest ?? null);filterRows();if($("#buildErrorsPanel"))loadBuildErrors();if(view==="gallery")loadGallery();if(view==="profile")loadWardrobe();},dispatch:async action=>{if(action==="diagnostics"){await diagnosticsBox();return true;}return false;}};
 })();

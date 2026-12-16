@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from . import aliases, lifecycle, privacy, skins, skin_sync, skin_identity
+from . import aliases, lifecycle, privacy, product, skins, skin_sync, skin_identity, vanilla_skin
 from .community_catalog import ORIGIN
 from .version import VERSION
 
@@ -382,8 +382,15 @@ def prepare_player(store, instance_dir, version, loader, nickname, image=None,
     # An unreadable/redirected configuration must not silently leave our
     # previous network source enabled against an explicit privacy choice.
     result = {"supported": False, "disabled": not enabled}
+    lan_skin = None
     try:
-        if aliases.skin_release(version, loader) is None:
+        if mode == "local" and vanilla_skin.supported(version, loader):
+            result.update(supported=True, shared=False)
+            if image is not None:
+                result["vanilla"] = vanilla_skin.capture(image, model)
+            return result
+        from . import builtin_mods
+        if aliases.skin_release(version, loader) is None or "skin-loader" in builtin_mods.omitted(instance_dir, version, loader):
             return result
         if not enabled and image is None:
             result = {"supported": True, "shared": False, "disabled": True}
@@ -396,6 +403,11 @@ def prepare_player(store, instance_dir, version, loader, nickname, image=None,
         enabled = privacy.skin_sharing_enabled(store)
         configure_receiver(instance_dir, nickname, local_profile=mode == "local",
                            has_skin=image is not None, shared_enabled=enabled)
+        # Take a snapshot for this launch only. Never republish an old local
+        # file just because a previous receiver left its configuration behind.
+        if (mode == "local" and enabled and image is not None and nickname
+                and product.game_features_enabled()):
+            lan_skin = vanilla_skin.capture(image, model)
         # Online accounts use their authenticated Minecraft profile. Do not
         # claim an unauthenticated shared name on their behalf.
         result = synchronize(store, nickname, image, model) if mode == "local" and enabled else {"shared": False, "disabled": not enabled}
@@ -430,3 +442,6 @@ def prepare_player(store, instance_dir, version, loader, nickname, image=None,
         # handler: a failed privacy change must not be swallowed as a warning.
         if not enforce_privacy(store, instance_dir):
             result.update(shared=False, disabled=True)
+        elif lan_skin is not None:
+            # A registry outage must not disable the peer handoff.
+            result["lan_skin"] = lan_skin

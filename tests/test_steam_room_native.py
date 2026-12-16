@@ -1,4 +1,4 @@
-"""Actual native carrier with a controlled SDK; no live Steam claim."""
+"""Native carrier and game overlay bridge with a controlled SDK; no live Steam claim."""
 
 import json
 import os
@@ -31,6 +31,13 @@ CHECKS = (
     "bounded-nonempty-utf8-persona",
     "malformed-packet-release-and-peer-isolation",
     "exact-generation-close-and-stop",
+    "invite-ipc-version-and-request-isolation",
+    "bounded-steam-roster-independent-of-game-and-peers",
+    "game-overlay-single-owner-and-app-id",
+    "game-overlay-world-loss-cancels-queued-request",
+    "game-overlay-activation-timeouts-retry-and-close",
+    "selected-steam-invite-friendship-and-sdk-result",
+    "rich-presence-join-starts-only-friend-handshake",
 )
 
 

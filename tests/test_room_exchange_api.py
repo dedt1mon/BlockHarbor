@@ -106,6 +106,7 @@ class ControlledService:
 class RoomExchangeApiTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True))
         self.enterContext(patch.object(product, "_identity", product.make_identity("development", BUILD)))
         self.enterContext(patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}))
         self.app = main.App(self.root / "development")

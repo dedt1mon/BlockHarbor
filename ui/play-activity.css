@@ -1,81 +1,47 @@
-/* Quiet calendar beneath the existing hero actions, without changing the
-   classic shell or the width of its heading. */
+/* Keep both metrics together beside Play. The actions row moves the entire
+   group below the button when its natural width no longer fits. */
 .play-activity {
-  container: play-history / inline-size;
   max-width: 100%;
-  margin-top: 18px;
-}
-.play-activity__layout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 18px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--text);
-  background: var(--card);
-  background: color-mix(in srgb, var(--card) 92%, transparent);
-}
-.play-activity__calendar,
-.play-activity__streak {
   min-width: 0;
-  max-width: 100%;
-}
-.play-activity__label {
-  margin-bottom: 9px;
-  font-size: .73rem;
-  font-weight: 550;
-  line-height: 1.4;
-  color: var(--muted);
+  color: var(--hero-text, #f1f3ec);
+  text-shadow: 0 1px 3px #07141099;
   overflow-wrap: anywhere;
 }
-.play-activity__days {
-  --activity-columns: 20;
-  display: grid;
-  grid-template-columns: repeat(var(--activity-columns), minmax(0, .7rem));
-  width: max-content;
-  max-width: 100%;
-  gap: 4px;
-}
-.play-activity__day {
-  display: block;
-  aspect-ratio: 1;
-  border: 1px solid var(--control-border);
-  border-radius: 3px;
-  background: transparent;
-}
-.play-activity__day.is-played {
-  border-color: var(--lime);
-  background: var(--lime);
-}
-.play-activity__day[aria-current="date"] {
-  outline: 1px solid var(--muted);
-  outline-offset: 1px;
-}
+.play-activity__stats,
+.play-activity__total,
+.play-activity__streak,
 .play-activity__count {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 22px;
+  gap: .45rem;
+  min-width: 0;
 }
-.play-activity__count strong {
-  font-size: 1.1rem;
-  line-height: 1.3;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+.play-activity__stats {
+  flex-wrap: wrap;
+  gap: .38rem 1.3rem;
+  margin-top: .22rem;
 }
-.play-activity__count strong > span {
-  font-size: .73rem;
+.play-activity__label {
+  font-size: .82rem;
   font-weight: 500;
+  line-height: 1.35;
+}
+.play-activity__title {
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.play-activity__stats .play-activity__label { opacity: .85; }
+.play-activity__count { gap: .22rem; }
+.play-activity__stats strong {
+  font-size: 1.2rem;
+  font-weight: 650;
+  line-height: 1.18;
+  font-variant-numeric: tabular-nums;
 }
 .play-activity__flame {
   display: block;
-  width: 19px;
-  height: 24px;
+  width: 1.12rem;
+  height: 1.32rem;
   flex: 0 0 auto;
   overflow: visible;
 }
@@ -97,28 +63,9 @@
   border: 0;
 }
 .play-activity--unavailable p {
-  width: fit-content;
-  max-width: 100%;
   margin: 0;
-  padding: 7px 10px;
-  border-radius: 7px;
-  color: var(--muted);
-  background: var(--card);
-  font-size: .73rem;
+  color: inherit;
+  overflow-wrap: anywhere;
+  font-size: .8rem;
   line-height: 1.5;
-}
-/* The query follows the hero's usable space, including text-scale changes.
-   Media fallbacks cover browsers without container queries. */
-@media (max-width: 1180px) {
-  .play-activity__days { --activity-columns: 10; }
-}
-@container play-history (max-width: 37rem) {
-  .play-activity__days { --activity-columns: 10; }
-}
-@container play-history (max-width: 23rem) {
-  .play-activity__days { --activity-columns: 5; }
-}
-@media (max-width: 720px) {
-  .play-activity__days { --activity-columns: 5; }
-  .play-activity__layout { padding: 11px 12px; }
 }

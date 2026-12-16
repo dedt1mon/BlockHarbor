@@ -10,8 +10,8 @@ function harness() {
   const events = {}, windowEvents = {}, requests = [], timers = new Map();
   let tick = 0, time = 0;
   const fields = {};
-  for (const [id, value] of Object.entries({mode:"local", ram:"4096", clientId:"", steamAutoStart:false, skinSharingEnabled:true})) {
-    fields[id] = {id, value: typeof value === "string" ? value : "on", checked: value === true,
+  for (const [id, value] of Object.entries({mode:"local", ram:"4096", clientId:""})) {
+    fields[id] = {id, value,
       validity: {badInput:false}, attrs:{}, setCustomValidity(value) { this.error=value; },
       setAttribute(key,value) { this.attrs[key]=value; }, removeAttribute(key) { delete this.attrs[key]; }};
   }
@@ -26,8 +26,9 @@ function harness() {
       addEventListener(type,fn) { (windowEvents[type] ||= []).push(fn); }},
     api(url,options) { return new Promise((resolve,reject)=>requests.push({url,options,data:JSON.parse(options.body),resolve,reject})); },
     bhAppText:value=>value, btn:(...args)=>args.join(" "),
+    updateTopUser() { fields.topUserMode = context.state.mode; },
     state:{mode:"local",clientId:"",memory:4096,autoMemory:false,recommendedMemory:6144,
-      steamAutoStart:false,skinSharingEnabled:true,account:{name:"Player"},job:{id:"running",busy:true}},
+      steamAutoStart:false,account:{name:"Player"},job:{id:"running",busy:true}},
     view:"settings", settingsSection:"general", appliedAppSequence:0, appRequestSequence:0,
   };
   vm.createContext(context);
@@ -61,27 +62,81 @@ test("typing is debounced, only edited values are persisted, and normal status s
   h.emit("change","ram");await settle();assert.equal(h.requests.length,1);
 });
 
-test("switches save immediately and queued edits retain every unacknowledged field",async()=>{
+test("legacy Steam and skin settings never enter autosave or affect new draft values", async()=>{
   const h=harness();
-  h.emit("change","steamAutoStart",true);
-  assert.deepEqual(values(h.requests[0]),{steamAutoStart:true});
-  h.emit("input","ram","8192");h.emit("change","skinSharingEnabled",false);
-  assert.equal(h.requests.length,1);
+  for (const id of ["steamAutoStart","skinSharingEnabled"]) {
+    for (const enabled of [false,true]) {
+      h.context.state[id]=enabled;
+      assert.equal(Object.hasOwn(h.ui.values(),id),false);
+      h.fields[id]={id,checked:enabled};
+      h.emit("change",id,!enabled);
+    }
+  }
+  await h.ui.flushSettings();
+  assert.equal(h.requests.length,0);
+  h.emit("change","ram","8192");
+  assert.deepEqual(values(h.requests[0]),{memory:"8192"});
   await h.accept(0);
-  assert.deepEqual(values(h.requests[1]),{memory:"8192",steamAutoStart:true,skinSharingEnabled:false});
-  await h.accept(1);
-  assert.equal(h.context.state.steamAutoStart,true);
+});
+
+test("stable privacy choices persist independently and do not reset an earlier refusal", async()=>{
+  const h=harness();
+  Object.assign(h.context.state,{buildProfile:"stable",privacyControls:true,steamAutoStart:false,skinSharingEnabled:true});
+  h.fields.privacySkin={id:"privacySkin",checked:true};
+  h.fields.privacySteam={id:"privacySteam",checked:false};
+  await h.ui.flushSettings();
+  assert.equal(h.requests.length,0);
+  h.emit("change","privacySkin",false);
+  assert.deepEqual(values(h.requests[0]),{skinSharingEnabled:false});
+  await h.accept(0);
   assert.equal(h.context.state.skinSharingEnabled,false);
+  h.emit("change","privacySteam",true);
+  assert.deepEqual(values(h.requests[1]),{steamAutoStart:true});
+  await h.accept(1);
+  h.emit("change","ram","8192");
+  assert.deepEqual(values(h.requests[2]),{memory:"8192"});
+  await h.accept(2);
+  assert.equal(h.context.state.skinSharingEnabled,false);
+  Object.assign(h.context.state,{buildProfile:"development",privacyControls:false});
+  h.emit("change","privacySkin",true);
+  await h.ui.flushSettings();
+  assert.equal(h.requests.length,3);
+});
+
+test("profile changes save immediately and queued edits retain every unacknowledged field",async()=>{
+  const h=harness();
+  h.emit("change","mode","prism");
+  assert.deepEqual(values(h.requests[0]),{mode:"prism"});
+  h.emit("input","ram","8192");h.emit("change","ram");
+  assert.equal(h.requests.length,1);
+  assert.equal(h.fields.topUserMode,undefined);
+  await h.accept(0);
+  assert.deepEqual(values(h.requests[1]),{memory:"8192",mode:"prism"});
+  assert.equal(h.fields.topUserMode,"prism");
+  await h.accept(1);
+  assert.equal(h.context.state.mode,"prism");
+  assert.equal(h.context.state.memory,8192);
   assert.equal(h.context.state.account.name,"Player");
 });
 
-test("an incomplete direct Client ID does not block independent privacy or memory changes",async()=>{
+test("revealing an untouched direct Client ID stays quiet and sign-in still requires it",async()=>{
+  const h=harness();
+  h.emit("change","mode","direct");
+  assert.equal(h.fields.settingsSaveStatus.hidden,true);
+  assert.equal(h.requests.length,0);
+  await assert.rejects(h.ui.flushSettings(),/Введи Client ID/);
+  assert.equal(h.fields.settingsSaveStatus.hidden,false);
+  assert.equal(h.fields.clientId.attrs["aria-invalid"],"true");
+  assert.equal(h.requests.length,0);
+});
+
+test("an incomplete direct Client ID does not block independent memory changes",async()=>{
   const h=harness();
   h.emit("change","mode","direct");h.emit("input","clientId","incomplete");
   assert.equal(h.requests.length,0);
   assert.match(h.fields.settingsSaveStatus.textContent,/UUID/);
-  h.emit("input","ram","8192");h.emit("change","skinSharingEnabled",false);
-  assert.deepEqual(values(h.requests[0]),{memory:"8192",skinSharingEnabled:false});
+  h.emit("input","ram","8192");h.emit("change","ram");
+  assert.deepEqual(values(h.requests[0]),{memory:"8192"});
   await h.accept(0);
   assert.equal(h.ui.values().mode,"direct");
   assert.equal(h.ui.values().clientId,"incomplete");
@@ -92,13 +147,14 @@ test("an incomplete direct Client ID does not block independent privacy or memor
   const expected={mode:"direct",clientId:"12345678-abcd-1234-1234-123456789abc"};
   assert.deepEqual(values(h.requests[1]),expected);
   await h.accept(1,{settings:expected});await flushed;
+  assert.equal(h.fields.topUserMode,"direct");
   assert.equal(h.context.state.mode,"direct");assert.equal(h.context.state.account,null);
 });
 
-test("invalid RAM is kept as a draft while valid switches persist, and blank RAM returns to automatic",async()=>{
+test("invalid RAM is kept as a draft while valid profile changes persist, and blank RAM returns to automatic",async()=>{
   const h=harness();
-  h.emit("input","ram","100");h.emit("change","steamAutoStart",true);
-  assert.deepEqual(values(h.requests[0]),{steamAutoStart:true});await h.accept(0);
+  h.emit("input","ram","100");h.emit("change","mode","prism");
+  assert.deepEqual(values(h.requests[0]),{mode:"prism"});await h.accept(0);
   assert.equal(h.context.state.memory,4096);assert.equal(h.ui.values().memory,"100");
   await assert.rejects(h.ui.flushSettings(),/1024/);
   h.emit("input","ram","");const flushed=h.ui.flushSettings();
@@ -126,13 +182,13 @@ test("a rebuilt number input cannot silently turn an unfinished exponent into au
 
 test("pagehide checkpoints carry unacknowledged edits and an older success cannot roll them back",async()=>{
   const h=harness();h.emit("change","ram","8192");h.emit("input","ram","12288");
-  h.emit("change","skinSharingEnabled",false);h.event("pagehide");
+  h.emit("change","mode","prism");h.event("pagehide");
   assert.equal(h.requests.length,2);
-  assert.deepEqual(values(h.requests[1]),{memory:"12288",skinSharingEnabled:false});
+  assert.deepEqual(values(h.requests[1]),{memory:"12288",mode:"prism"});
   assert.ok(h.requests[1].data.settingsRevision>h.requests[0].data.settingsRevision);
   await h.accept(1);await h.accept(0);
   assert.equal(h.context.state.memory,12288);assert.equal(h.ui.values().memory,"12288");
-  assert.equal(h.context.state.skinSharingEnabled,false);assert.equal(h.fields.settingsSaveStatus.hidden,true);
+  assert.equal(h.context.state.mode,"prism");assert.equal(h.fields.settingsSaveStatus.hidden,true);
 });
 
 test("late failure of an older checkpoint does not undo a newer acknowledged change",async()=>{
@@ -142,12 +198,12 @@ test("late failure of an older checkpoint does not undo a newer acknowledged cha
 });
 
 test("failed saves retain the edited value, retry twice, then expose explicit retry",async()=>{
-  const h=harness();h.emit("change","steamAutoStart",true);await h.fail(0);
-  assert.equal(h.ui.values().steamAutoStart,true);assert.equal(h.context.state.steamAutoStart,false);
+  const h=harness();h.emit("change","mode","prism");await h.fail(0);
+  assert.equal(h.ui.values().mode,"prism");assert.equal(h.context.state.mode,"local");
   assert.equal(h.fields.settingsSaveStatus.hidden,false);assert.equal(h.fields.settingsSaveRetry.hidden,false);
   assert.equal(h.next(),1000);await h.fail(1);assert.equal(h.next(),2000);await h.fail(2);
   assert.equal(h.timers.size,0);const retry=h.ui.retry();assert.equal(h.requests.length,4);
-  await h.accept(3);await retry;assert.equal(h.context.state.steamAutoStart,true);
+  await h.accept(3);await retry;assert.equal(h.context.state.mode,"prism");
   assert.equal(h.fields.settingsSaveStatus.hidden,true);assert.equal(h.fields.settingsSaveRetry.hidden,true);
 });
 

@@ -1,9 +1,9 @@
 """Persistent, isolated game directories for additional windows of one build.
 
 The session coordinator reserves a slot before this module is called. Slot zero
-is the original build. Positive slots keep their own worlds, screenshots, logs
-and player settings; their build inputs are refreshed from the original build.
-Nothing is hardlinked, and no running world's files are copied or merged.
+is the original build. Extra windows keep their own logs, screenshots and
+player settings. Shared saves are bound to one exact build path, never copied
+or merged. Minecraft continues to own each world's session.lock.
 """
 
 from __future__ import annotations
@@ -248,6 +248,63 @@ def folders(root, pid):
     return sorted(result, key=lambda row: row["slot"])
 
 
+def _junction_name(target):
+    """Convert a DOS substitution path without opening a dangling junction."""
+    for prefix in ("\\\\?\\", "\\??\\"):
+        if target.startswith(prefix):
+            target = target[len(prefix):]
+            if target[:4].casefold() == "unc\\":
+                target = "\\\\" + target[4:]
+            break
+    return target
+
+
+def _shared_saves(link, expected):
+    """Recognize only a direct link to this profile, including when archived."""
+    try:
+        info = link.lstat()
+    except FileNotFoundError:
+        return False
+    if not (stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400):
+        return False
+    target = os.readlink(link)
+    if os.name == "nt":
+        target = _junction_name(target)
+    if Path(target) != expected or not Path(target).is_absolute():
+        raise ValueError("Папка миров перенаправлена за пределы этой сборки.")
+    return True
+
+
+def _bind_worlds(source, destination, status):
+    shared, link = source / "saves", destination / "saves"
+    shared.mkdir(exist_ok=True)
+    _ordinary(shared, directory=True)
+    if _shared_saves(link, shared):
+        if link.resolve(strict=True) != shared:
+            raise ValueError("Невозможно подтвердить папку миров сборки.")
+        return
+    # Keep any private saves from previous versions intact, without merging
+    # worlds by display name, replacing folders or modifying a running world.
+    previous = None
+    if _ordinary(link, directory=True, missing=True):
+        previous = destination / ("saves-before-sharing-" + uuid.uuid4().hex)
+        link.rename(previous)
+    try:
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(shared), str(link))
+        else:
+            link.symlink_to(shared, target_is_directory=True)
+        if not _shared_saves(link, shared) or link.resolve(strict=True) != shared:
+            raise ValueError("Невозможно подтвердить общую папку миров сборки.")
+    except BaseException:
+        if previous is not None and not os.path.lexists(link):
+            previous.rename(link)
+        raise
+    if previous is not None:
+        status("Прежние миры дополнительного окна сохранены в " + previous.name)
+
+
 def purge_owned(root, pid):
     """Remove additional data only for an explicitly purged, inactive profile.
 
@@ -261,6 +318,8 @@ def purge_owned(root, pid):
         return
     _ordinary(parent, directory=True)
     targets = []
+    shared = Path(root).resolve() / "instances" / pid / "saves"
+    links = set()
     for directory in sorted(parent.iterdir()):
         lifecycle.check()
         _ordinary(directory, directory=True)
@@ -269,6 +328,8 @@ def purge_owned(root, pid):
             marker = MARKER
             if any(directory.iterdir()):
                 _read_marker(directory, pid, int(match[1]))
+            if _shared_saves(directory / "saves", shared):
+                links.add(directory / "saves")
             require_idle_files(directory)
         elif re.fullmatch(r"game-run-[a-z0-9_]{8}", directory.name):
             marker = "owner.json"
@@ -291,6 +352,8 @@ def purge_owned(root, pid):
         _ordinary(directory, directory=True)
         for path in directory.iterdir():
             lifecycle.check()
+            if path in links:
+                continue
             info = path.lstat()
             is_directory = stat.S_ISDIR(info.st_mode)
             _ordinary(path, directory=is_directory)
@@ -304,7 +367,15 @@ def purge_owned(root, pid):
             lifecycle.check()
             if path.name == marker:
                 continue
-            if path.is_dir():
+            if path in links:
+                # Never pass a junction or symlink to a recursive remover.
+                if not _shared_saves(path, shared):
+                    raise ValueError("Папка миров изменилась во время удаления.")
+                if os.name == "nt" and not path.is_symlink():
+                    path.rmdir()
+                else:
+                    path.unlink()
+            elif path.is_dir():
                 shutil.rmtree(path)
             else:
                 path.unlink()
@@ -386,7 +457,7 @@ def _ensure_parent(root, name):
     return _inside(root, name)
 
 
-def prepare(root, pid, source, slot, status=lambda *_: None):
+def prepare(root, pid, source, slot, status=lambda *_: None, *, share_worlds=False):
     """Refresh an already reserved idle slot, then return its game directory.
 
     A failed refresh never launches Java. Every published file is complete; an
@@ -409,6 +480,8 @@ def prepare(root, pid, source, slot, status=lambda *_: None):
     if destination.exists() or destination.is_symlink():
         _ordinary(destination, directory=True)
         previous = _read_marker(destination, pid, slot)
+        if share_worlds:
+            _shared_saves(destination / "saves", source / "saves")
         # The registry covers launches made by BlockHarbor. Minecraft's own
         # locks also protect manual/Prism launches whose watcher was lost.
         require_idle_files(destination)
@@ -520,5 +593,8 @@ def prepare(root, pid, source, slot, status=lambda *_: None):
             # its canonical source did not change since the previous launch.
             if name in updates:
                 record.pop("targetHash", None)
+        if share_worlds:
+            with lifecycle.guard():
+                _bind_worlds(source, destination, status)
         _write_marker(destination, pid, slot, snapshots, complete=True)
     return destination

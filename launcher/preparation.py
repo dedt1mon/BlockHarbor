@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import zipfile
+import zlib
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
 from http.client import HTTPException
@@ -181,7 +182,12 @@ def _read_timeout(response, deadline, maximum):
         for name in chain:
             current = getattr(current, name, None)
         if current is not None:
-            current.settimeout(remaining)
+            try:
+                current.settimeout(remaining)
+            except OSError:
+                # Cancellation can close the socket after _remaining checked the scope.
+                lifecycle.check()
+                raise
             break
 
 
@@ -1003,6 +1009,46 @@ class Download:
             return True
         return self.fetch(url, path, digest, False, deadline=deadline, validator=forge_install.validate)
 
+    def _restore_forge_universal(self, url, path, expected):
+        """Repair the classic local alias offline when both independent hashes match."""
+        installer = url.removesuffix("-universal.jar") + "-installer.jar"
+        pin = forge_install.coordinate(installer)
+        if not pin or not expected or self.cache is None:
+            return False
+        # The repair pass stages a private temporary file in this directory.
+        parent = self.cache / "libraries" / "net" / "minecraftforge" / "forge" / pin
+        if _canonical_comparison_path(path.parent.resolve()) != _canonical_comparison_path(parent):
+            return False
+        paths = self._installer_cache(installer)
+        if not paths:
+            return False
+        cached, receipt = paths
+        try:
+            digest = self._cached_installer_digest(receipt, installer)
+            if not digest or not _valid(cached, digest):
+                return False
+            forge_install.validate(cached, installer)
+            with zipfile.ZipFile(cached) as archive:
+                member = archive.getinfo(f"forge-{pin}-universal.jar")
+                if not 0 < member.file_size <= 32 * 1024**2:
+                    return False
+                payload = archive.read(member)
+        except lifecycle.OperationCancelled:
+            raise
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError):
+            return False
+        # Never promote bytes on installer provenance alone. The published
+        # universal artifact has its own pin, independent of the local cache.
+        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".bh-forge-") as scratch:
+            stage = Path(scratch) / "universal.jar"
+            stage.write_bytes(payload)
+            if (not _valid(stage, expected.get("sha1"), sha256=expected.get("sha256"))
+                    or not zipfile.is_zipfile(stage)):
+                return False
+            with lifecycle.guard():
+                os.replace(stage, path)
+        return True
+
     def close(self):
         with self._sessions_lock:
             sessions, self._sessions = tuple(self._sessions.values()), {}
@@ -1108,6 +1154,10 @@ class Download:
         if not compressed:
             from . import bundled_loaders
 
+            if (url.startswith(forge_install.ORIGIN) and url.endswith("-universal.jar")
+                    and self._restore_forge_universal(url, path, expected)):
+                self.progress("Восстановили библиотеку Forge из проверенного установщика · " + path.name)
+                return True
             try:
                 bundled = bundled_loaders.copy_file(url, path, sha1)
             except bundled_loaders.BundleError as error:

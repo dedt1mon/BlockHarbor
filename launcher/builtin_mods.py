@@ -8,15 +8,20 @@ user JAR merely because its hash matches an official release.
 
 from __future__ import annotations
 
+import concurrent.futures
+import hashlib
 import json
 import os
 import re
 import stat
 import tempfile
 import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import aliases, e4steam, game_wardrobe, lifecycle, loader_catalog, modfiles
+from .build_queue import BuildStatus
 from . import room_bridge, skin_components, skin_sync, skins, version_ids
 
 PLAN = ".blockharbor-loader-plan.json"
@@ -147,6 +152,97 @@ def _cosmetic_assets(version, loader):
     return rows
 
 
+# Stored inside mods so a transaction that removes a file records that choice
+# atomically. Build backups, restoration and concurrent game slots use the
+# same section. This file only inhibits automatic downloads; it never grants
+# ownership, selects an executable, or relaxes any digest check.
+OMISSIONS = ".blockharbor-omissions.json"
+
+
+def _choices(version, loader):
+    # The Steam and wardrobe providers may pin different versions of the
+    # same Fabric API. One user choice must apply to both download paths.
+    for asset in e4steam._plan(version, loader):
+        yield asset.filename, "steam:" + asset.role, "steam", e4steam._MOD_IDS[asset.role]
+    if room_bridge.supported(version, loader):
+        yield room_bridge.FILENAME, "bridge", "bridge", {"blockharbor_room_status"}
+    for asset, component in _cosmetic_assets(version, loader):
+        if asset.mod_ids & e4steam._MOD_IDS["fabric-api"]:
+            yield asset.filename, "steam:fabric-api", component, e4steam._MOD_IDS["fabric-api"]
+        else:
+            yield asset.filename, "skin:" + ",".join(sorted(asset.mod_ids)), component, asset.mod_ids
+
+
+def _selected_keys(choices, names, ids):
+    return {key for name, key, _, aliases in choices
+            if name.casefold() in names or not aliases.isdisjoint(ids)}
+
+
+def _omissions(mods):
+    value, raw = _read(mods, OMISSIONS)
+    if value is None:
+        return set(), raw
+    keys = value.get("skip")
+    if (value.get("format") != "BlockHarborOmissions/1" or not isinstance(keys, list)
+            or len(keys) > 128 or any(not isinstance(key, str) or len(key) > 512 for key in keys)):
+        raise ValueError("Повреждена запись подготовки встроенных модов.")
+    return set(keys), raw
+
+
+def remember_removals(stage, version, loader, rows):
+    """Update only a private staged copy, before its transactional publication."""
+    selected = {row["filename"].casefold() for row in rows}
+    ids = {mid for row in rows for mid in row["ids"]}
+    keys = _selected_keys(_choices(version, loader), selected, ids)
+    if keys:
+        mods = Path(stage) / "mods"
+        _ordinary(mods)
+        previous, raw = _omissions(mods)
+        _write(mods, OMISSIONS, {"format": "BlockHarborOmissions/1",
+                                 "skip": sorted(previous | keys)}, raw)
+
+
+def omitted(instance, version, loader):
+    """A disabled file or an intentional removal wins over automatic repair."""
+    mods = Path(instance).resolve() / "mods"
+    if _ordinary(mods, missing=True) is None:
+        return set()
+    keys, _ = _omissions(mods)
+    choices = list(_choices(version, loader))
+    if not choices:
+        return set()
+    enabled, disabled, disabled_ids = set(), set(), set()
+    with os.scandir(mods) as entries:
+        for entry in entries:
+            name = entry.name.casefold()
+            if name.endswith(".jar"):
+                enabled.add(name)
+            elif name.endswith(".jar.disabled"):
+                disabled.add(name[:-9])
+                # A launcher update can change the pinned JAR name. Respect
+                # disabled previous releases too. Metadata can only opt out.
+                if (entry.is_file(follow_symlinks=False)
+                        and not getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & 0x400):
+                    path = mods / entry.name
+                    disabled_ids.update(modfiles.mod_info(path, modfiles.file_stamp(path))[0])
+    skipped = (keys - _selected_keys(choices, enabled, set())) | _selected_keys(choices, disabled, disabled_ids)
+    return {component for _, key, component, _ in choices if key in skipped}
+
+
+def verified_component(path, version, loader):
+    """Classify a disabled or partial set without trusting its filename alone."""
+    name = path.name.removesuffix(".disabled")
+    if name == room_bridge.FILENAME and room_bridge.supported(version, loader):
+        return room_bridge._verified(path)
+    for asset in e4steam._plan(version, loader):
+        if asset.filename == name and e4steam._verified(path, asset):
+            return True
+    for asset, _ in _cosmetic_assets(version, loader):
+        if asset.filename == name and skin_components.matches(path, asset):
+            return True
+    return False
+
+
 def _receipt(instance):
     value, raw = _read(instance, RECEIPT)
     if value is None:
@@ -233,6 +329,151 @@ def require_loader(instance, version, loader, actual_loader_version):
     skin_components._preflight(version, loader, actual_loader_version, existing, incoming)
 
 
+# The keys are pinned catalog digests, never filenames supplied by an archive.
+_DOWNLOAD_LOCKS = {}
+_STALL_SECONDS = 25
+
+
+class _Transfer:
+    """Share progress with waiters, without treating a waiting thread as progress."""
+    commit_started = False
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.latest = None
+        self.owner = None
+
+    def __call__(self, message):
+        lifecycle.check()
+        now = time.monotonic()
+        if not self.latest or self.latest[1] != message:
+            self.changed = now
+        elif now - self.changed > 60:
+            raise ValueError("Слишком медленная загрузка. Проверь соединение и нажми «Повторить».")
+        self.latest = (now, message)
+        self.owner(message)
+
+
+def cached_component(root, asset):
+    """Read a verified creation download when Play repairs a missing receiver."""
+    cache = root / "component-cache"
+    if not _ordinary(cache, missing=True):
+        return None
+    target = cache / (asset.sha512 + ".jar")
+    info = _ordinary(target, missing=True)
+    if not info or not stat.S_ISREG(info.st_mode) or info.st_size != asset.size:
+        return None
+    try:
+        with target.open("rb") as stream:
+            raw = stream.read(asset.size + 1)
+    except FileNotFoundError:
+        return None
+    if len(raw) == asset.size and hashlib.sha512(raw).hexdigest() == asset.sha512:
+        return raw
+    return None
+
+
+def _fetch_component(root, asset, steam, status):
+    digest = asset.digest if steam else asset.sha512
+    with _LOCK:
+        transfer = _DOWNLOAD_LOCKS.setdefault(digest, _Transfer())
+    seen = None
+    while not transfer.lock.acquire(timeout=0.1):
+        lifecycle.check()
+        latest = transfer.latest
+        if latest and latest != seen:
+            status(latest[1])
+            seen = latest
+    try:
+        lifecycle.check()
+        transfer.owner = status
+        if steam:
+            e4steam._obtain(asset, root / "steam-mod-cache", transfer)
+            return None
+        cache = root / "component-cache"
+        cache.mkdir(exist_ok=True)
+        target = cache / (digest + ".jar")
+        raw = cached_component(root, asset)
+        if raw is not None:
+            return raw
+        transfer("Загружаем компоненты…")
+        raw = aliases._download(asset, progress=transfer)
+        stream = tempfile.NamedTemporaryFile(dir=cache, suffix=".part", delete=False)
+        temp = Path(stream.name)
+        try:
+            with stream:
+                stream.write(raw)
+            with lifecycle.guard():
+                os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
+        return raw
+    finally:
+        transfer.latest = transfer.owner = None
+        transfer.lock.release()
+
+
+def _prefetch(root, instance, version, loader, status):
+    """One bounded group per build. A blocked DNS lookup cannot keep a slot forever."""
+    skip = omitted(instance, version, loader)
+    steam = [] if "steam" in skip else e4steam._plan(version, loader)
+    mods = instance / "mods"
+    assets = [(a, True) for a in steam if not e4steam._verified(mods / a.filename, a)]
+    # The Steam set already includes the loader's Fabric API. The wardrobe
+    # installer still validates the installed file against the receiver bounds.
+    includes_api = any(a.role == "fabric-api" for a in steam)
+    for asset, component in _cosmetic_assets(version, loader):
+        if (component in skip or asset.title == "Skinss+"
+                or includes_api and asset.mod_ids & e4steam._MOD_IDS["fabric-api"]
+                or skin_components.matches(mods / asset.filename, asset)):
+            continue
+        assets.append((asset, False))
+    scope = lifecycle.CancellationScope()
+    detach = lifecycle.current_scope().on_cancel(scope.cancel)
+    ready = {}
+    try:
+        with lifecycle.bind(scope):
+            pool = lifecycle.Executor(max_workers=4, thread_name_prefix="bh-components")
+            try:
+                futures = {pool.submit(_fetch_component, root, a, steam, status): a for a, steam in assets}
+                meta = pool.submit(_resolve_pin, root, instance, version, loader)
+                pending = set(futures) | {meta}
+                while pending:
+                    lifecycle.check()
+                    done, pending = concurrent.futures.wait(pending, timeout=0.25,
+                        return_when=concurrent.futures.FIRST_COMPLETED)
+                    if not done and time.monotonic() - status.updated > _STALL_SECONDS:
+                        raise ValueError("Нет ответа от сервера загрузки. Проверь соединение и нажми «Повторить».")
+                    for future in done:
+                        lifecycle.check()
+                        result = future.result()
+                        if future is not meta and result is not None:
+                            ready[futures[future].sha512] = result
+                return meta.result(), ready
+            finally:
+                scope.cancel()
+                pool.shutdown(wait=False, cancel_futures=True)
+    finally:
+        detach()
+
+
+@contextmanager
+def _installation(root, instance, version, loader, status):
+    if not isinstance(status, BuildStatus):
+        with _LOCK:
+            yield None
+        return
+    pin, ready = _prefetch(root, instance, version, loader, status)
+    status.commit()
+    _ordinary(instance)
+    with _LOCK:
+        token = aliases._prepared.set(ready)
+        try:
+            yield pin
+        finally:
+            aliases._prepared.reset(token)
+
+
 def prepare(root, instance, version, loader, status=lambda _: None):
     """Download original components into an idle new/starter build, with a plan."""
     lifecycle.check()
@@ -242,13 +483,16 @@ def prepare(root, instance, version, loader, status=lambda _: None):
         return {"supported": False, "prepared": False, "loaderVersion": None, "files": []}
     _ordinary(root)
     _ordinary(instance)
-    with _LOCK:
+    with _installation(root, instance, version, loader, status) as prepared_pin:
         lifecycle.check()
         prior, receipt_raw = _receipt(instance)
         if prior and (prior["version"], prior["loader"]) != (version, loader):
             raise ValueError("Встроенные моды подготовлены для другой сборки. Файлы сохранены.")
-        pin = _resolve_pin(root, instance, version, loader)
-        backend = game_wardrobe.provider(version, loader)
+        pin = prepared_pin or _resolve_pin(root, instance, version, loader)
+        if prepared_pin and planned_pin(instance, version, loader) not in {None, prepared_pin}:
+            raise ValueError("Версия загрузчика изменилась. Повтори подготовку.")
+        skip = omitted(instance, version, loader)
+        backend = None if "wardrobe" in skip else game_wardrobe.provider(version, loader)
         if backend:
             game_wardrobe._require_loader(version, loader, backend, pin)
         _, prior_plan = _plan(instance)
@@ -271,12 +515,13 @@ def prepare(root, instance, version, loader, status=lambda _: None):
                                 "loader": loader, "loaderVersion": pin,
                                 "files": sorted(owned.values(), key=lambda row: row["name"])}, receipt_raw)
 
-        if e4steam.support(version, loader):
+        if "steam" not in skip and e4steam.support(version, loader):
             e4steam.ensure_if_supported(instance, version, loader, status, cache_dir=root / "steam-mod-cache")
-            with lifecycle.guard():
-                room_bridge.prepare(instance, version, loader)
+            if "bridge" not in skip:
+                with lifecycle.guard():
+                    room_bridge.prepare(instance, version, loader)
         receiver = aliases.skin_release(version, loader)
-        if receiver:
+        if receiver and "skin-loader" not in skip:
             rows = skin_components.inventory(instance)
             if any(path.name.lower().endswith(".jar.disabled")
                    and (ids & receiver.mod_ids or path.name.casefold() == (receiver.filename + ".disabled").casefold())

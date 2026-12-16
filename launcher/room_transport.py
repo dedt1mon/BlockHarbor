@@ -239,6 +239,15 @@ class RoomTransport:
                     self._started = False
             return dict(value)
 
+    def invite_api(self):
+        accessor = getattr(self._provider, "invite_api", None)
+        return accessor() if callable(accessor) else None
+
+    def failure_detail(self):
+        """Read the last native failure without starting or polling Steam."""
+        accessor = getattr(self._provider, "failure_detail", None)
+        return accessor() if callable(accessor) else ""
+
     def local_identity(self):
         """Return only a current provider-attested Steam desktop identity."""
         if not self.capability()["available"]:

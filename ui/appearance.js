@@ -191,7 +191,7 @@
     }
     return {...palette, colors: main};
   }
-  function palette(preferences = {}) {
+  function basePalette(preferences = {}) {
     const previous = legacyPalette(preferences);
     const {themeColor: base, surfaceColor: card, accentColor: accent, textColor: chosenText} = resolve(preferences);
     // Existing installations retain their whole derived palette until these
@@ -245,12 +245,132 @@
       ...panelDefaults,
     }}, chosenText);
   }
+  // Solid buttons have their own ink and hover shade. Keep the general
+  // accent and semantic error colors unchanged, even for monochrome choices.
+  function buttonPalette(fill) {
+    const ink = readable("#172119", fill, 7);
+    return {fill, ink, hover: readable(mix(fill, ink, .09), ink)};
+  }
+  function updateSurfaces(result, details, custom) {
+    const c = result.colors;
+    if (custom.mainBackground) {
+      c["--bg"] = details.mainBackground;
+      result.mode = contrast("#000000", c["--bg"]) >= contrast("#ffffff", c["--bg"]) ? "light" : "dark";
+      c["--notification-color"] = readable("#f76a70", c["--bg"], 3);
+    }
+    if (custom.panel) {
+      c["--card"] = details.panel;
+      // Keep hover on the same side of the light/dark contrast threshold.
+      const edge = contrast("#000000", details.panel) >= contrast("#ffffff", details.panel) ? "#ffffff" : "#000000";
+      c["--card2"] = mix(details.panel, edge, .05);
+    }
+    const panels = [c["--card"], c["--card2"]];
+    if (custom.mainBackground || custom.mainText) {
+      c["--text"] = c["--main-text"] = readable(details.mainText, c["--bg"]);
+    }
+    if (custom.panel || custom.mainText) c["--panel-text"] = readable(details.mainText, panels);
+    if (custom.panel || custom.mainBackground) {
+      for (const key of ["lime", "danger-text", "warning-text", "info-text", "purple-text", "focus-ring"]) {
+        const minimum = key === "focus-ring" ? 3 : 4.5;
+        if (custom.mainBackground) c["--" + key] = c["--main-" + key] =
+          readable(c["--main-" + key], c["--bg"], minimum);
+        if (custom.panel) c["--panel-" + key] = readable(c["--panel-" + key], panels, minimum);
+      }
+    }
+    // Warning and error banners carry their own tinted background. Rebuild
+    // the tint when a lighter or darker card requires different lettering.
+    if (custom.panel) {
+      for (const name of ["warning", "info", "purple", "danger"]) {
+        const ink = c["--panel-" + name + "-text"];
+        c["--" + name + "-fill"] = readable(mix(details.panel, ink, .09), ink);
+        if (name === "danger") c["--danger-hover"] = readable(mix(details.panel, ink, .15), ink);
+      }
+    }
+    if (custom.mainText) {
+      c["--selection-text"] = readable(details.mainText, c["--selection-fill"]);
+      c["--hero-text"] = readable(details.mainText, [c["--hero-surface"], "#344d44", c["--hero-hover"]]);
+    }
+    if (custom.mainBackground || custom.secondaryText)
+      c["--muted"] = c["--main-muted"] = readable(details.secondaryText, c["--bg"]);
+    if (custom.panel || custom.secondaryText) c["--panel-muted"] = readable(details.secondaryText, panels);
+    if (custom.secondaryText) c["--selection-muted"] = readable(details.secondaryText, c["--selection-fill"]);
+  }
+  // Treat earlier global theme choices as read-only inputs. Compute every
+  // default before applying overrides so editing one cannot recolor its peers.
+  function palette(preferences = {}) {
+    const result = basePalette(preferences), c = result.colors;
+    const defaults = {
+      mainBackground: c["--bg"], panel: c["--card"], sidebar: c["--side"], divider: c["--line"],
+      mainText: normalizeHex(preferences.textColor) || c["--panel-text"], secondaryText: c["--panel-muted"],
+      activeTab: c["--selection-fill"], activeLabel: c["--panel-lime"],
+      button: c["--button-fill"], primaryButton: c["--accent-fill"], deleteButton: c["--delete-fill"],
+      input: c["--control-fill"], toggle: c["--accent-fill"],
+      scrollbar: c["--scrollbar-thumb"], progress: c["--lime"], highlight: c["--lime"],
+    };
+    const custom = {}, details = {...defaults};
+    for (const key of Object.keys(defaults)) {
+      const color = normalizeHex(preferences.detailColors?.[key]);
+      if (color) custom[key] = details[key] = color;
+    }
+    const text = details.mainText;
+    const buttonText = custom.button || custom.mainText ? readable(text, details.button) : c["--panel-text"];
+    const buttonHover = custom.button || custom.mainText
+      ? readable(mix(details.button, buttonText, .09), buttonText)
+      : c["--button-hover"];
+    const navText = custom.activeLabel || custom.activeTab
+      ? readable(details.activeLabel, details.activeTab) : c["--panel-lime"];
+    const primary = custom.primaryButton ? buttonPalette(custom.primaryButton)
+      : {fill: c["--accent-fill"], ink: c["--ink"], hover: c["--accent-hover"]};
+    if (custom.deleteButton) {
+      const {fill, ink, hover} = buttonPalette(custom.deleteButton);
+      Object.assign(c, {"--delete-fill": fill, "--delete-hover": hover, "--delete-ink": ink,
+        "--delete-border": readable(fill, details.panel, 3)});
+    }
+    // Resolve control surfaces before updating the page and cards. Their
+    // defaults refer to the saved theme, not the user's other overrides.
+    Object.assign(c, {
+      "--code-ink": readable(text, c["--code-fill"]),
+      "--default-progress": defaults.progress, "--default-highlight": defaults.highlight,
+      "--default-highlight-ink": readable(text, defaults.highlight),
+      "--progress-track": c["--line"], "--line": details.divider, "--scrollbar-thumb": details.scrollbar,
+      "--sidebar-fill": details.sidebar,
+      "--sidebar-text": custom.sidebar || custom.mainText ? readable(text, details.sidebar) : c["--panel-text"],
+      "--sidebar-muted": custom.sidebar || custom.secondaryText
+        ? readable(details.secondaryText, details.sidebar) : c["--panel-muted"],
+      "--nav-fill": details.activeTab,
+      "--nav-border": custom.activeLabel || custom.activeTab
+        ? mix(details.activeTab, navText, .32) : c["--selection-border"],
+      "--active-card-text": readable(text, details.activeTab),
+      "--active-card-muted": readable(details.secondaryText, details.activeTab),
+      "--nav-text": navText,
+      "--regular-button-fill": details.button, "--regular-button-hover": buttonHover,
+      "--regular-button-text": buttonText,
+      "--primary-fill": primary.fill, "--primary-ink": primary.ink, "--primary-hover": primary.hover,
+      "--primary-border": custom.primaryButton ? readable(primary.fill, details.panel, 3) : c["--accent-border"],
+      "--toggle-fill": details.toggle, "--toggle-ink": readable("#172119", details.toggle, 7),
+      "--toggle-border": custom.toggle ? readable(details.toggle, details.panel, 3) : c["--accent-border"],
+      "--input-fill": details.input,
+      "--input-text": custom.input || custom.mainText ? readable(text, details.input) : c["--panel-text"],
+      "--input-muted": custom.input || custom.secondaryText
+        ? readable(details.secondaryText, details.input) : c["--panel-muted"],
+    });
+    updateSurfaces(result, details, custom);
+    if (custom.progress) c["--progress-color"] = custom.progress;
+    if (custom.highlight) {
+      c["--text-highlight"] = custom.highlight;
+      c["--highlight-ink"] = readable(text, custom.highlight);
+    }
+    return {...result, details};
+  }
   function apply(preferences, element = document.documentElement) {
     const resolved = palette(preferences);
     element.dataset.theme = resolved.mode;
     element.dataset.panelTheme = contrast("#000000", resolved.colors["--card"]) >= contrast("#ffffff", resolved.colors["--card"]) ? "light" : "dark";
     element.dataset.accent = "custom";
     element.style.colorScheme = resolved.mode;
+    for (const key of ["--progress-color", "--text-highlight", "--highlight-ink"]) {
+      if (!resolved.colors[key]) element.style.removeProperty?.(key);
+    }
     for (const [key, value] of Object.entries(resolved.colors)) element.style.setProperty(key, value);
     return resolved;
   }

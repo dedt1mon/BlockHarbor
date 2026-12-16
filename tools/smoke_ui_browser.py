@@ -22,7 +22,7 @@ import time
 import traceback
 from urllib.parse import parse_qs, urlsplit
 
-from smoke_ui_layout import FIXTURE, ROOT, UI
+from smoke_ui_layout import FIXTURE, ROOT, UI, production_styles
 
 sys.path.insert(0, str(ROOT))
 from launcher.catalog_sources import describe as describe_sources
@@ -65,7 +65,7 @@ class FixtureAPI:
         self.racing_notification = True
         self.preview_error = ""
         self.preferences = {"theme": "dark", "accent": "green", "scale": 100, "reducedMotion": True}
-        self.steam_auto_start = False
+        self.steam_auto_start = True
         self.skin_sharing_enabled = True
         self.general_settings = {"mode": "local", "clientId": "", "memory": "auto"}
         self.player_values = {"nickname": "Player", "realName": "", "model": "classic", "skin": False}
@@ -119,6 +119,8 @@ class FixtureAPI:
 
     def feature(self, action):
         assert not action.startswith("community"), "Disabled sharing requested feature: " + action
+        if action == "experienceFonts":
+            return {"families": ["Arial", "DejaVu Sans", "Inter", "Times New Roman"]}
         if action == "experienceNotifications":
             return {"items": copy.deepcopy(list(reversed(self.notifications))), "unread": self.unread, "lastId": max((item["id"] for item in self.notifications), default=0)}
         if action == "experienceState":
@@ -131,6 +133,9 @@ class FixtureAPI:
             return {"worlds": [{"name": LONG_NAME, "size": 1024, "lastPlayed": 1770000000}]}
         if action == "buildErrors":
             return {"groups": [], "lastId": 0, "limit": 50}
+        if action == "packVersions":
+            return {"title": "Сборка", "description": "Описание выпуска.", "versions": [
+                {"id": "test-version", "type": "release", "number": "1.0", "minecraft": ["1.20.1"], "loaders": ["fabric"]}]}
         if action == "packSearch":
             return {"hits": [{"id": "pack-" + str(i), "title": "Большая сборка " + str(i), "description": "Описание " * 40, "author": "Автор", "downloads": 1000, "icon": ""} for i in range(8)], "total": 8, "limit": 20, "offset": 0}
         if action == "updateState":
@@ -161,7 +166,7 @@ class FixtureAPI:
                                     accentColor="#c5f478", textColor="#f1f3ec", scale=100, reducedMotion=False)
             return {"ok": True}
         if action == "experiencePreferences":
-            for key in ("theme", "accent", "themeColor", "surfaceColor", "accentColor", "textColor", "scale", "reducedMotion", "checkUpdatesOnStart"):
+            for key in ("theme", "accent", "themeColor", "surfaceColor", "accentColor", "textColor", "detailColors", "scale", "fontFamily", "reducedMotion", "checkUpdatesOnStart"):
                 if key in data:
                     self.preferences[key] = copy.deepcopy(data[key])
             return {"ok": True}
@@ -216,7 +221,7 @@ class FixtureAPI:
             self.job_counter += 1
             items = data.get("items") or [data]
             self.job = {**self.job, "id": "batch-" + str(self.job_counter), "kind": "catalog-install", "profileId": data["id"], "busy": True, "ok": True, "message": "Проверяем дополнения", "cancellable": True, "cancelRequested": False,
-                        "items": [{**item, "title": "Дополнение " + item["project"], "status": "queued", "error": ""} for item in items], "reviews": []}
+                        "items": [{**item, "version":item.get("version") or "stable-1", "title": "Дополнение " + item["project"], "status": "queued", "error": ""} for item in items], "reviews": []}
             # The backend starts a fresh job; earlier outcomes never carry over.
             for key in ("review", "warnings", "cancelled"):
                 self.job.pop(key, None)
@@ -296,6 +301,10 @@ class FixtureAPI:
                         self.profile_writes.append({**values, "profileRevision": revision, "bytes": len(raw or b"")})
                     result = {"ok": True, "profileRevision": max(previous, revision),
                               "profile": {key: self.player_values[key] for key in values}, "ignored": revision <= previous}
+                elif path == "/api/datapacks/worlds":
+                    result = {"id": self.profile["id"], "profile": copy.deepcopy(self.profile),
+                              "worlds": [], "targetLabel": "", "sharedPacks": [], "warnings": [],
+                              "running": False, "runningReason": ""}
                 elif path == "/api/catalog/filters":
                     result = {"sort": {"relevance": "По релевантности", "downloads": "По загрузкам"},
                               "groups": [{"id": "category", "name": "Категория", "mode": "include",
@@ -357,14 +366,26 @@ def settle(page):
     page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
 
 
+def assert_no_batch_results(page):
+    assert page.locator("[data-batch-open], .batch-toggle, .batch-panel, [data-batch-hide], [data-batch-cancel]").count() == 0
+    assert page.locator("[data-download-details]").is_hidden(), "Catalog progress still opens a results dialog"
+
+
+def assert_catalog_progress(page, completed, total):
+    assert_no_batch_results(page)
+    assert not page.locator("#dialog").evaluate("el => el.open")
+    progress = page.locator("#downloadProgress progress")
+    assert progress.is_visible()
+    assert progress.evaluate("el => [el.value, el.max]") == [completed, total]
+    assert page.locator("[data-download-summary]").inner_text() == f"Обработано дополнений: {completed} из {total}"
+
+
 def assert_background_install(page):
     """Accepted catalog work stays at the bottom center of the game panel."""
     wait_for_ui(page, "!document.querySelector('#dialog').open")
-    assert page.locator(".batch-panel:visible").count() == 0, "Installation opened an unsolicited progress dialog"
-    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0, "Removed batch controls are still rendered"
     page.locator("#downloadProgress").wait_for(state="visible")
     assert page.locator("[data-download-title]").inner_text() == "Установка дополнений"
-    page.locator("[data-download-details]").wait_for(state="visible")
+    assert_no_batch_results(page)
     assert page.locator("#notice").is_hidden(), "A background job restored a popup notice"
     bounds = page.locator("#downloadProgress").evaluate("""el => {
       const rect = el.getBoundingClientRect();
@@ -380,6 +401,35 @@ def assert_background_install(page):
     assert abs(bounds["center"] - bounds["mainCenter"]) <= 2 and -1 <= bounds["bottom"] <= 40, "Download progress is not centered at the bottom of the game panel: " + str(bounds)
     assert bounds["left"] >= bounds["mainLeft"] + 17 and bounds["edge"] <= bounds["mainRight"] - 17, "Download progress covers the sidebar or leaves its panel: " + str(bounds)
     assert bounds["width"] <= bounds["mainWidth"] - 35, bounds
+    dock = page.locator("#downloadProgress")
+    assert dock.evaluate("el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(el).boxShadow === 'none'")
+    toggle = dock.locator("[data-download-toggle]")
+    def grip_position(expanded):
+        dock.evaluate("""el => Promise.all(el.getAnimations({subtree:true})
+            .filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {})))""")
+        position = toggle.evaluate("""el => {
+          const r = el.getBoundingClientRect(), s = getComputedStyle(el, '::before');
+          const body = document.getElementById(el.getAttribute('aria-controls'));
+          return {center: r.x + r.width / 2, top: r.top, bottom: r.bottom, edge: innerHeight - r.bottom,
+            contentTop: body.getBoundingClientRect().top, inert: body.inert,
+            stroke: parseFloat(s.width) / parseFloat(s.height), height: r.height,
+            clickable: document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)?.closest('button') === el};
+        }""")
+        assert abs(position["center"] - bounds["mainCenter"]) <= 2, position
+        assert position["clickable"] and position["height"] >= 24 and position["stroke"] > 5, position
+        assert toggle.get_attribute("aria-expanded") == str(expanded).lower()
+        assert position["inert"] != expanded and dock.locator("progress").is_visible() == expanded
+        if expanded:
+            assert position["bottom"] <= position["contentTop"] + 1, position
+        else:
+            assert 0 <= position["edge"] <= 12, position
+        return position["top"]
+
+    top = grip_position(True)
+    toggle.click()
+    assert grip_position(False) > top
+    toggle.click()
+    assert abs(grip_position(True) - top) <= 1
 
 
 def sharing_disabled(page, api):
@@ -420,32 +470,6 @@ def controls_fixture(page, css):
     page.set_content('<!doctype html><html lang="ru"><meta charset="utf-8"><style>' + css + '</style><body class="reduced-motion">' + FIXTURE + '</body></html>')
     wait_for_ui(page, "document.body.dataset.layoutResult")
     assert page.locator("body").get_attribute("data-layout-result") == "PASS", page.locator("body").get_attribute("data-layout-errors")
-
-
-def readable_batch_row(page):
-    result = page.evaluate("""() => {
-      const list = document.querySelector('.batch-items');
-      const row = list.querySelector('.batch-item');
-      const r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
-      let top = Math.max(0, l.top), bottom = Math.min(innerHeight, l.bottom);
-      for (let parent = list.parentElement; parent; parent = parent.parentElement) {
-        if (/auto|scroll|hidden|clip/.test(getComputedStyle(parent).overflowY)) {
-          const p = parent.getBoundingClientRect();
-          top = Math.max(top, p.top); bottom = Math.min(bottom, p.bottom);
-        }
-      }
-      const actions = document.querySelector('.batch-actions');
-      if (['sticky', 'fixed'].includes(getComputedStyle(actions).position)) {
-        const a = actions.getBoundingClientRect();
-        if (a.top < bottom && a.bottom > top) bottom = Math.min(bottom, a.top);
-      }
-      const status = row.querySelector('.batch-item-status').getBoundingClientRect();
-      return {top, bottom, visibleListHeight: bottom - top, rowTop: r.top, rowBottom: r.bottom,
-        rowHeight: r.height, statusTop: status.top, statusBottom: status.bottom,
-        status: row.querySelector('.batch-item-status').textContent};
-    }""")
-    assert result["rowTop"] >= result["top"] - 1 and result["rowBottom"] <= result["bottom"] + 1, "No complete first batch item is visible: " + json.dumps(result, ensure_ascii=False)
-    assert result["status"] and result["statusBottom"] > result["statusTop"], "Visible batch row has no readable status"
 
 
 def settings_field(page, session, selector, output, stem):
@@ -569,31 +593,51 @@ def settings_panel_geometry(page, descriptions, *, downloads=False):
       const bounds = el => el.getBoundingClientRect();
       if (panels.length !== 2) return ['Expected two settings cards'];
       const [a, b] = panels.map(bounds), wrapper = bounds(document.querySelector('#settingsPanel'));
-      if (!downloads && innerWidth >= 1200) {
-        const rtl = getComputedStyle(panels[0]).direction === 'rtl';
-        if (Math.abs(a.top - b.top) > 1 || (rtl ? b.right >= a.left : a.right >= b.left)) errors.push('Wide settings cards are not side by side');
-        if (Math.abs(a.height - b.height) > 1) errors.push('Wide settings cards have unequal heights');
-      } else if (b.top < a.bottom - 1) errors.push('Stacked settings cards overlap');
+      if (b.top < a.bottom - 1) errors.push('Stacked settings cards overlap');
+      if (!downloads && !panels[1].matches('.appearance-settings')) errors.push('Appearance must follow the launch settings');
       for (const r of [a, b]) if (r.left < wrapper.left - 1 || r.right > wrapper.right + 1) errors.push('Settings card exceeds its container');
       if (!downloads) {
         const language = document.querySelector('#settingsPanel .language-setting');
         const mode = document.querySelector('#mode')?.closest('label');
         const memory = document.querySelector('#ram')?.closest('.memory-setting');
         if (!language || !panels[0].contains(language) || !language.contains(document.querySelector('#interfaceLanguage')) ||
-            language.previousElementSibling !== mode || language.nextElementSibling !== memory) {
+            mode.parentElement !== language.parentElement || language.nextElementSibling !== memory) {
           errors.push('Language selector must follow the launch profile inside the launch card');
         } else {
-          const r = bounds(language), m = bounds(mode), ram = bounds(memory);
-          if (r.top < m.bottom - 1 || ram.top < r.bottom - 1) errors.push('Language control overlaps adjacent launch settings');
-          if (Math.abs(r.left - m.left) > 1 || Math.abs(r.right - m.right) > 1)
-            errors.push('Language control does not use the launch settings width');
+          const row = (selector, n, fullAt) => {
+            const box = panels[0].parentElement.querySelector(selector);
+            const controls = Array.from(box.children).filter(c => !c.hidden).map(bounds);
+            if (controls.length !== n) errors.push('Missing controls ' + selector);
+            for (let i = 1; i < controls.length; i++) {
+              const left = controls[i-1], right = controls[i];
+              const inline = right.left > left.right || left.left > right.right;
+              if (!inline && right.top < left.bottom) errors.push('Overlapping controls ' + selector);
+              if (bounds(box).width >= fullAt && !inline) errors.push('Unexpected line break ' + selector);
+            }
+          };
+          if (document.querySelector('#mode').value === 'direct') {
+            const [profile, id, login, locale, ram] = ['#mode','#clientId','#authAction button','#interfaceLanguage','#ram']
+              .map(s => bounds(document.querySelector(s)));
+            if (!id.width || !login.width || !locale.width || !ram.width) errors.push('Missing direct auth control');
+            const rtl = getComputedStyle(mode.parentElement).direction === 'rtl';
+            const follows = (prev, next) => rtl ? next.right <= prev.left : next.left >= prev.right;
+            if (bounds(mode.parentElement).width >= 590 && (!follows(profile, id) || !follows(id, login) ||
+                Math.abs(profile.bottom - id.bottom) > 1 || Math.abs(login.bottom - id.bottom) > 1 ||
+                locale.top < login.bottom || !follows(locale, ram) || Math.abs(locale.width - ram.width) > 1 ||
+                Math.abs(locale.bottom - ram.bottom) > 1)) errors.push('Unexpected Microsoft layout');
+          } else row('.launch-fields', 3, 590);
+          if (document.querySelector('.launch-checks, #steamAutoStart, #reducedMotion'))
+            errors.push('Unexpected startup or motion control');
+          row('.appearance-options', 2, 350);
+          if (!document.querySelector('.appearance-options > label:nth-child(2) #uiFont'))
+            errors.push('Missing font selector next to scale');
         }
         if (document.querySelector('#settingsPanel > .panel.language-setting') || document.querySelectorAll('#interfaceLanguage').length !== 1)
           errors.push('Unexpected separate or duplicated language card');
       }
-      if (downloads) for (const r of [a, b]) {
+      for (const r of [a, b]) {
         if (Math.abs(r.left - wrapper.left) > 1 || Math.abs(r.right - wrapper.right) > 1)
-          errors.push('Download settings cards do not fill their container');
+          errors.push('Settings cards do not fill their container');
       }
       for (const selector of selectors) {
         const p = document.querySelector(selector);
@@ -724,6 +768,165 @@ def settings_flows(page, api, output, label, results):
     return passed, failures
 
 
+def check_rounded_selection(page):
+    """Compare the painted highlight with the browser's real selected range."""
+    page.evaluate("""() => {
+      const box = document.createElement('dialog');
+      box.id = "selectionProbe";
+      box.innerHTML = '<div><p>Длинная строка текста для проверки</p><div></div></div><input class="field">';
+      box.style.transform = 'translateY(3px)';  // Same containing block as the opening animation.
+      const scroller = box.firstChild;
+      scroller.style.overflow = 'auto';
+      scroller.style.height = '80px';
+      scroller.lastChild.style.height = '200px';
+      document.body.append(box);
+      box.showModal();
+    }""")
+    probe = page.locator("#selectionProbe")
+    label = probe.locator("p").first
+    mark = probe.locator(".bh-highlight > span").first
+
+    def check_geometry():
+        wait_for_ui(page, """() => {
+          const range = getSelection();
+          const mark = document.querySelector('#selectionProbe .bh-highlight > span');
+          if (range.isCollapsed || !mark) return false;
+          const rect = range.getRangeAt(0).getBoundingClientRect(), highlight = mark.getBoundingClientRect();
+          return ['left','top','width','height'].every(key => Math.abs(rect[key] - highlight[key]) < 1);
+        }""", timeout=2000)
+
+    pos = label.bounding_box()
+    start, y = pos["x"] + 1, pos["y"] + pos["height"] / 2
+    page.mouse.move(start, y)
+    page.mouse.down()
+    try:
+        for width in (125, 75):
+            page.mouse.move(start + width, y, steps=4)
+            check_geometry()
+    finally:
+        page.mouse.up()
+    selected = page.evaluate("getSelection().toString()")
+    assert selected and label.text_content().startswith(selected)
+    assert mark.evaluate("""el => {
+      const style = getComputedStyle(el);
+      return parseFloat(style.borderRadius) > 0 && style.pointerEvents === 'none';
+    }""")
+    label.evaluate("el => el.style.paddingLeft = '26px'")
+    check_geometry()
+    label.evaluate("el => el.parentElement.scrollTop = 8")
+    check_geometry()
+    probe.evaluate("el => el.style.zoom = '125%'")
+    check_geometry()
+    assert page.evaluate("getSelection().toString()") == selected
+    page.evaluate("getSelection().removeAllRanges()")
+    mark.wait_for(state="detached", timeout=2500)
+    field = probe.locator("input")
+    field.evaluate("""input => {
+      input.style.fontVariantNumeric = 'tabular-nums';  // Chrome returns an empty font shorthand.
+      input.style.fontSize = '20px';
+      input.style.fontFamily = 'monospace';
+      input.value = '123456789012345';
+      input.focus();
+      input.setSelectionRange(5, 10);
+    }""")
+    mark.wait_for(state="visible", timeout=2500)
+    text, paint = field.bounding_box(), mark.bounding_box()
+    assert abs(text["y"] + text["height"]/2 - paint["y"] - paint["height"]/2) < 2
+    # With a fixed-width font the gap before the five marked digits is also five digits.
+    assert abs(paint["x"] - text["x"] - paint["width"] - 16) < 2
+    field.press("ArrowRight")
+    mark.wait_for(state="detached", timeout=2500)
+    probe.evaluate("el => el.close()")
+    probe.evaluate("el => el.remove()")
+
+
+def check_nickname_selection(page):
+    """Catch a stale first frame when the reduced-motion rule affects a drag."""
+    field = page.locator("#nick")
+    original = field.evaluate("""el => {
+      const saved = {value: el.value, motion: document.body.classList.contains("reduced-motion")};
+      document.body.classList.add("reduced-motion");
+      el.scrollIntoView({block: "center", behavior: "instant"});
+      el.value = "WWWWWWWWWWWWWWWW";
+      el.focus({preventScroll: true});
+      el.setSelectionRange(0, 0);
+      return saved;
+    }""")
+    try:
+        box = field.bounding_box()
+        x, y = box["x"] + 13, box["y"] + box["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        try:
+            page.mouse.move(x + 24, y)
+            page.locator(".bh-highlight > span").first.wait_for(state="visible", timeout=2500)
+            page.evaluate("""() => {
+              document.addEventListener("pointermove", () => requestAnimationFrame(() => {
+                const mark = document.querySelector(".bh-highlight > span");
+                window.nickDrag = mark && {
+                  target: parseFloat(mark.style.width) * (mark.currentCSSZoom || 1),
+                  painted: mark.getBoundingClientRect().width
+                };
+              }), {once: true});
+            }""")
+            page.mouse.move(x + min(155, box["width"] - 32), y)
+            wait_for_ui(page, "window.nickDrag", timeout=2500)
+            drag = page.evaluate("window.nickDrag")
+            assert drag["target"] > 55 and abs(drag["target"] - drag["painted"]) < .5, drag
+        finally:
+            page.mouse.up()
+        field.press("Control+a")
+        field.press("Shift+ArrowLeft")
+        assert field.evaluate("el => el.selectionStart === 0 && el.selectionEnd === 15")
+        field.press("ArrowRight")
+        page.locator(".bh-highlight").wait_for(state="detached", timeout=2500)
+    finally:
+        field.evaluate("""(el, saved) => {
+          delete window.nickDrag;
+          el.value = saved.value;
+          el.setSelectionRange(0, 0);
+          el.blur();
+          document.body.classList.toggle("reduced-motion", saved.motion);
+        }""", original)
+
+
+def check_catalog_paging(page):
+    """Hold page two until after the old progress timer, then simulate a retry."""
+    search = page.locator(".catalog-search input")
+    search.evaluate("""el => {
+      el.focus();
+      el.value = 'Пример текста';
+      el.setSelectionRange(0, 6);
+    }""")
+    page.locator("dialog .bh-highlight > span").first.wait_for(state="visible", timeout=2500)
+    assert search.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)") == "Пример"
+    search.press("ArrowRight")
+    page.locator(".bh-highlight").wait_for(state="detached", timeout=2500)
+    search.evaluate("el => el.value = ''")
+    page.evaluate("""() => {
+      const original = addonPage;
+      addonPage = () => new Promise((resolve, reject) => {
+        window.failPaging = () => {
+          addonPage = original;
+          delete window.failPaging;
+          reject(new Error('Test page unavailable'));
+        };
+      });
+      document.querySelector('.catalog-pager [data-page="next"]').click();
+    }""")
+    page.wait_for_timeout(350)
+    assert page.locator('.catalog-output[aria-busy="true"]').count() == 1
+    assert page.locator(".catalog-feedback [role=status]").text_content() == ""
+    assert page.locator(".catalog-choice").count() == 12
+    page.evaluate("failPaging()")
+    retry = page.locator("[data-catalog-retry]")
+    retry.wait_for(state="visible")
+    assert page.locator(".catalog-feedback [role=status]").text_content() == "Test page unavailable"
+    retry.click()
+    settle(page)
+    assert retry.is_hidden() and page.locator(".catalog-choice").count() == 12
+
+
 def production_views(page, api, output, label):
     detailed_capture = label in {"1366x768-100pct", "1280x720-200pct"}
     geometry_failures = []
@@ -741,7 +944,11 @@ def production_views(page, api, output, label):
     page.goto(ORIGIN + "/#" + TOKEN)
     wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI && window.BatchUI")
     settle(page)
-    for destination in ("home", "builds", "friends", "profile", "settings", "gallery", "addons"):
+    assert page.locator("aside nav [data-view]").evaluate_all("nodes => nodes.map(n => n.dataset.view)") == [
+        "home", "builds", "gallery", "profile"]
+    if detailed_capture:
+        check_rounded_selection(page)
+    for destination in ("home", "builds", "profile", "settings", "gallery", "addons"):
         if destination == "addons":
             page.evaluate("navigate('addons')")
         else:
@@ -752,6 +959,8 @@ def production_views(page, api, output, label):
         check_geometry(destination)
         if detailed_capture:
             page.screenshot(path=str(output / (label + "-" + destination + ".png")))
+            if destination == "profile":
+                check_nickname_selection(page)
     page.evaluate("showSettingsSection('downloads')")
     settle(page)
     check_geometry("downloads")
@@ -787,6 +996,8 @@ def production_views(page, api, output, label):
     assert "Найдено: ≈40" in page.locator(".catalog-pager").inner_text()
     assert page.locator(".catalog-results").evaluate("el => el.clientHeight >= 24"), "Catalog controls collapsed the results viewport"
     page.screenshot(path=str(output / (label + "-catalog.png")))
+    if detailed_capture:
+        check_catalog_paging(page)
     page.locator("#dialogClose").click()
     page.evaluate("modal('Большой список', '<div class=stack>' + Array.from({length:100},(_,i)=>'<p>Очень длинное название файла '+i+' '+ 'дополнение'.repeat(20)+'</p>').join('') + '</div>')")
     settle(page)
@@ -800,16 +1011,10 @@ def production_views(page, api, output, label):
                "items": [{"project": "mod-" + str(i), "kind": "mods", "version": "stable-1", "source": "github", "title": "Модификация-" + str(i) + "-" + "длинное-название-" * 8, "status": "queued", "error": ""} for i in range(32)], "reviews": []}
     page.evaluate("tick(true)")
     settle(page)
-    page.locator("[data-batch-open]").click()
-    settle(page)
-    check_geometry("batch", True)
-    assert page.locator(".batch-item").count() == 32
-    assert page.evaluate("document.querySelector('.batch-items').scrollHeight > document.querySelector('.batch-items').clientHeight"), "Large batch must scroll"
-    readable_batch_row(page)
-    page.screenshot(path=str(output / (label + "-batch.png")))
-    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
-    page.locator("#dialogClose").click()
     assert_background_install(page)
+    assert_catalog_progress(page, 0, 32)
+    check_geometry("batch")
+    page.screenshot(path=str(output / (label + "-batch.png")))
     return 13 - len(geometry_failures), geometry_failures
 
 
@@ -878,37 +1083,40 @@ def interaction_flows(page, api, output, label):
     settle(page)
     assert page.locator("#catalogFilterPanel").is_visible()
     page.locator("[data-filter-cancel]").click()
+    batch = page.locator("#dialogHeaderActions [data-install-selection]")
+    assert page.locator("[data-install-selection]").count() == 0
+    assert page.locator("[data-cart-open], .catalog-cart-footer, .catalog-cart").count() == 0
+    first = page.locator("[data-mark]").first
+    first.click()
+    assert first.get_attribute("aria-pressed") == "true"
+    assert batch.inner_text() == "Установить выбранное (1)"
+    first.click()
+    assert first.get_attribute("aria-pressed") == "false"
+    assert page.locator("[data-install-selection]").count() == 0
+    assert not any(item["action"] == "installModrinth" for item in api.actions)
     for index in range(3):
         page.locator("[data-mark]").nth(index).click()
-    api.preview_error = "mod-1"
-    page.locator("[data-cart-open]").click()
+        assert batch.is_visible() and batch.inner_text() == f"Установить выбранное ({index + 1})"
+    batch.click()
     settle(page)
-    assert "Внешний каталог временно недоступен" in page.locator(".catalog-selection-error").inner_text()
-    assert "доступные (2)" in page.locator("[data-cart-install]").inner_text()
-    page.locator("[data-cart-install]").click()
-    settle(page)
-    api.preview_error = ""
+    assert not any(row["path"] == "/api/catalog/check" for row in api.requests)
     assert_background_install(page)
     install = [item for item in api.actions if item["action"] == "installModrinth"][-1]
-    assert len(install["items"]) == 3 and any(item["project"] == "mod-1" for item in install["items"]), "Preview failure disappeared from the batch selection"
-    assert not install.get("acknowledgement"), "Partial preview reused an acknowledgement for a smaller group"
+    assert len(install["items"]) == 3 and any(item["project"] == "mod-1" for item in install["items"]), "Selection missing from batch"
+    assert not install.get("acknowledgement"), "Installation passed a spurious acknowledgement"
     assert all(item["source"] == "github" for item in install["items"]), "Source lost from selection"
-    assert all(item["version"] == "stable-1" for item in install["items"]), "Verified recommended version was not selected"
-    page.locator("[data-download-details]").click()
-    settle(page)
-    assert page.locator(".batch-item").count() == 3
+    assert all(item["version"] is None for item in install["items"]), "Automatic selection was pinned to a single release"
     for status in ("checking", "dependencies", "downloading", "installing"):
         api.job["items"][0]["status"] = status
         page.evaluate("tick(true)")
         settle(page)
-        assert page.locator(".batch-item").first.get_attribute("data-status") == status
-    geometry(page, True)
-    readable_batch_row(page)
-    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
-    page.screenshot(path=str(output / (label + "-batch-busy.png")))
-    page.locator("#dialogClose").click()
-    assert_background_install(page)
+        assert_catalog_progress(page, 0, 3)
     api.job["items"][0]["status"] = "installed"
+    page.evaluate("tick(true)")
+    settle(page)
+    assert_catalog_progress(page, 1, 3)
+    geometry(page)
+    page.screenshot(path=str(output / (label + "-batch-busy.png")))
     api.job["items"][1].update(status="error", error="Контрольная сумма файла не совпадает")
     api.job["items"][2]["status"] = "installed"
     api.job.update(busy=False, ok=False, message="Установлено 2 из 3")
@@ -916,62 +1124,42 @@ def interaction_flows(page, api, output, label):
     settle(page)
     assert not page.locator("#dialog").evaluate("el => el.open"), "Installation failure opened an unsolicited result dialog"
     assert page.locator("#downloadProgress").is_hidden()
-    page.locator("[data-batch-open]").click()
+    assert_no_batch_results(page)
+    page.locator(".notification-bell").click()
     settle(page)
-    assert "Контрольная сумма" in page.locator(".batch-item-error:visible").inner_text()
-    assert "установлено: 2" in page.locator(".batch-summary").inner_text()
-    page.screenshot(path=str(output / (label + "-batch-result.png")))
-    page.locator("[data-batch-retry='mod-1']").click()
-    settle(page)
-    retry = [item for item in api.actions if item["action"] == "installModrinth"][-1]
-    assert len(retry["items"]) == 1 and retry["items"][0]["project"] == "mod-1", "Retry included successful projects"
-    assert_background_install(page)
-    # The removed batch footer must not remove cancellation from the existing
-    # download surface, which has its own independently tested action.
-    page.locator("[data-download-cancel]").click()
-    settle(page)
-    assert not page.locator("#dialog").evaluate("el => el.open")
-    page.locator("[data-batch-open]").click()
-    settle(page)
-    assert page.locator(".batch-item").first.get_attribute("data-status") == "cancelled"
+    errors = "\n".join(page.locator(".notification-item.error").all_text_contents())
+    assert "Контрольная сумма" in errors, errors
+    page.screenshot(path=str(output / (label + "-batch-error-history.png")))
     page.locator("#dialogClose").click()
 
-    item = api.job["items"][0]
-    item["status"] = "needs_review"
-    api.job["reviews"] = [{"request": {"id": "profile-a", "items": [{k: item[k] for k in ("project", "kind", "version", "source")}]}, "token": "explicit-review-token", "warnings": ["Автор не подтвердил совместимость этой зависимости"]}]
-    api.job["review"] = api.job["reviews"][0]
-    page.evaluate("tick(true)")
-    settle(page)
-    previous = len([entry for entry in api.actions if entry["action"] == "installModrinth"])
-    assert page.locator("[data-batch-review]").is_visible()
-    page.evaluate("tick(true)")
-    settle(page)
-    assert len([entry for entry in api.actions if entry["action"] == "installModrinth"]) == previous, "Review was accepted automatically"
-    assert page.locator("[data-batch-hide], [data-batch-cancel]").count() == 0
-    page.locator("#dialogClose").click()
-    page.evaluate("tick(true)")
-    settle(page)
-    assert not page.locator("#dialog").evaluate("el => el.open"), "Collapsed review reopened by legacy modal handler"
-    page.locator("[data-batch-open]").click()
-    page.locator("[data-batch-review]").click()
-    settle(page)
-    assert [entry for entry in api.actions if entry["action"] == "installModrinth"][-1]["acknowledgement"] == "explicit-review-token"
-    assert_background_install(page)
-
-    api.job.update(busy=False, ok=True)
-    api.job["items"][0]["status"] = "installed"
-    page.evaluate("tick(true)")
-    settle(page)
-    assert not page.locator("#dialog").evaluate("el => el.open"), "Confirmed installation did not close after success"
+    # Retry a failed project from the regular catalog. Successful items
+    # from the previous selection must not carry across catalog openings.
     page.evaluate("openModrinth(active(), 'mods')")
     page.wait_for_selector(".catalog-choice")
-    page.locator("[data-project]").first.click()
+    assert page.locator("[data-install-selection]").count() == 0
+    page.locator('[data-install-project="mod-1"]').click()
     settle(page)
-    assert page.locator("#catalogVersion").input_value() == "stable-1"
-    assert any(entry["path"] == "/api/catalog/check" and entry["query"].get("source") == ["github"] for entry in api.requests), "Single preview lost source"
-    page.locator("[data-install-project]").click()
+    retry = [item for item in api.actions if item["action"] == "installModrinth"][-1]
+    assert retry["project"] == "mod-1" and "items" not in retry
+    assert_background_install(page)
+    page.locator("[data-download-cancel]").click()
     settle(page)
-    assert [entry for entry in api.actions if entry["action"] == "installModrinth"][-1]["source"] == "github", "Single installation lost source"
+    page.evaluate("tick(true)")
+    settle(page)
+    assert not page.locator("#dialog").evaluate("el => el.open")
+    assert api.job["items"][0]["status"] == "cancelled"
+    assert page.locator("#downloadProgress").is_hidden()
+    assert_no_batch_results(page)
+
+    page.evaluate("openModrinth(active(), 'mods')")
+    page.wait_for_selector(".catalog-choice")
+    page.locator("[data-versions]").first.click()
+    settle(page)
+    assert any(entry["path"] == "/api/catalog/versions" and entry["query"].get("source") == ["github"] for entry in api.requests), "Release lookup lost source"
+    page.locator('[data-install-project="mod-0"][data-version="beta-2"]').click()
+    settle(page)
+    manual = [entry for entry in api.actions if entry["action"] == "installModrinth"][-1]
+    assert manual["source"] == "github" and manual["version"] == "beta-2", "Explicit selection lost source or release"
     assert_background_install(page)
     return 21
 
@@ -989,7 +1177,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     from playwright.sync_api import sync_playwright
-    css = "\n".join((UI / name).read_text(encoding="utf-8") for name in ("style.css", "experience.css", "build-care.css", "updates.css", "pack-hub.css"))
+    css = production_styles()
     report = {"coverage": "Production browser UI with deterministic API fixtures; DPI emulated, native Windows DPI changes and Minecraft launches are outside this test", "platform": sys.platform, "cases": [], "settingsCases": [], "failures": [], "checks": 0}
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=args.browser, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])

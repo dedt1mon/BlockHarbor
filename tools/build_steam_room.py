@@ -1,7 +1,7 @@
-"""Build the dedicated pregame carrier from an explicitly supplied SDK 1.65.
+"""Build the dedicated carrier and Windows game overlay bridge from an explicitly supplied SDK 1.65.
 
 The SDK is neither downloaded nor copied into the product. Only the compiled
-carrier, Valve redistributable, fixed App ID file and provenance receipt leave
+binaries, Valve redistributable, fixed App ID file and provenance receipt leave
 the temporary build directory. A successful build is not live Steam evidence.
 """
 
@@ -21,7 +21,8 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("tools/steam_room/steam_room.cpp", "tools/steam_room/wire.hpp", "tools/build_steam_room.py")
+SOURCES = ("tools/steam_room/steam_room.cpp", "tools/steam_room/wire.hpp",
+           "tools/steam_room/overlay.cpp", "tools/build_steam_room.py")
 SDK_HEADERS = tuple("public/steam/" + name + ".h" for name in (
     "isteamapps", "isteamappticket", "isteamclient", "isteamcontroller", "isteamdualsense",
     "isteamfriends", "isteamgamecoordinator", "isteamgameserver", "isteamgameserverstats",
@@ -95,35 +96,41 @@ def build(sdk, output, *, compiler=None, target=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="steam-room-build-", dir=output.parent) as temporary:
         staged = Path(temporary)
-        binary = staged / executable
         msvc = Path(compiler).name.lower() in {"cl", "cl.exe"}
-        if msvc:
-            if not windows or sys.platform != "win32":
-                raise ValueError("MSVC requires native Windows x64")
-            args = [compiler, "/nologo", "/std:c++17", "/EHsc", "/O2", "/MT", "/W4", "/WX", "/DNDEBUG",
-                    "/external:I" + str(sdk / "public"), "/external:W0", str(ROOT / SOURCES[0]),
-                    str(sdk / "redistributable_bin/win64/steam_api64.lib"), "bcrypt.lib", "/link", "/OUT:" + str(binary)]
-        else:
-            args = [compiler, "-std=c++17", "-O2", "-DNDEBUG", "-Wall", "-Wextra", "-Werror",
-                    "-ffile-prefix-map=" + str(ROOT) + "=BlockHarbor",
-                    "-ffile-prefix-map=" + str(sdk) + "=steamworks-sdk",
-                    "-isystem", str(sdk / "public"), str(ROOT / SOURCES[0])]
-            if windows:
-                args += [str(sdk / "redistributable_bin/win64/steam_api64.lib"), "-static", "-lbcrypt", "-Wl,--no-insert-timestamp"]
-            else:
-                if platform.machine().lower() not in {"amd64", "x86_64"}:
-                    raise ValueError("Linux carrier requires an x86-64 toolchain")
-                args += [str(sdk / runtime_relative), "-pthread", "-ldl", "-Wl,-rpath,$ORIGIN"]
-            args += ["-o", str(binary)]
+        if msvc and (not windows or sys.platform != "win32"):
+            raise ValueError("MSVC requires native Windows x64")
+        if not windows and platform.machine().lower() not in {"amd64", "x86_64"}:
+            raise ValueError("Linux carrier requires an x86-64 toolchain")
+        targets = {executable: SOURCES[0]}
+        if windows:
+            targets["blockharbor-steam-overlay.dll"] = SOURCES[2]
+        steam_lib = str(sdk / "redistributable_bin/win64/steam_api64.lib")
         environment = dict(os.environ, SOURCE_DATE_EPOCH="0")
-        subprocess.run(args, cwd=staged, env=environment, check=True, timeout=180)
+        for name, source in targets.items():
+            shared = name != executable
+            binary = staged / name
+            if msvc:
+                args = [compiler, "/nologo", "/std:c++17", "/EHsc", "/O2", "/MT", "/W4", "/WX", "/DNDEBUG",
+                        "/external:I" + str(sdk / "public"), "/external:W0", str(ROOT / source), steam_lib,
+                        "/LD" if shared else "bcrypt.lib", "/link", "/OUT:" + str(binary)]
+            else:
+                args = [compiler, "-std=c++17", "-O2", "-DNDEBUG", "-Wall", "-Wextra", "-Werror",
+                        "-ffile-prefix-map=" + str(ROOT) + "=BlockHarbor",
+                        "-ffile-prefix-map=" + str(sdk) + "=steamworks-sdk",
+                        "-isystem", str(sdk / "public"), str(ROOT / source)]
+                if windows:
+                    args += [steam_lib, "-static", "-shared" if shared else "-lbcrypt", "-Wl,--no-insert-timestamp"]
+                else:
+                    args += [str(sdk / runtime_relative), "-pthread", "-ldl", "-Wl,-rpath,$ORIGIN"]
+                args += ["-o", str(binary)]
+            subprocess.run(args, cwd=staged, env=environment, check=True, timeout=180)
         if source_inputs != {relative: _record(ROOT / relative)["sha256"] for relative in SOURCES} or sdk_inputs != _sdk_files(sdk, target):
             raise ValueError("Source or supplied SDK changed during compilation")
         shutil.copyfile(sdk / runtime_relative, staged / library)
         (staged / "steam_appid.txt").write_bytes(b"480\n")
         receipt = {"format": "BlockHarborSteamRoomBuild/1", "schema": 1, "appId": 480, "protocol": 1,
                    "target": target, "sdkVersion": "1.65", "sources": source_inputs, "sdkFiles": sdk_inputs,
-                   "files": {name: _record(staged / name) for name in (executable, library, "steam_appid.txt")},
+                   "files": {name: _record(staged / name) for name in (*targets, library, "steam_appid.txt")},
                    "liveSteam": "NOT_RUN", "twoClientAcceptance": "NOT_RUN"}
         (staged / "steam-room-build.json").write_text(json.dumps(receipt, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         output.mkdir()

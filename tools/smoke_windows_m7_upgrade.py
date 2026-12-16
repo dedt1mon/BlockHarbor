@@ -48,7 +48,7 @@ MAX_INPUT = 256 * 1024**2
 MAX_REPORT = 512 * 1024
 CLIENT_ID = "00000000-0000-4000-8000-000000000001"
 ROOM_KEYS = ("roomExchange", "roomJoin", "roomAppearance", "roomTcp")
-IDLE_PROVIDER = {"available": False, "provider": "steam-native-480", "reason": "not-started", "liveSteam": "NOT_RUN"}
+INACTIVE_ROOM_KEYS = (*ROOM_KEYS, "runSnapshots", "worldObservations", "roomCapabilities", "friendWorlds")
 STAGES = ("preflight", "baseline-install", "baseline-fixtures", "candidate-upgrade", "candidate-new-writes",
           "candidate-reinstall", "candidate-reopen", "candidate-app-only-uninstall", "baseline-reinstall",
           "baseline-reopen", "candidate-return", "candidate-return-reopen", "owned-cleanup")
@@ -203,14 +203,12 @@ def verify_candidate_state(state, build_id):
     _require(type(state) is dict and state.get("appVersion") == TARGET_VERSION
              and state.get("appDisplayVersion") == TARGET_VERSION and state.get("appDisplayName") == "BlockHarbor"
              and state.get("buildProfile") == "stable" and state.get("buildId") == build_id
-             and state.get("roomFeaturesEnabled") is True, "Installed 3.0.0 candidate lost its stable identity or features")
-    _require(type(state.get("runSnapshots")) is dict and state["runSnapshots"].get("phase") == "M1a"
-             and all(type(state.get(key)) is dict for key in ROOM_KEYS), "Installed candidate lost M1-M6 API state")
-    exchange = state["roomExchange"]
-    _require(exchange.get("capability") == IDLE_PROVIDER and exchange.get("peers") == []
-             and exchange.get("rooms") == [], "State read initialized or fabricated a Steam room")
-    return {"profile": "stable", "version": TARGET_VERSION, "buildId": build_id, "roomFeaturesEnabled": True,
-            "runPhase": "M1a", "roomKeys": list(ROOM_KEYS), "capability": dict(IDLE_PROVIDER)}
+             and state.get("roomFeaturesEnabled") is False and state.get("gameLanEnabled") is True
+             and state.get("localExecutionEnabled") is True and state.get("privacyControls") is True,
+             "Installed 3.0.0 candidate lost stable identity, local execution, privacy or game LAN support")
+    _require(not set(state).intersection(INACTIVE_ROOM_KEYS), "State read exposed an archived launcher room")
+    return {"profile": "stable", "version": TARGET_VERSION, "buildId": build_id, "roomFeaturesEnabled": False,
+            "gameLanEnabled": True, "localExecutionEnabled": True, "privacyControls": True}
 
 
 def _installer_language(folder, version):
@@ -550,11 +548,13 @@ def _validate_report(value, *, root=ROOT, expected_commit=None, expected_setup_s
     for row in value["readiness"].values():
         _probe(row, readiness=True)
     states = value["candidateStates"]
-    expected_state = {"profile": "stable", "version": TARGET_VERSION, "buildId": value["sourceCommit"], "roomFeaturesEnabled": True,
-                      "runPhase": "M1a", "roomKeys": list(ROOM_KEYS), "capability": IDLE_PROVIDER}
+    expected_state = {"profile": "stable", "version": TARGET_VERSION, "buildId": value["sourceCommit"],
+                      "roomFeaturesEnabled": False, "gameLanEnabled": True, "localExecutionEnabled": True, "privacyControls": True}
     _require(type(states) is dict and set(states) == {"candidate", "candidate-reopen", "candidate-return"}
-             and all(row == expected_state and row["roomFeaturesEnabled"] is True and row["capability"]["available"] is False
-                     for row in states.values()), "Installed runtime identity/features or idle Steam state changed")
+             and all(row == expected_state and row["roomFeaturesEnabled"] is False
+                     and row["gameLanEnabled"] is True and row["localExecutionEnabled"] is True
+                     and row["privacyControls"] is True for row in states.values()),
+             "Installed runtime identity, privacy or active game integrations changed")
     retention = value["retention"]
     _require(type(retention) is dict and set(retention) == {"baseline", "afterUpgrade", "candidateWrites", "afterReinstall",
              "afterAppOnly", "afterRollback", "afterReturn"}, "Incomplete data preservation evidence")

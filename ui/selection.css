@@ -1,0 +1,62 @@
+/* Native selection stays in charge of editing, keyboard navigation and copy. */
+@media (forced-colors: none) {
+  ::selection {
+    background-color: var(--text-highlight, var(--lime));
+    color: var(--highlight-ink, var(--ink));
+    text-shadow: none;
+  }
+
+  /* WebView2 ignores border-radius on ::selection. Only suppress its paint
+     while we have the exact on-screen rectangles for this selection. */
+  html.bh-selecting::selection,
+  html.bh-selecting *::selection {
+    background-color: transparent;
+    color: currentColor;
+  }
+}
+
+/* A near-zero transition still takes an entire rendering frame in Chromium.
+   Exclude the highlight from the global reduced-motion rule during drags. */
+:root .bh-highlight,
+:root .bh-highlight > span,
+:root .bh-text-mirror {
+  transition-property: none !important;
+}
+
+.bh-highlight {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+  z-index: 2147483646;
+  opacity: .4;
+}
+/* Stay in the dialog's coordinate space before, during and after its
+   transform animation, including the first focus/selection on open. */
+dialog > .bh-highlight {
+  position: absolute;
+}
+.bh-highlight > span {
+  position: absolute;
+  border-radius: 5px;
+  background-color: var(--text-highlight, var(--lime));
+  /* Keep the edge visible when the highlight and input colors are close. */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-highlight, var(--lime)) 55%, var(--highlight-ink, var(--ink)));
+}
+.bh-text-mirror {
+  position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+@media (forced-colors: active) {
+  .bh-highlight { display: none; }
+}

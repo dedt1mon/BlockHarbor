@@ -1414,6 +1414,127 @@ _CATALOG = {
         "ja": "保存しました",
         "ar": "تم الحفظ بنجاح"
     },
+    "В очереди…": {
+        "en": "Queued…",
+        "de": "In der Warteschlange…",
+        "es": "En cola…",
+        "fr": "En attente…",
+        "pt-BR": "Na fila…",
+        "pl": "W kolejce…",
+        "zh-CN": "正在排队…",
+        "ja": "順番待ち…",
+        "ar": "في قائمة الانتظار…"
+    },
+    "Подбираем компоненты…": {
+        "en": "Selecting components…",
+        "de": "Komponenten werden ausgewählt…",
+        "es": "Seleccionando componentes…",
+        "fr": "Sélection des composants…",
+        "pt-BR": "Selecionando componentes…",
+        "pl": "Dobieranie komponentów…",
+        "zh-CN": "正在选择组件…",
+        "ja": "コンポーネントを選択中…",
+        "ar": "جارٍ اختيار المكوّنات…"
+    },
+    "Загружаем ": {
+        "en": "Downloading ",
+        "de": "Download von ",
+        "es": "Descargando ",
+        "fr": "Téléchargement de ",
+        "pt-BR": "Baixando ",
+        "pl": "Pobieranie ",
+        "zh-CN": "正在下载 ",
+        "ja": "ダウンロード中 ",
+        "ar": "جارٍ تنزيل "
+    },
+    "Загружаем компоненты…": {
+        "en": "Downloading components…",
+        "de": "Komponenten werden heruntergeladen…",
+        "es": "Descargando componentes…",
+        "fr": "Téléchargement des composants…",
+        "pt-BR": "Baixando componentes…",
+        "pl": "Pobieranie komponentów…",
+        "zh-CN": "正在下载组件…",
+        "ja": "コンポーネントをダウンロード中…",
+        "ar": "جارٍ تنزيل المكوّنات…"
+    },
+    "Устанавливаем встроенные компоненты…": {
+        "en": "Installing built-in components…",
+        "de": "Integrierte Komponenten werden installiert…",
+        "es": "Instalando los componentes integrados…",
+        "fr": "Installation des composants intégrés…",
+        "pt-BR": "Instalando componentes integrados…",
+        "pl": "Instalowanie wbudowanych komponentów…",
+        "zh-CN": "正在安装内置组件…",
+        "ja": "組み込みコンポーネントをインストール中…",
+        "ar": "جارٍ تثبيت المكوّنات المدمجة…"
+    },
+    "Нет ответа от сервера загрузки. Проверь соединение и нажми «Повторить».": {
+        "en": "The download server isn’t responding. Check your connection and click Retry.",
+        "de": "Der Downloadserver antwortet nicht. Prüfe deine Verbindung und klicke auf „Erneut versuchen“.",
+        "es": "El servidor de descarga no responde. Comprueba tu conexión y pulsa «Reintentar».",
+        "fr": "Le serveur de téléchargement ne répond pas. Vérifie ta connexion et clique sur « Réessayer ».",
+        "pt-BR": "O servidor de download não está respondendo. Verifique sua conexão e clique em “Tentar novamente”.",
+        "pl": "Serwer pobierania nie odpowiada. Sprawdź połączenie i kliknij „Ponów”.",
+        "zh-CN": "下载服务器无响应。请检查网络连接，然后点击“重试”。",
+        "ja": "ダウンロードサーバーから応答がありません。接続を確認して「再試行」をクリックしてください。",
+        "ar": "خادم التنزيل لا يستجيب. تحقّق من اتصالك واضغط على «إعادة المحاولة»."
+    },
+    "Слишком медленная загрузка. Проверь соединение и нажми «Повторить».": {
+        "en": "The download is too slow. Check your connection and click Retry.",
+        "de": "Der Download ist zu langsam. Prüfe deine Verbindung und klicke auf „Erneut versuchen“.",
+        "es": "La descarga es demasiado lenta. Comprueba tu conexión y pulsa «Reintentar».",
+        "fr": "Le téléchargement est trop lent. Vérifie ta connexion et clique sur « Réessayer ».",
+        "pt-BR": "O download está muito lento. Verifique sua conexão e clique em “Tentar novamente”.",
+        "pl": "Pobieranie jest zbyt wolne. Sprawdź połączenie i kliknij „Ponów”.",
+        "zh-CN": "下载速度太慢。请检查网络连接，然后点击“重试”。",
+        "ja": "ダウンロード速度が遅すぎます。接続を確認して「再試行」をクリックしてください。",
+        "ar": "التنزيل بطيء جدًا. تحقّق من اتصالك واضغط على «إعادة المحاولة»."
+    },
+    "Настройки сборки изменились. Открой лаунчер заново.": {
+        "en": "The instance settings have changed. Restart the launcher.",
+        "de": "Die Einstellungen der Instanz haben sich geändert. Starte den Launcher neu.",
+        "es": "La configuración de la instancia ha cambiado. Reinicia el lanzador.",
+        "fr": "Les paramètres de l’instance ont changé. Relance le lanceur.",
+        "pt-BR": "As configurações da instância mudaram. Reinicie o inicializador.",
+        "pl": "Ustawienia instancji uległy zmianie. Uruchom ponownie launcher.",
+        "zh-CN": "实例设置已更改。请重启启动器。",
+        "ja": "インスタンスの設定が変更されました。ランチャーを再起動してください。",
+        "ar": "تغيّرت إعدادات النسخة. أعد تشغيل المشغّل."
+    },
+    "Версия загрузчика изменилась. Повтори подготовку.": {
+        "en": "The mod loader version has changed. Run setup again.",
+        "de": "Die Version des Modloaders hat sich geändert. Wiederhole die Vorbereitung.",
+        "es": "La versión del cargador de mods ha cambiado. Repite la preparación.",
+        "fr": "La version du chargeur de mods a changé. Relance la préparation.",
+        "pt-BR": "A versão do carregador de mods mudou. Repita a preparação.",
+        "pl": "Wersja programu ładującego mody uległa zmianie. Powtórz przygotowanie.",
+        "zh-CN": "模组加载器版本已更改。请重新执行准备步骤。",
+        "ja": "Mod ローダーのバージョンが変更されました。もう一度セットアップしてください。",
+        "ar": "تغيّر إصدار محمّل التعديلات. أعد التجهيز."
+    },
+    "Не удалось подготовить сборку. Повтори попытку.": {
+        "en": "Couldn’t prepare the instance. Try again.",
+        "de": "Die Instanz konnte nicht vorbereitet werden. Versuche es erneut.",
+        "es": "No se pudo preparar la instancia. Inténtalo de nuevo.",
+        "fr": "Impossible de préparer l’instance. Réessaie.",
+        "pt-BR": "Não foi possível preparar a instância. Tente novamente.",
+        "pl": "Nie udało się przygotować instancji. Spróbuj ponownie.",
+        "zh-CN": "无法准备实例。请重试。",
+        "ja": "インスタンスを準備できませんでした。もう一度お試しください。",
+        "ar": "تعذّر تجهيز النسخة. حاول مجددًا."
+    },
+    "Задача создания уже закрыта.": {
+        "en": "The instance creation task is already closed.",
+        "de": "Der Auftrag zur Erstellung der Instanz ist bereits abgeschlossen.",
+        "es": "La tarea de creación de la instancia ya se ha cerrado.",
+        "fr": "La tâche de création de l’instance est déjà close.",
+        "pt-BR": "A tarefa de criação da instância já foi encerrada.",
+        "pl": "Zadanie tworzenia instancji zostało już zamknięte.",
+        "zh-CN": "实例创建任务已关闭。",
+        "ja": "インスタンスの作成タスクはすでに終了しています。",
+        "ar": "مهمة إنشاء النسخة مغلقة بالفعل."
+    },
     "Встроенные компоненты сборки готовы.": {
         "en": "The instance’s built-in components are ready.",
         "de": "Die integrierten Komponenten der Instanz sind bereit.",

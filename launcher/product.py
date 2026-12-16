@@ -17,6 +17,9 @@ import sys
 
 METADATA_PATH = "launcher/_build_profile.json"
 MAX_METADATA_BYTES = 4096
+# Build-time pause only. No setting, command line or browser request can
+# re-enable the Development launcher peer services.
+DEVELOPMENT_FRIENDS_ENABLED = False
 
 
 @dataclass(frozen=True)
@@ -154,8 +157,8 @@ def room_feature_build_eligible(identity, *, version=None):
     return identity.profile.development or (version == "3.0.0" and bool(identity.build_id))
 
 
-def room_features_enabled():
-    """Enable the fixed candidate only on its supported runtime platform."""
+def local_execution_enabled():
+    """Local run isolation and crash recovery do not depend on peer exchange."""
     if not room_feature_build_eligible(_identity):
         return False
     # Preserve Development's local/test primitives. Individual adapters and
@@ -164,6 +167,27 @@ def room_features_enabled():
         sys.platform == "win32" and sys.maxsize > 2 ** 32
         and platform.machine().lower() in {"amd64", "x86_64"}
     )
+
+
+def game_features_enabled():
+    """Enable the tested game integrations without inheriting Dev identity.
+
+    A stable Windows build must carry its verified Git revision. Never
+    promote the source checkout, another release or an unsupported host.
+    """
+    return profile().development or (profile() == _identity.profile and local_execution_enabled())
+
+
+def friends_paused():
+    # Only Development test fixtures can exercise the archived launcher UI.
+    # The game-only LAN transport and the old room service share one helper.
+    if profile().development:
+        return not DEVELOPMENT_FRIENDS_ENABLED
+    return game_features_enabled()
+
+
+def room_features_enabled():
+    return not friends_paused() and local_execution_enabled()
 
 
 def display_version(version):

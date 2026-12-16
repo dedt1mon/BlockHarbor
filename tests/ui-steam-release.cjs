@@ -85,83 +85,39 @@ function selectManualTcp(h) {
   h.context.reply = {id: "one", version: "1.21.1", loader: "vanilla", supported: false, acknowledged: false};
 }
 
-test("Friends describes the current pair, preparation and an unsupported build without claiming a live result", () => {
+test("Friends keeps Steam access without per-profile, exchange or diagnostic panels", () => {
   const h = harness();
-  for (const [steam, expected] of [
-    [supported, "Компоненты Steam готовы в этой сборке."],
-    [{...supported, installed: false}, "подготовит сетевые компоненты при следующем запуске"],
-    [{supported: false, canEnable: true}, "доступна поддержка Steam со сборкой Fabric"],
-    [{supported: false, canEnable: false}, "нет встроенной поддержки Steam"],
-  ]) {
+  for (const steam of [supported, {...supported, installed:false}, {supported:false,canEnable:true}, {supported:false}]) {
     h.steam(steam);
     const html = h.run("friendsView()");
-    assert.ok(html.includes(expected), expected);
-    assert.match(html, /Esc → Открыть для сети/);
-    assert.match(html, /Для друзей Steam/);
-    assert.match(html, /Пригласить друзей/);
-    assert.match(html, /Shift \+ Tab/);
-    assert.match(html, /После повторного открытия мира понадобится новый адрес/);
     assert.match(html, /data-act="openSteam"/);
-    assert.match(html, /href="https:\/\/store\.steampowered\.com\/about\/"/);
-    assert.doesNotMatch(html, /готовится к выпуску|Public Servers готовы|twoClientAcceptance|PASS|SDK|консол/);
+    assert.doesNotMatch(html, /steam-steps|friends-join|SDK|data-room-appearance-root|data-room-exchange-root|run-snapshots|room-capabilities|<select/);
   }
   h.run("state.profiles = []; state.active = ''");
-  assert.match(h.run("friendsView()"), /создай сборку с поддержкой Steam/);
+  assert.match(h.run("friendsView()"), /data-act="openSteam"/);
 });
 
-test("restored guidance is translated in all ten locales and user-provided names stay escaped", () => {
+test("Friends keeps its heading in all locales and omits the profile name", () => {
   const h = harness();
   h.run(`state.profiles[0].name = 'Fixture<&"';`);
   try {
     for (const {code} of i18n.languages) {
       i18n.setLanguage(code);
       const html = h.run("friendsView()");
-      assert.ok(html.includes(i18n.text("Компоненты Steam готовы в этой сборке.")), code);
-      assert.ok(html.includes(i18n.text("Пригласить друга")), code);
-      assert.ok(html.includes(i18n.text("Принять приглашение")), code);
-      assert.match(html, /Fixture&lt;&amp;&quot;/);
-      if (code !== "ru") assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
+      assert.ok(html.includes(h.run('esc(bhAppText("Миры друзей"))')),code);
+      assert.ok(html.includes(h.run('esc(bhAppText("Открыть Steam"))')),code);
+      assert.doesNotMatch(html, /Fixture|<select/);
     }
   } finally {i18n.setLanguage("ru");}
 });
 
-test("Friends replaces legacy invitations only for the exact active Development Vanilla TCP selection", () => {
-  const hint = "После запуска открой «Друзья → Vanilla через Steam» в лаунчере. Подготовь подключение и вручную введи выданный адрес в Minecraft: «Сетевая игра → Прямое подключение».";
+test("Development Vanilla uses contextual invitations instead of a separate TCP panel", () => {
   const h = harness(); selectManualTcp(h);
-  try {
-    for (const {code} of i18n.languages) {
-      i18n.setLanguage(code);
-      const html = h.run("friendsView()");
-      assert.ok(html.includes(h.run(`esc(bhAppText(${JSON.stringify(hint)}))`)), code);
-      assert.doesNotMatch(html, /class="steam-steps"|class="panel friends-join"|s-…-…\.steam|Shift \+ Tab/, code);
-      assert.match(html, /data-act="openSteam"/, code);
-      if (code !== "ru") assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
-    }
-  } finally {i18n.setLanguage("ru");}
-  const cases = [
-    ["Stable build", "state.buildProfile = 'stable'"],
-    ["no active profile", "state.active = 'missing'"],
-    ["stale matrix after selection", "state.profiles.push({id:'two',name:'Other',version:'1.20.1',loader:'fabric'}); state.active = 'two'"],
-    ["another version", "state.profiles[0].version = '1.21.2'"],
-    ["another loader", "state.profiles[0].loader = 'fabric'"],
-    ["unexpected loader pin", "state.profiles[0].loaderVersion = 'unexpected'"],
-    ["missing matrix", "delete state.roomCapabilities"],
-    ["missing decoder", "delete globalThis.RoomCapabilitiesUI"],
-    ["invalid matrix", "state.roomCapabilities.ready = true"],
-    ["matrix version mismatch", "state.roomCapabilities.selection.version = '1.21.2'"],
-    ["unsupported platform", `state.roomCapabilities.platform = 'unsupported';
-      for (const row of state.roomCapabilities.routes) for (const name of Object.keys(row.capabilities))
-        row.capabilities[name] = {status:'unavailable', reason:'platform-unavailable'};`],
-    ["component pending", `for (const name of ['transport','worldDetection','automaticJoin'])
-      state.roomCapabilities.routes[2].capabilities[name] = {status:'unavailable', reason:'tcp-component-pending'};`],
-  ];
-  for (const [name, change] of cases) {
-    const other = harness(); selectManualTcp(other); other.run(change);
-    const html = other.run("friendsView()");
-    assert.doesNotMatch(html, /После запуска открой «Друзья → Vanilla через Steam»/, name);
-    assert.match(html, /Для друзей Steam/, name);
-    assert.match(html, /Пригласить друзей/, name);
-    assert.match(html, /s-…-…\.steam/, name);
+  for (const change of ["","state.profiles[0].loader='fabric'", "state.active='missing'", "delete state.roomCapabilities"]) {
+    if(change) h.run(change);
+    const html=h.run("friendsView()");
+    assert.match(html,/data-act="openSteam"/);
+    assert.doesNotMatch(html,/Vanilla через Steam|steam-steps|Shift \+ Tab|<select|Компоненты Steam/);
   }
 });
 
@@ -241,7 +197,7 @@ test("exact Development Vanilla Play explains the separate manual TCP route and 
   await flush();
   assert.deepEqual(h.requests, ["/api/steam/compatibility?id=one"]);
   const dialog = h.dialogs[0];
-  assert.match(dialog.innerHTML, /Друзья → Vanilla через Steam/);
+  assert.match(dialog.innerHTML, /После запуска открой «Друзья»/);
   assert.match(dialog.innerHTML, /Сетевая игра → Прямое подключение/);
   assert.match(dialog.innerHTML, /вручную/);
   assert.match(dialog.innerHTML, /data-steam-continue>Продолжить<\/button>/);
@@ -292,7 +248,7 @@ test("stable candidate uses the explicit backend capability while preserving the
     state.runSnapshots = {phase:'M1a'}; state.roomExchange = null; state.roomJoin = null; state.roomAppearance = null;`);
   assert.deepEqual(Array.from(h.run("[hasRoomFeatures(), hasRunSnapshots(), hasRoomExchange(), hasRoomJoin(), hasRoomAppearance()]")),
     [true, true, true, true, true]);
-  assert.match(h.run("friendsView()"), /После запуска открой «Друзья → Vanilla через Steam»/);
+  assert.match(h.run("friendsView()"), /data-room-tcp-root/);
   assert.doesNotMatch(h.run("friendsView()"), /class="steam-steps"|class="panel friends-join"/);
   const pending = h.run("dispatch('play')"); await flush();
   assert.match(h.dialogs[0].innerHTML, /Сетевая игра → Прямое подключение/);
@@ -313,7 +269,7 @@ test("only exact true enables room panels and explicit denial overrides old Deve
         [false, false, false, false, false], profile + "/" + value);
       const html = h.run("friendsView()");
       assert.doesNotMatch(html, /data-room-tcp-root|После запуска открой «Друзья → Vanilla через Steam»/);
-      assert.match(html, /class="steam-steps"/);
+      assert.doesNotMatch(html, /class="steam-steps"/);
       const pending = h.run("dispatch('play')"); await flush();
       assert.match(h.dialogs[0].innerHTML, /Продолжить без Steam/);
       h.dialogs[0].cancel.click(); await pending;
@@ -365,7 +321,7 @@ test("manual Vanilla launch guidance is translated in every locale without a rea
       const h = harness(); selectManualTcp(h);
       const pending = h.run("dispatch('play')"); await flush();
       const html = h.dialogs[0].innerHTML;
-      assert.ok(html.includes(i18n.text("Vanilla через Steam")), code);
+      assert.ok(html.includes(i18n.text("Миры друзей")), code);
       assert.ok(html.includes(i18n.text("Продолжить")), code);
       assert.doesNotMatch(html, /Адрес готов|PASS|gameJoined|twoClientAcceptance/, code);
       if (code !== "ru") assert.doesNotMatch(html, /[А-Яа-яЁё]/, code);
@@ -413,18 +369,63 @@ test("creation shows the selected pair's inline status and ignores a late reply 
   h.run("newBuildForms.set(form, {})");
   h.context.reply = pending.promise;
   const first = h.run("loadBuildSteamNote(form)");
-  assert.equal(fields["#buildSteamStatus"].hidden, false);
+  assert.equal(fields["#buildSteamStatus"].hidden, true);
   fields["#loader"].value = "quilt";
   h.context.reply = {supported: false};
   await h.run("loadBuildSteamNote(form)");
   pending.resolve({supported: true});
   await first;
-  assert.match(fields["#buildSteamStatus"].textContent, /для этой версии недоступно/);
+  assert.match(fields["#buildSteamStatus"].textContent, /пока не реализовано/);
+  assert.equal(fields["#buildSteamStatus"].hidden, false);
   fields["#loader"].value = "fabric";
   h.context.reply = {supported: true};
   await h.run("loadBuildSteamNote(form)");
-  assert.match(fields["#buildSteamStatus"].textContent, /подготовлено автоматически/);
+  assert.equal(fields["#buildSteamStatus"].hidden, true);
+  assert.equal(fields["#buildSteamStatus"].textContent, "");
   assert.deepEqual(h.requests, ["/api/steam/compatibility?version=1.20.1&loader=fabric",
     "/api/steam/compatibility?version=1.20.1&loader=quilt", "/api/steam/compatibility?version=1.20.1&loader=fabric"]);
   assert.deepEqual(h.dialogs, []);
+});
+
+test("snapshot, alpha and beta skip the Steam lookup and invalidate stale release warnings", async () => {
+  const h = harness(), pending = deferred();
+  const status = {hidden: true, textContent: ""}, version = {value: "1.20.1"};
+  const fields = {"#buildSteamStatus": status, "#version": version, "#loader": {value: "vanilla"}};
+  const form = {isConnected: true, querySelector: selector => fields[selector]};
+  h.context.form = form; h.nodes.set("#newForm", form);
+  h.run(`newBuildForms.set(form, {allVersions: [
+    {id:"1.20.1",type:"release"}, {id:"25w16a",type:"snapshot"},
+    {id:"b1.7.3",type:"old_beta"}, {id:"a1.2.6",type:"old_alpha"}
+  ]})`);
+  h.context.reply = pending.promise;
+  const first = h.run("loadBuildSteamNote(form)");
+  for (const id of ["25w16a", "b1.7.3", "a1.2.6"]) {
+    version.value = id;
+    await h.run("loadBuildSteamNote(form)");
+    assert.equal(status.hidden, true);
+  }
+  pending.resolve({supported: false});
+  await first;
+  assert.equal(status.textContent, "");
+  assert.deepEqual(h.requests, ["/api/steam/compatibility?version=1.20.1&loader=vanilla"]);
+  version.value = "1.20.1";
+  h.context.reply = {supported: false};
+  await h.run("loadBuildSteamNote(form)");
+  assert.equal(status.hidden, false);
+  assert.equal(h.requests.length, 2);
+});
+
+test("new builds list releases first, then snapshots and legacy versions, retaining order and selection", () => {
+  const h = harness();
+  const html = h.run(`buildVersionOptions(["1.21", "1.20.1"], [
+    {id: "25w16a", type: "snapshot"}, {id: "1.21", type: "release"},
+    {id: "b1.7.3", type: "old_beta"}, {id: "25w15a", type: "snapshot"},
+    {id: "1.20.6", type: "release"}, {id: "a1.2.6", type: "old_alpha"}
+  ], "25w16a")`);
+  assert.deepEqual([...html.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]),
+    ["1.21", "1.20.6", "1.20.1", "25w16a", "25w15a", "b1.7.3", "a1.2.6"]);
+  assert.match(html, /value="25w16a"[^>]* selected>25w16a · Снапшот</);
+  assert.match(html, /value="1.20.1"[^>]*>1\.20\.1 · Релиз</);
+  assert.equal(html.match(/ selected>/g).length, 1);
+  assert.doesNotMatch(html, /optgroup/);
 });

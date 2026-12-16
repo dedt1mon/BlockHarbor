@@ -48,6 +48,13 @@ class CatalogBatchTests(unittest.TestCase):
         seen = {row["status"] for snapshot in updates for row in snapshot["items"]}
         self.assertTrue({"queued", "checking", "dependencies", "downloading", "installing", "installed", "error"} <= seen)
 
+    def test_desktop_advisory_mode_keeps_digest_and_rollback_checks(self):
+        self.root["files"][0]["hashes"]["sha512"] = "0" * 128
+        result = self.run_batch(self.items("root"), advisory=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["summary"]["failed"], 1)
+        self.assertEqual(list(self.mods.iterdir()), [])
+
     def test_shared_dependency_keeps_roots_in_one_atomic_group(self):
         self.add("another", "next1", "next.jar", deps=[("required", "dep", "dep1")])
         self.root["files"][0]["hashes"]["sha512"] = "0" * 128

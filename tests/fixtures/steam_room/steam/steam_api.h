@@ -50,6 +50,16 @@ struct SteamNetworkingMessagesSessionRequest_t { SteamNetworkingIdentity m_ident
 struct SteamNetworkingMessagesSessionFailed_t {
     SteamNetConnectionInfo_t m_info;
 };
+struct GameOverlayActivated_t {
+    std::uint8_t m_bActive = 0;
+    bool m_bUserInitiated = false;
+    uint32 m_nAppID = 480;
+    uint32 m_dwOverlayPID = 0;
+};
+struct GameRichPresenceJoinRequested_t {
+    CSteamID m_steamIDFriend;
+    char m_rgchConnect[256]{};
+};
 enum EFriendRelationship { k_EFriendRelationshipNone, k_EFriendRelationshipFriend };
 enum EPersonaState { k_EPersonaStateOffline, k_EPersonaStateOnline };
 enum EResult { k_EResultOK = 1, k_EResultFail = 2, k_EResultLimitExceeded = 25 };
@@ -63,6 +73,15 @@ inline std::function<void(SteamNetworkingMessagesSessionRequest_t*)> request;
 inline std::function<void(SteamNetworkingMessagesSessionFailed_t*)> failure;
 inline void* requestOwner = nullptr;
 inline void* failureOwner = nullptr;
+inline std::function<void(GameOverlayActivated_t*)> overlayEvent;
+inline std::function<void(GameRichPresenceJoinRequested_t*)> joinEvent;
+inline void* overlayOwner = nullptr;
+inline void* joinOwner = nullptr;
+inline bool overlay = false, inviteOK = true, canInit = true, hasClient = false;
+inline unsigned inits = 0, shutdowns = 0, pumps = 0;
+inline std::deque<GameOverlayActivated_t> activations;
+inline std::vector<std::string> dialogs;
+inline std::vector<std::pair<uint64, std::string>> invitations;
 }
 
 struct SteamNetworkingMessage_t {
@@ -84,6 +103,12 @@ public:
         if constexpr (std::is_same_v<Event, SteamNetworkingMessagesSessionRequest_t>) {
             controlled_sdk::requestOwner = this;
             controlled_sdk::request = [owner, method](Event* event) { (owner->*method)(event); };
+        } else if constexpr (std::is_same_v<Event, GameOverlayActivated_t>) {
+            controlled_sdk::overlayOwner = this;
+            controlled_sdk::overlayEvent = [owner, method](Event* event) { (owner->*method)(event); };
+        } else if constexpr (std::is_same_v<Event, GameRichPresenceJoinRequested_t>) {
+            controlled_sdk::joinOwner = this;
+            controlled_sdk::joinEvent = [owner, method](Event* event) { (owner->*method)(event); };
         } else {
             controlled_sdk::failureOwner = this;
             controlled_sdk::failure = [owner, method](Event* event) { (owner->*method)(event); };
@@ -92,6 +117,10 @@ public:
     ~CCallback() {
         if constexpr (std::is_same_v<Event, SteamNetworkingMessagesSessionRequest_t>) {
             if (controlled_sdk::requestOwner == this) { controlled_sdk::request = {}; controlled_sdk::requestOwner = nullptr; }
+        } else if constexpr (std::is_same_v<Event, GameOverlayActivated_t>) {
+            if (controlled_sdk::overlayOwner == this) { controlled_sdk::overlayEvent = {}; controlled_sdk::overlayOwner = nullptr; }
+        } else if constexpr (std::is_same_v<Event, GameRichPresenceJoinRequested_t>) {
+            if (controlled_sdk::joinOwner == this) { controlled_sdk::joinEvent = {}; controlled_sdk::joinOwner = nullptr; }
         } else {
             if (controlled_sdk::failureOwner == this) { controlled_sdk::failure = {}; controlled_sdk::failureOwner = nullptr; }
         }
@@ -131,6 +160,9 @@ inline void clearIncoming() {
 inline void reset() {
     clearIncoming();
     self = Self; loggedOn = true; app = 480; friends.clear(); sent.clear();
+    overlay = hasClient = false; canInit = inviteOK = true; inits = shutdowns = pumps = 0;
+    activations.clear();
+    dialogs.clear(); invitations.clear();
     accepted.clear(); closed.clear(); results.clear(); sessions.clear(); examined = 0; releases = 0; afterSend = {};
 }
 inline void deliver(CSteamID peer, const std::vector<std::uint8_t>& raw) {
@@ -144,6 +176,26 @@ inline void sessionRequest(CSteamID peer) {
 }
 }
 
+inline int SteamAPI_GetHSteamPipe() { return controlled_sdk::hasClient ? 1 : 0; }
+inline bool SteamAPI_Init() {
+    ++controlled_sdk::inits;
+    controlled_sdk::hasClient = controlled_sdk::canInit;
+    return controlled_sdk::hasClient;
+}
+inline void SteamAPI_RunCallbacks() {
+    using namespace controlled_sdk;
+    ++pumps;
+    while (!activations.empty()) {
+        if (overlayEvent) overlayEvent(&activations.front());
+        activations.pop_front();
+    }
+}
+inline void SteamAPI_Shutdown() {
+    using namespace controlled_sdk;
+    if (!hasClient || overlayOwner) throw std::runtime_error("shutdown-before-callback-release");
+    ++shutdowns;
+    hasClient = false;
+}
 class ControlledUser {
 public:
     bool BLoggedOn() const { return controlled_sdk::loggedOn; }
@@ -151,10 +203,18 @@ public:
 };
 class ControlledUtils {
 public:
+    bool IsOverlayEnabled() const { return controlled_sdk::overlay; }
     uint32 GetAppID() const { return controlled_sdk::app; }
 };
 class ControlledFriends {
 public:
+    void ActivateGameOverlayInviteDialogConnectString(const char* connect) {
+        controlled_sdk::dialogs.emplace_back(connect);
+    }
+    bool InviteUserToGame(CSteamID id, const char* connect) {
+        controlled_sdk::invitations.emplace_back(id.ConvertToUint64(), connect);
+        return controlled_sdk::inviteOK;
+    }
     int GetFriendCount(int) const { return static_cast<int>(controlled_sdk::friends.size()); }
     CSteamID GetFriendByIndex(int index, int) const {
         ++controlled_sdk::examined;

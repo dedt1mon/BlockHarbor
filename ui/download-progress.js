@@ -14,6 +14,7 @@ function bhDownloadProgressHtml(parts, ...values) {
   const terminalItems = new Set(["installed", "already_installed", "incompatible", "error", "cancelled", "needs_review"]);
   const remembered = new Map(), preparing = new Map();
   let current = null, model = null, cancelling = "", importTask = null;
+  let collapsed = false, selection = "", pages = [], pageIndex = 0;
   const requestedCancellations = new Set();
   const panel = document.querySelector("#downloadProgress");
   if (!panel) return;
@@ -30,7 +31,7 @@ function bhDownloadProgressHtml(parts, ...values) {
   function actionFor(job) { return job?.action || remembered.get(job?.id) || ""; }
   function isContentJob(job) {
     if (!job?.busy) return false;
-    if (["catalog-install", "build-import", "run-snapshot-prepare"].includes(job.kind) || installActions.has(actionFor(job))) return true;
+    if (["catalog-install", "local-dependencies", "build-import", "run-snapshot-prepare"].includes(job.kind) || installActions.has(actionFor(job))) return true;
     // The game downloader reports its real stage and byte/file counts in this
     // message. Do not turn the complete play/login/game session into progress.
     return preparationActions.has(actionFor(job)) && /^(Скачиваем |Загружаем |Повторяем загрузку |Повтор загрузки |Резервный источник |Устанавливаем Java |Восстанавливаем недостающий файл |Проверяем локальные файлы игры|Подготовка файлов (?:Minecraft и Java|NeoForge)|Подготовка зависимостей NeoForge|Подготовка mappings Minecraft|Готовим гардероб в игре:|Библиотеки(?:[ ·…]|$)|Ресурсы игры(?:[ ·…]|$)|Установка Java(?:[ ·…]|$)|Настраиваем (?:загрузчик|Fabric|Quilt|NeoForge))/.test(job.message || "");
@@ -71,7 +72,7 @@ function bhDownloadProgressHtml(parts, ...values) {
       result.metric = size ? bytes(received) + " / " + bytes(size) : received ? bytes(received) : "";
       result.value = size ? Math.min(received, size) : null;
       result.maximum = size || 1;
-      if (size) result.metric = Math.min(100, Math.floor(received / size * 100)) + "% · " + result.metric;
+      if (size) result.metric = Math.min(100, Math.floor(received * 100 / size)) + "% · " + result.metric;
       if (task.state === "downloading" && finite(task.rate)) result.metric += (result.metric ? " · " : "") + bytes(task.rate) + (bhDownloadProgressText("/с"));
     }
     return result;
@@ -129,10 +130,10 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (!task && !contentJob && !pending && !installingUpdate) return null;
     const catalog = contentJob && job.kind === "catalog-install";
     const result = {
-      title: snapshotPreparation ? bhDownloadProgressText("Подготовка Minecraft") : catalog ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
+      title: snapshotPreparation ? bhDownloadProgressText("Подготовка Minecraft") : (catalog || job?.kind === "local-dependencies") ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
       message: contentJob ? job.message || (bhDownloadProgressText("Установка файлов…")) : pending?.message || "",
       metric: "", summary: "", value: null, maximum: 1,
-      details: catalog ? "batch" : "",
+      details: "",
       cancel: null,
     };
     if (task) {
@@ -143,7 +144,7 @@ function bhDownloadProgressHtml(parts, ...values) {
       if (total) {
         result.maximum = total;
         result.value = Math.min(received, total);
-        result.metric = Math.min(100, Math.floor(received / total * 100)) + "% · " + result.metric;
+        result.metric = Math.min(100, Math.floor(received * 100 / total)) + "% · " + result.metric;
       }
       if (task.state === "downloading" && finite(task.rate)) result.metric += (result.metric ? " · " : "") + bytes(task.rate) + (bhDownloadProgressText("/с"));
       if (tasks.length > 1) result.summary = (bhDownloadProgressText("Активных загрузок: ")) + tasks.length;
@@ -200,15 +201,64 @@ function bhDownloadProgressHtml(parts, ...values) {
       try { panel.showPopover(); } catch { panel.removeAttribute("popover"); }
     }
   }
+  function describeBuild(row) {
+    const failed = !row.busy && !row.ok;
+    const value = Number.isFinite(row.progress) ? Math.min(100, Math.max(0, row.progress)) : null;
+    const message = row.message || bhDownloadProgressText("Подготовка…");
+    return {
+      title: bhDownloadProgressText("Подготовка сборки") + " · " + row.name,
+      message: failed ? message : row.component || message.replace(/ · [0-9]{1,3} ?%$/, ""),
+      metric: "", summary: "", value: failed ? null : value, maximum: 100,
+      paused: failed, failedBuild: failed ? row.id : "",
+    };
+  }
+
+  function selectPage() {
+    // Keep the foreground operation's counters and cancellation separate from
+    // the queue. A selected build follows its ID if an earlier row finishes.
+    const foreground = describe(current);
+    const builds = (current?.builds || []).filter(row => row.busy || !row.ok);
+    if (foreground && pages[0] !== "foreground") selection = "";
+    pages = builds.map(row => row.id);
+    if (foreground) pages.unshift("foreground");
+    pageIndex = pages.indexOf(selection);
+    if (pageIndex < 0) {
+      selection = "";
+      const failure = builds.findIndex(row => !row.busy);
+      pageIndex = foreground || failure < 0 ? 0 : failure;
+    }
+    if (!pages.length) return null;
+    if (foreground && !pageIndex) return foreground;
+    return describeBuild(builds[foreground ? pageIndex - 1 : pageIndex]);
+  }
+
   function paint() {
-    model = describe(current);
+    model = selectPage();
     panel.hidden = !model;
-    if (!model) { relocate(); return; }
-    find("[data-download-title]").textContent = model.title;
-    find("[data-download-message]").textContent = model.message;
+    if (!model) {
+      collapsed = false;
+      panel.removeAttribute("data-drawer-motion");
+      relocate();
+      return;
+    }
+    const toggle = find("[data-download-toggle]");
+    toggle.title = collapsed ? bhDownloadProgressText("Показать загрузки") : bhDownloadProgressText("Скрыть загрузки");
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    panel.setAttribute("data-collapsed", String(collapsed));
+    // Keep the panel measurable during the slide, but remove hidden controls
+    // from keyboard navigation and accessibility immediately on collapse.
+    find("#downloadProgressBody").inert = collapsed;
+    find("[data-download-pages]").hidden = pages.length < 2;
+    find("[data-download-count]").textContent = (pageIndex + 1) + "/" + pages.length;
+    const title = find("[data-download-title]"), message = find("[data-download-message]");
+    title.textContent = title.title = model.title;
+    if (message.textContent !== model.message) message.textContent = model.message;
+    message.title = model.message;
     const percentage = find("[data-download-percent]");
-    if (percentage) percentage.textContent = model.percentage || (model.value === null ? (bhDownloadProgressText("Подготовка…"))
-      : Math.max(0, Math.min(100, Math.floor(model.value / model.maximum * 100))) + "%");
+    percentage.textContent = model.percentage || (model.value === null ? bhDownloadProgressText("Подготовка…")
+      : Math.max(0, Math.min(100, Math.floor(model.value * 100 / model.maximum))) + "%");
+    percentage.hidden = model.value === null && !model.percentage;
     const metric = find("[data-download-metric]"), summary = find("[data-download-summary]");
     metric.textContent = model.metric;
     metric.hidden = !model.metric;
@@ -219,16 +269,25 @@ function bhDownloadProgressHtml(parts, ...values) {
     progress.max = model.maximum;
     if (model.value === null) progress.removeAttribute("value");
     else progress.value = model.value;
-    progress.setAttribute("aria-label", model.value === null ? model.message : model.metric || model.summary);
+    progress.setAttribute("aria-label", model.message || model.title);
+    progress.title = [model.metric, model.summary].filter(Boolean).join(" · ");
     const details = find("[data-download-details]"), cancel = find("[data-download-cancel]");
-    const batchVisible = Boolean(document.querySelector("#dialog[open] .batch-panel"));
-    details.hidden = !model.details || model.details === "batch" && batchVisible;
-    details.textContent = model.detailsLabel || (bhDownloadProgressText("Подробнее"));
+    details.hidden = !model.details;
+    details.textContent = details.title = model.detailsLabel || bhDownloadProgressText("Подробнее");
     cancel.hidden = !model.cancel;
     const key = cancelKey(model.cancel);
     cancel.disabled = Boolean(key && (cancelling === key || requestedCancellations.has(key) || model.cancel.requested));
-    cancel.textContent = cancel.disabled ? (bhDownloadProgressText("Отменяем…")) : model.cancel?.label || (bhDownloadProgressText("Отменить"));
-    find(".download-progress-actions").hidden = details.hidden && cancel.hidden;
+    cancel.textContent = cancel.title = cancel.disabled ? bhDownloadProgressText("Отменяем…") : model.cancel?.label || bhDownloadProgressText("Отменить");
+    const retry = find("[data-download-retry]"), dismiss = find("[data-download-dismiss]");
+    retry.hidden = dismiss.hidden = !model.failedBuild;
+    if (model.failedBuild) {
+      retry.setAttribute("data-build-retry", model.failedBuild);
+      dismiss.setAttribute("data-build-dismiss", model.failedBuild);
+    } else {
+      retry.removeAttribute("data-build-retry");
+      dismiss.removeAttribute("data-build-dismiss");
+    }
+    find(".download-progress-actions").hidden = details.hidden && cancel.hidden && retry.hidden;
     relocate();
   }
   function observe(job) {
@@ -247,9 +306,20 @@ function bhDownloadProgressHtml(parts, ...values) {
   panel.addEventListener("click", async event => {
     const target = event.target.closest("button");
     if (!target || target.disabled || !model) return;
+    if (target.hasAttribute("data-download-toggle")) {
+      panel.setAttribute("data-drawer-motion", "");
+      collapsed = !collapsed;
+      paint();
+      return;
+    }
+    if (target.hasAttribute("data-download-prev") || target.hasAttribute("data-download-next")) {
+      const direction = target.hasAttribute("data-download-next") ? 1 : -1;
+      selection = pages[(pageIndex + direction + pages.length) % pages.length];
+      paint();
+      return;
+    }
     if (target.hasAttribute("data-download-details")) {
-      if (model.details === "batch") window.BatchUI?.open();
-      else if (model.details === "import") importTask?.details?.();
+      if (model.details === "import") importTask?.details?.();
       return;
     }
     if (!target.hasAttribute("data-download-cancel") || !model.cancel) return;
@@ -307,6 +377,6 @@ function bhDownloadProgressHtml(parts, ...values) {
       paint();
       schedulePoll();
     },
-    isActive: () => Boolean(model),
+    isActive: () => Boolean(model && (!model.failedBuild || current?.builds?.some(row => row.busy) || pages[0] === "foreground")),
   };
 })();

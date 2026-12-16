@@ -29,6 +29,64 @@ class GameRunDirectoryTests(unittest.TestCase):
     def prepare(self, slot=1):
         return game_runs.prepare(self.root, self.pid, self.source, slot)
 
+    def test_junction_substitution_paths_match_only_the_expected_drive_and_directory(self):
+        from pathlib import PureWindowsPath
+        expected = PureWindowsPath(r"C:\Игры\instances\abc\saves")
+        for prefix in ("", "\\\\?\\", "\\??\\"):
+            self.assertEqual(PureWindowsPath(game_runs._junction_name(prefix + str(expected))), expected)
+            for other in (r"D:\Игры\instances\abc\saves", r"C:\Игры\instances\def\saves",
+                          r"C:\Игры\instances\abc\saves\..\saves", r"\Игры\instances\abc\saves"):
+                self.assertNotEqual(PureWindowsPath(game_runs._junction_name(prefix + other)), expected)
+        self.assertEqual(game_runs._junction_name(r"\\?\UNC\server\folder\file"), r"\\server\folder\file")
+
+    def test_shared_library_only_links_its_real_saves_and_purge_never_walks_the_link(self):
+        source = self.put(self.source, "saves/one/level.dat", b"one")
+        extra = game_runs.prepare(self.root, self.pid, self.source, 1, share_worlds=True)
+        self.assertTrue(source.samefile(extra / "saves/one/level.dat"))
+        self.put(extra, "saves/two/level.dat", b"two")
+        self.assertEqual((self.source / "saves/two/level.dat").read_bytes(), b"two")
+        self.assertEqual(game_runs.prepare(self.root, self.pid, self.source, 1, share_worlds=True), extra)
+        game_runs.purge_owned(self.root, self.pid)
+        self.assertFalse(extra.exists())
+        self.assertEqual(source.read_bytes(), b"one")
+        self.assertEqual((self.source / "saves/two/level.dat").read_bytes(), b"two")
+
+    def test_shared_saves_survive_archive_restore_and_purge_of_dangling_link(self):
+        self.put(self.source, "saves/one/level.dat", b"keep")
+        extra = game_runs.prepare(self.root, self.pid, self.source, 1, share_worlds=True)
+        archived = self.root / "archive"
+        self.source.rename(archived)
+        self.assertFalse((extra / "saves/one/level.dat").exists())
+        archived.rename(self.source)
+        self.assertEqual((extra / "saves/one/level.dat").read_bytes(), b"keep")
+        self.source.rename(archived)
+        game_runs.purge_owned(self.root, self.pid)
+        self.assertFalse(extra.exists())
+        self.assertEqual((archived / "saves/one/level.dat").read_bytes(), b"keep")
+
+    def test_shared_saves_keep_legacy_worlds_separate_and_reject_foreign_links(self):
+        extra = self.prepare()
+        self.put(extra, "saves/one/level.dat", b"legacy")
+        self.put(self.source, "saves/one/level.dat", b"mine")
+        game_runs.prepare(self.root, self.pid, self.source, 1, share_worlds=True)
+        legacy, = extra.glob("saves-before-sharing-*")
+        self.assertEqual((legacy / "one/level.dat").read_bytes(), b"legacy")
+        self.assertEqual((extra / "saves/one/level.dat").read_bytes(), b"mine")
+        second = self.prepare(2)
+        external = self.root / "external"
+        self.put(external, "world/level.dat", b"protected")
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(external), str(second / "saves"))
+        else:
+            (second / "saves").symlink_to(external, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            game_runs.prepare(self.root, self.pid, self.source, 2, share_worlds=True)
+        with self.assertRaises(ValueError):
+            game_runs.purge_owned(self.root, self.pid)
+        self.assertEqual((external / "world/level.dat").read_bytes(), b"protected")
+        self.assertEqual((extra / "saves/one/level.dat").read_bytes(), b"mine")
+
     def test_original_slot_is_unchanged(self):
         self.put(self.source, "saves/world/level.dat", b"world")
         self.assertEqual(self.prepare(0), self.source)

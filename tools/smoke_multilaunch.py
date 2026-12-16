@@ -47,12 +47,17 @@ shot = Path('screenshots') / ('python-standin-' + token + '.txt')
 for path, value in ((world, 'Python stand-in world ' + token), (shot, 'Python stand-in screenshot ' + token)):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(value, encoding='utf-8')
+world_lock = world.with_name('session.lock').open('a+b')
+if os.name != 'nt':
+    import fcntl
+    fcntl.lockf(world_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 ready.write_text(json.dumps({'pid': os.getpid(), 'cwd': str(Path.cwd().resolve()),
                             'kind': 'python-process-stand-in', 'world': str(world),
                             'screenshot': str(shot)}), encoding='utf-8')
 deadline = time.monotonic() + 120
 while not stop.exists() and time.monotonic() < deadline:
     time.sleep(.02)
+world_lock.close()
 sys.exit(0 if stop.exists() else 97)
 """
 
@@ -325,12 +330,14 @@ def run_scenario(root, *, timeout=60, report=None):
             slot1 = app.store.root / "game-runs" / pid / "slot-1"
             require(first["process"].pid != second["process"].pid, "Two requests reused the same process")
             require(first["folder"] == source and second["folder"] == slot1, "The second process did not get slot 1")
-            require(not (slot1 / "saves" / "canonical-only").exists(), "Additional window copied the original world")
+            require((slot1 / "saves" / "canonical-only" / "level.dat").samefile(canonical_world),
+                    "Additional window did not see the original world or copied it")
             require((slot1 / "config" / "smoke.txt").read_bytes() == (source / "config" / "smoke.txt").read_bytes(), "Build configuration was not copied")
             counts(app, pid, 2)
             require(frame.hides == 1 and frame.restores == 0, "Two live processes changed the parked frame incorrectly")
             mutation_blocked(app, pid, removable)
             world = slot1 / second["receipt"]["world"]
+            require(world.samefile(source / second["receipt"]["world"]), "The second game wrote to a private saves branch")
             screenshot = slot1 / second["receipt"]["screenshot"]
             saved = {world: world.read_bytes(), screenshot: screenshot.read_bytes()}
             before_runs = set(app.launch_runs)

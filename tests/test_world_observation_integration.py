@@ -28,6 +28,7 @@ class WorldObservationApiTests(unittest.TestCase):
             self.enterContext(patch(target, side_effect=AssertionError("No network in observation API fixtures")))
 
     def app(self, channel):
+        self.enterContext(patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True))
         self.enterContext(patch.object(product, "_identity", product.make_identity(channel, BUILD_ID if channel == "development" else "")))
         app = main.App(self.root / channel)
         self.addCleanup(lambda: app.close(timeout=3))

@@ -107,6 +107,7 @@ class Fixture:
         self.root = Path(root).resolve()
         self.case = unittest.TestCase()
         self.apps, self.children, self.workers, self.requests, self.commands = [], [], [], [], []
+        self.case.enterContext(patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True))
         self.case.enterContext(patch.object(product, "_identity", product.make_identity("development", build_id)))
         self.case.enterContext(patch.dict(os.environ, {"LOCALAPPDATA": str(self.root.parent), "XDG_DATA_HOME": str(self.root.parent)}))
         # Native Windows executes the production platform gate and ReplaceFileW.

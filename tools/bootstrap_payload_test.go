@@ -415,3 +415,32 @@ func TestShippedExecutable(t *testing.T) {
 		t.Fatalf("runtime repair: %s %v", fixed, err)
 	}
 }
+
+func TestParallelPreparationKeepsReceiptOrderAndRejectsChangedBytes(t *testing.T) {
+	names, bodies := []string{}, []string{}
+	for i := 0; i < 80; i++ {
+		names = append(names, fmt.Sprintf("runtime/pkg/item-%d", i))
+		bodies = append(bodies, strings.Repeat("x", 80-i))
+	}
+	p := identityPayload(t, names, bodies)
+	h := sha256.New()
+	if _, err := io.Copy(h, io.NewSectionReader(p.data, 0, p.data.Size())); err != nil {
+		t.Fatal(err)
+	}
+	p.digest = fmt.Sprintf("%x", h.Sum(nil))
+	base := t.TempDir()
+	first, err := provision(base, p, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if warm, err := provision(base, p, func(string) {}); err != nil || warm != first {
+		t.Fatalf("parallel receipt unusable: %v", err)
+	}
+	path := filepath.Join(first, filepath.FromSlash(names[37]))
+	if err := os.WriteFile(path, []byte(strings.Repeat("z", len(bodies[37]))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if repaired, err := provision(base, p, func(string) {}); err != nil || repaired == first {
+		t.Fatalf("broken member passed verification: %v", err)
+	}
+}

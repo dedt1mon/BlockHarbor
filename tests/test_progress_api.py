@@ -130,7 +130,7 @@ class ProgressApiTests(unittest.TestCase):
         self.app.store.set("active", second)
         other = self.call()["playActivity"]
         self.assertEqual(other["profileId"], second)
-        self.assertEqual(other["streakDays"], 1)
+        self.assertEqual(other["streakDays"], 0)
         self.assertFalse(other["days"][-1]["played"])
         self.assertTrue(other["days"][-1]["anyPlayed"])
 

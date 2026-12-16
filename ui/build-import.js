@@ -83,7 +83,7 @@ function bhBuildImportHtml(parts, ...values) {
       : data?.state === "cancelled" ? "cancelled"
       : blocked || ctx.error || data?.state === "failed" ? "failed"
       : missing ? "waiting" : "preparing";
-    const message = ctx.error || (ctx.preparing ? (bhBuildImportText("Читаем и проверяем архив…"))
+    const message = ctx.error || (ctx.preparing ? (bhBuildImportText("Загрузка сборки…"))
       : ctx.manualPending ? (bhBuildImportText("Проверяем выбранный файл…"))
       : data?.state === "cancelling" ? (bhBuildImportText("Отменяем импорт…"))
       : ctx.installPending ? (bhBuildImportText("Начинаем установку сборки…"))
@@ -181,6 +181,7 @@ function bhBuildImportHtml(parts, ...values) {
     ctx.host.querySelector("[data-import-message]").textContent = data.message || (active(ctx) ? (bhBuildImportText("Готовим файлы сборки…")) : "");
     const scan = scanPresentation(data.scan);
     const scanBox = ctx.host.querySelector("[data-import-scan]");
+    scanBox.hidden = !data.scan?.blocked && scan.status !== "threat";
     scanBox.dataset.status = scan.status;
     scanBox.querySelector("strong").textContent = scan.title;
     scanBox.querySelector("span").textContent = scan.message;
@@ -256,7 +257,7 @@ function bhBuildImportHtml(parts, ...values) {
       window.DownloadProgressUI?.clearImport(ctx.id);
       // The ordinary job completion uses the same text, allowing the existing
       // notification delivery to deduplicate a fast completion between polls.
-      notice((bhBuildImportText("Сборка «")) + (data.result?.name || data.name || (bhBuildImportText("Сборка"))) + (bhBuildImportText("» импортирована.")) + (data.scan?.message ? " " + data.scan.message : ""));
+      notice((bhBuildImportText("Сборка «")) + (data.result?.name || data.name || (bhBuildImportText("Сборка"))) + (bhBuildImportText("» импортирована.")));
       try { await refresh(); }
       catch (error) { if (alive(ctx)) notice((bhBuildImportText("Сборка создана, но список пока не обновился. ")) + error.message, true); }
       finally {
@@ -267,7 +268,7 @@ function bhBuildImportHtml(parts, ...values) {
       }
     }
   }
-  function schedule(ctx, delay = 1000) {
+  function schedule(ctx, delay = 350) {
     clearTimeout(ctx.timer);
     if (!alive(ctx) || !active(ctx)) return;
     ctx.timer = setTimeout(() => poll(ctx), delay);

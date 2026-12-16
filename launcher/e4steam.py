@@ -18,7 +18,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
-from . import lifecycle
+from . import lifecycle, product
 
 from .modfiles import file_hash as _file_hash
 from .modfiles import file_stamp as _file_stamp
@@ -147,6 +147,15 @@ def release_info(version: str, loader: str):
 def compatibility(version: str, loader: str, *, acknowledged=False):
     """Describe bundled Steam support without downloading or inspecting an instance."""
     supported = support(version, loader)
+    if not supported and product.game_features_enabled():
+        from . import steam_lan
+        if steam_lan.eligible(version, loader):
+            return {**release_info(version, loader), "version": version, "loader": loader,
+                    "supported": True, "reason": "steam-lan", "family": "steam-lan", "runtimeAppId": 480,
+                    "canContinue": True, "acknowledged": acknowledged is True,
+                    "message": "Steam через «Открыть для сети». Проверка на двух ПК ещё не выполнена."}
+        if version not in steam_lan.FALLBACK_VERSIONS:
+            acknowledged = True
     reason = "supported" if supported else "vanilla" if loader == "vanilla" else "unsupported"
     message = (
         "Для этой версии доступен авторский e4steam с автоматической установкой. Проверка игры на двух ПК ещё не выполнена."
@@ -325,6 +334,23 @@ def _obtain(asset, cache, status):
     if _verified(target, asset):
         return target
     title = _TITLES[asset.role]
+    if asset.role == "core" and product.game_features_enabled():
+        from . import builtin_pack
+        raw = builtin_pack.lookup(asset.size, asset.digest, asset.algorithm)
+        if raw is not None:
+            stream = tempfile.NamedTemporaryFile(dir=cache, suffix=".part", delete=False)
+            temp = Path(stream.name)
+            try:
+                with stream:
+                    stream.write(raw)
+                with lifecycle.guard():
+                    os.replace(temp, target)
+                return target
+            finally:
+                temp.unlink(missing_ok=True)
+    if getattr(status, "commit_started", False) is True:
+        raise ValueError(f"После загрузки изменился файл {title}. Повтори подготовку.")
+    preparing = getattr(status, "commit_started", None) is False
     headers = {"User-Agent": f"BlockHarbor/{VERSION}", "Accept": "application/octet-stream"}
     attempts = list(asset.urls)
     reason = "Проверь соединение с сервером загрузки."
@@ -342,14 +368,17 @@ def _obtain(asset, cache, status):
                 dir=cache, suffix=".part", delete=False
             ) as out:
                 tmp = Path(out.name)
-                with lifecycle.response(urlopen(Request(url, headers=headers), timeout=40)) as source:
+                with lifecycle.response(urlopen(Request(url, headers=headers), timeout=9 if preparing else 40)) as source:
                     remaining = asset.size
                     while remaining:
-                        block = source.read(min(256 * 1024, remaining))
+                        block = (source.read1(min(65536, remaining)) if preparing
+                                 else source.read(min(256 * 1024, remaining)))
                         if not block:
                             break
                         out.write(block)
                         remaining -= len(block)
+                        if preparing:
+                            status(f"{title} · {(asset.size - remaining) * 100 // asset.size} %")
                     if remaining:
                         raise EOFError
                     if source.read(1):
@@ -392,7 +421,7 @@ def _obtain(asset, cache, status):
                 tmp.unlink(missing_ok=True)
         # A mirror may already succeed on its first try. Retry the failed
         # endpoint once for a temporary transport error.
-        if retry and number < len(asset.urls):
+        if retry and number < len(asset.urls) and (not preparing or len(asset.urls) == 1):
             attempts.append(url)
     raise ValueError(f"Не удалось получить проверенный {title}. {reason}")
 
@@ -402,7 +431,8 @@ def ensure_if_supported(
 ) -> list[Path]:
     """Steam is optional for Minecraft; actual preparation errors still propagate."""
     if not support(version, loader):
-        status("Для выбранной версии встроенный Steam недоступен. Продолжаем без Steam.")
+        if not product.game_features_enabled():
+            status("Для выбранной версии встроенный Steam недоступен. Продолжаем без Steam.")
         return []
     return ensure(instance_dir, version, loader, status, cache_dir=cache_dir)
 

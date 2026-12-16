@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from launcher import skin_network, skins
+from launcher import product, skin_network, skins
 from launcher.store import Store
 
 
@@ -104,8 +104,12 @@ class SkinNetworkTests(unittest.TestCase):
     def test_vanilla_and_authenticated_names_are_not_published_as_offline_claims(self):
         with (patch.object(skin_network.aliases, "ensure_skin_support") as install,
               patch.object(skin_network, "synchronize") as publish):
-            result = skin_network.prepare_player(self.store, self.instance, "1.21.1", "vanilla", "Player", self.png)
-            self.assertFalse(result["supported"])
+            for channel, supported in (("stable", False), ("development", True)):
+                with patch.object(product, "_identity", product.make_identity(channel, "1" * 40)):
+                    result = skin_network.prepare_player(self.store, self.instance, "1.21.1", "vanilla", "Player", self.png)
+                    self.assertEqual(result["supported"], supported)
+                    self.assertEqual("vanilla" in result, supported)
+                    self.assertFalse(result.get("shared", False))
             install.assert_not_called()
             skin_network.prepare_player(self.store, self.instance, "1.21.1", "neoforge",
                                         "Player", self.png, mode="direct")

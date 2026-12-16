@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import webbrowser
+from contextlib import suppress
 from ctypes import wintypes
 from pathlib import Path
 
@@ -214,6 +215,7 @@ class NativeFrame:
             proc = getattr(user, name)
             proc.restype, proc.argtypes = result, arguments
         self.user = user
+        self.windows_api_ready = True
         self.hwnd = None
         self.pid = 0
         self.frame_property = ""
@@ -473,6 +475,21 @@ class DesktopWindow:
         self.custom_chrome = False
         self._native_helper = False
         self._helper_fallback_used = False
+        self.placement = None
+
+    def track_game(self, process):
+        with self.lock:
+            if self.placement and not self.stopped:
+                with suppress(OSError, ValueError):
+                    self.placement.track(process)
+
+    def open_windows_folder(self, folder):
+        placement = self.placement
+        if placement and not self.stopped:
+            with suppress(OSError, AttributeError):
+                if placement.open_folder(folder):
+                    return
+        os.startfile(str(folder))
 
     def registration_state(self):
         """Observe the frontend handshake without adopting or adjusting an HWND."""
@@ -495,9 +512,11 @@ class DesktopWindow:
 
     def game_started(self):
         with self.lock:
-            if self.stopped:
+            if self.stopped or self.restore_after_game:
                 return
             if self.native and self.url:
+                # Keep the registered frame alive but out of the desktop, Alt+Tab
+                # and the taskbar until the last game started by this window exits.
                 self.restore_after_game = True
                 self.parked = True
                 self.native.hide()
@@ -558,7 +577,11 @@ class DesktopWindow:
                     # Keep the server alive long enough to observe its exit code.
                     return time.monotonic() - self.opened_at > HOST_REGISTRATION_GRACE
             if self.native and self.native.hwnd:
-                return not self.native.alive()
+                alive = self.native.alive()
+                if alive and self.placement:
+                    with suppress(OSError, ValueError):
+                        self.placement.sample(self.parked)
+                return not alive
             if self.host_process is not None:
                 code = self.host_process.poll()
                 # Allow cold browser startup and a dedicated-profile handoff to
@@ -602,11 +625,15 @@ class DesktopWindow:
             self.restore_after_game = False
             if self.closed():
                 return  # Manual X never becomes a fresh window after game exit.
-            # An unregistered frame could not have been hidden. Its first redirect
-            # or title handshake may still be in progress; reuse that same window.
-            if self.parked and self.awaiting_registration and not isinstance(self.native, UnixFrame):
+            # A PID-owned HWND can already be hidden before the page handshake.
+            # Wait only when there is no Windows frame to restore yet.
+            if (self.parked and self.awaiting_registration
+                    and not isinstance(self.native, UnixFrame) and not self.native.hwnd):
                 self.parked = False
                 return
+            if self.placement:
+                with suppress(OSError, ValueError):
+                    self.placement.restore(self.parked)
             self.show(self.url)
 
     def _host_candidates(self):
@@ -763,6 +790,13 @@ class DesktopWindow:
                 self.native.hide()
             else:
                 self.native.constrain(opening=first)
+            if first and getattr(self.native, "windows_api_ready", False) is True:
+                from .windows_placement import Placement, dismiss_splash
+                with suppress(OSError, AttributeError):
+                    dismiss_splash()
+                with suppress(OSError, AttributeError, ValueError):
+                    self.placement = Placement(self.native, self.profile.with_suffix(".monitor.json"))
+                    self.placement.opening()
             return True
 
     def control(self, command, marker):

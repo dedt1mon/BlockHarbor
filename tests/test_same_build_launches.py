@@ -15,6 +15,61 @@ from tools.smoke_multilaunch import OfflineRuntime, attach_frame, counts, launch
 
 
 class SameBuildIntegrationTests(unittest.TestCase):
+    def test_reverse_game_order_then_reopen_peer_keeps_player_and_shared_saves(self):
+        from PIL import Image
+        from launcher import skins
+        with tempfile.TemporaryDirectory() as tmp, OfflineRuntime(Path(tmp) / "children") as runtime:
+            data = Path(tmp).resolve() / "data"
+            first = App(data)
+            peer = App(data)
+            try:
+                pid = first.store.create("Shared", "1.21.1", "vanilla")
+                later = first.store.create("Another", "1.21.1", "vanilla")
+                for app, nick, color, model in ((first, "OwnerA", "green", "classic"), (peer, "OwnerB", "blue", "slim")):
+                    attach_frame(app)
+                    image = skins._encode_png(Image.new("RGBA", (64, 64), color))
+                    app.store.set_many({"active": pid, "nickname": nick, "model": model, "memory": "1024",
+                                        "skinDigest": skins.save_texture(data, image)})
+                a, b = first.skin_path(), peer.skin_path()
+                # The second launcher owns game slot zero. Player identity
+                # must follow the launcher, never the temporary game slot.
+                base = launch(peer, pid, runtime)
+                self.assertEqual(skin_network.prepare_player.call_args.args[4:7], ("OwnerB", b, "slim"))
+                extra = launch(first, pid, runtime)
+                self.assertEqual(skin_network.prepare_player.call_args.args[4:7], ("OwnerA", a, "classic"))
+                self.assertEqual(extra["folder"].name, "slot-1")
+                self.assertTrue((base["folder"] / extra["receipt"]["world"]).samefile(
+                    extra["folder"] / extra["receipt"]["world"]))
+                first.action("select", {"id": later})
+                self.assertEqual(peer.store.get("active"), pid)
+                runtime.stop(base)
+                counts(peer, pid, 1)
+                peer.close(timeout=3)
+                peer = App(data)
+                attach_frame(peer)
+                self.assertEqual((peer.store.get("nickname"), peer.skin_path()), ("OwnerB", b))
+                self.assertEqual((first.store.get("nickname"), first.skin_path()), ("OwnerA", a))
+                # The remaining process still owns a lock in the shared
+                # world tree. Never unlock its world to reopen Minecraft.
+                with self.assertRaises(ValueError):
+                    game_runs.require_idle_files(base["folder"])
+                again = launch(peer, pid, runtime)
+                self.assertEqual(skin_network.prepare_player.call_args.args[4:7], ("OwnerB", b, "slim"))
+                self.assertEqual(again["folder"].name, "slot-2")
+                self.assertTrue((again["folder"] / "saves").samefile(base["folder"] / "saves"))
+                with self.assertRaises(ValueError):
+                    game_runs.require_idle_files(base["folder"])
+                self.assertIsNone(extra["process"].poll())
+                counts(peer, pid, 2)
+                runtime.stop(extra)
+                counts(first, pid, 1)
+                runtime.stop(again)
+                counts(peer, pid, 0)
+                self.assertEqual(launch(peer, pid, runtime)["folder"], base["folder"])
+            finally:
+                peer.close(timeout=3)
+                first.close(timeout=3)
+
     def test_offline_standin_honours_the_final_callback_before_spawning(self):
         with tempfile.TemporaryDirectory() as tmp, OfflineRuntime(Path(tmp) / "children") as runtime:
             before_start = Mock(side_effect=ValueError("Privacy change could not be applied"))
@@ -51,7 +106,7 @@ class SameBuildIntegrationTests(unittest.TestCase):
                 patch.object(main, "sys", windows), patch.object(main, "platform", machine), \
                 patch.object(execution_lifecycle, "begin", side_effect=AssertionError("A Python stand-in must not prepare a JVM")) as factory, \
                 patch.object(TcpRooms, "register", side_effect=AssertionError("No fabricated Minecraft world observer")) as observer:
-            self.assertIs(product.room_features_enabled(), True)
+            self.assertIs(product.room_features_enabled(), False)
             # Windows TEMP can use an 8.3 alias. Use the same canonical parent
             # as run_scenario, leaving the data directory itself checked.
             root = Path(tmp).resolve(strict=True)
@@ -69,9 +124,9 @@ class SameBuildIntegrationTests(unittest.TestCase):
             factory.assert_not_called()
             observer.assert_not_called()
         self.assertTrue(report["ok"], report)
-        self.assertEqual((report["buildProfile"], report["buildId"], report["roomFeaturesEnabled"]), (profile, build, True))
+        self.assertEqual((report["buildProfile"], report["buildId"], report["roomFeaturesEnabled"]), (profile, build, False))
         self.assertEqual((report["preparedLaunches"], report["captureRechecks"]), (6, 6))
-        self.assertEqual((report["jvmFactoryRequests"], report["worldObserverRequests"]), (6, 6))
+        self.assertEqual((report["jvmFactoryRequests"], report["worldObserverRequests"]), (6, 0))
         self.assertEqual(report["networkDeniedAttempts"], 0)
         self.assertEqual(report["phases"][1]["observedCounts"], [2, 1, 0])
         self.assertEqual(report["phases"][2]["observedCounts"], [2, 3, 2, 1, 0])

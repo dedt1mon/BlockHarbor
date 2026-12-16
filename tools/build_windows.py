@@ -266,6 +266,11 @@ def main():
         write_metadata(stage, identity)
         build_native_window(args.go, cache, stage, identity=identity)
         prepare_neoforge_bundle(cache, stage)
+        # A release must contain the entire verified startup cache exactly once.
+        if (PROJECT / "bundled/e4steam/builtins-v1.bin").exists():
+            raise ValueError("Remove the duplicate locally generated component archive")
+        import build_builtin_pack
+        build_builtin_pack.stage_offline(PROJECT / "packaging/offline", stage)
         # Keep valid upstream signatures. Sign otherwise unsigned PE runtime
         # components before they become bytes inside the verified ZIP payload.
         if signer.inline:

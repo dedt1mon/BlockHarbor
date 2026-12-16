@@ -61,6 +61,28 @@ class TcpWorldLaunchTests(unittest.TestCase):
     def rolled_back(self):
         self.assertEqual({path.name for path in self.lease.directory.iterdir()}, {"owner.json"})
 
+    def test_second_slot_shared_saves_preserve_vanilla_bridge_binding(self):
+        from launcher import game_runs
+        source = self.store / "instances" / ("a" * 32)
+        private = source / "saves" / "Private World" / "level.dat"
+        private.parent.mkdir(parents=True)
+        private.write_bytes(b"private test world")
+        folder = game_runs.prepare(self.store, "a" * 32, source, 1, share_worlds=True)
+        self.lease = execution_lifecycle.begin(self.store, profile_id="a" * 32, run_id="d" * 32,
+                                               session="c" * 24, owner=sessions.process_identity(os.getpid()), slot=1)
+
+        def command(frozen):
+            value = self.command(frozen)
+            value[value.index("--gameDir") + 1] = str(folder)
+            return value
+
+        revision = self.prepare(command)
+        revision.verify()
+        self.assertEqual(revision.tcp_world_plan.info["slot"], 1)
+        self.assertEqual(revision.tcp_world_plan.info["runId"], "d" * 32)
+        self.assertTrue((folder / "saves/Private World/level.dat").samefile(private))
+        self.assertNotIn("Private World", revision._raw.decode())
+
     def test_retains_classpath_and_adapter_with_normal_identity_untouched(self):
         revision = self.prepare()
         self.assertIsInstance(revision, execution_revision.PreparedRevision)

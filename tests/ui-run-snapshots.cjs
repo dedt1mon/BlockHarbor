@@ -200,10 +200,9 @@ test("panel and dialog require both the Development product and the M1a state", 
   assert.equal(h.run("runSnapshotsPanel()"), "");
   h.state.runSnapshots.phase = "M1a";
   const html = h.run("friendsView()");
-  assert.ok(html.indexOf('class="panel run-snapshots"') < html.indexOf('class="friends-panels"'));
-  assert.match(html, /Проверка состава запуска/);
-  assert.match(html, /Development/);
-  assert.match(html, /Пригласить друга/);
+  assert.match(html, /friends-panels/);
+  assert.doesNotMatch(html, /run-snapshots|Проверка состава запуска|Development/);
+  assert.match(h.run("runSnapshotsPanel()"), /Проверка состава запуска/);
 });
 
 test("cards show all capture states and exact runtime while excluding local identities and paths", () => {

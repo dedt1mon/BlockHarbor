@@ -20,7 +20,7 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
   padding: 0 4px 12px 0;
 }
 .pack-dialog .pack-filters,.pack-dialog .pack-search,.pack-dialog .pack-status,.pack-dialog .pack-page-host { flex: none; }
-.pack-dialog .pack-release,.pack-dialog .pack-preview { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pack-dialog .pack-preview { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .pack-dialog .pack-back { flex: none; align-self: flex-start; margin: 0 0 15px; }
 .pack-search { display: flex; gap: 10px; align-items: stretch; }
 .pack-search > .field,.pack-search > .btn { margin: 0; min-height: 44px; }
@@ -33,9 +33,6 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
 .pack-results { min-height: 250px; }
 .pack-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
 .pack-card { min-width: 0; display: flex; flex-direction: column; padding: 17px; border: 1px solid var(--line); border-radius: var(--surface-radius); background: var(--card); }
-.pack-card h3 { margin: 0 0 5px; font-size: 16px; overflow-wrap: anywhere; }
-.pack-card-top { display: flex; gap: 13px; align-items: center; }
-.pack-card-top > div { min-width: 0; }
 .pack-art { position: relative; flex: 0 0 48px; height: 48px; border-radius: 11px; overflow: hidden; display: grid; place-items: center; background: var(--bg); color: var(--lime); }
 .pack-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--card2); }
 .pack-card > p { font-size: 13px; color: var(--muted); line-height: 1.6; flex: 1; overflow-wrap: anywhere; }
@@ -52,7 +49,7 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
 .pack-pagination > :empty + div { margin-top: 0; }
 @media(max-height:560px) { .pack-pagination { padding-top: 18px; } }
 @media(max-width:480px) { .pack-pager { gap: 8px; } }
-.pack-release label,.pack-preview > label { display: grid; gap: 8px; margin: 18px 0; }
+.pack-preview > label { display: grid; gap: 8px; margin: 18px 0; }
 .pack-preview .tags { margin: 16px 0; }
 .pack-optional { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 .pack-optional label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
@@ -169,12 +166,11 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
 
 /* The grid label gap owns spacing; the field itself adds no second margin. */
 .pack-filters label > .field,
-.pack-release label > .field,
 .pack-preview > label > .field,
 .community-publish > label > .field,
 .community-publish .field-group label > .field { margin-top: 0; }
 .pack-filters > *, .community-publish > *, .community-publish .field-group > *,
-.pack-card-top > div, .pack-card-footer > .meta { min-width: 0; }
+.pack-card-footer > .meta { min-width: 0; }
 .pack-card-footer { flex-wrap: wrap; }
 .pack-card-footer > .meta { overflow-wrap: anywhere; }
 .pack-search { gap: var(--space-3); }
@@ -190,19 +186,37 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
 .pack-source-results[aria-busy="true"]:empty,
 .community-results .pack-grid[aria-busy="true"]:empty { min-height: 150px; }
 .pack-card > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-@media (max-height: 560px) {
+@media (max-height: 560px), (max-width: 760px) and (max-height: 650px), (max-width: 480px) {
   dialog:has(.pack-dialog) #dialogBody { overflow: auto; scrollbar-gutter: stable; }
   .pack-dialog { height: auto; min-height: 100%; }
   .pack-dialog .pack-hub { display: block; }
   .pack-dialog .pack-results { overflow-y: auto; max-height: 40dvh; min-height: 160px; }
 }
 
-/* Release selection grows with its content; only the catalog keeps a fixed list viewport. */
-dialog:has(.pack-dialog[data-pack-view="releases"]) #dialogBody { flex: 0 1 auto; overflow-y: auto; scrollbar-gutter: stable; }
-.pack-dialog[data-pack-view="releases"] { height: auto; min-height: 0; }
-.pack-dialog[data-pack-view="releases"] .pack-release { flex: none; overflow: visible; }
-.pack-release > h3 { margin-top: 0; overflow-wrap: anywhere; }
-.pack-release > p { overflow-wrap: anywhere; }
+/* Keep the community grid separate. Modpacks share the add-on catalog's
+   inline versions and row geometry, with one disclosure button per pack. */
+.pack-grid.pack-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pack-list .pack-card { display: grid; padding: 14px; }
+.pack-list .pack-art { width: 48px; }
+.pack-list .catalog-copy strong { display: block; }
+.pack-list .catalog-split > [data-pack-project] { padding-inline-end: 0; gap: 12px; }
+.pack-list [data-pack-project] > span {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 34px;
+  border-inline-start: 1px solid #15262142;
+}
+.pack-list [data-pack-project][aria-expanded="true"] i { transform: rotate(180deg); }
+.pack-list .pack-card:has([aria-expanded="false"]) .catalog-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+}
+.pack-list .pack-release { min-width: 0; overscroll-behavior-y: auto; }
+.pack-list .pack-release .pack-status { margin-block: 4px; }
+@media (max-width: 660px) {
+  .pack-list .pack-card { padding: 10px; }
+}
 @media (max-width: 480px) {
   .pack-pager { gap: 8px; }
   .pack-pager > .btn { padding-inline: 10px; }

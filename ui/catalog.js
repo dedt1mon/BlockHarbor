@@ -6,6 +6,59 @@ function bhCatalogHtml(parts, ...values) {
 }
 
 
+// Presentation only. Never reuse installation decisions, remote files or consent.
+// Session-only keys include the actual build, installed content and every filter.
+const browsePages = new Map();
+function readBrowsePage(key, fetchPage, signal) {
+  const prior = browsePages.get(key);
+  if (prior && prior.until > Date.now() && !prior.signal?.aborted) return prior.promise;
+  if (browsePages.size >= 24) browsePages.delete(browsePages.keys().next().value);
+  const entry = {until: Date.now() + 30000, signal};
+  function expire() {
+    if (browsePages.get(key) === entry) browsePages.delete(key);
+  }
+  entry.promise = fetchPage().then(data => {
+    if (!Array.isArray(data?.hits) || data.partial || data.primaryUnavailable || signal?.aborted) expire();
+    else {
+      entry.signal = null;
+      entry.until = Date.now() + 90000;
+    }
+    return data;
+  }, error => { expire(); throw error; });
+  browsePages.set(key, entry);
+  return entry.promise;
+}
+function addonPage(profile, category, query, signal) {
+  const files = state.contents?.[category] || [];
+  const key = JSON.stringify([String(query), profile.version, profile.loader, document.documentElement.lang,
+    files.map(file => [file.name, file.size, file.modified, file.enabled, file.sha256])]);
+  return readBrowsePage(key, () => api("/api/catalog/search?" + query, {signal}), signal);
+}
+let warmBrowseTimer;
+function prepareBrowsePage() {
+  clearTimeout(warmBrowseTimer);
+  const button = document.querySelector('#view [data-act="openCatalog"], #view [data-act="packCatalog"]');
+  if (!button || button.disabled) return;
+  const start = () => {
+    if (!button.isConnected || document.querySelector("#dialog")?.open || state.job?.busy) return;
+    if (button.dataset.act === "packCatalog") {
+      window.PackHubUI?.warmPage?.();
+      return;
+    }
+    const p = active(), category = kind;
+    if (!p || p.loader === "bta" || (category === "mods" && p.loader === "vanilla") ||
+        !["mods", "shaderpacks", "resourcepacks"].includes(category)) return;
+    const preset = catalogPreferences.get(p.id + "/" + category)?.preset || {filters: "{}"};
+    const query = new URLSearchParams({id:p.id, kind:category, q:"", offset:0, ...preset, source:"all"});
+    addonPage(p, category, query).catch(() => {});
+  };
+  // Start the active tab immediately on mount. Do not fetch every category or
+  // issue any requests on the home, profile, friends and error screens.
+  button.addEventListener("pointerenter", start, {once:true});
+  button.addEventListener("focus", start, {once:true});
+  warmBrowseTimer = setTimeout(start, 0);
+}
+
 function openModrinth(profile, category) {
   const dialog = $("#dialog");
   const [categoryLabel, categoryIcon] = kinds[category];
@@ -34,10 +87,7 @@ function openModrinth(profile, category) {
           </div>
         </div>
         <section id="catalogFilterPanel" class="catalog-filter-panel" aria-label="Фильтры" hidden></section>
-        <section class="catalog-detail" aria-label="Версии проекта" hidden></section>
-        <section class="catalog-cart catalog-detail" aria-label="Выбранные дополнения" hidden></section>
       </div>
-      <div class="catalog-cart-footer" hidden><button type="button" class="btn main" data-cart-open></button></div>
       <div class="catalog-feedback"><span role="status"></span>
         <button type="button" class="linkbtn" data-catalog-retry hidden>Повторить</button>
       </div>
@@ -46,8 +96,6 @@ function openModrinth(profile, category) {
   const catalog = dialog.querySelector(".catalog");
   const find = (selector) => catalog.querySelector(selector);
   const browse = find(".catalog-browse");
-  const detail = find(".catalog-detail");
-  const compatibility = releaseCompatibility(dialog, detail, profile, category);
   const input = find("input");
   const pages = find(".catalog-pages");
   const pager = find(".catalog-pager");
@@ -56,9 +104,15 @@ function openModrinth(profile, category) {
   const retry = find("[data-catalog-retry]");
   const headerActions = dialog.querySelector("#dialogHeaderActions");
   const cart = new Map();
-  const cartPanel = find(".catalog-cart");
-  const cartFooter = find(".catalog-cart-footer");
-  let cartRequest = null, checkedItems = null, checkedToken = "";
+  const installSelected = document.createElement("button");
+  installSelected.type = "button";
+  installSelected.className = "btn main";
+  installSelected.dataset.installSelection = "";
+  installSelected.setAttribute("aria-live", "polite");
+  installSelected.setAttribute("aria-atomic", "true");
+  const releases = new Map();
+  const versionRequests = new AbortController();
+  let expanded = null, submitting = false, upcoming = null;
   find(".catalog-context").textContent = [
     profile.name,
     loaders[profile.loader],
@@ -74,14 +128,11 @@ function openModrinth(profile, category) {
   input.focus();
   const number = ({format: value => (globalThis.BlockHarborI18n ? globalThis.BlockHarborI18n.number(value) : new Intl.NumberFormat("ru-RU").format(value))});
   const history = new Map();
-  const selection = new Map();
   let page = null,
     targetPage = null,
-    project = null;
-  let releases = [],
     controller = null,
     retryAction = null;
-  let debounce, busyTimer, openedFrom;
+  let debounce;
   const filters = setupCatalogFilters(
     catalog,
     profile,
@@ -94,16 +145,6 @@ function openModrinth(profile, category) {
     () => search(),
   );
 
-  function setCatalogView(view, actions = "") {
-    if (!catalog.isConnected) return;
-    const changed = catalog.dataset.catalogView !== view;
-    catalog.dataset.catalogView = view;
-    dialog.classList.toggle("dialog-content-sized", view === "detail" || view === "cart");
-    if (changed) $("#dialogBody").scrollTop = 0;
-    headerActions.innerHTML = actions;
-    headerActions.hidden = !actions;
-  }
-
   function clearStatus() {
     status.classList.remove("catalog-error");
     status.textContent = "";
@@ -112,7 +153,7 @@ function openModrinth(profile, category) {
   }
   function cancel() {
     clearTimeout(debounce);
-    clearTimeout(busyTimer);
+    collapseVersions();
     controller?.abort();
     controller = null;
     targetPage = null;
@@ -120,21 +161,21 @@ function openModrinth(profile, category) {
   }
   whenDialogClosed(dialog, catalog, () => {
     cancel();
-    cartRequest?.abort();
+    versionRequests.abort();
+    upcoming?.controller.abort();
     dialog.removeEventListener("click", onCatalogClick);
+    // A queued close must not clear the header of another dialog.
+    if (installSelected.parentElement === headerActions) {
+      installSelected.remove();
+      headerActions.hidden = true;
+    }
   });
 
-  async function request(endpoint, params, message, repeat) {
+  async function request(params, repeat) {
     const current = new AbortController();
     controller = current;
     output.setAttribute("aria-busy", "true");
     clearStatus();
-    // Cached/fast responses should never flash a temporary loading message.
-    if (!page) status.textContent = message;
-    else
-      busyTimer = setTimeout(() => {
-        status.textContent = message;
-      }, 250);
     const active = () =>
       controller === current && dialog.open && catalog.isConnected;
     try {
@@ -143,9 +184,7 @@ function openModrinth(profile, category) {
         kind: category,
         ...params,
       });
-      const data = await api("/api/catalog/" + endpoint + "?" + query, {
-        signal: current.signal,
-      });
+      const data = await addonPage(profile, category, query, current.signal);
       if (active()) {
         clearStatus();
         return data;
@@ -159,7 +198,6 @@ function openModrinth(profile, category) {
       }
     } finally {
       if (controller === current) {
-        clearTimeout(busyTimer);
         controller = null;
         targetPage = null;
         output.removeAttribute("aria-busy");
@@ -177,6 +215,7 @@ function openModrinth(profile, category) {
       if (!src.startsWith("https://cdn.modrinth.com/")) continue;
       const img = new Image();
       img.alt = "";
+      img.loading = "lazy";
       img.width = 48;
       img.height = 48;
       img.decoding = "async";
@@ -204,29 +243,42 @@ function openModrinth(profile, category) {
     // Several sources may report the same canonical project. Preserve the first
     // trusted result and its source; a card must never appear twice on one page.
     const projectIds = new Set();
-    data = {...data, hits: data.hits.filter(item => !projectIds.has(item.id) && projectIds.add(item.id))};
+    data = {...data, hits: data.hits.filter(item => !projectIds.has(item.id) && projectIds.add(item.id))
+      .map(item => ({...item}))};
     const list = document.createElement("ul");
     list.className = "catalog-results";
     list.setAttribute("aria-label", categoryLabel);
-    list.innerHTML =
-      data.hits
-        .map(
-          (item) => (bhCatalogHtml)`
-      <li class="catalog-choice" data-installed="${Boolean(item.installed)}"><button type="button" class="btn catalog-mark" data-mark="${esc(item.id)}" aria-label="${item.installed ? (bhCatalogText("Уже установлено: ")) : (bhCatalogText("Выбрать "))}${esc(item.title)}" aria-pressed="false" ${item.installed ? (bhCatalogText('disabled title="Уже установлено в этой сборке"')) : ""}>${ic(item.installed ? "check" : "plus")}</button><button type="button" class="catalog-result" data-project="${esc(item.id)}">
-        ${icon(item)}
-        <span class="catalog-copy"><strong>${esc(item.title)}</strong>
-          <span class="catalog-description">${esc(item.description)}</span>
+    list.innerHTML = data.hits.map((item, index) => {
+      const description = globalThis.PackHubUI?.description?.(item, category) || item.description || "";
+      const id = esc(item.id), name = esc(item.title);
+      return (bhCatalogHtml)`
+      <li class="catalog-choice" data-installed="${Boolean(item.installed)}">
+        <div class="catalog-result" data-project="${id}">
+          ${icon(item)}
+          <div class="catalog-copy"><strong dir="auto">${name}</strong>
+            <span class="catalog-description" dir="auto">${esc(description)}</span>
+            <small>${bhCatalogText("Скачиваний")} ${number.format(item.downloads || 0)}</small>
+          </div>
+        </div>
+        <div class="catalog-row-actions">
           <span class="catalog-installed" ${item.installed ? "" : "hidden"}>${ic("check")}Установлено</span>
-          <small>${[esc(item.author), esc(item.sourceTitle || ""), item.downloads ? (bhCatalogText("Скачиваний ")) + number.format(item.downloads) : ""].filter(Boolean).join(" · ")}</small>
-        </span><span class="catalog-next" aria-hidden="true">${ic("arrow")}</span>
-      </button></li>`,
-        )
-        .join("") ||
+          <div class="catalog-split" ${item.installed ? "hidden" : ""}>
+            <button type="button" class="btn main" data-install-project="${id}" aria-label="${bhCatalogText("Установить")} ${name}">${bhCatalogText("Установить")}</button>
+            <button type="button" class="btn main" data-versions="${id}" aria-controls="catalogReleases${index}" aria-expanded="false" title="${bhCatalogText("Выбрать выпуск")}" aria-label="${bhCatalogText("Выбрать выпуск")} · ${name}">${ic("down")}</button>
+          </div>
+          <button type="button" class="btn catalog-mark" data-mark="${id}" aria-pressed="false" ${item.installed ? "hidden disabled" : ""}>${ic("plus")}</button>
+        </div>
+        <div class="catalog-versions" id="catalogReleases${index}" hidden></div>
+      </li>`;
+    }).join("") ||
       (data.totalIsEstimate && data.offset + data.limit < data.total
         ? (bhCatalogText('<li class="empty">На этой странице нет дополнений с подтверждённой совместимостью. Проверь следующую страницу или измени фильтры.</li>'))
         : (bhCatalogText('<li class="empty">Дополнений с подтверждённой совместимостью не найдено. Измени запрос или фильтры.</li>')));
     loadIcons(list);
-    return { query, data, preset, list, scroll: 0 };
+    list.addEventListener("scroll", () => {
+      if (list.scrollTop > 0 && list.scrollTop + list.clientHeight * 2 >= list.scrollHeight) prefetchNext();
+    }, {passive:true});
+    return { query, data, preset, list, scroll: 0, until: Date.now() + 90000 };
   }
   function updatePager() {
     if (!page) return;
@@ -250,6 +302,17 @@ function openModrinth(profile, category) {
     count.title = estimated ? (bhCatalogHtml)`Предварительное количество результатов. На этой странице подтверждено: ${number.format(hits.length)}.` : "";
     if (count.textContent !== range) count.textContent = range;
   }
+  async function localizePage(entry) {
+    // Translation is local and optional. Process one row at a time, yielding
+    // on every result so a search or navigation can stop the queue immediately.
+    const translate = globalThis.PackHubUI?.localizeDescription;
+    if (!translate || !globalThis.Translator?.availability) return;
+    const elements = entry.list.querySelectorAll(".catalog-description");
+    for (const [index, item] of entry.data.hits.entries()) {
+      if (page !== entry || !dialog.open || !entry.list.isConnected) break;
+      await translate(elements[index], item);
+    }
+  }
   function showPage(entry, navigationButton) {
     const focusWasInList =
       page !== entry && page?.list.contains(document.activeElement);
@@ -258,7 +321,9 @@ function openModrinth(profile, category) {
       page = entry;
       pages.replaceChildren(page.list);
       page.list.scrollTop = page.scroll;
+      localizePage(entry).catch(() => {});
     }
+    for (const item of entry.data.hits) if (item.installed) cart.delete(item.id);
     renderCartControls();
     if (entry.data.partial) status.textContent = entry.data.message;
     updatePager();
@@ -268,6 +333,23 @@ function openModrinth(profile, category) {
       });
     }
   }
+  function prefetchNext() {
+    if (!page || controller || upcoming || browse.hidden || !catalog.isConnected || !dialog.open ||
+        input.value.trim() !== page.query || state.job?.busy) return;
+    const {offset, limit, total} = page.data;
+    const next = offset + limit;
+    if (!(limit > 0 && next < total)) return;
+    const params = new URLSearchParams({id:profile.id, kind:category, q:page.query, offset:next,
+      ...page.preset, source:"all"});
+    const pending = {controller:new AbortController(), key:String(params)};
+    upcoming = pending;
+    addonPage(profile, category, params, pending.controller.signal).catch(() => {}).finally(() => {
+      if (upcoming === pending) upcoming = null;
+    });
+  }
+  const nextButton = pager.querySelector("[data-page=next]");
+  nextButton.addEventListener("pointerenter", prefetchNext);
+  nextButton.addEventListener("focus", prefetchNext);
   async function search(
     query = input.value.trim(),
     offset = 0,
@@ -276,198 +358,182 @@ function openModrinth(profile, category) {
   ) {
     cancel();
     clearStatus();
-    const key = JSON.stringify([query, offset, preset.filters]);
-    if (history.has(key)) {
+    const params = { q: query, offset, ...preset, source: "all" };
+    if (upcoming && upcoming.key !== String(new URLSearchParams({id:profile.id, kind:category, ...params}))) {
+      upcoming.controller.abort();
+      upcoming = null;
+    }
+    const key = JSON.stringify([query, offset, preset.filters, preset.sort]);
+    if (history.get(key)?.until > Date.now()) {
       showPage(history.get(key), navigationButton);
       return;
     }
     targetPage = { query, offset, preset };
     updatePager();
     const data = await request(
-      "search",
-      { q: query, offset, ...preset, source: "all" },
-      (bhCatalogText("Ищем совместимые дополнения…")),
+      params,
       () => search(query, offset, navigationButton, preset),
     );
     if (!data) return;
     const entry = makePage(query, data, preset);
     // Keep previously visited lists (including decoded icons and scroll position) in this dialog.
     if (history.size >= 20) history.delete(history.keys().next().value);
-    history.set(key, entry);
+    if (!data.partial && !data.primaryUnavailable) history.set(key, entry);
     showPage(entry, navigationButton);
   }
 
-  function updateVersion() {
-    const chosen = releases.find(
-      (v) => v.id === detail.querySelector("select")?.value,
-    );
-    if (!chosen) return;
-    selection.set(project.id, chosen.id);
-    const date = new Date(chosen.published);
-    const type = { release: (bhCatalogText("Релиз")), beta: (bhCatalogText("Бета")), alpha: (bhCatalogText("Альфа")) }[
-      chosen.type
-    ];
-    find(".catalog-file").textContent = [
-      chosen.filename,
-      chosen.renderers?.join(" / "),
-      fmt(chosen.size),
-      type,
-      Number.isNaN(date.valueOf()) ? "" : date.toLocaleDateString(globalThis.BlockHarborI18n?.locale || "ru-RU"),
-    ]
-      .filter(Boolean)
-      .join("  ·  ");
-    const add = headerActions.querySelector("[data-cart-add]");
-    add.disabled = Boolean(project.installed);
-    add.innerHTML = project.installed ? ic("check") + (bhCatalogText("Установлено"))
-      : cart.get(project.id)?.version === chosen.id ? (bhCatalogText("Убрать из выбранного")) : (bhCatalogText("Добавить в выбранное"));
-    compatibility.check(project, chosen);
+  function collapseVersions() {
+    if (!expanded) return;
+    expanded.panel.hidden = true;
+    expanded.panel.replaceChildren();
+    expanded.button.setAttribute("aria-expanded", "false");
+    expanded = null;
   }
-  async function versions(item, button) {
-    cancel();
-    updatePager();
-    input.value = page.query;
-    const data = await request(
-      "versions",
-      { project: item.id, source: item.source || "all" },
-      (bhCatalogText("Загружаем совместимые версии…")),
-      () => versions(item, button),
-    );
-    if (!data) return;
-    project = item;
-    releases = data.versions;
-    project.installed = Boolean(project.installed || releases.some(version => version.installed));
-    project.installedVersion ||= releases.find(version => version.installed)?.id || "";
-    if (project.installed) cart.delete(project.id);
-    for (const entry of history.values()) {
-      const hit = entry.data.hits.find(row => row.id === project.id);
-      if (hit) Object.assign(hit, {installed: project.installed, installedVersion: project.installedVersion});
-    }
-    openedFrom = button;
-    page.list
-      .querySelector('[aria-current="true"]')
-      ?.removeAttribute("aria-current");
-    openedFrom.setAttribute("aria-current", "true");
-    page.scroll = page.list.scrollTop;
-    detail.innerHTML =
-      `
-      <div class="catalog-project">${icon(item)}
-        <div><h3 class="catalog-title">${esc(item.title)}</h3>
-          <p class="catalog-description">${esc(item.description)}</p></div>
-      </div>` +
-      (releases.length
-        ? (bhCatalogHtml)`
-      <label>Совместимая версия<select class="field" id="catalogVersion">${releases
-        .map(
-          (v) =>
-            `<option value="${esc(v.id)}">${esc(v.name || v.number)}${v.installed ? (bhCatalogText(" · установлено")) : ""}</option>`,
-        )
-        .join("")}</select></label>
-      <p class="catalog-file"></p><div class="compatibility-report" aria-live="polite"></div>`
-        : (bhCatalogText('<p class="empty">У проекта нет доступных файлов для этой версии игры и загрузчика.</p>')));
-    setCatalogView("detail", (bhCatalogHtml)`<button type="button" class="btn" data-catalog-back>${ic("back")}К каталогу</button>` +
-      (releases.length ? (bhCatalogHtml)`<button type="button" class="btn" data-cart-add>Добавить в выбранное</button><button type="button" class="btn main" data-install-project disabled>Установить с зависимостями</button>` : ""));
-    loadIcons(detail);
-    const select = detail.querySelector("select");
-    const preferred = selection.get(item.id) || item.installedVersion || item.recommendedVersion;
-    if (select && releases.some((v) => v.id === preferred)) select.value = preferred;
-    updateVersion();
-    browse.hidden = true;
-    detail.hidden = false;
-    detail.scrollTop = 0;
+  function versionsFor(item) {
+    if (item.versionsComplete && item.versions?.length) return Promise.resolve(item.versions);
+    const key = JSON.stringify([item.id, item.source]);
+    const prior = releases.get(key);
+    if (prior?.until > Date.now()) return prior.promise;
+    if (releases.size >= 24) releases.delete(releases.keys().next().value);
+    const query = new URLSearchParams({id:profile.id, kind:category, project:item.id, source:item.source || "all"});
+    const record = {until: Date.now() + 60000};
+    record.promise = api("/api/catalog/versions?" + query, {signal:versionRequests.signal})
+      .then(data => data.versions || [])
+      .catch(error => {
+        if (releases.get(key) === record) releases.delete(key);
+        throw error;
+      });
+    releases.set(key, record);
+    return record.promise;
+  }
+  function showReleases(panel, item, versions) {
+    const labels = {release:bhCatalogText("Релиз"),beta:bhCatalogText("Бета"),alpha:bhCatalogText("Альфа")};
+    const existing = new Set([...panel.querySelectorAll("[data-install-project]")].map(b => b.dataset.version));
+    if (!existing.size) panel.replaceChildren();
+    const rows = versions.filter(v => !existing.has(v.id));
+    if (!rows.length) return;
+    panel.insertAdjacentHTML("beforeend", rows.map(v => {
+      const name = esc(v.name || v.number || v.id);
+      const info = [v.name && v.number && !v.name.includes(v.number) ? v.number : "",
+        labels[v.type], v.size ? fmt(v.size) : ""].filter(Boolean).join(" · ");
+      return `<div class="catalog-release">
+        <button type="button" class="catalog-version" data-install-project="${esc(item.id)}" data-version="${esc(v.id)}">
+          <span><strong dir="auto">${name}</strong><small>${esc(info)}</small></span><span>${bhCatalogText("Установить")}</span>
+        </button>
+        <button type="button" class="btn catalog-mark" data-mark-version="${esc(item.id)}" data-version="${esc(v.id)}">${ic("plus")}</button>
+      </div>`;
+    }).join(""));
     renderCartControls();
-    (select || headerActions.querySelector("[data-catalog-back]")).focus({ preventScroll: true });
+  }
+  async function toggleVersions(item, button, focus) {
+    const active = expanded?.button === button;
+    collapseVersions();
+    if (active || item.installed) return;
+    const panel = button.closest(".catalog-choice").querySelector(".catalog-versions");
+    const opened = {button, panel};
+    expanded = opened;
+    button.setAttribute("aria-expanded", "true");
+    panel.hidden = false;
+    panel.textContent = bhCatalogText("Загружаем совместимые версии…");
+    const current = () => expanded === opened && panel.isConnected && dialog.open;
+    // Search already verified the first releases. Render these immediately,
+    // appending the remaining ones without replacing focused controls.
+    const preview = !item.versionsComplete && item.versions?.length;
+    if (preview) {
+      showReleases(panel, item, item.versions);
+      panel.scrollIntoView({block:"nearest"});
+      if (focus) panel.querySelector("button")?.focus({preventScroll:true});
+    }
+    try {
+      const versions = await versionsFor(item);
+      if (!current()) return;
+      if (versions.some(v => v.installed)) {
+        // A release can be installed from another window between discovery and selection.
+        item.installed = true;
+        cart.delete(item.id);
+        history.clear();
+        browsePages.clear();
+        collapseVersions();
+        renderCartControls();
+        return;
+      }
+      if (!versions.length) {
+        panel.textContent = bhCatalogText("У проекта нет доступных файлов для этой версии игры и загрузчика.");
+        return;
+      }
+      showReleases(panel, item, versions);
+      if (focus && document.activeElement === button) panel.querySelector("button")?.focus({preventScroll:true});
+    } catch (error) {
+      if (current()) {
+        if (preview) panel.append(document.createTextNode(error.message));
+        else panel.textContent = error.message;
+      }
+    } finally {
+      if (current() && !preview) panel.scrollIntoView({block:"nearest"});
+    }
   }
   function renderCartControls() {
-    cartFooter.hidden = !cart.size || !cartPanel.hidden;
-    find("[data-cart-open]").textContent = (bhCatalogText("К установке (")) + cart.size + ")";
+    if (!dialog.open || !catalog.isConnected) return;
+    if (cart.size) {
+      const text = bhCatalogText("Установить выбранное") + " (" + number.format(cart.size) + ")";
+      if (installSelected.textContent !== text) installSelected.textContent = text;
+      if (!installSelected.isConnected) headerActions.append(installSelected);
+      installSelected.disabled = submitting;
+    } else installSelected.remove();
+    headerActions.hidden = !cart.size;
     for (const button of pages.querySelectorAll("[data-mark]")) {
       const item = page?.data.hits.find(row => row.id === button.dataset.mark);
       const installed = Boolean(item?.installed);
       const selected = !installed && cart.has(button.dataset.mark);
+      button.hidden = installed;
       button.disabled = installed;
-      button.title = installed ? (bhCatalogText("Уже установлено в этой сборке")) : "";
-      button.setAttribute("aria-label", (installed ? (bhCatalogText("Уже установлено: ")) : selected ? (bhCatalogText("Убрать из выбранного: ")) : (bhCatalogText("Выбрать "))) + (item?.title || (bhCatalogText("дополнение"))));
+      const label = selected ? bhCatalogText("Убрать из выбранного") : bhCatalogText("Добавить в выбранное");
+      button.title = label;
+      button.setAttribute("aria-label", label + " · " + (item?.title || ""));
       button.setAttribute("aria-pressed", String(selected));
-      button.innerHTML = ic(installed || selected ? "check" : "plus");
+      button.innerHTML = ic(selected ? "check" : "plus");
       const row = button.closest(".catalog-choice");
       row.dataset.installed = String(installed);
       row.querySelector(".catalog-installed").hidden = !installed;
+      row.querySelector(".catalog-split").hidden = installed;
+    }
+    for (const button of pages.querySelectorAll("[data-mark-version]")) {
+      const selected = cart.get(button.dataset.markVersion)?.version === button.dataset.version;
+      button.setAttribute("aria-pressed", String(selected));
+      const label = selected ? bhCatalogText("Убрать из выбранного") : bhCatalogText("Добавить в выбранное");
+      button.setAttribute("aria-label", label + " · " + button.previousElementSibling.querySelector("strong").textContent);
+      button.innerHTML = ic(selected ? "check" : "plus");
     }
   }
-  function selectItem(item, version = null) {
+  function selection(item, version = null) {
+    // An automatic choice stays unpinned so the resolver may fall back to a
+    // different compatible release. An explicit choice is always authoritative.
+    return {project:item.id, kind:category, version, source:item.source || "all", title:item.title};
+  }
+  function toggleSelection(item, version) {
     if (item.installed) return;
-    if (!cart.has(item.id) && cart.size >= 32) {
-      notice((bhCatalogText("За один раз можно выбрать до 32 дополнений.")), true);
-      return;
-    }
-    const chosenSource = item.source || "all";
-    cart.set(item.id, {project: item.id, kind: category, version: version || item.recommendedVersion || null, source: chosenSource, title: item.title});
-  }
-  function leaveCart() {
-    cartRequest?.abort();
-    cartRequest = null;
-    cartPanel.hidden = true;
-    browse.hidden = false;
-    setCatalogView("browse");
+    if (cart.has(item.id) && (!version || cart.get(item.id).version === version)) {
+      cart.delete(item.id);
+    } else if (!cart.has(item.id) && cart.size >= 32) {
+      notice(bhCatalogText("За один раз можно выбрать до 32 дополнений."), true);
+    } else cart.set(item.id, selection(item, version));
     renderCartControls();
-    (cart.size ? find("[data-cart-open]") : input).focus({preventScroll: true});
   }
-  async function previewCart() {
-    cancel();
-    clearStatus();
-    compatibility.cancel();
-    cartRequest?.abort();
-    if (!cart.size) { leaveCart(); return; }
-    const current = new AbortController();
-    cartRequest = current;
-    checkedItems = null;
-    checkedToken = "";
-    browse.hidden = true;
-    detail.hidden = true;
-    find("#catalogFilterPanel").hidden = true;
-    find("[data-catalog-filters]").setAttribute("aria-expanded", "false");
-    cartPanel.hidden = false;
-    setCatalogView("cart");
-    renderCartControls();
-    const items = [...cart.values()].map(({title, ...item}) => item);
-    cartPanel.innerHTML = (bhCatalogHtml)`<button type="button" class="linkbtn" data-cart-back>${ic("back")} К результатам</button>
-      <h3>К установке (${items.length})</h3>
-      <ul class="catalog-cart-items">${[...cart.values()].map(item => (bhCatalogHtml)`<li><span>${esc(item.title)}</span><button type="button" class="linkbtn" data-cart-remove="${esc(item.project)}" aria-label="Убрать ${esc(item.title)}">Убрать</button></li>`).join("")}</ul>
-      <div class="compatibility-report" role="status">Проверяем выбранные выпуски и общие зависимости…</div>
-      <div class="dialog-actions"><button type="button" class="btn main" data-cart-install disabled>Установить выбранное</button></div>`;
-    const area = cartPanel.querySelector(".compatibility-report");
-    const install = cartPanel.querySelector("[data-cart-install]");
-    cartPanel.querySelector("[data-cart-back]").focus({preventScroll:true});
-    const active = () => current === cartRequest && dialog.open && area.isConnected;
+  async function install(list, single = false) {
+    if (submitting || !list.length) return;
+    submitting = true;
+    const controls = [installSelected, ...catalog.querySelectorAll("button:enabled")];
+    controls.forEach(button => button.disabled = true);
     try {
-      const result = await api("/api/catalog/check", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:profile.id, items}), signal:current.signal});
-      if (!active()) return;
-      for (const row of result.selected || []) {
-        const item = [...cartPanel.querySelectorAll("[data-cart-remove]")].find(el => el.dataset.cartRemove === row.project);
-        if (item) {
-          const label = item.previousElementSibling;
-          label.textContent = [cart.get(row.project).title, row.version, row.installed ? (bhCatalogText("уже в сборке")) : ""].filter(Boolean).join(" · ");
-          if (row.error) {
-            const error = document.createElement("span");
-            error.className = "catalog-selection-error";
-            error.textContent = row.error;
-            label.append(error);
-          }
-        }
-      }
-      area.innerHTML = compatibilitySummary(result);
-      const available = Array.isArray(result.items) ? result.items : [];
-      const normalized = new Map(available.map(item => [item.project, item]));
-      // Keep every selected object observable in the job, including a failed
-      // preview. The installer rechecks each independent group safely.
-      checkedItems = items.map(item => ({...item, ...(normalized.get(item.project) || {})}));
-      const partial = available.length < items.length;
-      checkedToken = partial ? "" : result.reviewToken || "";
-      install.disabled = result.blocked || !available.length;
-      install.textContent = result.blocked ? (bhCatalogText("Установка недоступна")) : checkedToken ? (bhCatalogText("Установить с предупреждением")) : partial ? (bhCatalogText("Установить доступные (")) + available.length + ")" : (bhCatalogText("Установить выбранное"));
+      const items = list.map(({title, ...item}) => item);
+      await runJob("installModrinth", {id:profile.id, ...(single ? items[0] : {items})}, {origin:catalog});
+      browsePages.clear();
     } catch (error) {
-      if (!active()) return;
-      area.innerHTML = (bhCatalogHtml)`<p class="compat-error">${esc(error.message)}</p><button class="linkbtn" type="button" data-cart-retry>Повторить проверку</button>`;
+      notice(error.message, true);
+    } finally {
+      submitting = false;
+      controls.forEach(button => button.disabled = false);
+      if (catalog.isConnected) updatePager();
     }
   }
   find("form").addEventListener("submit", (e) => {
@@ -483,59 +549,35 @@ function openModrinth(profile, category) {
     cancel();
     clearStatus();
     updatePager();
-    debounce = setTimeout(() => search(), 280);
+    debounce = setTimeout(() => search(), 145);
   });
-  detail.addEventListener("change", (e) => {
-    if (e.target.id === "catalogVersion") updateVersion();
+  catalog.addEventListener("keydown", event => {
+    if (event.key === "Escape" && expanded) {
+      event.preventDefault();
+      event.stopPropagation();
+      expanded.button.focus({preventScroll:true});
+      collapseVersions();
+    }
   });
   async function onCatalogClick(e) {
-    if (!catalog.isConnected) return;
+    if (!dialog.open || !catalog.isConnected || submitting) return;
     const el = e.target.closest("button");
-    if (!el || (!catalog.contains(el) && !headerActions.contains(el)) || el.disabled || el.getAttribute("aria-disabled") === "true")
-      return;
-    if (el.dataset.mark) {
-      const item = page?.data.hits.find(hit => hit.id === el.dataset.mark);
-      if (!item) return;
-      if (cart.has(item.id)) cart.delete(item.id);
-      else selectItem(item);
-      renderCartControls();
+    if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
+    if (el === installSelected) {
+      await install([...cart.values()]);
       return;
     }
-    if (el.hasAttribute("data-cart-add")) {
-      if (project.installed) return;
-      const version = detail.querySelector("select").value;
-      if (cart.get(project.id)?.version === version) cart.delete(project.id);
-      else selectItem(project, version);
-      el.textContent = cart.has(project.id) ? (bhCatalogText("Убрать из выбранного")) : (bhCatalogText("Добавить в выбранное"));
-      renderCartControls();
+    if (!catalog.contains(el)) return;
+    const projectId = el.dataset.installProject || el.dataset.mark || el.dataset.markVersion || el.dataset.versions;
+    if (projectId) {
+      const item = page?.data.hits.find(hit => hit.id === projectId);
+      if (!item || item.installed) return;
+      if (el.dataset.versions) await toggleVersions(item, el, e.detail === 0);
+      else if (el.dataset.installProject) await install([selection(item, el.dataset.version)], true);
+      else toggleSelection(item, el.dataset.version);
       return;
     }
-    if (el.hasAttribute("data-cart-open") || el.hasAttribute("data-cart-retry") || el.dataset.cartRemove) {
-      if (el.dataset.cartRemove) cart.delete(el.dataset.cartRemove);
-      await previewCart();
-      return;
-    }
-    if (el.hasAttribute("data-cart-back")) { leaveCart(); return; }
-    if (el.hasAttribute("data-cart-install") && checkedItems) {
-      el.disabled = true;
-      try {
-        window.BatchUI?.rememberTitles([...cart.values()]);
-        await runJob("installModrinth", {id:profile.id, items:checkedItems, acknowledgement:checkedToken}, {origin: catalog});
-      } catch (error) { el.disabled = false; notice(error.message, true); }
-      return;
-    }
-    if (el.hasAttribute("data-catalog-back")) {
-      compatibility.cancel();
-      detail.hidden = true;
-      browse.hidden = false;
-      setCatalogView("browse");
-      page.list.scrollTop = page.scroll;
-      openedFrom.focus({ preventScroll: true });
-    } else if (el.dataset.project) {
-      filters.restore(page.preset);
-      const item = page.data.hits.find((hit) => hit.id === el.dataset.project);
-      if (item) await versions(item, el);
-    } else if (el.dataset.page) {
+    if (el.dataset.page) {
       filters.restore(page.preset);
       const cursor =
         targetPage?.query === page.query && targetPage.preset === page.preset
@@ -549,23 +591,6 @@ function openModrinth(profile, category) {
       const repeat = retryAction;
       input.focus({ preventScroll: true });
       await repeat();
-    } else if (el.hasAttribute("data-install-project")) {
-      if (project.installed) return;
-      el.disabled = true;
-      try {
-        window.BatchUI?.rememberTitles([{project: project.id, title: project.title}]);
-        await runJob("installModrinth", {
-          id: profile.id,
-          kind: category,
-          project: project.id,
-          version: detail.querySelector("#catalogVersion").value,
-          source: project.source || "all",
-          acknowledgement: el.dataset.acknowledgement || "",
-        }, {origin: catalog});
-      } catch (error) {
-        notice(error.message, true);
-        updateVersion();
-      }
     }
   }
   dialog.addEventListener("click", onCatalogClick);

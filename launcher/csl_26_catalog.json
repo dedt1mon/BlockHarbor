@@ -1,0 +1,9 @@
+{
+  "file": "bundled/execution/blockharbor-csl-26.jar",
+  "size": 3443,
+  "sha256": "3f9770440952f174a0ba54ff6b5ff1d1af3ba8a29c63b2560ab547b00c4c1f64",
+  "sourceSha256": {
+    "java/csl_26/src/blockharbor/csl26/TabOverlayAdapter.java": "26a6fd98e009f9d86afaa123bcd11668b62b0fc2d4899ace78ee22559430abbc",
+    "tools/build_csl_26.py": "e715dd7f2da401227e5acc22f7be25422759f1f65e50ea6368b4a30cb1dfd644"
+  }
+}

@@ -1,10 +1,13 @@
-// Steam-authenticated pregame carrier. It opens no game listener and sends no
-// Steam invitation. Content permission belongs to the parent room protocol.
+// Steam-authenticated carrier. An invitation can only be sent through Steam
+// after a local selection. Accepting one never grants access to a game socket.
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX
 #endif
 #include "wire.hpp"
 #include <steam/steam_api.h>
+#if defined(_WIN32) && !defined(BH_STEAM_ROOM_CONTRACT)
+#include <steam/steam_api_flat.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -13,6 +16,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <set>
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
@@ -55,6 +59,46 @@ static CSteamID steamId(std::uint64_t value) {
     CSteamID result(static_cast<uint64>(value));
     if (!result.IsValid() || !result.BIndividualAccount()) throw std::runtime_error("invalid-peer");
     return result;
+}
+
+// Steam's Windows client uses the MSVC virtual-call ABI. For CSteamID
+// return values that ABI expects a hidden result pointer, whereas MinGW
+// expects an integer in RAX. Cross the DLL boundary as uint64 instead.
+static CSteamID localId() {
+#if defined(_WIN32) && !defined(BH_STEAM_ROOM_CONTRACT)
+    return CSteamID(SteamAPI_ISteamUser_GetSteamID(SteamUser()));
+#else
+    return SteamUser()->GetSteamID();
+#endif
+}
+
+static CSteamID friendAt(int index) {
+#if defined(_WIN32) && !defined(BH_STEAM_ROOM_CONTRACT)
+    return CSteamID(SteamAPI_ISteamFriends_GetFriendByIndex(SteamFriends(), index, k_EFriendFlagImmediate));
+#else
+    return SteamFriends()->GetFriendByIndex(index, k_EFriendFlagImmediate);
+#endif
+}
+
+static bool sendGameInvite(CSteamID id, const char* connect) {
+#if defined(_WIN32) && !defined(BH_STEAM_ROOM_CONTRACT)
+    return SteamAPI_ISteamFriends_InviteUserToGame(SteamFriends(), id.ConvertToUint64(), connect);
+#else
+    return SteamFriends()->InviteUserToGame(id, connect);
+#endif
+}
+
+using bhroom::InvitePrefix;
+static bool releaseVersion(const std::string& version) {
+    if (version.size() < 3 || version.size() > 11 || version.front() == '0') return false;
+    unsigned dots = 0, digits = 0;
+    for (char ch : version) {
+        if (ch == '.') {
+            if (!digits || ++dots > 2) return false;
+            digits = 0;
+        } else if (ch < '0' || ch > '9' || ++digits > 3) return false;
+    }
+    return dots && digits;
 }
 
 #ifdef _WIN32
@@ -113,6 +157,7 @@ class SteamRoom {
     bool initialized_ = false;
     bool callbackFailed_ = false;
     bool contextLost_ = false;
+    CCallback<SteamRoom, GameRichPresenceJoinRequested_t> joinRequested_;
     CCallback<SteamRoom, SteamNetworkingMessagesSessionRequest_t> requested_;
     CCallback<SteamRoom, SteamNetworkingMessagesSessionFailed_t> failed_;
 
@@ -125,7 +170,7 @@ class SteamRoom {
     bool localNow() const {
         return !contextLost_ && SteamUser() && SteamFriends() && SteamUtils() && SteamNetworkingMessages()
             && SteamUser()->BLoggedOn() && SteamUtils()->GetAppID() == bhroom::AppId
-            && SteamUser()->GetSteamID() == self_;
+            && localId() == self_;
     }
     void requireLocal() {
         if (localNow()) return;
@@ -136,6 +181,10 @@ class SteamRoom {
     bool friendNow(CSteamID peer) const {
         return initialized_ && localNow() && peer.IsValid() && peer.BIndividualAccount() && peer != self_
             && SteamFriends()->GetFriendRelationship(peer) == k_EFriendRelationshipFriend;
+    }
+    bool inviteFriend(CSteamID id) const {
+        const auto bits = id.ConvertToUint64();
+        return (bits >> 32) == 0x01100001 && (bits & 0xffffffffu) && friendNow(id);
     }
     Bytes binding(const Peer& peer) const {
         Bytes body;
@@ -172,13 +221,8 @@ class SteamRoom {
         catch (...) { drop(id.ConvertToUint64()); throw; }
         return created.first->second;
     }
-    void authenticated(Peer& peer) {
-        if (peer.generation) return;
-        if (!friendNow(peer.id)) throw std::runtime_error("friend-lost");
-        if (generation_ == std::numeric_limits<std::uint64_t>::max()) throw std::runtime_error("generation-limit");
-        peer.generation = ++generation_; // Emission order, not handshake start order.
-        auto body = binding(peer);
-        const char* name = SteamFriends()->GetFriendPersonaName(peer.id);
+    static void appendPersona(Bytes& body, CSteamID id) {
+        const char* name = SteamFriends()->GetFriendPersonaName(id);
         if (!name || !*name) name = "Steam friend";
         std::size_t length = 0;
         while (name && name[length] && length < 128) ++length;
@@ -187,6 +231,71 @@ class SteamRoom {
             while (length && (static_cast<unsigned char>(name[length]) & 0xc0) == 0x80) --length;
         bhroom::append(body, length, 2);
         if (name) body.insert(body.end(), name, name + length);
+    }
+
+    // The roster is separate from authenticated transport peers. Do not
+    // create a session just to display a friend's name in the local picker.
+    void roster(std::uint32_t request) {
+        constexpr std::size_t limit = 500;
+        static_assert(2 + limit * (8 + 1 + 2 + 128) <= bhroom::MaxIpc - 5);
+        std::vector<CSteamID> online, offline;
+        std::set<std::uint64_t> seen;
+        const int count = std::min(4096, SteamFriends()->GetFriendCount(k_EFriendFlagImmediate));
+        for (int index = 0; index < count && online.size() < limit; ++index) {
+            const auto id = friendAt(index);
+            if (!inviteFriend(id) || !seen.insert(id.ConvertToUint64()).second) continue;
+            auto& group = SteamFriends()->GetFriendPersonaState(id) == k_EPersonaStateOffline ? offline : online;
+            if (group.size() < limit) group.push_back(id);
+        }
+        Bytes rows(2);
+        unsigned total = 0;
+        for (const auto* group : {&online, &offline}) {
+            for (const auto id : *group) {
+                if (total >= limit) break;
+                if (!inviteFriend(id)) continue;
+                bhroom::append(rows, id.ConvertToUint64(), 8);
+                rows.push_back(group == &online ? 1 : 0);
+                appendPersona(rows, id);
+                ++total;
+            }
+        }
+        rows[0] = static_cast<std::uint8_t>(total >> 8);
+        rows[1] = static_cast<std::uint8_t>(total);
+        requireLocal();
+        emit_(135, request, rows);
+    }
+
+    void onJoin(GameRichPresenceJoinRequested_t* event) {
+        try {
+            if (!initialized_ || !inviteFriend(event->m_steamIDFriend)) return;
+            const char* data = event->m_rgchConnect;
+            const char* end = data + sizeof(event->m_rgchConnect);
+            const char* stop = std::find(data, end, '\0');
+            constexpr auto size = sizeof(InvitePrefix) - 1;
+            if (stop == end || static_cast<std::size_t>(stop - data) <= size
+                    || std::memcmp(data, InvitePrefix, size)) return;
+            const std::string version(data + size, stop);
+            if (!releaseVersion(version)) return;
+            const auto id = event->m_steamIDFriend.ConvertToUint64();
+            // Start the ordinary nonce handshake for a friend hidden by game
+            // privacy settings. No arbitrary IP, port, token or auto-join.
+            if (peers_.size() < bhroom::MaxPeers && peers_.find(id) == peers_.end())
+                create(event->m_steamIDFriend);
+            if (!inviteFriend(event->m_steamIDFriend)) return;
+            Bytes body;
+            bhroom::append(body, id, 8);
+            body.insert(body.end(), version.begin(), version.end());
+            emit_(138, 0, body);
+        } catch (...) { callbackFailed_ = true; }
+    }
+
+    void authenticated(Peer& peer) {
+        if (peer.generation) return;
+        if (!friendNow(peer.id)) throw std::runtime_error("friend-lost");
+        if (generation_ == std::numeric_limits<std::uint64_t>::max()) throw std::runtime_error("generation-limit");
+        peer.generation = ++generation_; // Emission order, not handshake start order.
+        auto body = binding(peer);
+        appendPersona(body, peer.id);
         if (!friendNow(peer.id)) throw std::runtime_error("friend-lost");
         emit_(129, 0, body);
     }
@@ -272,7 +381,7 @@ class SteamRoom {
         for (int visited = 0; visited < limit && peers_.size() < bhroom::MaxPeers; ++visited) {
             const auto index = discoveryCursor_ % static_cast<std::size_t>(count);
             discoveryCursor_ = (index + 1) % static_cast<std::size_t>(count);
-            auto id = SteamFriends()->GetFriendByIndex(static_cast<int>(index), k_EFriendFlagImmediate);
+            auto id = friendAt(static_cast<int>(index));
             if (!friendNow(id) || peers_.find(id.ConvertToUint64()) != peers_.end()) continue;
             FriendGameInfo_t game{};
             if (SteamFriends()->GetFriendPersonaState(id) == k_EPersonaStateOffline
@@ -314,7 +423,8 @@ class SteamRoom {
     }
 public:
     explicit SteamRoom(Emit emit, Now now = &Clock::now, Random random = &secureNonce)
-        : emit_(std::move(emit)), now_(now), random_(random), self_(steamId(SteamUser()->GetSteamID().ConvertToUint64())),
+        : emit_(std::move(emit)), now_(now), random_(random), self_(steamId(localId().ConvertToUint64())),
+          joinRequested_(this, &SteamRoom::onJoin),
           requested_(this, &SteamRoom::onRequested), failed_(this, &SteamRoom::onFailed) { requireLocal(); }
 
     bool command(const Bytes& packet) {
@@ -359,6 +469,24 @@ public:
             if (!body.empty()) throw std::runtime_error("stop-size");
             close();
             return false;
+        } else if (kind == 8) {
+            constexpr std::size_t offset = 8;
+            if (!initialized_ || body.size() <= offset || body.size() > offset + 11)
+                throw std::runtime_error("invite-size");
+            const std::string version(body.begin() + offset, body.end());
+            if (!releaseVersion(version)) throw std::runtime_error("invite-version");
+            const auto connect = InvitePrefix + version;
+            const auto id = steamId(bhroom::number(body, 0, 8));
+            const bool accepted = inviteFriend(id)
+                && SteamFriends()->GetFriendPersonaState(id) != k_EPersonaStateOffline
+                && sendGameInvite(id, connect.c_str());
+            requireLocal();
+            Bytes result(body.begin(), body.begin() + 8);
+            result.push_back(accepted ? 1 : 0);
+            emit_(136, request, result);
+        } else if (kind == 7) {
+            if (!initialized_ || !body.empty()) throw std::runtime_error("roster-size");
+            roster(request);
         } else throw std::runtime_error("ipc-kind");
         return true;
     }
@@ -408,11 +536,34 @@ public:
 };
 
 #ifndef BH_STEAM_ROOM_CONTRACT
+#ifdef _WIN32
+// Reserve a private, binary copy of the parent pipe *before* loading
+// Steam's client. Its own CRT and Win32 diagnostics must never be parsed
+// as IPC frames. The launcher supplies NUL for stderr.
+static int outputPipe = -1;
+static bool reserveOutputPipe() {
+    outputPipe = _dup(_fileno(stdout));
+    if (outputPipe < 0 || _setmode(outputPipe, _O_BINARY) < 0) return false;
+    const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(outputPipe));
+    if (!SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0)) return false;
+    if (_dup2(_fileno(stderr), _fileno(stdout)) != 0) return false;
+    return SetStdHandle(STD_OUTPUT_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stdout)))) != 0;
+}
+#endif
 static void emitPipe(std::uint8_t kind, std::uint32_t request, const Bytes& body) {
     auto packet = bhroom::envelope(kind, request, body);
+#ifdef _WIN32
+    std::size_t offset = 0;
+    while (offset < packet.size()) {
+        const int count = _write(outputPipe, packet.data() + offset, static_cast<unsigned>(packet.size() - offset));
+        if (count <= 0) throw std::runtime_error("parent-closed");
+        offset += static_cast<std::size_t>(count);
+    }
+#else
     std::cout.write(reinterpret_cast<const char*>(packet.data()), static_cast<std::streamsize>(packet.size()));
     std::cout.flush();
     if (!std::cout) throw std::runtime_error("parent-closed");
+#endif
 }
 
 static bool readInput(bhroom::InputFrames& frames) {
@@ -438,7 +589,9 @@ static bool readInput(bhroom::InputFrames& frames) {
 static bool checkRuntime() {
     const char* exports[] = {"SteamAPI_InitFlat", "SteamAPI_Shutdown", "SteamAPI_RunCallbacks",
         "SteamAPI_SteamUser_v023", "SteamAPI_SteamFriends_v018", "SteamAPI_SteamUtils_v011",
-        "SteamAPI_SteamNetworkingMessages_SteamAPI_v002"};
+        "SteamAPI_SteamNetworkingMessages_SteamAPI_v002",
+        "SteamAPI_ISteamUser_GetSteamID", "SteamAPI_ISteamFriends_GetFriendByIndex",
+        "SteamAPI_ISteamFriends_InviteUserToGame"};
 #ifdef _WIN32
     auto module = GetModuleHandleW(L"steam_api64.dll");
     if (!module) return false;
@@ -458,8 +611,7 @@ int main(int argc, char** argv) {
     if (argc != 2 || std::strcmp(argv[1], "--room-exchange") != 0) return 64;
 #ifdef _WIN32
     if (GetFileType(GetStdHandle(STD_INPUT_HANDLE)) != FILE_TYPE_PIPE || GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_PIPE) return 64;
-    _setmode(_fileno(stdin), _O_BINARY);
-    _setmode(_fileno(stdout), _O_BINARY);
+    if (_setmode(_fileno(stdin), _O_BINARY) < 0 || !reserveOutputPipe()) return 65;
 #else
     if (isatty(STDIN_FILENO) || isatty(STDOUT_FILENO)) return 64;
     signal(SIGPIPE, SIG_IGN);
@@ -470,7 +622,7 @@ int main(int argc, char** argv) {
     if (!instance) {
         const char* error = "initialization-failed";
         try { emitPipe(255, 0, Bytes(error, error + std::strlen(error))); } catch (...) {}
-        return 69;
+        return 66;
     }
 #endif
     SteamErrMsg message{};
@@ -478,15 +630,18 @@ int main(int argc, char** argv) {
     if (initialized != k_ESteamAPIInitResult_OK) {
         const char* error = initialized == k_ESteamAPIInitResult_NoSteamClient ? "steam-client-not-running" : "initialization-failed";
         emitPipe(255, 0, Bytes(error, error + std::strlen(error)));
-        return 69;
+        return 67;
     }
     int result = 0;
     try {
         const char* problem = nullptr;
         if (!SteamUser() || !SteamFriends() || !SteamUtils() || !SteamNetworkingMessages()) problem = "initialization-failed";
         else if (!SteamUser()->BLoggedOn()) problem = "login-required";
-        else if (SteamUtils()->GetAppID() != bhroom::AppId || !SteamUser()->GetSteamID().IsValid()
-                 || !SteamUser()->GetSteamID().BIndividualAccount()) problem = "integrity-error";
+        else {
+            const auto self = localId();
+            if (SteamUtils()->GetAppID() != bhroom::AppId || !self.IsValid()
+                    || !self.BIndividualAccount()) problem = "integrity-error";
+        }
         if (problem) { emitPipe(255, 0, Bytes(problem, problem + std::strlen(problem))); SteamAPI_Shutdown(); return 69; }
         SteamRoom room(emitPipe);
         bhroom::InputFrames input;

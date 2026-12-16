@@ -126,6 +126,28 @@ def chinese_font_receipt(page, output, stem):
     return script_font_receipt(page, output, stem, "zh-CN")
 
 
+def check_language_picker(page):
+    """The language and profile fields must lay out their arrows identically."""
+    arrows = page.evaluate("""() => ['#mode', '#interfaceLanguage'].map(selector => {
+      const field = document.querySelector(selector), style = getComputedStyle(field);
+      if (style.appearance === 'auto' && matchMedia('(forced-colors: active)').matches)
+        return {native: true};
+      if (style.appearance !== 'base-select')
+        return {background: style.backgroundImage, position: style.backgroundPosition};
+      const icon = getComputedStyle(field, '::picker-icon');
+      return {display: style.display, alignment: style.alignItems, direction: style.direction,
+        clipped: field.scrollWidth > field.clientWidth + 1,
+        size: icon.blockSize, basis: icon.flexBasis, transform: icon.transform};
+    })""")
+    profile, language = arrows
+    assert profile == language, arrows
+    if "background" in language:
+        assert language["background"] != "none", arrows
+    elif "display" in language:
+        assert language["display"] == "flex" and language["alignment"] == "center", arrows
+        assert not language["clipped"], arrows
+
+
 def direction_receipt(page, language):
     """Verify actual mirrored layout and readable identifiers after a live switch."""
     expected = "rtl" if language == "ar" else "ltr"
@@ -212,11 +234,12 @@ def live_changes(browser, output, width, height):
         page.locator('aside [data-view="settings"]').click()
         page.locator("#interfaceLanguage").wait_for()
         assert page.locator("#interfaceLanguage option").evaluate_all("nodes => nodes.map(node => node.value)") == list(LANGUAGES)
+        check_language_picker(page)
         page.locator("#mode").select_option("direct")
         page.locator("#ram").fill("8192")
         page.locator("#clientId").fill("unsaved-local-client-id")
-        page.locator("#skinSharingEnabled").uncheck()
-        wait_for_ui(page, "state.memory === 8192 && state.skinSharingEnabled === false")
+        page.locator("#clientId").press("Tab")
+        wait_for_ui(page, "state.memory === 8192 && state.steamAutoStart === true")
         assert api.general_settings["memory"] == "8192"
         assert api.general_settings["mode"] == "local" and api.general_settings["clientId"] == ""
         assert page.locator('[data-act="saveSettings"]').count() == 0
@@ -235,11 +258,12 @@ def live_changes(browser, output, width, height):
             assert page.locator('aside [data-view="home"]').inner_text().strip() == NAV[language]
             assert page.locator('label[for="interfaceLanguage"]').inner_text() == LANGUAGE_LABEL[language]
             assert page.locator("#interfaceLanguage").input_value() == language
+            check_language_picker(page)
             assert page.locator("#mode").input_value() == "direct"
             assert page.locator("#ram").input_value() == "8192"
             assert page.locator("#clientId").input_value() == "unsaved-local-client-id"
-            assert not page.locator("#skinSharingEnabled").is_checked()
-            assert api.skin_sharing_enabled is False, "A valid independent setting was not autosaved"
+            assert not page.locator("#steamAutoStart, #reducedMotion").count()
+            assert api.steam_auto_start is True, "Changing the language altered automatic startup"
             assert api.general_settings["mode"] == "local", "An incomplete direct login replaced valid persisted settings"
             assert page.locator("#languageSaveStatus").is_hidden()
             assert page.evaluate("state.job.id") == "language-download"
@@ -291,7 +315,7 @@ def live_changes(browser, output, width, height):
         assert second.locator('aside [data-view="home"]').inner_text().strip() == "Home"
         second.locator('aside [data-view="settings"]').click()
         assert second.locator("#ram").input_value() == "8192"
-        assert not second.locator("#skinSharingEnabled").is_checked()
+        assert not second.locator("#steamAutoStart, #reducedMotion").count()
         assert second.locator("#mode").input_value() == "local"
         assert second.locator("#clientId").input_value() == ""
         assert second.locator("#settingsSaveStatus").is_hidden()

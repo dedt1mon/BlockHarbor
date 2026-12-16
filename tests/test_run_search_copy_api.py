@@ -25,6 +25,7 @@ COPY_NAME = "Отдельная копия поиска"
 class SearchCopyApiTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True))
         self.enterContext(patch.object(product, "_identity", product.make_identity("development", BUILD_ID)))
         self.enterContext(patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}))
         for target in ("socket.create_connection", "socket.getaddrinfo", "socket.socket.connect", "socket.socket.connect_ex"):

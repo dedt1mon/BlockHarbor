@@ -416,15 +416,28 @@ class SessionBusy(ValueError):
 
 
 class WindowStore(Store):
-    """Persist defaults while each existing window keeps its selected player/build."""
-    LOCAL = {"active", "nickname", "realName", "mode", "clientId", "skinDigest", "model"}
+    """Keep the selected build local, and the launcher slot's player persistent."""
+    LOCAL = Store.PLAYER_FIELDS | {"active"}
 
-    def __init__(self, root, *, recover=True):
+    def __init__(self, root, *, recover=True, player_slot=1):
+        if type(player_slot) is not int or not 1 <= player_slot <= MAX_RUNS:
+            raise ValueError("Неверный номер окна лаунчера.")
+        self.player_slot = player_slot
         self.local = {}
         self.local_lock = threading.RLock()
         super().__init__(root, recover=recover)
+        if player_slot != 1:
+            # Seed a new window once from the upgraded player's defaults.
+            # No credentials or wardrobe IDs are duplicated. The marker also
+            # preserves fields that were deliberately left empty on first run.
+            marker = "launcherPlayer:" + str(player_slot) + ":initialized"
+            with self.connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("INSERT OR IGNORE INTO settings VALUES (?, '1')", (marker,)).rowcount:
+                    db.executemany("INSERT OR IGNORE INTO settings SELECT ?,value FROM settings WHERE key=?",
+                                   [(self.player_key(key), key) for key in self.PLAYER_FIELDS])
         values = super().settings()
-        self.local = {key: values.get(key) for key in self.LOCAL}
+        self.local = {key: values.get(self.player_key(key)) for key in self.LOCAL}
 
     def remember(self, values):
         with self.local_lock:
@@ -438,7 +451,7 @@ class WindowStore(Store):
         return super().get(key, default)
 
     def settings(self):
-        values = super().settings()
+        values = {k: v for k, v in super().settings().items() if not k.startswith("launcherPlayer:")}
         with self.local_lock:
             for key, value in self.local.items():
                 if value is None:
@@ -448,12 +461,13 @@ class WindowStore(Store):
         return values
 
     def set_many(self, values):
-        super().set_many(values)
+        super().set_many(dict(self.player_items(values)))
         self.remember(values)
 
     def _create(self, db, *args, **kwargs):
         pid = super()._create(db, *args, **kwargs)
-        self.remember({"active": pid})
+        if kwargs.get("activate", True):
+            self.remember({"active": pid})
         return pid
 
     def move_profile(self, pid, *, restore=False):
@@ -819,7 +833,7 @@ class SessionCoordinator:
             finally:
                 self.thread_lock.release()
 
-    def claim(self, pid, *, concurrent=False):
+    def claim(self, pid, *, concurrent=False, share_worlds=False):
         """Reserve one run and its smallest unused workspace slot.
 
         The caller still holds operation() until startup publishes the child
@@ -839,6 +853,11 @@ class SessionCoordinator:
             if len(active) >= MAX_RUNS:
                 raise ValueError("Открыто слишком много окон Minecraft. Закрой неиспользуемые окна.")
             occupied = {run["slot"] for run in matching}
+            if matching and share_worlds:
+                # The remaining games can hold session.lock in the original
+                # saves tree, even after slot zero exited. Leave that workspace
+                # alone until the last run ends, including during preparation.
+                occupied.add(0)
             slot = next((number for number in range(MAX_RUNS) if number not in occupied), None)
             if slot is None:
                 raise ValueError("Открыто слишком много окон Minecraft этой сборки. Закрой неиспользуемые окна.")

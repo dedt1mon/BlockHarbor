@@ -3,8 +3,8 @@ function bhPlayActivityText(literal) { return globalThis.BlockHarborI18n?.source
 function bhPlayActivityHtml(parts, ...values) {
   return globalThis.BlockHarborI18n?.html(parts, ...values) ?? parts.reduce((result, part, index) => result + part + (index < values.length ? values[index] : ""), "");
 }
-/* One calendar square per local date; the backend owns the observed history.
-   This renderer never infers play from an open launcher or a pending launch. */
+/* Total and streak are per-build counters from the launcher. An open
+   window or a pending launch never counts as a played day. */
 ((root, factory) => {
   "use strict";
   const api = factory();
@@ -12,8 +12,6 @@ function bhPlayActivityHtml(parts, ...values) {
   else root.PlayActivityUI = api;
 })(typeof window === "object" ? window : globalThis, () => {
   "use strict";
-  const DAY = 86400000;
-  const WINDOW = 20;
   const colors = [
     { threshold: 100, name: "green", get title() { return (bhPlayActivityText("Зелёное")); } },
     { threshold: 75, name: "purple", get title() { return (bhPlayActivityText("Фиолетовое")); } },
@@ -21,23 +19,10 @@ function bhPlayActivityHtml(parts, ...values) {
     { threshold: 25, name: "red", get title() { return (bhPlayActivityText("Красное")); } },
     { threshold: 10, name: "orange", get title() { return (bhPlayActivityText("Оранжевое")); } },
   ];
-  const dateFormat = ({format: value => (globalThis.BlockHarborI18n ? globalThis.BlockHarborI18n.date(value, {
-    day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
-  }) : new Intl.DateTimeFormat("ru-RU", {
-    day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
-  }).format(value))});
   const numberFormat = ({format: value => (globalThis.BlockHarborI18n ? globalThis.BlockHarborI18n.number(value) : new Intl.NumberFormat("ru-RU").format(value))});
   const escape = value => String(value).replace(/[&<>"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[character]);
-
-  function dateValue(value) {
-    if (typeof value !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)
-        || value.startsWith("0000")) return null;
-    const date = new Date(value + "T12:00:00Z");
-    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
-    return date;
-  }
 
   function dayWord(value) {
     if (globalThis.BlockHarborI18n) return globalThis.BlockHarborI18n.plural(value,
@@ -62,44 +47,37 @@ function bhPlayActivityHtml(parts, ...values) {
   function render(activity) {
     if (!activity || typeof activity !== "object") return "";
     if (activity.available === false) return unavailable();
-    const today = dateValue(activity.today);
     const streak = activity.streakDays;
-    if (!today || !Array.isArray(activity.days) || !Number.isSafeInteger(streak) || streak < 0) return unavailable();
-    const first = today.getTime() - (WINDOW - 1) * DAY;
-    if (new Date(first).getUTCFullYear() < 1) return unavailable();
-    const observed = new Map();
-    for (const row of activity.days) {
-      if (!row || typeof row !== "object") continue;
-      const day = dateValue(row.date);
-      if (!day || day.getTime() < first || day > today) continue;
-      const previous = observed.get(row.date);
-      const played = row.played === true || previous?.played === true;
-      const anyPlayed = played || row.anyPlayed === true || previous?.anyPlayed === true;
-      observed.set(row.date, { played, anyPlayed });
-    }
-    const dates = Array.from({ length: WINDOW }, (_, index) => {
-      // UTC arithmetic formats a pure calendar date without applying another
-      // timezone to the local date already supplied by the launcher.
-      const date = new Date(first + index * DAY);
-      const key = date.toISOString().slice(0, 10);
-      const row = observed.get(key);
-      const played = row?.played === true;
-      const current = key === activity.today;
-      const status = played ? (bhPlayActivityText("играл в этой сборке")) : row?.anyPlayed ? (bhPlayActivityText("играл в другой сборке")) : current ? (bhPlayActivityText("ещё не играл")) : (bhPlayActivityText("не играл"));
-      const label = escape(`${dateFormat.format(date)}${current ? (bhPlayActivityText(" — сегодня")) : ""}: ${status}`);
-      return `<span class="play-activity__day${played ? " is-played" : ""}" role="listitem" data-date="${key}" data-played="${played}" aria-label="${label}" title="${label}"${current ? ' aria-current="date"' : ""}></span>`;
-    }).join("");
+    if (!Number.isSafeInteger(streak) || streak < 0) return unavailable();
     const summary = (bhPlayActivityHtml)`${numberFormat.format(streak)} ${dayWord(streak)} подряд`;
-    const detail = (bhPlayActivityText("Считается игра в любой сборке. Серия сбрасывается после целого дня без игры."));
-    return (bhPlayActivityHtml)`<section class="play-activity" aria-label="Дни в Minecraft"><div class="play-activity__layout"><div class="play-activity__calendar"><div class="play-activity__label">Дни в этой сборке</div><div class="play-activity__days" role="list" aria-label="Последние ${WINDOW} дней в выбранной сборке">${dates}</div></div><div class="play-activity__streak" title="${detail}"><div class="play-activity__label">Серия Minecraft</div><div class="play-activity__count" data-streak="${streak}"><strong aria-label="${escape(summary)}">${numberFormat.format(streak)} <span>${dayWord(streak)} подряд</span></strong>${flame(streak)}</div><span class="play-activity__sr">${detail}</span></div></div></section>`;
+    const count = activity.totalDays;
+    const total = Number.isSafeInteger(count) && count >= 0 ? (bhPlayActivityHtml)`
+      <div class="play-activity__total">
+        <div class="play-activity__label">Всего</div>
+        <strong data-total="${count}">${numberFormat.format(count)}</strong>
+      </div>` : "";
+    const detail = (bhPlayActivityText("Считается игра только в этой сборке. Серия сбрасывается после целого дня без игры."));
+    return (bhPlayActivityHtml)`<section class="play-activity" aria-label="Дни в Minecraft">
+      <div class="play-activity__label play-activity__title">Дни в этой сборке</div>
+      <div class="play-activity__stats">
+        ${total}
+        <div class="play-activity__streak" title="${escape(detail)}">
+          <div class="play-activity__label">Подряд</div>
+          <div class="play-activity__count" data-streak="${streak}">
+            <strong aria-label="${escape(summary)}">${numberFormat.format(streak)}</strong>${flame(streak)}
+          </div>
+          <span class="play-activity__sr">${escape(detail)}</span>
+        </div>
+      </div>
+    </section>`;
   }
 
   function update(activity) {
-    const widget = typeof document === "object" ? document.querySelector(".hero-body > .play-activity") : null;
+    const widget = typeof document === "object" ? document.querySelector(".hero .actions > .play-activity") : null;
     if (!widget) return false;
     const markup = render(activity);
     if (!markup) return false;
-    // Polling replaces only the read-only calendar. It must not reset the
+    // Polling replaces only the read-only counters. It must not reset the
     // hero, its running-game buttons, another page or a settings draft.
     widget.outerHTML = markup;
     return true;

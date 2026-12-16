@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from PIL import Image
 
-from . import lifecycle
+from . import lifecycle, skin_arms
 
 Model = Literal["classic", "slim"]
 _PROFILE = "https://api.minecraftservices.com/minecraft/profile"
@@ -88,6 +88,10 @@ def normalized_skin(source: str | Path | bytes) -> bytes:
     return _encode_png(_load_skin(source))
 
 
+def detect_skin_model(source: str | Path | bytes) -> Model | None:
+    return skin_arms.detect_model(_load_skin(source))
+
+
 def _check_model(model: Model) -> None:
     if model not in ("classic", "slim"):
         raise SkinError("Выберите модель Classic или Slim.")
@@ -102,6 +106,7 @@ def skin_preview(
         raise SkinError("Допустимый масштаб предпросмотра — от 1 до 20.")
     source = _load_skin(path)
     modern = source.height == 64
+    source = skin_arms.prepare(source, model if modern else "classic")
     arm = 3 if model == "slim" and modern else 4
     canvas = Image.new("RGBA", (16, 32))
 
@@ -194,6 +199,7 @@ def upload_skin(path: str | Path, model: Model, access_token: str) -> None:
         raise SkinError(
             "Для старой развёртки 64×32 выберите Classic. Для Slim нужна развёртка 64×64."
         )
+    pixels = skin_arms.prepare(pixels, model)
     boundary = uuid.uuid4().hex
     parts = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="variant"\r\n\r\n{model}\r\n'
@@ -237,7 +243,7 @@ def appearance_skin(source: str | Path | bytes, model: Model) -> bytes:
     pixels = _load_skin(source)
     if model == "slim" and pixels.height == 32:
         raise SkinError("Для скина 64×32 выбери Classic. Модели Slim нужен скин 64×64.")
-    return _encode_png(pixels)
+    return _encode_png(skin_arms.prepare(pixels, model))
 
 
 def _same_texture(root: Path, file: Path, pixels: bytes) -> bool:

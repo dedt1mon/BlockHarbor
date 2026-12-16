@@ -116,8 +116,10 @@ class DevelopmentRuntimeTests(unittest.TestCase):
         page = main.launcher_html(source).decode("utf-8")
         self.assertIn('<body data-build-profile="development">', page)
         self.assertIn("<title>BlockHarbor Development</title>", page)
-        self.assertIn("data-product-name>BlockHarbor Development<", page)
-        self.assertIn("Development " + BUILD_ID[:12], page)
+        self.assertNotIn("data-product-name", page)
+        self.assertIn('name="blockharbor-build" content="' + BUILD_ID + '"', page)
+        self.assertIn('V<span data-app-version>3.0.0</span>', page)
+        self.assertNotIn("Development " + BUILD_ID[:12], page)
         with patch.object(product, "_identity", product.make_identity("stable")):
             self.assertEqual(main.launcher_html(source), source)
 

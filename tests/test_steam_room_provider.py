@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import queue
+import shutil
 import struct
 import subprocess
 import sys
@@ -85,6 +86,8 @@ try:
             if len(body) != 32 or not request: raise ValueError()
             if sys.argv[1] == 'fail':
                 emit(255,request,b'steam-client-not-running'); break
+            out.write(b"[S_API] SteamAPI_Init(): Loaded local 'steamclient64.dll' OK.\r\n")
+            out.write(b"SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561198000000001 [API loaded yes]\n")
             emit(128,request,struct.pack('!BIQ',1,480,76561198000000001))
         elif kind == 2:
             if body or not request: raise ValueError()
@@ -130,6 +133,7 @@ class SteamRoomProviderTests(unittest.TestCase):
 
     def bundle(self):
         bodies = {native._EXECUTABLE: b"controlled executable bytes", native._LIBRARY: b"controlled SDK fixture",
+                  native._OVERLAY: b"controlled overlay fixture",
                   "steam_appid.txt": b"480\n"}
         record = lambda raw: {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
         files = {name: record(raw) for name, raw in bodies.items()}
@@ -161,7 +165,8 @@ class SteamRoomProviderTests(unittest.TestCase):
             self.assertEqual(link.capability(), transport.unavailable())
             self.assertFalse(link.refresh())
             popen.assert_not_called()
-        with mock.patch.object(product, "_identity", product.make_identity("development", "1" * 40)), \
+        with mock.patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True), \
+                mock.patch.object(product, "_identity", product.make_identity("development", "1" * 40)), \
                 mock.patch.object(native, "_supported", return_value=True), \
                 mock.patch.object(native.subprocess, "Popen") as popen:
             link = transport.create_transport()
@@ -339,6 +344,25 @@ class SteamRoomProviderTests(unittest.TestCase):
         value.send(handle, b"allowed-after-credit")
         self.assertEqual(len(attempt.credits), 2)
 
+    def test_tiny_packets_reserve_native_control_slot_per_friend(self):
+        value, attempt, _ = self.attempt()
+        handle = self.up(value, attempt)
+        other = self.up(value, attempt, OTHER, generation=2)
+        for _ in range(7):
+            value.send(handle, b"x")
+        with self.assertRaises(BufferError):
+            value.send(handle, b"later")
+        self.assertEqual(attempt.token, 7)
+        self.assertEqual(attempt.outgoing.qsize(), 7)
+        value.send(other, b"y")
+        value._event(attempt, native._CREDIT, 0, struct.pack("!QQQI", OTHER, 2, 8, 1))
+        with self.assertRaises(BufferError):
+            value.send(handle, b"still busy")
+        value._event(attempt, native._CREDIT, 0, struct.pack("!QQQI", PEER, 1, 1, 1))
+        value.send(handle, b"later")
+        self.assertEqual(attempt.token, 9)
+        self.assertEqual(len(attempt.credits), 7)
+
     def test_refresh_result_requires_exact_outstanding_request(self):
         value, attempt, _ = self.attempt()
         attempt.request = 1
@@ -366,6 +390,63 @@ class SteamRoomProviderTests(unittest.TestCase):
         self.assertEqual(len(receiver.peers), 1)
         value._event(new, native._READY, 1, struct.pack("!BIQ", 1, 480, SELF))
         self.assertTrue(value.capability()["available"])
+        self.assertEqual(value.failure_detail(), "")
+        value._failed(old, "disconnected", "write-error")
+        self.assertEqual(value.failure_detail(), "")
+
+    def test_process_exit_before_ready_is_not_our_termination_code(self):
+        value = self.make_provider()
+        child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read(41); sys.exit(65)"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+        with mock.patch.object(native, "inspect_bundle", return_value=self.root / native._EXECUTABLE), \
+                mock.patch.object(native.subprocess, "Popen", return_value=child):
+            value.start(Receiver())
+        self.assertEqual(value.capability(), native._capability("disconnected"))
+        self.assertEqual(child.poll(), 65)
+        self.assertEqual(value.failure_detail(), "phase=before-ready event=read-eof exit=0x00000041 (pipe-isolation)")
+
+    def test_windows_crash_after_ready_keeps_ntstatus_and_disconnects_peers(self):
+        value, attempt, receiver = self.attempt()
+        handle = self.up(value, attempt)
+        attempt.process.returncode = -1073741819
+        value._read(attempt)
+        self.assertEqual(value.failure_detail(), "phase=after-ready event=read-eof exit=0xC0000005")
+        self.assertEqual(attempt.process.returncode, -1073741819)
+        self.assertEqual(receiver.closed, [(handle, "unavailable")])
+        self.assertEqual(value.capability(), native._capability("disconnected"))
+
+    def test_os_error_exports_only_numeric_codes_and_fixed_labels(self):
+        value = self.make_provider()
+        failure = PermissionError(13, "secret path and account", "/private/location")
+        failure.winerror = 5
+        with mock.patch.object(native, "inspect_bundle", return_value=self.root / native._EXECUTABLE), \
+                mock.patch.object(native.subprocess, "Popen", side_effect=failure):
+            value.start(Receiver())
+        self.assertEqual(value.failure_detail(), "event=process-create winerror=5")
+        with mock.patch.object(native, "inspect_bundle", side_effect=ValueError("private receipt")):
+            value.start(Receiver())
+        self.assertEqual(value.failure_detail(), "event=bundle-verification")
+        for item in (None, 5, {}, "event=process-create winerror=12345678901",
+                     "phase=after-ready event=secret exit=0xC0000005",
+                     "phase=after-ready event=ipc-invalid exit=0xC0000005 (private)",
+                     "event=process-create\nSteam ID: 76561198000000001"):
+            self.assertEqual(native.safe_failure_detail(item), "")
+
+    def test_ipc_corruption_does_not_copy_pipe_payload_to_diagnostics(self):
+        value, attempt, _ = self.attempt()
+        attempt.process.stdout = io.BytesIO(b"bad frame 76561198000000001")
+        value._read(attempt)
+        self.assertEqual(value.failure_detail(), "phase=after-ready event=ipc-invalid exit=running")
+        self.assertEqual(value.capability(), native._capability("integrity-error"))
+
+    @unittest.skipUnless(shutil.which("objdump"), "PE import inspection requires objdump")
+    def test_packaged_windows_carrier_imports_flat_steamid_return_functions(self):
+        # CSteamID by-value returns use incompatible MSVC and MinGW ABIs.
+        # Inspect real PE imports, not the strings used by --check-runtime.
+        exe = Path(__file__).resolve().parents[1] / "bundled/steam-room/windows-x64" / native._EXECUTABLE
+        report = subprocess.check_output(["objdump", "-p", str(exe)], text=True, timeout=15)
+        for name in ("SteamAPI_ISteamUser_GetSteamID", "SteamAPI_ISteamFriends_GetFriendByIndex"):
+            self.assertIn(name, report.split())
 
     def test_owned_process_failure_retry_refresh_and_cleanup(self):
         value = self.make_provider()
@@ -376,6 +457,8 @@ class SteamRoomProviderTests(unittest.TestCase):
         def spawn(args, **kwargs):
             self.assertEqual(args, [str(self.root / native._EXECUTABLE), "--room-exchange"])
             self.assertEqual(kwargs["cwd"], self.root)
+            self.assertEqual(kwargs["env"]["SteamAppId"], "480")
+            self.assertEqual(kwargs["env"]["SteamGameId"], "480")
             self.assertNotIn("shell", kwargs)
             mode = "fail" if not children else "ready"
             child = original_popen([sys.executable, "-u", "-c", CHILD, mode],
@@ -388,8 +471,10 @@ class SteamRoomProviderTests(unittest.TestCase):
                 mock.patch.object(native.subprocess, "Popen", side_effect=spawn):
             self.assertFalse(link.refresh())
             self.assertEqual(link.capability()["reason"], "steam-client-not-running")
+            self.assertEqual(value.failure_detail(), "phase=before-ready event=native-error exit=0x00000000")
             self.assertTrue(link.refresh())
             self.assertTrue(link.capability()["available"])
+            self.assertEqual(value.failure_detail(), "")
             self.assertEqual(link.peers(), ())
             attempt = value._attempt
             deadline = time.monotonic() + 2

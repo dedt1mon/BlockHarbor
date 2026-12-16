@@ -21,6 +21,7 @@ SOURCE_RUN = "a" * 32
 class GuestPreparationApiTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True))
         self.enterContext(patch.object(product, "_identity", product.make_identity("development", BUILD_ID)))
         self.enterContext(patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}))
         self.enterContext(patch.object(run_preparation, "_windows_x64", return_value=True))

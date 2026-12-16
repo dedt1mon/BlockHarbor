@@ -38,6 +38,7 @@ def mod_bytes(marker):
 class RunCaptureLaunchTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(product, "DEVELOPMENT_FRIENDS_ENABLED", True))
         self.enterContext(patch.object(product, "_identity", product.make_identity("development", BUILD_ID)))
         self.enterContext(patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}))
         for target in ("socket.create_connection", "socket.getaddrinfo", "socket.socket.connect", "socket.socket.connect_ex"):
@@ -211,6 +212,8 @@ class RunCaptureLaunchTests(unittest.TestCase):
         self.assertEqual(self.rows(), [])
 
     def privacy_revoked_during_recheck(self, *, corrupt_receiver=False):
+        # Exercise the optional-sharing launch path still used by stable builds.
+        self.enterContext(patch.object(skin_network.privacy, "fixed_shared_skins", return_value=False))
         self.app.store.set("skinSharingEnabled", "1")
         config = skin_network.configure_receiver(self.folder, "FixturePlayer")
         self.privacy.side_effect = self.actual_enforce_privacy

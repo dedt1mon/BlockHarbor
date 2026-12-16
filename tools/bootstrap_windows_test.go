@@ -68,3 +68,24 @@ func TestDevelopmentLogRejectsHardLinksWithoutChangingStableBytes(t *testing.T) 
 		t.Fatal(err)
 	}
 }
+
+func TestSplashIsOnlyForDesktopStarts(t *testing.T) {
+	if !showSplash(nil) || !showSplash([]string{"--profile", "example"}) {
+		t.Fatal("desktop startup has no loading feedback")
+	}
+	for _, arg := range []string{"--no-browser", "--desktop-host", "--prepare-legacy-acceptance", "--help"} {
+		if showSplash([]string{"--data", "example", arg}) {
+			t.Fatal("unexpected startup UI for", arg)
+		}
+	}
+}
+
+func TestSplashUsesTransparentPremultipliedPixels(t *testing.T) {
+	pixels := make([]uint32, 49)
+	pixels[24] = 0xffffff
+	pixels[25] = 0x808080
+	splashText(pixels, 7, 7)
+	if pixels[0] != 0 || pixels[24] != 0xffffffff || pixels[25]&0xffffff != 0x808080 || pixels[25]>>24 < 128 || pixels[31]>>24 == 0 {
+		t.Fatalf("unexpected splash alpha: %v", pixels)
+	}
+}

@@ -251,3 +251,93 @@ test("the notification badge contrasts with the main header independently of sid
     }
   }
 });
+
+test("individual colors follow the theme until pinned, then reset without stale rendering", () => {
+  const values = {};
+  const root = {dataset: {}, style: {
+    setProperty(key, value) { values[key] = value; }, removeProperty(key) { delete values[key]; },
+  }};
+  const baseline = colors.apply({}, root);
+  const detailColors = {sidebar: baseline.details.sidebar, input: "#aabbcc", progress: "#ff8800", divider: "#111111"};
+  const changed = colors.apply({surfaceColor: "#fff", detailColors}, root);
+  assert.equal(changed.details.sidebar, baseline.details.sidebar);
+  assert.equal(changed.details.input, "#aabbcc");
+  assert.notEqual(changed.details.button, baseline.details.button);
+  assert.equal(values["--line"], "#111111");
+  assert.equal(values["--progress-color"], "#ff8800");
+  assert.equal(values["--card"], "#ffffff");
+  colors.apply({detailColors: {}}, root);
+  assert.deepEqual(values, baseline.colors);
+  assert.deepEqual(colors.palette({detailColors: {button: "url(bad)", unknown: "red"}}), baseline);
+});
+
+test("secondary text, sidebar, tab, button and input text use the actual local background", () => {
+  for (const color of ["#000000", "#ffffff", "#777777", "#ee2233", "#00cc77"]) {
+    const detailColors = {sidebar: color, activeTab: color, secondaryText: color,
+      button: color, input: color, scrollbar: color, progress: color};
+    const {colors: c, details} = colors.palette({textColor: color, accentColor: color, detailColors});
+    assert.equal(details.secondaryText, color, "The picked value survives contrast correction");
+    for (const key of ["--sidebar-fill", "--nav-fill", "--regular-button-fill", "--input-fill",
+      "--scrollbar-thumb", "--progress-color"]) assert.equal(c[key], color);
+    for (const [text, fill] of [["--sidebar-muted", "--sidebar-fill"], ["--sidebar-text", "--sidebar-fill"],
+      ["--nav-text", "--nav-fill"], ["--regular-button-text", "--regular-button-fill"],
+      ["--regular-button-text", "--regular-button-hover"], ["--input-text", "--input-fill"],
+      ["--input-muted", "--input-fill"], ["--panel-muted", "--card"], ["--main-muted", "--bg"]]) {
+      assert.ok(colors.contrast(c[text], c[fill]) >= 4.5, color + " " + text + " on " + fill);
+    }
+  }
+});
+
+test("editing any single color leaves all other controls and the previous base theme unchanged", () => {
+  const legacy = {themeColor:"#18263b", surfaceColor:"#0a2328", accentColor:"#ee88dd", textColor:"#eeeeee"};
+  const initial = colors.palette(legacy);
+  for (const name of Object.keys(initial.details)) {
+    const detailColors = {[name]: "#e04499"};
+    const changed = colors.palette({...legacy, detailColors});
+    assert.deepEqual(changed.details, {...initial.details, ...detailColors});
+    if (!["mainBackground", "mainText"].includes(name)) assert.equal(changed.colors["--text"], initial.colors["--text"]);
+    for (const token of ["--accent-fill", "--progress-track", "--default-progress", "--default-highlight"]) {
+      assert.equal(changed.colors[token], initial.colors[token], name + ": " + token);
+    }
+    for (const [owner, token] of Object.entries({sidebar: "--sidebar-fill", activeTab: "--nav-fill",
+      mainBackground: "--bg", panel: "--card", primaryButton: "--primary-fill",
+      deleteButton: "--delete-fill", toggle: "--toggle-fill",
+      input: "--input-fill", button: "--regular-button-fill", progress: "--progress-color",
+      divider: "--line", scrollbar: "--scrollbar-thumb", highlight: "--text-highlight"})) {
+      assert.equal(changed.colors[token], owner === name ? "#e04499" : initial.colors[token], token);
+    }
+  }
+});
+
+test("custom surfaces, active tabs and action states stay readable on opposing backgrounds", () => {
+  for (const color of ["#ffffff", "#000000", "#777777", "#e6789a", "#3388cc"]) {
+    for (const background of ["#ffffff", "#000000", "#777777", color]) {
+      const detailColors = {mainText:color, mainBackground:background, panel:color,
+        activeLabel:color, activeTab:background, primaryButton:background, deleteButton:color, toggle:color};
+      const {colors:c} = colors.palette({detailColors});
+      for (const [text, fill] of [["--main-text", "--bg"], ["--panel-text", "--card"], ["--panel-text", "--card2"],
+        ["--active-card-text", "--nav-fill"], ["--active-card-muted", "--nav-fill"],
+        ["--panel-warning-text", "--warning-fill"], ["--panel-danger-text", "--danger-fill"],
+        ["--panel-info-text", "--info-fill"], ["--panel-purple-text", "--purple-fill"],
+        ["--nav-text", "--nav-fill"], ["--primary-ink", "--primary-fill"], ["--primary-ink", "--primary-hover"],
+        ["--delete-ink", "--delete-fill"], ["--delete-ink", "--delete-hover"], ["--toggle-ink", "--toggle-fill"]]) {
+        assert.ok(colors.contrast(c[text], c[fill]) >= 4.5, color + " " + text + " on " + fill);
+      }
+    }
+  }
+});
+
+test("selection colors use contrasting native text and release their override on reset", () => {
+  const values = {};
+  const root = {dataset: {}, style: {
+    setProperty: (name, value) => { values[name] = value; },
+    removeProperty: name => { delete values[name]; },
+  }};
+  for (const highlight of ["#050505", "#ffffff", "#777777", "#ff5400"]) {
+    colors.apply({detailColors: {highlight}}, root);
+    assert.equal(values["--text-highlight"], highlight);
+    assert.ok(colors.contrast(values["--highlight-ink"], highlight) >= 4.5);
+    colors.apply({detailColors: {}}, root);
+    assert.ok(!("--text-highlight" in values) && !("--highlight-ink" in values));
+  }
+});

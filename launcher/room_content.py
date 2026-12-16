@@ -325,7 +325,7 @@ class RoomContent:
             db.execute("UPDATE room_receives SET received_files=?,received_bytes=? WHERE id=? AND phase='receiving'",
                        (count, size, target_id))
 
-    def receive(self, target_id, *, request, status=lambda _message: None):
+    def receive(self, target_id, *, request, status=lambda _message: None, external_hashes=None):
         """Finish one accepted recipe; network authority stays in ``request``.
 
         CAS/local selection is the existing strict M2 selection. Explicit peer
@@ -366,6 +366,8 @@ class RoomContent:
                             kind = "catalog"
                         else:
                             raise ValueError(run_input_sources.UNAVAILABLE)
+                    if kind in {"peer", "catalog"} and external_hashes is not None and entry["sha256"] not in external_hashes:
+                        raise ValueError(run_input_sources.CHANGED)
                     if kind == "local" and donor is None:
                         raise ValueError(run_input_sources.CHANGED)
                     if kind == "peer" and entry["sha256"] not in value["peerContentIds"]:

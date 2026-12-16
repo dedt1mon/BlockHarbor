@@ -10,11 +10,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const trailerMagic = "BlockHarborPKG18"
@@ -316,17 +319,69 @@ func localPath(name string) bool {
 	return name != "" && !strings.ContainsAny(name, "\\:") && filepath.IsLocal(filepath.FromSlash(name)) && filepath.ToSlash(filepath.Clean(filepath.FromSlash(name))) == name && name != "."
 }
 
-func fileDigest(file string) string {
+// Cache verification and extraction touch hundreds of small files. Keep the
+// work bounded, serialise progress and wait for every worker even on failure
+// so that no goroutine races cleanup or publication of a new generation.
+func parallelFiles(count int, visit func(int) error, progress func(int)) error {
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 4 {
+		workers = 4
+	}
+	if workers > count {
+		workers = count
+	}
+	var group sync.WaitGroup
+	var lock sync.Mutex
+	var firstErr error
+	next, finished := 0, 0
+	for w := 0; w < workers; w++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for {
+				lock.Lock()
+				if next == count || firstErr != nil {
+					lock.Unlock()
+					return
+				}
+				i := next
+				next++
+				lock.Unlock()
+				err := visit(i)
+				lock.Lock()
+				if firstErr == nil {
+					firstErr = err
+					if err == nil && progress != nil {
+						finished++
+						progress(finished)
+					}
+				}
+				lock.Unlock()
+			}
+		}()
+	}
+	group.Wait()
+	return firstErr
+}
+
+func verifiedFile(file string, e entry, archiveCRC uint32) bool {
+	info, err := os.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != e.Size {
+		return false
+	}
 	f, err := os.Open(file)
 	if err != nil {
-		return ""
+		return false
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
-		return ""
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(info, actual) {
+		return false
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	h := sha256.New()
+	check := crc32.NewIEEE()
+	n, err := io.Copy(io.MultiWriter(h, check), f)
+	return err == nil && n == e.Size && check.Sum32() == archiveCRC && hex.EncodeToString(h.Sum(nil)) == e.Hash
 }
 
 func cached(root string, p payload) string {
@@ -339,6 +394,9 @@ func cached(root string, p payload) string {
 		return ""
 	}
 	dir := filepath.Join(root, gen)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return ""
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, ".installed.json"))
 	if err != nil {
 		return ""
@@ -354,18 +412,19 @@ func cached(root string, p payload) string {
 	if err != nil || len(archive.File) != len(receipt.Entries) {
 		return ""
 	}
-	for i, e := range receipt.Entries {
+	err = parallelFiles(len(receipt.Entries), func(i int) error {
+		e := receipt.Entries[i]
 		if !localPath(e.Name) || e.Name != archive.File[i].Name || uint64(e.Size) != archive.File[i].UncompressedSize64 {
-			return ""
+			return errors.New("invalid cache receipt")
 		}
 		name := filepath.Join(dir, filepath.FromSlash(e.Name))
-		info, err := os.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != e.Size {
-			return ""
+		if !verifiedFile(name, e, archive.File[i].CRC32) {
+			return errors.New("invalid cached file")
 		}
-		if fileDigest(name) != e.Hash {
-			return ""
-		}
+		return nil
+	}, nil)
+	if err != nil {
+		return ""
 	}
 	return dir
 }
@@ -437,19 +496,25 @@ func provision(base string, p payload, progress func(string)) (string, error) {
 			os.RemoveAll(dir)
 		}
 	}()
-	entries := make([]entry, 0, len(archive.File))
+	entries := make([]entry, len(archive.File))
 	step := -1
-	for i, f := range archive.File {
+	err = parallelFiles(len(archive.File), func(i int) error {
+		f := archive.File[i]
 		e, err := unpackMember(f, dir)
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", f.Name, err)
+			return fmt.Errorf("%s: %w", f.Name, err)
 		}
-		entries = append(entries, e)
-		pct := (i + 1) * 100 / len(archive.File)
+		entries[i] = e
+		return nil
+	}, func(done int) {
+		pct := done * 100 / len(archive.File)
 		if pct/10 != step {
 			step = pct / 10
 			progress(fmt.Sprintf("Подготовка файлов лаунчера · %d%%", pct))
 		}
+	})
+	if err != nil {
+		return "", err
 	}
 	receipt, err := json.Marshal(struct {
 		Package string

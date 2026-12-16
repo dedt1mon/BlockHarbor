@@ -489,7 +489,7 @@ class ExecutionProductBoundaryTests(unittest.TestCase):
     def test_automatic_factory_requires_development_windows_x64_and_reviewed_recipe(self):
         import main
         app = main.App.__new__(main.App)
-        app.run_snapshots = object()
+        app.execution_snapshots = object()
         app.coordinator = Mock()
         prepared = SimpleNamespace(loader="fabric")
         neoforge_runtime = {"minecraft": "1.21.1", "loader": "neoforge",
@@ -505,10 +505,10 @@ class ExecutionProductBoundaryTests(unittest.TestCase):
                         **neoforge_runtime, key: value,
                     })
                     self.assertIsNone(app._execution_factory(unsupported, "b" * 32, "a" * 32, 0))
-            app.run_snapshots = None
+            app.execution_snapshots = None
             self.assertIsNone(app._execution_factory(prepared, "b" * 32, "a" * 32, 0))
             self.assertIsNone(app._execution_factory(neoforge, "b" * 32, "a" * 32, 0))
-            app.run_snapshots = object()
+            app.execution_snapshots = object()
             self.assertIsNone(app._execution_factory(SimpleNamespace(loader="forge"), "b" * 32, "a" * 32, 0))
             with patch.object(main.platform, "machine", return_value="ARM64"):
                 self.assertIsNone(app._execution_factory(prepared, "b" * 32, "a" * 32, 0))

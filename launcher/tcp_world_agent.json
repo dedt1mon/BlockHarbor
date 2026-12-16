@@ -63,7 +63,7 @@
     "launcher/tcp_world_adapter.py": "3ecedd9686637e17ca05e49c7a4eed6772a3cbb5581acf25eee091bdff3c86af",
     "launcher/tcp_world_launch.py": "0889c1d2198536445a084c41845a6cb58cc83ad6e7143ac94ba463a52605fb49",
     "tests/test_tcp_world_adapter.py": "e29ebc0dff0f474e0614e106ee2e780a4a7853a7e2dcde9a3ff09c9b17ca45f5",
-    "tests/test_tcp_world_launch.py": "218776ff66fa98690384e0788ecbce897ef983c04100701516c224786dee02f7",
+    "tests/test_tcp_world_launch.py": "01e100bed2e5ab56efad2a5b2b9d5beb70c029b4285d07f78d0ca17cf4c0d160",
     "tests/test_tcp_world_launch_verifier.py": "fa6e82d06736c1e72892490855abc67c31bb5d5e110983cfb7b54c675192e4c1",
     "tests/test_tcp_world_verifier.py": "03d1fe2388b46e3a4e76bca0565022c8c76f86355015af4225903c4976d65316",
     "tools/build_tcp_world_agent.py": "1184f9cb815974c6b96e8ea40e52b710e4bb6c7ce6e28a0ffe19d1e4f74f8cc3",

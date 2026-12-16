@@ -54,8 +54,8 @@ class CreateBuildTests(unittest.TestCase):
     def result(self, job):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            state = self.app.job_snapshot()
-            if state["id"] == job["job"] and not state["busy"]:
+            state = next(r for r in self.app.builds.snapshot() if r["id"] == job["creation"])
+            if not state["busy"]:
                 return state
             time.sleep(0.01)
         self.fail("Creation job timed out")
@@ -87,15 +87,18 @@ class CreateBuildTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(5))
                 self.assertEqual(store.get("active"), old)
-                with self.assertRaisesRegex(ValueError, "операции"):
-                    self.app.action("create", {**wanted, "loader": "vanilla"})
+                self.app.action("create", {**wanted, "name": "Вторая", "loader": "vanilla"})
+                second = store.get("active")
+                self.assertEqual(store.profile(second)["name"], "Вторая")
             finally:
                 finish.set()
-            self.assertTrue(self.result(job)["ok"])
-        self.assertEqual(len(store.all()), len(prior) + 1)
-        self.assertEqual(store.profile(store.get("active"))["name"], "Остров")
+            created = self.result(job)
+            self.assertTrue(created["ok"])
+        self.assertEqual(len(store.all()), len(prior) + 2)
+        self.assertEqual(store.get("active"), second)
+        self.assertEqual(store.profile(created["profileId"])["name"], "Остров")
         self.assertEqual(
-            (store.folder(store.get("active")) / "mods" / "sample.jar").read_bytes(),
+            (store.folder(created["profileId"]) / "mods" / "sample.jar").read_bytes(),
             b"ready",
         )
 

@@ -168,6 +168,40 @@ def installer_choice_pixels(width, height, bgr, bounds, dpi=96):
     return result
 
 
+def require_installer_footer(buttons, client_left, client_width, dpi):
+    """Check the actual enabled wizard buttons in their visual order."""
+    bounds = [button["bounds"] for button in buttons]
+    assert bounds, "Wizard lost all navigation buttons"
+    margin, gap = (round(value * dpi / 96) for value in (16, 10))
+    assert abs(bounds[0][0] - client_left - margin) <= 1, "Installer footer leaves unused space on the left"
+    assert abs(client_left + client_width - bounds[-1][2] - margin) <= 1, \
+        "Installer footer leaves unused space on the right"
+    widths = [right - left for left, _, right, _ in bounds]
+    assert min(widths) > 0 and max(widths) - min(widths) <= 1, "Installer buttons have unequal widths"
+    for previous, current in zip(bounds, bounds[1:]):
+        assert abs(current[0] - previous[2] - gap) <= 1, "Installer buttons overlap or have an excessive gap"
+
+
+def require_language_layout(evidence):
+    """Verify visible captions, physical button order and full-width native picker."""
+    expected = {
+        "Русский": ("ОК", "Отмена"), "English": ("OK", "Cancel"),
+        "Deutsch": ("OK", "Abbrechen"), "Español": ("Aceptar", "Cancelar"),
+        "Français": ("OK", "Annuler"), "Português Brasileiro": ("OK", "Cancelar"),
+        "Polski": ("OK", "Anuluj"), "中文(简体)": ("确定", "取消"),
+        "日本語": ("OK", "キャンセル"), "العربية": ("موافق", "إلغاء"),
+    }
+    name, dpi = evidence["selected"], evidence["dpi"]
+    ok, cancel = evidence["ok"], evidence["cancel"]
+    assert (ok["text"], cancel["text"]) == expected.get(name), "Language buttons do not match the selected language"
+    first, last = (cancel, ok) if name == "العربية" else (ok, cancel)
+    require_installer_footer([first, last], evidence["clientLeft"], evidence["clientWidth"], dpi)
+    a, b, field = first["bounds"], last["bounds"], evidence["field"]
+    assert a[1::2] == b[1::2] and a[3] > a[1], "Language buttons do not share a single row"
+    assert abs(field[0] - a[0]) <= 1 and abs(field[2] - b[2]) <= 1, "Language picker does not span the dialog"
+    assert field[1] < field[3] <= a[1] - round(10 * dpi / 96) + 1, "Language picker and buttons overlap"
+
+
 def require_installer_rtl(evidence):
     """NSIS mirrors coordinates and sets reading/alignment styles, not LAYOUTRTL."""
     rtl_reading, mirrored = 0x2000, 0x400000
@@ -677,8 +711,10 @@ class Native:
 
         footer = {name: control(self.user.GetDlgItem(window, identifier)) for name, identifier in (("cancel", 2), ("next", 1))}
         back = self.user.GetDlgItem(window, 3)
-        if back and self.user.IsWindowVisible(back):
+        if back and self.user.IsWindowVisible(back) and self.user.IsWindowEnabled(back):
             footer["back"] = control(back)
+        require_installer_footer(list(footer.values()), capture["clientOrigin"][0],
+                                 capture["clientSize"][0], capture["dpi"])
         result = {"windowExStyle": self.user.GetWindowLongPtrW(window, -20),
                   "label": control(label), "footer": footer, "choices": []}
         origin_x, origin_y = max(capture["outer"][0], 0), max(capture["outer"][1], 0)
@@ -1335,7 +1371,8 @@ def choose_installer_language(native, process, timer, output, report, locale, *,
     """Use the real popup and physical keys; preserve pixels before accepting."""
     names = {"ru": "Русский", "ja": "日本語", "ar": "العربية"}
     window = timer.wait(lambda: next((handle for handle in native.windows(process)
-                       if native.text(handle) == "BlockHarbor · Language"), None),
+                       if native.text(handle) in ("BlockHarbor", "BlockHarbor Development")
+                       and any(row["class"] == "ComboBox" for row in native.controls(handle))), None),
                        "Branded language selector did not appear", 25)
     combo = next(row["hwnd"] for row in native.controls(window) if row["class"] == "ComboBox")
     count = native.send(combo, 0x0146)  # CB_GETCOUNT
@@ -1355,6 +1392,32 @@ def choose_installer_language(native, process, timer, output, report, locale, *,
     selected = labels.index(names[locale])
     record = {"count": count, "chosen": locale, "nativeComboBox": True,
               "accessibleStrings": labels, "ownerDrawn": True, "keyboard": {}}
+
+    def language_layout():
+        def bounds(handle):
+            rect = wt.RECT()
+            assert handle and native.user.GetWindowRect(handle, ctypes.byref(rect))
+            return [rect.left, rect.top, rect.right, rect.bottom]
+
+        def button(identifier):
+            handle = native.user.GetDlgItem(window, identifier)
+            assert handle and native.user.IsWindowVisible(handle) and native.user.IsWindowEnabled(handle)
+            caption = ctypes.create_unicode_buffer(128)
+            native.send(handle, 0x000D, len(caption), ctypes.addressof(caption))  # WM_GETTEXT
+            return {"text": caption.value, "bounds": bounds(handle)}
+
+        client, origin = wt.RECT(), wt.POINT(0, 0)
+        assert native.user.GetClientRect(window, ctypes.byref(client))
+        assert native.user.ClientToScreen(window, ctypes.byref(origin))
+        index = native.send(combo, 0x0147)
+        assert index < count, "Language selector opened without a selection"
+        evidence = {"selected": labels[index], "dpi": native.user.GetDpiForWindow(window) or 96,
+                    "clientLeft": origin.x, "clientWidth": client.right, "field": bounds(combo),
+                    "ok": button(1), "cancel": button(2)}
+        require_language_layout(evidence)
+        return evidence
+
+    record["initialLayout"] = language_layout()
 
     def opened():
         native.click(combo)
@@ -1399,6 +1462,7 @@ def choose_installer_language(native, process, timer, output, report, locale, *,
                "Enter did not accept the native dropdown selection", 3)
     if native.user.IsWindow(window):
         assert native.send(combo, 0x0147) == selected, "Closing the popup changed the chosen language"
+        record["confirmedLayout"] = language_layout()
         shot = native.capture(window, output / ("setup-language-" + locale + ".png"))
         report["captures"].append(shot)
         assert shot["palettePixels"]["background"] > 1000 and shot["palettePixels"]["accent"] > 20
@@ -2033,12 +2097,14 @@ def run(args, report):
                         if button and native.user.IsWindowVisible(button):
                             rectangle = wt.RECT()
                             assert native.user.GetWindowRect(button, ctypes.byref(rectangle))
+                            if not native.user.IsWindowEnabled(button):
+                                assert rectangle.left == rectangle.right, "Disabled navigation reserves a footer slot"
+                                continue
                             bounds = [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom]
                             assert bounds[0] >= shot["outer"][0] and bounds[2] <= shot["outer"][2]
                             assert bounds[1] >= shot["outer"][1] and bounds[3] <= shot["outer"][3]
-                            if buttons:
-                                assert bounds[0] - buttons[-1]["bounds"][2] >= max(4, shot["dpi"] * 5 // 96), "Installer footer buttons overlap"
                             buttons.append({"id": control_id, "bounds": bounds})
+                    require_installer_footer(buttons, shot["clientOrigin"][0], shot["clientSize"][0], shot["dpi"])
                     shot["footerButtons"] = buttons
                     assert not any(row["id"] in (1028, 1256, 1035, 1045) for row in native.controls(window)), "Legacy branding or white separator is visible"
                 else:

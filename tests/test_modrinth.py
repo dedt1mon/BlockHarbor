@@ -557,7 +557,7 @@ class ModrinthTests(unittest.TestCase):
             self.install()
         self.assertEqual(list(self.mods.iterdir()), [])
 
-    def test_job_returns_review_request_and_resets_on_next_new_job(self):
+    def test_desktop_manual_release_does_not_log_unconfirmed_advice_as_failure(self):
         import time
 
         from main import App
@@ -587,14 +587,12 @@ class ModrinthTests(unittest.TestCase):
 
         app.action("installModrinth", request)
         job = completed()
-        self.assertFalse(job["ok"])
-        self.assertEqual(job["review"]["request"], request)
-        app.action(
-            "installModrinth", {**request, "acknowledgement": job["review"]["token"]}
-        )
-        second = completed()
-        self.assertTrue(second["ok"], second["message"])
-        self.assertNotIn("review", second)
+        self.assertTrue(job["ok"], job["message"])
+        self.assertNotIn("review", job)
+        from launcher import build_errors
+        history = build_errors.history(self.store, self.pid)
+        self.assertEqual(history["groups"], [])
+        self.assertEqual({f.name for f in self.mods.iterdir()}, {"root.jar", "dep.jar"})
 
     def test_author_named_external_dep_can_be_provided_manually(self):
         self.root["dependencies"].append(

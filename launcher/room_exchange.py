@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from . import lifecycle, room_content, room_transport, room_wire, run_manifest, run_materialize
+from . import friend_worlds, lifecycle, room_content, room_transport, room_wire, run_manifest, run_materialize
 
 
 FORMAT = "BlockHarborRoomExchange/1"
@@ -267,7 +267,8 @@ class _PermittedOutput:
 
 
 class RoomExchange:
-    def __init__(self, store, transport, *, source_resolver, busy=lambda _profile_id: False):
+    def __init__(self, store, transport, *, source_resolver, busy=lambda _profile_id: False, discovery=False):
+        self.worlds = friend_worlds.FriendWorlds() if discovery else None
         self.store, self.transport, self.source_resolver = store, transport, source_resolver
         self.content = room_content.RoomContent(store, busy=busy)
         self._lock = threading.RLock()
@@ -296,6 +297,23 @@ class RoomExchange:
         self._blocked = set()
         self._receives = self.content.records()
         self._public_peers = {row["payload"]["authenticatedPeerId"]: row["payload"]["peerId"] for row in self._receives}
+
+    def world_state(self):
+        with self._lock:
+            return self.worlds.state(self.current_peers()) if self.worlds else None
+
+    def ask_for_invite(self, peer_id, token):
+        with self._lock:
+            if not self.worlds:
+                raise ValueError(UNAVAILABLE)
+            self.worlds.ask(self._peer(peer_id), token)
+
+    def observe_worlds(self, reports):
+        with self._lock:
+            if not self.worlds or self._closed:
+                return False
+            self.worlds.observe(reports)
+            return bool(self.worlds.sources and self._thread is None and self.transport.capability()["available"])
 
     def _peer(self, peer_id):
         _id(peer_id)
@@ -578,9 +596,9 @@ class RoomExchange:
                             "roomId": value["remoteRoomId"], "revision": value["revision"], "offerId": value["remoteOfferId"],
                             "objectId": entry["sha256"], "offset": offset, "length": length}, wait=True)
 
-    def receive(self, target_id, *, status=lambda _message: None):
+    def receive(self, target_id, *, status=lambda _message: None, external_hashes=None):
         try:
-            return self.content.receive(target_id, request=self._request_object, status=status)
+            return self.content.receive(target_id, request=self._request_object, status=status, external_hashes=external_hashes)
         finally:
             self._receive_rows()
 
@@ -761,7 +779,7 @@ class RoomExchange:
         # Responses echo their request without consuming this direction's IDs.
         if not self.transport.is_current(peer):
             raise ValueError(UNAVAILABLE)
-        value = self._sent_requests.get(peer, 0) + 1
+        value = self._sent_requests.get(peer, friend_worlds.BASE if self.worlds else 0) + 1
         if value >= 2**128:
             raise ValueError(UNAVAILABLE)
         self._sent_requests[peer] = value
@@ -798,6 +816,8 @@ class RoomExchange:
     def _invalidate_peer(self, peer):
         with self._lock:
             self._blocked.add(peer)
+            if self.worlds:
+                self.worlds.discard(peer)
             for grant in self._grants.values():
                 if grant["peer"] is peer:
                     grant["active"] = False
@@ -1004,6 +1024,8 @@ class RoomExchange:
         with self._lock:
             if not self._closed and self.transport.is_current(peer):
                 current = [row for grant, row in rows if grant["active"] and time.monotonic() - grant["checked"] <= SOURCE_SECONDS]
+                if self.worlds and friend_worlds.supports(header["requestId"]) and peer.peer_id.startswith("steam:"):
+                    current = self.worlds.encode(peer, current)
                 self.transport.send(peer, {"type": "rooms", "requestId": header["requestId"]}, _json(current))
 
     def _grant_for(self, peer, header):
@@ -1124,7 +1146,14 @@ class RoomExchange:
         if expected["type"] == "rooms-request":
             if header["type"] != "rooms":
                 raise ValueError(INVALID)
-            self._rooms_response(peer, _decode(payload, room_wire.MAX_ROOMS))
+            rows = _decode(payload, room_wire.MAX_ROOMS)
+            if type(rows) is dict and self.worlds and friend_worlds.supports(header["requestId"]):
+                with self._lock:
+                    if self._closed or peer in self._blocked or not self.transport.is_current(peer):
+                        return
+                    self.worlds.receive(peer, int(header["requestId"], 16), rows)
+                    rows = rows["rooms"]
+            self._rooms_response(peer, rows)
         elif expected["type"] == "offer-request":
             if (header["type"] != "offer" or header["roomId"] != expected["roomId"] or header["revision"] != expected["revision"]):
                 raise ValueError(INVALID)

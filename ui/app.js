@@ -14,6 +14,7 @@ if (tokens) {
 const key = sessionStorage.getItem("blockharbor-key") || "";
 const paths = {
   home: "M3 10 12 3l9 7v10H15v-6H9v6H3z",
+  pencil: "M4 16 16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1z M14.5 5.5l4 4",
   layers: "m3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5",
   users:
     "M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M14 4a4 4 0 0 1 0 8 M19 15a4 4 0 0 1 3 4v2 M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
@@ -75,7 +76,6 @@ const names = {
   get home() { return (bhAppText("Главная")); },
   get builds() { return (bhAppText("Сборки")); },
   get addons() { return (bhAppText("Настройки сборки")); },
-  get friends() { return (bhAppText("Друзья")); },
   get profile() { return (bhAppText("Профиль")); },
   get settings() { return (bhAppText("Настройки")); },
   get gallery() { return (bhAppText("Скриншоты")); },
@@ -140,7 +140,6 @@ function applyContentChanges(profileId, category, changes) {
   }
   state.contents[category] = [...rows.values()].sort((a, b) =>
     a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-  if (category === "mods") window.ModConflictsUI?.invalidate(profileId);
   const tab = document.querySelector(`.tabs [data-kind="${category}"]`);
   if (tab) tab.textContent = kinds[category][0] + " · " + state.contents[category].length;
   return true;
@@ -269,13 +268,14 @@ function observeProgress(job) {
   const startup = job.updater?.startupResult ? null : job.startupNotice;
   backgroundNotice("bootstrap", startup ? {...startup, persist: true} : null);
   window.UpdatesUI?.observe(job.updater);
-  window.BatchUI?.observe(job);
   window.ExperienceUI?.observeNotifications(job.notificationUnread, job.notificationLatest);
 }
-function head(title, actions = "", sub = "", icon = "") {
+function head(title, actions = "", sub = "", icon = "", renameId = "") {
   return (
     '<div class="page-head"><div><h1' + (icon ? ' class="game-panel-title"' : "") + '>' +
-    (icon ? ic(icon) : "") + esc(title) +
+    (icon ? ic(icon) : "") + (renameId
+      ? '<span tabindex="0" data-rename-title="' + esc(renameId) + '" aria-keyshortcuts="F2 Enter">' + esc(title) + '</span>'
+      : esc(title)) +
     "</h1>" +
     (sub ? "<p>" + sub + "</p>" : "") +
     '</div><div class="actions">' +
@@ -291,7 +291,7 @@ function fmt(size) {
     ? (globalThis.BlockHarborI18n?.number(size / 1048576, {minimumFractionDigits: 1, maximumFractionDigits: 1}) ?? (size / 1048576).toFixed(1)) + (bhAppText(" МБ"))
     : Math.max(1, Math.round(size / 1024)) + (bhAppText(" КБ"));
 }
-async function api(path, opt = {}) {
+async function api(path, opt = {}, {withHeaders = false} = {}) {
   const headers = { ...opt.headers, Authorization: "Bearer " + key };
   const consume = async response => ({response, data:
     ["/api/preview", "/api/skin-preview", "/api/skin.png"].includes(path.split("?")[0]) && response.ok
@@ -308,7 +308,7 @@ async function api(path, opt = {}) {
     throw failure;
   }
   if (!result.response.ok) throw Error(result.data.error || (bhAppText("Операция не удалась.")));
-  return result.data;
+  return withHeaders ? {data: result.data, headers: result.response.headers} : result.data;
 }
 const act = (action, data = {}) =>
   api("/api/action", {
@@ -361,6 +361,7 @@ async function refresh() {
   if (await updateAppState()) render();
 }
 function navigate(v) {
+  if (v === "friends") return; // The launcher exchange is paused.
   window.SettingsUI?.flushPending();
   window.ProfileUI?.flushPending();
   navigationRequest++;
@@ -389,11 +390,12 @@ function showSettingsSection(section) {
   settingsSection = ["downloads", "support"].includes(section) ? section : "general";
   navigate("settings");
 }
-function selectInfo(p) {
+function selectInfo(p, inline = false) {
   return (
     '<span class="tag">' +
     esc(p.version) +
-    '</span><span class="tag"><em></em>' +
+    '</span><span class="tag">' +
+    (inline ? '<span aria-hidden="true">·</span>' : '<em></em>') +
     esc(loaders[p.loader]) +
     "</span>"
   );
@@ -421,26 +423,16 @@ function updateRunCounts() {
   });
 }
 function playControls() {
-  const identity = localMode()
-    ? ""
-    : '<span class="tag">' +
-      ic("user") +
-      esc(
-        state.mode === "prism"
-          ? "Microsoft · Prism"
-          : state.account || "Microsoft",
-      ) +
-      "</span>";
   return (
     '<div class="play-controls">' +
-    identity +
     btn("play", (bhAppText("Играть")), "play", "main") +
     "</div>"
   );
 }
 function updatePlayButtons() {
   const running = profileRunCount(state.active) > 0;
-  const preparing = Array.isArray(state.preparingProfiles) && state.preparingProfiles.includes(state.active);
+  const building = state.active && state.job?.builds?.some(row => row.busy && row.profileId === state.active);
+  const preparing = building || Array.isArray(state.preparingProfiles) && state.preparingProfiles.includes(state.active);
   const claimed = running || preparing || state.runningProfiles?.includes(state.active);
   const unavailable = Boolean(
     selectingBuild || playSubmission || pendingPlayJob || preparing || state.job?.busy,
@@ -452,7 +444,7 @@ function updatePlayButtons() {
     button.title = unavailable
       ? preparing ? (bhAppText("Дождись завершения подготовки этой сборки.")) : (bhAppText("Дождись завершения текущей операции."))
       : running ? (bhAppText("Открыть ещё одно окно Minecraft с этой сборкой.")) : (bhAppText("Запустить выбранную сборку"));
-    const label = unavailable ? (bhAppText("Подождите…")) : running ? (bhAppText("Запустить ещё")) : (bhAppText("Играть"));
+    const label = building ? bhAppText("Подготовка…") : unavailable ? (bhAppText("Подождите…")) : running ? (bhAppText("Запустить ещё")) : (bhAppText("Играть"));
     if (button.dataset.label !== label) {
       button.innerHTML = ic("play") + label;
       button.dataset.label = label;
@@ -497,20 +489,15 @@ function home() {
     (bhAppText('<div class="hero"><canvas id="harborScene" aria-hidden="true"></canvas><div class="hero-body"><div class="eyebrow">Активная сборка</div><h2>')) +
     esc(p.name) +
     '</h2><div class="tags">' +
-    selectInfo(p) +
+    selectInfo(p, true) +
     '</div><div class="actions">' +
     playControls() +
-    btn("addons", (bhAppText("Содержимое")), "layers", "secondary") +
+    (window.PlayActivityUI?.render(state.playActivity) || "") +
     (bhAppText('<button type="button" class="btn secondary" data-act="gameRunsFolder" title="Миры, снимки и настройки дополнительных окон Minecraft"')) +
     (p.extraGameFolders || profileRunCount(p.id) > 1 ? "" : " hidden") + '>' +
     ic("folder") + (bhAppText("Папки окон</button>")) +
-    "</div>" + (window.PlayActivityUI?.render(state.playActivity) || "") + "</div></div>" +
-    titleRow(
-      (bhAppText("Дополнения сборки")),
-      (bhAppText('<button class="linkbtn" data-act="addons">Управление ')) +
-        ic("arrow") +
-        "</button>",
-    ) +
+    "</div></div></div>" +
+    titleRow(bhAppText("Дополнения сборки")) +
     '<div class="tiles">' +
     Object.entries(kinds)
       .map(
@@ -712,21 +699,26 @@ function mountInstalledIcons() {
 function addons() {
   const p = active();
   if (!p) return builds();
-  return head(p.name, "", esc(p.description || "")) +
+  return head(p.name, "", esc(p.description || ""), "", p.id) +
     '<div class="build-settings-bar"><div class="tags build-settings-info">' + selectInfo(p) +
     (bhAppText('</div><div class="build-settings-actions" role="group" aria-label="Действия сборки">')) +
     btn("folder", (bhAppText("Папка сборки")), "folder") +
     (p.version === "1.12.2" && p.loader === "forge" && state.capabilities?.cleanroom === true
       ? btn("cleanroomCopy", (bhAppText("Тестовая копия Cleanroom")), "copy") : "") +
     "</div></div>" +
-    (bhAppText('<div class="tabs" aria-label="Содержимое сборки">')) + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "worlds" ? "on" : "") + (bhAppText('" data-kind="worlds">Миры и копии</button><button class="')) + (kind === "errors" ? "on" : "") + (bhAppText('" data-kind="errors">Ошибки сборки</button></div>')) +
+    (bhAppText('<div class="tabs" aria-label="Содержимое сборки">')) + Object.entries(kinds).map(([k,[v]]) => '<button class="' + (k === kind ? "on" : "") + '" data-kind="' + k + '">' + v + ' · ' + state.contents[k].length + '</button>').join("") + '<button class="' + (kind === "worlds" ? "on" : "") + '" data-kind="worlds">' + esc(bhAppText("Датапаки")) + '</button><button class="'  + (kind === "errors" ? "on" : "") + (bhAppText('" data-kind="errors">Ошибки сборки</button></div>')) +
     (kind === "errors"
-      ? (bhAppText('<section class="panel" id="buildErrorsPanel"><div class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions">')) + (window.ModConflictsUI?.button(p) || "") + '<button type="button" class="btn" data-experience="diagnostics" data-experience-profile="' + esc(p.id) + '">' + ic("search") + (bhAppText('Проверить сборку</button><button type="button" class="btn" data-experience="clearBuildErrors" data-experience-profile="')) + esc(p.id) + '" disabled>' + ic("trash") + (bhAppText('Очистить</button></div></div><div data-error-list aria-live="polite">Загружаем записи…</div></section>'))
+      ? '<section class="panel" id="buildErrorsPanel"><div class="build-errors-heading"><h2>' + esc(bhAppText("Ошибки сборки")) +
+        '</h2><div class="build-error-actions"><button type="button" class="btn" data-experience="exportBuildErrors" data-experience-profile="' +
+        esc(p.id) + '" title="' + esc(bhAppText("Сохранить отчёт об ошибках в папку «Загрузки»")) + '" hidden disabled>' +
+        ic("upload") + esc(bhAppText("Выгрузить")) + '</button><button type="button" class="btn" data-experience="clearBuildErrors" data-experience-profile="' +
+        esc(p.id) + '" disabled>' + ic("trash") + esc(bhAppText("Очистить")) + '</button></div></div><div data-error-list aria-live="polite">' +
+        esc(bhAppText("Загружаем записи…")) + '</div></section>'
       : kind === "worlds"
-      ? (window.BuildCareUI?.worlds(p) || (bhAppText('<div class="empty">Подготавливаем список миров…</div>')))
+      ? (window.DatapacksUI?.render(p) || (bhAppText('<div class="empty">Подготавливаем список миров…</div>')))
       : p.loader === "bta"
       ? (bhAppText('<section class="panel"><h2>Официальный профиль Better than Adventure</h2><p>В этой версии поддерживается готовый официальный профиль BTA. Установка дополнительных модов, шейдеров и современных ресурс-паков для него пока недоступна.</p><p>Сохранения и резервные копии доступны в разделе «Миры и копии» этой сборки.</p></section>'))
-      : '<div class="splitbar addon-actions"><div class="actions">' + btn("add", (bhAppText("Добавить файл")), "plus") + btn("openCatalog", (bhAppText("Скачать")), "download", "main") + '</div></div>' +
+      : '<div class="splitbar addon-actions"><div class="actions">' + btn("add", kind === "mods" ? bhAppText("Добавить мод") : kind === "shaderpacks" ? bhAppText("Добавить шейдер") : bhAppText("Добавить ресурс-пак"), "plus") + btn("openCatalog", (bhAppText("Скачать")), "download", "main") + '</div></div>' +
         (window.BuildCareUI?.content(p, kind, state.contents[kind]) || (bhAppText('<div class="empty">Подготавливаем управление содержимым…</div>'))));
 }
 async function showSteamCheck() {
@@ -2765,6 +2757,7 @@ function updateRoomExchangeState(job) {
     if (view === "friends" && host) host.innerHTML = roomExchangePanel();
   }
   roomExchangeDialogRefresh?.();
+  globalThis.FriendConnectUI?.update();
 }
 function roomExchangeCurrent(form, navigation) {
   return hasRoomExchange() && view === "friends" && navigationRequest === navigation &&
@@ -3257,6 +3250,7 @@ function updateRoomJoinState() {
     if (view === "friends" && host) host.innerHTML = roomJoinPanel();
   }
   roomJoinDialogRefresh?.();
+  globalThis.FriendConnectUI?.update();
 }
 async function roomJoinRequest(action, data = {}) {
   if (!hasRoomJoin() || roomJoinSubmission) return null;
@@ -3349,59 +3343,13 @@ async function roomJoinCardAction(action, id, revision) {
 }
 
 function friendsView() {
-  const profile = active();
-  const steam = state.steam || {};
-  const capabilityMatrix = hasRoomFeatures() &&
-    globalThis.RoomCapabilitiesUI?.decode(state.roomCapabilities);
-  const manualTcp = Boolean(profile?.id && profile.id === state.active &&
-    profile.version === "1.21.1" && profile.loader === "vanilla" &&
-    capabilityMatrix?.platform === "windows-x64" && capabilityMatrix.selection.version === profile.version &&
-    capabilityMatrix.selection.loader === profile.loader &&
-    capabilityMatrix.selection.loaderVersion === (profile.loaderVersion ?? "") &&
-    capabilityMatrix.routes.find(row => row.id === "tcp")?.capabilities.transport.status === "component");
-  const readiness = !profile
-    ? (bhAppText("Для совместной игры создай сборку с поддержкой Steam или загрузи ZIP друга."))
-    : manualTcp
-      ? bhAppText("Minecraft 1.21.1 · Vanilla. У обоих игроков должна быть эта версия игры.") + " " +
-        bhAppText("Хозяин открывает мир для сети и разрешает вход выбранному другу. Гость подключается по локальному адресу ниже. Правила входа Minecraft сохраняются.")
-    : steam.supported
-      ? steam.installed
-        ? (bhAppText("Компоненты Steam готовы в этой сборке."))
-        : (bhAppText("Для этой сборки BlockHarbor подготовит сетевые компоненты при следующем запуске с главной страницы."))
-      : steam.canEnable
-        ? (bhAppText("Для этой версии доступна поддержка Steam со сборкой Fabric. Выбери совместимую сборку в разделе «Сборки»."))
-        : (steam.message ? bhAppText(steam.message) : bhAppText("Для этой версии и загрузчика нет встроенной поддержки Steam.")) +
-          (bhAppText(" Доступны одиночная игра, обычные серверы и другие способы подключения."));
-  return (
-    head((bhAppText("Игра через Steam")), homeBuildPicker()) +
-    (hasRoomJoin() ? '<div class="room-join-root" data-room-join-root>' + roomJoinPanel() + '</div>' : '') +
-    (hasRoomAppearance() ? '<div class="room-appearance-root" data-room-appearance-root>' + roomAppearancePanel(true) + '</div>' : '') +
-    (hasRoomFeatures() ? '<div data-room-tcp-root>' + (globalThis.RoomTcpUI?.render() || "") + '</div>' : '') +
-    (hasRoomFeatures() ? globalThis.RoomCapabilitiesUI?.render(state.roomCapabilities) || "" : "") +
-    runSnapshotsPanel() +
-    '<div class="friends-panels">' + (hasRoomExchange() ? '<div class="room-exchange-root" data-room-exchange-root>' + roomExchangePanel() + '</div>' : '') + '<section class="panel"><div class="line">' +
-    ic("cube") +
-    "<h3>" +
-    esc(profile?.name || (bhAppText("Сборка для игры с друзьями"))) +
-    "</h3>" +
-    (profile ? selectInfo(profile) : "") +
-    "</div>" +
-    "<p>" +
-    esc(readiness) +
-    "</p>" +
-    (manualTcp ? '<p class="note">' + esc(bhAppText("После запуска открой «Друзья → Vanilla через Steam» в лаунчере. Подготовь подключение и вручную введи выданный адрес в Minecraft: «Сетевая игра → Прямое подключение».")) + '</p>' : '') +
-    '<div class="actions steam-actions">' +
-    btn("openSteam", (bhAppText("Открыть Steam")), "users") +
-    '<a class="btn" href="' + pages.steamInstall + '" target="_blank" rel="noopener noreferrer">' + ic("download") + (bhAppText('Скачать Steam</a></div></section>')) +
-    (manualTcp ? '</div>' : (bhAppText('<section class="panel"><h3>Пригласить друга</h3>')) +
-    (bhAppText('<ol class="steam-steps"><li>В одиночном мире нажми <strong>Esc → Открыть для сети</strong>.</li>')) +
-    (bhAppText("<li>Выбери <strong>Для друзей Steam</strong> и открой мир.</li>")) +
-    (bhAppText("<li>Нажми <strong>Пригласить друзей</strong> и выбери друга в оверлее Steam.</li></ol></section>")) +
-    (bhAppText('<section class="panel friends-join"><h3>Принять приглашение</h3>')) +
-    (bhAppText('<ol class="steam-steps"><li>Запусти сборку и дождись главного меню Minecraft.</li>')) +
-    (bhAppText("<li>Прими приглашение друга в Steam. Оверлей обычно открывается сочетанием <strong>Shift + Tab</strong>.</li>")) +
-    (bhAppText('<li>Подтверди вход в Minecraft. Хозяин должен оставаться в мире.</li></ol><p class="note">Если приглашение не приходит, хозяин может открыть мир в режиме «Для друзей Steam». Вставь его полный зелёный адрес <code>s-…-….steam</code> из чата в «Сетевая игра → Прямое подключение». После повторного открытия мира понадобится новый адрес.</p><p class="note">С включённым VPN Steam выбирает доступное прямое соединение или ретранслятор Valve. Если подключение зависло, проверьте на обоих компьютерах, разрешает ли VPN игровой трафик Steam и UDP. Когда VPN поддерживает раздельную маршрутизацию, Steam и Java можно направить через рабочий маршрут.</p></section></div>')))
-  );
+  const enabled = hasRoomFeatures();
+  const body = enabled && globalThis.FriendConnectUI ? globalThis.FriendConnectUI.render() :
+    '<p class="empty">' + esc(bhAppText("Приглашений пока нет.")) + '</p>';
+  return head(bhAppText("Миры друзей"), btn("openSteam", bhAppText("Открыть Steam"), "users")) +
+    '<div class="friends-panels"><div data-friend-root>' + body + '</div>' +
+    (enabled ? '<div data-room-tcp-root data-contextual="true">' +
+      (globalThis.RoomTcpUI?.render(true) || "") + '</div>' : '') + '</div>';
 }
 const roomAppearanceFormat = "BlockHarborRoomAppearance/1";
 const roomAppearancePhases = new Set(["preparing", "waiting-game", "ready-local", "waiting-membership", "room-active", "unavailable", "ended"]);
@@ -3586,13 +3534,24 @@ function roomAppearancePanel(compact = view === "friends") {
   }
   return '<section class="panel room-appearance" aria-labelledby="roomAppearanceTitle">' + body + '</section>';
 }
+function roomSkinConsent() {
+  const value = roomAppearanceValue();
+  if (!value?.capability.supported) return "";
+  const active = value.sessions.filter(row => row.canSelect && !["ended", "unavailable"].includes(row.phase));
+  return active.map(row => '<label class="inline-check room-appearance-sharing"><input type="checkbox" data-appearance-sharing data-appearance-run="' + row.runId +
+    '" data-appearance-session="' + row.appearanceSessionId + '" data-appearance-revision="' + row.revision + '"' +
+    (row.sharing === "room" ? ' checked' : '') + (roomAppearanceSubmission || !roomAppearanceLive() ? ' disabled' : '') +
+    '>' + esc(bhAppText("Передавать скин участникам комнаты")) + (active.length > 1 ? ' · ' + esc(roomAppearanceLabel(row)) : '') + '</label>').join("");
+}
 function updateRoomAppearanceState() {
   if (!hasRoomAppearance()) return;
   const signature = JSON.stringify([roomAppearanceValue(), roomAppearanceLive(), roomAppearanceSubmission, view, state?.profiles]);
   if (signature !== roomAppearanceSignature) {
     roomAppearanceSignature = signature;
     const host = document.querySelector('[data-room-appearance-root]');
-    if (["profile", "friends"].includes(view) && host) host.innerHTML = roomAppearancePanel();
+    if (view === "friends" && host) host.innerHTML = roomAppearancePanel(true);
+    const consent = document.querySelector('[data-room-skin-consent]');
+    if (view === "profile" && consent) consent.innerHTML = roomSkinConsent();
   }
   roomAppearanceDialogRefresh?.();
 }
@@ -3779,15 +3738,19 @@ function profile() {
     (hasBuild && state.canUseFabricSkin && (state.skin || draft.file)
       ? '<div class="actions">' + btn("enableFabricSkin", (bhAppText("Установить Fabric для скина в выбранной сборке")), "plug") + '</div>'
       : "") +
+    (hasRoomAppearance() ? '<div data-room-skin-consent>' + roomSkinConsent() + '</div>' : '') +
     "</div></section>" +
     (window.ExperienceUI?.wardrobe() || "") +
-    (hasRoomAppearance() ? '<div class="room-appearance-root" data-room-appearance-root>' + roomAppearancePanel(false) + '</div>' : '') +
     '</div>'
   );
 }
+// Let the selected label shrink without pushing the native picker icon out of view.
+const launchSelectValue = globalThis.HTMLSelectedContentElement
+  ? '<button type="button"><selectedcontent></selectedcontent></button>' : "";
 function languageSettings() {
   return (
     (bhAppText('<div class="language-setting"><label for="interfaceLanguage">Язык</label><select id="interfaceLanguage" class="field" aria-describedby="languageSaveStatus">')) +
+    launchSelectValue +
     (globalThis.BlockHarborI18n?.languages || [{code: "ru", name: "Русский"}]).map(({code, name}) =>
       '<option value="' + code + '"' + ((state.language || "ru") === code ? ' selected' : '') + '>' + esc(name) + '</option>').join('') +
     '</select><small id="languageSaveStatus" class="note" role="status" aria-live="polite" hidden></small></div>'
@@ -3796,16 +3759,17 @@ function languageSettings() {
 function generalSettings() {
   const general = window.SettingsUI?.values() || {
     mode: state.mode, memory: state.autoMemory ? "auto" : String(state.memory),
-    clientId: state.clientId, steamAutoStart: state.steamAutoStart === true,
-    skinSharingEnabled: state.skinSharingEnabled !== false,
+    clientId: state.clientId,
   };
+  const authHidden = general.mode === "direct" ? "" : " hidden";
   const modes = [
     ["local", (bhAppText("Локальный профиль"))],
     ["prism", (bhAppText("Официальный Minecraft · Microsoft через Prism"))],
     ["direct", (bhAppText("Свой Microsoft Client ID · для разработчиков"))],
   ];
   return (
-    (bhAppText('<div class="panel stack settings-card"><h3>Запуск Minecraft</h3><label>Профиль запуска<select id="mode" class="field">')) +
+    (bhAppText('<div class="panel stack settings-card launch-settings"><h3>Запуск Minecraft</h3><div class="launch-fields"><label for="mode">Профиль запуска<select id="mode" class="field">')) +
+    launchSelectValue +
     modes
       .map(
         ([k, v]) =>
@@ -3818,23 +3782,31 @@ function generalSettings() {
           "</option>",
       )
       .join("") +
-    '</select></label>' + languageSettings() +
+    '</select></label>' +
+    '<label for="clientId" id="advancedAuth"' + authHidden + '>Application (client) ID<input id="clientId" class="field" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellcheck="false" autocomplete="off" value="' +
+    esc(general.clientId) + '"></label>' +
+    '<div id="authAction"' + authHidden + '>' +
+    (state.account
+      ? btn("logout", (bhAppText("Выйти (")) + esc(state.account) + ")", "user")
+      : btn("signin", (bhAppText("Войти в Microsoft")), "user")) +
+    '</div>' + languageSettings() +
     (bhAppText('<div class="memory-setting"><label for="ram">Оперативная память для игры, МБ</label><div class="memory-field"><input id="ram" class="field" type="number" min="1024" max="32768" step="256" value="')) +
     esc(general.memory === "auto" ? "" : general.memory) +
     (bhAppText('" placeholder="Автоматически · ')) +
     state.recommendedMemory +
     (bhAppText('"><div class="memory-stepper"><button type="button" data-memory-step="1" aria-controls="ram" aria-label="Увеличить память на 256 МБ">')) + ic("down") + (bhAppText('</button><button type="button" data-memory-step="-1" aria-controls="ram" aria-label="Уменьшить память на 256 МБ">')) + ic("down") + '</button></div></div></div>' +
-    '<div id="advancedAuth" class="stack"><label>Application (client) ID<input id="clientId" class="field" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="' +
-    esc(general.clientId) +
-    '"></label>' +
     '</div>' +
-    (bhAppText('<fieldset class="steam-startup-setting" aria-label="Запуск Steam"><label class="inline-check"><input id="steamAutoStart" type="checkbox"')) + (general.steamAutoStart ? " checked" : "") + (bhAppText('>Я согласен открывать Steam вместе с BlockHarbor</label></fieldset>')) +
-    '<label class="inline-check skin-sharing-setting"><input id="skinSharingEnabled" type="checkbox"' + (general.skinSharingEnabled ? " checked" : "") + (bhAppText('>Публиковать ник и скин для друзей</label>')) +
-    '<div id="authAction" class="actions">' +
-    (state.account
-      ? btn("logout", (bhAppText("Выйти (")) + esc(state.account) + ")", "user")
-      : btn("signin", (bhAppText("Войти в Microsoft")), "user")) +
-    '</div><p id="settingsSaveStatus" class="note settings-save-error" role="status" aria-live="polite" hidden></p>' +
+    (state.privacyControls === true && state.buildProfile === "stable"
+      ? '<details class="launch-privacy"><summary>' + esc(bhAppText("Приватность")) + '</summary>' +
+        '<label class="inline-check"><input type="checkbox" id="privacySteam"' +
+        ((general.steamAutoStart ?? state.steamAutoStart) ? ' checked' : '') + '>' +
+        esc(bhAppText("Я согласен открывать Steam вместе с BlockHarbor")) + '</label>' +
+        '<label class="inline-check"><input type="checkbox" id="privacySkin"' +
+        ((general.skinSharingEnabled ?? state.skinSharingEnabled) ? ' checked' : '') + '>' +
+        esc(bhAppText("Делиться ником и скином. В сборках с общим сервисом скин доступен всем по нику.")) +
+        '</label></details>'
+      : '') +
+    '<p id="settingsSaveStatus" class="note settings-save-error" role="status" aria-live="polite" hidden></p>' +
     '<div id="settingsSaveRetry" class="actions" hidden>' + btn("retrySettings", (bhAppText("Повторить сохранение")), "refresh") + '</div></div>'
   );
 }
@@ -3864,18 +3836,22 @@ function settings() {
     (selected[0] === "support" ? supportSettings() : selected[0] === "downloads" ? (window.UpdatesUI?.render({embedded: true}) || "") : '<div class="settings-grid">' + generalSettings() + (window.ExperienceUI?.settingsPanel() || "") + '</div>') + '</section>';
 }
 function updateModeHelp() {
-  const mode = $("#mode").value;
-  $("#advancedAuth").hidden = mode !== "direct";
-  $("#authAction").hidden = mode !== "direct";
+  const mode = $("#mode");
+  mode.title = mode.selectedOptions?.[0]?.textContent || "";
+  $("#advancedAuth").hidden = mode.value !== "direct";
+  $("#authAction").hidden = mode.value !== "direct";
 }
-function render() {
-  if (!state) return;
-  $("#crumb").textContent = names[view];
+function updateTopUser() {
   $("#topUser").textContent = localMode()
     ? state.nickname || "Player"
     : state.mode === "prism"
       ? "Microsoft · Prism"
       : state.account || (bhAppText("Мой профиль"));
+}
+function render() {
+  if (!state) return;
+  $("#crumb").textContent = names[view];
+  updateTopUser();
   document.querySelectorAll("aside [data-view]").forEach((el) => {
     el.classList.toggle(
       "sel",
@@ -3885,22 +3861,25 @@ function render() {
     el.setAttribute("aria-label", el.textContent.trim());
   });
   const archiveOpen = $(".deleted-builds")?.open;
+  const titleDraft = window.BuildTitle?.capture();
   $("#view").innerHTML = {
     home,
     builds,
     addons,
-    friends: friendsView,
     profile,
     settings,
     gallery: () => window.ExperienceUI?.gallery() || "",
   }[view]();
+  // A background creation or retry can be accepted by a full refresh before the next poll.
+  if (Array.isArray(state.job?.builds)) window.DownloadProgressUI?.observe?.(state.job);
   window.ExperienceUI?.mount();
   window.SettingsUI?.mount();
   window.ProfileUI?.mount();
   window.BuildCareUI?.mount();
   window.DatapacksUI?.mount();
   window.PackHubUI?.mount();
-  window.ModConflictsUI?.mount();
+  if (typeof prepareBrowsePage === "function") prepareBrowsePage();
+  window.BuildTitle?.restore(titleDraft);
   window.UpdatesUI?.mount();
   if (archiveOpen && $(".deleted-builds")) $(".deleted-builds").open = true;
   for (const id of new Set([...buildRequests, ...buildPurgeJobs.keys()])) setBuildBusy(id, true);
@@ -3962,21 +3941,28 @@ function whenDialogClosed(dialog, scope, callback) {
   };
   dialog.addEventListener("close", onClose);
 }
-function releaseOptions(versions, current) {
-  return versions
-    .map((version) => {
-      const value = esc(version);
-      return (
-        '<option value="' +
-        value +
-        '"' +
-        (version === current ? " selected" : "") +
-        ">" +
-        value +
-        "</option>"
-      );
-    })
-    .join("");
+// Group only the creation menu. Keep the manifest's publication order
+// within each group and include local releases missing from older manifests.
+function buildVersionOptions(releases, catalog, current) {
+  const labels = new Map([
+    ["release", bhAppText("Релиз")], ["snapshot", bhAppText("Снапшот")],
+    ["old_beta", bhAppText("Бета")], ["old_alpha", bhAppText("Альфа")],
+  ]);
+  const versions = new Map(catalog.map(({id, type}) => [id, type]));
+  for (const id of releases) {
+    if (!versions.has(id)) versions.set(id, "release");
+  }
+  const group = type => type === "release" ? 0 : type === "snapshot" ? 1 : 2;
+  const ordered = [...versions].sort(([, a], [, b]) => group(a) - group(b));
+  const custom = globalThis.CSS?.supports("appearance", "base-select") &&
+    globalThis.CSS.supports("selector(::picker(select))") && !globalThis.matchMedia?.("(forced-colors: active)").matches;
+  return ordered.map(([id, type]) => {
+    const value = esc(id), label = esc(labels.get(type) || bhAppText("Другие версии"));
+    const name = value + " · " + label;
+    return '<option value="' + value + '" data-type="' + esc(type) + '" data-label="' + label +
+      '" aria-label="' + name + '"' + (id === current ? " selected" : "") +
+      ">" + (custom ? value : name) + "</option>";
+  }).join("");
 }
 const newBuildForms = new WeakMap();
 function currentBuildForm(form) {
@@ -3985,24 +3971,10 @@ function currentBuildForm(form) {
 function renderBuildVersions(form) {
   const data = newBuildForms.get(form);
   if (!data || !currentBuildForm(form)) return;
-  const select = form.querySelector("#version"), current = select.value;
-  const showAll = form.querySelector("#allBuildVersions").checked;
-  if (showAll && data.allVersions.length) {
-    const groups = {
-      release: (bhAppText("Релизы")), snapshot: (bhAppText("Снапшоты")), old_beta: (bhAppText("Бета-версии")), old_alpha: (bhAppText("Альфа и ранние версии")),
-    };
-    const entries = [...Object.keys(groups), ...new Set(data.allVersions.map(row => row.type).filter(type => !groups[type]))];
-    select.innerHTML = entries.map(type => {
-      const versions = data.allVersions.filter(row => row.type === type).map(row => row.id);
-      return versions.length ? '<optgroup label="' + esc(groups[type] || (bhAppText("Другие версии"))) + '">' + releaseOptions(versions, current) + "</optgroup>" : "";
-    }).join("");
-  } else {
-    // Hiding snapshots should not silently change a version already selected.
-    const retained = current && !data.releases.includes(current)
-      ? (bhAppText('<optgroup label="Выбранная версия">')) + releaseOptions([current], current) + "</optgroup>"
-      : "";
-    select.innerHTML = retained + releaseOptions(data.releases, current);
-  }
+  const select = form.querySelector("#version");
+  const current = select.value;
+  const options = buildVersionOptions(data.releases, data.allVersions, current);
+  if (options) select.innerHTML = options;
 }
 function updateBuildLoaderUI(form) {
   const data = newBuildForms.get(form);
@@ -4025,7 +3997,7 @@ function updateBuildLoaderUI(form) {
   for (const option of select.options) {
     const row = rows.find(item => item.id === option.value);
     option.disabled = row?.supported === false;
-    option.textContent = loaders[option.value] + (option.value === "vanilla" ? (bhAppText(" · без модов")) : "") +
+    option.textContent = loaders[option.value] +
       (row?.manual ? (bhAppText(" · требуется ручная установка")) : option.disabled ? (bhAppText(" · недоступен")) : "");
   }
   select.value = selected === "cleanroom" && !select.querySelector('option[value="cleanroom"]') ? "forge" : selected;
@@ -4034,14 +4006,9 @@ function updateBuildLoaderUI(form) {
   const unknown = !row || row.supported === null;
   const status = form.querySelector("#loaderStatus");
   status.dataset.state = data.loading ? "loading" : unsupported ? "unsupported" : unknown ? "unknown" : "supported";
-  status.textContent = data.loading
-    ? (bhAppText("Проверяем загрузчики для Minecraft ")) + version + "…"
-    : unsupported
-      ? row.message || loaders[select.value] + (bhAppText(" недоступен для Minecraft ")) + version + (bhAppText(". Выбери другой загрузчик или Vanilla."))
-      : unknown
-        ? data.error ? data.error + (bhAppText(" При установке лаунчер проверит совместимость ещё раз."))
-          : row?.message || (bhAppText("Совместимость загрузчика пока не подтверждена. Проверим её при установке."))
-        : row.message || (loaders[select.value] + (bhAppText(" доступен для Minecraft ")) + version + ".");
+  status.hidden = !unsupported;
+  status.textContent = unsupported ? row.message || loaders[select.value] +
+    bhAppText(" недоступен для Minecraft ") + version + bhAppText(". Выбери другой загрузчик или Vanilla.") : "";
   form.querySelector("#buildVanillaChoice").hidden = !unsupported;
   form.elements.namedItem("createBuildSubmit").disabled = data.loading || data.submitting || unsupported || pendingBuild?.form === form;
 }
@@ -4049,17 +4016,29 @@ async function loadBuildSteamNote(form) {
   const data = newBuildForms.get(form);
   if (!data || !currentBuildForm(form)) return;
   const status = form.querySelector("#buildSteamStatus");
-  status.hidden = false;
-  const key = form.querySelector("#version").value + "/" + form.querySelector("#loader").value;
+  const version = form.querySelector("#version").value, loader = form.querySelector("#loader").value;
+  if (data.allVersions?.some(row => row.id === version && row.type !== "release")) {
+    // Also invalidate an in-flight response from the previous release.
+    data.steamKey = "";
+    status.hidden = true;
+    status.textContent = "";
+    return;
+  }
+  const key = version + "/" + loader;
   if (data.steamKey === key) return;
   data.steamKey = key;
-  status.textContent = (bhAppText("Если подключение через Steam недоступно, сборка создастся без него."));
+  status.hidden = true;
+  status.textContent = "";
   try {
-    const query = new URLSearchParams({version: form.querySelector("#version").value, loader: form.querySelector("#loader").value});
+    const query = new URLSearchParams({version, loader});
     const report = await api("/api/steam/compatibility?" + query);
     if (!currentBuildForm(form) || data.steamKey !== key) return;
-    status.textContent = report.supported ? (bhAppText("Подключение через Steam будет подготовлено автоматически."))
-      : (bhAppText("Встроенное подключение через Steam для этой версии недоступно. Сборка создастся без него; обычные серверы и одиночная игра доступны."));
+    const tcp = loader === "vanilla" && version === "1.21.1" &&
+      state?.roomFeaturesEnabled === true && state?.roomCapabilities?.platform === "windows-x64";
+    if (report.supported === false && !tcp) {
+      status.textContent = bhAppText("Для этой версии Minecraft подключение через Steam пока не реализовано.");
+      status.hidden = false;
+    }
   } catch { /* The local create route checks compatibility; this note never delays it. */ }
 }
 function loadBuildLoaders(form, force = false) {
@@ -4110,18 +4089,18 @@ async function loadReleases(force = false) {
     if (!currentBuildForm(form) || select.dataset.request !== ticket) return;
     state.versions = result.versions;
     data.releases = result.versions;
-    data.allVersions = result.allVersions || [];
-    form.querySelector("#allBuildVersions").disabled = !data.allVersions.length;
+    if (result.allVersions?.length) data.allVersions = result.allVersions;
     renderBuildVersions(form);
+    loadBuildSteamNote(form);
     if (!force) loadBuildLoaders(form);
-    status.hidden = !result.stale;
+    status.hidden = true;
     status.textContent = result.stale
       ? result.message || (bhAppText("Не удалось обновить каталог Mojang. Доступны сохранённые версии."))
       : "";
     if (force) notice(result.stale ? status.textContent : (bhAppText("Список версий обновлён.")), Boolean(result.stale));
   } catch (error) {
     if (!currentBuildForm(form) || select.dataset.request !== ticket) return;
-    status.hidden = false;
+    status.hidden = !force;
     status.textContent =
       (bhAppText("Не удалось обновить каталог Mojang. Доступны сохранённые версии."));
     if (force) notice(status.textContent, true);
@@ -4140,8 +4119,8 @@ function createBox(preferredLoader = "forge") {
   modal(
     (bhAppText("Новая сборка")),
     (bhAppText('<form id="newForm" class="stack"><label>Название<input class="field" id="buildName" placeholder="Название сборки" maxlength="48" required autofocus></label><div class="field-group"><label>Версия Minecraft<select class="field" id="version" required>')) +
-      releaseOptions(state.versions, "1.20.1") +
-      (bhAppText('</select></label><label>Загрузчик<select class="field" id="loader">')) +
+      buildVersionOptions(state.versions, [], "1.20.1") +
+      bhAppText('</select></label><label>Загрузчик<select class="field" id="loader">') +
       Object.entries(loaders)
         .filter(([key]) => !["bta", "cleanroom"].includes(key))
         .map(
@@ -4152,11 +4131,10 @@ function createBox(preferredLoader = "forge") {
             (k === preferredLoader ? " selected" : "") +
             ">" +
             v +
-            (k === "vanilla" ? (bhAppText(" · без модов")) : "") +
             "</option>",
         )
         .join("") +
-      (bhAppText('</select></label></div><label class="build-version-toggle"><input type="checkbox" id="allBuildVersions" disabled> Показывать снапшоты и старые версии</label><div class="build-loader-compatibility"><p id="loaderStatus" class="note" aria-live="polite"></p><button type="button" class="linkbtn" id="buildVanillaChoice" data-act="useVanilla" hidden>Выбрать Vanilla</button></div><p id="buildSteamStatus" class="note" role="status">Если подключение через Steam недоступно, сборка создастся без него.</p><p id="catalogStatus" class="note" hidden></p><div class="new-build-actions"><button class="btn main" type="submit" name="createBuildSubmit">')) + ic("plus") + (bhAppText('Создать сборку</button><button type="button" class="btn" data-act="versions">')) + ic("refresh") + (bhAppText('Обновить список версий</button></div></form>')),
+      (bhAppText('</select></label></div><div class="build-loader-compatibility"><p id="loaderStatus" class="note" aria-live="polite" hidden></p><button type="button" class="linkbtn" id="buildVanillaChoice" data-act="useVanilla" hidden>Выбрать Vanilla</button></div><p id="buildSteamStatus" class="note" role="status" hidden></p><p id="catalogStatus" class="note" hidden></p><div class="new-build-actions"><button class="btn main" type="submit" name="createBuildSubmit">')) + ic("plus") + (bhAppText('Создать сборку</button><button type="button" class="btn" data-act="versions">')) + ic("refresh") + (bhAppText('Обновить список версий</button></div></form>')),
     {contentSized: true},
   );
   const form = $("#newForm");
@@ -4233,7 +4211,7 @@ async function runJob(action, data = {}, ui = {}) {
       return j.job;
     }
   }
-  if (["roomExchangeRefresh", "roomExchangeReceive", "roomExchangeResume", "roomExchangeSearch"].includes(action)) {
+  if (["roomExchangeRefresh", "roomExchangeReceive", "roomExchangeResume", "roomExchangeSearch", "roomExchangeConnect"].includes(action)) {
     if (!roomExchangeFields(j, ["job"]) || typeof j.job !== "string" || !/^[a-f0-9]{10}$/.test(j.job))
       throw Error(bhAppText("Не удалось выполнить действие обмена."));
     if (requestGeneration !== acceptedJobGeneration) return j.job;
@@ -4282,7 +4260,6 @@ async function runJob(action, data = {}, ui = {}) {
     updatePlayButtons();
   }
   if (action === "installModrinth") {
-    window.BatchUI?.start(j.job, data);
     // Acceptance ends the selection/confirmation step. A newer dialog opened
     // while the request was pending belongs to the user and must stay open.
     const dialog = $("#dialog");
@@ -4292,34 +4269,56 @@ async function runJob(action, data = {}, ui = {}) {
   await tick();
   return j.job;
 }
-function showGameExit(job) {
-  const box = $("#gameExit");
-  const failure = job.gameExit;
-  if (!failure) {
-    box.hidden = true;
-    return;
-  }
-  if (
-    !failure.id ||
-    failure.id === shownExit ||
-    job.busy
-  )
-    return;
-  if (
-    job.id === lastPlayJob &&
-    job.ok &&
-    $("#notice").textContent === job.message
-  )
-    notice("");
+function failedLaunch(job) {
+  return job?.action === "play" && job.id && job.ok === false && !job.busy && !job.cancelled;
+}
+async function offerMissingMods(failure) {
+  const pid = failure.profile, request = navigationRequest;
+  const current = () => request === navigationRequest && view === "addons" && kind === "errors" &&
+    state.active === pid && failure.id === shownExit && !$("#dialog")?.open;
+  let result;
+  try { result = await act("missingMods", {id: pid, event: failure.id}); }
+  catch { return; } // The recorded failure remains visible, including in another running window.
+  if (!current() || !Array.isArray(result?.items) || !result.items.length) return;
+  modal(bhAppText("Не хватает модов"),
+    '<p>' + esc(bhAppText("Для запуска этой сборки нужны следующие моды.")) + '</p><ul class="repair-list">' +
+    result.items.map(item => '<li><b>' + esc(item.id) + '</b> ' +
+      (item.version === "*" ? "" : esc(item.version)) + '<small> · ' + esc(item.source) + '</small></li>').join("") +
+    '</ul><button class="btn main" type="button" id="installMissingMods">' + ic("download") +
+    esc(bhAppText("Установить моды")) + '</button>', {contentSized: true});
+  const button = $("#installMissingMods");
+  button.onclick = async () => {
+    if (button.disabled || !button.isConnected) return;
+    button.disabled = true;
+    try {
+      await runJob("installMissingMods", {id: pid, event: failure.id, revision: result.revision});
+      if (button.isConnected && $("#dialog").open) closeDialog();
+    } catch (error) { notice(error.message, true); button.disabled = false; }
+  };
+}
+async function showGameExit(job) {
+  const failure = failedLaunch(job) ? {id: "launch:" + job.id, profile: job.profileId} : job.gameExit;
+  if (!failure?.id || failure.id === shownExit || job.busy || $("#dialog")?.open) return;
+  const pid = failure.profile;
+  if (!pid || !state.profiles.some(profile => profile.id === pid)) return;
+  const request = navigationRequest;
   shownExit = failure.id;
-  box.hidden = false;
-  const diagnosticsButton = box.querySelector('[data-experience="showBuildErrors"]');
-  if (diagnosticsButton) diagnosticsButton.dataset.experienceProfile = failure.profile || state.active;
-  $("#gameExitMessage").textContent =
-    failure.message ||
-    (bhAppText("Minecraft завершился с ошибкой (код ")) +
-      failure.code +
-      (bhAppText("). Журнал находится в папке сборки."));
+  try {
+    if (state.active !== pid) {
+      await act("select", {id: pid});
+      if (request !== navigationRequest || shownExit !== failure.id) return;
+      await updateAppState(() => request === navigationRequest && shownExit === failure.id);
+    }
+    if (request !== navigationRequest || shownExit !== failure.id || state.active !== pid) return;
+    if ($("#dialog")?.open) { shownExit = ""; return; }
+    kind = "errors";
+    navigate("addons");
+    $("#buildErrorsPanel")?.scrollIntoView?.({block: "start"});
+    if (failure.checkMissing === true) await offerMissingMods(failure);
+  } catch (error) {
+    if (shownExit === failure.id) shownExit = "";
+    throw error;
+  }
 }
 function schedulePoll() {
   clearTimeout(pollTimer);
@@ -4327,6 +4326,8 @@ function schedulePoll() {
   // Hidden pages still need an occasional heartbeat for the local server's idle timeout.
   const delay = pollError ? 3000 : document.hidden
     ? 60000
+    : state.job?.builds?.some(row => row.busy) ? 500
+    : view === "friends" && state.job?.friendWorlds && !state.job.busy ? 1200
     : state.job?.busy || lastJob || window.UpdatesUI?.isActive() || window.DownloadProgressUI?.isActive()
       ? 900
       : state.gameRunning || state.runningProfiles?.length || state.job?.updater?.autoEnabled ||
@@ -4369,7 +4370,10 @@ async function tick(wake = false) {
       state.playActivity = j.playActivity;
       if (activityChanged && view === "home") window.PlayActivityUI?.update(state.playActivity);
     }
+    const created = j.builds?.some(row => !row.busy && row.ok &&
+      !state.job?.builds?.some(old => old.id === row.id && !old.busy));
     state.job = j;
+    globalThis.FriendConnectUI?.update();
     // Only a post-acceptance snapshot can reach here. Keep a newly accepted
     // play disabled until that snapshot arrives, even if an older poll is busy.
     pendingPlayJob = "";
@@ -4406,10 +4410,15 @@ async function tick(wake = false) {
         j.id === lastPlayJob &&
         !j.gameRunning &&
         j.message.startsWith("Запущен Minecraft");
-      if (firstCompletion) notice(ended ? (bhAppText("Игра завершена.")) : runSnapshotCopyMessage(j, j.message), !j.ok);
+      if (firstCompletion && !failedLaunch(j)) {
+        const message = window.BatchUI?.message?.(j) ?? runSnapshotCopyMessage(j, j.message);
+        notice(ended ? bhAppText("Игра завершена.") : message, !j.ok);
+      }
       if (j.id === lastPlayJob && j.ok && j.gameRunning)
         refreshAfterPlay = true;
       else await refresh();
+      if (generation !== acceptedJobGeneration) return;
+      await globalThis.FriendConnectUI?.finish(j);
       if (generation !== acceptedJobGeneration) return;
       await finishRunSnapshotCopy(j);
       finishRunSnapshotCandidates(j);
@@ -4423,6 +4432,12 @@ async function tick(wake = false) {
         else updateBuildLoaderUI(form);
       }
     }
+    if (created && ["home", "builds", "addons"].includes(view)) {
+      const currentView = view;
+      // A background completion must never replace the profile/settings editor or a modal draft.
+      if (await updateAppState(() => view === currentView)) render();
+      if (generation !== acceptedJobGeneration) return;
+    }
     if (refreshAfterPlay && !document.hidden && (!j.gameRunning || wake)) {
       await refresh();
       if (generation !== acceptedJobGeneration) return;
@@ -4431,7 +4446,7 @@ async function tick(wake = false) {
     // A full refresh above may have applied a newer snapshot, even without a
     // locally accepted job. Observers must use the state that was rendered.
     const current = state.job || j;
-    showGameExit(current);
+    await showGameExit(current);
     showStagedReview(current);
     observeProgress(current);
   } catch (e) {
@@ -4448,12 +4463,10 @@ async function tick(wake = false) {
     schedulePoll();
   }
 }
-async function putFile(file, type, id, check = false, dependencies = "", acknowledgement = "") {
+async function putFile(file, type, id) {
   const q = new URLSearchParams({ kind: type, id, name: file.name });
-  if (check) q.set("check", "1");
-  if (dependencies) q.set("dependencies", dependencies);
-  if (acknowledgement) q.set("acknowledgement", acknowledgement);
-  const progressId = !check && ["mods", "shaderpacks", "resourcepacks"].includes(type)
+  if (type === "mods") q.set("dependencies", "batch");
+  const progressId = ["mods", "shaderpacks", "resourcepacks"].includes(type)
     ? "file-import:" + id + ":" + type + ":" + file.name : "";
   if (progressId) window.DownloadProgressUI?.begin(progressId, (bhAppText("Установка дополнения")), (bhAppText("Загружаем и проверяем ")) + file.name + "…");
   try {
@@ -4502,9 +4515,6 @@ async function dispatch(action) {
       return;
     case "close":
       return closeDialog();
-    case "dismissExit":
-      $("#gameExit").hidden = true;
-      return;
     case "importBuild":
       $("#buildZipPick").click();
       return;
@@ -4728,8 +4738,7 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   const form = e.target.closest("#newForm");
-  if (form && ["version", "loader", "allBuildVersions"].includes(e.target.id)) {
-    if (e.target.id === "allBuildVersions") renderBuildVersions(form);
+  if (form && ["version", "loader"].includes(e.target.id)) {
     if (e.target.id === "loader") updateBuildLoaderUI(form);
     else loadBuildLoaders(form);
     loadBuildSteamNote(form);
@@ -4841,6 +4850,17 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
   try {
+    if (el.dataset.buildRetry || el.dataset.buildDismiss) {
+      el.disabled = true;
+      try {
+        await act(el.dataset.buildRetry ? "retryBuild" : "dismissBuild",
+          {id: el.dataset.buildRetry || el.dataset.buildDismiss});
+        await refresh();
+        schedulePoll();
+      } finally { el.disabled = false; }
+      return;
+    }
+    if (el.dataset.friendAction) return await globalThis.FriendConnectUI?.handle(el);
     if (el.dataset.tcpAction) return hasRoomFeatures() ? await globalThis.RoomTcpUI?.handle(el) : undefined;
     if (el.dataset.roomAppearance)
       return showRoomAppearanceDialog(el.dataset.roomAppearance, el.dataset.appearanceRun, el.dataset.appearanceSession,
@@ -5012,12 +5032,15 @@ document.addEventListener("submit", async (e) => {
     const compatibility = await loadBuildLoaders(form);
     if (!isCurrent()) return;
     if (compatibility?.loaders.find(row => row.id === draft.loader)?.supported === false) return;
-    // The inline Steam note is visible before submitting this form; creating
-    // a build never opens a second confirmation dialog.
+    // The non-blocking Steam warning is shown only for unavailable routes.
     form.querySelector("#catalogStatus").hidden = false;
     form.querySelector("#catalogStatus").textContent = (bhAppText("Создаём сборку…"));
     const result = await act("create", {...draft, allowWithoutSteam: true});
-    if (result.job) {
+    if (result.creation) {
+      finishBuild(form, "builds");
+      await refresh();
+      schedulePoll();
+    } else if (result.job) {
       pendingBuild = { id: result.job, form, destination };
       acceptedJobGeneration++;
       lastJob = result.job;
@@ -5040,46 +5063,41 @@ document.addEventListener("submit", async (e) => {
     updateBuildLoaderUI(form);
   }
 });
-$("#filePick").addEventListener("change", async (e) => {
-  const files = [...e.target.files],
-    t = uploadTarget;
-  e.target.value = "";
-  if (!files.length || !t) return;
-  let count = 0,
-    skipped = 0;
-  const errors = [];
-  for (const f of files) {
+// One upload per file, then one background job for the successful JARs.
+// The server issues receipts for this window and build. Neither filenames
+// from a previous picker nor a changed active build may redirect a drop.
+async function addLocalFiles(files, target) {
+  if (!files.length || !target) return;
+  const {id, kind: type} = target;
+  const receipts = [], errors = [];
+  let count = 0;
+  for (const file of files) {
     try {
-      if (t.kind === "mods") {
-        notice((bhAppText("Проверяем ")) + f.name + "…", false, true);
-        const decision = await confirmManualMod(f, t.id);
-        if (decision === "installed") {
-          count++;
-          continue;
-        }
-        if (!decision) {
-          skipped++;
-          continue;
-        }
-      }
-      notice((bhAppText("Импорт: ")) + f.name, false, true);
-      await putFile(f, t.kind, t.id);
+      const result = await putFile(file, type, id);
+      if (result?.receipt && type === "mods") receipts.push(result.receipt);
       count++;
     } catch (err) {
-      errors.push(f.name + " — " + err.message);
+      errors.push(file.name + " — " + err.message);
     }
   }
-  await refresh();
-  notice(
-    [
-      (bhAppText("Добавлено файлов: ")) + count + ".",
-      skipped ? (bhAppText("Пропущено: ")) + skipped + "." : "",
-      ...errors,
-    ]
-      .filter(Boolean)
-      .join(" "),
-    !!errors.length,
-  );
+  if (receipts.length) {
+    try {
+      await runJob("resolveLocalMods", {id, receipts});
+    } catch (err) {
+      errors.push(err.message);
+    }
+  }
+  // A completed job already refreshed the view. Show committed local files
+  // immediately, even while the catalog is still resolving libraries.
+  if (!receipts.length || state.job?.busy || errors.length || lastJob) await refresh();
+  if (!receipts.length || errors.length)
+    notice([bhAppText("Добавлено файлов: ") + count + ".", ...errors].join(" "), !!errors.length);
+}
+$("#filePick").addEventListener("change", (event) => {
+  const files = [...event.target.files], target = uploadTarget;
+  uploadTarget = null;
+  event.target.value = "";
+  return addLocalFiles(files, target).catch(error => notice(error.message, true));
 });
 let buildImportModule = null;
 function loadBuildImportUI() {
@@ -5134,7 +5152,7 @@ async function connect() {
       lastJob = state.job.id;
       notice(state.job.message, false, true);
     }
-    else showGameExit(state.job);
+    else await showGameExit(state.job);
     observeProgress(state.job);
     schedulePoll();
   } catch (error) {

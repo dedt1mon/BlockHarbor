@@ -1,7 +1,8 @@
-// The application carrier itself is compiled below. Only SDK calls, time and
+// The carrier and game bridge are compiled below. Only SDK calls, time and
 // entropy are controlled; these contracts do not initialize or contact Steam.
 #define BH_STEAM_ROOM_CONTRACT
 #include "../../../tools/steam_room/steam_room.cpp"
+#include "../../../tools/steam_room/overlay.cpp"
 #include <memory>
 #include <sstream>
 
@@ -350,6 +351,213 @@ void closeBinding() {
     require(!fixture.room->command(ipc(5, 33)), "stop-not-terminal-to-parent-loop");
     checked("exact-generation-close-and-stop");
 }
+Bytes inviteBody(std::uint64_t id, const std::string& version) {
+    Bytes body;
+    bhroom::append(body, id, 8);
+    body.insert(body.end(), version.begin(), version.end());
+    return body;
+}
+void validateInviteIPC() {
+    Fixture fixture(0);
+    auto send = [&](const std::string& version) { fixture.room->command(ipc(8, 1, inviteBody(peerId(0), version))); };
+    rejected([&] { send("1.12"); }, "invite-before-ready");
+    rejected([&] { fixture.room->command(ipc(7, 1)); }, "roster-before-ready");
+    fixture.init();
+    for (const auto* version : {"", "0.12", "1", "1.2.", "1.2.3.4", "1.2-9", "1.2\\3", "1.12 --x", "1..3", "1.9999", "1000.1"}) {
+        rejected([&] { send(version); }, "invite-untrusted-marker");
+    }
+    rejected([&] { send(std::string("1.2\0a",5)); }, "invite-trailing-data");
+    rejected([&] { fixture.room->command(ipc(8, 0, inviteBody(peerId(0), "1.12"))); }, "invite-without-request");
+    rejected([&] { fixture.room->command(ipc(7, 3, Bytes{1})); }, "roster-arguments");
+    rejected([&] { fixture.room->command(ipc(6, 2, Bytes{'1','.','1','2'})); }, "legacy-overlay-accepted");
+    rejected([&] { fixture.room->command(ipc(9, 3)); }, "legacy-cancel-accepted");
+    require(!controlled_sdk::overlayOwner, "overlay-owned-by-helper");
+    require(controlled_sdk::dialogs.empty() && controlled_sdk::invitations.empty(), "malformed-invite-ui");
+    checked("invite-ipc-version-and-request-isolation");
+}
+void friendRoster() {
+    {
+        Fixture fixture(4);
+        auto& rows = controlled_sdk::friends;
+        rows[0].app = 0; rows[0].name = "Idle";
+        rows[1].state = k_EPersonaStateOffline; rows[1].name = "";
+        rows[2].relationship = k_EFriendRelationshipNone;
+        rows[3].app = 99; rows[3].name = "Elsewhere";
+        rows.push_back(rows[3]);
+        rows.push_back({CSteamID(controlled_sdk::Self)});
+        fixture.init();
+        fixture.room->command(ipc(7, 18));
+        auto events = fixture.of(135);
+        require(events.size() == 1 && events[0].request == 18, "roster-not-bound");
+        const auto& body = events[0].body;
+        require(bhroom::number(body, 0, 2) == 3, "roster-wrong-count");
+        std::size_t offset = 2;
+        for (unsigned index : {0, 3, 1}) {
+            require(bhroom::number(body, offset, 8) == peerId(index), "roster-wrong-friend");
+            require(bhroom::number(body, offset + 8, 1) == (index != 1), "roster-online-status");
+            auto length = bhroom::number(body, offset + 9, 2);
+            offset += 11;
+            require(length && offset + length <= body.size(), "roster-overrun");
+            auto name = std::string(body.begin() + offset, body.begin() + offset + length);
+            require(name == (index == 1 ? "Steam friend" : rows[index].name), "roster-wrong-name");
+            offset += length;
+        }
+        require(offset == body.size() && fixture.of(129).empty() && controlled_sdk::invitations.empty(), "roster-object-leak");
+        fixture.room->poll();
+        require(controlled_sdk::sent.empty(), "roster-started-connection");
+    }
+    {
+        Fixture fixture(503);
+        for (auto& row : controlled_sdk::friends) {
+            row.state = k_EPersonaStateOffline;
+            row.name = std::string(128, 'a');
+        }
+        controlled_sdk::friends.back().state = k_EPersonaStateOnline;
+        controlled_sdk::friends.back().app = 0;
+        fixture.init();
+        fixture.room->command(ipc(7, 19));
+        const auto body = fixture.of(135)[0].body;
+        require(bhroom::number(body, 0, 2) == 500 && bhroom::number(body, 2, 8) == peerId(502), "roster-priority");
+        require(body.size() == 2 + 500 * (128 + 11) && body.size() + 5 <= bhroom::MaxIpc, "roster-size");
+    }
+    checked("bounded-steam-roster-independent-of-game-and-peers");
+}
+void overlayDialog() {
+    using namespace controlled_sdk;
+    reset();
+    clockValue = Clock::time_point{};
+    bh_overlay::now = clockNow;
+    auto state = [](bool active, unsigned game = 480) {
+        GameOverlayActivated_t event;
+        event.m_bActive = active ? 1 : 0; event.m_nAppID = game;
+        activations.push_back(event);
+    };
+    auto init = [] { return Java_blockharbor_lan_GameOverlay_init(nullptr, nullptr); };
+    auto step = [](int major = 0, int minor = 0, int patch = 0) {
+        return Java_blockharbor_lan_GameOverlay_step(nullptr, nullptr, major, minor, patch);
+    };
+    auto stop = [] { Java_blockharbor_lan_GameOverlay_shutdown(nullptr, nullptr); };
+    hasClient = true;
+    require(!init() && inits == 0, "overlay-claimed-other-client");
+    stop();
+    require(hasClient && !shutdowns && step() == -1 && !pumps, "overlay-shutdown-other-client");
+    hasClient = false;
+    canInit = false;
+    require(!init() && !overlayEvent && !shutdowns, "overlay-init-failure");
+    canInit = true;
+    app = 999;
+    require(!init() && shutdowns == 1 && !overlayEvent, "overlay-wrong-app");
+    app = 480;
+    require(init() && init() && inits == 3 && overlayEvent && !joinEvent && !request && !failure, "overlay-ownership");
+    require(!pumps && step() == 0 && pumps == 1 && dialogs.empty(), "overlay-idle");
+    checked("game-overlay-single-owner-and-app-id");
+
+    require(step(0, 1, -1) == -1 && step(-1, 2, 3) == -1 && step(1, -1, 2) == -1
+            && step(1, 2, -2) == -1 && step(1000, 1, 2) == -1 && step(1, 1000, 2) == -1
+            && step(1, 2, 1000) == -1 && step() == 0 && dialogs.empty(), "overlay-bad-version");
+    require(step(1, 12, -1) == 1, "overlay-pre-cancel");
+    overlay = true;
+    require(step(0, 0, -1) == 0 && step() == 0 && dialogs.empty(), "overlay-opened-after-world-loss");
+    require(step(1, 12, -1) == 1 && dialogs.size() == 1, "overlay-post-cancel-retry");
+    state(true);
+    require(step(0, 0, -1) == 0 && step() == 0, "overlay-stale-callback-after-world-loss");
+    clockValue += std::chrono::seconds(2);
+    require(step() == 0 && dialogs.size() == 1, "overlay-world-loss-fallback");
+    dialogs.clear();
+    overlay = false;
+    checked("game-overlay-world-loss-cancels-queued-request");
+
+    require(step(1, 12, -1) == 1, "overlay-warming");
+    clockValue += std::chrono::milliseconds(1500);
+    require(step() == -1 && step() == 0 && dialogs.empty(), "overlay-readiness-timeout");
+    require(step(1, 16, 2) == 1, "overlay-retry");
+    clockValue += std::chrono::milliseconds(1200);
+    overlay = true;
+    require(step() == 1 && dialogs == std::vector<std::string>{"blockharbor-r17-1.16.2"}, "overlay-wrong-marker");
+    state(true, 999);
+    require(step(1, 16, 2) == 1 && dialogs.size() == 1, "overlay-false-confirmation");
+    clockValue += std::chrono::milliseconds(1500);
+    require(step() == -1 && step() == 0, "overlay-activation-timeout");
+    state(true);
+    require(step(1, 12, -1) == 1 && dialogs.back() == "blockharbor-r17-1.12", "overlay-stale-activation");
+    state(true);
+    require(step() == 2, "overlay-in-game-not-active");
+    require(step(0, 0, -1) == 0 && step() == 2, "overlay-closed-users-ui");
+    clockValue += std::chrono::seconds(10);
+    state(false, 999);
+    require(step(1, 12, -1) == 2 && dialogs.size() == 2, "overlay-duplicate-or-expired");
+    state(false);
+    require(step() == 0 && step(1, 12, 0) == 1 && dialogs.back() == "blockharbor-r17-1.12.0", "overlay-not-closed");
+    loggedOn = false;
+    require(step() == -1 && step() == 0, "overlay-lost-login");
+    loggedOn = true;
+    require(step(999, 999, 999) == 1 && dialogs.back() == "blockharbor-r17-999.999.999", "overlay-max-version");
+    app = 999;
+    state(true);
+    require(step() == -1 && step() == 0, "overlay-changed-app");
+    app = 480;
+    require(step(1, 12, -1) == 1, "overlay-stop-pending");
+    stop(); stop();
+    require(!overlayEvent && !hasClient && shutdowns == 2 && step() == -1, "overlay-shutdown");
+    require(invitations.empty() && sent.empty() && accepted.empty() && !examined, "overlay-touched-friends-or-sessions");
+    checked("game-overlay-activation-timeouts-retry-and-close");
+}
+void selectedInvite() {
+    Fixture fixture(2);
+    auto& rows = controlled_sdk::friends;
+    rows[0].app = rows[1].app = 0;
+    fixture.init();
+    auto invite = [&](unsigned index, unsigned request, bool expected) {
+        fixture.room->command(ipc(8, request, inviteBody(peerId(index), "1.12")));
+        auto event = fixture.of(136).back();
+        require(event.request == request && event.body.size() == 9 && bhroom::number(event.body, 0, 8) == peerId(index)
+                && event.body[8] == expected, "send-result-not-bound-to-selected-friend");
+    };
+    fixture.room->command(ipc(7, 18));
+    rows[1].relationship = k_EFriendRelationshipNone;
+    invite(1, 19, false);
+    invite(3, 20, false);
+    rows[0].state = k_EPersonaStateOffline;
+    invite(0, 23, false);
+    rows[0].state = k_EPersonaStateOnline;
+    require(controlled_sdk::invitations.empty(), "nonfriend-invite-sent");
+    controlled_sdk::inviteOK = false;
+    invite(0, 21, false);
+    controlled_sdk::inviteOK = true;
+    invite(0, 22, true);
+    require(controlled_sdk::invitations.size() == 2, "unexpected-invite-volume");
+    for (const auto& row : controlled_sdk::invitations)
+        require(row.first == peerId(0) && row.second == "blockharbor-r17-1.12", "invite-wrong-target-or-payload");
+    require(controlled_sdk::sent.empty() && fixture.of(129).empty(), "invitation-granted-transport");
+    checked("selected-steam-invite-friendship-and-sdk-result");
+}
+void richJoin() {
+    Fixture fixture(1);
+    controlled_sdk::friends[0].app = 0;
+    auto join = [](unsigned index, const std::string& text) {
+        GameRichPresenceJoinRequested_t event;
+        event.m_steamIDFriend = peer(index);
+        require(text.size() <= sizeof(event.m_rgchConnect), "fixture-marker-size");
+        std::memcpy(event.m_rgchConnect, text.data(), text.size());
+        controlled_sdk::joinEvent(&event);
+    };
+    const std::string valid = "blockharbor-r17-1.16.2";
+    join(0, valid);
+    fixture.init();
+    join(1, valid);
+    join(0, "other-1.16.2");
+    join(0, valid + ";x");
+    join(0, std::string(256, 'x'));
+    fixture.room->poll();
+    require(fixture.of(138).empty() && controlled_sdk::sent.empty(), "join-trusted-unknown-data");
+    join(0, valid);
+    auto results = fixture.of(138);
+    require(results.size() == 1 && !results[0].request && results[0].body == inviteBody(peerId(0), "1.16.2"), "join-wrong-invite");
+    auto local = fixture.hello(peer(0));
+    require(local.kind == bhroom::Kind::Hello && fixture.of(129).empty() && fixture.of(131).empty(),
+            "steam-join-bypassed-mutual-handshake");
+    checked("rich-presence-join-starts-only-friend-handshake");
+}
 #ifdef _WIN32
 bool childMutex(const wchar_t* executable, unsigned expected) {
     std::wstring command = L"\"" + std::wstring(executable) + L"\" --mutex-probe";
@@ -387,6 +595,7 @@ int main(int argc, char** argv) {
         delayedFailureKeepsReplacement(); currentFailureRevokesAuthority(); emissionOrder(); dataAndCredit();
         backpressure(); queueBound(); friendshipRevoked(); localIdentityRevoked(); contextDuringSend();
         fairDiscovery(); largeFriendList(); names(); malformedIsolated(); closeBinding();
+        validateInviteIPC(); friendRoster(); overlayDialog(); selectedInvite(); richJoin();
 #ifdef _WIN32
         singleInstance();
         const char* native = "passed";

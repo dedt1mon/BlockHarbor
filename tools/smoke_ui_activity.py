@@ -1,7 +1,7 @@
 """Production Home activity rendering and polling with deterministic API history.
 
-Checks responsive 20/10/5-column geometry, all five flame thresholds, selected
-build markers versus a global streak, midnight and launch updates without a
+Checks responsive counter layout, all five flame thresholds, selected
+build totals and independent streaks, midnight and launch updates without a
 page refresh, unavailable recovery and theme colors under the production CSP.
 Real Minecraft observation and durable day semantics have backend unit tests.
 """
@@ -26,12 +26,13 @@ class ActivityAPI(FixtureAPI):
         super().__init__()
         self.today = date(2026, 12, 2)
         self.active = self.profile["id"]
-        self.streak = 100
+        self.streak = 10
         self.available = True
         self.empty = False
         self.poll_profile = None
+        self.earlier = {self.today - timedelta(days=offset) for offset in range(120, 200, 2)}
         self.history = {
-            "profile-a": {self.today - timedelta(days=offset) for offset in range(0, 100, 2)},
+            "profile-a": {self.today - timedelta(days=offset) for offset in range(self.streak)} | self.earlier,
             "profile-b": {self.today - timedelta(days=offset) for offset in range(1, 100, 2)},
         }
 
@@ -45,8 +46,9 @@ class ActivityAPI(FixtureAPI):
             "available": True, "today": self.today.isoformat(), "profileId": selected,
             "days": [{"date": day.isoformat(), "played": day in self.history[selected],
                       "anyPlayed": day in all_days} for day in dates],
-            "streakDays": self.streak, "playedToday": self.today in all_days,
-            "totalDays": len(all_days),
+            "streakDays": self.streak if selected == "profile-a" else 0,
+            "playedToday": self.today in self.history[selected],
+            "totalDays": len(self.history[selected]),
         }
 
     def state(self):
@@ -85,29 +87,31 @@ def poll(page, api):
     }
 
 
-def layout(page, expected_columns):
+def layout(page, stacked):
     result = page.evaluate("""() => {
-      const get = selector => document.querySelector(selector);
-      const rect = el => {const r=el.getBoundingClientRect(); return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
-      const widget=get('.play-activity'), days=get('.play-activity__days');
-      const squares=[...days.children].map(el=>({date:el.dataset.date,played:el.dataset.played,
-        label:el.getAttribute('aria-label'),title:el.title,current:el.getAttribute('aria-current'),...rect(el)}));
-      const rows={}; for(const square of squares) {const key=Math.round(square.top*10)/10; rows[key]=(rows[key]||0)+1;}
-      return {hero:rect(get('.hero')),actions:rect(get('.hero-body > .actions')),widget:rect(widget),
-        calendar:rect(get('.play-activity__calendar')),counter:rect(get('.play-activity__streak')),
-        rows:Object.values(rows),squares,overflow:widget.scrollWidth>widget.clientWidth+1};
+      const rect = selector => {
+        const r=document.querySelector(selector).getBoundingClientRect();
+        return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};
+      };
+      const widget=document.querySelector('.play-activity');
+      return {hero:rect('.hero'),play:rect('.play-controls'),widget:rect('.play-activity'),
+        total:rect('.play-activity__total'),counter:rect('.play-activity__streak'),
+        overflow:widget.scrollWidth>widget.clientWidth+1};
     }""")
-    assert len(result["squares"]) == 20, result
-    assert result["rows"] == [expected_columns] * (20 // expected_columns), result
-    assert result["widget"]["top"] >= result["actions"]["bottom"] + 12, result
+    assert not page.locator('.play-activity__days, .play-activity__day, .hero .tag em, .hero [data-act="addons"]').count()
+    assert page.locator('.hero .tag [aria-hidden=true]').inner_text() == "·"
     assert not result["overflow"], result
-    for square in result["squares"]:
-        assert square["title"] == square["label"] and "2026" in square["label"], square
-        assert abs(square["width"] - square["height"]) <= 1 and square["width"] >= 8, square
-        assert square["left"] >= result["hero"]["left"] and square["right"] <= result["hero"]["right"], square
-        assert square["top"] >= result["hero"]["top"] and square["bottom"] <= result["hero"]["bottom"], square
-    assert result["counter"]["right"] <= result["widget"]["right"] + 1, result
-    assert sum(square["current"] == "date" for square in result["squares"]) == 1, result
+    hero, widget, play = (result[key] for key in ("hero", "widget", "play"))
+    if stacked:
+        assert widget["top"] >= play["bottom"] + 12 and abs(widget["left"]-play["left"]) <= 1, result
+    else:
+        assert widget["left"] >= play["right"] + 12, result
+        assert abs((widget["top"]+widget["bottom"]) - (play["top"]+play["bottom"])) <= 2, result
+    for box in (widget, result["total"], result["counter"]):
+        assert box["left"] >= hero["left"] and box["right"] <= hero["right"], result
+        assert box["top"] >= hero["top"] and box["bottom"] <= hero["bottom"], result
+    assert result["counter"]["right"] <= widget["right"] + 1, result
+    assert result["total"]["right"] <= result["counter"]["left"] or result["total"]["bottom"] <= result["counter"]["top"], result
     geometry(page)
     return result
 
@@ -120,7 +124,9 @@ def check_flames(page, api):
         (75, "purple", "rgb(168, 85, 247)"), (100, "green", "rgb(34, 197, 94)"),
     ):
         api.streak = streak
+        api.history[api.active] = {api.today - timedelta(days=offset) for offset in range(streak)} | api.earlier
         poll(page, api)
+        assert page.locator(".play-activity__total [data-total]").inner_text() == str(len(api.history[api.active]))
         assert page.locator(".play-activity__count").get_attribute("data-streak") == str(streak)
         flame = page.locator(".play-activity__flame")
         if color:
@@ -135,60 +141,64 @@ def check_flames(page, api):
 
 
 def check_live_days(page, api):
-    # A real launch poll changes just the read-only calendar. Preserve the
+    # A real launch poll changes just the two counters. Preserve the
     # scene, focused action and other page nodes, without /api/state traffic.
     api.history[api.active].discard(api.today)
     api.streak = 99
     poll(page, api)
-    assert page.locator('.play-activity__day[aria-current="date"]').get_attribute("data-played") == "false"
+    total = page.locator(".play-activity__total [data-total]")
+    initial = int(total.inner_text())
+    assert page.locator(".play-activity__flame--purple").count() == 1
     page.locator('[data-act="play"]').focus()
     page.evaluate("window.__activityHero=document.querySelector('.hero'); window.__activityScene=document.querySelector('#harborScene'); window.__activityFocus=document.activeElement")
     reads = sum(row["path"] == "/api/state" for row in api.requests)
     api.history[api.active].add(api.today)
     api.streak = 100
     poll(page, api)
-    assert page.locator('.play-activity__day[aria-current="date"]').get_attribute("data-played") == "true"
+    assert int(total.inner_text()) == initial + 1
+    assert page.locator(".play-activity__flame--green").count() == 1
     assert page.locator(".play-activity__count").get_attribute("data-streak") == "100"
     assert page.evaluate("window.__activityHero===document.querySelector('.hero') && window.__activityScene===document.querySelector('#harborScene') && window.__activityFocus===document.activeElement")
     assert sum(row["path"] == "/api/state" for row in api.requests) == reads
-    yesterday = api.today
     api.today += timedelta(days=1)
     poll(page, api)
-    current = page.locator('.play-activity__day[aria-current="date"]')
-    assert current.get_attribute("data-date") == api.today.isoformat()
-    assert current.get_attribute("data-played") == "false"
-    assert page.locator('.play-activity__day[data-date="' + yesterday.isoformat() + '"]').get_attribute("data-played") == "true"
+    assert int(total.inner_text()) == initial + 1
     assert page.locator(".play-activity__count").get_attribute("data-streak") == "100", "A partial current day must not reset yesterday's series"
     assert sum(row["path"] == "/api/state" for row in api.requests) == reads
     api.history[api.active].add(api.today)
     api.streak = 101
     poll(page, api)
-    assert current.get_attribute("data-played") == "true"
+    assert int(total.inner_text()) == initial + 2
     assert page.locator(".play-activity__count").get_attribute("data-streak") == "101"
     return {"launchPoll": True, "midnightPoll": True, "heroPreserved": True, "stateReads": 0}
 
 
 def check_build_switch(page, api):
-    original = page.locator(".play-activity__days").inner_html()
+    original = page.locator(".play-activity__stats").inner_html()
+    previous_total = page.locator(".play-activity__total [data-total]").inner_text()
     streak = page.locator(".play-activity__count").get_attribute("data-streak")
     page.locator('aside [data-view="builds"]').click()
     page.locator('[data-pick="profile-b"]').click()
+    # A narrow row's center may be over the editable name. Allow its
+    # single-click delay to elapse before checking the selected build.
+    wait_for_ui(page, "state.active === 'profile-b'")
     settle(page)
     assert api.active == "profile-b"
     page.locator('aside [data-view="home"]').click()
-    page.locator(".play-activity__days").wait_for()
+    page.locator(".play-activity__stats").wait_for()
     settle(page)
-    assert page.locator(".play-activity__days").inner_html() != original
-    assert page.locator(".play-activity__count").get_attribute("data-streak") == streak
-    assert "играл в другой сборке" in page.locator('.play-activity__day[aria-current="date"]').get_attribute("title")
+    assert page.locator(".play-activity__stats").inner_html() != original
+    assert page.locator(".play-activity__total [data-total]").inner_text() == str(len(api.history[api.active])) != previous_total
+    assert streak == "101" and page.locator(".play-activity__count").get_attribute("data-streak") == "0"
+    assert page.locator(".play-activity__flame").count() == 0
     # A job response for the former active build must not overwrite the new
-    # build's calendar when windows change the selected profile concurrently.
+    # build's counters when windows change the selected profile concurrently.
     previous = page.locator(".play-activity").inner_html()
     api.poll_profile, api.streak = "profile-a", 200
     poll(page, api)
     assert page.locator(".play-activity").inner_html() == previous
     api.poll_profile, api.streak = None, int(streak)
-    return {"selectedBuildChanged": True, "globalSeriesRetained": True, "staleProfileIgnored": True}
+    return {"selectedBuildChanged": True, "perBuildSeries": True, "staleProfileIgnored": True}
 
 
 def check_unavailable_and_theme(page, api, output, label):
@@ -199,25 +209,28 @@ def check_unavailable_and_theme(page, api, output, label):
     assert page.locator(".play-activity__count, .play-activity__day").count() == 0
     api.available = True
     poll(page, api)
-    assert page.locator(".play-activity__day").count() == 20
+    assert page.locator(".play-activity__total [data-total]").inner_text() == str(len(api.history[api.active]))
     api.preferences.update(themeColor="#eef2f3", surfaceColor="#dce6eb", textColor="#24333a", accentColor="#287f71")
     page.evaluate("refresh()")
     settle(page)
     result = page.evaluate("""() => ({
       text:getComputedStyle(document.querySelector('.play-activity__count')).color,
-      body:getComputedStyle(document.body).color,
-      played:getComputedStyle(document.querySelector('.play-activity__day.is-played')).backgroundColor,
-      unplayed:getComputedStyle(document.querySelector('.play-activity__day:not(.is-played)')).backgroundColor,
+      hero:getComputedStyle(document.querySelector('.hero h2')).color,
+      transparent:[...document.querySelectorAll('.play-activity, .play-activity__stats, .play-activity__total, .play-activity__streak')].every(el=>{
+        const css=getComputedStyle(el);
+        return css.backgroundColor==='rgba(0, 0, 0, 0)' && css.borderWidth==='0px' && css.boxShadow==='none';
+      }),
       inlineStyles:document.querySelectorAll('.play-activity [style]').length,
     })""")
-    assert result["text"] == result["body"] and result["played"] != result["unplayed"], result
+    assert result["transparent"], result
+    assert result["text"] == result["hero"], result
     assert result["inlineStyles"] == 0, result
     page.locator(".play-activity").scroll_into_view_if_needed()
     page.screenshot(path=str(output / (label + "-light.png")))
     api.empty = True
     page.evaluate("refresh()")
     settle(page)
-    assert page.locator(".play-activity").count() == 0, "A welcome screen without builds must not invent a build calendar"
+    assert page.locator(".play-activity").count() == 0, "A welcome screen without builds must not invent counters"
     assert len(notifications(api)) == before, notifications(api)[before:]
     return {"unavailableRecovery": True, "theme": result, "emptyWelcome": True}
 
@@ -238,7 +251,7 @@ def main():
             browser = driver.chromium.launch(executable_path=args.browser, headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             report["browser"] = browser.version
             try:
-                for width, height, scale, columns in ((1440, 900, 1, 20), (900, 720, 1, 10), (620, 760, 1, 5), (1280, 720, 2, 5), (360, 720, 1, 5)):
+                for width, height, scale, stacked in ((1440, 900, 1, False), (900, 720, 1, False), (620, 760, 1, False), (1280, 720, 2, False), (360, 720, 1, True)):
                     label = f"{width}x{height}-{int(scale * 100)}pct"
                     case = {"label": label, "result": "FAIL", "stage": "start"}
                     report["cases"].append(case)
@@ -253,14 +266,13 @@ def main():
                       try{return await original(...args);}finally{window.__pendingRequests--;}};""")
                     try:
                         page.goto(ORIGIN + "/#" + TOKEN)
-                        page.locator(".play-activity__days").wait_for()
+                        page.locator(".play-activity__stats").wait_for()
                         settle(page)
                         assert not notifications(api), notifications(api)
                         case["stage"] = "layout"
-                        case["layout"] = layout(page, columns)
-                        assert len(page.locator(".play-activity__day.is-played").all()) == 10
-                        if width == 360:
-                            assert case["layout"]["counter"]["top"] >= case["layout"]["calendar"]["bottom"], case["layout"]
+                        case["layout"] = layout(page, stacked)
+                        assert page.locator(".play-activity__label").all_inner_texts() == ["Дни в этой сборке", "Всего", "Подряд"]
+                        assert page.locator(".play-activity__total [data-total]").inner_text() == "50"
                         page.locator(".play-activity").scroll_into_view_if_needed()
                         page.screenshot(path=str(args.output / (label + "-home.png")))
                         case["stage"] = "flames"

@@ -21,7 +21,11 @@ function harness() {
   const fields = Object.fromEntries([
     "[data-download-title]", "[data-download-percent]", "[data-download-message]", "[data-download-metric]", "[data-download-summary]", "progress", ".download-progress-actions",
   ].map(selector => [selector, element()]));
-  fields["[data-download-details]"] = element({"data-download-details": ""});
+  fields["#downloadProgressBody"] = element();
+  for (const part of ["toggle", "pages", "count", "prev", "next", "retry", "dismiss", "details"]) {
+    const attr = "data-download-" + part;
+    fields["[" + attr + "]"] = element({[attr]: ""});
+  }
   fields["[data-download-cancel]"] = element({"data-download-cancel": ""});
   const panel = element({popover: "manual"}), body = element(), dialog = element();
   panel.hidden = true;
@@ -32,16 +36,15 @@ function harness() {
   panel.showPopover = () => { panel.popoverOpen = true; };
   panel.hidePopover = () => { panel.popoverOpen = false; };
   dialog.open = false;
-  let batchVisible = false, onAct = async () => ({ok: true}), scheduled = 0, batchOpens = 0;
+  let onAct = async () => ({ok: true}), scheduled = 0;
   const calls = [], notices = [], navigations = [], cancellationIntents = [], searchCopyCancellationIntents = [];
   const context = {
-    window: {BatchUI: {open() { batchOpens++; }}},
+    window: {},
     document: {
       body,
       querySelector(selector) {
         if (selector === "#downloadProgress") return panel;
         if (selector === "#dialog") return dialog;
-        if (selector === "#dialog[open] .batch-panel") return dialog.open && batchVisible ? {} : null;
         return null;
       },
       querySelectorAll: () => dialog.open ? [dialog] : [],
@@ -59,8 +62,8 @@ function harness() {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", "download-progress.js"), "utf8"), context);
   return {ui: context.window.DownloadProgressUI, panel, fields, body, dialog, calls, notices, navigations, cancellationIntents, searchCopyCancellationIntents,
     click: selector => panel.listeners.click({target: fields[selector]}),
-    set act(callback) {onAct = callback;}, set batchVisible(value) {batchVisible = value;},
-    get scheduled() {return scheduled;}, get batchOpens() {return batchOpens;},
+    set act(callback) {onAct = callback;},
+    get scheduled() {return scheduled;},
   };
 }
 const transfer = overrides => ({id: "file-a", category: "content", state: "downloading", title: "mod.jar", bytes: 1024, total: 4096, rate: 512, ...overrides});
@@ -381,15 +384,13 @@ test("launcher downloads are visible while ordinary update checks remain silent"
   assert.equal(h.panel.hidden, true);
 });
 
-test("opening batch details keeps cancellation in the download panel", async () => {
+test("catalog progress and cancellation remain available without a result shortcut", async () => {
   const h = harness();
   h.ui.observe(snapshot({kind: "catalog-install", busy: true, cancellable: true, items: [{status: "queued"}]}));
   assert.equal(h.panel.parentElement, h.body);
   assert.equal(h.panel.popoverOpen, true);
-  await h.click("[data-download-details]");
-  assert.equal(h.batchOpens, 1);
+  assert.equal(h.fields["[data-download-details]"].hidden, true);
   h.dialog.open = true;
-  h.batchVisible = true;
   h.ui.observe(snapshot({kind: "catalog-install", busy: true, cancellable: true, items: [{status: "downloading"}]}));
   assert.equal(h.panel.parentElement, h.dialog);
   assert.equal(h.panel.popoverOpen, true);
@@ -639,4 +640,82 @@ test('guest progress rejects a malformed operation and a failed cancel remains e
   await h.click('[data-download-cancel]'); assert.equal(h.fields['[data-download-cancel]'].disabled, false);
   h.act = async () => ({operationId, cancelRequested: true}); await h.click('[data-download-cancel]');
   assert.equal(h.calls.length, 2); assert.equal(h.notices.length, 1);
+});
+
+test("first-run and concurrent builds share the footer and use their own component percentages", async () => {
+  const h = harness(), panel = h.panel, fields = h.fields;
+  const starter = {busy: true, id: "first", name: "Моя сборка", component: "Quick Skin", progress: 29};
+  const second = {busy: true, id: "second", name: "<Вторая>", message: "В очереди…", progress: null};
+  h.ui.observe(snapshot({builds: [starter, second]}));
+  assert.equal(panel.hidden, false);
+  assert.equal(fields["[data-download-count]"].textContent, "1/2");
+  assert.equal(fields["[data-download-title]"].textContent, "Подготовка сборки · Моя сборка");
+  assert.equal(fields["[data-download-message]"].textContent, "Quick Skin");
+  assert.equal(fields["[data-download-percent]"].textContent, "29%");
+  assert.equal(fields.progress.value, 29);
+  assert.equal(fields["[data-download-cancel]"].hidden, true);
+  await h.click("[data-download-next]");
+  assert.equal(fields["[data-download-title]"].textContent, "Подготовка сборки · <Вторая>");
+  assert.equal(fields["[data-download-message]"].textContent, "В очереди…");
+  assert.equal(fields["[data-download-percent]"].hidden, true);
+  assert.equal(fields.progress.value, undefined);
+  h.ui.observe(snapshot({builds: [{...starter, busy: false, ok: true}, {...second, component: "API", progress: 58}]}));
+  assert.equal(fields["[data-download-pages]"].hidden, true);
+  assert.equal(fields["[data-download-percent]"].textContent, "58%");
+  h.ui.observe(snapshot({builds: []}));
+  assert.equal(panel.hidden, true);
+});
+
+test("a collapsed transfer keeps updating over a modal, never cancels and resets on completion", async () => {
+  const h = harness(), toggle = h.fields["[data-download-toggle]"];
+  h.ui.observe(snapshot({contentTransfers: {tasks: [transfer({bytes: 29, total: 100})]}}));
+  assert.equal(h.fields["[data-download-percent]"].textContent, "29%");
+  await h.click("[data-download-toggle]");
+  assert.equal(h.ui.isActive(), true);
+  assert.equal(toggle.attributes["aria-expanded"], "false");
+  assert.equal(toggle.title, "Показать загрузки");
+  assert.equal(h.fields["#downloadProgressBody"].inert, true);
+  assert.equal(h.panel.hasAttribute("data-drawer-motion"), true);
+  h.dialog.open = true;
+  h.ui.observe(snapshot({contentTransfers: {tasks: [transfer({bytes: 58, total: 100})]}}));
+  assert.equal(h.panel.parentElement, h.dialog);
+  assert.equal(toggle.attributes["aria-expanded"], "false");
+  await h.click("[data-download-toggle]");
+  assert.equal(toggle.attributes["aria-expanded"], "true");
+  assert.equal(h.fields["[data-download-percent]"].textContent, "58%");
+  assert.equal(h.fields["#downloadProgressBody"].inert, false);
+  await h.click("[data-download-toggle]");
+  h.ui.observe(snapshot({}));
+  assert.equal(h.panel.hidden, true);
+  h.ui.observe(snapshot({contentTransfers: {tasks: [transfer()]}}));
+  assert.equal(h.panel.hasAttribute("data-drawer-motion"), false);
+  assert.equal(toggle.attributes["aria-expanded"], "true");
+  assert.deepEqual(h.calls, []);
+});
+
+test("failed creations keep retry and dismiss bound to the selected ID, without borrowing a cancellation", async () => {
+  const h = harness(), fields = h.fields;
+  const builds = [
+    {busy: true, id: "first", name: "Активная", progress: 64},
+    {busy: false, id: "broken", ok: false, name: "Другая", message: "Сервер недоступен"},
+  ];
+  h.ui.observe(snapshot({builds}));
+  assert.equal(fields["[data-download-retry]"].attributes["data-build-retry"], "broken");
+  assert.equal(fields["[data-download-dismiss]"].attributes["data-build-dismiss"], "broken");
+  assert.equal(fields.progress.hidden, true);
+  assert.equal(fields["[data-download-message]"].textContent, builds[1].message);
+  const pending = snapshot({builds, contentTransfers: {tasks: [transfer()]}});
+  h.ui.observe(pending);
+  assert.equal(fields.progress.value, 1024);
+  assert.equal(fields["[data-download-retry]"].hidden, true);
+  assert.equal(fields["[data-download-retry]"].hasAttribute("data-build-retry"), false);
+  await h.click("[data-download-next]");
+  assert.equal(fields.progress.value, 64);
+  assert.equal(fields["[data-download-cancel]"].hidden, true);
+  await h.click("[data-download-prev]");
+  await h.click("[data-download-cancel]");
+  assert.deepEqual(h.calls, [{action: "transferCancel", params: {id: "file-a"}}]);
+  h.ui.observe(snapshot({builds: [builds[1]]}));
+  assert.equal(fields["[data-download-retry]"].hidden, false);
+  assert.equal(h.ui.isActive(), false);
 });

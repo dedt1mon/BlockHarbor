@@ -266,9 +266,12 @@ static void drawFolder(const DRAWITEMSTRUCT *item) {
 
 static HWND folderControl(HWND owner, int id, LPCWSTR type, LPCWSTR text, DWORD style,
                           int x, int y, int w, int h) {
+    const FolderView *view = (const FolderView *)GetWindowLongPtrW(owner, DWLP_USER);
     HWND child = CreateWindowExW(0, type, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, owner,
                                (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
-    SendMessageW(child, WM_SETFONT, SendMessageW(owner, WM_GETFONT, 0, 0), FALSE);
+    // Empty dialog templates lack DS_SETFONT. Inherit the wizard's real font
+    // directly instead of the default bitmap font returned by that template.
+    SendMessageW(child, WM_SETFONT, SendMessageW(view->strings->edit, WM_GETFONT, 0, 0), FALSE);
     themeWindow(child);
     return child;
 }
@@ -309,8 +312,12 @@ static BOOL setupFolders(HWND dialog, FolderView *view) {
     folderControl(dialog, BH_PATH, L"Static", L"", SS_CENTERIMAGE | SS_PATHELLIPSIS | SS_NOPREFIX,
                   margin + 2 * (nav + gap), margin, width - 2 * (nav + gap), button);
     folderControl(dialog, BH_HINT, L"Static", s->search, SS_NOPREFIX, margin, top, width, lineHeight);
-    view->filter = folderControl(dialog, BH_QUERY, L"Edit", L"", WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER,
-                                 margin, top + lineHeight, width, button);
+    // A single-line Edit aligns text to the top of the client rectangle.
+    // Fit it to the same line box as the wizard and center it in the row.
+    int queryHeight = lineHeight;
+    view->filter = folderControl(dialog, BH_QUERY, L"Edit", L"", WS_TABSTOP | ES_AUTOHSCROLL |
+                                 (highContrast ? WS_BORDER : 0), margin, top + lineHeight + (button - queryHeight) / 2,
+                                 width, queryHeight);
     SendMessageW(view->filter, EM_SETLIMITTEXT, MAX_PATH - 1, 0);
     DWORD listStyle = WS_TABSTOP | LBS_NOTIFY | LBS_SORT | LBS_NOINTEGRALHEIGHT | LBS_HASSTRINGS;
     listStyle |= highContrast ? WS_BORDER | WS_VSCROLL : LBS_OWNERDRAWFIXED;

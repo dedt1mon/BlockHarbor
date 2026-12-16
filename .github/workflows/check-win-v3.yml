@@ -1,0 +1,161 @@
+name: Windows migration and 3.0.0 validation (no publication)
+on:
+  push:
+    branches: [validation/windows-v3-20261216]
+permissions:
+  contents: read
+concurrency:
+  group: windows-v3-candidate
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - name: Checkout exact release sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+
+      - name: Install pinned build dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Determine release version
+        shell: pwsh
+        run: |
+          $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
+          if ($version -notmatch '^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$') { throw "Invalid stable version: $version" }
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Build portable Windows x64 launcher
+        shell: pwsh
+        run: |
+          python tools/build_windows.py --profile stable --build-id "$env:GITHUB_SHA" --output "$env:RUNNER_TEMP\blockharbor-portable"
+          if ($LASTEXITCODE -ne 0) { throw "Portable Windows build failed" }
+
+      - name: Install NSIS with AMD64 stubs from MSYS2
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: mingw-w64-clang-x86_64-nsis mingw-w64-clang-x86_64-clang
+
+      - name: Verify NSIS compiler and x64 installation stubs
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $compiler = Join-Path $env:MSYS2_LOCATION "clang64\bin\makensis.exe"
+          $nsisRoot = Join-Path $env:MSYS2_LOCATION "clang64\share\nsis"
+          $themeCompiler = Join-Path $env:MSYS2_LOCATION "clang64\bin\clang.exe"
+          if (!(Test-Path $compiler)) { throw "NSIS compiler not found" }
+          if (!(Test-Path $themeCompiler)) { throw "Native theme compiler not found" }
+          foreach ($required in @("Stubs\zlib-amd64-unicode", "Plugins\amd64-unicode\nsDialogs.dll")) {
+            if (!(Test-Path (Join-Path $nsisRoot $required))) { throw "Missing NSIS x64 dependency: $required" }
+          }
+          & $compiler /VERSION
+          if ($LASTEXITCODE -ne 0) { throw "NSIS compiler cannot start" }
+          "NSIS_COMPILER=$compiler" >> $env:GITHUB_ENV
+          "NSIS_HOME=$nsisRoot" >> $env:GITHUB_ENV
+          "THEME_COMPILER=$themeCompiler" >> $env:GITHUB_ENV
+
+      - name: Build the installer around the verified portable
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          New-Item -ItemType Directory -Force -Path $release | Out-Null
+          $portable = Join-Path $env:RUNNER_TEMP "blockharbor-portable\BlockHarbor.exe"
+          $setup = Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
+          if (-not (Test-Path $env:NSIS_COMPILER)) { throw "Verified NSIS compiler not found" }
+          python tools/build_installer.py --launcher $portable --output $setup --version $env:RELEASE_VERSION --makensis $env:NSIS_COMPILER --nsisdir $env:NSIS_HOME --go go --cc $env:THEME_COMPILER --project-url "https://github.com/dedt1mon/BlockHarbor"
+          if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed" }
+          Copy-Item $portable (Join-Path $release "BlockHarbor.exe")
+
+      - name: Verify 2.7.14 migration, rollback and the exact stable 3.0.0 package
+        if: env.RELEASE_VERSION == '3.0.0'
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          $verified = Join-Path $env:RUNNER_TEMP "blockharbor-m7"
+          New-Item -ItemType Directory -Path $verified | Out-Null
+          $setup = Join-Path $verified "BlockHarbor-Setup-3.0.0.exe"
+          $portable = Join-Path $verified "BlockHarbor.exe"
+          Copy-Item (Join-Path $release "BlockHarbor-Setup-3.0.0.exe") $setup
+          Copy-Item (Join-Path $release "BlockHarbor.exe") $portable
+          python -u tools/smoke_windows_m7_upgrade.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --build-id $env:GITHUB_SHA --stable-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.14-Setup.exe") --download-stable-setup --output artifacts/windows-release-smoke/migration.json
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade from 2.7.14 or rollback failed" }
+          python -u tools/verify_m7_release_candidate.py --directory $verified --version $env:RELEASE_VERSION --build-id $env:GITHUB_SHA --migration-report artifacts/windows-release-smoke/migration.json --output artifacts/windows-release-smoke/candidate.json
+          if ($LASTEXITCODE -ne 0) { throw "Stable package or updater verification failed" }
+
+      - name: Verify Windows setup, multiple launches and old ZIP recovery with NeoForge origins blocked
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          $setup = Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe"
+          $portable = Join-Path $release "BlockHarbor.exe"
+          python tools/verify_installer_languages.py --setup $setup --output artifacts/windows-release-smoke/installer-languages.json
+          if ($LASTEXITCODE -ne 0) { throw "Installer multilingual version resource verification failed" }
+          python tools/smoke_windows_release.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --previous-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.13-Setup.exe") --download-previous-setup
+          if ($LASTEXITCODE -ne 0) { throw "Windows install and packaged runtime smoke test failed" }
+
+      - name: Save Windows release diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-neoforge-installation
+          path: artifacts/windows-release-smoke
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Prepare the Windows runner's WebView2 Runtime
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ensure_ci_webview2.ps1
+
+      - name: Verify installer fields, complete removal notices and classic gestures on Windows
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          # Verify genuine frontend readiness and retain sanitized startup diagnostics.
+          # Path and Browse must survive group repaint; normal colours follow deselection.
+          # Owned keyboard focus, radio arrows and wraparound use real Windows input.
+          # Full-removal notices must fit above the rounded installation-path field.
+          # A held EXE must show Retry before removal; its modal footer must stay dark.
+          # Classic shell ownership, live resizing and physical wheel input are required.
+          # Its isolated profile must match the first allocated launcher session, slot 1.
+          # Scroll the live Home page in compact bounds using its owned renderer viewport.
+          python tools/smoke_windows_desktop.py --setup (Join-Path $release "BlockHarbor-Setup-$env:RELEASE_VERSION.exe") --portable (Join-Path $release "BlockHarbor.exe") --version $env:RELEASE_VERSION --output artifacts/windows-desktop --require-desktop
+          if ($LASTEXITCODE -ne 0) { throw "Native Windows visual/desktop verification failed" }
+
+      - name: Save native Windows interface preview
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-windows-desktop
+          path: artifacts/windows-desktop
+          if-no-files-found: ignore
+          retention-days: 14
+
+
+      - name: Keep an isolated candidate for byte verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-verified-v3
+          path: ${{ runner.temp }}/blockharbor-release
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error

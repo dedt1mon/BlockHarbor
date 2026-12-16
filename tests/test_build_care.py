@@ -12,7 +12,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from PIL import Image
 
-from launcher import compatibility, modrinth
+from launcher import compatibility, modrinth, platforms
 from launcher.build_care import BuildCare, _atomic_json
 from launcher.sessions import process_identity
 from launcher.store import Store
@@ -28,7 +28,9 @@ def jar(path, key="example", version="1.0", depends=None):
 class BuildCareTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.store = Store(Path(self.temp.name) / "data")
+        # App validates the data root before constructing the store. Expand
+        # Windows TEMP's 8.3 alias here too, before any content is staged.
+        self.store = Store(platforms.validate_data_root(Path(self.temp.name) / "data"))
         self.pid = self.store.create("Test", "1.20.2", "fabric")
         self.folder = self.store.folder(self.pid)
         self.care = BuildCare(self.store)
@@ -359,15 +361,73 @@ class BuildCareTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "game running"):
                 self.care.snapshot(self.pid)
 
-    def test_verified_room_bridge_is_managed(self):
-        from launcher import room_bridge
+    def test_verified_room_bridge_is_labeled_and_user_controlled(self):
+        from launcher import builtin_mods, room_bridge
         import shutil
         pid = self.store.create("Rooms", "1.20.1", "fabric")
         shutil.copy2(room_bridge._BUNDLED, self.store.folder(pid) / "mods" / room_bridge.FILENAME)
         rows = self.care.inventory(pid)["mods"]
         self.assertTrue(next(r for r in rows if r["name"] == room_bridge.FILENAME)["managed"])
-        with self.assertRaisesRegex(ValueError, "Встроенные"):
-            self.care.mutate(pid, "mods", [room_bridge.FILENAME], "disable", True)
+        folder = self.store.folder(pid)
+        def omitted():
+            return builtin_mods.omitted(folder, "1.20.1", "fabric")
+
+        self.care.mutate(pid, "mods", [room_bridge.FILENAME], "disable", True)
+        self.assertIn("bridge", omitted())
+        self.assertTrue(self.care.inventory(pid)["mods"][0]["managed"])
+        self.care.mutate(pid, "mods", [room_bridge.FILENAME + ".disabled"], "enable", True)
+        self.assertNotIn("bridge", omitted())
+        point = self.care.snapshot(pid)
+        self.care.mutate(pid, "mods", [room_bridge.FILENAME], "remove", True)
+        self.assertIn("bridge", omitted())
+        self.assertEqual(self.care.inventory(pid)["mods"], [])
+        self.assertEqual(BuildCare(self.store).inventory(pid)["mods"], [])
+        self.care.restore(pid, point)
+        self.assertTrue(room_bridge.installed(folder))
+        self.assertNotIn("bridge", omitted())
+
+    def test_shared_fabric_api_choice_survives_updates_and_is_private(self):
+        from launcher import build_archive, builtin_mods, e4steam
+        pid = self.store.create("Shared API", "1.20.1", "fabric")
+        folder = self.store.folder(pid)
+        old = jar(folder / "mods" / "old-fabric-api.jar", "fabric", "0.91.0+1.20.1")
+        self.care.mutate(pid, "mods", [old.name], "disable", True)
+        self.assertEqual(builtin_mods.omitted(folder, "1.20.1", "fabric"), {"steam", "wardrobe"})
+        self.care.mutate(pid, "mods", [old.name + ".disabled"], "remove", True)
+        self.assertEqual(builtin_mods.omitted(folder, "1.20.1", "fabric"), {"steam", "wardrobe"})
+        self.assertTrue((folder / "mods" / builtin_mods.OMISSIONS).is_file())
+        jar(folder / "mods" / "share.jar", "shared")
+        for catalog_name in (None, "Shared API"):
+            target = io.BytesIO()
+            build_archive.export_build(self.store, pid, target, catalog_name=catalog_name)
+            with zipfile.ZipFile(target) as archive:
+                self.assertEqual(set(archive.namelist()), {"blockharbor.json", "mods/share.jar"})
+        current = next(asset for asset in e4steam._plan("1.20.1", "fabric") if asset.role == "fabric-api")
+        jar(folder / "mods" / current.filename, "fabric", "0.92.12+1.20.1")
+        self.assertEqual(builtin_mods.omitted(folder, "1.20.1", "fabric"), set())
+
+    def test_removed_wardrobe_and_disabled_csl_survive_failed_and_successful_removal(self):
+        from launcher import aliases, builtin_mods, game_wardrobe, skin_network
+        pid = self.store.create("Wardrobe", "1.21.1", "neoforge")
+        folder = self.store.folder(pid)
+        selector = game_wardrobe._QUICKSKIN.filename
+        csl = aliases.skin_release("1.21.1", "neoforge").filename
+        for name in (csl, selector):
+            (folder / "mods" / name).write_bytes(b"fixture")
+        self.care.mutate(pid, "mods", [csl], "disable", True)
+        with patch.object(self.care, "_transaction", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            self.care.mutate(pid, "mods", [selector], "remove", True)
+        self.assertTrue((folder / "mods" / selector).is_file())
+        self.assertNotIn("wardrobe", builtin_mods.omitted(folder, "1.21.1", "neoforge"))
+        self.care.mutate(pid, "mods", [selector], "remove", True)
+        with patch.object(aliases, "ensure_skin_support") as prepare, patch.object(aliases, "_download") as fetch:
+            skin_network.prepare_player(self.store, folder, "1.21.1", "neoforge", "Player")
+            result = game_wardrobe.sync(self.store.root, folder, "1.21.1", "neoforge", [], install=True)
+            self.assertFalse(result["ready"])
+            prepare.assert_not_called()
+            fetch.assert_not_called()
+        self.assertFalse((folder / "mods" / selector).exists())
+        self.assertTrue((folder / "mods" / (csl + ".disabled")).exists())
 
     def test_world_parent_symlink_rejected(self):
         external = Path(self.temp.name) / "external"

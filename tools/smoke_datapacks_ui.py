@@ -183,7 +183,41 @@ def run(output, browser_path=None):
                 page.locator('[data-build-settings="profile-a"]').click()
                 assert page.locator('[data-kind="datapacks"]').count() == 0
                 page.locator('[data-kind="worlds"]').click()
-                page.locator('[data-build-datapacks]').click()
+                assert page.locator('[data-kind="worlds"]').inner_text().strip() == "Датапаки"
+                assert not page.locator('[data-build-datapacks], [data-care-backup-world], [data-care-world-history]').count()
+                cards = page.locator("#view .datapack-world")
+                cards.nth(1).wait_for()
+                for index, name in enumerate(fixture.worlds):
+                    card = cards.nth(index)
+                    assert name in card.inner_text()
+                    assert card.locator("button").all_inner_texts() == ["Добавить датапак", "Удалить датапак"]
+                    assert card.locator('[data-datapack-action="remove"]').is_disabled()
+                for step, filename in enumerate(("alpha.zip", "beta.zip")):
+                    with page.expect_file_chooser(timeout=3000) as chosen:
+                        cards.nth(1).locator('[data-datapack-action="pick"]').click()
+                    chosen.value.set_files({"name":filename, "mimeType":"application/zip", "buffer":b"fixture"})
+                    wait_for_ui(page, "document.querySelectorAll('#view .datapack-world')[1]?.textContent.includes('" + filename + "')")
+                    assert not page.locator("dialog[open]").count()
+                    assert fixture.install_targets[step]["world"] == fixture.worlds[1]
+                    assert fixture.installs[step]["acknowledgeRisk"] is False
+                page.screenshot(path=str(output / f"{width}x{height}-inline.png"))
+                cards.nth(1).locator("[data-world-pack]").select_option(label="beta.zip")
+                cards.nth(1).locator('[data-datapack-action="remove"]').click()
+                page.locator("[data-datapack-risk]").check()
+                page.locator("[data-datapack-confirm]").click()
+                wait_for_ui(page, "document.querySelectorAll('#view .datapack-world')[1]?.textContent.includes('alpha.zip') && !document.querySelector('#view [data-world-pack]')")
+                assert fixture.changes[-1]["world"] == fixture.worlds[1] and fixture.changes[-1]["name"] == "beta.zip"
+                assert not fixture.packs[fixture.worlds[0]] and len(fixture.packs[fixture.worlds[1]]) == 1
+                assert not page.locator("#dialog[open]").count()
+                # Reset only the test fixtures and verify the dedicated dialog API separately.
+                fixture.packs[fixture.worlds[1]].clear()
+                fixture.install_targets.clear()
+                fixture.changes.clear()
+                fixture.installs.clear()
+                fixture.previews.clear()
+                fixture.preview_counter = 0
+                page.locator('[data-kind="mods"]').click()
+                page.evaluate("window.DatapacksUI.openBuild(active().id)")
                 page.locator('[data-datapack-dialog] [data-datapack-file]').wait_for(state="attached")
                 assert fixture.profile["name"] in page.locator("[data-datapack-dialog]").inner_text()
                 assert page.locator('[data-world-datapacks]').count() == 0
@@ -328,7 +362,7 @@ def run(output, browser_path=None):
                 fixture.running = False
 
                 fixture.profile["loader"] = "vanilla"
-                page.locator('[data-build-datapacks]').click()
+                page.evaluate("window.DatapacksUI.openBuild(active().id)")
                 page.locator('[data-datapack-file]').wait_for(state='attached')
                 choose_world(1)
                 assert page.locator('[data-datapack-action="pick"]').is_enabled(), 'Vanilla world installation must not depend on Paxi support'
@@ -351,7 +385,7 @@ def run(output, browser_path=None):
                 assert not fixture.errors, fixture.errors
                 assert not errors, errors
                 report["cases"].append({"viewport": [width, height], "status": "PASS", "installations": len(fixture.installs), "changes": len(fixture.changes),
-                    "checks": ["no datapack calls on Home", "single Worlds entry", "one title and two toolbar actions", "world cards without implicit selection", "Enter/Space selection retains focus", "no provider consent checkbox", "worldgen consent", "backup defaults", "multiple packs per world", "same filename in different worlds", "delete binds its world independently of selected card", "legacy shared enable prepares dependencies", "shared deletion explicitly confirms global scope", "world selection retained", "incompatible blocked", "name conflict blocked", "running blocked", "vanilla world installation", "removed selection is cleared", "empty build entry", "responsive geometry", "navigation unchanged"]})
+                    "checks": ["no datapack calls on Home", "inline world selection, two direct installs and exact removal", "one title and two toolbar actions", "world cards without implicit selection", "Enter/Space selection retains focus", "no provider consent checkbox", "worldgen consent", "backup defaults", "multiple packs per world", "same filename in different worlds", "delete binds its world independently of selected card", "legacy shared enable prepares dependencies", "shared deletion explicitly confirms global scope", "world selection retained", "incompatible blocked", "name conflict blocked", "running blocked", "vanilla world installation", "removed selection is cleared", "empty build entry", "responsive geometry", "navigation unchanged"]})
                 context.close()
         finally:
             browser.close()

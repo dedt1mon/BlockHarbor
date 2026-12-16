@@ -45,6 +45,36 @@ class ProfileAutosaveFixture:
 
 
 class ProfileAutosaveTests(ProfileAutosaveFixture, unittest.TestCase):
+    def test_restart_after_upgrade_keeps_two_independent_players_in_one_build(self):
+        pid = self.app.store.create("Общая сборка", "1.21.1", "vanilla")
+        self.save(1, png(), nickname="First", model="slim")
+        self.app.experience._save_skin({"name": "First skin"})
+        first_skin = self.app.experience.state()["wardrobe"][0]
+        peer = App(self.root)
+        self.addCleanup(peer.close)
+        self.assertEqual(peer.experience.state()["wardrobe"], [])
+        with patch.object(peer.profile_autosave, "_schedule_sync"):
+            peer.save_appearance({"skinDestination": "profile", "nickname": "Second", "model": "classic"},
+                                 png((1, 2, 3, 255)))
+        peer.experience._save_skin({"name": "Second skin"})
+        with self.assertRaises(ValueError):
+            peer.action("experienceDeleteSkin", {"skin": first_skin["id"]})
+        with self.assertRaises(ValueError):
+            peer.action("experienceUseSkin", {"skin": first_skin["id"]})
+        second_skin = peer.experience.state()["wardrobe"][0]
+        self.assertNotEqual(second_skin["digest"], first_skin["digest"])
+        self.app.close()
+        peer.close()
+        for expected_name, skin in (("First", first_skin), ("Second", second_skin)):
+            reopened = App(self.root)
+            self.addCleanup(reopened.close)
+            self.assertEqual(reopened.store.get("nickname"), expected_name)
+            self.assertEqual(reopened.store.get("model"), skin["model"])
+            self.assertEqual(reopened.store.get("skinDigest"), skin["digest"])
+            self.assertEqual(reopened.experience.state()["wardrobe"], [skin])
+            self.assertEqual([row["id"] for row in reopened.store.all()], [pid])
+            self.assertFalse(any(k.startswith("launcherPlayer:") for k in reopened.store.settings()))
+
     def test_newest_revision_and_duplicate_retry_do_not_restore_old_fields(self):
         result = self.save(2, nickname="  NewPlayer  ", model="slim")
         self.assertEqual(result["profile"], {"nickname": "NewPlayer", "model": "slim", "skin": False})
@@ -161,9 +191,12 @@ class ProfileAutosaveTests(ProfileAutosaveFixture, unittest.TestCase):
         self.assertEqual(result["profile"], {"nickname": "EditedFirst"})
         persisted = Store(self.root)
         self.assertEqual(persisted.get("nickname"), "EditedFirst")
-        self.assertEqual(persisted.get("realName"), "SecondReal")
-        self.assertEqual(persisted.get("skinDigest"), latest_digest)
-        self.assertEqual(persisted.get("model"), "slim")
+        self.assertEqual(persisted.get("realName"), "FirstReal")
+        self.assertEqual(persisted.get("skinDigest"), "")
+        self.assertEqual(persisted.get("model"), "classic")
+        self.assertEqual(other.store.get("realName"), "SecondReal")
+        self.assertEqual(other.store.get("skinDigest"), latest_digest)
+        self.assertEqual(other.store.get("model"), "slim")
         self.assertEqual(persisted.get("skinSharingEnabled"), "0")
         self.assertEqual(persisted.get("clientId"), "first-client")
         self.assertEqual(self.app.store.get("realName"), "FirstReal")
@@ -176,7 +209,7 @@ class ProfileAutosaveTests(ProfileAutosaveFixture, unittest.TestCase):
         change_name.assert_not_called()
         upload_skin.assert_not_called()
 
-    def test_model_patch_revalidates_after_other_window_commits_a_legacy_png(self):
+    def test_model_patch_uses_its_own_png_after_peer_commits_a_legacy_png(self):
         self.save(1, png(), nickname="FirstPlayer", model="classic")
         original_skin = self.app.skin_path()
         other = App(self.root)
@@ -206,15 +239,15 @@ class ProfileAutosaveTests(ProfileAutosaveFixture, unittest.TestCase):
             finally:
                 release.set()
             self.assertTrue(texture.result(timeout=3)["ok"])
-            with self.assertRaisesRegex(ValueError, "64×32"):
-                model.result(timeout=3)
+            self.assertTrue(model.result(timeout=3)["ok"])
         persisted = Store(self.root)
-        self.assertEqual(persisted.get("model"), "classic")
-        self.assertEqual(persisted.get("skinDigest"), other.skin_path().stem)
+        self.assertEqual(persisted.get("model"), "slim")
+        self.assertEqual(persisted.get("skinDigest"), original_skin.stem)
         self.assertEqual(self.app.skin_path(), original_skin)
-        self.assertEqual(self.app.store.get("model"), "classic")
-        self.assertEqual(self.app.profile_autosave.sessions[self.session][0], 1)
-        skins.appearance_skin(other.skin_path(), persisted.get("model"))
+        self.assertEqual(self.app.store.get("model"), "slim")
+        self.assertEqual(self.app.profile_autosave.sessions[self.session][0], 2)
+        self.assertEqual(other.store.get("model"), "classic")
+        skins.appearance_skin(other.skin_path(), other.store.get("model"))
 
     def test_model_patch_revalidates_a_wardrobe_write_that_does_not_use_registry(self):
         self.save(1, png(), model="classic")
@@ -394,6 +427,29 @@ class ProfileAutosaveTests(ProfileAutosaveFixture, unittest.TestCase):
         self.assertEqual(self.app.profile_autosave.sessions[self.session][0], 1)
         self.assertTrue(self.save(1, nickname="OldPlayer")["ignored"])
 
+    def test_adding_to_wardrobe_defers_sync_without_changing_active_room_skin(self):
+        self.save(1, png(), model="slim")
+        self.schedule_patch.stop()
+        entered, release = threading.Event(), threading.Event()
+        def blocked():
+            entered.set()
+            release.wait(5)
+        with patch.object(self.app.experience, "sync_game_wardrobes", side_effect=blocked), \
+                patch.object(self.app, "apply_player_skin") as apply, ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                result = pool.submit(self.app.feature_action, "experienceSaveSkin", {"name": "Первый"}).result(2)
+                self.assertTrue(result["ok"])
+                self.assertTrue(entered.wait(2))
+                second = pool.submit(self.app.feature_action, "experienceSaveSkin", {"name": "Второй"}).result(2)
+                self.assertTrue(second["ok"])
+            finally:
+                release.set()
+            worker = self.app.profile_autosave.sync_worker
+            if worker:
+                worker.join(3)
+            apply.assert_not_called()
+        self.assertEqual(len(self.app.experience.state()["wardrobe"]), 2)
+
     def test_edit_during_pending_wardrobe_sync_commits_immediately_and_resyncs_latest(self):
         self.schedule_patch.stop()
         entered, release, repeated = threading.Event(), threading.Event(), threading.Event()
@@ -456,6 +512,55 @@ class ProfileAutosaveHTTPTests(ProfileAutosaveFixture, unittest.TestCase):
             return response.status, json.loads(response.read())
         finally:
             connection.close()
+
+    def read(self, path, **params):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            connection.request("GET", path + "?" + urlencode(params),
+                               headers={"Authorization": "Bearer " + self.app.token, "Origin": self.origin})
+            response = connection.getresponse()
+            result = json.loads(response.read())
+            self.assertEqual(response.status, 200, result)
+            return result
+        finally:
+            connection.close()
+
+    def test_lost_profile_receipt_checks_revision_and_actual_persisted_player(self):
+        self.post_profile(1, png(), model="slim")
+        def confirm(revision):
+            return self.read("/api/profile-receipt", profileSession=self.session, profileRevision=revision)
+        self.assertEqual(confirm(1)["profile"], {"model": "slim", "skin": True})
+        self.assertFalse(confirm(2)["ok"])
+        self.app.store.set("model", "classic")
+        self.assertFalse(confirm(1)["ok"])
+        self.post_profile(2, png(), model="classic")
+        self.assertFalse(confirm(1)["ok"])
+        self.app.skin_path().unlink()
+        self.assertFalse(confirm(2)["ok"])
+
+    def test_lost_wardrobe_receipt_scoped_to_player_and_durable_preview(self):
+        self.save(1, png(), model="slim")
+        params = {"saveId": "c" * 32, "name": "Мой скин"}
+        self.app.job.update({"busy": True, "id": "game"})
+        with patch.object(self.app.experience, "sync_game_wardrobes", side_effect=AssertionError("inline sync")):
+            result = self.app.feature_action("experienceSaveSkin", params)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["saveId"], params["saveId"])
+            self.assertEqual(self.app.feature_action("experienceSaveSkin", params), result)
+            with self.assertRaises(ValueError):
+                self.app.feature_action("experienceSaveSkin", {**params, "name": "Не тот"})
+        self.assertEqual(len(self.app.experience.state()["wardrobe"]), 1)
+        self.assertTrue(self.app.store.get("wardrobePreview:" + params["saveId"]))
+        confirm = {"saveId": params["saveId"]}
+        recovered = self.read("/api/feature", action="experienceSkinReceipt", **confirm)
+        self.assertEqual(recovered, {"ok": True, **params})
+        peer = App(self.root)
+        self.addCleanup(peer.close)
+        self.assertFalse(peer.feature_action("experienceSkinReceipt", confirm, read=True)["ok"])
+        with self.assertRaises(ValueError):
+            peer.feature_action("experienceSaveSkin", params, read=True)
+        self.app.skin_path().unlink()
+        self.assertFalse(self.read("/api/feature", action="experienceSkinReceipt", **confirm)["ok"])
 
     def test_http_profile_patch_bypasses_long_files_job_and_preserves_other_fields(self):
         self.app.job.update({"busy": True, "id": "download"})

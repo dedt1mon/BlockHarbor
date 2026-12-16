@@ -179,6 +179,8 @@ with open(sys.argv[1], "r+b") as file:
             original.symlink_to(elsewhere, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "перенаправлена"):
             self.move(self.first)
+        with self.assertRaisesRegex(ValueError, "перенаправлена"):
+            self.store.folder(self.first)
         self.assertEqual((elsewhere / self.relative).read_bytes(), b"complete-world")
 
     def purge_job(self, pid):

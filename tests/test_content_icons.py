@@ -301,14 +301,16 @@ class ContentIconsTests(unittest.TestCase):
             response = connection.getresponse()
             self.assertEqual(response.status, 403)
             response.read()
-            for path in (
-                "/api/content-icon/../../settings.sqlite3.png",
-                "/api/content-icon/" + "a" * 64 + ".png",
+            # Invalid targets fail before media lookup. Valid but absent
+            # digests still return an empty 404 image response.
+            for path, expected in (
+                ("/api/content-icon/../../settings.sqlite3.png", 400),
+                ("/api/content-icon/" + "a" * 64 + ".png", 404),
             ):
                 connection.request("GET", path)
                 response = connection.getresponse()
-                self.assertEqual(response.status, 404)
-                response.read()
+                self.assertEqual(response.status, expected)
+                self.assertNotIn(b"SQLite format", response.read())
             connection.request("GET", "/api/state")
             response = connection.getresponse()
             self.assertEqual(response.status, 403)

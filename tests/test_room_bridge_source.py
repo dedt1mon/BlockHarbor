@@ -141,7 +141,7 @@ class CompileOnlyApiDownloadTests(unittest.TestCase):
                 response = self.response()
                 self.open.side_effect = [error, response]
                 self.assertEqual(verifier.download_api(), self.data)
-                self.assertEqual(self.sleeps, [5])
+                self.assertEqual(self.sleeps, [30 if code == 429 else 5])
                 self.assertEqual(self.open.call_count, 2)
                 self.assertTrue(body.closed and response.closed)
                 self.assertIn(f"HTTP {code}", self.log.getvalue())
@@ -154,9 +154,38 @@ class CompileOnlyApiDownloadTests(unittest.TestCase):
             verifier.download_api()
         self.assertIs(caught.exception, errors[-1][0])
         self.assertEqual(self.open.call_count, 3)
-        self.assertEqual(self.sleeps, [5, 15])
+        self.assertEqual(self.sleeps, [30, 15])
         self.assertTrue(all(body.closed for _, body in errors))
         self.assertIn("all 3", self.log.getvalue())
+
+    def test_repeated_rate_limits_keep_three_attempts_and_reduce_the_last_timeout(self):
+        errors = [self.error(429) for _ in range(3)]
+        self.open.side_effect = [error for error, _ in errors]
+        with self.assertRaises(HTTPError) as caught:
+            verifier.download_api()
+        self.assertIs(caught.exception, errors[-1][0])
+        self.assertEqual(self.sleeps, [30, 60])
+        self.assertEqual(self.elapsed, 90)
+        self.assertEqual(self.open.call_count, 3)
+        self.assertEqual([call.kwargs["timeout"] for call in self.open.call_args_list], [45, 45, 30])
+        self.assertTrue(all(call.args == (verifier.API_URL,) for call in self.open.call_args_list))
+        self.assertTrue(all(body.closed for _, body in errors))
+
+    def test_rate_limit_backoff_outside_remaining_budget_never_retries_early(self):
+        errors = [self.error(429), self.error(429)]
+        request_times = iter((15, 20))
+
+        def fetch(*_, **__):
+            self.elapsed += next(request_times)
+            raise errors[self.open.call_count - 1][0]
+
+        self.open.side_effect = fetch
+        with self.assertRaisesRegex(TimeoutError, "no early retry"):
+            verifier.download_api()
+        self.assertEqual(self.elapsed, 65)
+        self.assertEqual(self.sleeps, [30])
+        self.assertEqual(self.open.call_count, 2)
+        self.assertTrue(all(body.closed for _, body in errors))
 
     def test_retry_after_seconds_and_http_date_are_respected(self):
         date = format_datetime(datetime.fromtimestamp(self.epoch + 23, timezone.utc), usegmt=True)
@@ -184,12 +213,13 @@ class CompileOnlyApiDownloadTests(unittest.TestCase):
         self.assertEqual(self.sleeps, [0])
 
     def test_unusable_retry_after_falls_back_without_retrying_permanent_errors(self):
-        for header in ("not a date", "-5", "1.5"):
-            with self.subTest(header=header):
-                self.elapsed, self.sleeps = 0.0, []
-                self.open.side_effect = [self.error(503, header)[0], self.response()]
-                self.assertEqual(verifier.download_api(), self.data)
-                self.assertEqual(self.sleeps, [5])
+        for code in (429, 503):
+            for header in ("not a date", "-5", "1.5"):
+                with self.subTest(code=code, header=header):
+                    self.elapsed, self.sleeps = 0.0, []
+                    self.open.side_effect = [self.error(code, header)[0], self.response()]
+                    self.assertEqual(verifier.download_api(), self.data)
+                    self.assertEqual(self.sleeps, [30 if code == 429 else 5])
         for code in (400, 403, 404, 500):
             with self.subTest(code=code):
                 self.open.reset_mock()

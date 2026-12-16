@@ -115,7 +115,10 @@ class SteamBridgeTests(unittest.TestCase):
         left, right = socket.socketpair(); self.addCleanup(right.close)
         stream = core._reserve(1, 1, left); stream.local_eof = True
         now[0] = 2
-        wait_until(lambda: core.snapshot()["streams"] == 0)
+        # _drop removes the registry entry before closing its socket outside
+        # the bridge lock; wait for both observable completion conditions.
+        wait_until(lambda: core.snapshot()["streams"] == 0 and left.fileno() == -1)
+        self.assertEqual(core.snapshot()["streams"], 0)
         self.assertEqual(left.fileno(), -1)
 
     def test_permission_expiry_wrong_nonce_replay_and_bounds(self):

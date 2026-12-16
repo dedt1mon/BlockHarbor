@@ -25,8 +25,45 @@
 #windowBar button i, #windowBar button svg { width: 15px; height: 15px; }
 body.native-window { padding-top: 36px; }
 body.native-window .header-downloads { display: none; }
-#connectionState { margin: 8px 0; padding: 10px 14px; background: var(--card2); border: 1px solid var(--control-border); border-radius: var(--control-radius); color: var(--text); display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-#connectionState p { margin: 0; font-size: 13px; }
+/* Keep a reconnect anchored to the bell. Brief retry blips stay invisible. */
+.notification-anchor #connectionState:not([hidden]) {
+  position: absolute;
+  inset-inline-end: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 82;
+  width: max-content;
+  max-width: min(388px, calc(100vw - 242px));
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.25;
+  background: var(--card2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  padding: 5px 7px 5px 12px;
+  animation: reconnect-show 1ms .45s both;
+}
+@keyframes reconnect-show { from { visibility:hidden } to { visibility:visible } }
+#connectionState .connection-message { min-width: 0; overflow-wrap: anywhere; }
+#connectionState .btn { flex: none; white-space: nowrap; min-height: 30px; padding: 6px 10px; font-size: 12px; }
+#connectionState:not([hidden]) ~ .notification-arrival { visibility: hidden; }
+@media (min-width: 800px) and (max-width: 1080px) {
+  .notification-anchor #connectionState:not([hidden]) {
+    max-width: clamp(260px, calc(100vw - 605px), 388px);
+  }
+  header:has(#connectionState:not([hidden])) .crumb > span { display: none; }
+}
+@media (max-width: 799px) {
+  .notification-anchor #connectionState:not([hidden]) {
+    top: calc(100% + 5px);
+    inset-inline-end: 0;
+    transform: none;
+    max-width: min(388px, calc(100vw - 140px));
+  }
+}
 .account-entry { margin-top: 20px; }
 .account-entry .actions { margin-top: 12px; }
 .native-window #windowBar { app-region: drag; -webkit-app-region: drag; }

@@ -121,13 +121,14 @@ def _texture(source, model):
     skins._check_model(model)
     image = skins._load_skin(source)
     if image.height == 64:
-        return skins._encode_png(image)
+        return skins._encode_png(skins.skin_arms.prepare(image, model))
     if model == "slim":
         raise skins.SkinError(
             "Для скина 64×32 выбери Classic. Модели Slim нужен скин 64×64."
         )
     # The mod binds a raw texture. Minecraft's modern player model uses
     # independent left limbs, while the old UV layout mirrored the right limbs.
+    image = skins.skin_arms.prepare(image, model)
     modern = Image.new("RGBA", (64, 64))
     modern.paste(image)
     for x, y, dx, dy, height in (

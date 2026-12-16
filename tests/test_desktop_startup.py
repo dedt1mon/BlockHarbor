@@ -302,6 +302,26 @@ class SteamBackgroundStartupTests(unittest.TestCase):
         self.assertEqual(self.spawn.call_args.args[0], [str(executable), "-silent"])
         self.browser.assert_not_called()
 
+    def test_development_finds_machine_install_before_first_per_user_login(self):
+        executable = self.root / "Игры" / "Custom Steam" / "steam.exe"
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+        registry = SimpleNamespace(HKEY_CURRENT_USER=1, HKEY_LOCAL_MACHINE=2, HKEY_CLASSES_ROOT=3,
+                                   KEY_READ=1, KEY_WOW64_32KEY=2, KEY_WOW64_64KEY=4,
+                                   OpenKey=Mock(), QueryValueEx=Mock(return_value=(str(executable.parent), 1)))
+        registry.OpenKey.side_effect = [FileNotFoundError(), nullcontext("machine"), FileNotFoundError()]
+        dev = main.product.make_identity("development", "c" * 40)
+        with patch.object(main.product, "_identity", dev), \
+                patch.object(friends.sys, "platform", "win32"), \
+                patch.dict("sys.modules", winreg=registry):
+            self.assertTrue(friends.start_background())
+        registry.OpenKey.assert_any_call(2, r"Software\Valve\Steam", 0, registry.KEY_READ | registry.KEY_WOW64_32KEY)
+        registry.QueryValueEx.assert_called_once_with("machine", "InstallPath")
+        self.spawn.assert_called_once()
+        self.assertEqual(self.spawn.call_args.args[0], [str(executable), "-silent"])
+        self.shell.assert_not_called()
+        self.browser.assert_not_called()
+
     def test_nonwindows_startup_does_not_probe_or_open_external_applications(self):
         with patch.object(friends.sys, "platform", "linux"), patch.object(friends, "_windows_steam") as locate:
             self.assertFalse(friends.start_background())
@@ -369,6 +389,26 @@ class SteamConsentTests(unittest.TestCase):
         self.app = main.App(self.root)
         self.addCleanup(self.app.close)
         self.launch = self.enterContext(patch.object(friends, "start_background"))
+
+    def test_development_starts_steam_on_fresh_and_previously_disabled_installations(self):
+        dev = main.product.make_identity("development", "c" * 40)
+        with patch.object(main.product, "_identity", dev):
+            self.assertTrue(self.app.state()["steamAutoStart"])
+            self.app.start_steam()
+            self.launch.assert_called_once()
+            self.app.store.set("steamAutoStart", "0")
+            self.assertTrue(self.app.state()["steamAutoStart"])
+            worker = self.app.start_steam_in_background()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(self.launch.call_count, 2)
+            for revision, value in enumerate((False, True), 1):
+                ack = self.app.action("settings", {"settingsSession": "f" * 32, "settingsRevision": revision,
+                                                   "steamAutoStart": value, "memory": "6144"})
+                self.assertEqual(ack["settings"], {"steamAutoStart": True, "memory": "6144"})
+            self.assertTrue(self.app.state()["steamAutoStart"])
+            self.assertEqual(Store(self.root).get("steamAutoStart"), "0")
+        self.assertFalse(self.app.state()["steamAutoStart"])
 
     def test_missing_old_and_new_setting_never_grants_consent(self):
         for value in (None, "0", "false", "true", "yes"):

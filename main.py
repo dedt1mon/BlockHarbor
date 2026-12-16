@@ -8,10 +8,12 @@ import io
 import json
 import math
 import os
+import platform
 import re
 import secrets
 import shutil
 import socket
+import socketserver
 import sqlite3
 import subprocess
 import sys
@@ -20,6 +22,7 @@ import threading
 import time
 import zipfile
 from contextlib import contextmanager
+from html import escape
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,6 +31,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from launcher import (
     aliases,
     build_archive,
+    build_queue,
     builtin_mods,
     cards,
     catalog_batch,
@@ -46,6 +50,7 @@ from launcher import (
     modrinth,
     platforms,
     privacy,
+    product,
     preparation,
     profile_autosave,
     room_bridge,
@@ -53,6 +58,7 @@ from launcher import (
     skin_network,
     skins,
     steam_network,
+    steam_lan,
     staging,
     system_messages,
     uninstall,
@@ -71,8 +77,9 @@ from launcher.store import (
 from launcher.window import DesktopWindow
 from launcher.version import VERSION
 from launcher.build_care import BuildCare
-from launcher import build_errors
+from launcher import build_errors, missing_mods
 from launcher.diagnostics import SessionMetrics, analyze, report_text
+from launcher import run_composition_diagnostics
 from launcher.experience import Experience
 from launcher.performance_profiles import PerformanceProfiles
 from launcher.play_activity import PlayActivity
@@ -81,6 +88,8 @@ from launcher.updates import UpdateService, version_key
 from launcher.pack_hub import PackHub
 from launcher.community_catalog import CommunityCatalog, CatalogError as CommunityCatalogError
 from launcher.shared_builds import SharedBuilds
+from launcher.run_snapshots import RunSnapshots
+from launcher.run_world_observation import WorldObservations
 
 HERE = Path(__file__).resolve().parent
 STATIC = {
@@ -89,11 +98,16 @@ STATIC = {
     "/i18n-extra.js": "i18n-extra.js",
     "/i18n.js": "i18n.js",
     "/app.js": "app.js",
+    "/room-capabilities.js": "room-capabilities.js",
+    "/room-tcp.js": "room-tcp.js",
+    "/friend-connect.js": "friend-connect.js",
+    "/room-tcp.css": "room-tcp.css",
     "/catalog.js": "catalog.js",
     "/batch-install.js": "batch-install.js",
     "/compatibility.js": "compatibility.js",
-    "/mod-conflicts.js": "mod-conflicts.js",
-    "/mod-conflicts.css": "mod-conflicts.css",
+    "/selection.js": "selection.js",
+    "/selection.css": "selection.css",
+    "/build-title.js": "build-title.js",
     "/catalog-filters.js": "catalog-filters.js",
     "/style.css": "style.css",
     "/island.js": "island.js",
@@ -138,11 +152,47 @@ def default_root():
     return platforms.data_root()
 
 
+def launcher_html(payload):
+    """Render packaged product identity before the browser's title handshake."""
+    if not product.profile().development:
+        return payload
+    text = payload.decode("utf-8")
+    name = escape(product.profile().display_name)
+    text = text.replace("<body>", '<body data-build-profile="development">')
+    text = text.replace("<title>BlockHarbor</title>", "<title>" + name + "</title>")
+    # Keep the native window identity, but keep the navigation free of branding.
+    text = text.replace("<head>", '<head><meta name="blockharbor-build" content="' +
+                        escape(product.build_id()) + '">')
+    return text.encode("utf-8")
+
+
+ROOM_EXCHANGE_ACTIONS = frozenset({
+    "roomExchangeRefresh", "roomExchangePreviewHost", "roomExchangeGrant", "roomExchangeRevoke",
+    "roomExchangeGetOffer", "roomExchangeAccept", "roomExchangeReceive", "roomExchangeResume",
+    "roomExchangeCancel", "roomExchangeSearch", "roomExchangePrepare",
+    "roomExchangeConnect", "roomExchangeInvite",
+})
+ROOM_JOIN_ACTIONS = frozenset({"roomJoinRefresh", "roomJoinGrant", "roomJoinRevoke", "roomJoinStart", "roomJoinCancel"})
+ROOM_APPEARANCE_ACTIONS = frozenset({"roomAppearanceRefresh", "roomAppearanceSelect", "roomAppearanceSharing", "roomAppearanceMakeMain"})
+ROOM_TCP_ACTIONS = frozenset({"roomTcpRefresh", "roomTcpGrant", "roomTcpRevoke", "roomTcpClose", "roomTcpConnect", "roomTcpDisconnect"})
+
+
+class StarterAlreadyPrepared(Exception):
+    """Another window committed the same deferred request."""
+
+
+def _steam_start_enabled(settings):
+    # Preserve explicit stable choices on upgrade. Default to a quiet start
+    # only on the packaged 3.0.0 Windows release or Development.
+    default = "1" if product.game_features_enabled() else "0"
+    return product.profile().development or settings.get("steamAutoStart", default) == "1"
+
+
 class App:
     def __init__(self, root):
         # Share one canonical data root with every owner. A relative path or
         # Windows 8.3 alias must not look like a redirected build later on.
-        root = Path(root).resolve()
+        root = platforms.validate_data_root(root)
         self.scope = lifecycle.CancellationScope()
         self.closing = self.scope.event
         self.lifecycle_lock = threading.RLock()
@@ -181,7 +231,8 @@ class App:
             from launcher import curseforge
             curseforge.capture_environment_key()
         fresh_data = not (Path(root) / "settings.sqlite3").exists()
-        self.store = WindowStore(root, recover=False)
+        coordinator = getattr(self, "coordinator", None)
+        self.store = WindowStore(root, recover=False, player_slot=coordinator.slot if coordinator else 1)
         privacy.consume_installer_preferences(self.store)
         localization.consume_installer_preferences(self.store)
         skin_network.initialize_identity(self.store)
@@ -199,15 +250,43 @@ class App:
         self.settings_save_lock = threading.RLock()
         self.settings_save_sessions = {}
         self.profile_autosave = profile_autosave.ProfileAutosave(self)
+        self.local_imports = missing_mods.LocalImports()
         self.catalog_lock = threading.Lock()
         self.catalog_search = catalog_search.SearchService(self.scope)
         self.jobs_lock = threading.Lock()
+        self.selection_lock = threading.RLock()
+        self.builds = build_queue.BuildQueue(self.later, self._publish_build)
         self.job = {"id": "", "busy": False, "message": "", "ok": True}
         self.catalog_scope = None
         self.last_seen = time.monotonic()
         self.child = None
         self.games = {}
         self.launch_runs = {}  # Run identity -> logical build, isolated folder and slot.
+        # Local execution still owns the per-process files, recovery and capture
+        # used by simultaneous players. Expose them to rooms only when enabled.
+        self.execution_snapshots = RunSnapshots(root) if product.local_execution_enabled() else None
+        self.run_snapshots = self.execution_snapshots if product.room_features_enabled() else None
+        self.world_observations = WorldObservations(root) if self.run_snapshots is not None else None
+        self.run_candidate_search = None  # One window-local completed search; never a browser-supplied manifest.
+        self.room_candidate_search = None  # A separate authority for an accepted remote target.
+        self.room_exchange = None
+        self.room_join = None
+        self.room_appearance = None
+        self.room_tcp = None
+        self.room_exchange_lock = threading.RLock()
+        self.snapshot_copies = None
+        self.snapshot_preparation = None
+        self.guest_preparations = None
+        if self.execution_snapshots is not None:
+            from launcher import execution_lifecycle
+            self.coordinator.supplemental_runs = lambda: execution_lifecycle.active_runs(root)
+        if self.run_snapshots is not None:
+            from launcher.run_copy_recovery import SnapshotCopies
+            from launcher.run_preparation import SnapshotPreparation
+            from launcher.run_guest_preparation import GuestPreparations
+            self.snapshot_copies = SnapshotCopies(self.store, busy=self._snapshot_preparation_busy)
+            self.snapshot_preparation = SnapshotPreparation(self.store)
+            self.guest_preparations = GuestPreparations(self.store)
         self.game_started_at = {}
         self.process_lock = threading.Lock()
         self.game_exit = None
@@ -218,8 +297,12 @@ class App:
         self.prism_waiting = {}
         self.parked_for_game = False
         self.pending_world_backups = set()
+        self.pending_execution_recovery = False
+        self._execution_recovery_seen = frozenset()
+        self._next_execution_recovery_check = 0.0
         self.shutdown = None
-        self.experience = Experience(self.store, running=self.profile_running)
+        self.experience = Experience(self.store, running=self.profile_running, coordinator=self.coordinator,
+                                     on_skin_choice=self.apply_player_skin)
         self.play_activity = PlayActivity(self.store)
         self.transfers = TransferManager(self.store.root, namespace=self.coordinator.namespace)
         self.care = BuildCare(self.store, self.transfers, on_clone=self._clone_details, owner=self.coordinator.owner, recover=False)
@@ -232,7 +315,8 @@ class App:
         self.updates = UpdateService(self.store, self.transfers, VERSION, can_install=self._can_update, request_shutdown=self._shutdown_for_update,
                                      namespace=self.coordinator.namespace, install_guard=self.coordinator.update_guard, handoff_metadata=self.coordinator.handoff,
                                      cancel_handoff=self.coordinator.cancel_update,
-                                     managed_update=platforms.external_updates() if platforms.flatpak() or sys.platform == "darwin" else None)
+                                     managed_update=platforms.external_updates()
+                                     if product.profile().development or platforms.flatpak() or sys.platform == "darwin" else None)
         self.features = (self.care, self.experience, self.performance, self.packs, self.sharing, self.community, self.updates)
         self.initial_recovery = False
         self.coordinator.recover = self._recover_shared_state
@@ -248,12 +332,27 @@ class App:
                 db.execute("REPLACE INTO settings VALUES ('starterComponentsPending', ?)", (pid,))
             db.execute("REPLACE INTO settings VALUES ('starterPending', '0')")
 
+    @contextmanager
+    def _publish_build(self, status):
+        with self.coordinator.operation(wait=True, timeout=10, status=status):
+            self.require_mutations_allowed()
+            pid = status.row["profileId"]
+            if pid:
+                if self.store.get("starterComponentsPending") != pid:
+                    raise StarterAlreadyPrepared()
+                self.require_profile_idle(pid)
+                profile = self.store.profile(pid)
+                if (profile["version"], profile["loader"]) != (status.row["version"], status.row["loader"]):
+                    raise ValueError("Настройки сборки изменились. Открой лаунчер заново.")
+            with self.selection_lock:
+                yield
+
     def start_starter_components_in_background(self):
         """One deferred attempt per desktop opening, with durable retry after failure."""
         def schedule():
             with self.lock:
                 pid = self.store.get("starterComponentsPending")
-                if not pid or self.job_snapshot()["busy"]:
+                if not pid:
                     return
                 profiles = {row["id"]: row for row in self.store.all()}
                 if pid not in profiles:
@@ -269,20 +368,23 @@ class App:
                 if self.profile_running(pid):
                     return
 
+                profile = profiles[pid]
+
                 def prepare(status):
-                    # A second window may have finished the same request while
-                    # this job waited for the shared game-files operation lock.
-                    if self.store.get("starterComponentsPending") != pid:
-                        return "Встроенные компоненты сборки готовы."
-                    profile = self.store.profile(pid)
-                    builtin_mods.prepare(self.store.root, self.store.folder(pid),
-                                         profile["version"], profile["loader"], status=status)
-                    with lifecycle.guard(), self.store.connection() as db:
-                        db.execute("DELETE FROM settings WHERE key='starterComponentsPending' AND value=?", (pid,))
+                    try:
+                        if self.store.get("starterComponentsPending") == pid:
+                            builtin_mods.prepare(self.store.root, self.store.folder(pid),
+                                                 profile["version"], profile["loader"], status=status)
+                            status.commit()
+                            with lifecycle.guard(), self.store.connection() as db:
+                                db.execute("DELETE FROM settings WHERE key='starterComponentsPending' AND value=?", (pid,))
+                    except StarterAlreadyPrepared:
+                        pass
                     return {"ok": True, "message": "Встроенные компоненты начальной сборки готовы.", "profileId": pid}
 
                 try:
-                    self.start_job(prepare, profile=pid, cancellable=True)
+                    self.require_mutations_allowed()
+                    self.builds.submit(profile["name"], profile["version"], profile["loader"], prepare, profile=pid)
                 except (ValueError, lifecycle.OperationCancelled):
                     pass  # Closing, updater handoff or another job can win startup.
         try:
@@ -291,15 +393,13 @@ class App:
             return None
 
     def start_steam(self):
-        # An earlier release started Steam unconditionally. Missing consent is
-        # deliberately off for both new installations and migrated settings.
-        if self.store.get("steamAutoStart", "0") != "1":
+        if not _steam_start_enabled(self.store):
             return
         try:
             friends.start_background()
         except OSError:
             with lifecycle.guard():
-                self.experience.notify("Не удалось запустить Steam автоматически. Открой его в разделе «Друзья».", "warning")
+                self.experience.notify("Не удалось запустить Steam автоматически. Открой Steam вручную.", "warning")
 
     def start_steam_in_background(self):
         # Registry/process discovery is optional startup work. Use the existing
@@ -325,6 +425,36 @@ class App:
         self.community.recover_staging()
         self.packs.recover_staging()
         staging.prune_abandoned(self.store.root, "catalog-")
+        if self.execution_snapshots is not None:
+            from launcher import execution_lifecycle
+            execution_lifecycle.prune(self.store.root, on_config_outcome=self._configuration_outcome)
+        if self.snapshot_copies is not None:
+            pending = self.snapshot_copies.recover_pending()
+            for item in pending["items"]:
+                if not pending["busy"] and item["state"] in {"interrupted", "cancelling"}:
+                    self.experience.notify(
+                        system_messages.translate(
+                            "Найдено незавершённое создание сборки. Доступные действия — в разделе «Друзья».",
+                            localization.current(self.store),
+                        ),
+                        "info", event_key="run-snapshot-copy-recovery:" + item["id"],
+                    )
+
+    def _configuration_outcome(self, outcome):
+        if outcome.get("kind") == "selected-config" and outcome.get("status") == "retained":
+            self.experience.notify(
+                system_messages.translate(
+                    "Изменённые настройки запуска сохранены в папке сборки: .blockharbor-config-backups.",
+                    localization.current(self.store),
+                ),
+                "info",
+            )
+        if outcome.get("status") == "conflict":
+            self.experience.notify(
+                "Сохранены разные варианты общих настроек NeoForge. "
+                "Резервные копии находятся в папке сборки: .blockharbor-config-backups.",
+                "warning",
+            )
 
     def _signal_close(self, reason):
         with self.lifecycle_lock:
@@ -393,6 +523,21 @@ class App:
             downloads = getattr(self, "downloads", None)
             if downloads:
                 cleanup(downloads.close)
+            for run in tuple(getattr(self, "launch_runs", {}).values()):
+                if run.get("steamLan"):
+                    cleanup(lambda: run["steamLan"].close(timeout=remaining(0.5)))
+            room_exchange = getattr(self, "room_exchange", None)
+            room_join = getattr(self, "room_join", None)
+            room_appearance = getattr(self, "room_appearance", None)
+            room_tcp = getattr(self, "room_tcp", None)
+            if room_tcp is not None:
+                cleanup(lambda: room_tcp.close(timeout=remaining(0.5)))
+            if room_appearance is not None:
+                cleanup(lambda: room_appearance.close(timeout=remaining(0.5)))
+            if room_join is not None:
+                cleanup(lambda: room_join.close(timeout=remaining(0.5)))
+            if room_exchange is not None:
+                cleanup(lambda: room_exchange.close(timeout=remaining(0.5)))
             window = getattr(self, "window", None)
             if window:
                 cleanup(lambda: window.close(timeout=remaining(0.5)))
@@ -498,7 +643,7 @@ class App:
                 db.execute("INSERT OR REPLACE INTO build_details(profile,description,group_name,color,cover) VALUES(?,?,?,?,?)", (destination, *row))
 
     def _can_update(self):
-        if self.closing.is_set() or self.transfers.active():
+        if self.closing.is_set() or self.transfers.active() or self.builds.busy():
             return False
         state = self.coordinator.snapshot()
         return (state["launcherCount"] <= 1 and not state["runningProfiles"] and not self.game_running()
@@ -543,11 +688,39 @@ class App:
 
     def require_profile_idle(self, pid):
         self.store.profile(pid)
+        self._require_execution_idle(pid)
         if pid in self.care.recovery_errors:
             raise ValueError(self.care.recovery_errors[pid])
         if self.profile_running(pid):
             raise ValueError("Закрой эту сборку в Minecraft или Prism во всех окнах перед изменением файлов.")
         require_idle_files(self.store.folder(pid))
+
+    def _require_execution_idle(self, pid=None):
+        if getattr(self, "execution_snapshots", None) is not None:
+            from launcher import execution_lifecycle
+            execution_lifecycle.require_idle(self.store.root, pid)
+
+    def _execution_factory(self, prepared, run_id, profile_id, slot):
+        # The implementation is exercised on both CI hosts; automatic product
+        # use stays limited to reviewed built-in launch recipes on Windows x64.
+        if (self.execution_snapshots is None or sys.platform != "win32"
+                or platform.machine().lower() not in {"amd64", "x86_64"}
+                or sys.maxsize <= 2**32):
+            return None
+        if prepared.loader == "neoforge":
+            from launcher import execution_neoforge
+            if not execution_neoforge.supports_runtime(prepared.runtime_identity()):
+                return None
+        elif prepared.loader == "vanilla":
+            if prepared.version != "1.21.1" or prepared.java:
+                return None
+        elif prepared.loader != "fabric":
+            return None
+        from launcher import execution_lifecycle
+        return lambda: execution_lifecycle.begin(
+            self.store.root, profile_id=profile_id, run_id=run_id, slot=slot,
+            session=self.coordinator.session, owner=self.coordinator.owner,
+        )
 
     def require_mutations_allowed(self):
         self.scope.check()
@@ -558,7 +731,13 @@ class App:
 
     def feature_action(self, action, params, *, read=False):
         self.scope.check()
+        if action == "experienceSaveSkin" and not read:
+            # This saves the player's choice. Publishing it to Minecraft
+            # folders is a separate, coalesced background operation.
+            return self.profile_autosave.add_to_wardrobe(params)
         service = next((item for item in self.features if action in item.ACTIONS), None)
+        if service is self.sharing and product.friends_paused():
+            raise ValueError("Обмен с друзьями временно отключён.")
         if service is self.community:
             features.require_community_sharing()
         reads = getattr(service, "READ_ACTIONS", {"updateState"} if service is self.updates else set())
@@ -566,7 +745,7 @@ class App:
         # responsive during downloads without acquiring the game-files lock.
         concurrent = {"diagnostics", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare",
                       "transferCancel", "transferClear", "updateCancelInstall", "updateAutomatic", "updateState", "experienceFavorite",
-                      "experiencePreferences", "experienceResetPreferences", "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
+                      "experiencePreferences", "experienceResetPreferences", "experienceReadNotifications", "experienceClearNotifications", "experienceNotify", "experienceClearBuildErrors", "exportBuildErrors", "experienceDownloadScreenshot"}
         if read or action in reads | concurrent:
             return self._feature_action(action, params, read=read)
         with self.coordinator.operation():
@@ -579,6 +758,8 @@ class App:
             if (failure or {}).get("slot", 0):
                 instance = game_runs.folder(self.store.root, params["id"], failure["slot"])
             result = analyze(self.store, params["id"], (failure or {}).get("code"), instance_dir=instance)
+            result["currentComposition"] = run_composition_diagnostics.capture(
+                getattr(self, "world_observations", None), self.coordinator.active_runs, params["id"])
             result["report"] = report_text(self.store, result)
             return result
         service = next((item for item in self.features if action in item.ACTIONS), None)
@@ -588,7 +769,7 @@ class App:
         if read and action not in reads:
             raise ValueError("Это действие требует запроса на изменение.")
         # Downloads are independent of Minecraft and must remain cancellable.
-        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceResetPreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors", "experienceDownloadScreenshot"}
+        concurrent = reads | {"updateDownload", "updateCancelInstall", "updateAutomatic", "transferCancel", "transferRetry", "transferClear", "updateChannel", "updateInstall", "updateRollback", "packPreview", "packDiscard", "shareCreate", "shareInvite", "shareInspect", "shareCompare", "experiencePreferences", "experienceResetPreferences", "experienceClearNotifications", "experienceReadNotifications", "experienceFavorite", "experienceNotify", "experienceClearBuildErrors", "exportBuildErrors", "experienceDownloadScreenshot"}
         if action in reads or action in {"packPreview", "shareCreate", "shareInvite", "shareInspect", "shareCompare"}:
             return service.handle(action, params)
         with self.lock:
@@ -638,10 +819,14 @@ class App:
         activity = self._activity_state(pid, profiles=profiles)
         job["playActivity"] = activity
         version, loader = (active["version"], active["loader"]) if active else ("", "")
-        supported = bool(active and e4steam.support(version, loader))
+        steam_info = e4steam.compatibility(version, loader)
+        supported = bool(active and steam_info["supported"])
+        via_lan = steam_info["reason"] == "steam-lan"
+        local_skin = bool(settings.get("mode", "local") == "local"
+                            and skin_network.vanilla_skin.supported(version, loader))
         content = s.content(pid) if active else {kind: [] for kind in KINDS}
         folder = s.folder(pid) if active else None
-        ready = supported and e4steam.installed(
+        ready = supported and not via_lan and e4steam.installed(
             folder, version, loader, sizes={row["size"] for row in content["mods"]}
         )
         managed = skin_sync.managed_files(folder, version, loader, content["mods"])
@@ -656,12 +841,31 @@ class App:
         estimated = automatic_heap()
         return {
             "appVersion": VERSION,
+            "appDisplayVersion": product.display_version(VERSION),
+            "appDisplayName": product.profile().display_name,
+            "buildProfile": product.profile().name,
+            "buildId": product.build_id(),
+            "roomFeaturesEnabled": self.run_snapshots is not None,
+            "localExecutionEnabled": self.execution_snapshots is not None,
+            "gameLanEnabled": product.friends_paused() and steam_lan._platform(),
+            "privacyControls": not product.profile().development,
+            **({"runSnapshots": self.run_snapshots.state(self.coordinator.active_runs())}
+               if self.run_snapshots is not None else {}),
+            **({"worldObservations": job["worldObservations"]} if "worldObservations" in job else {}),
+            **({"runSnapshotCopies": job["runSnapshotCopies"]} if "runSnapshotCopies" in job else {}),
+            **({"runSnapshotPreparation": job["runSnapshotPreparation"]} if "runSnapshotPreparation" in job else {}),
+            **({"runGuestPreparations": job["runGuestPreparations"]} if "runGuestPreparations" in job else {}),
+            **({"roomExchange": job["roomExchange"]} if "roomExchange" in job else {}),
+            **({"roomJoin": job["roomJoin"]} if "roomJoin" in job else {}),
+            **({"roomAppearance": job["roomAppearance"]} if "roomAppearance" in job else {}),
+            **({"roomTcp": job["roomTcp"]} if "roomTcp" in job else {}),
+            **({"roomCapabilities": self.room_capabilities(active)} if self.run_snapshots is not None else {}),
             "language": language,
             "windowState": self.window_state(),
             "capabilities": features.capabilities(),
             "experience": {"preferences": self.experience.preferences()},
             **{key: job[key] for key in ("notificationUnread", "notificationLatest")},
-            "steamAutoStart": settings.get("steamAutoStart", "0") == "1",
+            "steamAutoStart": _steam_start_enabled(settings),
             "skinSharingEnabled": privacy.skin_sharing_enabled(s),
             "uninstall": system_messages.translate_field(uninstall.availability(), "reason", language),
             "profiles": profiles,
@@ -670,18 +874,18 @@ class App:
             "playActivity": activity,
             "contents": content,
             "steam": {
-                **e4steam.release_info(version, loader),
+                **steam_info,
                 "supported": supported,
                 "version": version,
                 "loader": loader,
                 "canContinue": True,
-                "acknowledged": bool(active and active["steamNoticeAcknowledged"]),
+                "acknowledged": steam_info["acknowledged"] or bool(active and active["steamNoticeAcknowledged"]),
                 "message": system_messages.translate(
-                    e4steam.compatibility(version, loader)["message"] if active else "Сначала создай или выбери сборку.",
+                    steam_info["message"] if active else "Сначала создай или выбери сборку.",
                     language,
                 ),
                 "installed": ready,
-                "canEnable": loader == "vanilla" and e4steam.support(version, "fabric"),
+                "canEnable": not via_lan and loader == "vanilla" and e4steam.support(version, "fabric"),
                 "reason": system_messages.translate(
                     "" if supported else (
                         "Для Steam нужен загрузчик модов."
@@ -694,8 +898,8 @@ class App:
             "skinSharing": system_messages.translate_field(
                 skin_network.sharing_status(s, settings.get("nickname", "")), "message", language)
             if settings.get("mode", "local") == "local" else {"state": "official", "message": "", "canPlay": True, "recoverySaved": False},
-            "skinSupport": bool(aliases.skin_release(version, loader)),
-            "canUseFabricSkin": loader == "vanilla"
+            "skinSupport": local_skin or bool(aliases.skin_release(version, loader)),
+            "canUseFabricSkin": not local_skin and loader == "vanilla"
             and bool(aliases.skin_release(version, "fabric")),
             "realName": settings.get("realName", ""),
             "nickname": settings.get("nickname", ""),
@@ -795,6 +999,18 @@ class App:
             else:
                 self.games[run_id] = (process, profile["name"])
             self.coordinator.attach(run_id, process)
+            if self.room_join is not None and not prism:
+                self.room_join.attach(run_id, process, self.coordinator.claims.get(run_id, {}).get("process"))
+            if self.room_appearance is not None and not prism:
+                self.room_appearance.attach(run_id)
+            if getattr(self, "room_tcp", None) is not None and not prism:
+                self.room_tcp.attach(run_id, process, self.coordinator.claims.get(run_id, {}).get("process"))
+            if self.execution_snapshots is not None:
+                self.execution_snapshots.attach(
+                    run_id, profile["id"], slot,
+                    self.coordinator.claims.get(run_id, {}).get("process"),
+                    supported=not prism,
+                )
             try:
                 self.play_activity.record_launch(profile["id"], process)
             except (OSError, ValueError, sqlite3.Error):
@@ -804,10 +1020,30 @@ class App:
             if self.closing.is_set():
                 return
             if type(getattr(process, "pid", None)) is int:
+                if not prism:
+                    self.launch_runs[run_id]["javaPid"] = process.pid
                 self.metrics.start(profile["id"], process, run_id=run_id)
-            if process.poll() is None and not self.parked_for_game:
-                self.window.game_started()
-                self.parked_for_game = True
+            if process.poll() is None:
+                if steam_lan.eligible(profile.get("version"), profile.get("loader")):
+                    try:
+                        channel = getattr(process, "blockharbor_lan", None) if not prism else None
+                        appearance = getattr(channel, "skins", None)
+                        if appearance is not None:
+                            # Recheck at every new peer handoff. The user can
+                            # revoke sharing in another open launcher window.
+                            appearance.allow_exchange = lambda: privacy.skin_sharing_enabled(self.store)
+                        self.launch_runs[run_id]["steamLan"] = steam_lan.attach(
+                            self.coordinator, run_id, profile, localization.current(self.store), self.experience.notify,
+                            channel=channel,
+                            report=lambda *args: build_errors.record_steam(self.store, profile["id"], *args))
+                    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+                        pass  # Optional Steam discovery must never interrupt an already running JVM.
+                track = getattr(self.window, "track_game", None)
+                if callable(track):
+                    track(process)
+                if not self.parked_for_game:
+                    self.window.game_started()
+                    self.parked_for_game = True
 
     def _prism_waiting(self, run_id, process):
         with self.process_lock:
@@ -853,20 +1089,38 @@ class App:
         self.metrics.finish((run or {}).get("profile", run_id), 0, run_id=run_id)
 
     def _game_finished(self, code, name, run_id=""):
+        check_missing = False
         run = self.launch_runs.pop(run_id, {})
+        if run.get("steamLan"):
+            run["steamLan"].close()
         pid = run.get("profile", run_id)
         slot = run.get("slot", 0)
         if pid:
             started = self.game_started_at.pop(run_id, None)
             if code and not self.closing.is_set():
                 try:
-                    build_errors.record_exit(self.store, pid, code, started, folder=run.get("folder"), slot=slot)
+                    check_missing = build_errors.record_exit(
+                        self.store, pid, code, started, folder=run.get("folder"), slot=slot,
+                        java_pid=run.get("javaPid"),
+                    )
                 except (OSError, ValueError, sqlite3.Error):
                     pass  # Always finish process cleanup even if the journal is unavailable.
             self.coordinator.release(run_id)
+            if self.room_appearance is not None:
+                self.room_appearance.process_ended(run_id)
+            if self.room_join is not None:
+                self.room_join.process_ended(run_id)
+            if getattr(self, "room_tcp", None) is not None:
+                self.room_tcp.process_ended(run_id)
+            if self.execution_snapshots is not None:
+                self.execution_snapshots.discard(run_id)
+                # Recovery performs bounded filesystem I/O in the normal
+                # operation worker, never while process_state holds its lock.
+                self.pending_execution_recovery = True
             self.metrics.finish(pid, code, run_id=run_id)
-            if slot == 0:
-                self.pending_world_backups.add(pid)
+            # Every window now uses the canonical saves directory. Maintenance
+            # waits for the entire build to be idle before taking a backup.
+            self.pending_world_backups.add(pid)
         if code:
             self.game_exit = {
                 "id": secrets.token_hex(6),
@@ -875,6 +1129,8 @@ class App:
                 "slot": slot,
                 "message": f"Сборка «{name}» завершилась с кодом {code}. Подробности в разделе «Ошибки сборки».",
             }
+            if check_missing is True:
+                self.game_exit["checkMissing"] = True
             self.experience.notify(self.game_exit["message"], "error")
 
     def background_maintenance(self):
@@ -889,6 +1145,32 @@ class App:
         if not self.lock.acquire(blocking=False):
             return
         try:
+            if self.execution_snapshots is not None and not self.job_snapshot()["busy"]:
+                now = time.monotonic()
+                if now >= self._next_execution_recovery_check:
+                    self._next_execution_recovery_check = now + 5.0
+                    try:
+                        from launcher import execution_lifecycle
+                        ready = execution_lifecycle.recoverable_config_outputs(self.store.root)
+                    except (OSError, ValueError):
+                        pass  # Ambiguous journals retain data; no speculative worker.
+                    else:
+                        if ready - self._execution_recovery_seen:
+                            self.pending_execution_recovery = True
+                        # One automatic attempt per observed completed lease.
+                        # Persistent writeback failure waits for a normal user
+                        # operation/reopen, rather than creating a job loop.
+                        # Dropped names also bound this set to the current tree.
+                        self._execution_recovery_seen = ready
+            if getattr(self, "pending_execution_recovery", False) and not self.job_snapshot()["busy"]:
+                self.pending_execution_recovery = False
+                try:
+                    # Acquiring coordinator.operation performs shared recovery
+                    # before the callback; an ended config lease may itself
+                    # still reserve a profile until that recovery completes.
+                    self.start_job(lambda status: "Настройки завершённого запуска проверены.")
+                except (ValueError, lifecycle.OperationCancelled):
+                    self.pending_execution_recovery = True
             if self.pending_world_backups and not self.job_snapshot()["busy"] and not self.game_running():
                 pid = self.pending_world_backups.pop()
                 if any(p["id"] == pid for p in self.store.all()):
@@ -983,10 +1265,14 @@ class App:
         # the internal job_snapshot used by that installation guard.
         snapshot = self.job_snapshot()
         language = localization.current(self.store)
+        snapshot["builds"] = [system_messages.translate_field(row, "message", language)
+                              for row in self.builds.snapshot()]
         # Presentation only: internal status, history and arbitrary nested data
         # remain untouched, and a running operation follows language changes.
         if "message" in snapshot:
             snapshot["message"] = system_messages.translate(snapshot["message"], language)
+        if "guestPreparation" in snapshot:
+            snapshot["guestPreparation"] = system_messages.translate_field(snapshot["guestPreparation"], "message", language)
         updates = self.updates.state()
         keys = (
             "current", "channel", "autoEnabled", "autoChecking", "checkedAt",
@@ -1009,6 +1295,70 @@ class App:
             if row.get("category") in {"content", "modpack", "community"} and row.get("state") in active
         ]}
         snapshot.update(self.experience.notification_state())
+        if getattr(self, "world_observations", None) is not None:
+            # File/process observation stays outside the job/process locks. It
+            # grants no copy, launch, sharing or profile-selection authority.
+            snapshot["worldObservations"] = self.world_observations.state(self.coordinator.active_runs())
+        if self.snapshot_copies is not None:
+            copies = self.snapshot_copies.state()
+            if self.guest_preparations is not None:
+                copies = {**copies, "items": [item for item in copies["items"]
+                          if not self.guest_preparations.owns_copy(item["id"])]}
+            snapshot["runSnapshotCopies"] = {
+                **system_messages.translate_field(copies, "message", language),
+                "items": [system_messages.translate_field(item, "message", language) for item in copies["items"]],
+            }
+        if self.snapshot_preparation is not None:
+            profile_id = self.store.get("active")
+            preparation = self.snapshot_preparation.state(
+                profile_id, busy=self._snapshot_preparation_busy(profile_id) if profile_id else False,
+                mode=self.store.get("mode", "local"),
+            )
+            if (preparation["item"] is not None and self.guest_preparations is not None
+                    and self.guest_preparations.owns_copy(preparation["item"]["profileId"])):
+                preparation = {**preparation, "item": None}
+            snapshot["runSnapshotPreparation"] = {
+                **preparation,
+                "item": system_messages.translate_field(preparation["item"], "message", language)
+                if preparation["item"] is not None else None,
+            }
+        if self.guest_preparations is not None:
+            preparations = self.guest_preparations.state()
+            snapshot["runGuestPreparations"] = {
+                **preparations,
+                "items": [system_messages.translate_field(item, "message", language)
+                          for item in preparations["items"]],
+            }
+        if self.run_snapshots is not None:
+            try:
+                snapshot["roomExchange"] = self.room_exchange_state()
+                if getattr(self.room_exchange, "worlds", None):
+                    snapshot["friendWorlds"] = self.room_exchange.world_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                # Optional exchange history cannot make ordinary launcher state
+                # unusable. Null is an explicit UI error, never an empty/ready
+                # replacement; strict exchange actions still reject the record.
+                snapshot["roomExchange"] = None
+            try:
+                snapshot["roomJoin"] = self.room_join_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                snapshot["roomJoin"] = None
+            try:
+                snapshot["roomAppearance"] = self.room_appearance_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                snapshot["roomAppearance"] = None
+            try:
+                snapshot["roomTcp"] = self.room_tcp_state()
+            except lifecycle.OperationCancelled:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                snapshot["roomTcp"] = None
         if include_activity:
             snapshot["playActivity"] = self._activity_state(self.store.get("active"))
         snapshot["startupNotice"] = ({"id": self.coordinator.session + ":bootstrap", "ok": True,
@@ -1122,13 +1472,819 @@ class App:
                 raise
         return service.snapshot(token)
 
+    def start_run_snapshot_copy(self, params):
+        """Prepare a new local profile from one explicitly selected live run.
+
+        Resolve the run after the worker has acquired the shared operation
+        lock. Once resolved, the retained snapshot is independent of the
+        source process: closing that game need not destroy a valid new copy.
+        """
+        if self.run_snapshots is None:
+            raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+        if (not isinstance(params, dict) or set(params) not in (
+                {"runId", "snapshotId", "name"}, {"runId", "snapshotId", "name", "allowCatalog"})
+                or type(params.get("allowCatalog", False)) is not bool
+                or not isinstance(params["runId"], str)
+                or not re.fullmatch(r"[a-f0-9]{32}", params["runId"])
+                or not isinstance(params["snapshotId"], str)
+                or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Для копии выбери актуальный снимок игрового запуска.")
+        name = params["name"]
+        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 48
+                or any(ord(char) < 32 for char in name)):
+            raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
+        run_id, snapshot_id, name = params["runId"], params["snapshotId"], name.strip()
+        allow_catalog = params.get("allowCatalog", False)
+        copy_id = secrets.token_hex(16)
+        service = self.run_snapshots
+
+        def prepare(status):
+            from launcher import run_materialize
+
+            service.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
+            result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status, copy_id=copy_id,
+                                                    busy=self._snapshot_preparation_busy,
+                                                    **({"allow_catalog": True} if allow_catalog else {}))
+            # The profile and copy receipt have committed atomically. Do not
+            # turn a late cancellation into a report that it was never saved.
+            return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
+                    "createdProfile": result["id"], "sourceSnapshotId": snapshot_id,
+                    "fileCount": result["fileCount"], "byteCount": result["byteCount"],
+                    **({"inputSources": result["inputSources"]} if "inputSources" in result else {})}
+
+        return self.start_job(prepare, cancellable=True,
+                              job_data={"kind": "run-snapshot-copy", "sourceRunId": run_id,
+                                        "sourceSnapshotId": snapshot_id, "copyId": copy_id})
+
+    def start_run_snapshot_search_copy(self, params):
+        """Authorize one separate copy from this window's successful search.
+
+        The accepted job/copy ID is retained with the search, so retrying an
+        uncertain acknowledgement cannot allocate a second profile. Recovery
+        remains an explicit journal action; replay never starts another worker.
+        """
+        if self.run_snapshots is None or self.snapshot_copies is None:
+            raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+        if (not isinstance(params, dict) or set(params) not in (
+                {"searchJob", "snapshotId", "name"}, {"searchJob", "snapshotId", "name", "allowCatalog"})
+                or type(params.get("allowCatalog", False)) is not bool
+                or not isinstance(params["searchJob"], str) or not re.fullmatch(r"[a-f0-9]{10}", params["searchJob"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Результат поиска устарел. Повтори поиск.")
+        name = params["name"]
+        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 48
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+            raise ValueError("Название сборки должно содержать от 1 до 48 символов.")
+        search_job, snapshot_id, name = params["searchJob"], params["snapshotId"], name.strip()
+        allow_catalog = params.get("allowCatalog", False)
+        already = "Создание по этому поиску уже запрошено. Проверь сборки и незавершённые копии."
+
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                binding = self.run_candidate_search
+                if (not binding or not binding["ready"] or binding["searchJob"] != search_job
+                        or binding["snapshotId"] != snapshot_id):
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+                if binding["profiles"]:
+                    raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
+                if binding.get("guest") is not None:
+                    raise ValueError("По этому поиску уже принята подготовка. Проверь её карточку в разделе «Друзья».")
+                claim = binding.get("copy")
+                if claim is not None:
+                    if (claim["name"] == name and claim.get("allowCatalog", False) is allow_catalog
+                            and self.job["id"] == claim["job"]
+                            and self.job.get("kind") == "run-snapshot-copy"
+                            and self.job.get("copyOperation") == "search"
+                            and self.job.get("copyId") == claim["id"]
+                            and self.job.get("searchJob") == search_job
+                            and self.job.get("sourceSnapshotId") == snapshot_id):
+                        return {"job": claim["job"], "copyId": claim["id"], "replayed": True}
+                    raise ValueError(already)
+            copy_id = secrets.token_hex(16)
+
+            def current():
+                # Called with jobs_lock held; it performs no disk work.
+                if self.run_candidate_search is not binding or not binding["ready"]:
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+
+            def accept(job_id):
+                current()
+                if binding.get("copy") is not None:
+                    raise ValueError(already)
+                binding["copy"] = {"id": copy_id, "name": name, "job": job_id,
+                                   "allowCatalog": allow_catalog}
+
+            def prepare(status):
+                from launcher import run_manifest, run_materialize
+
+                with self.jobs_lock:
+                    current()
+                try:
+                    # No live source lookup and no browser-supplied manifest.
+                    # The materializer verifies these retained objects again
+                    # before publishing through the ordinary recovery journal.
+                    manifest = run_manifest.read_manifest(self.store.root, snapshot_id)
+                    if manifest != binding["manifest"]:
+                        raise ValueError("Сохранённые файлы для копии недоступны. Повтори поиск.")
+                    lifecycle.check()
+                    with self.jobs_lock:
+                        current()
+                    result = run_materialize.create_profile(self.store, snapshot_id, name=name, status=status,
+                                                            copy_id=copy_id, select_on_commit=False,
+                                                            busy=self._snapshot_preparation_busy,
+                                                            **({"allow_catalog": True} if allow_catalog else {}))
+                except OSError:
+                    raise ValueError("Сохранённые файлы для копии недоступны. Повтори поиск.") from None
+                # A committed copy is retained even if cancellation arrives
+                # afterwards. Only the UI can make a separate current selection.
+                return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
+                        "createdProfile": result["id"], "sourceSnapshotId": snapshot_id,
+                        "fileCount": result["fileCount"], "byteCount": result["byteCount"],
+                        **({"inputSources": result["inputSources"]} if "inputSources" in result else {})}
+
+            response = self.start_job(prepare, cancellable=True, on_accept=accept,
+                                      job_data={"kind": "run-snapshot-copy", "copyOperation": "search",
+                                                "searchJob": search_job, "sourceSnapshotId": snapshot_id,
+                                                "copyId": copy_id})
+            return {**response, "copyId": copy_id, "replayed": False}
+
+    def start_run_snapshot_recovery(self, params, *, discard=False):
+        if self.snapshot_copies is None:
+            raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"copyId"}
+                or not isinstance(params["copyId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["copyId"])):
+            raise ValueError("Выбери актуальную незавершённую копию сборки.")
+        copy_id = params["copyId"]
+        if self.guest_preparations is not None and self.guest_preparations.owns_copy(copy_id):
+            raise ValueError("Эта копия относится к подготовке гостевой сборки. Используй её карточку в разделе «Друзья».")
+
+        def recover(status):
+            if discard:
+                result = self.snapshot_copies.discard(copy_id, status=status)
+                if result.get("createdProfile"):
+                    message = "Сборка уже создана. Её файлы сохранены."
+                elif result["retained"]:
+                    message = "Создание сборки отменено. Неполные данные сохранены; исходная сборка не изменена."
+                else:
+                    message = "Создание отдельной сборки отменено."
+                return {"ok": True, "message": message, "cancelled": result["cancelled"],
+                        "retained": result["retained"], "sourceSnapshotId": result["snapshotId"],
+                        **({"createdProfile": result["createdProfile"]} if result.get("createdProfile") else {})}
+            result = self.snapshot_copies.resume(copy_id, status=status)
+            return {"ok": True, "message": "Отдельная сборка создана из сохранённых файлов.",
+                    "createdProfile": result["id"], "sourceSnapshotId": result["snapshotId"],
+                    "fileCount": result["fileCount"], "byteCount": result["byteCount"],
+                    **({"inputSources": result["inputSources"]} if "inputSources" in result else {})}
+
+        return self.start_job(recover, cancellable=not discard,
+                              job_data={"kind": "run-snapshot-copy", "copyId": copy_id,
+                                        **({"copyOperation": "discard"} if discard else {})})
+
+    def _snapshot_preparation_busy(self, profile_id):
+        if self.profile_running(profile_id) or profile_id in self.care.recovery_errors:
+            return True
+        try:
+            self._require_execution_idle(profile_id)
+        except ValueError:
+            return True
+        return False
+
+    def start_run_snapshot_preparation(self, params):
+        if self.snapshot_preparation is None:
+            raise ValueError("Подготовка Minecraft для копии доступна в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"profileId", "snapshotId"}
+                or not isinstance(params["profileId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["profileId"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Для подготовки выбери актуальную копию сборки из снимка.")
+        profile_id, snapshot_id = params["profileId"], params["snapshotId"]
+        if self.guest_preparations is not None and self.guest_preparations.owns_copy(profile_id):
+            raise ValueError("Эта копия относится к подготовке гостевой сборки. Используй её карточку в разделе «Друзья».")
+
+        def busy(pid):
+            if pid in self.care.recovery_errors:
+                raise ValueError(self.care.recovery_errors[pid])
+            return self._snapshot_preparation_busy(pid)
+
+        def prepare(status):
+            result = self.snapshot_preparation.prepare(profile_id, snapshot_id, status=status, busy=busy)
+            return {"ok": True, "message": "Minecraft подготовлен. Сборку можно запустить кнопкой «Играть».", **result}
+
+        return self.start_job(prepare, profile=profile_id, cancellable=True,
+                              job_data={"kind": "run-snapshot-prepare", "profileId": profile_id,
+                                        "sourceSnapshotId": snapshot_id})
+
+    def start_run_snapshot_candidates(self, params):
+        """Queue a read-only comparison with the source resolved in the worker."""
+        if self.run_snapshots is None:
+            raise ValueError("Поиск по снимку доступен в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"runId", "snapshotId"}
+                or not isinstance(params["runId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["runId"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])):
+            raise ValueError("Для поиска выбери актуальный снимок игрового запуска.")
+        run_id, snapshot_id = params["runId"], params["snapshotId"]
+
+        def busy(profile_id):
+            if self.profile_running(profile_id) or profile_id in self.care.recovery_errors:
+                return True
+            try:
+                self._require_execution_idle(profile_id)
+            except ValueError:
+                return True
+            return False
+
+        def inspect(status):
+            from launcher import run_candidates, run_guest_preparation, run_manifest
+
+            manifest = self.run_snapshots.resolve_for_copy(run_id, snapshot_id, self.coordinator.active_runs())
+            report = run_candidates.find(self.store, manifest, busy=busy, status=status)
+            lifecycle.check()
+            # Retain only one bounded manifest and the exact candidate IDs.
+            # Publication of ready happens together with the terminal job, so
+            # instant completion cannot race the UI's follow-up request.
+            retained = run_manifest.validate_manifest(manifest)
+            if run_manifest.manifest_id(retained) != snapshot_id or report["sourceSnapshotId"] != snapshot_id:
+                raise ValueError("Результат поиска устарел. Повтори поиск.")
+            with self.jobs_lock:
+                self.run_candidate_search = {
+                    "searchJob": self.job["id"], "snapshotId": snapshot_id,
+                    "manifest": retained,
+                    "profiles": frozenset(row["profileId"] for row in report["rows"]
+                                          if row["compositionMatch"] == "exact"),
+                    "ready": False,
+                }
+            return {"ok": True, "message": "Проверка местных сборок завершена.",
+                    "sourceSnapshotId": snapshot_id, "candidateSearch": report,
+                    "guestPreparation": run_guest_preparation.capability(retained, mode=self.store.get("mode", "local"))}
+
+        return self.start_job(inspect, cancellable=True,
+                              job_data={"kind": "run-snapshot-candidates", "sourceRunId": run_id,
+                                        "sourceSnapshotId": snapshot_id})
+
+    def start_run_snapshot_candidate_recheck(self, params):
+        """Fresh read-only inspection bound to this window's successful search."""
+        if self.run_snapshots is None:
+            raise ValueError("Выбор по результату поиска доступен в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"searchJob", "snapshotId", "profileId"}
+                or not isinstance(params["searchJob"], str) or not re.fullmatch(r"[a-f0-9]{10}", params["searchJob"])
+                or not isinstance(params["snapshotId"], str) or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])
+                or not isinstance(params["profileId"], str) or not re.fullmatch(r"[a-f0-9]{32}", params["profileId"])):
+            raise ValueError("Выбери сборку из актуального результата поиска.")
+        search_job, snapshot_id, profile_id = params["searchJob"], params["snapshotId"], params["profileId"]
+        with self.jobs_lock:
+            binding = self.run_candidate_search
+            if (not binding or not binding["ready"] or binding["searchJob"] != search_job
+                    or binding["snapshotId"] != snapshot_id or profile_id not in binding["profiles"]):
+                raise ValueError("Результат поиска устарел. Повтори поиск.")
+
+        def current():
+            with self.jobs_lock:
+                if self.run_candidate_search is not binding or not binding["ready"]:
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+
+        def inspect(status):
+            from launcher import run_candidates
+
+            current()
+            result = run_candidates.recheck(self.store, binding["manifest"], profile_id,
+                                           busy=self._snapshot_preparation_busy, status=status)
+            lifecycle.check()
+            current()
+            return {"ok": True, "message": "Повторная проверка выбранной сборки завершена.",
+                    "sourceSnapshotId": snapshot_id, "candidateRecheck": result}
+
+        # Deliberately no profile= argument: a read-only failure must not add
+        # an operation error record to the candidate's personal build history.
+        return self.start_job(inspect, cancellable=True,
+                              job_data={"kind": "run-snapshot-candidate-recheck", "profileId": profile_id,
+                                        "sourceSnapshotId": snapshot_id, "searchJob": search_job})
+
+    def _guest_preparation_job(self, operation_id, *, operation="resume", snapshot_id=None, on_accept=None):
+        def prepare(status):
+            if operation == "cancel":
+                result = self.guest_preparations.cancel(operation_id)
+                return {"ok": True, "message": "Подготовка гостевой сборки отменена. Сохранённые сборки не удалены.",
+                        "guestPreparationResult": result}
+            result = self.guest_preparations.run(
+                operation_id, status=status, busy=self._snapshot_preparation_busy,
+                require_idle=self.require_profile_idle,
+            )
+            return {"ok": True, "message": "Подготовка завершена. Выбранные файлы повторно проверены.",
+                    "guestPreparationResult": result}
+
+        # The existing branch is read-only. Do not attach profile= here, which
+        # would write an operation error into a personal candidate's history.
+        # The service calls require_idle before every copy/install write.
+        return self.start_job(prepare, cancellable=operation != "cancel", on_accept=on_accept,
+                              job_data={"kind": "run-guest-preparation", "operationId": operation_id,
+                                        "guestPreparationOperation": operation,
+                                        **({"sourceSnapshotId": snapshot_id} if snapshot_id else {})})
+
+    def start_run_guest_preparation(self, params):
+        if self.guest_preparations is None:
+            raise ValueError("Подготовка гостевой сборки доступна в development-сборке.")
+        if (not isinstance(params, dict) or not isinstance(params.get("mode"), str)
+                or params["mode"] not in {"existing", "copy"}
+                or set(params) != ({"searchJob", "snapshotId", "mode", "profileId"}
+                                   if params.get("mode") == "existing" else
+                                   {"searchJob", "snapshotId", "mode", "name", "allowCatalog"})
+                or not isinstance(params.get("searchJob"), str)
+                or not re.fullmatch(r"[a-f0-9]{10}", params["searchJob"])
+                or not isinstance(params.get("snapshotId"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", params["snapshotId"])
+                or params["mode"] == "existing" and (not isinstance(params.get("profileId"), str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", params["profileId"]))
+                or params["mode"] == "copy" and (type(params.get("allowCatalog")) is not bool
+                    or not isinstance(params.get("name"), str) or not 1 <= len(params["name"].strip()) <= 48
+                    or any(ord(char) < 32 or ord(char) == 127 for char in params["name"]))):
+            raise ValueError("Выбери действие из актуального результата поиска сборок.")
+        search_job, snapshot_id = params["searchJob"], params["snapshotId"]
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                binding = self.run_candidate_search
+                if (not binding or not binding["ready"] or binding["searchJob"] != search_job
+                        or binding["snapshotId"] != snapshot_id):
+                    raise ValueError("Результат поиска устарел. Повтори поиск.")
+                if binding.get("copy") is not None:
+                    raise ValueError("По этому поиску уже создаётся отдельная копия. Проверь сборки и незавершённые копии.")
+                if params["mode"] == "existing" and params["profileId"] not in binding["profiles"]:
+                    raise ValueError("Выбери совпадающую сборку из актуального результата поиска.")
+                if params["mode"] == "copy" and binding["profiles"]:
+                    raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
+                if self.job["busy"] and binding.get("guest") is None:
+                    raise ValueError("Дождись завершения текущей операции.")
+            # Commit the complete intent before acknowledging it. This is
+            # deliberately outside jobs_lock: start_job.on_accept is memory-only.
+            accepted = self.guest_preparations.reserve(
+                search_job, snapshot_id, binding["manifest"], mode=params["mode"],
+                profile_id=params.get("profileId"), name=params.get("name"),
+                allow_catalog=params.get("allowCatalog", False),
+            )
+            operation_id = accepted["operationId"]
+            with self.jobs_lock:
+                prior = binding.get("guest")
+                if prior is not None and prior["operationId"] != operation_id:
+                    raise ValueError("По этому поиску уже принята другая подготовка.")
+                claim = prior or {"operationId": operation_id, "job": None}
+                binding["guest"] = claim
+                if accepted["replayed"] or prior is not None:
+                    current_job = claim["job"] if (self.job.get("id") == claim["job"]
+                        and self.job.get("kind") == "run-guest-preparation"
+                        and self.job.get("operationId") == operation_id) else None
+                    return {"operationId": operation_id, "job": current_job, "replayed": True}
+
+            def accept(job_id):
+                claim["job"] = job_id
+
+            try:
+                started = self._guest_preparation_job(operation_id, operation="start",
+                                                      snapshot_id=snapshot_id, on_accept=accept)
+            except (ValueError, RuntimeError):
+                # Another job can win the scheduler after the durable commit.
+                # A refused thread creation likewise leaves the accepted
+                # operation visible for an explicit resume.
+                return {"operationId": operation_id, "job": None, "replayed": False}
+            return {**started, "operationId": operation_id, "replayed": False}
+
+    def _guest_operation_id(self, params):
+        if self.guest_preparations is None:
+            raise ValueError("Подготовка гостевой сборки доступна в development-сборке.")
+        if (not isinstance(params, dict) or set(params) != {"operationId"}
+                or not isinstance(params["operationId"], str)
+                or not re.fullmatch(r"[a-f0-9]{32}", params["operationId"])):
+            raise ValueError("Выбери сохранённую подготовку гостевой сборки.")
+        return params["operationId"]
+
+    def resume_run_guest_preparation(self, params):
+        operation_id = self._guest_operation_id(params)
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                if self.job["busy"]:
+                    if (self.job.get("kind") == "run-guest-preparation"
+                            and self.job.get("operationId") == operation_id
+                            and self.job.get("guestPreparationOperation") != "cancel"):
+                        return {"operationId": operation_id, "job": self.job["id"], "replayed": True}
+                    raise ValueError("Дождись завершения текущей операции.")
+            item = next((row for row in self.guest_preparations.state()["items"]
+                         if row["operationId"] == operation_id), None)
+            if item is None or not item["canResume"]:
+                raise ValueError(item["message"] if item else "Эта подготовка больше недоступна.")
+            response = self._guest_preparation_job(operation_id, snapshot_id=item["sourceSnapshotId"])
+            return {**response, "operationId": operation_id, "replayed": False}
+
+    def cancel_run_guest_preparation(self, params):
+        operation_id = self._guest_operation_id(params)
+        self.require_mutations_allowed()
+        accepted = self.guest_preparations.request_cancel(operation_id)
+        if not accepted["accepted"]:
+            return {"ok": True, "operationId": operation_id, "cancelRequested": False}
+        with self.jobs_lock:
+            scope = self.catalog_scope if (self.job["busy"]
+                and self.job.get("kind") == "run-guest-preparation"
+                and self.job.get("operationId") == operation_id) else None
+            running = self.job["busy"]
+            if scope is not None:
+                self.job["cancelRequested"] = True
+        if scope is not None:
+            scope.cancel()
+        elif not running:
+            try:
+                response = self._guest_preparation_job(operation_id, operation="cancel")
+            except ValueError:
+                response = {}  # The durable intent remains visible if another job wins.
+            return {**response, "ok": True, "operationId": operation_id, "cancelRequested": True}
+        return {"ok": True, "operationId": operation_id, "cancelRequested": True}
+
+    def room_exchange_service(self):
+        if self.run_snapshots is None:
+            raise ValueError("Обмен комнат доступен в development-сборке.")
+        with self.room_exchange_lock:
+            if self.room_exchange is None:
+                from launcher.room_exchange import RoomExchange
+                from launcher.room_source import LocalRoomSources
+                from launcher.room_transport import create_transport
+                # This factory has no browser/environment override. Construction
+                # and cached_state are local; transport starts only on an action.
+                sources = LocalRoomSources(self.store, self.run_snapshots, self.world_observations,
+                                           self.coordinator.active_runs)
+                self.room_exchange = RoomExchange(self.store, create_transport(), source_resolver=sources.resolve,
+                                                  busy=self._snapshot_preparation_busy, discovery=True)
+            return self.room_exchange
+
+    def room_exchange_state(self):
+        from launcher.room_exchange import validate_public_state
+        return validate_public_state(self.room_exchange_service().cached_state())
+
+    def room_join_service(self):
+        if self.run_snapshots is None or self.guest_preparations is None:
+            raise ValueError("Вход в мир доступен в development-сборке.")
+        with self.room_exchange_lock:
+            if self.room_join is None:
+                from launcher.room_join import RoomJoins
+                exchange = self.room_exchange_service()
+                if not callable(getattr(exchange, "set_join_handler", None)):
+                    raise ValueError("Адаптер входа в мир недоступен.")
+                self.room_join = RoomJoins(exchange, self.guest_preparations)
+            return self.room_join
+
+    def room_join_state(self):
+        return self.room_join_service().cached_state()
+
+    def room_appearance_service(self):
+        if self.run_snapshots is None:
+            raise ValueError("Внешность отдельного окна доступна в development-сборке.")
+        with self.room_exchange_lock:
+            if self.room_appearance is None:
+                from launcher.room_appearance import RoomAppearance
+                joins = self.room_join_service()
+                if not callable(getattr(joins.exchange, "set_appearance_handler", None)):
+                    raise ValueError("Адаптер внешности комнаты недоступен.")
+                self.room_appearance = RoomAppearance(self.store, joins)
+            return self.room_appearance
+
+    def room_appearance_state(self):
+        return self.room_appearance_service().cached_state()
+
+    def apply_player_skin(self):
+        if self.room_appearance is not None:
+            try:
+                self.room_appearance.apply_player_skin(self.player_name())
+            except (OSError, ValueError, sqlite3.Error):
+                # The profile is saved locally even if the game stops.
+                pass
+
+    def room_capabilities(self, profile):
+        from launcher.room_capabilities import describe
+        selected = dict(profile or {})
+        if profile:
+            from launcher import game
+            record = game._record(self.store.folder(profile["id"]))
+            if record.get("version") == profile["version"] and record.get("loader") == profile["loader"]:
+                selected["loaderVersion"] = record.get("loader_version")
+        return describe(selected, tcp_component=True)
+
+    def room_tcp_service(self):
+        if self.run_snapshots is None:
+            raise ValueError("Подключение Vanilla через Steam доступно в development-сборке.")
+        with self.room_exchange_lock:
+            if getattr(self, "room_tcp", None) is None:
+                from launcher.room_tcp_service import TcpRooms
+                self.room_tcp = TcpRooms(self.room_exchange_service(), self.coordinator)
+            return self.room_tcp
+
+    def room_tcp_state(self):
+        if self.run_snapshots is None:
+            raise ValueError("Подключение Vanilla через Steam доступно в development-сборке.")
+        from launcher.room_tcp_state import validate_state
+        service = getattr(self, "room_tcp", None)
+        if service is None:
+            from launcher.room_tcp_service import FORMAT, RECIPE, POLICY, supported
+            value = {"format": FORMAT, "supported": supported(), "recipe": RECIPE,
+                     "identityPolicy": POLICY, "liveGameAcceptance": "NOT_RUN",
+                     "runs": [], "hosts": [], "rooms": [], "connections": []}
+        else:
+            value = service.cached_state()
+        return validate_state(value)
+
+    def room_tcp_action(self, action, params):
+        from launcher.room_tcp_service import _keys, _id
+        self.scope.check()
+        fields = {"roomTcpRefresh": set(), "roomTcpGrant": {"runId", "worldSessionId", "peerId"},
+                  "roomTcpRevoke": {"hostId", "peerId"}, "roomTcpClose": {"hostId"},
+                  "roomTcpConnect": {"targetId", "runId"}, "roomTcpDisconnect": {"connectionId"}}.get(action)
+        if fields is None:
+            raise ValueError("Неизвестное действие комнаты Vanilla.")
+        _keys(params, fields)
+        for key in fields:
+            _id(params[key])
+        if action not in {"roomTcpRevoke", "roomTcpClose", "roomTcpDisconnect"}:
+            self.require_mutations_allowed()
+        service = self.room_tcp_service()
+        if action == "roomTcpRefresh":
+            service.refresh()
+        elif action == "roomTcpGrant":
+            service.grant(params["runId"], params["worldSessionId"], params["peerId"])
+        elif action == "roomTcpRevoke":
+            service.revoke(params["hostId"], params["peerId"])
+        elif action == "roomTcpClose":
+            service.close_host(params["hostId"])
+        elif action == "roomTcpConnect":
+            service.connect(params["targetId"], params["runId"])
+        else:
+            service.disconnect(params["connectionId"])
+        return {"ok": True, "roomTcp": self.room_tcp_state(), "roomExchange": self.room_exchange_state()}
+
+    def room_appearance_action(self, action, params):
+        from launcher.room_appearance_protocol import identity, keys, number, require
+        self.scope.check()
+        common = {"runId", "appearanceSessionId", "expectedRevision"}
+        fields = {"roomAppearanceRefresh": set(),
+                  "roomAppearanceSelect": common | {"skinId", "expectedMainRevision"},
+                  "roomAppearanceSharing": common | {"sharing"},
+                  "roomAppearanceMakeMain": common | {"expectedMainRevision"}}.get(action)
+        require(fields is not None)
+        keys(params, fields)
+        if action != "roomAppearanceRefresh":
+            self.require_mutations_allowed()
+            for name in ("runId", "appearanceSessionId"):
+                identity(params[name])
+            number(params["expectedRevision"], 1)
+        service = self.room_appearance_service()
+        if action == "roomAppearanceRefresh":
+            service.refresh()
+        else:
+            arguments = (params["runId"], params["appearanceSessionId"], params["expectedRevision"])
+            if action == "roomAppearanceSelect":
+                service.select(*arguments, params["skinId"], params["expectedMainRevision"])
+            elif action == "roomAppearanceSharing":
+                service.sharing(*arguments, params["sharing"])
+            else:
+                service.make_main(*arguments, params["expectedMainRevision"])
+                self.experience.sync_game_wardrobes()
+        return {"ok": True, "roomAppearance": service.cached_state()}
+
+    def room_join_action(self, action, params):
+        from launcher.room_join_protocol import identity, keys, number
+        self.scope.check()
+        fields = {"roomJoinRefresh": set(), "roomJoinGrant": {"offerId", "revision"},
+                  "roomJoinRevoke": {"offerId", "revision"},
+                  "roomJoinStart": {"targetId", "revision", "operationId", "profileId"},
+                  "roomJoinCancel": {"joinId"}}.get(action)
+        if fields is None:
+            raise ValueError("Неизвестный запрос входа в мир.")
+        keys(params, fields)
+        for key in fields:
+            number(params[key], 1) if key == "revision" else identity(params[key])
+        if action != "roomJoinCancel":
+            self.require_mutations_allowed()
+        service = self.room_join_service()
+        item_id = None
+        if action == "roomJoinRefresh":
+            service.refresh()
+        elif action == "roomJoinGrant":
+            item_id = service.grant(params["offerId"], params["revision"])
+        elif action == "roomJoinRevoke":
+            item_id = service.revoke(params["offerId"], params["revision"])
+        elif action == "roomJoinCancel":
+            item_id = service.cancel(params["joinId"])
+        else:
+            # Inspect the exact room outside App.lock. Once accepted, the normal
+            # M2 launch repeats a local, idempotent guard at every spawn boundary.
+            item_id = service.begin(params["targetId"], params["revision"], params["operationId"], params["profileId"])
+            try:
+                with self.lock:
+                    started = self.action("play", {"id": params["profileId"], "guestPreparationId": params["operationId"], "roomJoinId": item_id})
+            except BaseException:
+                service.failed(item_id)
+                raise
+            return {"roomJoin": service.cached_state(), "itemId": item_id, "job": started["job"]}
+        return {"roomJoin": service.cached_state(), "itemId": item_id}
+
+    @staticmethod
+    def _room_exchange_parameters(action, params):
+        if not isinstance(params, dict):
+            raise ValueError("Некорректный запрос обмена.")
+        fields = {
+            "roomExchangeRefresh": set(),
+            "roomExchangeConnect": {"peerId", "roomId", "revision"} | ({"approvalId"} if "approvalId" in params else set()),
+            "roomExchangeInvite": {"runId", "snapshotId", "peerId"},
+            "roomExchangePreviewHost": {"runId", "snapshotId"},
+            "roomExchangeGrant": {"previewId", "revision", "peerId", "contentIds"},
+            "roomExchangeRevoke": {"offerId", "revision"},
+            "roomExchangeGetOffer": {"peerId", "roomId", "revision"},
+            "roomExchangeAccept": {"offerId", "revision", "allowExecutable", "allowCatalog"},
+            "roomExchangeReceive": {"targetId"}, "roomExchangeResume": {"targetId"},
+            "roomExchangeCancel": {"targetId"}, "roomExchangeSearch": {"targetId", "revision"},
+            "roomExchangePrepare": {"searchJob", "targetId", "revision", "mode"} |
+                ({"profileId"} if params.get("mode") == "existing" else {"name"}),
+        }.get(action)
+        if fields is None or set(params) != fields:
+            raise ValueError("Некорректный запрос обмена.")
+        for key in fields:
+            value = params[key]
+            if key.endswith("Id") or key == "searchJob":
+                width = 64 if key == "snapshotId" else 10 if key == "searchJob" else 32
+                if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{" + str(width) + "}", value):
+                    raise ValueError("Некорректный идентификатор обмена.")
+            elif key == "revision" and (type(value) is not int or not 1 <= value < 2**53):
+                raise ValueError("Описание обмена устарело.")
+            elif key in {"allowExecutable", "allowCatalog"} and type(value) is not bool:
+                raise ValueError("Подтверди разрешения на получение файлов.")
+            elif key == "mode" and (not isinstance(value, str) or value not in {"existing", "copy"}):
+                raise ValueError("Выбери способ подготовки сборки.")
+            elif key == "name" and (not isinstance(value, str) or not 1 <= len(value.strip()) <= 48
+                    or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+                raise ValueError("Укажи название отдельной сборки.")
+            elif key == "contentIds" and (not isinstance(value, list) or len(value) > 4000
+                    or any(not isinstance(item, str) or not re.fullmatch(r"[a-f0-9]{64}", item) for item in value)
+                    or len(value) != len(set(value))):
+                raise ValueError("Выбери файлы из актуального описания передачи.")
+
+    def room_exchange_action(self, action, params):
+        self.scope.check()
+        if self.run_snapshots is None:
+            raise ValueError("Обмен комнат доступен в development-сборке.")
+        self._room_exchange_parameters(action, params)
+        # Network operations run outside App.lock. The HTTP handler authenticates
+        # the caller before entering here; no peer bytes become local API tokens.
+        if action != "roomExchangeCancel":
+            self.require_mutations_allowed()
+        service = self.room_exchange_service()
+        if action == "roomExchangeConnect":
+            from launcher.room_connect import connect
+            return self.start_job(lambda status: connect(self, service, params, status), cancellable=True,
+                                  job_data={"kind": "friend-connect"})
+        if action == "roomExchangeInvite":
+            from launcher.room_connect import invite
+            item_id = invite(service, self.room_join_service(), params)
+            return {"roomExchange": self.room_exchange_state(), "itemId": item_id}
+        if action == "roomExchangePreviewHost":
+            from launcher.room_exchange import validate_preview
+            return validate_preview(service.preview_host(params["runId"], params["snapshotId"]))
+        if action == "roomExchangeSearch":
+            return self._room_exchange_search(service, params)
+        if action == "roomExchangePrepare":
+            return self._room_exchange_prepare(service, params)
+        if action in {"roomExchangeRefresh", "roomExchangeReceive", "roomExchangeResume"}:
+            target_id = params.get("targetId")
+            with self.jobs_lock:
+                if self.job["busy"]:
+                    if (target_id and self.job.get("kind") == "room-exchange-receive"
+                            and self.job.get("roomTargetId") == target_id and not self.job.get("cancelRequested")):
+                        return {"job": self.job["id"]}
+                    raise ValueError("Дождись завершения текущей операции.")
+
+            def work(status):
+                if target_id is None:
+                    service.refresh()
+                    if self.room_join is not None:
+                        self.room_join.refresh()
+                else:
+                    method = service.resume if action == "roomExchangeResume" else service.receive
+                    method(target_id, status=status)
+                lifecycle.check()
+                return {"ok": True, "message": "Состояние обмена обновлено.",
+                        "roomExchange": self.room_exchange_state(), "roomTargetId": target_id}
+
+            return self.start_job(work, cancellable=True,
+                                  job_data={"kind": "room-exchange-receive" if target_id else "room-exchange-refresh",
+                                            "roomTargetId": target_id})
+        item_id = None
+        if action == "roomExchangeGrant":
+            item_id = service.grant(params["previewId"], params["revision"], params["peerId"],
+                                    content_ids=tuple(params["contentIds"]))
+        elif action == "roomExchangeRevoke":
+            service.revoke(params["offerId"], params["revision"])
+        elif action == "roomExchangeGetOffer":
+            service.fetch_offer(params["peerId"], params["roomId"], params["revision"])
+        elif action == "roomExchangeAccept":
+            item_id = service.accept(params["offerId"], params["revision"], allow_executable=params["allowExecutable"],
+                                     allow_catalog=params["allowCatalog"])
+        elif action == "roomExchangeCancel":
+            service.cancel(params["targetId"])
+            with self.jobs_lock:
+                scope = self.catalog_scope if (self.job["busy"] and self.job.get("kind") == "room-exchange-receive"
+                    and self.job.get("roomTargetId") == params["targetId"]) else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+        if item_id is not None and (not isinstance(item_id, str) or not re.fullmatch(r"[a-f0-9]{32}", item_id)):
+            raise ValueError("Не удалось подтвердить результат обмена.")
+        return {"roomExchange": self.room_exchange_state(), "itemId": item_id}
+
+    def _room_exchange_search(self, service, params):
+        target_id, revision = params["targetId"], params["revision"]
+
+        def inspect(status):
+            from launcher import run_candidates, run_guest_preparation, run_manifest
+            manifest = service.resolve_received_target(target_id, revision)
+            retained = run_manifest.validate_manifest(manifest)
+            snapshot_id = run_manifest.manifest_id(retained)
+            report = run_candidates.find(self.store, retained, busy=self._snapshot_preparation_busy, status=status)
+            lifecycle.check()
+            # A cancel/replacement during the scan cannot authorize preparation.
+            if service.resolve_received_target(target_id, revision) != retained:
+                raise ValueError("Принятое описание изменилось. Повтори поиск.")
+            with self.jobs_lock:
+                self.room_candidate_search = {
+                    "searchJob": self.job["id"], "targetId": target_id, "revision": revision,
+                    "snapshotId": snapshot_id, "manifest": retained, "ready": False,
+                    "profiles": frozenset(row["profileId"] for row in report["rows"] if row["compositionMatch"] == "exact"),
+                }
+            return {"ok": True, "message": "Проверка местных сборок завершена.", "roomTargetId": target_id,
+                    "roomRevision": revision, "sourceSnapshotId": snapshot_id, "roomCandidateSearch": report,
+                    "guestPreparation": run_guest_preparation.capability(retained, mode=self.store.get("mode", "local"))}
+
+        # Only job acceptance is serialized with prepare's durable reserve.
+        # The worker scans outside App.lock. A concurrent HTTP Search cannot
+        # replace the window's authority halfway through accepting Prepare.
+        with self.lock:
+            return self.start_job(inspect, cancellable=True, job_data={"kind": "room-exchange-search",
+                                  "roomTargetId": target_id, "roomRevision": revision})
+
+    def _room_exchange_prepare(self, service, params):
+        from launcher import run_manifest
+        with self.lock:
+            self.require_mutations_allowed()
+            with self.jobs_lock:
+                binding = self.room_candidate_search
+                if (not binding or not binding["ready"] or binding["searchJob"] != params["searchJob"]
+                        or binding["targetId"] != params["targetId"] or binding["revision"] != params["revision"]):
+                    raise ValueError("Результат поиска комнаты устарел. Повтори поиск.")
+                if params["mode"] == "existing" and params["profileId"] not in binding["profiles"]:
+                    raise ValueError("Выбери совпадающую сборку из актуального поиска.")
+                if params["mode"] == "copy" and binding["profiles"]:
+                    raise ValueError("В поиске есть совпадающие сборки. Выбери подходящую или повтори поиск.")
+                if self.job["busy"] and binding.get("guest") is None:
+                    raise ValueError("Дождись завершения текущей операции.")
+            received = service.resolve_received_target(params["targetId"], params["revision"])
+            if received != binding["manifest"] or run_manifest.manifest_id(received) != binding["snapshotId"]:
+                raise ValueError("Принятое описание изменилось. Повтори поиск.")
+            # Ready means every received object was published to the owned CAS.
+            # Preparation gets no new catalogue or peer-transfer permission.
+            accepted = self.guest_preparations.reserve(binding["searchJob"], binding["snapshotId"], received,
+                mode=params["mode"], profile_id=params.get("profileId"), name=params.get("name"), allow_catalog=False)
+            operation_id = accepted["operationId"]
+            with self.jobs_lock:
+                prior = binding.get("guest")
+                if prior is not None and prior["operationId"] != operation_id:
+                    raise ValueError("Для этого описания уже принята другая подготовка.")
+                claim = prior or {"operationId": operation_id, "job": None}
+                binding["guest"] = claim
+                if accepted["replayed"] or prior is not None:
+                    current_job = claim["job"] if (self.job.get("id") == claim["job"]
+                        and self.job.get("kind") == "run-guest-preparation" and self.job.get("operationId") == operation_id) else None
+                    return {"operationId": operation_id, "job": current_job, "replayed": True}
+
+            def accept(job_id):
+                claim["job"] = job_id
+
+            try:
+                started = self._guest_preparation_job(operation_id, operation="start", snapshot_id=binding["snapshotId"], on_accept=accept)
+            except lifecycle.OperationCancelled:
+                raise
+            except (ValueError, RuntimeError):
+                return {"operationId": operation_id, "job": None, "replayed": False}
+            return {**started, "operationId": operation_id, "replayed": False}
+
     def start_job(self, fn, *, profile=None, job_data=None, cancellable=False, allow_running=False,
-                  cancel_scope=None, on_finish=None):
+                  cancel_scope=None, on_finish=None, on_accept=None):
         self.require_mutations_allowed()
         with self.jobs_lock:
             if self.job["busy"]:
                 raise ValueError("Дождись завершения текущей операции.")
+            if (job_data or {}).get("kind") == "run-snapshot-candidates":
+                self.run_candidate_search = None
+            if (job_data or {}).get("kind") == "room-exchange-search":
+                self.room_candidate_search = None
             jid = secrets.token_hex(5)
+            if on_accept is not None:
+                # Memory-only acceptance under the same lock as job publication.
+                # The callback must not acquire jobs_lock or perform disk I/O.
+                on_accept(jid)
             self.job = {**(job_data or {}), "id": jid, "busy": True, "ok": True, "message": "Подготовка…"}
             operation_scope = (cancel_scope or lifecycle.CancellationScope()) if cancellable else self.scope
             self.catalog_scope = operation_scope if cancellable else None
@@ -1152,6 +2308,29 @@ class App:
             with self.jobs_lock:
                 if self.job["id"] != jid:
                     return
+                if (self.job.get("kind") in {"run-snapshot-candidates", "run-snapshot-candidate-recheck", "room-exchange-search"}
+                        and (self.job.get("cancelRequested") or operation_scope.event.is_set())):
+                    # These jobs only observe files. An accepted cancellation
+                    # even after the final read must not authorize UI selection.
+                    final = {"ok": False, "busy": False, "cancelled": True,
+                              "message": ("Поиск местных сборок отменён." if self.job["kind"] in {"run-snapshot-candidates", "room-exchange-search"}
+                                         else "Проверка выбранной сборки отменена. Текущий выбор сохранён.")}
+                if self.job.get("kind") == "run-snapshot-candidates":
+                    binding = self.run_candidate_search
+                    if (binding and binding["searchJob"] == jid and final.get("ok")
+                            and not final.get("cancelled")
+                            and final.get("sourceSnapshotId") == binding["snapshotId"]):
+                        binding["ready"] = True
+                    else:
+                        self.run_candidate_search = None
+                if self.job.get("kind") == "room-exchange-search":
+                    binding = self.room_candidate_search
+                    if (binding and binding["searchJob"] == jid and final.get("ok") and not final.get("cancelled")
+                            and final.get("roomTargetId") == binding["targetId"] and final.get("roomRevision") == binding["revision"]
+                            and final.get("sourceSnapshotId") == binding["snapshotId"]):
+                        binding["ready"] = True
+                    else:
+                        self.room_candidate_search = None
                 if self.job.get("kind") == "catalog-install" and "items" not in final:
                     state = "cancelled" if final.get("cancelled") else "error"
                     items = [{**row, "status": state, "error": final["message"], "detail": ""}
@@ -1164,6 +2343,7 @@ class App:
                     self.catalog_scope = None
             if on_finish is not None:
                 on_finish(final)
+            return final
 
         def worker():
             try:
@@ -1177,6 +2357,12 @@ class App:
                          else {"message": result or "Готово.", "ok": True, "busy": False})
             except lifecycle.OperationCancelled:
                 cancelled = ("Операция с датапаком отменена." if (job_data or {}).get("kind", "").startswith("datapack-")
+                             else "Создание отдельной сборки отменено." if (job_data or {}).get("kind") == "run-snapshot-copy"
+                             else "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены." if (job_data or {}).get("kind") == "run-snapshot-prepare"
+                             else "Подготовка гостевой сборки остановлена. Её состояние сохранено в разделе «Друзья»." if (job_data or {}).get("kind") == "run-guest-preparation"
+                             else "Поиск местных сборок отменён." if (job_data or {}).get("kind") == "run-snapshot-candidates"
+                              else "Обмен остановлен. Проверенные файлы сохранены." if (job_data or {}).get("kind", "").startswith("room-exchange-")
+                             else "Проверка выбранной сборки отменена. Текущий выбор сохранён." if (job_data or {}).get("kind") == "run-snapshot-candidate-recheck"
                              else "Установка отменена. Уже установленные группы сохранены.")
                 final = {"message": "Лаунчер закрыт. Операция остановлена." if self.closing.is_set() else cancelled, "ok": False, "busy": False, "cancelled": True}
             except modrinth.NeedsReview as exc:
@@ -1204,12 +2390,23 @@ class App:
                         "blockedUntil": exc.blocked_until,
                         "retryAfterSeconds": exc.retry_after,
                     }
+            read_only_candidate_job = (job_data or {}).get("kind") in {
+                "run-snapshot-candidates", "run-snapshot-candidate-recheck", "room-exchange-search",
+            }
+            if read_only_candidate_job:
+                # A late accepted cancel is normalized by finish. Publish its
+                # actual result before recording the notification, never a
+                # success notice followed by a cancelled selection check.
+                final = finish(final)
+                if final is None:
+                    return
             try:
                 if not self.closing.is_set():
                     self.experience.notify(final["message"], "success" if final["ok"] else "error")
             except (OSError, sqlite3.Error):
                 pass  # A history failure must not hide the operation's result.
-            finish(final)
+            if not read_only_candidate_job:
+                finish(final)
 
         def owned_worker():
             try:
@@ -1222,10 +2419,24 @@ class App:
             finally:
                 remove_cancel()
 
-        with self.lifecycle_lock:
-            self.scope.check()
-            thread = threading.Thread(target=owned_worker, daemon=True, name="blockharbor-operation")
-            thread.start()
+        thread = None
+        try:
+            with self.lifecycle_lock:
+                self.scope.check()
+                thread = threading.Thread(target=owned_worker, daemon=True, name="blockharbor-operation")
+                thread.start()
+        except BaseException:
+            # A failed thread creation has no worker to publish completion or
+            # unregister its parent callback. Do not leave this window busy.
+            # If a child actually started, its owned lifetime remains in charge.
+            if thread is None or thread.ident is None:
+                with self.jobs_lock:
+                    if self.job["id"] == jid:
+                        self.job.update(ok=False, busy=False, cancellable=False, message="Операция не удалась.")
+                        if self.catalog_scope is operation_scope:
+                            self.catalog_scope = None
+                remove_cancel()
+            raise
         return {"job": jid}
 
     def save_appearance(self, params, uploaded):
@@ -1314,7 +2525,7 @@ class App:
                         raise ValueError(
                             "Сборка изменилась во время сохранения. Открой профиль заново."
                         )
-                db.executemany("REPLACE INTO settings VALUES (?, ?)", values.items())
+                db.executemany("REPLACE INTO settings VALUES (?, ?)", store.player_items(values))
             store.remember(values)
             self.experience.sync_game_wardrobes()
             return "Успешно сохранено"
@@ -1358,9 +2569,10 @@ class App:
             def receipt(saved_revision, **extra):
                 fields = ("mode", "clientId", "memory", "steamAutoStart", "skinSharingEnabled", "language")
                 saved = {key: self.store.get(key) for key in fields if key in p}
-                for key in ("steamAutoStart", "skinSharingEnabled"):
-                    if key in saved:
-                        saved[key] = saved[key] == "1"
+                if "steamAutoStart" in saved:
+                    saved["steamAutoStart"] = _steam_start_enabled(saved)
+                if "skinSharingEnabled" in saved:
+                    saved["skinSharingEnabled"] = privacy.skin_sharing_enabled(self.store)
                 return {"ok": True, "settingsRevision": saved_revision, "settings": saved, **extra}
 
             moment = time.monotonic()
@@ -1389,6 +2601,162 @@ class App:
 
     def action(self, action, p):
         self.scope.check()
+        if action == "friendInviteRequest":
+            self.require_mutations_allowed()
+            if set(p) != {"peerId", "token"}:
+                raise ValueError("Некорректный запрос.")
+            self.room_exchange_service().ask_for_invite(p["peerId"], p["token"])
+            return {"ok": True}
+        if action in ROOM_TCP_ACTIONS:
+            return self.room_tcp_action(action, p)
+        if action in ROOM_APPEARANCE_ACTIONS:
+            return self.room_appearance_action(action, p)
+        if action in ROOM_JOIN_ACTIONS:
+            return self.room_join_action(action, p)
+        if action in ROOM_EXCHANGE_ACTIONS:
+            return self.room_exchange_action(action, p)
+        if action == "startRunGuestPreparation":
+            return self.start_run_guest_preparation(p)
+        if action == "resumeRunGuestPreparation":
+            return self.resume_run_guest_preparation(p)
+        if action == "cancelRunGuestPreparation":
+            return self.cancel_run_guest_preparation(p)
+        if action in {"getRunSharedInputs", "saveRunSharedInputs"}:
+            if self.run_snapshots is None:
+                raise ValueError("Выбор общих файлов доступен в development-сборке.")
+            saving = action == "saveRunSharedInputs"
+            keys = {"profileId", "revision", "paths"} if saving else {"profileId"}
+            if (not isinstance(p, dict) or set(p) != keys
+                    or not isinstance(p.get("profileId"), str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", p["profileId"])
+                    or saving and (not isinstance(p.get("revision"), str)
+                                   or not re.fullmatch(r"[a-f0-9]{64}", p["revision"])
+                                   or not isinstance(p.get("paths"), list))):
+                raise ValueError("Выбери общие файлы из актуального списка сборки.")
+            from launcher import run_shared_inputs
+            if not saving:
+                # Only bounded names and metadata, never file bodies or a
+                # caller-selected directory. No inventory is read at startup.
+                return run_shared_inputs.describe(self.store, p["profileId"])
+            self.require_mutations_allowed()
+            with self.coordinator.operation():
+                if self.job_snapshot()["busy"]:
+                    raise ValueError("Дождись завершения текущей операции.")
+                self.require_profile_idle(p["profileId"])
+                return run_shared_inputs.save(self.store, p["profileId"], p["paths"], p["revision"])
+        if action == "recheckRunSnapshotCandidate":
+            return self.start_run_snapshot_candidate_recheck(p)
+        if action == "cancelRunSnapshotCandidateRecheck":
+            if self.run_snapshots is None:
+                raise ValueError("Выбор по результату поиска доступен в development-сборке.")
+            if (not isinstance(p, dict) or set(p) != {"job"}
+                    or not isinstance(p["job"], str) or not re.fullmatch(r"[a-f0-9]{10}", p["job"])):
+                raise ValueError("Укажи точную операцию проверки выбранной сборки.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-candidate-recheck":
+                    raise ValueError("Эта проверка уже завершена или заменена новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
+        if action == "findRunSnapshotCandidates":
+            return self.start_run_snapshot_candidates(p)
+        if action == "cancelRunSnapshotCandidates":
+            if self.run_snapshots is None:
+                raise ValueError("Поиск по снимку доступен в development-сборке.")
+            if not isinstance(p, dict) or set(p) != {"job"} or not isinstance(p["job"], str):
+                raise ValueError("Некорректный запрос отмены поиска.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-candidates":
+                    raise ValueError("Этот поиск уже завершён или заменён новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
+        if action == "createRunSnapshotCopy":
+            return self.start_run_snapshot_copy(p)
+        if action == "createRunSnapshotSearchCopy":
+            return self.start_run_snapshot_search_copy(p)
+        if action == "resumeRunSnapshotCopy":
+            return self.start_run_snapshot_recovery(p)
+        if action == "discardRunSnapshotCopy":
+            return self.start_run_snapshot_recovery(p, discard=True)
+        if action == "prepareRunSnapshotCopy":
+            return self.start_run_snapshot_preparation(p)
+        if action == "cancelRunSnapshotPreparation":
+            if self.snapshot_preparation is None:
+                raise ValueError("Подготовка Minecraft для копии доступна в development-сборке.")
+            if (not isinstance(p, dict) or set(p) != {"job"}
+                    or not isinstance(p["job"], str) or not re.fullmatch(r"[a-f0-9]{10}", p["job"])):
+                raise ValueError("Укажи точную операцию подготовки Minecraft.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-prepare":
+                    raise ValueError("Эта подготовка уже завершена или заменена новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                if scope is not None:
+                    self.job["cancelRequested"] = True
+            if scope is not None:
+                scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
+        if action == "cancelRunSnapshotCopy":
+            if self.run_snapshots is None:
+                raise ValueError("Создание сборки из снимка доступно в development-сборке.")
+            if (not isinstance(p, dict) or set(p) != {"job"}
+                    or not isinstance(p["job"], str)):
+                raise ValueError("Некорректный запрос отмены копирования.")
+            with self.jobs_lock:
+                if p["job"] != self.job["id"] or self.job.get("kind") != "run-snapshot-copy":
+                    raise ValueError("Это копирование уже завершено или заменено новой операцией.")
+                scope = self.catalog_scope if self.job["busy"] else None
+                copy_id = self.job.get("copyId")
+            if scope is not None:
+                if not isinstance(copy_id, str) or not re.fullmatch(r"[a-f0-9]{32}", copy_id):
+                    raise ValueError("Это копирование уже завершено или заменено новой операцией.")
+                # Commit the cancellation intent before signalling the worker.
+                # SQLite must not be entered while jobs_lock is held.
+                self.snapshot_copies.request_cancel(copy_id)
+                with self.jobs_lock:
+                    if (self.job["id"] != p["job"] or self.job.get("kind") != "run-snapshot-copy"
+                            or self.job.get("copyId") != copy_id or not self.job["busy"]
+                            or self.catalog_scope is not scope):
+                        scope = None
+                    else:
+                        self.job["cancelRequested"] = True
+                if scope is not None:
+                    scope.cancel()
+            return {"ok": True, "cancelRequested": scope is not None}
+        if action == "compareRunSnapshots":
+            if self.run_snapshots is None:
+                raise ValueError("Сравнение снимков запуска доступно в development-сборке.")
+            if not isinstance(p, dict) or set(p) != {"requiredRunId", "candidateRunId"}:
+                raise ValueError("Для сравнения нужны идентификаторы двух игровых запусков.")
+            # Local metadata only: this read remains available during file work
+            # and never accepts an object identifier, arbitrary path or URL.
+            active_runs = self.coordinator.active_runs()
+            result = self.run_snapshots.compare(
+                p["requiredRunId"], p["candidateRunId"], active_runs,
+            )
+            from launcher import run_current_comparison
+            current = run_current_comparison.unavailable()
+            observer = getattr(self, "world_observations", None)
+            if observer is not None:
+                try:
+                    # The observer owns progress for every active run. A pair
+                    # filtered here would incorrectly prune other live worlds.
+                    current = run_current_comparison.validate_public(observer.compare(
+                        active_runs, p["requiredRunId"], p["candidateRunId"],
+                    ))
+                except lifecycle.OperationCancelled:
+                    raise
+                except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                    # Optional live evidence cannot replace the saved-input
+                    # result or authorize preparation of a different target.
+                    current = run_current_comparison.unavailable()
+            return {**result, "currentComposition": current}
         if action == "settings" and set(p) == {"language"}:
             # Interface preferences never acquire the Minecraft files lock or
             # rewrite account, privacy, memory, and launch-mode settings.
@@ -1413,7 +2781,10 @@ class App:
         # different build. Every filesystem mutation uses the shared operation lock.
         if action in {"select", "logout", "folder", "gameRunsFolder", "openSteam", "openDownloads", "saveSkin", "saveDiagnostics"}:
             return self._action(action, p)
-        with self.coordinator.operation():
+        if action in {"retryBuild", "dismissBuild"}:
+            self.require_mutations_allowed()
+            return self.builds.resolve(p.get("id"), retry=action == "retryBuild")
+        with self.coordinator.operation(wait=action == "create", timeout=2):
             return self._action(action, p)
 
     def _action(self, action, p):
@@ -1440,6 +2811,24 @@ class App:
                 self.care.before_change(profile["id"], "Изменение дальности в игре")
                 distances.apply(folder, profile["version"], p["expected"])
             return distances.preview(folder, profile["version"])
+        if action == "resolveLocalMods" and product.game_features_enabled():
+            if set(p) != {"id", "receipts"}:
+                raise ValueError("Некорректный запрос.")
+            return self.local_imports.start(self, p["id"], p["receipts"])
+        if action in ("missingMods", "installMissingMods"):
+            pid, event = p.get("id"), p.get("event")
+            expected = {"id", "event"} if action == "missingMods" else {"id", "event", "revision"}
+            failure = self.game_exit or {}
+            if (set(p) != expected or failure.get("id") != event or failure.get("profile") != pid
+                    or not failure.get("checkMissing") or not isinstance(pid, str)):
+                raise ValueError("Ошибка запуска уже не актуальна.")
+            self.require_profile_idle(pid)
+            if action == "missingMods":
+                return missing_mods.inspect(s, pid)
+            return self.start_job(
+                lambda status: missing_mods.install(self, pid, event, p["revision"], status),
+                profile=pid, job_data={"kind": "missing-mods", "profileId": pid}, cancellable=True,
+            )
         if action == "installModrinth":
             pid = p["id"]
             s.profile(pid)
@@ -1459,7 +2848,7 @@ class App:
                     transfer=self.transfers,
                     after_publish=lambda releases: [self.care.remember_project(pid, release, {"title": release.title, "description": release.description}) for release in releases],
                     on_progress=status.progress, review_request=request,
-                    publisher=self.care.publish_addons,
+                    publisher=self.care.publish_addons, advisory=True,
                 ), profile=pid, job_data=catalog_batch.initial_snapshot(pid, selected), cancellable=True
             )
         if action == "create":
@@ -1478,21 +2867,23 @@ class App:
                     return {"ok": True, "message": "Создана отдельная тестовая сборка Cleanroom.", "profileId": result["id"]}
 
                 return self.start_job(create_cleanroom, cancellable=True)
+            steam_notice = allow_without_steam and not e4steam.support(version, loader)
             if builtin_mods.supported(version, loader):
+                selected = s.get("active")
 
                 def create_with_components(status):
                     def prepare(folder):
                         builtin_mods.prepare(s.root, folder, version, loader, status=status)
+                        status.commit()
 
-                    pid = s.create(name, version, loader, prepare=prepare)
-                    if allow_without_steam:
-                        e4steam.acknowledge_notice(s, pid, version, loader)
+                    # Late completions must not steal selection from another build.
+                    pid = s.create(name, version, loader, prepare=prepare, steam_notice=steam_notice,
+                                   activate=lambda: self.builds.last_requested == status.row["id"]
+                                   and s.get("active") == selected)
                     return {"ok": True, "message": "Сборка создана. Встроенные компоненты готовы.", "profileId": pid}
 
-                return self.start_job(create_with_components, cancellable=True)
-            pid = s.create(name, version, loader)
-            if allow_without_steam:
-                e4steam.acknowledge_notice(s, pid, version, loader)
+                return self.builds.submit(name, version, loader, create_with_components)
+            pid = s.create(name, version, loader, steam_notice=steam_notice)
         elif action == "cleanroomCopy":
             from launcher import cleanroom
 
@@ -1521,6 +2912,7 @@ class App:
 
             def purge(status):
                 status("Безвозвратно удаляем файлы сборки…")
+                self._require_execution_idle(pid)
                 if self.profile_running(pid):
                     raise ValueError("Закрой все окна этой сборки перед удалением её файлов.")
                 s.purge_profile(pid, before_remove=lambda: game_runs.purge_owned(s.root, pid))
@@ -1536,6 +2928,7 @@ class App:
             if self.job_snapshot()["busy"]:
                 raise ValueError("Дождись завершения текущей операции и повтори.")
             if action == "deleteBuild":
+                self._require_execution_idle(pid)
                 if self.profile_running(pid):
                     raise ValueError(
                         "Закрой эту сборку в Minecraft или Prism перед удалением."
@@ -1543,31 +2936,17 @@ class App:
             s.move_profile(pid, restore=action == "restoreBuild")
             if action == "deleteBuild":
                 self.prism_launches.pop(pid, None)
+        elif action == "renameBuild":
+            if set(p) != {"id", "name", "expected"}:
+                raise ValueError("Некорректный запрос.")
+            return {"ok": True, "name": s.rename_profile(p["id"], p["name"], p["expected"])}
         elif action == "select":
-            s.profile(p["id"])
-            s.set("active", p["id"])
+            with self.selection_lock:
+                s.profile(p["id"])
+                s.set("active", p["id"])
         elif action == "remove":
-            if p["kind"] == "mods":
-                profile = s.profile(p["id"])
-                version, loader = profile["version"], profile["loader"]
-                if p["name"] in builtin_mods.managed_files(s.folder(p["id"]), version, loader):
-                    raise ValueError("Этот файл входит во встроенные компоненты выбранной сборки.")
-                if p["name"] == room_bridge.FILENAME and room_bridge.installed(s.folder(p["id"])):
-                    raise ValueError("Этот компонент передаёт лаунчеру состояние комнаты Steam.")
-                if skin_sync.managed_file(
-                    s.folder(p["id"]), version, loader, p["name"]
-                ):
-                    raise ValueError(
-                        "Этот файл нужен для передачи скинов участникам мира."
-                    )
-                if p["name"] in e4steam.protected_names(
-                    version, loader
-                ) and e4steam.installed(s.folder(p["id"]), version, loader):
-                    raise ValueError(
-                        "Этот файл входит в поддержку Steam выбранной сборки."
-                    )
-            self.care.before_change(p["id"], "Удаление дополнения " + p["name"])
-            s.remove(p["id"], p["kind"], p["name"])
+            self.require_profile_idle(p["id"])
+            return self.care.mutate(p["id"], p["kind"], [p["name"]], "remove", force=True)
         elif action == "saveNickname":
             nick = self.requested_nickname(p)
             s.set("nickname", nick)
@@ -1606,7 +2985,7 @@ class App:
                 if not 1024 <= memory <= 32768:
                     raise ValueError("Можно выделить от 1024 до 32768 МБ памяти.")
             changed_client = "clientId" in p and client_id != s.get("clientId")
-            steam_auto = p.get("steamAutoStart", s.get("steamAutoStart", "0") == "1")
+            steam_auto = p.get("steamAutoStart", _steam_start_enabled(s))
             if not isinstance(steam_auto, bool):
                 raise ValueError("Подтверди выбор автоматического запуска Steam.")
             skin_sharing = p.get("skinSharingEnabled", privacy.skin_sharing_enabled(s))
@@ -1619,6 +2998,12 @@ class App:
             # save must not publish its omitted local values over newer defaults
             # selected in another window.
             values = {key: value for key, value in normalized.items() if key in p}
+            # Ignore legacy flags without overwriting the previous preferences
+            # in case the player rolls back to a client with these controls.
+            if product.profile().development:
+                values.pop("steamAutoStart", None)
+            if privacy.fixed_shared_skins():
+                values.pop("skinSharingEnabled", None)
             if "language" in p:
                 values["language"] = localization.validate(p["language"])
             s.set_many(values)
@@ -1630,6 +3015,7 @@ class App:
                 raise ValueError("Открой установленный BlockHarbor через его ярлык, чтобы запустить удаление.")
             if not self._can_update():
                 raise ValueError("Закрой Minecraft и остальные окна BlockHarbor и дождись завершения загрузок перед удалением.")
+            self._require_execution_idle()
             # The native wizard opens only after these exact Python/bootstrap
             # processes exit. It still performs its own full session checks and
             # offers the normal, default-preserve choice; this does not delete data.
@@ -1797,10 +3183,28 @@ class App:
                 raise ValueError("Запланировано обновление лаунчера. Отмени его в «Настройки → Загрузки и обновления» перед новым запуском игры.")
 
             pro = s.profile(p["id"])
+            if any(row["busy"] and row["profileId"] == pro["id"] for row in self.builds.snapshot()):
+                raise ValueError("Дождись завершения подготовки этой сборки.")
+            guest_id = p.get("guestPreparationId")
+            join_id = p.get("roomJoinId")
+            join_service = self.room_join_service() if join_id is not None else None
+            if join_id is not None:
+                if "allowWithoutSteam" in p:
+                    raise ValueError("Для входа в выбранный мир требуется Steam без смены способа соединения.")
+                join_service.guard(join_id, guest_id, pro["id"])
+            if "guestPreparationId" in p:
+                if (self.guest_preparations is None or not isinstance(guest_id, str)
+                        or not re.fullmatch(r"[a-f0-9]{32}", guest_id)):
+                    raise ValueError("Выбери завершённую подготовку для запуска с проверкой.")
+                # Validate authority before queuing any launch work. The worker
+                # reads it again after waiting for the common operation lock.
+                self.guest_preparations.for_launch(guest_id, pro["id"])
             allow_without_steam = e4steam.notice_permission(p)
             if pro["id"] in self.care.recovery_errors:
                 raise ValueError(self.care.recovery_errors[pro["id"]])
             mode = s.get("mode", "local")
+            if guest_id is not None and mode not in {"local", "direct"}:
+                raise ValueError("Запуск гостевой сборки с проверкой предназначен для встроенного режима.")
             if pro["loader"] in ("bta", "cleanroom") and mode == "prism":
                 raise ValueError("Этот профиль запускается встроенным движком BlockHarbor. Выбери локальный или прямой режим запуска в настройках; Prism для него не нужен.")
             session = self.account
@@ -1810,21 +3214,54 @@ class App:
             nick = ""
             if mode == "local":
                 nick = self.requested_nickname(p)
+                # Persist the accepted explicit choice now. A launch queued
+                # behind another window must never roll back a later edit.
+                if "nickname" in p and nick != s.get("nickname"):
+                    s.set("nickname", nick)
             # A queued launch keeps one identity even if another window logs
             # out, renames the account or changes the launch mode meanwhile.
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
+            guest_manifest = None
+            appearance_service, appearance_primary = None, None
+            if (self.run_snapshots is not None and mode in {"local", "direct"}
+                    and pro["version"] == "1.21.1" and pro["loader"] == "neoforge"):
+                try:
+                    appearance_service = self.room_appearance_service()
+                    if appearance_service.capability["supported"]:
+                        # Freeze primary pixels before the job waits behind another
+                        # operation. A later primary edit applies to later launches.
+                        appearance_primary = appearance_service.capture_primary()
+                except (OSError, ValueError, sqlite3.Error):
+                    # Optional room history/cosmetics cannot block ordinary Play.
+                    # Explicit M4 admission was guarded independently above.
+                    appearance_service, appearance_primary = None, None
 
             def play(status):
+                nonlocal guest_manifest
                 # Re-read after waiting for another launcher's file operation.
                 pro.update(s.profile(pro["id"]))
                 if pro["id"] in self.care.recovery_errors:
                     raise ValueError(self.care.recovery_errors[pro["id"]])
+                if guest_id is not None:
+                    from launcher import run_candidates
+                    selected = self.guest_preparations.for_launch(guest_id, pro["id"])
+                    guest_manifest = selected["manifest"]
+                    status("Проверяем сохранённый состав перед игровым запуском…")
+                    run_candidates.recheck(s, guest_manifest, pro["id"],
+                                           busy=self._snapshot_preparation_busy, status=status)
+                    lifecycle.check()
+                if join_service is not None:
+                    join_service.guard(join_id, guest_id, pro["id"])
                 source = s.folder(pro["id"]).resolve()
-                run_id = self.coordinator.claim(pro["id"], concurrent=True)
+                run_id = self.coordinator.claim(pro["id"], concurrent=True, share_worlds=True)
                 try:
                     slot = self.coordinator.run_slot(run_id)
+                    if appearance_primary is not None:
+                        appearance_service.prepare_run(run_id, pro["id"], slot, appearance_primary, player_name=target)
+                    if join_service is not None:
+                        join_service.claimed(join_id, run_id, slot)
                     self.metrics.prepare(pro["id"], run_id=run_id)
-                    folder = game_runs.prepare(s.root, pro["id"], source, slot, status)
+                    folder = game_runs.prepare(s.root, pro["id"], source, slot, status, share_worlds=True)
                     with self.process_lock:
                         self.launch_runs[run_id] = {"profile": pro["id"], "folder": folder, "slot": slot}
                     return launch_claimed(status, run_id, folder, slot)
@@ -1833,8 +3270,18 @@ class App:
                     with self.process_lock:
                         retained = any(run_id in group for group in (self.games, self.prism_games, self.prism_launches, self.prism_waiting))
                         if not retained:
+                            if join_service is not None:
+                                join_service.failed(join_id)
+                            if self.room_appearance is not None:
+                                self.room_appearance.process_ended(run_id)
+                            if self.room_join is not None:
+                                self.room_join.adapters.discard(run_id)
+                            if getattr(self, "room_tcp", None) is not None:
+                                self.room_tcp.discard(run_id)
                             self.launch_runs.pop(run_id, None)
                             self.coordinator.release(run_id)
+                            if self.execution_snapshots is not None:
+                                self.execution_snapshots.discard(run_id)
                             self.metrics.finish(pro["id"], 0, run_id=run_id)
 
             def memory_for_launch():
@@ -1844,21 +3291,20 @@ class App:
             def launch_claimed(status, run_id, folder, slot):
                 if allow_without_steam:
                     e4steam.acknowledge_notice(s, pro["id"], pro["version"], pro["loader"])
-                if mode == "local":
-                    s.set("nickname", nick)
                 image = self.skin_path()
-                skin_network.prepare_player(
+                skin_result = skin_network.prepare_player(
                     s, folder, pro["version"], pro["loader"], target,
                     image if image.is_file() else None, s.get("model", "classic"),
                     mode=mode, status=status, notify=self.experience.notify,
                 )
-                if e4steam.ensure_if_supported(
+                omitted = builtin_mods.omitted(folder, pro["version"], pro["loader"])
+                if "steam" not in omitted and e4steam.ensure_if_supported(
                     folder,
                     pro["version"],
                     pro["loader"],
                     status,
                     cache_dir=s.root / "steam-mod-cache",
-                ):
+                ) and "bridge" not in omitted:
                     room_bridge.prepare(folder, pro["version"], pro["loader"])
                 def prepare_wardrobe(loader_version=None):
                     # Restore missing dependencies first. A swallowed optional
@@ -1903,40 +3349,114 @@ class App:
                                 self._finish_prism_wait(run_id)
                     return "Запуск передан Prism. При первом входе заверши настройку аккаунта."
                 cache = s.root / "game-cache"
-                installed = game.install(pro["version"], pro["loader"], cache, folder, status)
-                # install() has just verified and recorded the exact loader.
-                # Resolve cosmetics against that choice, including a first run
-                # and an isolated additional window, before starting Minecraft.
-                record = game._record(folder)
-                loader_version = record.get("loader_version") if (
-                    record.get("id") == installed
-                    and record.get("version") == pro["version"]
-                    and record.get("loader") == pro["loader"]
-                    and record.get("cache") == str(cache.resolve())
-                ) else None
+                installed = game.install(pro["version"], pro["loader"], cache, folder, status,
+                                         **({"required_loader_version": guest_manifest["runtime"]["loaderVersion"]}
+                                            if guest_manifest is not None else {}))
+                launch_options = {}
+                def before_game_start():
+                    skin_network.enforce_privacy(s, folder)
+                    if join_service is not None:
+                        join_service.guard(join_id, guest_id, pro["id"])
+                if self.execution_snapshots is not None:
+                    from launcher import run_shared_inputs
+                    # One completed install choice feeds cosmetics, command
+                    # construction and the capture of this actual slot folder.
+                    prepared = game.prepare_launch(
+                        cache, folder, expected_installed=installed,
+                        expected_version=pro["version"], expected_loader=pro["loader"],
+                    )
+                    loader_version = prepared.loader_version
+                    launch_options = {
+                        "prepared": prepared,
+                        "capture": lambda value: self.execution_snapshots.capture(
+                            run_id, pro["id"], slot, value,
+                            **run_shared_inputs.capture_options(
+                                self.store, pro["id"], required_manifest=guest_manifest,
+                            ), status=status,
+                            **({"required_manifest": guest_manifest} if guest_manifest is not None else {}),
+                        ),
+                    }
+                    execution_factory = self._execution_factory(prepared, run_id, pro["id"], slot)
+                    if execution_factory is not None:
+                        launch_options["execution_factory"] = execution_factory
+                    if execution_factory is not None and self.run_snapshots is not None:
+                        launch_options["observe_world"] = prepared.loader == "neoforge"
+                        if prepared.loader == "vanilla":
+                            try:
+                                tcp_service = self.room_tcp_service()
+                            except lifecycle.OperationCancelled:
+                                raise
+                            except (OSError, ValueError, sqlite3.Error):
+                                # This optional observer must not turn broken
+                                # room history into a failure of ordinary Play.
+                                launch_options.pop("execution_factory", None)
+                            else:
+                                launch_options["on_tcp_world_prepared"] = lambda plan: tcp_service.register(plan, pro["name"][:80].strip())
+                        eligible = (prepared.version == "1.21.1" and prepared.loader == "neoforge"
+                                    and prepared.loader_version == "21.1.267" and not prepared.java and e4steam.CORE_VERSION == "0.3.8"
+                                    and e4steam.installed(folder, pro["version"], pro["loader"]))
+                        if eligible:
+                            current_join = join_service or self.room_join_service()
+                            from launcher.room_connect import host_identity
+                            local_identity = (current_join.exchange.transport.local_identity()
+                                              if join_service is not None else host_identity(current_join))
+                            if local_identity is not None and current_join.capability["supported"]:
+                                if join_service is not None:
+                                    local_identity = join_service.guard(join_id, guest_id, pro["id"])
+                                launch_options["join_context"] = {"runId": run_id, "profileId": pro["id"], "slot": slot,
+                                                                  "expectedSteamId": local_identity}
+                                launch_options["on_join_prepared"] = current_join.register
+                                launch_options["join_required"] = join_service is not None
+                                if appearance_primary is not None:
+                                    launch_options["appearance_context"] = appearance_service.launch_context(run_id)
+                                    launch_options["on_appearance_prepared"] = appearance_service.register
+                                    launch_options["appearance_required"] = False
+                    if join_service is not None and "join_context" not in launch_options:
+                        raise ValueError("Выбранный запуск не поддерживает подтверждённый вход через Steam.")
+                else:
+                    # Legacy/source profiles retain their existing launch contract.
+                    record = game._record(folder)
+                    loader_version = record.get("loader_version") if (
+                        record.get("id") == installed
+                        and record.get("version") == pro["version"]
+                        and record.get("loader") == pro["loader"]
+                        and record.get("cache") == str(cache.resolve())
+                    ) else None
                 prepare_wardrobe(loader_version)
                 memory = memory_for_launch()
                 if mode == "local":
+                    if isinstance(skin_result, dict):
+                        selected = skin_result.get("vanilla") or skin_result.get("lan_skin")
+                        if selected is not None:
+                            launch_options["vanilla_skin"] = selected
                     process = game.launch_local(
                         cache, folder, nick, memory_mb=memory, status=status,
-                        before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        before_start=before_game_start,
+                        **launch_options,
                     )
                 else:
                     process = game.launch(
                         cache, folder, session, memory_mb=memory, status=status,
-                        before_start=lambda: skin_network.enforce_privacy(s, folder),
+                        before_start=before_game_start,
+                        **launch_options,
                     )
                 self._track_game(process, pro, run_id=run_id, folder=folder, slot=slot)
                 return f"Запущен Minecraft {pro['version']} · {pro['name']} · окно {slot + 1}."
 
-            return self.start_job(play, profile=pro["id"], job_data={"action": "play", "profileId": pro["id"]}, allow_running=True)
+            return self.start_job(play, profile=pro["id"],
+                                  job_data={"action": "play", "profileId": pro["id"],
+                                            **({"roomJoinId": join_id} if join_id is not None else {}),
+                                            **({"guestPreparationId": guest_id} if guest_id is not None else {})},
+                                  allow_running=True,
+                                  on_finish=(lambda final: join_service.failed(join_id) if not final.get("ok") else None)
+                                            if join_service is not None else None)
         elif action in {"folder", "gameRunsFolder"}:
             s.profile(p["id"])
             folder = s.folder(p["id"]) if action == "folder" else game_runs.profile_directory(s.root, p["id"])
             if not folder.is_dir():
                 raise ValueError("Папки дополнительных окон появятся после повторного запуска сборки.")
             if sys.platform == "win32":
-                os.startfile(str(folder))
+                self.window.open_windows_folder(folder)
             else:
                 subprocess.Popen(
                     ["open" if sys.platform == "darwin" else "xdg-open", str(folder)],
@@ -1953,9 +3473,29 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     request_queue_size = 64
 
+    def server_bind(self):
+        # A numeric loopback origin never needs a reverse DNS lookup. An
+        # offline Windows resolver may otherwise stall startup for seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "BlockHarbor"
+    # Simple writes have fixed wire schemas. Account roles, external paths
+    # and options for other operations must never travel with these actions.
+    action_fields = {
+        **dict.fromkeys(("select", "folder", "gameRunsFolder", "deleteBuild", "purgeBuild", "restoreBuild"), {"id"}),
+        "create": {"name", "version", "loader", "allowWithoutSteam"},
+        "retryBuild": {"id"}, "dismissBuild": {"id"},
+        "resolveLocalMods": {"id", "receipts"},
+        "friendInviteRequest": {"peerId", "token"},
+        "settings": {"settingsSession", "settingsRevision", "mode", "memory", "clientId",
+                     "steamAutoStart", "skinSharingEnabled", "language"},
+        "saveNickname": {"nickname"},
+        "saveProfile": {"nickname", "realName", "model"},
+        "logout": set(),
+    }
 
     def log_message(self, *args):
         pass
@@ -1984,7 +3524,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.app
 
     def reply(
-        self, code, body, content="application/json; charset=utf-8", cache="no-store"
+        self, code, body, content="application/json; charset=utf-8", cache="no-store", *, skin_model=None
     ):
         # Only the dedicated error field of failed API responses is system
         # text. Never walk successful payloads, logs, metadata, or user fields.
@@ -1997,6 +3537,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
+        if skin_model in ("slim", "classic"):
+            self.send_header("X-BlockHarbor-Skin-Model", skin_model)
         self.security_headers()
         self.end_headers()
         self.wfile.write(body)
@@ -2047,6 +3589,26 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Некорректная длина запроса.")
         return int(values[0])
 
+    def request_target(self):
+        """Only unambiguous, origin-form requests from the desktop UI."""
+        try:
+            target = urlsplit(self.path)
+            if (not self.path.startswith("/") or target.netloc or target.scheme
+                    or "#" in self.path or "\\" in target.path or "//" in target.path
+                    or any(part in (".", "..") for part in target.path.split("/"))):
+                raise ValueError
+            if target.query:
+                # All API parameters are single-valued, including blank values
+                # and keys whose spelling was percent-encoded by the browser.
+                values = parse_qs(target.query, keep_blank_values=True, max_num_fields=64, errors="strict")
+                if any(not key or len(items) != 1 or "\x00" in key or "\x00" in items[0]
+                       for key, items in values.items()):
+                    raise ValueError
+            return target
+        except ValueError:
+            self.reply(400, {"error": "Некорректный запрос."})
+            return None
+
     def json_object(self, length):
         raw = self.rfile.read(length)
         if len(raw) != length:
@@ -2069,14 +3631,34 @@ class Handler(BaseHTTPRequestHandler):
                 invalid_number(value)
             return number
 
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
-                          parse_constant=invalid_number, parse_float=finite_number)
+        try:
+            data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                              parse_constant=invalid_number, parse_float=finite_number)
+        except (UnicodeError, RecursionError):
+            raise ValueError("Некорректный запрос.") from None
         if not isinstance(data, dict):
             raise ValueError("Ожидается объект запроса.")
+
+        def validate(value, depth=0):
+            if depth > 32:
+                raise ValueError("Некорректный запрос.")
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    validate(key, depth + 1)
+                    validate(child, depth + 1)
+            elif isinstance(value, list):
+                for child in value:
+                    validate(child, depth + 1)
+            elif isinstance(value, str) and re.search(r"[\x00\ud800-\udfff]", value):
+                raise ValueError("Некорректный запрос.")
+
+        validate(data)
         return data
 
     def do_GET(self):
-        u = urlsplit(self.path)
+        u = self.request_target()
+        if u is None:
+            return
         attachment = u.path.startswith("/api/build-download/")
         content_icon = u.path.startswith("/api/content-icon/")
         media_image = u.path.startswith("/api/media/")
@@ -2093,6 +3675,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, path.read_bytes(), "image/png", cache="private, max-age=31536000, immutable")
                 except (ValueError, OSError):
                     return self.reply(404, b"", "image/png")
+            if u.path == "/api/profile-receipt":
+                params = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+                return self.reply(200, self.app.profile_autosave.read_receipt(params))
             if u.path == "/api/feature":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 action = q.pop("action", "")
@@ -2146,11 +3731,28 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if u.path in STATIC:
                 path = HERE / "ui" / STATIC[u.path]
-                self.reply(200, path.read_bytes(), MIME[path.suffix])
+                payload = path.read_bytes()
+                self.reply(200, launcher_html(payload) if u.path == "/" else payload, MIME[path.suffix])
             elif u.path == "/api/state":
                 with self.app.lock:
                     state = self.app.state()
                 self.reply(200, state)
+            elif u.path == "/api/room-exchange":
+                if u.query:
+                    raise ValueError("Некорректный запрос обмена.")
+                self.reply(200, self.app.room_exchange_state())
+            elif u.path == "/api/room-join":
+                if u.query:
+                    raise ValueError("Некорректный запрос входа в мир.")
+                self.reply(200, self.app.room_join_state())
+            elif u.path == "/api/room-appearance":
+                if u.query:
+                    raise ValueError("Некорректный запрос внешности окна.")
+                self.reply(200, self.app.room_appearance_state())
+            elif u.path == "/api/room-tcp":
+                if u.query:
+                    raise ValueError("Некорректный запрос комнаты Vanilla.")
+                self.reply(200, self.app.room_tcp_state())
             elif u.path == "/api/catalog/sources":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 self.reply(200, catalog_sources.describe(self.app.store.profile(q["id"]), q["kind"], q.get("q", "")))
@@ -2314,7 +3916,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
     def do_POST(self):
-        if urlsplit(self.path).path == "/api/window":
+        u = self.request_target()
+        if u is None:
+            return
+        if u.path == "/api/window":
             if not self.trusted(False):
                 return
             try:
@@ -2322,6 +3927,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 1024:
                     raise ValueError("Некорректное событие окна.")
                 data = self.json_object(length)
+                if u.query or set(data) != {"token", "event", "page"}:
+                    raise ValueError("Некорректное событие окна.")
                 supplied = data.get("token")
                 if not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode(), self.app.token.encode()):
                     return self.reply(403, {"error": "Сессия окна недействительна."})
@@ -2332,8 +3939,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         error_target = None
         try:
-            u = urlsplit(self.path)
             length = self.body_length()
+            if u.path.startswith(("/api/build-import/", "/api/datapacks/")) and u.path.count("/") != 3:
+                raise ValueError("Некорректный запрос.")
             if u.path.startswith("/api/datapacks/"):
                 endpoint = u.path.rsplit("/", 1)[-1]
                 if endpoint not in {"preview", "install", "change", "discard"}:
@@ -2405,6 +4013,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 1024:
                     raise ValueError("Некорректный запрос выгрузки.")
                 data = self.json_object(length)
+                if (u.query or set(data) - {"id", "worlds", "loaderFiles", "saveToDownloads"}
+                        or any(type(value) is not bool for key, value in data.items() if key != "id")):
+                    raise ValueError("Некорректный запрос выгрузки.")
                 pid, worlds = data["id"], data.get("worlds") is True
                 archive = tempfile.TemporaryFile(dir=self.app.store.root)
                 loader_file_count = 0
@@ -2508,15 +4119,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 <= length <= 1024 * 1024:
                     raise ValueError("Файл скина превышает 1 МБ.")
                 parameters = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+                if set(parameters) - {"nickname", "realName", "model", "id", "fabric", "skinDestination",
+                                      "profileSession", "profileRevision"}:
+                    raise ValueError("Некорректный запрос.")
                 raw = self.rfile.read(length)
                 if len(raw) != length:
                     raise ValueError("Передача скина прервана.")
                 if u.path == "/api/skin-preview":
                     preview = io.BytesIO()
+                    detected = skins.detect_skin_model(raw)
                     skins.skin_preview(raw, parameters.get("model", "classic")).save(
                         preview, format="PNG"
                     )
-                    return self.reply(200, preview.getvalue(), "image/png")
+                    return self.reply(200, preview.getvalue(), "image/png", skin_model=detected)
                 if parameters.get("skinDestination") == "profile":
                     revision = parameters.get("profileRevision")
                     if revision is not None:
@@ -2586,29 +4201,36 @@ class Handler(BaseHTTPRequestHandler):
                             self.app.require_profile_idle(q["id"])
                             if q.get("check") != "1":
                                 error_target = (q["id"], "Добавление файла " + q["name"])
-                            inspection = modrinth.manual_check(
-                                self.app.store, q["id"], q["kind"], q["name"], tmp
-                            )
                             if q.get("check") == "1":
-                                return self.reply(200, inspection)
-                            if inspection["blocked"]:
-                                raise ValueError(" ".join(inspection["conflicts"][:3]))
-                            if any(not row["installed"] for row in inspection["required"]):
-                                raise ValueError("Моду нужны дополнительные файлы. Добавь его через подбор зависимостей.")
+                                return self.reply(200, modrinth.manual_check(
+                                    self.app.store, q["id"], q["kind"], q["name"], tmp
+                                ))
                             self.app.care.before_change(q["id"], "Добавление файла " + q["name"])
                             self.app.store.import_file(
-                                q["id"], q["kind"], q["name"], tmp
+                                q["id"], q["kind"], q["name"], tmp, allow_loader_mismatch=True
                             )
-                            return self.reply(
-                                200, {"ok": True, "warnings": inspection["warnings"]}
-                            )
+                            if q["kind"] == "mods" and product.game_features_enabled():
+                                pid, name = q["id"], q["name"]
+                                file = self.app.store.content_folder(pid, "mods") / name
+                                token = self.app.local_imports.remember(pid, name, modrinth.file_stamp(file))
+                                if operation == "batch":
+                                    return self.reply(200, {"ok": True, "receipt": token})
+                                job = self.app.local_imports.start(self.app, pid, [token])
+                                return self.reply(200, {"ok": True, **job})
+                            return self.reply(200, {"ok": True})
                 return self.reply(200, {"ok": True})
-            if u.path != "/api/action" or not 1 <= length <= 2 * 1024 * 1024:
+            if u.path != "/api/action" or u.query or not 1 <= length <= 2 * 1024 * 1024:
                 raise ValueError("Некорректный запрос.")
             data = self.json_object(length)
             action = data.pop("action", None)
             if not isinstance(action, str) or not action:
                 raise ValueError("Неизвестная операция.")
+            if action in self.action_fields and data.keys() - self.action_fields[action]:
+                raise ValueError("Некорректный запрос.")
+            if action == "settings" and "memory" in data and data["memory"] != "auto":
+                value = data["memory"]
+                if type(value) not in (int, str) or not re.fullmatch(r"[0-9]{1,5}", str(value)):
+                    raise ValueError("Можно выделить от 1024 до 32768 МБ памяти.")
             if action == "fitWindow":
                 attached = self.app.window.adjust(data.get("marker"))
                 return self.reply(200, {"attached": attached, "customChrome": getattr(self.app.window, "custom_chrome", False)})
@@ -2617,7 +4239,15 @@ class Handler(BaseHTTPRequestHandler):
                     file_exports.open_downloads()
                     return self.reply(200, {"ok": True})
                 return self.reply(200, self.app.window.control(data.get("command"), data.get("marker")))
-            if action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
+            if action in ROOM_EXCHANGE_ACTIONS:
+                result = self.app.room_exchange_action(action, data)
+            elif action in ROOM_JOIN_ACTIONS:
+                result = self.app.room_join_action(action, data)
+            elif action in ROOM_APPEARANCE_ACTIONS:
+                result = self.app.room_appearance_action(action, data)
+            elif action in ROOM_TCP_ACTIONS:
+                result = self.app.room_tcp_action(action, data)
+            elif action == "diagnostics" or any(action in service.ACTIONS for service in self.app.features):
                 result = self.app.feature_action(action, data)
             else:
                 with self.app.lock:
@@ -2645,6 +4275,7 @@ def run():
     parser.add_argument("--prepare-legacy-acceptance", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--legacy-forge-source", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    args.data = platforms.validate_data_root(args.data)
     if args.prepare_legacy_acceptance:
         if args.data.resolve() == default_root().resolve():
             raise ValueError("Для проверки специальных профилей укажи отдельную тестовую папку через --data.")
@@ -2708,4 +4339,4 @@ if __name__ == "__main__":
             raise
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, str(e), "BlockHarbor", 16)
+        ctypes.windll.user32.MessageBoxW(None, str(e), product.profile().display_name, 16)

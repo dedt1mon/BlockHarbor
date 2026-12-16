@@ -90,6 +90,42 @@ class InjectionBoundaryTests(unittest.TestCase):
                                                   headers=headers, length=length)[0], 400)
             dispatch.assert_not_called()
 
+    def test_only_one_canonical_target_and_one_value_per_query_field(self):
+        for path in ("/api/preview?model=classic&model=slim", "/api/preview?model=&%6Dodel=slim",
+                     "/api/preview?model=%ff", "/api/preview?model=slim%00",
+                     "/api/preview?" + "&".join(f"field{i}=1" for i in range(65))):
+            with self.subTest(path=path):
+                self.assertEqual(self.request("GET", path)[0], 400)
+        with patch.object(self.app, "action") as dispatch:
+            for path in ("/api/action?id=second", "/api/../api/action", "/api//action",
+                         "http://" + self.host + "/api/action"):
+                with self.subTest(path=path):
+                    self.assertEqual(self.request("POST", path, {"action": "select", "id": self.pid})[0], 400)
+            dispatch.assert_not_called()
+
+    def test_account_and_build_actions_reject_cross_operation_fields(self):
+        before = self.app.store.settings()
+        for request in (
+            {"action": "saveNickname", "nickname": "/admin"},
+            {"action": "saveNickname", "nickname": "Player", "role": "admin"},
+            {"action": "settings", "steamAutoStart": True, "isAdmin": True},
+            {"action": "settings", "memory": 1024.5},
+            {"action": "settings", "memory": -1},
+            {"action": "deleteBuild", "id": self.pid, "path": "extra"},
+            {"action": "select", "id": self.pid, "deleteBuild": True},
+        ):
+            with self.subTest(request=request):
+                self.assertEqual(self.request("POST", "/api/action", request)[0], 400)
+        self.assertEqual(self.request("POST", "/api/profile?skinDestination=profile&nickname=Edit&role=admin")[0], 400)
+        self.assertEqual(self.request("POST", "/api/build-export", {"id": self.pid, "worlds": -1})[0], 400)
+        self.assertEqual(self.app.store.settings(), before)
+        self.assertEqual(self.app.store.profile(self.pid)["name"], "Проверка")
+
+    def test_static_routes_do_not_serve_source_or_secrets(self):
+        for path in ("/.env", "/.git/config", "/main.py", "/settings.sqlite3"):
+            self.assertEqual(self.request("GET", path, auth=False)[0], 403)
+            self.assertEqual(self.request("GET", path)[0], 404)
+
     def test_json_is_a_single_unambiguous_object_with_finite_numbers(self):
         bodies = (
             b'{"action":"select","action":"deleteBuild"}',
@@ -102,6 +138,9 @@ class InjectionBoundaryTests(unittest.TestCase):
             b'{"action":"select","value":1e999}',
             b'{"action":"select"}{}',
             b'{"action":"select","value":"\xff"}',
+            b'{"action":"select","id":"\\ud800"}',
+            b'{"action":"select","id":"\\u0000"}',
+            b'{"action":"select","id":' + b'[' * 40 + b']' * 40 + b'}',
         )
         with patch.object(self.app, "action") as dispatch:
             for body in bodies:

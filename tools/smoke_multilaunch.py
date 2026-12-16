@@ -7,6 +7,8 @@ The production App, store, coordinator, workspace preparation, metrics and
 DesktopWindow logic run unchanged. Installation, network skins and Steam are
 stubbed; each JVM is explicitly a real Python subprocess stand-in. Native frame
 operations are recorded by a small probe. No Minecraft, Java or browser starts.
+Prepared-launch validation and M1 capture/recheck stay real when enabled. JVM
+execution and world-observer callbacks are recorded as requested but NOT_RUN.
 """
 
 from __future__ import annotations
@@ -24,12 +26,13 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 PROJECT = Path(__file__).resolve().parents[1]
 if str(PROJECT) not in sys.path:
     sys.path.insert(0, str(PROJECT))
 
-from launcher import e4steam, game, skin_network
+from launcher import builtin_mods, e4steam, game, lifecycle, product, skin_network
 from launcher.version import VERSION
 from main import App
 
@@ -44,12 +47,17 @@ shot = Path('screenshots') / ('python-standin-' + token + '.txt')
 for path, value in ((world, 'Python stand-in world ' + token), (shot, 'Python stand-in screenshot ' + token)):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(value, encoding='utf-8')
+world_lock = world.with_name('session.lock').open('a+b')
+if os.name != 'nt':
+    import fcntl
+    fcntl.lockf(world_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 ready.write_text(json.dumps({'pid': os.getpid(), 'cwd': str(Path.cwd().resolve()),
                             'kind': 'python-process-stand-in', 'world': str(world),
                             'screenshot': str(shot)}), encoding='utf-8')
 deadline = time.monotonic() + 120
 while not stop.exists() and time.monotonic() < deadline:
     time.sleep(.02)
+world_lock.close()
 sys.exit(0 if stop.exists() else 97)
 """
 
@@ -105,6 +113,8 @@ class OfflineRuntime:
         self.denied_network = []
         self.fail_next_spawn = False
         self.install_hook = None
+        self.prepared_launches = self.capture_rechecks = 0
+        self.jvm_factory_requests = self.world_observer_requests = 0
 
     def __enter__(self):
         def deny(*_args, **_kwargs):
@@ -132,26 +142,70 @@ class OfflineRuntime:
             self.stack.close()
 
     def install(self, version, loader, cache, folder, status):
+        require(game._check(version, loader) == "vanilla", "The offline stand-in only installs a Vanilla identity")
         self.installations.append({"version": version, "loader": loader, "folder": str(folder)})
         status("Offline smoke: installation boundary replaced")
         if self.install_hook:
             self.install_hook()
+        # App's prepared-launch path consumes the completed install ID and its
+        # matching receipt even though this harness never downloads Minecraft.
+        game._atomic_json(Path(folder) / game.STAMP, {
+            "id": version, "version": version, "loader": loader,
+            "loader_version": None, "cache": str(Path(cache).resolve()),
+        })
+        return version
 
-    def spawn(self, cache, folder, identity, *, memory_mb, status, before_start=None):
+    def spawn(self, cache, folder, identity, *, memory_mb, status, before_start=None,
+              prepared=None, capture=None, execution_factory=None, observe_world=False,
+              on_tcp_world_prepared=None):
+        require(observe_world is False, "The Python stand-in cannot observe a Minecraft world")
+        require(execution_factory is None or callable(execution_factory), "Invalid JVM execution factory")
+        require(on_tcp_world_prepared is None or (callable(on_tcp_world_prepared) and execution_factory is not None),
+                "A world observer needs the selected JVM execution factory")
+        if prepared is not None:
+            require(isinstance(prepared, game.PreparedLaunch)
+                    and prepared.cache == Path(cache).resolve() and prepared.instance == Path(folder).resolve(),
+                    "Prepared launch belongs to another stand-in directory")
+            current = game.prepare_launch(cache, folder, expected_installed=prepared.installed,
+                                          expected_version=prepared.version, expected_loader=prepared.loader)
+            require(current == prepared, "Prepared stand-in installation changed")
+            self.prepared_launches += 1
+        else:
+            require(capture is None and execution_factory is None and on_tcp_world_prepared is None,
+                    "Capture requires a completed prepared launch")
+        # The external launch boundary remains a Python process. Consume the
+        # real M1 snapshot callback, but never call JVM revision/agent factories
+        # or manufacture a world-observer receipt for this unsupported process.
+        self.jvm_factory_requests += execution_factory is not None
+        self.world_observer_requests += on_tcp_world_prepared is not None
+        if capture is not None:
+            if before_start is not None:
+                before_start()
+            builtin_mods.require_loader(folder, prepared.version, prepared.loader, prepared.loader_version)
+            attempt = capture(prepared)
+            if before_start is not None:
+                before_start()
+            if attempt is not None:
+                attempt.recheck()
+                self.capture_rechecks += 1
+            lifecycle.check()
         token = secrets.token_hex(6)
         ready, stop = self.root / (token + ".json"), self.root / (token + ".stop")
         # Keep the production launch contract: the final privacy check happens
         # after preparation and before either a real or injected spawn attempt.
-        if before_start is not None:
-            before_start()
-        if self.fail_next_spawn:
-            self.fail_next_spawn = False
-            raise OSError("Injected Python stand-in spawn failure")
-        process = subprocess.Popen(
-            [sys.executable, "-B", "-X", "utf8", "-c", CHILD, str(ready), str(stop), token],
-            cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, encoding="utf-8", errors="replace",
-        )
+        with lifecycle.guard():
+            if before_start is not None:
+                before_start()
+            if prepared is not None:
+                builtin_mods.require_loader(folder, prepared.version, prepared.loader, prepared.loader_version)
+            if self.fail_next_spawn:
+                self.fail_next_spawn = False
+                raise OSError("Injected Python stand-in spawn failure")
+            process = subprocess.Popen(
+                [sys.executable, "-B", "-X", "utf8", "-c", CHILD, str(ready), str(stop), token],
+                cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace",
+            )
         child = {"process": process, "folder": Path(folder).resolve(), "stop": stop,
                  "token": token, "memoryMiB": memory_mb}
         self.children.append(child)
@@ -219,6 +273,12 @@ def mutation_blocked(app, pid, path):
     require(path.read_bytes() == original, "A rejected mutation changed build data")
 
 
+def resourcepack_fixture(path, marker):
+    with ZipFile(path, "w") as archive:
+        archive.writestr("pack.mcmeta", json.dumps({"pack": {"pack_format": 1, "description": "Offline lifecycle fixture"}}))
+        archive.writestr("stand-in.txt", marker)
+
+
 def run_scenario(root, *, timeout=60, report=None):
     """Run the same checks from unit tests and the packaged-runtime CLI."""
     root = Path(root).resolve()
@@ -229,6 +289,7 @@ def run_scenario(root, *, timeout=60, report=None):
                   interpreter=sys.executable, started=datetime.now(timezone.utc).isoformat(),
                   javaLaunched=False, minecraftLaunched=False, browserLaunched=False,
                   childKind="python-process-stand-in", nativeFrame="probe",
+                  jvmFactoryExecution="NOT_RUN", worldObserverExecution="NOT_RUN", liveSteam="NOT_RUN",
                   nativeEngineIdentityChecked=False, ok=False, phases=[])
     started = time.monotonic()
     apps = []
@@ -251,12 +312,14 @@ def run_scenario(root, *, timeout=60, report=None):
                 report["observedNativePid"] = observed.pid
             app = App(root / "data")
             apps.append(app)
+            report.update(buildProfile=product.profile().name, buildId=product.build_id(),
+                          roomFeaturesEnabled=app.run_snapshots is not None)
             frame = attach_frame(app)
             pid = app.store.create("Одна сборка — несколько окон", "1.21.1", "vanilla")
             app.store.set_many({"nickname": "SmokePlayer", "memory": "1024", "checkUpdatesOnStart": "0"})
             source = app.store.folder(pid)
             removable = source / "resourcepacks" / "smoke-removable.zip"
-            removable.write_bytes(b"offline mutation sentinel")
+            resourcepack_fixture(removable, "offline mutation sentinel")
             (source / "config").mkdir()
             (source / "config" / "smoke.txt").write_text("shared build configuration", encoding="utf-8")
             canonical_world = source / "saves" / "canonical-only" / "level.dat"
@@ -267,12 +330,14 @@ def run_scenario(root, *, timeout=60, report=None):
             slot1 = app.store.root / "game-runs" / pid / "slot-1"
             require(first["process"].pid != second["process"].pid, "Two requests reused the same process")
             require(first["folder"] == source and second["folder"] == slot1, "The second process did not get slot 1")
-            require(not (slot1 / "saves" / "canonical-only").exists(), "Additional window copied the original world")
+            require((slot1 / "saves" / "canonical-only" / "level.dat").samefile(canonical_world),
+                    "Additional window did not see the original world or copied it")
             require((slot1 / "config" / "smoke.txt").read_bytes() == (source / "config" / "smoke.txt").read_bytes(), "Build configuration was not copied")
             counts(app, pid, 2)
             require(frame.hides == 1 and frame.restores == 0, "Two live processes changed the parked frame incorrectly")
             mutation_blocked(app, pid, removable)
             world = slot1 / second["receipt"]["world"]
+            require(world.samefile(source / second["receipt"]["world"]), "The second game wrote to a private saves branch")
             screenshot = slot1 / second["receipt"]["screenshot"]
             saved = {world: world.read_bytes(), screenshot: screenshot.read_bytes()}
             before_runs = set(app.launch_runs)
@@ -299,7 +364,7 @@ def run_scenario(root, *, timeout=60, report=None):
             require(frame.restores == 1, "Frame was not restored exactly once after the last local process")
             app.action("remove", {"id": pid, "kind": "resourcepacks", "name": removable.name})
             require(not removable.exists(), "Mutation remained blocked after all games exited")
-            removable.write_bytes(b"offline mutation sentinel restored")
+            resourcepack_fixture(removable, "offline mutation sentinel restored")
             require(all(path.read_bytes() == value for path, value in saved.items()), "Closing windows lost their separate saved data")
             report["phases"].append({"name": "independent-exit-and-restoration", "ok": True,
                                      "observedCounts": [2, 1, 0], "frameRestores": frame.restores,
@@ -346,6 +411,8 @@ def run_scenario(root, *, timeout=60, report=None):
             for app in reversed(apps):
                 app.close(timeout=3)
             report["networkDeniedAttempts"] = len(runtime.denied_network)
+            report.update(preparedLaunches=runtime.prepared_launches, captureRechecks=runtime.capture_rechecks,
+                          jvmFactoryRequests=runtime.jvm_factory_requests, worldObserverRequests=runtime.world_observer_requests)
             report["processes"] = [{"pid": child["process"].pid, "directory": str(child["folder"]),
                                     "memoryMiB": child["memoryMiB"], "kind": "python-process-stand-in"}
                                    for child in runtime.children]

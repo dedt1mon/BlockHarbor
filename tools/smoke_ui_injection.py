@@ -70,7 +70,7 @@ def run_injection_checks(browser, output):
         assert page.locator(".hero h2").inner_text() == TEXT
         inert("home text remains literal")
 
-        page.locator('.hero [data-act="addons"]').click()
+        page.locator('.tiles [data-kind="mods"]').click()
         page.locator(".care-row").first.wait_for()
         assert page.locator(".care-title strong").first.inner_text() in (TEXT, TEXT + ".jar")
         assert page.locator("[data-care-toggle]").first.get_attribute("data-care-toggle") == TEXT + ".jar"

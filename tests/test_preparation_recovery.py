@@ -1,5 +1,6 @@
 """Real HTTP failures at the NeoForge cache/transport boundary."""
 
+import errno
 import hashlib
 import io
 import json
@@ -208,6 +209,34 @@ class NeoForgeRecoveryTests(unittest.TestCase):
             scope.cancel()
             self.release.set()
             worker.join(timeout=3)
+
+    def test_cancel_while_updating_read_timeout_is_not_a_socket_failure(self):
+        settimeout = socket.socket.settimeout
+        for receiver in (preparation._receive, preparation._receive_requests):
+            for cancel in (True, False):
+                with self.subTest(receiver=receiver.__name__, cancel=cancel):
+                    scope = lifecycle.CancellationScope()
+                    output = io.BytesIO()
+                    self.calls = []
+                    self.mode = "cancel"
+                    self.release = threading.Event()
+
+                    def update(sock, seconds):
+                        # Interrupt the second timeout update after the deadline check.
+                        if lifecycle.current_scope() is scope and output.tell():
+                            if cancel:
+                                scope.cancel()
+                            raise OSError(errno.EBADF, "closed socket")
+                        return settimeout(sock, seconds)
+
+                    expected = lifecycle.OperationCancelled if cancel else OSError
+                    try:
+                        with (lifecycle.bind(scope), patch.object(socket.socket, "settimeout", update),
+                              self.assertRaises(expected)):
+                            receiver(self.base + "/file", output, len(self.payload))
+                        self.assertEqual(output.getvalue(), self.payload[:4096])
+                    finally:
+                        self.release.set()
 
     def test_both_transports_follow_redirect_and_reject_loop_and_https_downgrade(self):
         self.mode = "normal"

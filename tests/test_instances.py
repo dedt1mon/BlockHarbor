@@ -33,6 +33,40 @@ class InstanceTests(unittest.TestCase):
             restarted.remove(self.second, "mods", source.name)
         self.assertTrue((self.store.folder(self.first) / "mods" / source.name).exists())
 
+    def test_direct_jar_installs_wrong_loader_but_keeps_archive_and_path_checks(self):
+        from launcher import compatibility
+        source = self.make_pack("test.jar", {"quilt.mod.json": '{"quilt_loader":{"id":"foreign","version":"1"}}'})
+        self.store.import_file(self.first, "mods", "test.jar", source, allow_loader_mismatch=True)
+        self.assertEqual((self.store.folder(self.first) / "mods/test.jar").read_bytes(), source.read_bytes())
+        report = compatibility.instance_report(self.store, self.first, refresh=True)
+        self.assertIn("wrong-loader", {issue["code"] for issue in report["findings"]})
+        for name in ["../other.jar", ".private.jar", "bad.zip", "test.jar"]:
+            with self.assertRaises(ValueError):
+                self.store.import_file(self.first, "mods", name, source, allow_loader_mismatch=True)
+        source.write_bytes(b"not a jar")
+        with self.assertRaises(ValueError):
+            self.store.import_file(self.first, "mods", "corrupt.jar", source, allow_loader_mismatch=True)
+
+    def test_add_and_remove_cannot_be_redirected_to_a_sibling_folder(self):
+        root = self.store.folder(self.first)
+        folder = root / "mods"
+        sibling = root / "saves"
+        sibling.mkdir(exist_ok=True)
+        other = self.make_pack("world.jar", {"fabric.mod.json": "{}"})
+        protected = sibling / "world.jar"
+        protected.write_bytes(b"keep")
+        folder.rmdir()
+        try:
+            folder.symlink_to(sibling, target_is_directory=True)
+        except OSError:
+            self.skipTest("directory symlinks are unavailable")
+        with self.assertRaises(ValueError):
+            self.store.remove(self.first, "mods", "world.jar")
+        with self.assertRaises(ValueError):
+            self.store.import_file(self.first, "mods", "extra.jar", other, allow_loader_mismatch=True)
+        self.assertEqual(protected.read_bytes(), b"keep")
+        self.assertFalse((sibling / "extra.jar").exists())
+
     def test_duplicate_rejected_before_modification(self):
         a = self.make_pack("a.zip", {"pack.mcmeta": "first"})
         b = self.make_pack("b.zip", {"pack.mcmeta": "second"})

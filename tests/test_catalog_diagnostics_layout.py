@@ -43,7 +43,7 @@ class CatalogDiagnosticsLayoutTests(unittest.TestCase):
         self.assertIn("justify-content: space-between;", rule)
         self.assertIn("margin: 0;", css_rule(self.catalog, ".build-errors-heading h2"))
         self.assertIn('Пока нет записанных ошибок.', self.script)
-        self.assertIn('Проверить сборку', self.app)
+        self.assertIn('bhAppText("Ошибки сборки")', self.app)
 
     def test_diagnostic_buttons_fill_two_equal_columns(self):
         grid = css_rule(self.experience, ".diagnostic-actions")
@@ -70,19 +70,26 @@ class CatalogDiagnosticsLayoutTests(unittest.TestCase):
         self.assertIn('class="actions diagnostic-actions diagnostic-report-actions"', self.script)
 
 
-    def test_diagnostic_action_is_next_to_error_section_heading(self):
+    def test_errors_tab_exposes_history_and_clear_without_scans(self):
         header = self.app.split('function addons()', 1)[1].split('async function showSteamCheck()', 1)[0]
         self.assertIn('btn("folder", (bhAppText("Папка сборки")), "folder")', header)
         self.assertIn('kind === "errors"', header)
-        self.assertIn('class="build-errors-heading"><h2>Ошибки сборки</h2><div class="build-error-actions">', header)
-        self.assertIn('data-experience="diagnostics"', header)
-        self.assertLess(header.index('window.ModConflictsUI?.button(p)'), header.index('data-experience="diagnostics"'))
-        self.assertLess(header.index('data-experience="diagnostics"'), header.index('data-experience="clearBuildErrors"'))
-        self.assertLess(header.index('btn("folder", (bhAppText("Папка сборки")), "folder")'),
-                        header.index('data-experience="diagnostics"'))
+        self.assertIn('class="build-errors-heading"', header)
+        self.assertIn('class="build-error-actions"', header)
+        self.assertLess(header.index('data-experience="clearBuildErrors"'), header.index('data-error-list'))
+        for retired in ('data-experience="diagnostics"', 'data-mod-conflicts-panel', 'ModConflictsUI', 'Проверить сборку'):
+            self.assertNotIn(retired, header)
         listing = self.script.split('async function loadBuildErrors()', 1)[1].split('function showDiagnosticResults', 1)[0]
+        self.assertIn('query("buildErrors"', listing)
+        self.assertNotIn('JSON.stringify', listing)
         self.assertNotIn('expButton("diagnostics"', listing)
         self.assertIn('Пока нет записанных ошибок.', listing)
+
+    def test_rename_is_part_of_the_title_instead_of_a_dialog_action(self):
+        self.assertIn('data-rename-title=', self.app)
+        self.assertNotIn('btn("renameBuild"', self.app)
+        self.assertNotIn('renameBuildForm', self.app)
+        self.assertIn('/build-title.js', (UI / 'index.html').read_text(encoding="utf-8"))
 
     def test_empty_error_state_fills_full_container_width(self):
         box = css_rule(self.experience, "#buildErrorsPanel [data-error-list] > .empty")

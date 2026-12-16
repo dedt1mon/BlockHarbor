@@ -51,8 +51,7 @@ class PlayActivity:
                 return False
             with self.store.connection() as db:
                 # A journal must not manufacture builds or resurrect a purged
-                # profile. Existing past rows survive build deletion so the
-                # person's global streak is not rewritten by library cleanup.
+                # profile. Keep the journal for a restored build.
                 profiles.intersection_update(row[0] for row in db.execute("SELECT id FROM profiles"))
                 if not profiles:
                     return False
@@ -95,24 +94,28 @@ class PlayActivity:
             return self._record(profiles, moment)
 
     def snapshot(self, profile_id=None, *, days=DISPLAY_DAYS):
-        """Selected-build squares and the person's streak across all builds."""
+        """One build owns its squares, totals, streak and flame."""
         if type(days) is not int or not 1 <= days <= 366:
             raise ValueError("Неверное число дней истории.")
         today = self._clock().date()
         first = today - timedelta(days=days - 1)
         selected = profile_id if isinstance(profile_id, str) and _PROFILE.fullmatch(profile_id) else ""
         with self.store.connection() as db:
-            global_days = {row[0] for row in db.execute(
-                "SELECT DISTINCT day FROM play_activity_days WHERE day<=?", (today.isoformat(),))}
             profile_days = {row[0] for row in db.execute(
-                "SELECT day FROM play_activity_days WHERE profile=? AND day>=? AND day<=?",
-                (selected, first.isoformat(), today.isoformat()),
+                "SELECT day FROM play_activity_days WHERE profile=? AND day<=?",
+                (selected, today.isoformat()),
             )} if selected else set()
+            # Keep the optional tooltip for another build bounded by the
+            # displayed calendar. It never advances this build's streak.
+            any_days = {row[0] for row in db.execute(
+                "SELECT DISTINCT day FROM play_activity_days WHERE day BETWEEN ? AND ?",
+                (first.isoformat(), today.isoformat()),
+            )}
         # A partial current day is not a missed day. A run ending yesterday
         # retains its streak until the next midnight if today remains unplayed.
-        cursor = today if today.isoformat() in global_days else today - timedelta(days=1)
+        cursor = today if today.isoformat() in profile_days else today - timedelta(days=1)
         streak = 0
-        while cursor.isoformat() in global_days:
+        while cursor.isoformat() in profile_days:
             streak += 1
             cursor -= timedelta(days=1)
         dates = [first + timedelta(days=offset) for offset in range(days)]
@@ -121,9 +124,9 @@ class PlayActivity:
             "today": today.isoformat(),
             "profileId": selected,
             "days": [{"date": day.isoformat(), "played": day.isoformat() in profile_days,
-                      "anyPlayed": day.isoformat() in global_days} for day in dates],
+                      "anyPlayed": day.isoformat() in any_days} for day in dates],
             "streakDays": streak,
             "flame": flame_for_streak(streak),
-            "playedToday": today.isoformat() in global_days,
-            "totalDays": len(global_days),
+            "playedToday": today.isoformat() in profile_days,
+            "totalDays": len(profile_days),
         }

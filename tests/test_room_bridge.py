@@ -52,6 +52,19 @@ class RoomBridgeTests(unittest.TestCase):
         self.assertNotEqual(request["nonce"], next_request["nonce"])
         self.assertFalse((self.folder / ".blockharbor-room/status.json").exists())
 
+    def test_paused_development_retires_only_owned_activation_after_update(self):
+        self.prepare()
+        activation = self.folder / ".blockharbor-room/request.json"
+        self.assertTrue(activation.is_file())
+        identity = bridge.product.make_identity("development", "a" * 40)
+        with patch.object(bridge.product, "_identity", identity):
+            self.assertFalse(bridge.prepare(self.folder, "1.20.1", "fabric"))
+            self.assertFalse(activation.exists())
+            self.assertTrue(bridge.installed(self.folder))
+            activation.write_bytes(b"unrelated")
+            self.assertFalse(bridge.prepare(self.folder, "1.20.1", "fabric"))
+            self.assertEqual(activation.read_bytes(), b"unrelated")
+
     def test_current_game_and_current_nonce_required_for_live_status(self):
         request = self.prepare()
         self.sample(request)

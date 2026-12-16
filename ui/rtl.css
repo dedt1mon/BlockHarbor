@@ -1,9 +1,9 @@
 /* Language-specific type and direction. The document's dir is set by i18n.js. */
 :root:lang(ja) {
-  font-family: "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", sans-serif;
+  --interface-fonts: "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", sans-serif;
 }
 :root:lang(ar) {
-  font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", Arial, sans-serif;
+  --interface-fonts: "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", Arial, sans-serif;
 }
 
 /* Platform caption buttons and coordinate-based color controls retain LTR order. */
@@ -29,13 +29,19 @@ html[dir="rtl"] :is(code, pre, .report-text, .build-import-file-path,
 }
 /* User-provided names choose their own paragraph direction without changing data. */
 html[dir="rtl"] :is(.build-name strong, .build-description, .file-row strong,
-  .catalog-result strong, .batch-item-title, #topUser, #buildName,
+  .catalog-result strong, #topUser, #buildName,
   input[name="copyName"]) {
   unicode-bidi: plaintext;
 }
 html[dir="rtl"] #interfaceLanguage option {
   unicode-bidi: plaintext;
 }
+/* Version IDs such as 26.4-snapshot-10 always read left to right. */
+html[dir="rtl"] :is(#version, [data-pack-filter="version"]),
+html[dir="rtl"] :is(#version, [data-pack-filter="version"]) option {
+  direction: ltr;
+}
+html[dir="rtl"] #version option::after { direction: rtl; }
 
 html[dir="rtl"] aside {
   border-right: 0;
@@ -142,10 +148,6 @@ html[dir="rtl"] .notification-arrival {
   left: calc(100% + 10px);
   transform-origin: left center;
 }
-html[dir="rtl"] .batch-items {
-  padding-left: var(--space-2);
-  padding-right: 0;
-}
 @media (max-width: 1100px) {
   html[dir="rtl"] :is(.datapack-row-actions, .datapack-heading > .actions) {
     margin-left: 0;
@@ -162,8 +164,5 @@ html[dir="rtl"] .batch-items {
 }
 @media (max-width: 600px) {
   html[dir="rtl"] .datapack-heading > .actions { margin-right: 0; }
-}
-@media (max-width: 540px) {
-  html[dir="rtl"] .batch-item > .btn { margin-left: 0; margin-right: auto; }
 }
 :root[dir="rtl"] i.directional-icon { transform: scaleX(-1); }

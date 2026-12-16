@@ -32,7 +32,7 @@ jobs:
   tests:
     if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - name: Checkout exact release sources
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -50,7 +50,7 @@ jobs:
       - name: Set up Go for the packaged executable and window policy
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Set up the pinned JDK for owned bridge source verification
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -259,8 +259,14 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
+
+      - name: Set up the pinned JDK for Windows Java 21 regression tests
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+100000002.0.LTS'
 
       - name: Verify native cleanup, protected keys and Windows path aliases
         shell: pwsh
@@ -355,7 +361,7 @@ jobs:
       - name: Build portable Windows x64 launcher
         shell: pwsh
         run: |
-          python tools/build_windows.py --output "$env:RUNNER_TEMP\blockharbor-portable"
+          python tools/build_windows.py --profile stable --build-id "$env:GITHUB_SHA" --output "$env:RUNNER_TEMP\blockharbor-portable"
           if ($LASTEXITCODE -ne 0) { throw "Portable Windows build failed" }
 
       - name: Upload the exact unsigned portable for SignPath
@@ -485,6 +491,22 @@ jobs:
             "$hash  $name"
           }
           [System.IO.File]::WriteAllLines((Join-Path $release "SHA256SUMS.txt"), $sums, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Verify 2.7.14 migration, rollback and the exact stable 3.0.0 package
+        if: env.RELEASE_VERSION == '3.0.0'
+        shell: pwsh
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "blockharbor-release"
+          $verified = Join-Path $env:RUNNER_TEMP "blockharbor-m7"
+          New-Item -ItemType Directory -Path $verified | Out-Null
+          $setup = Join-Path $verified "BlockHarbor-Setup-3.0.0.exe"
+          $portable = Join-Path $verified "BlockHarbor.exe"
+          Copy-Item (Join-Path $release "BlockHarbor-Setup-3.0.0.exe") $setup
+          Copy-Item (Join-Path $release "BlockHarbor.exe") $portable
+          python -u tools/smoke_windows_m7_upgrade.py --setup $setup --portable $portable --version $env:RELEASE_VERSION --build-id $env:GITHUB_SHA --stable-setup (Join-Path $env:RUNNER_TEMP "previous-2.7.14-Setup.exe") --download-stable-setup --output artifacts/windows-release-smoke/migration.json
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade from 2.7.14 or rollback failed" }
+          python -u tools/verify_m7_release_candidate.py --directory $verified --version $env:RELEASE_VERSION --build-id $env:GITHUB_SHA --migration-report artifacts/windows-release-smoke/migration.json --output artifacts/windows-release-smoke/candidate.json
+          if ($LASTEXITCODE -ne 0) { throw "Stable package or updater verification failed" }
 
       - name: Verify Windows setup, multiple launches and old ZIP recovery with NeoForge origins blocked
         shell: pwsh

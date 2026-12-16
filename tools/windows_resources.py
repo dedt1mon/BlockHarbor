@@ -10,6 +10,11 @@ import ast
 import struct
 from pathlib import Path
 
+try:
+    from .product_identity import get_profile
+except ImportError:
+    from product_identity import get_profile
+
 def _application_version():
     source = Path(__file__).resolve().parents[1] / "launcher" / "version.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -38,19 +43,21 @@ def _block(key, value=b"", children=(), *, text=True):
     return struct.pack("<HHH", len(body), count, int(text)) + body[6:]
 
 
-def version_resource():
+def version_resource(*, profile=None, build_id=""):
+    profile = profile or get_profile("stable")
     major, minor, patch, revision = VERSION
     high, low = (major << 16) | minor, (patch << 16) | revision
     fixed = struct.pack(
         "<13I", 0xFEEF04BD, 0x10000, high, low, high, low, 0x3F, 0, 0x40004, 1, 0, 0, 0
     )
     values = {
-        "FileDescription": "BlockHarbor",
+        "FileDescription": profile.display_name,
         "FileVersion": ".".join(map(str, VERSION)),
         "InternalName": "BlockHarbor",
         "OriginalFilename": "BlockHarbor.exe",
-        "ProductName": "BlockHarbor",
-        "ProductVersion": ".".join(map(str, VERSION[:3])),
+        "ProductName": profile.display_name,
+        "ProductVersion": (".".join(map(str, VERSION[:3]))
+                           + (" Development " + build_id[:12] if profile.development else "")),
     }
     strings = [_block(k, (v + "\0").encode("utf-16le")) for k, v in values.items()]
     translations = _block("Translation", struct.pack("<HH", 0x409, 1200), text=False)
@@ -121,14 +128,15 @@ def _resource_section(resources):
     return bytes(section), relocations
 
 
-def write_object(icon, destination):
+def write_object(icon, destination, *, profile=None, build_id=""):
+    profile = profile or get_profile("stable")
     resources = icon_resources(icon)
-    resources[(16, 1, 0x409)] = version_resource()
+    resources[(16, 1, 0x409)] = version_resource(profile=profile, build_id=build_id)
     version = ".".join(map(str, VERSION))
     resources[(24, 1, 0)] = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity name="BlockHarbor" version="{version}" processorArchitecture="amd64" type="win32"/>
-  <description>BlockHarbor</description>
+  <assemblyIdentity name="{profile.data_directory}" version="{version}" processorArchitecture="amd64" type="win32"/>
+  <description>{profile.display_name}</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
   </trustInfo>

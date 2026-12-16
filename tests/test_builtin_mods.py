@@ -123,19 +123,19 @@ class BuiltinModsTests(unittest.TestCase):
     def test_disabled_csl_is_not_reenabled(self):
         disabled = self.write_asset("customskinloader", "my-csl.jar.disabled")
         before = disabled.read_bytes()
-        with self.assertRaisesRegex(skins.SkinError, "отключён"):
-            self.prepare()
+        self.assertTrue(self.prepare()["prepared"])
         self.assertEqual(disabled.read_bytes(), before)
-        self.assertEqual(list(self.mods.glob("*.jar")), [])
-        self.download.assert_not_called()
+        self.assertFalse((self.mods / "customskinloader.jar").exists())
+        self.assertTrue((self.mods / "quickskin.jar").exists())
+        self.assertNotIn(self.assets["customskinloader"], [call.args[0] for call in self.download.call_args_list])
 
     def test_disabled_wardrobe_dependency_is_not_reenabled(self):
         disabled = self.write_asset("architectury", "my-api.jar.disabled")
-        with self.assertRaisesRegex(skins.SkinError, "отключён"):
-            self.prepare()
+        self.assertTrue(self.prepare()["prepared"])
         self.assertTrue(disabled.is_file())
         self.assertFalse((self.mods / "quickskin.jar").exists())
         self.assertFalse((self.mods / "architectury.jar").exists())
+        self.download.assert_called_once_with(self.assets["customskinloader"])
 
     def test_incompatible_planned_loader_cannot_publish_quickskin(self):
         self.select_pin.return_value = "21.0.90"

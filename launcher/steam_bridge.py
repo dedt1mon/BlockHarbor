@@ -297,7 +297,13 @@ class HostBridge(_Bridge):
         super().__init__(nonce or secrets.token_bytes(32), send, **kwargs)
         self._port, self._endpoint_valid = port, endpoint_valid
         self._grants, self._active_peers, self._open_times = {}, set(), {}
-        self._thread(self._watch_endpoint)
+        try:
+            self._thread(self._watch_endpoint)
+        except BaseException:
+            # The idle watcher already exists even when this constructor has
+            # not returned an object to its owning coordinator yet.
+            self.close()
+            raise
 
     def _valid_endpoint(self):
         try:
@@ -376,15 +382,20 @@ class HostBridge(_Bridge):
 
 class GuestBridge(_Bridge):
     def __init__(self, host, nonce, send, **kwargs):
-        super().__init__(nonce, send, **kwargs)
         self.host = steam_id(host)
+        self._listener = None
+        super().__init__(nonce, send, **kwargs)
         self._next_stream = 1
-        self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._listener.bind(("127.0.0.1", 0))
-        self._listener.listen(MAX_PEER_STREAMS)
-        self._listener.settimeout(0.2)
-        self.address = self._listener.getsockname()
-        self._thread(self._accept)
+        try:
+            self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._listener.bind(("127.0.0.1", 0))
+            self._listener.listen(MAX_PEER_STREAMS)
+            self._listener.settimeout(0.2)
+            self.address = self._listener.getsockname()
+            self._thread(self._accept)
+        except BaseException:
+            self.close()
+            raise
 
     def _open(self, peer, number, sequence):
         raise ProtocolError("A guest cannot expose a listening game endpoint")
@@ -416,5 +427,13 @@ class GuestBridge(_Bridge):
                 sock.close()
 
     def close(self, reason="closed"):
-        self._listener.close()
+        # Closing a descriptor from another thread can leave its blocked
+        # accept() holding the listening socket until the timeout on POSIX.
+        # Shutdown wakes that waiter before releasing the descriptor.
+        if self._listener is not None:
+            try:
+                self._listener.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self._listener.close()
         super().close(reason)

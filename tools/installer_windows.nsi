@@ -12,8 +12,7 @@ ManifestDPIAware true
 !include "nsDialogs.nsh"
 !include "FileFunc.nsh"
 
-!define APP_REG "Software\BlockHarbor"
-!define UNINSTALL_REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockHarbor"
+; Product identity defines are generated from the fixed build profile.
 
 ; Only build_installer.py --diagnostic-failure-codes opts an audit build in.
 ; Ordinary builds emit exactly the historical exit 2 at every failure guard.
@@ -31,9 +30,9 @@ ManifestDPIAware true
     !endif
 !macroend
 
-Name "BlockHarbor"
+Name "${PRODUCT_NAME}"
 OutFile "${OUT_FILE}"
-InstallDir "$LOCALAPPDATA\Programs\BlockHarbor"
+InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_DIRECTORY}"
 InstallDirRegKey HKCU "${APP_REG}" "InstallLocation"
 BrandingText " "
 SetFont "Segoe UI" 9
@@ -74,11 +73,17 @@ Var ThemeMessageProc
 Var ThemeLanguageProc
 Var ThemeWaitProc
 Var ThemeCloseProc
+!ifndef BH_FIXED_SHARED_SKINS
 Var PrivacySkinDisabled
+!endif
 Var PrivacyUpdatesDisabled
+!ifndef BH_FIXED_SHARED_SKINS
 Var PrivacySkinInitial
+!endif
 Var PrivacyUpdatesInitial
+!ifndef BH_FIXED_SHARED_SKINS
 Var PrivacySkinCheckbox
+!endif
 Var PrivacyUpdatesCheckbox
 Var PrivacySkinOverride
 Var PrivacyUpdatesOverride
@@ -264,7 +269,7 @@ FunctionEnd
 
 !macro SetupLock PREFIX
 Function ${PREFIX}AcquireSetupLock
-    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\BlockHarbor.Installer") p .r0 ?e'
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "${PRODUCT_INSTALLER_MUTEX}") p .r0 ?e'
     Pop $1
     StrCpy $SetupMutex $0
     ${If} $0 == 0
@@ -279,28 +284,100 @@ FunctionEnd
 !insertmacro SetupLock ""
 !insertmacro SetupLock "un."
 
+; A distinct registry key alone does not protect a user-selected /D path.
+; This fixed-product helper is read-only in this mode. It rejects overlap with
+; the other product's install/data roots and classifies an existing portable.
+!macro RequireOwnInstallTarget PREFIX
+Function ${PREFIX}RequireOwnInstallTarget
+    ClearErrors
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    ${If} ${Errors}
+    ${OrIf} $PLUGINSDIR == ""
+        Goto target_refused
+    ${EndIf}
+    File /oname=BlockHarborDataCleanup.exe "${CLEANUP_EXE}"
+    ${If} ${Errors}
+        Goto target_refused
+    ${EndIf}
+    ExecWait '"$PLUGINSDIR\BlockHarborDataCleanup.exe" --check-install-target --install-dir "$INSTDIR"' $0
+    ${If} ${Errors}
+    ${OrIf} $0 != 0
+        Goto target_refused
+    ${EndIf}
+    Return
+    target_refused:
+    !insertmacro BHMessageBox MB_OK|MB_ICONSTOP "$(BH_InstallTargetError)" "/SD IDOK"
+    !insertmacro BHFailureExit ${BH_FAILURE_INSTALL_TARGET}
+    Abort
+FunctionEnd
+!macroend
+!insertmacro RequireOwnInstallTarget ""
+!insertmacro RequireOwnInstallTarget "un."
+
+!ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+Var BusyDiagnosticGuard
+Var BusyDiagnosticError
+!endif
+
+; Audit builds preserve the native error at the actual failing API call.
+; Ordinary builds expand to the historical System::Call unchanged.
+!macro BHBusySystemCall GUARD APICALL
+    !ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+        StrCpy $BusyDiagnosticGuard "${GUARD}"
+        System::Call '${APICALL} ?e'
+        Pop $BusyDiagnosticError
+    !else
+        System::Call '${APICALL}'
+    !endif
+!macroend
+
+; The smoke runner supplies an explicit stderr pipe. Emit only a fixed guard
+; name and uint32 error; no paths, process IDs, or runtime data are included.
+; stderr is borrowed: never close it or let a missing pipe change the guard.
+!macro BHBusyDiagnostic
+    !ifdef BLOCKHARBOR_DIAGNOSTIC_FAILURE_CODES
+        Push $0
+        Push $1
+        Push $4
+        Push $5
+        IntFmt $5 "%u" $BusyDiagnosticError
+        StrCpy $4 "BH_INSTALLER_GUARD/1|$BusyDiagnosticGuard|$5$\r$\n"
+        StrLen $5 $4
+        System::Call 'kernel32::GetStdHandle(i -12) p .r0'
+        IntPtrCmp $0 -1 diagnostic_done
+        IntPtrCmp $0 0 diagnostic_done
+        System::Call 'kernel32::WriteFile(p r0, m r4, i r5, *i .r1, p 0) i .r0'
+        diagnostic_done:
+        Pop $5
+        Pop $4
+        Pop $1
+        Pop $0
+    !endif
+!macroend
+
 !macro RequireClosed PREFIX
 Function ${PREFIX}RequireClosed
     retry:
     IfFileExists "$INSTDIR\BlockHarbor.exe" 0 check_sessions
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\BlockHarbor.exe", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+    !insertmacro BHBusySystemCall "launcher-open" 'kernel32::CreateFileW(w "$INSTDIR\BlockHarbor.exe", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
     ; INVALID_HANDLE_VALUE also denotes the current-process pseudo handle.
     ; CloseHandle can succeed on that value without an open file: check the
     ; pointer-sized CreateFile result before closing any real handle.
     IntPtrCmp $0 -1 busy
-    System::Call 'kernel32::CloseHandle(p r0) i .r1'
+    !insertmacro BHBusySystemCall "launcher-close" 'kernel32::CloseHandle(p r0) i .r1'
     StrCmp $1 0 busy
     check_sessions:
     !if "${PREFIX}" == ""
         ; Portable releases use the same data directory. Catch their live owner
         ; handles as well, so the finish page cannot launch a competing upgrade.
-        FindFirst $2 $3 "$LOCALAPPDATA\BlockHarbor\activation-*"
+        FindFirst $2 $3 "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\activation-*"
         loop:
         StrCmp $3 "" sessions_done
-        IfFileExists "$LOCALAPPDATA\BlockHarbor\$3\.session\owner.lock" 0 next_session
-        System::Call 'kernel32::CreateFileW(w "$LOCALAPPDATA\BlockHarbor\$3\.session\owner.lock", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
+        IfFileExists "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\$3\.session\owner.lock" 0 next_session
+        !insertmacro BHBusySystemCall "activation-open" 'kernel32::CreateFileW(w "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\$3\.session\owner.lock", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p .r0'
         IntPtrCmp $0 -1 session_busy
-        System::Call 'kernel32::CloseHandle(p r0) i .r1'
+        !insertmacro BHBusySystemCall "activation-close" 'kernel32::CloseHandle(p r0) i .r1'
         StrCmp $1 0 session_busy next_session
         session_busy:
         FindClose $2
@@ -313,6 +390,7 @@ Function ${PREFIX}RequireClosed
     !endif
     Return
     busy:
+    !insertmacro BHBusyDiagnostic
     !insertmacro BHMessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BH_LauncherBusy)" "/SD IDCANCEL IDRETRY retry"
     !insertmacro BHFailureExit ${BH_FAILURE_LAUNCHER_BUSY}
     Abort
@@ -414,7 +492,7 @@ Function ${PREFIX}LoadLanguage
             StrCpy $LANGUAGE $LanguageFallback
         ${EndIf}
     ${EndIf}
-    ReadINIStr $InterfaceLanguage "$LOCALAPPDATA\BlockHarbor\language-preferences.ini" "interface" "language"
+    ReadINIStr $InterfaceLanguage "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\language-preferences.ini" "interface" "language"
     Call ${PREFIX}LanguageCodeToID
     Call ${PREFIX}LanguageIDToCode
     ClearErrors
@@ -453,7 +531,7 @@ Function ChooseLanguage
     ${If} $ThemeModule != 0
         System::Call '::$ThemeLanguageProc(i 1)'
     ${EndIf}
-    LangDLL::LangDialog "BlockHarbor · Language" "$(BH_LanguagePrompt)" AF ${MUI_LANGDLL_LANGUAGES} "" 9 "Segoe UI"
+    LangDLL::LangDialog "${PRODUCT_NAME}" "$(BH_LanguagePrompt)" AF ${MUI_LANGDLL_LANGUAGES} "" 9 "Segoe UI"
     Pop $LANGUAGE
     ${If} $ThemeModule != 0
         System::Call '::$ThemeLanguageProc(i 0)'
@@ -482,8 +560,8 @@ Function SaveLanguageChoice
         Return
     ${EndIf}
     IfSilent language_saved
-    CreateDirectory "$LOCALAPPDATA\BlockHarbor"
-    GetTempFileName $LanguageTemp "$LOCALAPPDATA\BlockHarbor"
+    CreateDirectory "$LOCALAPPDATA\${PRODUCT_DIRECTORY}"
+    GetTempFileName $LanguageTemp "$LOCALAPPDATA\${PRODUCT_DIRECTORY}"
     FileOpen $0 "$LanguageTemp" w
     ${If} ${Errors}
         Goto language_save_failed
@@ -493,7 +571,7 @@ Function SaveLanguageChoice
     ${If} ${Errors}
         Goto language_save_failed
     ${EndIf}
-    System::Call 'kernel32::MoveFileExW(w "$LanguageTemp", w "$LOCALAPPDATA\BlockHarbor\installer-language.json", i 9) i .r0'
+    System::Call 'kernel32::MoveFileExW(w "$LanguageTemp", w "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\installer-language.json", i 9) i .r0'
     ${If} $0 == 0
         Goto language_save_failed
     ${EndIf}
@@ -527,21 +605,27 @@ Function .onInit
     Call ChooseLanguage
     Call AcquireSetupLock
     StrCpy $DesktopShortcut 1
+!ifndef BH_FIXED_SHARED_SKINS
     StrCpy $PrivacySkinDisabled 0
+!endif
     StrCpy $PrivacyUpdatesDisabled 0
     StrCpy $PrivacySkinOverride "null"
     StrCpy $PrivacyUpdatesOverride "null"
     ; A snapshot is written by the launcher after settings change. A legacy
     ; installation may not have one: untouched choices never overwrite its DB.
-    ReadINIStr $0 "$LOCALAPPDATA\BlockHarbor\privacy-preferences.ini" "privacy" "skinSharingEnabled"
+!ifndef BH_FIXED_SHARED_SKINS
+    ReadINIStr $0 "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\privacy-preferences.ini" "privacy" "skinSharingEnabled"
     ${If} $0 == "0"
         StrCpy $PrivacySkinDisabled 1
     ${EndIf}
-    ReadINIStr $0 "$LOCALAPPDATA\BlockHarbor\privacy-preferences.ini" "privacy" "autoUpdate"
+!endif
+    ReadINIStr $0 "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\privacy-preferences.ini" "privacy" "autoUpdate"
     ${If} $0 == "0"
         StrCpy $PrivacyUpdatesDisabled 1
     ${EndIf}
+!ifndef BH_FIXED_SHARED_SKINS
     StrCpy $PrivacySkinInitial $PrivacySkinDisabled
+!endif
     StrCpy $PrivacyUpdatesInitial $PrivacyUpdatesDisabled
     StrCpy $TaskbarPinHelp 0
     StrCpy $StartPinHelp 0
@@ -564,18 +648,27 @@ Function .onInit
 FunctionEnd
 
 Function PrivacyPage
+!ifndef BH_FIXED_SHARED_SKINS
     !insertmacro MUI_HEADER_TEXT "$(BH_PrivacyTitle)" "$(BH_PrivacySubtitle)"
+!else
+    !insertmacro MUI_HEADER_TEXT "$(BH_PrivacyTitle)" "$(BH_DevelopmentPrivacySubtitle)"
+!endif
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
         Abort
     ${EndIf}
     nsDialogs::SetRTL $(^RTL)
+!ifndef BH_FIXED_SHARED_SKINS
     ${NSD_CreateLabel} 0 0 100% 68u "$(BH_PrivacyBody)"
     Pop $0
     ${NSD_CreateCheckbox} 0 75u 100% 20u "$(BH_DisableSkinSharing)"
     Pop $PrivacySkinCheckbox
     ${NSD_SetState} $PrivacySkinCheckbox $PrivacySkinDisabled
+!else
+    ${NSD_CreateLabel} 0 0 100% 98u "$(BH_DevelopmentPrivacyBody)"
+    Pop $0
+!endif
     ${NSD_CreateCheckbox} 0 100u 100% 20u "$(BH_DisableAutomaticUpdates)"
     Pop $PrivacyUpdatesCheckbox
     ${NSD_SetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
@@ -592,13 +685,17 @@ Function OpenPrivacyPolicy
 FunctionEnd
 
 Function PrivacyLeave
+!ifndef BH_FIXED_SHARED_SKINS
     ${NSD_GetState} $PrivacySkinCheckbox $PrivacySkinDisabled
+!endif
     ${NSD_GetState} $PrivacyUpdatesCheckbox $PrivacyUpdatesDisabled
     StrCpy $PrivacySkinOverride "null"
     StrCpy $PrivacyUpdatesOverride "null"
+!ifndef BH_FIXED_SHARED_SKINS
     ${If} $PrivacySkinDisabled != $PrivacySkinInitial
         IntOp $PrivacySkinOverride 1 - $PrivacySkinDisabled
     ${EndIf}
+!endif
     ${If} $PrivacyUpdatesDisabled != $PrivacyUpdatesInitial
         IntOp $PrivacyUpdatesOverride 1 - $PrivacyUpdatesDisabled
     ${EndIf}
@@ -617,8 +714,8 @@ Function SavePrivacyChoices
         Return
     ${EndIf}
     ClearErrors
-    CreateDirectory "$LOCALAPPDATA\BlockHarbor"
-    GetTempFileName $PrivacyTemp "$LOCALAPPDATA\BlockHarbor"
+    CreateDirectory "$LOCALAPPDATA\${PRODUCT_DIRECTORY}"
+    GetTempFileName $PrivacyTemp "$LOCALAPPDATA\${PRODUCT_DIRECTORY}"
     FileOpen $0 "$PrivacyTemp" w
     ${If} ${Errors}
         Goto privacy_choices_failed
@@ -628,7 +725,7 @@ Function SavePrivacyChoices
     ${If} ${Errors}
         Goto privacy_choices_failed
     ${EndIf}
-    System::Call 'kernel32::MoveFileExW(w "$PrivacyTemp", w "$LOCALAPPDATA\BlockHarbor\installer-privacy.json", i 9) i .r0'
+    System::Call 'kernel32::MoveFileExW(w "$PrivacyTemp", w "$LOCALAPPDATA\${PRODUCT_DIRECTORY}\installer-privacy.json", i 9) i .r0'
     ${If} $0 == 0
         Goto privacy_choices_failed
     ${EndIf}
@@ -716,9 +813,9 @@ FunctionEnd
 
 Function OpenInstalledShortcut
     Pop $0
-    IfFileExists "$SMPROGRAMS\BlockHarbor\BlockHarbor.lnk" 0 shortcut_missing
+    IfFileExists "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk" 0 shortcut_missing
     ClearErrors
-    ExecShell "open" "$WINDIR\explorer.exe" '/select,"$SMPROGRAMS\BlockHarbor\BlockHarbor.lnk"' SW_SHOWNORMAL
+    ExecShell "open" "$WINDIR\explorer.exe" '/select,"$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk"' SW_SHOWNORMAL
     ${IfNot} ${Errors}
         Return
     ${EndIf}
@@ -774,8 +871,9 @@ Function un.onUninstFailed
     done:
 FunctionEnd
 
-Section "BlockHarbor" SEC_APP
+Section "${PRODUCT_NAME}" SEC_APP
     SectionIn RO
+    Call RequireOwnInstallTarget
     Call RequireClosed
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
@@ -811,15 +909,15 @@ Section "BlockHarbor" SEC_APP
     ${If} $AutoUpdate != 1
         ReadRegDWORD $4 HKCU "${APP_REG}" "DesktopShortcut"
         ClearErrors
-        CreateDirectory "$SMPROGRAMS\BlockHarbor"
-        CreateShortcut "$SMPROGRAMS\BlockHarbor\BlockHarbor.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
+        CreateDirectory "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}"
+        CreateShortcut "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
         !insertmacro BHDeleteUninstallShortcuts
-        CreateShortcut "$SMPROGRAMS\BlockHarbor\$(BH_UninstallShortcut).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
+        CreateShortcut "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\$(BH_UninstallShortcut).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
         ${If} $DesktopShortcut == 1
-            CreateShortcut "$DESKTOP\BlockHarbor.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
+            CreateShortcut "$DESKTOP\${PRODUCT_SHORTCUT}.lnk" "$INSTDIR\BlockHarbor.exe" "" "$INSTDIR\BlockHarbor.exe" 0
         ${Else}
             ${If} $4 == 1
-                Delete "$DESKTOP\BlockHarbor.lnk"
+                Delete "$DESKTOP\${PRODUCT_SHORTCUT}.lnk"
             ${EndIf}
         ${EndIf}
         WriteRegDWORD HKCU "${APP_REG}" "DesktopShortcut" $DesktopShortcut
@@ -827,7 +925,7 @@ Section "BlockHarbor" SEC_APP
 
     WriteRegStr HKCU "${APP_REG}" "InstallLocation" "$INSTDIR"
     WriteRegDWORD HKCU "${APP_REG}" "UninstallWaitProtocol" 1
-    WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayName" "BlockHarbor"
+    WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayName" "${PRODUCT_NAME}"
     WriteRegStr HKCU "${UNINSTALL_REG}" "DisplayVersion" "${APP_VERSION}"
     WriteRegStr HKCU "${UNINSTALL_REG}" "Publisher" "BlockHarbor"
     WriteRegStr HKCU "${UNINSTALL_REG}" "InstallLocation" "$INSTDIR"
@@ -1027,6 +1125,7 @@ Section "Uninstall"
     IfSilent 0 preserve_selection
     StrCpy $RemoveData 0
     preserve_selection:
+    Call un.RequireOwnInstallTarget
     Call un.RequireClosed
     ${If} $RemoveData == 1
         Call un.RemoveLocalData
@@ -1044,11 +1143,11 @@ Section "Uninstall"
     ${If} $0 == $INSTDIR
         ReadRegDWORD $1 HKCU "${APP_REG}" "DesktopShortcut"
         ${If} $1 == 1
-            Delete "$DESKTOP\BlockHarbor.lnk"
+            Delete "$DESKTOP\${PRODUCT_SHORTCUT}.lnk"
         ${EndIf}
-        Delete "$SMPROGRAMS\BlockHarbor\BlockHarbor.lnk"
+        Delete "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk"
         !insertmacro BHDeleteUninstallShortcuts
-        RMDir "$SMPROGRAMS\BlockHarbor"
+        RMDir "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}"
         DeleteRegKey HKCU "${UNINSTALL_REG}"
         DeleteRegKey HKCU "${APP_REG}"
     ${EndIf}

@@ -472,16 +472,6 @@ REASONS = {
         "{file}：可能与 {other}（{id} {range}）不兼容。",
         "{file}: {other} ({id} {range}) と互換性がない可能性があります。",
         "{file}: قد يكون غير متوافق مع {other} ({id} {range})."),
-    "dependency-unverified": _translations(
-        "{file} requires {id} {range}. The file metadata does not confirm that its version meets this requirement.",
-        "{file} benötigt {id} {range}. Die Dateimetadaten bestätigen nicht, dass ihre Version diese Anforderung erfüllt.",
-        "{file} requiere {id} {range}. Los metadatos del archivo no confirman que su versión cumpla este requisito.",
-        "{file} nécessite {id} {range}. Les métadonnées du fichier ne confirment pas que sa version satisfait cette exigence.",
-        "{file} requer {id} {range}. Os metadados do arquivo não confirmam que sua versão atende a esse requisito.",
-        "{file} wymaga {id} {range}. Metadane pliku nie potwierdzają, że jego wersja spełnia to wymaganie.",
-        "{file} 需要 {id} {range}。文件元数据无法确认其版本满足此要求。",
-        "{file} には {id} {range} が必要です。ファイルのメタデータでは、そのバージョンがこの要件を満たすか確認できません。",
-        "يتطلب {file} التبعية {id} {range}. لا تؤكّد البيانات الوصفية للملف أن إصدارها يستوفي هذا المتطلب."),
     "missing-dependency": _translations(
         "{file} requires {id} {range}; no enabled mod with this ID was found.",
         "{file} benötigt {id} {range}; kein aktivierter Mod mit dieser ID wurde gefunden.",

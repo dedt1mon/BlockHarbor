@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCleanupLocaleKeepsPartialRemovalDistinct(t *testing.T) {
 	for _, locale := range []string{"ru", "en", "de", "es", "fr", "pt-BR", "pl", "zh-CN", "ja", "ar"} {
@@ -11,12 +14,15 @@ func TestCleanupLocaleKeepsPartialRemovalDistinct(t *testing.T) {
 		if messages.notStarted == "" || messages.partial == "" || messages.notStarted == messages.partial {
 			t.Fatalf("partial cleanup must not claim that no removal started: %s", locale)
 		}
-		if cleanupLanguage(locale) != messages {
+		selected := cleanupLanguage(locale)
+		if selected.details != messages.details || selected.notStarted != messages.notStarted ||
+			selected.title != strings.ReplaceAll(messages.title, "BlockHarbor", productDisplayName) ||
+			!strings.Contains(selected.title, productDisplayName) {
 			t.Fatalf("supported locale did not select its presentation: %s", locale)
 		}
 	}
 	for _, unknown := range []string{"", "../ru", "RU", "en\x00", "unsupported"} {
-		if cleanupLanguage(unknown) != cleanupTranslations["en"] {
+		if cleanupLanguage(unknown) != cleanupLanguage("en") {
 			t.Fatalf("unknown language must have a fixed fallback: %q", unknown)
 		}
 	}

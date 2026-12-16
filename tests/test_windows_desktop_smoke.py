@@ -402,6 +402,52 @@ class NativeSmokeHelpersTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     smoke.require_installer_rtl(broken)
 
+    def test_installer_buttons_use_the_whole_footer_and_share_rounding_pixels(self):
+        for dpi in (96, 120, 144, 192):
+            margin, gap = (round(value * dpi / 96) for value in (16, 10))
+            for ids in ((1,), (1, 2), (3, 1, 2), (2, 1, 3)):
+                with self.subTest(dpi=dpi, controls=ids):
+                    left = 103 + margin
+                    buttons = []
+                    for index, control_id in enumerate(ids):
+                        right = left + 150 + (index == 0)
+                        buttons.append({"id": control_id, "bounds": [left, 400, right, 430]})
+                        left = right + gap
+                    width = right + margin - 103
+                    smoke.require_installer_footer(buttons, 103, width, dpi)
+                    for extra_space in (-40, 40):
+                        with self.assertRaises(AssertionError):
+                            smoke.require_installer_footer(buttons, 103, width + extra_space, dpi)
+                    if len(ids) > 1:
+                        buttons[0]["bounds"][2] += gap
+                        with self.assertRaises(AssertionError):
+                            smoke.require_installer_footer(buttons, 103, width, dpi)
+
+    def test_language_picker_uses_full_width_and_localized_buttons_at_every_dpi(self):
+        for dpi in (96, 120, 144, 192):
+            margin, gap = (round(value * dpi / 96) for value in (16, 10))
+            left = 73 + margin
+            right = left + 301 + gap
+            for selected, ok, cancel in (("Русский", "ОК", "Отмена"), ("日本語", "OK", "キャンセル"),
+                                         ("العربية", "موافق", "إلغاء")):
+                with self.subTest(dpi=dpi, selected=selected):
+                    first, last = ("cancel", "ok") if selected == "العربية" else ("ok", "cancel")
+                    evidence = {"selected": selected, "clientLeft": 73, "clientWidth": right + margin - 73,
+                                "dpi": dpi, "field": [left, 300, right, 400 - gap],
+                                "ok": {"text": ok}, "cancel": {"text": cancel}}
+                    evidence[first]["bounds"] = [left, 400, left + 150, 432]
+                    evidence[last]["bounds"] = [right - 151, 400, right, 432]
+                    smoke.require_language_layout(evidence)
+                    for invalid in ([left + 30, 300, right, 380], [left, 300, right - 30, 380],
+                                    [left, 300, right, 408]):
+                        with self.assertRaises(AssertionError):
+                            smoke.require_language_layout({**evidence, "field": invalid})
+                    with self.assertRaises(AssertionError):
+                        smoke.require_language_layout({**evidence, "clientWidth": evidence["clientWidth"] + 40})
+                    evidence["cancel"]["text"] = "Cancel"
+                    with self.assertRaises(AssertionError):
+                        smoke.require_language_layout(evidence)
+
     def test_arabic_choice_gate_requires_the_visible_right_indicator_and_its_real_state(self):
         for dpi in (96, 144, 192):
             scale = dpi / 96
@@ -1214,6 +1260,218 @@ class FullUninstallFixtureSafetyTests(unittest.TestCase):
         self.assertIn("measurementUnavailable", result)
         native.user.DrawTextW.assert_not_called()
         self.assertEqual(native.user.ReleaseDC.call_count, 2)
+
+
+class NativePreviewRecoveryTests(unittest.TestCase):
+    welcome = "Welcome preview body"
+    directory = "Directory preview body"
+
+    def fixture(self):
+        native = NativeSmokeHelpersTests.click_native()
+        state = {"page": "welcome", "owner": 1234, "windows": [10], "body": 88,
+                 "bodyText": self.welcome, "button": 55, "nextEnabled": True,
+                 "ownerEnabled": True, "exit": None, "lostFocus": True,
+                 "persistent": False, "activations": 0, "inputs": 0}
+        native.windows = Mock(side_effect=lambda _process: list(state["windows"]))
+        native.control = Mock(side_effect=lambda window, text:
+            state["body"] if window == 10 and text == self.welcome and state["page"] == "welcome"
+            else 89 if window == 10 and text == self.directory and state["page"] == "directory" else None)
+        native.text = lambda handle, kind=False: (
+            "#32770" if handle == 10 else "Button" if handle == 55 else "Static"
+        ) if kind else state["bodyText"] if handle == 88 else "Next"
+        native.user.GetDlgItem = Mock(side_effect=lambda window, control: state["button"])
+        native.user.IsWindowEnabled.side_effect = lambda handle: state["nextEnabled"] if handle == 55 else state["ownerEnabled"]
+
+        def process_id(_handle, pointer):
+            ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD)).contents.value = state["owner"]
+            return 100
+
+        native.user.GetWindowThreadProcessId.side_effect = process_id
+        native.input_state.side_effect = lambda _window: {
+            "foregroundHwnd": native.user.GetForegroundWindow(),
+            "rootIsForeground": native.user.GetForegroundWindow() == 10,
+        }
+
+        def activate(_root):
+            state["activations"] += 1
+            native.user.GetForegroundWindow.return_value = 10
+            if state["activations"] > 1:
+                if "pageOnReactivation" in state:
+                    state["page"] = state["pageOnReactivation"]
+                state.update(state.get("afterReactivation", {}))
+            return True
+
+        native.user.SetForegroundWindow.side_effect = activate
+
+        def input_queued(*_args):
+            state["inputs"] += 1
+            if state["inputs"] == 1:
+                native.user.GetForegroundWindow.return_value = 99 if state["lostFocus"] else 10
+                state.update(state.get("afterFirstInput", {}))
+            elif state["persistent"]:
+                native.user.GetForegroundWindow.return_value = 99
+            else:
+                state["page"] = "directory"
+                state.update(state.get("afterRetryInput", {}))
+            return 3
+
+        native.user.SendInput.side_effect = input_queued
+        process = SimpleNamespace(pid=1234, poll=lambda: state["exit"])
+
+        def failed(_process, stage):
+            native.report.setdefault("failureDiagnostics", []).append({"stage": stage, "page": state["page"]})
+
+        native.failure = Mock(side_effect=failed)
+        waits = []
+
+        def wait(predicate, description, seconds=20):
+            waits.append(description)
+            found = predicate()
+            if found:
+                return found
+            if len(waits) == 1:
+                state.update(state.get("afterFirstTimeout", {}))
+                if "foregroundAfterTimeout" in state:
+                    native.user.GetForegroundWindow.return_value = state["foregroundAfterTimeout"]
+            raise TimeoutError(description)
+
+        timer = SimpleNamespace(wait=Mock(side_effect=wait))
+        return native, state, process, timer
+
+    def advance(self, native, process, timer):
+        return smoke.preview_welcome_next(native, process, timer, 10, self.welcome, self.directory, "fr")
+
+    def test_lost_focus_retries_one_real_click_and_keeps_the_first_failure_evidence(self):
+        native, _state, process, timer = self.fixture()
+        self.assertEqual(self.advance(native, process, timer), 10)
+        self.assertEqual(native.user.SendInput.call_count, 2)
+        self.assertEqual(timer.wait.call_count, 2)
+        for call in native.user.SendInput.call_args_list:
+            count, events, size = call.args
+            self.assertEqual((count, size), (3, ctypes.sizeof(smoke.Input)))
+            self.assertEqual([event.mi.dwFlags for event in events], [0xC001, 2, 4])
+        self.assertEqual(native.report["failureDiagnostics"], [
+            {"stage": "Waiting for native page: " + self.directory, "page": "welcome"}])
+        recovery = native.report["previewWelcomeRecoveries"][0]
+        self.assertTrue(recovery["firstDestinationTimedOut"])
+        self.assertTrue(recovery["retryInputSent"])
+        self.assertEqual(recovery["outcome"], "destination-after-retry")
+        self.assertEqual((recovery["sourcePage"], recovery["destinationPage"]), ("WelcomeBody", "DirectoryBody"))
+
+    def test_an_observed_destination_never_gets_an_extra_click(self):
+        for when in ("afterFirstInput", "afterFirstTimeout"):
+            with self.subTest(when=when):
+                native, state, process, timer = self.fixture()
+                state[when] = {"page": "directory"}
+                self.assertEqual(self.advance(native, process, timer), 10)
+                native.user.SendInput.assert_called_once()
+                self.assertEqual(timer.wait.call_count, 1)
+                if when == "afterFirstTimeout":
+                    recovery = native.report["previewWelcomeRecoveries"][0]
+                    self.assertFalse(recovery["retryInputSent"])
+                    self.assertEqual(recovery["outcome"], "destination-after-timeout")
+                else:
+                    self.assertNotIn("previewWelcomeRecoveries", native.report)
+
+    def test_recovery_requires_the_same_owned_enabled_welcome_and_both_focus_observations(self):
+        cases = {
+            "process-ended": {"afterFirstInput": {"exit": 0}},
+            "window-gone": {"afterFirstInput": {"windows": []}},
+            "window-replaced": {"afterFirstInput": {"windows": [11]}},
+            "owned-modal": {"afterFirstInput": {"windows": [10, 20]}},
+            "owner-replaced": {"afterFirstInput": {"owner": 4321}},
+            "owner-disabled": {"afterFirstInput": {"ownerEnabled": False}},
+            "source-page-changed": {"afterFirstInput": {"page": "privacy"}},
+            "source-control-replaced": {"afterFirstInput": {"body": 89}},
+            "source-caption-changed": {"afterFirstInput": {"bodyText": "Different welcome text"}},
+            "next-replaced": {"afterFirstInput": {"button": 66}},
+            "next-disabled": {"afterFirstInput": {"nextEnabled": False}},
+            "focused-timeout": {"lostFocus": False},
+            "unrecorded-focus-loss": {"lostFocus": False, "foregroundAfterTimeout": 99},
+            "focus-already-restored": {"foregroundAfterTimeout": 10},
+        }
+        for condition, values in cases.items():
+            with self.subTest(condition=condition):
+                native, state, process, timer = self.fixture()
+                state.update(values)
+                with self.assertRaises(TimeoutError):
+                    self.advance(native, process, timer)
+                native.user.SendInput.assert_called_once()
+                self.assertEqual(timer.wait.call_count, 1)
+                recovery = native.report["previewWelcomeRecoveries"][0]
+                self.assertFalse(recovery["retryInputSent"])
+                self.assertEqual(recovery["outcome"], "not-retried")
+
+    def test_delayed_first_click_during_reactivation_does_not_double_advance(self):
+        for reached in ("directory", "privacy"):
+            with self.subTest(reached=reached):
+                native, state, process, timer = self.fixture()
+                state["pageOnReactivation"] = reached
+                if reached == "directory":
+                    self.assertEqual(self.advance(native, process, timer), 10)
+                else:
+                    with self.assertRaises(TimeoutError):
+                        self.advance(native, process, timer)
+                native.user.SendInput.assert_called_once()
+                self.assertEqual(state["activations"], 2)
+                self.assertEqual(len(native.report["nativeClicks"]), 2)
+                self.assertNotIn("eventsInserted", native.report["nativeClicks"][1])
+                recovery = native.report["previewWelcomeRecoveries"][0]
+                self.assertFalse(recovery["retryInputSent"])
+                self.assertEqual(recovery["outcome"], "destination-before-retry-input" if reached == "directory"
+                                 else "source-changed-before-retry-input")
+
+    def test_directory_text_does_not_validate_a_dead_replaced_or_modal_dialog(self):
+        invalid = {
+            "process-ended": {"exit": 0},
+            "modal": {"windows": [10, 20], "ownerEnabled": False},
+            "replaced-owner": {"owner": 4321},
+            "replaced-window": {"windows": [11]},
+        }
+        for timing in ("afterFirstTimeout", "afterReactivation"):
+            for condition, changed in invalid.items():
+                with self.subTest(timing=timing, condition=condition):
+                    native, state, process, timer = self.fixture()
+                    state[timing] = {"page": "directory", **changed}
+                    # A replaced PID can be rejected by Native.click's own
+                    # ownership guard before the transition callback runs.
+                    with self.assertRaises((TimeoutError, AssertionError)):
+                        self.advance(native, process, timer)
+                    native.user.SendInput.assert_called_once()
+                    self.assertEqual(timer.wait.call_count, 1)
+                    recovery = native.report["previewWelcomeRecoveries"][0]
+                    self.assertFalse(recovery["retryInputSent"])
+                    self.assertNotIn(recovery["outcome"], {"destination-after-timeout",
+                                                         "destination-before-retry-input", "destination-after-retry"})
+
+    def test_a_second_timeout_still_fails_without_a_third_click(self):
+        native, state, process, timer = self.fixture()
+        state["persistent"] = True
+        with self.assertRaises(TimeoutError):
+            self.advance(native, process, timer)
+        self.assertEqual(native.user.SendInput.call_count, 2)
+        self.assertEqual(timer.wait.call_count, 2)
+        self.assertEqual(native.report["failureDiagnostics"][0]["page"], "welcome")
+        recovery = native.report["previewWelcomeRecoveries"][0]
+        self.assertTrue(recovery["retryInputSent"])
+        self.assertEqual(recovery["outcome"], "retry-destination-failed")
+
+    def test_retry_destination_is_revalidated_after_the_page_wait_succeeds(self):
+        for condition, changed in {
+            "process-ended": {"exit": 0},
+            "modal": {"windows": [10, 20], "ownerEnabled": False},
+            "replaced-owner": {"owner": 4321},
+        }.items():
+            with self.subTest(condition=condition):
+                native, state, process, timer = self.fixture()
+                state["afterRetryInput"] = changed
+                with self.assertRaisesRegex(AssertionError, "original live dialog"):
+                    self.advance(native, process, timer)
+                self.assertEqual(native.user.SendInput.call_count, 2)
+                self.assertEqual(timer.wait.call_count, 2)
+                recovery = native.report["previewWelcomeRecoveries"][0]
+                self.assertTrue(recovery["retryInputSent"])
+                self.assertEqual(recovery["outcome"], "retry-destination-failed")
 
 
 if __name__ == "__main__":

@@ -179,7 +179,7 @@ def build(args):
         for catalog in (PROJECT / "launcher").glob("*.json"):
             shutil.copy2(catalog, staged / "launcher" / catalog.name)
         shutil.copytree(PROJECT / "bundled", staged / "bundled",
-                        ignore=shutil.ignore_patterns("neoforge-21.1.267", "__pycache__"))
+                        ignore=shutil.ignore_patterns("neoforge-21.1.267", "steam-room", "__pycache__"))
         # Reuse the same size/hash-checked recovery artifacts as Windows.
         from prepare_neoforge_bundle import prepare
         prepare(cache, staged)

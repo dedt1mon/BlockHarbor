@@ -202,7 +202,7 @@ function setupCatalogFilters(catalog, profile, category, pause, search) {
     find(".catalog-dep-options").replaceChildren();
     find(".catalog-dep-status").textContent = "";
     const query = event.target.value.trim();
-    if (query) timer = setTimeout(() => suggest(query), 260);
+    if (query) timer = setTimeout(() => suggest(query), 150);
   });
   panel.addEventListener("change", (event) => {
     const input = event.target;

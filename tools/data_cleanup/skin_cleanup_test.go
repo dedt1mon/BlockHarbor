@@ -24,6 +24,7 @@ func TestSkinCredentialsKeepOriginAndNamespaceBoundaries(t *testing.T) {
 	good := testSkinCredential("ded_timon", key)
 	for _, record := range []skinCredential{
 		{Target: "OtherApp/"+good.Target, Kind: 1, Blob: good.Blob},
+		{Target: otherProductDirectory()+"/SharedSkin/v1/"+strings.TrimPrefix(good.Target, skinCredentialPrefix), Kind: 1, Blob: good.Blob},
 		{Target: good.Target+"/extra", Kind: 1, Blob: good.Blob},
 		{Target: strings.Replace(good.Target, "/v1/", "/v2/", 1), Kind: 1, Blob: good.Blob},
 		{Target: good.Target, Kind: 2, Blob: good.Blob},

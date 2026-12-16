@@ -103,6 +103,142 @@ class FixedMessageTests(unittest.TestCase):
             self.assertIs(system_messages.translate(source, locale), source)
         self.assertEqual(system_messages.translate("Операция не удалась.", "en"), "Operation failed.")
 
+    def test_local_snapshot_copy_status_and_results_have_all_translations(self):
+        messages = (
+            "Создаём отдельную сборку из сохранённых файлов…",
+            "Проверяем файлы новой сборки…",
+            "Отдельная сборка создана из сохранённых файлов.",
+            "Создание отдельной сборки отменено.",
+            "Найдено незавершённое создание сборки. Доступные действия — в разделе «Друзья».",
+            "Выбери актуальную незавершённую копию сборки.",
+            "Сборка уже создана. Её файлы сохранены.",
+            "Создание сборки отменено. Неполные данные сохранены; исходная сборка не изменена.",
+            "Незавершённая копия недоступна. Обнови список.",
+            "Файлы незавершённой копии изменились или недоступны. Они сохранены.",
+            "В другом окне BlockHarbor выполняется работа с копией сборки.",
+            "Создание сборки прервалось. Можно продолжить из сохранённых файлов.",
+            "Создание отменено. Осталось завершить уборку незавершённой копии.",
+            "Слишком много незавершённых копий. Сначала заверши или отмени предыдущие.",
+            "Продолжаем создание сборки из сохранённых файлов…",
+            "Убираем незавершённую копию сборки…",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    text = system_messages.translate(source, locale)
+                    if locale == "ru":
+                        self.assertEqual(text, source)
+                    else:
+                        self.assertNotEqual(text, source)
+                        self.assertTrue(text.strip())
+
+    def test_snapshot_preparation_status_and_results_have_all_translations(self):
+        messages = (
+            "Закреплённая версия поддерживается только для Fabric, Quilt, Forge и NeoForge.",
+            "Для подготовки нужна отдельная сборка с сохранённым составом запуска.",
+            "Сведения о копии изменились. Обнови список сборок и повтори подготовку.",
+            "Выбранные файлы копии отличаются от сохранённого состава. Подготовка остановлена; файлы сохранены.",
+            "Сохранённый состав или файлы копии недоступны для проверки.",
+            "Подготовка копии пока поддерживает Minecraft 1.21.1 и NeoForge 21.1.267.",
+            "Подготовка копии пока доступна на Windows x64.",
+            "Эта подготовка предназначена для встроенного запуска. Выбери локальный или прямой режим.",
+            "Сборка занята игрой или другой операцией. Дождись её завершения.",
+            "Можно подготовить Minecraft и точную версию загрузчика без запуска игры.",
+            "Установщик не подтвердил требуемую версию Minecraft и загрузчика. Копия сохранена.",
+            "Во время сохранения изменились сведения о сборке. Обе версии сохранены; подготовка не подтверждена.",
+            "Объём проверки копии превышает лимит. Подготовка не завершена.",
+            "Проверяем выбранные файлы копии…",
+            "Подготавливаем Minecraft без запуска игры…",
+            "Повторно проверяем выбранные файлы копии…",
+            "Подготовка Minecraft для копии доступна в development-сборке.",
+            "Для подготовки выбери актуальную копию сборки из снимка.",
+            "Minecraft подготовлен. Сборку можно запустить кнопкой «Играть».",
+            "Подготовка Minecraft отменена. Сборка и проверенный кэш сохранены.",
+            "Укажи точную операцию подготовки Minecraft.",
+            "Эта подготовка уже завершена или заменена новой операцией.",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    text = system_messages.translate(source, locale)
+                    self.assertLessEqual(len(text), 300)
+                    if locale == "ru":
+                        self.assertEqual(text, source)
+                    else:
+                        self.assertNotEqual(text, source)
+                        self.assertTrue(text.strip())
+
+
+    def test_candidate_recheck_statuses_and_errors_have_all_translations(self):
+        messages = (
+            "Выбери сборку из актуального результата поиска.",
+            "Проверяем выбранную местную сборку…",
+            "Файлы выбранной сборки изменились во время проверки. Повтори поиск.",
+            "Не удалось повторно проверить выбранную сборку. Повтори поиск.",
+            "Состав выбранной сборки изменился или отличается. Повтори поиск.",
+            "Совпадение выбранной сборки не подтверждено. Повтори поиск.",
+            "Выбор по результату поиска доступен в development-сборке.",
+            "Повторная проверка выбранной сборки завершена.",
+            "Проверка выбранной сборки отменена. Текущий выбор сохранён.",
+            "Укажи точную операцию проверки выбранной сборки.",
+            "Эта проверка уже завершена или заменена новой операцией.",
+            "Результат поиска устарел. Повтори поиск.",
+            "Сборка занята игрой или подготовкой. Повтори поиск после их завершения.",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    translated = system_messages.translate(source, locale)
+                    self.assertLessEqual(len(translated), 300)
+                    if locale == "ru":
+                        self.assertEqual(translated, source)
+                    else:
+                        self.assertNotEqual(translated, source)
+                        self.assertTrue(translated.strip())
+
+    def test_local_candidate_search_statuses_and_errors_have_all_translations(self):
+        messages = (
+            "Поиск по снимку доступен в development-сборке.",
+            "Для поиска выбери актуальный снимок игрового запуска.",
+            "Проверяем файлы местных сборок…",
+            "Проверка местных сборок завершена.",
+            "Поиск местных сборок отменён.",
+            "Некорректный запрос отмены поиска.",
+            "Этот поиск уже завершён или заменён новой операцией.",
+            "Объём проверки местных сборок превышает лимит. Поиск не завершён.",
+            "Слишком много местных сборок для одной проверки. Поиск не завершён.",
+            "Политика этого снимка пока не поддерживает поиск местных сборок.",
+            "Не удалось прочитать список местных сборок.",
+            "Не удалось подтвердить папку местных сборок.",
+            "Список сборок изменился во время проверки. Повтори поиск.",
+        )
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    translated = system_messages.translate(source, locale)
+                    if locale == "ru":
+                        self.assertEqual(translated, source)
+                    else:
+                        self.assertNotEqual(translated, source)
+                        self.assertTrue(translated)
+
+    def test_execution_library_statuses_have_all_translations(self):
+        messages = ("Подготавливаются отдельные библиотеки запуска…",
+                    "Этот способ запуска использует обычные библиотеки.",
+                    "Не удалось подтвердить наблюдатель мира этого запуска.",
+                    "Некорректный выбор наблюдения локального мира.",
+                    "Ревизия библиотек запуска: наблюдатель мира превышает лимит ревизии.",
+                    "Ревизия библиотек запуска: недостаточно места для наблюдателя мира.")
+        for source in messages:
+            for locale in localization.LANGUAGES:
+                with self.subTest(source=source, locale=locale):
+                    text = system_messages.translate(source, locale)
+                    if locale == "ru":
+                        self.assertEqual(text, source)
+                    else:
+                        self.assertNotEqual(text, source)
+                        self.assertTrue(text.strip())
+
     def test_reason_templates_are_complete_and_interpolation_never_interprets_parameters(self):
         opaque = 'Готово. {version} "<&>" [file.__class__] %s.jar'
         descriptor = {"key": "metadata-unreadable", "params": {"file": opaque}}

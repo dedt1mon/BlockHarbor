@@ -18,7 +18,7 @@ FIXTURE = r"""
   <div class="page-head"><div><h1>Настройки сборки с очень длинным названием</h1></div><div class="actions"><button class="btn">Каталог сборок</button><button class="btn main">Создать сборку</button></div></div>
   <div class="build-filter"><label class="search-field"><i>⌕</i><input class="field" id="buildSearch" aria-label="Поиск" placeholder="Найти сборку"></label><label class="inline-check"><input type="checkbox">Избранное</label></div>
   <div class="build-row active"><button class="build-pick"><span class="mini-icon">M</span><span class="build-name"><strong>Длинное_название_пользовательской_сборки</strong><small>Fabric</small></span><span class="meta">1.20.1</span></button><button class="btn build-favorite-toggle">★</button><button class="btn build-settings"><span>Настройки</span></button><button class="btn build-settings"><span>Выгрузить</span></button><button class="btn build-settings is-published"><span>Опубликовано</span></button></div>
-  <div class="tabs"><button class="on">Моды</button><button>Ресурс-паки</button><button>Миры и копии</button><button>Ошибки сборки</button></div>
+  <div class="tabs"><button class="on">Моды</button><button>Ресурс-паки</button><button>Датапаки</button><button>Ошибки сборки</button></div>
   <section class="panel stack">
     <div class="field-group"><label>Название<input id="name" class="field" value="Моя сборка"></label><label>Загрузчик<select class="field" id="loader"><option>Fabric</option></select></label></div>
     <label>Память<input class="field" type="number" value="4096"></label>
@@ -28,7 +28,16 @@ FIXTURE = r"""
     <div class="care-list"><div class="empty" id="empty">Пока нет установленных дополнений.</div></div>
     <div class="care-retention-fields"><label>Копий<input class="field" type="number" value="10"></label><label>Лимит, МБ<input class="field" type="number" value="256"></label><button class="btn">Сохранить</button></div>
     <div class="catalog-search"><input type="search" id="catalogSearch" class="field" aria-label="Поиск модов"><button class="btn">Поиск</button></div>
-    <div class="catalog-choice"><button class="catalog-result" aria-current="true"><span></span><span class="catalog-copy">Мод</span><span>1 МБ</span></button><button class="btn catalog-mark" aria-pressed="true">+</button></div>
+    <div class="catalog-choice" data-installed="false">
+      <div class="catalog-result" data-project="example"><span></span><div class="catalog-copy"><strong>Мод</strong></div></div>
+      <div class="catalog-row-actions">
+        <div class="catalog-split">
+          <button type="button" class="btn main" data-install-project="example">Установить</button>
+          <button type="button" class="btn main" data-versions="example" aria-expanded="false">⌄</button>
+        </div>
+        <button type="button" class="btn catalog-mark" data-mark="example" aria-pressed="true">+</button>
+      </div>
+    </div>
   </section>
   <section class="panel">
     <div class="pack-search"><input class="field" id="packSearch" type="search"><button class="btn">Найти</button></div>
@@ -39,6 +48,22 @@ FIXTURE = r"""
   <section class="panel updater-automatic"><label class="updater-auto-control"><span><strong>Автоматические обновления</strong><span>Проверка при запуске</span></span><input type="checkbox" checked></label><article class="transfer-row"><span class="transfer-icon">+</span><div class="transfer-info"><div class="transfer-title"><strong>очень-длинное-название-файла.jar</strong><span class="pill">Выполняется</span></div><progress value="50" max="100"></progress></div><div class="transfer-actions"><button class="btn">Отмена</button></div></article></section>
   <div class="gallery-grid"><figure class="gallery-card selected"><figcaption>Скриншот</figcaption></figure></div>
 </main>
+<dialog id="dialog">
+  <div class="dialog-top">
+    <h2 id="dialogTitle">Моды</h2>
+    <div id="dialogHeaderActions" class="dialog-header-actions">
+      <button type="button" class="btn main" data-install-selection aria-live="polite" aria-atomic="true">Установить выбранное (32)</button>
+    </div>
+    <button class="icon-button" id="dialogClose" aria-label="Закрыть">×</button>
+  </div>
+  <div id="dialogBody">
+  <div class="compatibility-report"></div>
+  <div class="dialog-actions"><button class="btn">Отмена</button><button class="btn main">Подтвердить установку</button></div>
+  <ul class="care-warnings"></ul>
+  <div class="actions"><button class="btn">Отмена</button><button class="btn">Всё равно продолжить</button></div>
+  <button class="btn main" id="installMissingMods">Установить моды</button>
+  </div>
+</dialog>
 <script>
 window.addEventListener("load", async () => {
 // Geometry reads flush layout; these assertions do not require a painted frame.
@@ -57,6 +82,9 @@ for (const selector of fields) {
 }
 check(equal(rect("#primary").height, 44), "primary button height");
 check(equal(rect(".catalog-mark").height, rect(".catalog-mark").width), "catalog + button is square");
+const install=rect("[data-install-project]"), versions=rect("[data-versions]"), mark=rect("[data-mark]");
+check(equal(install.right, versions.left) && equal(install.height, versions.height), "catalog install split is disconnected");
+check(mark.left >= versions.right && mark.right <= rect(".catalog-choice").right + 1, "catalog selection overlaps install or leaves row");
 const before=rect("#name"); q("#name").focus({preventScroll:true});
 // Reduced motion still gives CSS transitions a 0.01ms duration. getAnimations
 // flushes the focus style change; wait for its actual completion, not a timer.
@@ -76,11 +104,48 @@ for(const selector of [".field-group",".care-list",".pack-grid",".dialog-header-
   check(r.left>=p.left-1 && r.right<=p.right+1, selector+" outside main");
 }
 check(q("#communityPublishSubmit").form === q("#communityPublishForm"), "publish header button lost its form");
+const dialog = q("#dialog");
+dialog.showModal();
+for (const narrow of [false, true]) {
+  dialog.style.width = narrow ? "320px" : "";
+  await Promise.all(dialog.getAnimations().map(animation => animation.finished));
+  const content = q("#dialogBody");
+  if (content.scrollHeight <= content.clientHeight)
+    check(content.clientWidth === content.offsetWidth, "unused scrollbar gap in dependency dialog");
+  for (const row of dialog.querySelectorAll(".compatibility-report + .dialog-actions, .care-warnings + .actions")) {
+    const [a,b] = Array.from(row.children, c => c.getBoundingClientRect()), r = row.getBoundingClientRect();
+    check(equal(a.width,b.width) && equal(a.left,r.left) && equal(b.right,r.right), "dependency actions did not fill row");
+    check(narrow ? b.top > a.bottom && equal(b.left,r.left) : b.left > a.right && equal(a.height,b.height),
+          "dependency actions did not wrap or align");
+  }
+  const missing = q("#installMissingMods"), s = getComputedStyle(content);
+  check(equal(missing.offsetWidth, content.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)),
+        "incomplete dependency button width: " + missing.textContent);
+  // Multi-install now belongs to the header. Retry uses the single install
+  // action in the catalog row, checked above, including the version picker.
+  const batch = q("#dialogHeaderActions [data-install-selection]"), action = batch.getBoundingClientRect();
+  const header = q(".dialog-top"), close = rect("#dialogClose");
+  check(action.width > 0 && action.left >= rect("#dialogTitle").right && action.right < close.left,
+        "batch action must fit between the title and close");
+  check(close.right <= dialog.getBoundingClientRect().right && header.scrollWidth <= header.clientWidth + 1,
+        "batch header is clipped");
+  check(batch.scrollWidth <= batch.clientWidth + 1 && batch.scrollHeight <= batch.clientHeight + 1,
+        "batch button text is clipped");
+}
+dialog.close();
 document.body.dataset.layoutResult=errors.length ? "FAIL" : "PASS";
 document.body.dataset.layoutErrors=errors.join("; ");
 }, {once:true});
 </script>
 """
+
+
+def production_styles():
+    """Load the exact stylesheet cascade used by the application."""
+    index = (UI / "index.html").read_text(encoding="utf-8")
+    names = re.findall(r'<link rel="stylesheet" href="/([^"]+)"', index)
+    assert len(names) >= 5
+    return "\n".join((UI / name).read_text(encoding="utf-8") for name in names)
 
 
 def main():
@@ -89,10 +154,7 @@ def main():
     browser_path = next((p for name in ("google-chrome", "chromium", "chromium-browser") if (p := shutil.which(name))), None)
     if not browser_path:
         raise RuntimeError("Chromium is required for the layout smoke test")
-    index = (UI / "index.html").read_text(encoding="utf-8")
-    names = re.findall(r'<link rel="stylesheet" href="/([^"]+)"', index)
-    assert len(names) >= 5
-    css = "\n".join((UI / name).read_text(encoding="utf-8") for name in names)
+    css = production_styles()
     html = '<!doctype html><html lang="ru"><meta charset="utf-8"><style>' + css + '</style><body class="reduced-motion">' + FIXTURE + '</body></html>'
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=browser_path, headless=True,

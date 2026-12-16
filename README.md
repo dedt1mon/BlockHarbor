@@ -1,8 +1,14 @@
-# BlockHarbor 2.7.14
+# BlockHarbor 3.0.0
 
 Лаунчер Minecraft Java Edition для Windows 11 x64 с установщиком и собственной иконкой зелёного куба. В одном окне можно выбрать сборку, настроить персонажа и запустить Minecraft. Авторский e4steam и совместимые компоненты скинов автоматически подготавливаются для поддержанных сборок. Исходный код входит в комплект. В BlockHarbor нет рекламных блоков, аналитических SDK и платных функций.
 
-**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v2.7.14/BlockHarbor-Setup-2.7.14.exe)** · [Все файлы 2.7.14](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.14) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+**[Windows — установщик](https://github.com/dedt1mon/BlockHarbor/releases/download/v3.0.0/BlockHarbor-Setup-3.0.0.exe)** · [Все файлы 3.0.0](https://github.com/dedt1mon/BlockHarbor/releases/tag/v3.0.0) · [Изменения версий](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/dedt1mon/BlockHarbor/issues)
+
+## Что изменилось в 3.0.0
+
+Приглашения в мир через Steam доступны из игры. Выбор скина поддерживает Classic и Slim, включая пересчёт текстуры для старых версий. Сборки можно готовить параллельно, а ход установки сворачивать внизу окна.
+
+[Описание выпуска 3.0.0](docs/releases/v3.0.0.md) · [Конфиденциальность](PRIVACY.md)
 
 ## Что изменилось в 2.7.14
 
@@ -197,7 +203,7 @@ Steam Deck Desktop Mode, Gaming Mode, Intel Mac и работа друзей н�
 
 ## Установка и первый запуск
 
-1. Скачай **BlockHarbor-Setup-2.7.14.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v2.7.14) и открой двойным щелчком. В мастере установки можно выбрать язык интерфейса.
+1. Скачай **BlockHarbor-Setup-3.0.0.exe** из [релиза](https://github.com/dedt1mon/BlockHarbor/releases/tag/v3.0.0) и открой двойным щелчком. В мастере установки можно выбрать язык интерфейса.
 2. Выбери папку приложения. По умолчанию используется `%LOCALAPPDATA%\Programs\BlockHarbor` для текущего пользователя Windows.
 3. Отметь **Создать ярлык на рабочем столе**, если он нужен. Установщик также добавит BlockHarbor в список приложений меню **Пуск**. Можно отдельно выбрать помощь с закреплением на панели задач и на начальном экране. После установки мастер покажет инструкции и предложит открыть установленный ярлык в Проводнике; само закрепление подтверждается через меню Windows.
 4. Заверши установку и открой BlockHarbor через ярлык. Встроенный пакет включает Python, библиотеки и интерфейс. Первая распаковка выполняется без консоли; после открытия интерфейса результат подготовки сохраняется в истории уведомлений. До распаковки встроенной среды интерфейс ещё не запущен.
@@ -368,10 +374,10 @@ py -3.13 -m venv .venv
 
 ```powershell
 py -3.13 tools/build_windows.py --output ..\BlockHarbor-Windows-x64
-py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-2.7.9.exe --version 2.7.9 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
+py -3.13 tools/build_installer.py --launcher ..\BlockHarbor-Windows-x64\BlockHarbor.exe --output ..\BlockHarbor-Setup-3.0.0.exe --version 3.0.0 --cc C:\msys64\clang64\bin\clang.exe --project-url https://github.com/dedt1mon/BlockHarbor
 ```
 
-Для релиза также создай манифест совместимости: `py -3.13 tools/release_update_manifest.py --version 2.7.9 --installer ..\BlockHarbor-Setup-2.7.9.exe --output ..\BlockHarbor-update.json`. Опубликуй его вместе с установщиком и `SHA256SUMS.txt`.
+Для локальной подготовки кандидата: `py -3.13 tools/release_update_manifest.py --version 3.0.0 --installer ..\BlockHarbor-Setup-3.0.0.exe --output ..\BlockHarbor-update.json --no-rollback`. CI M7 проверяет манифест и разрешает rollback только по отдельному native-отчёту. Публикация setup, манифеста и `SHA256SUMS.txt` выполняется штатным release workflow после приёмки M7.
 
 Если NSIS отсутствует в `PATH`, укажи компилятор явно через `--makensis "C:\Program Files (x86)\NSIS\makensis.exe"`. Для переносимого компилятора можно передать каталог данных NSIS через `--nsisdir`. Обе команды сборки принимают `--go` с путём к компилятору Go. Самостоятельный `BlockHarbor.exe` также запускается двойным щелчком и содержит тот же пакет приложения.
 

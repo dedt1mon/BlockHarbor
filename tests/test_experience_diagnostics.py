@@ -267,6 +267,9 @@ class ExperienceDiagnosticsTests(unittest.TestCase):
             self.assertNotIn(private, clean)
         for text in ('{"Authorization": "Bearer opaque-secret"}', "{'Authorization': 'Basic opaque-secret'}", r'{\"Authorization\": \"Bearer opaque-secret\"}'):
             self.assertNotIn("opaque-secret", redact(text))
+        for field in ("X-Api-Key", "accessToken", "refresh_token", "client_secret", "token"):
+            text = r'{\"' + field + r'\": \"opaque-secret\"}'
+            self.assertEqual(redact(text), text.replace("opaque-secret", "<hidden>"))
 
     def test_performance_preview_is_stale_safe_and_restore_reverses_it(self):
         care = BuildCare(self.store)
@@ -293,7 +296,7 @@ class ExperienceDiagnosticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.experience.handle("experiencePreferences", {"scale":500,"reducedMotion":False})
         self.experience.handle("experiencePreferences", {"scale":110,"reducedMotion":True})
-        self.assertEqual(self.experience.preferences(), {"theme":"dark","accent":"green","themeColor":"#101516","surfaceColor":None,"accentColor":"#c5f478","textColor":None,"scale":110,"reducedMotion":True,"checkUpdatesOnStart":True})
+        self.assertEqual(self.experience.preferences(), {"theme":"dark","accent":"green","themeColor":"#101516","surfaceColor":None,"accentColor":"#c5f478","textColor":None,"fontFamily":"","scale":110,"reducedMotion":True,"checkUpdatesOnStart":True})
         old = self.store.create("Old", "1.7.10", "forge")
         with self.assertRaises(ValueError):
             PerformanceProfiles(self.store).preview(old,"economy")

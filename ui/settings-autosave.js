@@ -1,7 +1,9 @@
 /* Settings belong to this window. Only edited fields enter each ordered write. */
 (() => {
   const fields = {mode: "mode", ram: "memory", clientId: "clientId",
-    steamAutoStart: "steamAutoStart", skinSharingEnabled: "skinSharingEnabled"};
+    privacySteam: "steamAutoStart", privacySkin: "skinSharingEnabled"};
+  const privacyFields = ["steamAutoStart", "skinSharingEnabled"];
+  const canEditPrivacy = () => state.buildProfile === "stable" && state.privacyControls === true;
   const draft = {}, versions = {}, badInput = {};
   let editRevision = 0, acknowledgedRevision = 0, saver = null, validation = {};
   let saveStatus = {state: "saved"};
@@ -11,8 +13,8 @@
   function values() {
     return {mode: state.mode || "local", clientId: state.clientId || "",
       memory: state.autoMemory ? "auto" : String(state.memory ?? "auto"),
-      steamAutoStart: state.steamAutoStart === true,
-      skinSharingEnabled: state.skinSharingEnabled !== false, ...draft};
+      ...(canEditPrivacy() ? {steamAutoStart: state.steamAutoStart === true,
+        skinSharingEnabled: state.skinSharingEnabled === true} : {}), ...draft};
   }
   function clientId(value) {
     let text = String(value).trim().replace(/^urn:uuid:/i, "");
@@ -22,7 +24,7 @@
     const raw = text.replaceAll("-", "").toLowerCase();
     return [raw.slice(0, 8), raw.slice(8, 12), raw.slice(12, 16), raw.slice(16, 20), raw.slice(20)].join("-");
   }
-  function pendingSnapshot() {
+  function pendingSnapshot(requireClient = false) {
     const current = values(), patch = {}, revisions = {};
     validation = {};
     const include = (name, value) => { patch[name] = value; revisions[name] = versions[name] || 0; };
@@ -36,8 +38,12 @@
     if (Object.hasOwn(draft, "mode") || Object.hasOwn(draft, "clientId")) {
       const client = clientId(current.clientId);
       if (current.mode === "direct" && !client) {
-        validation.clientId = client === null ? bhAppText("Client ID должен быть в формате UUID.")
-          : bhAppText("Введи Client ID для входа через собственное приложение Microsoft.");
+        // Opening the developer fields isn't a failed sign-in. Do not shift
+        // the form for an untouched empty ID, but require it before committing.
+        if (requireClient || Object.hasOwn(draft, "clientId")) {
+          validation.clientId = client === null ? bhAppText("Client ID должен быть в формате UUID.")
+            : bhAppText("Введи Client ID для входа через собственное приложение Microsoft.");
+        }
       } else {
         // A direct-mode transition and its ID are one atomic preferences edit.
         // An unfinished hidden ID must not block switching back to local/Prism.
@@ -46,7 +52,7 @@
         if (current.mode === "direct") { include("mode", "direct"); include("clientId", client); }
       }
     }
-    for (const name of ["steamAutoStart", "skinSharingEnabled"])
+    if (canEditPrivacy()) for (const name of privacyFields)
       if (Object.hasOwn(draft, name)) include(name, current[name]);
     return {values: patch, versions: revisions};
   }
@@ -88,6 +94,7 @@
     // Never apply a settings response as a full state/job snapshot.
     appliedAppSequence = ++appRequestSequence;
     state = {...state, ...acknowledged};
+    if ("mode" in acknowledged || "clientId" in acknowledged) updateTopUser();
   }
   function queue() {
     if (!saver) saver = window.AppearanceColors.createAutoSave({
@@ -114,9 +121,9 @@
   }
   function edit(control, immediate) {
     const name = fields[control.id];
-    if (!name) return;
-    const value = ["steamAutoStart", "skinSharingEnabled"].includes(name) ? control.checked
-      : name === "memory" ? (control.value || "auto") : control.value;
+    const privacy = privacyFields.includes(name);
+    if (!name || (privacy && !canEditPrivacy())) return;
+    const value = privacy ? control.checked : name === "memory" ? (control.value || "auto") : control.value;
     const invalid = control.validity?.badInput === true;
     if (values()[name] !== value || Boolean(badInput[name]) !== invalid) {
       draft[name] = value; versions[name] = ++editRevision; badInput[name] = invalid;
@@ -141,7 +148,7 @@
       if (saver) await Promise.race([saver.flush(), new Promise((_, reject) => {
         timeout = setTimeout(() => reject(Error(bhAppText("Не удалось сохранить настройки."))), 5000);
       })]);
-      pendingSnapshot();
+      pendingSnapshot(true);
       showStatus();
       if (Object.keys(validation).length || saveStatus.state !== "saved")
         throw Error(Object.values(validation)[0] || bhAppText("Не удалось сохранить настройки."));

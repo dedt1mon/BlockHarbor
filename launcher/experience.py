@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import build_errors, game_runs, game_wardrobe, lifecycle, skins
+from . import build_errors, game_runs, game_wardrobe, lifecycle, product, skins, ui_fonts
 from .diagnostics import redact
 from .file_exports import save_to_downloads
 from .modfiles import file_stamp
@@ -27,9 +27,16 @@ UI_THEMES = ("dark", "midnight", "violet", "light")
 THEME_COLORS = {"dark": "#101516", "midnight": "#0e1523", "violet": "#191420", "light": "#edf1f4"}
 ACCENT_COLORS = {"green": "#c5f478", "blue": "#9bcaff", "purple": "#c6afff", "orange": "#ffc285", "rose": "#ffabc5"}
 LIGHT_ACCENT_COLORS = {"green": "#36703c", "blue": "#235eae", "purple": "#7146af", "orange": "#965017", "rose": "#a43b66"}
-DEFAULT_APPEARANCE = {"uiTheme": "dark", "uiAccent": "green", "uiThemeColor": "#101516",
+# Optional overrides are sparse in the UI. An empty setting follows the
+# theme again, including after a future change to a base color.
+DETAIL_COLORS = ("mainBackground", "panel", "sidebar", "divider",
+                 "mainText", "secondaryText", "activeTab", "activeLabel",
+                 "button", "primaryButton", "deleteButton", "input",
+                 "toggle", "scrollbar", "progress", "highlight")
+DEFAULT_DETAILS = {"uiDetail:" + key: "" for key in DETAIL_COLORS}
+DEFAULT_APPEARANCE = {**DEFAULT_DETAILS, "uiTheme": "dark", "uiAccent": "green", "uiThemeColor": "#101516",
                       "uiSurfaceColor": "#192021", "uiAccentColor": "#c5f478", "uiTextColor": "#f1f3ec",
-                      "uiScale": "100", "reducedMotion": "0"}
+                      "uiScale": "100", "reducedMotion": "0", "uiFont": ""}
 CACHE_BUDGET = 256 * 1024 * 1024
 SCREENSHOT_LIMIT = 120
 SCREENSHOT_MAX_BYTES = 32 * 1024 * 1024
@@ -39,12 +46,14 @@ APPEARANCE_SESSION_TTL = 60 * 60
 
 
 class Experience:
-    READ_ACTIONS = {"experienceState", "experienceGallery", "experienceNotifications", "buildErrors"}
-    ACTIONS = READ_ACTIONS | {"experienceSaveBuild", "experienceFavorite", "experiencePreferences", "experienceResetPreferences", "experienceSaveSkin", "experienceUseSkin", "experienceDeleteSkin", "experienceClearNotifications", "experienceReadNotifications", "experienceNotify", "experienceShortcut", "experienceDownloadScreenshot", "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots", "experienceClearBuildErrors"}
+    READ_ACTIONS = {"experienceFonts", "experienceSkinReceipt", "experienceState", "experienceGallery", "experienceNotifications", "buildErrors"}
+    ACTIONS = READ_ACTIONS | {"experienceSaveBuild", "experienceFavorite", "experiencePreferences", "experienceResetPreferences", "experienceSaveSkin", "experienceUseSkin", "experienceDeleteSkin", "experienceClearNotifications", "experienceReadNotifications", "experienceNotify", "experienceShortcut", "experienceDownloadScreenshot", "experienceDeleteScreenshots", "experienceRestoreScreenshots", "experiencePurgeScreenshots", "experienceClearBuildErrors", "exportBuildErrors"}
     JOBS = set()
 
-    def __init__(self, store, *, running=None):
+    def __init__(self, store, *, running=None, coordinator=None, on_skin_choice=None):
         self.store = store
+        self._coordinator = coordinator
+        self._on_skin_choice = on_skin_choice
         self._running = running or (lambda _pid: False)
         self._appearance_lock = threading.RLock()
         self._appearance_sessions = {}
@@ -79,6 +88,7 @@ class Experience:
     def preferences(self):
         settings = self.store.settings()
         scale = settings.get("uiScale", "100")
+        family = settings.get("uiFont", "")
         theme, accent = settings.get("uiTheme", "dark"), settings.get("uiAccent", "green")
         theme = theme if theme in UI_THEMES else "dark"
         accent = accent if accent in COLORS else "green"
@@ -88,7 +98,10 @@ class Experience:
         accent_color = settings.get("uiAccentColor", "")
         surface_color = settings.get("uiSurfaceColor", "")
         text_color = settings.get("uiTextColor", "")
+        details = {key: value.lower() for key in DETAIL_COLORS
+                   if re.fullmatch(r"#[a-fA-F0-9]{6}", value := settings.get("uiDetail:" + key, ""))}
         return {"theme": theme, "accent": accent,
+                **({"detailColors": details} if details else {}),
                 "themeColor": theme_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", theme_color) else THEME_COLORS[theme],
                 "accentColor": accent_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", accent_color) else (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[accent],
                 # Null means the established derived palette of an older
@@ -96,18 +109,19 @@ class Experience:
                 "surfaceColor": surface_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", surface_color) else None,
                 "textColor": text_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", text_color) else None,
                 "scale": int(scale) if scale in ("85", "90", "100", "110", "120") else 100,
+                "fontFamily": family if ui_fonts.valid(family) else "",
                 "reducedMotion": settings.get("reducedMotion") == "1",
                 "checkUpdatesOnStart": settings.get("checkUpdatesOnStart", "1") == "1"}
 
     def state(self, pid=None):
         with self.store.connection() as db:
-            wardrobe = [dict(row) for row in db.execute("SELECT * FROM wardrobe ORDER BY created DESC LIMIT 80")]
+            wardrobe = [dict(row) for row in self.store.wardrobe_rows(db)]
         return {"details": self.metadata(), "preferences": self.preferences(), "wardrobe": wardrobe,
                 **self.notification_state()}
 
     def _wardrobe_entries(self):
         with self.store.connection() as db:
-            entries = [dict(row) for row in db.execute("SELECT * FROM wardrobe ORDER BY created DESC LIMIT 80")]
+            entries = [dict(row) for row in self.store.wardrobe_rows(db)]
         digest = self.store.get("skinDigest")
         current = {"digest": digest, "model": self.store.get("model", "classic")} if re.fullmatch(r"[a-f0-9]{64}", digest) else None
         return entries, current
@@ -142,6 +156,12 @@ class Experience:
         """Event hook: publish PNG choices to existing selectors, never install mods."""
         lifecycle.check()
         entries, current = self._wardrobe_entries()
+        # A run slot is allocated independently of a launcher slot. A second
+        # launcher can own slot zero and vice versa, even after a crash.
+        owners = {}
+        if self._coordinator:
+            owners = {(row["profile"], row["slot"]): row.get("session")
+                      for row in self._coordinator.active_runs()}
         results = []
         for profile in self.store.all():
             if not game_wardrobe.provider(profile["version"], profile["loader"]):
@@ -163,6 +183,12 @@ class Experience:
                 message = "Гардероб сохранён, но дополнительные окна сборки «" + profile["name"] + "» недоступны: " + str(error)
                 self.notify(message, "error", event_key="wardrobe-slots:" + profile["id"] + ":" + hashlib.sha256(message.encode()).hexdigest()[:16])
             for target in targets:
+                if self._coordinator:
+                    key = (profile["id"], target["slot"])
+                    if key in owners and owners[key] != self._coordinator.session:
+                        continue
+                    if key not in owners and self.store.player_slot != 1:
+                        continue
                 try:
                     result = game_wardrobe.sync(self.store.root, target["path"], profile["version"], profile["loader"],
                                                 entries, current=current, running=self._running(profile["id"]))
@@ -721,7 +747,26 @@ class Experience:
                 db.execute("UPDATE build_details SET cover='' WHERE profile=?", (pid,))
         return {"ok": True}
 
-    def _save_skin(self, p):
+    @staticmethod
+    def _wardrobe_id(value):
+        if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{32}", value):
+            raise ValueError("Некорректный запрос.")
+        return value
+
+    def _skin_receipt(self, p):
+        sid = self._wardrobe_id(p.get("saveId"))
+        with self.store.connection() as db:
+            row = self.store.wardrobe_rows(db, skin_id=sid).fetchone()
+        if not row or not re.fullmatch(r"[a-f0-9]{64}", row["digest"]):
+            return {"ok": False}
+        path = self.store.root / "skins" / (row["digest"] + ".png")
+        if (not path.is_file() or path.is_symlink() or path.stat().st_size > 1024 * 1024
+                or hashlib.sha256(path.read_bytes()).hexdigest() != row["digest"]):
+            return {"ok": False}
+        return {"ok": True, "saveId": sid, "name": row["name"]}
+
+    def _save_skin(self, p, *, defer_sync=False):
+        sid = self._wardrobe_id(p["saveId"]) if "saveId" in p else secrets.token_hex(16)
         name = p.get("name", "Мой скин")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
             raise ValueError("Название скина: от 1 до 60 символов.")
@@ -731,14 +776,22 @@ class Experience:
         digest = skins.save_texture(self.store.root, skins.normalized_skin(path))
         model = self.store.get("model", "classic")
         image = self._image(io.BytesIO(skins._encode_png(skins.skin_preview(path, model))), size=(192, 256))
-        sid = secrets.token_hex(16)
         with self.store.connection() as db:
-            if db.execute("SELECT count(*) FROM wardrobe").fetchone()[0] >= 80:
+            db.execute("BEGIN IMMEDIATE")
+            prior = self.store.wardrobe_rows(db, skin_id=sid).fetchone()
+            if prior:
+                if (prior["name"], prior["digest"], prior["model"]) != (name.strip(), digest, model):
+                    raise ValueError("Некорректный запрос.")
+                return {"ok": True, "saveId": sid, "name": name.strip(), "message": "Скин добавлен в гардероб."}
+            if len(self.store.wardrobe_rows(db).fetchall()) >= 80:
                 raise ValueError("В гардеробе уже 80 скинов. Удали ненужные и повтори.")
             db.execute("INSERT INTO wardrobe VALUES(?,?,?,?,?)", (sid, name.strip(), digest, model, time.time()))
-        self.store.set("wardrobePreview:" + sid, image)
-        self.sync_game_wardrobes()
-        return {"ok": True, "message": "Скин добавлен в гардероб."}
+            if self.store.player_slot != 1:
+                db.execute("INSERT INTO wardrobe_players VALUES (?,?)", (sid, self.store.player_slot))
+            db.execute("REPLACE INTO settings VALUES (?,?)", ("wardrobePreview:" + sid, image))
+        if not defer_sync:
+            self.sync_game_wardrobes()
+        return {"ok": True, "saveId": sid, "name": name.strip(), "message": "Скин добавлен в гардероб."}
 
     def shortcut(self, pid):
         profile = self.store.profile(pid)
@@ -747,8 +800,12 @@ class Experience:
             raise ValueError("Ярлык создаётся в установленном Windows-приложении BlockHarbor.")
         # Values are passed as environment variables, never interpolated into code.
         filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", profile["name"]).strip(" .")[:64] or "Сборка"
-        env = {**os.environ, "BH_SHORTCUT_TARGET": str(executable.resolve()), "BH_SHORTCUT_ARGS": subprocess.list2cmdline(["--profile", pid]), "BH_SHORTCUT_NAME": "BlockHarbor — " + filename + "-" + pid[:6] + ".lnk"}
-        script = "$ErrorActionPreference='Stop'; $desktop=[Environment]::GetFolderPath('DesktopDirectory'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop $env:BH_SHORTCUT_NAME)); $s.TargetPath=$env:BH_SHORTCUT_TARGET; $s.Arguments=$env:BH_SHORTCUT_ARGS; $s.WorkingDirectory=[IO.Path]::GetDirectoryName($env:BH_SHORTCUT_TARGET); $s.IconLocation=$env:BH_SHORTCUT_TARGET+',0'; $s.Description='Открыть сборку в BlockHarbor'; $s.Save()"
+        name = product.profile().display_name
+        env = {**os.environ, "BH_SHORTCUT_TARGET": str(executable.resolve()),
+               "BH_SHORTCUT_ARGS": subprocess.list2cmdline(["--data", str(self.store.root.resolve()), "--profile", pid]),
+               "BH_SHORTCUT_NAME": name + " — " + filename + "-" + pid[:6] + ".lnk",
+               "BH_SHORTCUT_DESCRIPTION": "Открыть сборку в " + name}
+        script = "$ErrorActionPreference='Stop'; $desktop=[Environment]::GetFolderPath('DesktopDirectory'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop $env:BH_SHORTCUT_NAME)); $s.TargetPath=$env:BH_SHORTCUT_TARGET; $s.Arguments=$env:BH_SHORTCUT_ARGS; $s.WorkingDirectory=[IO.Path]::GetDirectoryName($env:BH_SHORTCUT_TARGET); $s.IconLocation=$env:BH_SHORTCUT_TARGET+',0'; $s.Description=$env:BH_SHORTCUT_DESCRIPTION; $s.Save()"
         system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         subprocess.run([str(system), "-NoProfile", "-NonInteractive", "-Command", script], env=env, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         from .windows_identity import mark_desktop_shortcut
@@ -759,6 +816,11 @@ class Experience:
         if str(p.get("scale")) not in ("85", "90", "100", "110", "120") or type(p.get("reducedMotion")) is not bool:
             raise ValueError("Неизвестные настройки интерфейса.")
         values = {"uiScale": str(p["scale"]), "reducedMotion": "1" if p["reducedMotion"] else "0"}
+        if "fontFamily" in p:
+            family = p["fontFamily"]
+            if family != "" and (not ui_fonts.valid(family) or family not in ui_fonts.installed()):
+                raise ValueError("Неизвестные настройки оформления.")
+            values["uiFont"] = family
         # Older windows and the update preference control send only their
         # own fields. Keep the saved palette unless explicitly changed.
         for field, setting, choices in (("theme", "uiTheme", UI_THEMES), ("accent", "uiAccent", COLORS)):
@@ -777,6 +839,18 @@ class Experience:
                 if not isinstance(p[field], str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", p[field]):
                     raise ValueError("Укажи цвет в формате HEX: #RRGGBB.")
                 values[setting] = p[field].lower()
+        if "detailColors" in p:
+            details = p["detailColors"]
+            if not isinstance(details, dict) or any(
+                key not in DETAIL_COLORS or not isinstance(color, str)
+                or not re.fullmatch(r"#[a-fA-F0-9]{6}", color)
+                for key, color in details.items()
+            ):
+                raise ValueError("Неизвестные настройки оформления.")
+            # A present map replaces overrides in one transaction. Older
+            # clients omit it, so their saves preserve all individual colors.
+            values.update(DEFAULT_DETAILS)
+            values.update({"uiDetail:" + key: color.lower() for key, color in details.items()})
         if "checkUpdatesOnStart" in p:
             if type(p["checkUpdatesOnStart"]) is not bool:
                 raise ValueError("Неизвестный режим проверки обновлений.")
@@ -818,8 +892,15 @@ class Experience:
     def handle(self, action, p, status=lambda _: None):
         if action == "buildErrors":
             return build_errors.history(self.store, p["id"])
+        if action == "exportBuildErrors":
+            from . import error_report
+            return error_report.save(self.store, p.get("id"))
         if action == "experienceClearBuildErrors":
             return build_errors.clear(self.store, p["id"], p.get("throughId"))
+        if action == "experienceFonts":
+            return {"families": ui_fonts.installed()}
+        if action == "experienceSkinReceipt":
+            return self._skin_receipt(p)
         if action == "experienceState":
             data = self.state(p.get("id"))
             for skin in data["wardrobe"]:
@@ -865,18 +946,24 @@ class Experience:
             return self._save_skin(p)
         if action in ("experienceUseSkin", "experienceDeleteSkin"):
             with self.store.connection() as db:
-                skin = db.execute("SELECT * FROM wardrobe WHERE id=?", (p.get("skin"),)).fetchone()
+                sid = p.get("skin")
+                db.execute("BEGIN IMMEDIATE")
+                skin = self.store.wardrobe_rows(db, skin_id=sid).fetchone() if isinstance(sid, str) else None
                 if not skin:
                     raise ValueError("Скин не найден в гардеробе.")
                 if action == "experienceDeleteSkin":
                     db.execute("DELETE FROM wardrobe WHERE id=?", (skin["id"],))
+                    db.execute("DELETE FROM wardrobe_players WHERE skin=?", (skin["id"],))
                     db.execute("DELETE FROM settings WHERE key=?", ("wardrobePreview:" + skin["id"],))
                 else:
                     path = self.store.root / "skins" / (skin["digest"] + ".png")
                     skins.validate_skin(path)
-                    db.executemany("REPLACE INTO settings VALUES (?,?)", [("skinDigest", skin["digest"]), ("model", skin["model"])])
+                    db.executemany("REPLACE INTO settings VALUES (?,?)",
+                                   self.store.player_items({"skinDigest": skin["digest"], "model": skin["model"]}))
             if action == "experienceUseSkin" and hasattr(self.store, "remember"):
                 self.store.remember({"skinDigest": skin["digest"], "model": skin["model"]})
+            if action == "experienceUseSkin" and self._on_skin_choice:
+                self._on_skin_choice()
             self.sync_game_wardrobes()
             wardrobe = self.game_wardrobe_state()
             message = "Скин удалён из гардероба."

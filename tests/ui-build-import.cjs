@@ -232,7 +232,7 @@ test("completed import releases its token once without a review card or closing 
   assert.deepEqual(h.requests.filter(item => /\/(cancel|discard)$/.test(item.url))
     .map(item => ({url: item.url, body: JSON.parse(item.options.body)})),
     [{url: "/api/build-import/discard", body: {token: "token-one"}}]);
-  assert.deepEqual(h.notices, [["Сборка «Pinned pack» импортирована. Scanner unavailable"]]);
+  assert.deepEqual(h.notices, [["Сборка «Pinned pack» импортирована."]]);
   h.requests.at(-1).resolve({ok: true});
   await h.loaded(preview({token: "token-two", files: [{id: "manual", mode: "manual", required: true}]}));
   assert.equal(h.requests.filter(item => item.url.endsWith("/discard")).length, 1, "The next import released the completed token again");

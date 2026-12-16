@@ -701,7 +701,7 @@ class CommunityCatalog:
             raise ValueError("Каталог вернул другую сборку.")
         if _expired(listing):
             raise CatalogError(404, "Срок публикации истёк. Попроси автора опубликовать сборку снова.")
-        if not allow_without_steam and not e4steam.support(listing["minecraft"], listing["loader"]):
+        if not allow_without_steam and not e4steam.compatibility(listing["minecraft"], listing["loader"])["supported"]:
             raise ValueError("Подтверди установку этой сборки без встроенной игры через Steam.")
         result = (self._install_transferred(listing, from_mirror, status) if self.transfers is not None
                   else self._install_streamed(listing, from_mirror, status))

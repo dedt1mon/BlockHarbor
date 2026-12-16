@@ -114,11 +114,11 @@ def _quickskin_assets(version, loader):
 
 
 def _quickskin_files(instance, version="1.21.1", loader="neoforge", *, install=False,
-                     status=lambda _: None, loader_version=None, retire=None):
+                     status=lambda _: None, loader_version=None, retire=None, fetch=None):
     assets, bounds = _quickskin_assets(version, loader)
     return skin_components.ensure(instance, version, loader, assets, install=install, status=status,
                                   dependency_bounds=bounds, conflicts=frozenset({"skinss"}),
-                                  loader_version=loader_version, retire=retire)
+                                  loader_version=loader_version, retire=retire, fetch=fetch)
 
 
 def _owned_skinss(instance, version, loader, marker):
@@ -139,10 +139,10 @@ def _owned_skinss(instance, version, loader, marker):
 
 
 def _receiver(instance, version, loader, backend, *, install=False, status=lambda _: None,
-              loader_version=None, retire=None):
+              loader_version=None, retire=None, fetch=None):
     if backend == "quickskin":
         return _quickskin_files(instance, version, loader, install=install, status=status,
-                                loader_version=loader_version, retire=retire)
+                                loader_version=loader_version, retire=retire, fetch=fetch)
     return skin_sync.receiver_files(instance, version, loader, install=install, status=status,
                                     loader_version=loader_version)
 
@@ -315,6 +315,10 @@ def sync(root, instance, version, loader, wardrobe, *, current=None, install=Fal
     backend = provider(version, loader)
     if backend is None:
         return {"supported": False, "ready": False}
+    from . import builtin_mods
+    if install and "wardrobe" in builtin_mods.omitted(instance, version, loader):
+        return {"supported": True, "ready": False, "provider": backend,
+                "warning": "Компонент гардероба отключён или удалён. Включи его в списке модов или установи заново."}
     if install and running:
         raise skins.SkinError("Подключить гардероб можно при следующем запуске сборки.")
     instance, root = Path(instance).resolve(), Path(root).resolve()
@@ -332,8 +336,14 @@ def sync(root, instance, version, loader, wardrobe, *, current=None, install=Fal
         native_selection = _skinss_selection(instance) if owned and install else None
         if native_selection:
             files[native_selection[0]] = native_selection[1]
+
+        def fetch(asset):
+            # Creation can finish individual downloads before a separate
+            # component fails. Reuse only bytes matching this exact target.
+            return builtin_mods.cached_component(root, asset) or aliases._download(asset)
+
         receiver = _receiver(instance, version, loader, backend, install=install, status=status,
-                             loader_version=loader_version, retire=owned if install else None)
+                             loader_version=loader_version, retire=owned if install else None, fetch=fetch)
         if not receiver:
             return {"supported": True, "ready": False, "provider": backend}
         relative = "quickskin/uploads/skins" if backend == "quickskin" else "config/skinss/skin"

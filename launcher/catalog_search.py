@@ -15,6 +15,8 @@ from . import catalog_filters, catalog_sources, lifecycle, modrinth
 
 VERIFY_BUDGET = 20.0
 MAX_SEARCH_TASKS = 16
+PAGE_WORKERS = 12
+INITIAL_SEARCHES = 4
 
 
 @lru_cache(maxsize=512)
@@ -42,6 +44,7 @@ class SearchService:
         self.scope = lifecycle.CancellationScope()
         self.lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(MAX_SEARCH_TASKS)
+        self.initial_slots = threading.BoundedSemaphore(INITIAL_SEARCHES)
         self.pool = None
         self.active = None
         self.closed = False
@@ -57,10 +60,19 @@ class SearchService:
             pool.shutdown(wait=False, cancel_futures=True)
         self.remove_owner()
 
-    @staticmethod
-    def _invoke(scope, function, args):
+    def _invoke(self, scope, function, args):
         with lifecycle.bind(scope):
-            return function(*args)
+            lifecycle.check()
+            if function is not modrinth.search:
+                return function(*args)
+            # Superseded, uninterruptible DNS lookups must not monopolize
+            # the entire pool. A verified page can fan out in a single wave.
+            if not self.initial_slots.acquire(blocking=False):
+                raise modrinth.CatalogError("Каталог завершает предыдущие запросы. Повтори поиск через несколько секунд.")
+            try:
+                return function(*args)
+            finally:
+                self.initial_slots.release()
 
     def _submit(self, scope, function, *args):
         if not self.slots.acquire(blocking=False):
@@ -72,7 +84,7 @@ class SearchService:
                     raise lifecycle.OperationCancelled("Поиск закрыт.")
                 if self.pool is None:
                     with lifecycle.bind(self.scope):
-                        self.pool = lifecycle.Executor(max_workers=4, thread_name_prefix="bh-catalog-check")
+                        self.pool = lifecycle.Executor(max_workers=PAGE_WORKERS, thread_name_prefix="bh-catalog-check")
                 future = self.pool.submit(self._invoke, scope, function, args)
         except BaseException:
             self.slots.release()
@@ -158,16 +170,26 @@ class SearchService:
                 if self.active is scope:
                     self.active = None
         hits = []
+        by_size = modrinth._by_size(installed_files)
         for project, hit in unique.items():
             if project not in accepted:
                 continue
             match = accepted[project]
             # Release metadata has already been fetched for compatibility. Match
             # local bytes against it without one more network request per card.
-            installed = next((release for release in match["releases"]
-                              if installed_files and any(modrinth._installed(installed_files, candidate)
-                                                         for candidate in modrinth._choices(release))), None)
+            installed = None
+            options = []
+            for release in match["releases"]:
+                choice = next((candidate for candidate in modrinth._choices(release)
+                               if modrinth._installed(by_size.get(candidate.size, ()), candidate)), None) if by_size else None
+                if choice and installed is None:
+                    installed = choice
+                if len(options) < 8 and isinstance(release, modrinth.Package):
+                    options.append(modrinth._display_version(choice or release, choice is not None))
+                if len(options) >= 8 and (installed or not by_size):
+                    break
             hits.append({**hit, "compatibility": "release-metadata", "recommendedVersion": match["version"],
+                         "versions": options, "versionsComplete": len(options) == len(match["releases"]),
                          "installed": installed is not None, "installedVersion": installed.version if installed else ""})
         result = {**page, "hits": hits,
                   "verified": True, "totalIsEstimate": True,

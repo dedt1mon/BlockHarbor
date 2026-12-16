@@ -17,14 +17,14 @@ import (
 // This is the only network destination accepted by the uninstaller. Neither a
 // database row, a credential target nor a command-line flag can override it.
 const skinOrigin = "https://blockharbor-community-catalog.ded8timon.chatgpt.site"
-const skinCredentialPrefix = "BlockHarbor/SharedSkin/v1/"
+const skinCredentialPrefix = productCredentialPrefix
 const skinRemovalIncomplete = 3
 const maxSkinNames = 128
 
 var skinName = regexp.MustCompile(`^[a-z0-9_]{3,16}$`)
 var skinDisplayName = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
 var skinToken = regexp.MustCompile(`^[a-f0-9]{64}$`)
-var skinTarget = regexp.MustCompile(`^BlockHarbor/SharedSkin/v1/([a-f0-9]{64})/([a-z0-9_]{3,16})$`)
+var skinTarget = regexp.MustCompile(`^` + regexp.QuoteMeta(skinCredentialPrefix) + `([a-f0-9]{64})/([a-z0-9_]{3,16})$`)
 
 type skinCredential struct {
 	Target string

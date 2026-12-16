@@ -12,8 +12,10 @@
     "SetupBusy": "Установка или удаление BlockHarbor уже выполняется. Дождись завершения этого окна.",
     "LauncherBusy": "BlockHarbor сейчас запущен или его файл используется. Закрой лаунчер и Minecraft, затем нажми «Повторить». Если окно уже закрыто, дождись завершения фонового процесса.",
     "PrivacyTitle": "Приватность",
+    "DevelopmentPrivacySubtitle": "Общие скины включены постоянно.",
+    "DevelopmentPrivacyBody": "При запуске совместимой сборки с локальным профилем BlockHarbor публикует ник, скин и модель. Скин доступен по нику любому игроку, включая тех, кого нет в друзьях Steam. В этой версии прежнее отключение не действует.\nЕсли Steam установлен, лаунчер автоматически запускает его в фоновом режиме.\nGitHub получает IP-адрес и версию при проверке обновлений. Вход и загрузки обращаются к выбранным службам. Сборки публикуются только по запросу.",
     "PrivacySubtitle": "Необязательные сетевые функции можно отключить.",
-    "PrivacyBody": "При обмене общими скинами сервис BlockHarbor получает и публикует ник, изображение и модель скина. GitHub получает запросы проверки обновлений, IP-адрес и версию лаунчера.\nВход Microsoft и загрузка компонентов обращаются к выбранным службам. Сборка публикуется только по команде игрока.\nСохранённые настройки останутся прежними, если не менять выбор.",
+    "PrivacyBody": "При обмене скинами ник, скин и модель доступны в игре и могут публиковаться сервисом BlockHarbor. GitHub получает IP и версию при обновлении. Вход и загрузки используют выбранные службы.\nУстановленный Steam по умолчанию запускается в фоне. Изменить это можно в настройках приватности. Прежний выбор сохранится.",
     "DisableSkinSharing": "Отключить обмен общими никами и скинами",
     "DisableAutomaticUpdates": "Отключить автоматические проверки и обновления",
     "PrivacyPolicy": "Полная политика приватности",
@@ -60,7 +62,8 @@
     "RemoveAppError": "Не удалось удалить файл BlockHarbor. Закрой приложение и повтори удаление.",
     "LanguagePrompt": "Выбери язык установки и первого запуска BlockHarbor.",
     "LanguageSaveError": "Не удалось сохранить выбранный язык. Проверь доступ к папке данных и повтори установку. Автоматический запуск отменён.",
-    "InvalidLanguage": "Неизвестный язык. Допустимы: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Неизвестный язык. Допустимы: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Эта папка пересекается с приложением или данными другой версии BlockHarbor, либо профиль существующего приложения не удалось проверить. Выбери отдельную папку установки. Если ошибка возникла при удалении, открой деинсталлятор нужной версии через «Параметры → Приложения» Windows."
   },
   "en": {
     "FileDescription": "BlockHarbor Installer",
@@ -75,8 +78,10 @@
     "SetupBusy": "BlockHarbor is already being installed or removed. Wait for the other wizard to finish.",
     "LauncherBusy": "BlockHarbor is running or its file is in use. Close the launcher and Minecraft, then choose Retry. If the window is already closed, wait for the background process to finish.",
     "PrivacyTitle": "Privacy",
+    "DevelopmentPrivacySubtitle": "Public skin sharing is always on.",
+    "DevelopmentPrivacyBody": "When you launch a supported build with a local profile, BlockHarbor publishes your nickname, skin and model. Anyone can look up your skin by nickname, including people outside your Steam friends list. A previous opt-out does not apply here.\nIf installed, Steam starts automatically in the background.\nUpdate checks send your IP and version to GitHub. Sign-in and downloads use the selected services. Builds are shared only on request.",
     "PrivacySubtitle": "You can disable optional network features.",
-    "PrivacyBody": "Shared skins send your nickname, skin image and model to the BlockHarbor service for publication. GitHub receives update requests, your IP address and launcher version.\nMicrosoft sign-in and downloads contact the selected services. Modpacks are published only at your request.\nExisting settings stay unchanged unless you change these options.",
+    "PrivacyBody": "Skin sharing sends your name, skin and model to players and may publish them through BlockHarbor. Update checks send your IP and version to GitHub. Sign-in and downloads use selected services.\nIf installed, Steam starts in the background by default. Change it in Privacy. Saved choices are retained.",
     "DisableSkinSharing": "Disable sharing of public nicknames and skins",
     "DisableAutomaticUpdates": "Disable automatic update checks and updates",
     "PrivacyPolicy": "Full privacy policy",
@@ -123,7 +128,8 @@
     "RemoveAppError": "Could not remove the BlockHarbor file. Close the app and try uninstalling again.",
     "LanguagePrompt": "Choose the language for setup and the first BlockHarbor launch.",
     "LanguageSaveError": "Could not save the selected language. Check access to the data folder and run setup again. Automatic launch was cancelled.",
-    "InvalidLanguage": "Unknown language. Supported: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Unknown language. Supported: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "This folder overlaps another BlockHarbor edition or its data, or the existing application profile could not be checked. Choose a separate installation folder. If uninstalling, open the correct edition through Windows Settings → Apps."
   },
   "de": {
     "FileDescription": "BlockHarbor-Installationsprogramm",
@@ -138,8 +144,10 @@
     "SetupBusy": "BlockHarbor wird bereits installiert oder entfernt. Warte, bis der andere Assistent fertig ist.",
     "LauncherBusy": "BlockHarbor läuft noch oder seine Datei wird verwendet. Schließe Launcher und Minecraft und wähle Wiederholen. Ist das Fenster bereits geschlossen, warte auf das Ende des Hintergrundprozesses.",
     "PrivacyTitle": "Datenschutz",
+    "DevelopmentPrivacySubtitle": "Öffentliche Skins sind immer aktiviert.",
+    "DevelopmentPrivacyBody": "Beim Start einer kompatiblen Instanz mit lokalem Profil veröffentlicht BlockHarbor Name, Skin und Modell. Jeder kann den Skin über den Namen finden, auch außerhalb deiner Steam-Freunde. Ein früherer Widerspruch gilt hier nicht.\nIst Steam installiert, startet es automatisch im Hintergrund.\nBei Updates erhält GitHub IP und Version. Anmeldung und Downloads nutzen gewählte Dienste. Instanzen werden nur auf Wunsch veröffentlicht.",
     "PrivacySubtitle": "Optionale Netzwerkfunktionen lassen sich deaktivieren.",
-    "PrivacyBody": "Geteilte Skins übermitteln Namen, Skinbild und Modell zur Veröffentlichung an BlockHarbor. GitHub erhält Updateanfragen, IP-Adresse und Launcherversion.\nMicrosoft-Anmeldung und Downloads nutzen die gewählten Dienste. Modpacks werden nur auf deinen Wunsch veröffentlicht.\nGespeicherte Einstellungen bleiben ohne Änderungen erhalten.",
+    "PrivacyBody": "Beim Teilen von Skins erhalten Spieler Name, Skin und Modell. BlockHarbor kann diese veröffentlichen. GitHub erhält IP und Version bei Updates. Anmeldung und Downloads nutzen gewählte Dienste.\nSteam startet, falls installiert, standardmäßig im Hintergrund. Dies ist unter Datenschutz änderbar. Ihre Auswahl bleibt erhalten.",
     "DisableSkinSharing": "Öffentliche Namen und Skins nicht teilen",
     "DisableAutomaticUpdates": "Automatische Updateprüfungen und Updates deaktivieren",
     "PrivacyPolicy": "Vollständige Datenschutzerklärung",
@@ -186,7 +194,8 @@
     "RemoveAppError": "BlockHarbor-Datei konnte nicht gelöscht werden. Schließe die App und wiederhole die Deinstallation.",
     "LanguagePrompt": "Wähle die Sprache für Installation und ersten Start von BlockHarbor.",
     "LanguageSaveError": "Die Sprache konnte nicht gespeichert werden. Prüfe den Zugriff auf den Datenordner und installiere erneut. Der automatische Start wurde abgebrochen.",
-    "InvalidLanguage": "Unbekannte Sprache. Unterstützt: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Unbekannte Sprache. Unterstützt: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Dieser Ordner überschneidet sich mit einer anderen BlockHarbor-Ausgabe oder ihren Daten, oder das vorhandene Anwendungsprofil konnte nicht geprüft werden. Wähle einen separaten Installationsordner. Öffne zum Deinstallieren die richtige Ausgabe über Windows-Einstellungen → Apps."
   },
   "es": {
     "FileDescription": "Instalador de BlockHarbor",
@@ -201,8 +210,10 @@
     "SetupBusy": "Ya hay una instalación o desinstalación de BlockHarbor en curso. Espera a que termine el otro asistente.",
     "LauncherBusy": "BlockHarbor está abierto o su archivo está en uso. Cierra el lanzador y Minecraft y pulsa Reintentar. Si la ventana ya está cerrada, espera a que termine el proceso en segundo plano.",
     "PrivacyTitle": "Privacidad",
+    "DevelopmentPrivacySubtitle": "Los aspectos siempre son públicos.",
+    "DevelopmentPrivacyBody": "Al iniciar una instancia compatible con un perfil local, BlockHarbor publica tu apodo, aspecto y modelo. Cualquiera puede ver el aspecto por apodo, incluso fuera de tus amigos de Steam. Una desactivación anterior no se aplica aquí.\nSi Steam está instalado, se inicia automáticamente en segundo plano.\nGitHub recibe IP y versión al buscar actualizaciones. El acceso y las descargas usan servicios elegidos. Las instancias solo se publican a petición.",
     "PrivacySubtitle": "Puedes desactivar las funciones de red opcionales.",
-    "PrivacyBody": "Al compartir skins, BlockHarbor recibe y publica tu nombre, imagen y modelo de skin. GitHub recibe consultas de actualización, tu IP y la versión del lanzador.\nEl acceso con Microsoft y las descargas contactan los servicios elegidos. Los paquetes solo se publican cuando lo solicitas.\nLos ajustes guardados se conservan si no cambias estas opciones.",
+    "PrivacyBody": "Al compartir skins, otros jugadores reciben tu nombre, skin y modelo. BlockHarbor puede publicarlos. GitHub recibe tu IP y versión al buscar actualizaciones. El acceso y las descargas usan los servicios elegidos.\nSteam se inicia en segundo plano si está instalado. Puedes cambiarlo en Privacidad. Se conservan tus ajustes.",
     "DisableSkinSharing": "Desactivar nombres y skins compartidos",
     "DisableAutomaticUpdates": "Desactivar comprobaciones y actualizaciones automáticas",
     "PrivacyPolicy": "Política de privacidad completa",
@@ -249,7 +260,8 @@
     "RemoveAppError": "No se pudo eliminar el archivo de BlockHarbor. Cierra la aplicación e intenta desinstalarla de nuevo.",
     "LanguagePrompt": "Elige el idioma de la instalación y del primer inicio de BlockHarbor.",
     "LanguageSaveError": "No se pudo guardar el idioma. Comprueba el acceso a la carpeta de datos y repite la instalación. Se canceló el inicio automático.",
-    "InvalidLanguage": "Idioma desconocido. Disponibles: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Idioma desconocido. Disponibles: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Esta carpeta coincide con otra edición de BlockHarbor o sus datos, o no se pudo comprobar el perfil de la aplicación existente. Elige una carpeta de instalación independiente. Para desinstalar, abre la edición correcta en Configuración de Windows → Aplicaciones."
   },
   "fr": {
     "FileDescription": "Programme d’installation BlockHarbor",
@@ -264,8 +276,10 @@
     "SetupBusy": "Une installation ou désinstallation de BlockHarbor est déjà en cours. Attends la fin de l’autre assistant.",
     "LauncherBusy": "BlockHarbor est ouvert ou son fichier est utilisé. Ferme le lanceur et Minecraft, puis clique sur Réessayer. Si la fenêtre est déjà fermée, attends la fin du processus en arrière-plan.",
     "PrivacyTitle": "Confidentialité",
+    "DevelopmentPrivacySubtitle": "Les skins sont toujours publics.",
+    "DevelopmentPrivacyBody": "Au lancement d’une instance compatible avec un profil local, BlockHarbor publie le pseudo, le skin et le modèle. Le skin est accessible par pseudo à tous, même hors de tes amis Steam. Un refus antérieur ne s’applique pas ici.\nSi Steam est installé, il démarre automatiquement en arrière-plan.\nGitHub reçoit IP et version pour les mises à jour. Connexion et téléchargements utilisent les services choisis. Publication des instances sur demande.",
     "PrivacySubtitle": "Les fonctions réseau facultatives peuvent être désactivées.",
-    "PrivacyBody": "Le partage de skins envoie le pseudo, l’image et le modèle au service BlockHarbor pour publication. GitHub reçoit les demandes de mise à jour, l’IP et la version du lanceur.\nLa connexion Microsoft et les téléchargements contactent les services choisis. Les packs sont publiés uniquement à ta demande.\nLes réglages existants restent inchangés sans nouvelle sélection.",
+    "PrivacyBody": "Le partage transmet pseudo, skin et modèle aux joueurs. BlockHarbor peut les publier. GitHub reçoit IP et version pour les mises à jour. Connexion et téléchargements utilisent les services choisis.\nSteam démarre en arrière-plan si installé. Ce réglage se modifie dans Confidentialité. Vos choix sont conservés.",
     "DisableSkinSharing": "Désactiver le partage des pseudos et skins",
     "DisableAutomaticUpdates": "Désactiver les vérifications et mises à jour automatiques",
     "PrivacyPolicy": "Politique de confidentialité complète",
@@ -312,7 +326,8 @@
     "RemoveAppError": "Impossible de supprimer le fichier BlockHarbor. Ferme l’application et relance la désinstallation.",
     "LanguagePrompt": "Choisis la langue de l’installation et du premier démarrage de BlockHarbor.",
     "LanguageSaveError": "Impossible d’enregistrer la langue. Vérifie l’accès au dossier de données et relance l’installation. Le démarrage automatique est annulé.",
-    "InvalidLanguage": "Langue inconnue. Disponibles : ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Langue inconnue. Disponibles : ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Ce dossier recoupe une autre édition de BlockHarbor ou ses données, ou le profil de l’application existante n’a pas pu être vérifié. Choisis un dossier d’installation distinct. Pour désinstaller, ouvre la bonne édition dans Paramètres Windows → Applications."
   },
   "pt-BR": {
     "FileDescription": "Instalador do BlockHarbor",
@@ -327,8 +342,10 @@
     "SetupBusy": "Já existe uma instalação ou remoção do BlockHarbor em andamento. Aguarde o outro assistente terminar.",
     "LauncherBusy": "O BlockHarbor está aberto ou seu arquivo está em uso. Feche o inicializador e o Minecraft e clique em Tentar novamente. Se a janela já estiver fechada, aguarde o processo em segundo plano terminar.",
     "PrivacyTitle": "Privacidade",
+    "DevelopmentPrivacySubtitle": "As skins são sempre públicas.",
+    "DevelopmentPrivacyBody": "Ao iniciar uma instância compatível com perfil local, o BlockHarbor publica apelido, skin e modelo. Qualquer pessoa pode consultar a skin pelo apelido, mesmo fora da sua lista de amigos do Steam. A desativação anterior não se aplica aqui.\nSe instalado, o Steam inicia automaticamente em segundo plano.\nO GitHub recebe IP e versão ao verificar atualizações. Login e downloads usam os serviços escolhidos. Instâncias são publicadas a pedido.",
     "PrivacySubtitle": "Você pode desativar recursos de rede opcionais.",
-    "PrivacyBody": "Ao compartilhar skins, o BlockHarbor recebe e publica nome, imagem e modelo da skin. O GitHub recebe consultas de atualização, seu IP e a versão do inicializador.\nO login Microsoft e os downloads acessam os serviços escolhidos. Pacotes só são publicados quando você solicita.\nAs configurações salvas são mantidas se você não alterar estas opções.",
+    "PrivacyBody": "O compartilhamento envia nome, skin e modelo aos jogadores. O BlockHarbor pode publicá-los. O GitHub recebe IP e versão ao buscar atualizações. Login e downloads usam os serviços escolhidos.\nSe instalado, o Steam inicia em segundo plano. Mude isso em Privacidade. Preferências salvas são mantidas.",
     "DisableSkinSharing": "Desativar o compartilhamento de nomes e skins",
     "DisableAutomaticUpdates": "Desativar verificações e atualizações automáticas",
     "PrivacyPolicy": "Política de privacidade completa",
@@ -375,7 +392,8 @@
     "RemoveAppError": "Não foi possível remover o arquivo do BlockHarbor. Feche o aplicativo e tente desinstalá-lo novamente.",
     "LanguagePrompt": "Escolha o idioma da instalação e da primeira abertura do BlockHarbor.",
     "LanguageSaveError": "Não foi possível salvar o idioma. Verifique o acesso à pasta de dados e instale novamente. A abertura automática foi cancelada.",
-    "InvalidLanguage": "Idioma desconhecido. Disponíveis: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Idioma desconhecido. Disponíveis: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Esta pasta se sobrepõe a outra edição do BlockHarbor ou aos seus dados, ou não foi possível verificar o perfil do aplicativo existente. Escolha uma pasta de instalação separada. Para desinstalar, abra a edição correta em Configurações do Windows → Aplicativos."
   },
   "pl": {
     "FileDescription": "Instalator BlockHarbor",
@@ -390,8 +408,10 @@
     "SetupBusy": "Instalacja lub usuwanie BlockHarbor już trwa. Poczekaj na zakończenie drugiego kreatora.",
     "LauncherBusy": "BlockHarbor działa lub jego plik jest używany. Zamknij launcher i Minecraft, a następnie kliknij Ponów. Jeśli okno jest już zamknięte, poczekaj na zakończenie procesu w tle.",
     "PrivacyTitle": "Prywatność",
+    "DevelopmentPrivacySubtitle": "Skórki są zawsze publiczne.",
+    "DevelopmentPrivacyBody": "Po uruchomieniu zgodnej instancji z profilem lokalnym BlockHarbor publikuje nick, skórkę i model. Każdy może znaleźć skórkę po nicku, także spoza grona znajomych Steam. Poprzednie wyłączenie tu nie działa.\nJeśli Steam jest zainstalowany, uruchamia się automatycznie w tle.\nGitHub otrzymuje IP i wersję przy sprawdzaniu aktualizacji. Logowanie i pobieranie używają wybranych usług. Instancje publikujemy tylko na żądanie.",
     "PrivacySubtitle": "Możesz wyłączyć opcjonalne funkcje sieciowe.",
-    "PrivacyBody": "Udostępnianie skinów przesyła nick, obraz i model do usługi BlockHarbor w celu publikacji. GitHub otrzymuje zapytania o aktualizacje, adres IP i wersję launchera.\nLogowanie Microsoft i pobieranie korzystają z wybranych usług. Paczki są publikowane tylko na Twoje żądanie.\nZapisane ustawienia pozostają bez zmian, jeśli nie zmienisz tych opcji.",
+    "PrivacyBody": "Udostępnianie przesyła graczom nick, skórkę i model. BlockHarbor może je opublikować. Przy aktualizacji GitHub otrzymuje IP i wersję. Logowanie i pobieranie korzystają z wybranych usług.\nZainstalowany Steam domyślnie uruchamia się w tle. Możesz to zmienić w sekcji Prywatność. Ustawienia pozostaną bez zmian.",
     "DisableSkinSharing": "Wyłącz udostępnianie nicków i skinów",
     "DisableAutomaticUpdates": "Wyłącz automatyczne sprawdzanie i aktualizacje",
     "PrivacyPolicy": "Pełna polityka prywatności",
@@ -438,7 +458,8 @@
     "RemoveAppError": "Nie udało się usunąć pliku BlockHarbor. Zamknij aplikację i spróbuj ponownie.",
     "LanguagePrompt": "Wybierz język instalacji i pierwszego uruchomienia BlockHarbor.",
     "LanguageSaveError": "Nie udało się zapisać języka. Sprawdź dostęp do folderu danych i powtórz instalację. Automatyczny start został anulowany.",
-    "InvalidLanguage": "Nieznany język. Dostępne: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "Nieznany język. Dostępne: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "Ten folder pokrywa się z inną edycją BlockHarbor lub jej danymi albo nie udało się sprawdzić profilu istniejącej aplikacji. Wybierz osobny folder instalacji. Aby odinstalować, otwórz właściwą edycję w Ustawieniach systemu Windows → Aplikacje."
   },
   "zh-CN": {
     "FileDescription": "BlockHarbor 安装程序",
@@ -453,8 +474,10 @@
     "SetupBusy": "另一个 BlockHarbor 安装或卸载程序正在运行。请等待其完成。",
     "LauncherBusy": "BlockHarbor 正在运行或文件正被占用。关闭启动器和 Minecraft 后点击“重试”。如果窗口已关闭，请等待后台进程退出。",
     "PrivacyTitle": "隐私",
+    "DevelopmentPrivacySubtitle": "皮肤始终公开。",
+    "DevelopmentPrivacyBody": "使用本地配置启动兼容实例时，BlockHarbor 会发布昵称、皮肤和模型。任何人都能通过昵称查看皮肤，即使不是 Steam 好友。此前的关闭设置在此版本中无效。\n如已安装 Steam，启动器会自动在后台启动它。\n检查更新时，GitHub 会收到 IP 地址和版本号。登录和下载使用所选服务。仅按要求发布实例。",
     "PrivacySubtitle": "可关闭可选的网络功能。",
-    "PrivacyBody": "共享皮肤时，BlockHarbor 服务会接收并发布昵称、皮肤图片和模型。GitHub 会接收更新请求、IP 地址和启动器版本。\nMicrosoft 登录及下载会连接所选服务。仅在你主动操作时才会发布整合包。\n如果不更改以下选项，将保留原有设置。",
+    "PrivacyBody": "共享皮肤时，玩家会收到昵称、皮肤和模型，BlockHarbor 也可能将其公开。检查更新时，GitHub 会收到 IP 地址和版本信息。登录和下载使用所选服务。\n如果安装了 Steam，默认将在后台启动。可在隐私设置中更改。之前保存的选择将保留。",
     "DisableSkinSharing": "关闭昵称和皮肤共享",
     "DisableAutomaticUpdates": "关闭自动检查更新和自动更新",
     "PrivacyPolicy": "完整隐私政策",
@@ -501,7 +524,8 @@
     "RemoveAppError": "无法删除 BlockHarbor 文件。请关闭应用后重新卸载。",
     "LanguagePrompt": "选择安装程序和 BlockHarbor 首次启动时使用的语言。",
     "LanguageSaveError": "无法保存所选语言。请检查数据目录的访问权限并重新安装。已取消自动启动。",
-    "InvalidLanguage": "未知语言。支持：ru、en、de、es、fr、pt-BR、pl、zh-CN。"
+    "InvalidLanguage": "未知语言。支持：ru、en、de、es、fr、pt-BR、pl、zh-CN。",
+    "InstallTargetError": "此文件夹与其他 BlockHarbor 版本或其数据重叠，或无法检查现有应用的配置。请选择独立的安装文件夹。如需卸载，请在 Windows 设置 → 应用中打开正确的版本。"
   },
   "ja": {
     "FileDescription": "BlockHarbor インストーラー",
@@ -516,8 +540,10 @@
     "SetupBusy": "BlockHarbor のインストールまたは削除がすでに進行中です。別のウィザードが終了するまでお待ちください。",
     "LauncherBusy": "BlockHarbor が起動中か、ファイルが使用されています。ランチャーと Minecraft を終了し、「再試行」を選んでください。ウィンドウを閉じた後も、バックグラウンドの処理が終わるまでお待ちください。",
     "PrivacyTitle": "プライバシー",
+    "DevelopmentPrivacySubtitle": "スキンは常に公開されます。",
+    "DevelopmentPrivacyBody": "ローカルプロフィールで対応インスタンスを起動すると、BlockHarbor はニックネーム、スキン、モデルを公開します。Steam フレンド以外の人も名前でスキンを参照できます。以前の無効設定は適用されません。\nSteam がインストールされている場合は、自動的にバックグラウンドで起動します。\n更新確認時に IP とバージョンが GitHub に送信されます。ログインとダウンロードには選択したサービスを使用します。インスタンスは要求時のみ公開します。",
     "PrivacySubtitle": "任意のネットワーク機能を無効にできます。",
-    "PrivacyBody": "スキン共有では、公開のためにニックネーム、スキン画像、モデルを BlockHarbor サービスへ送信します。更新要求、IP アドレス、ランチャーのバージョンは GitHub へ送信されます。\nMicrosoft へのサインインやダウンロードでは、選択したサービスに接続します。モッドパックの公開はご自身の操作時のみ行われます。\nここで変更しない限り、既存の設定は維持されます。",
+    "PrivacyBody": "スキン共有を有効にすると名前、スキン、モデルがプレイヤーに送信され、BlockHarbor で公開される場合があります。更新確認時はバージョンと IP が GitHub に送られます。ログインとダウンロードには選択したサービスを使います。\nインストール済みの Steam は既定でバックグラウンド起動します。プライバシー設定で変更できます。保存済みの選択は維持されます。",
     "DisableSkinSharing": "公開ニックネームとスキンの共有を無効にする",
     "DisableAutomaticUpdates": "更新の自動確認と自動更新を無効にする",
     "PrivacyPolicy": "プライバシーポリシー全文",
@@ -564,7 +590,8 @@
     "RemoveAppError": "BlockHarbor のファイルを削除できませんでした。アプリを終了して、再度アンインストールしてください。",
     "LanguagePrompt": "インストールと BlockHarbor の初回起動に使う言語を選んでください。",
     "LanguageSaveError": "選択した言語を保存できませんでした。データフォルダーへのアクセス権を確認し、再度インストールしてください。自動起動を中止しました。",
-    "InvalidLanguage": "不明な言語です。対応言語：ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar。"
+    "InvalidLanguage": "不明な言語です。対応言語：ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar。",
+    "InstallTargetError": "このフォルダーは別の BlockHarbor エディションまたはそのデータと重複しているか、既存アプリのプロファイルを確認できませんでした。別のインストール先を選んでください。アンインストールする場合は、Windows の設定 → アプリから正しいエディションを開いてください。"
   },
   "ar": {
     "FileDescription": "مثبّت BlockHarbor",
@@ -579,8 +606,10 @@
     "SetupBusy": "يجري تثبيت BlockHarbor أو إزالته بالفعل. انتظر حتى ينتهي المعالج الآخر.",
     "LauncherBusy": "BlockHarbor قيد التشغيل أو ملفه قيد الاستخدام. أغلق المشغّل وMinecraft، ثم اختر «إعادة المحاولة». إذا أغلقت النافذة بالفعل، فانتظر انتهاء العملية في الخلفية.",
     "PrivacyTitle": "الخصوصية",
+    "DevelopmentPrivacySubtitle": "مشاركة المظاهر عامة ومفعلة دائماً.",
+    "DevelopmentPrivacyBody": "عند تشغيل حزمة مدعومة بملف محلي ينشر BlockHarbor الاسم والمظهر والنموذج. يمكن لأي شخص عرض المظهر بالاسم، حتى لو لم يكن من أصدقاء Steam. لا يسري التعطيل السابق هنا.\nإذا كان Steam مثبّتًا، فسيبدأ تشغيله تلقائيًا في الخلفية.\nعند البحث عن تحديثات يتلقى GitHub عنوان IP والإصدار. يستخدم الدخول والتنزيل الخدمات المختارة. لا تنشر الحزم إلا عند الطلب.",
     "PrivacySubtitle": "يمكنك تعطيل ميزات الشبكة الاختيارية.",
-    "PrivacyBody": "ترسل مشاركة المظاهر لقبك وصورة المظهر ونموذجه إلى خدمة BlockHarbor لنشرها. يتلقى GitHub طلبات التحديث وعنوان IP وإصدار المشغّل.\nيتصل تسجيل الدخول إلى Microsoft والتنزيل بالخدمات المحددة. لا تُنشر حزم المودات إلا بطلب منك.\nتبقى الإعدادات الحالية كما هي ما لم تغيّر هذه الخيارات.",
+    "PrivacyBody": "ترسل مشاركة المظهر الاسم والصورة والنموذج إلى اللاعبين، وقد ينشرها BlockHarbor. يتلقى GitHub عنوان IP والإصدار عند التحقق من التحديثات. يستخدم تسجيل الدخول والتنزيل الخدمات المختارة.\nيبدأ Steam في الخلفية افتراضيًا إذا كان مثبتًا. يمكنك تغيير ذلك في الخصوصية. تبقى الخيارات المحفوظة كما هي.",
     "DisableSkinSharing": "تعطيل مشاركة الألقاب والمظاهر العامة",
     "DisableAutomaticUpdates": "تعطيل البحث التلقائي عن التحديثات وتثبيتها",
     "PrivacyPolicy": "سياسة الخصوصية الكاملة",
@@ -627,6 +656,7 @@
     "RemoveAppError": "تعذّر حذف ملف BlockHarbor. أغلق التطبيق وأعد محاولة إزالته.",
     "LanguagePrompt": "اختر لغة التثبيت والتشغيل الأول لـ BlockHarbor.",
     "LanguageSaveError": "تعذّر حفظ اللغة المحددة. تحقق من صلاحية الوصول إلى مجلد البيانات وأعد التثبيت. أُلغي التشغيل التلقائي.",
-    "InvalidLanguage": "لغة غير معروفة. اللغات المدعومة: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar."
+    "InvalidLanguage": "لغة غير معروفة. اللغات المدعومة: ru, en, de, es, fr, pt-BR, pl, zh-CN, ja, ar.",
+    "InstallTargetError": "يتداخل هذا المجلد مع إصدار آخر من BlockHarbor أو بياناته، أو تعذر التحقق من ملف تعريف التطبيق الموجود. اختر مجلد تثبيت منفصلاً. لإلغاء التثبيت، افتح الإصدار الصحيح من إعدادات Windows ← التطبيقات."
   }
 }

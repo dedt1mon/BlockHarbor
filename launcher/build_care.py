@@ -894,31 +894,47 @@ class BuildCare:
             return dict(errors)
 
     def publish_addons(self, pid, pending):
-        """Publish verified new files using the same crash journal as recovery.
-
-        No whole mod folder copy is needed, and an unrelated destination that
-        appears during the operation is never overwritten.
-        """
+        """One crash-safe journal for new files and verified version changes."""
         if not pending:
             return 0
         with staging.owned_directory(self.root, "addon-stage-") as work:
             prepared = work / "files"
             prepared.mkdir()
-            sections = []
+            sections, additions, checks = [], [], []
+            changes = any(getattr(row[0], "replaces", ()) for row in pending)
+            inventory = self._inventory(pid) if changes else {}
             for release, source, target in pending:
                 lifecycle.check()
                 if release.kind not in KINDS:
                     raise ValueError("Недопустимый тип дополнения.")
                 name = clean_filename(release.filename)
-                expected = self.store.content_folder(pid, release.kind) / name
-                if target != expected or os.path.lexists(target):
-                    raise ValueError("Файл появился во время установки: " + name)
+                folder = self.store.content_folder(pid, release.kind)
                 relative = release.kind + "/" + name
+                previous = None
+                if getattr(release, "replaces", ()):
+                    old_name, digest, _version = release.replaces
+                    row = next((r for r in inventory[release.kind] if r["name"] == old_name), None)
+                    if not row or not row["enabled"] or row["managed"] or row["pinned"]:
+                        raise ValueError("Нельзя заменить закреплённый, встроенный или изменённый файл: " + old_name)
+                    previous = folder / clean_filename(old_name)
+                    checks.append((previous, digest))
+                    if previous != target:
+                        sections.append(release.kind + "/" + old_name)
+                if target != folder / name or (previous != target and os.path.lexists(target)):
+                    raise ValueError("Файл появился во время установки: " + name)
+                if previous != target:
+                    additions.append(relative)
                 destination = prepared / relative
                 destination.parent.mkdir(exist_ok=True)
                 os.replace(source, destination)
                 sections.append(relative)
-            self._transaction(pid, prepared, sections, no_replace=sections)
+            if len({s.casefold() for s in sections}) != len(sections):
+                raise ValueError("В плане установки повторяются имена файлов.")
+            for path, digest in checks:
+                if (_reparse(path) or not path.is_file() or path.stat().st_nlink != 1
+                        or file_hash(path, file_stamp(path), "sha512") != digest):
+                    raise ValueError("Файл изменился перед установкой: " + path.name)
+            self._transaction(pid, prepared, sections, no_replace=additions)
         return len(pending)
 
     def _transaction(self, pid, prepared, sections, new_profile=None, pins=None, settings=None, *, no_replace=()):
@@ -1119,6 +1135,7 @@ class BuildCare:
         if e4steam.installed(root, profile["version"], profile["loader"], sizes={r["size"] for r in enabled_mods}):
             managed.update(e4steam.protected_names(profile["version"], profile["loader"]))
         managed.update(room_bridge.managed_names(root, profile["version"], profile["loader"]))
+        candidates = {name for name, _, _, _ in builtin_mods._choices(profile["version"], profile["loader"])}
         for kind, ext in KINDS.items():
             folder = self.store.content_folder(pid, kind)
             if _reparse(folder):
@@ -1129,6 +1146,9 @@ class BuildCare:
                 stamp = file_stamp(path)
                 enabled = not path.name.lower().endswith(".disabled")
                 name = path.name if enabled else path.name[:-9]
+                if (kind == "mods" and name not in managed and name in candidates
+                        and builtin_mods.verified_component(path, profile["version"], profile["loader"])):
+                    managed.add(name)
                 meta = self._metadata(path, kind, profile["loader"], stamp)
                 known = catalog.get((kind, name))
                 # A rename changes ctime; size and mtime still identify our local
@@ -1166,8 +1186,6 @@ class BuildCare:
         rows = [r for r in (inventory if inventory is not None else self.inventory(pid))[kind] if r["name"] in chosen]
         if len(rows) != len(chosen):
             raise ValueError("Состав сборки изменился. Обнови список дополнений.")
-        if any(r["managed"] for r in rows):
-            raise ValueError("Встроенные сетевые компоненты обслуживает BlockHarbor.")
         return rows
 
     def mutate(self, pid, kind, names, mode, force=False):
@@ -1232,6 +1250,9 @@ class BuildCare:
                     _copy_sections(root, stage, [kind])
                     for row in rows:
                         (stage / kind / row["name"]).unlink()
+                    if kind == "mods":
+                        profile = self.store.profile(pid)
+                        builtin_mods.remember_removals(stage, profile["version"], profile["loader"], rows)
                     self.before_change(pid, "Перед удалением дополнений")
                     self._transaction(pid, stage, [kind])
                     self._inherit_content(pid, content)

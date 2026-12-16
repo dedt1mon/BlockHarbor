@@ -8,13 +8,18 @@ import os
 import tempfile
 import threading
 import zipfile
+from contextvars import ContextVar
 from dataclasses import dataclass
+from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import unquote
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
-from . import lifecycle
+from . import csl_26, lifecycle
 from .skins import SkinError, _write_inside, validate_nickname
+from .tls import certificate_message
+from .transfers import open_https
 from .version import VERSION
 
 
@@ -68,7 +73,8 @@ def skin_release(version: str, loader: str) -> ModRelease | None:
         "15.1-Universal",
     ):
         entry = _SKIN_RELEASES[key]
-        if version not in entry["versions"] or loader not in entry["loaders"]:
+        overlay = key == "15.1-Universal" and csl_26.supported(version, loader)
+        if (version not in entry["versions"] and not overlay) or loader not in entry["loaders"]:
             continue
         if (
             key == "15.1-Universal"
@@ -89,24 +95,67 @@ def skin_release(version: str, loader: str) -> ModRelease | None:
 _INSTALL_LOCK = threading.RLock()
 
 
-def _download(release: ModRelease) -> bytes:
+# During a creation commit the installer must never start a network request.
+_prepared = ContextVar("prepared_components", default=None)
+_CDN_HOSTS = frozenset({"cdn.modrinth.com", "cdn-raw.modrinth.com"})
+
+
+def urlopen(request, *, timeout):
+    # Use the launcher's system + bundled trust store on a fresh Windows PC.
+    return open_https(request.full_url, _CDN_HOSTS,
+                      headers=dict(request.header_items()), timeout=timeout)
+
+
+def _download(release: ModRelease, *, progress=None) -> bytes:
     lifecycle.check()
+    prepared = _prepared.get()
+    if prepared is not None:
+        if release.sha512 not in prepared:
+            raise SkinError(f"Состав сборки изменился. Повтори подготовку {release.title}.")
+        return prepared[release.sha512]
+    if release.title == "CustomSkinLoader" or release.mod_ids == {"architectury"}:
+        from . import builtin_pack
+        cached = builtin_pack.lookup(release.size, release.sha512, "sha512")
+        if cached is not None:
+            return cached
+    urls = [release.url]
+    if (release.mod_ids & {"quickskin", "architectury", "fabric-api"}
+            and release.url.startswith("https://cdn.modrinth.com/data/")):
+        urls.append(release.url.replace("https://cdn.", "https://cdn-raw.", 1))
+    for index, url in enumerate(urls):
+        lifecycle.check()
+        try:
+            raw = _fetch_bytes(release, url, progress)
+        except (OSError, HTTPException) as exc:
+            if isinstance(exc, HTTPError):
+                exc.close()
+            lifecycle.check()
+            reason = certificate_message(exc)
+            if not reason and index + 1 < len(urls):
+                continue
+            raise SkinError(f"Не удалось скачать {release.title} из каталога. " +
+                            (reason or "Проверьте соединение.")) from exc
+        if len(raw) == release.size and hashlib.sha512(raw).hexdigest() == release.sha512:
+            return raw
+    raise SkinError(f"Загрузка {release.title} не прошла проверку SHA-512. Повторите позже.")
+
+
+def _fetch_bytes(release, url, progress):
     request = Request(
-        release.url,
+        url,
         headers={"User-Agent": f"BlockHarbor/{VERSION} (Minecraft Java desktop launcher)"},
     )
-    try:
-        with lifecycle.response(urlopen(request, timeout=12)) as response:
-            raw = response.read(release.size + 1)
-    except OSError as exc:
-        raise SkinError(
-            f"Не удалось скачать {release.title} из каталога. Проверьте соединение."
-        ) from exc
-    if len(raw) != release.size or hashlib.sha512(raw).hexdigest() != release.sha512:
-        raise SkinError(
-            f"Загрузка {release.title} не прошла проверку SHA-512. Повторите позже."
-        )
-    return raw
+    with lifecycle.response(urlopen(request, timeout=9 if progress else 12)) as response:
+        if progress is None:
+            return response.read(release.size + 1)
+        data = bytearray()
+        while len(data) <= release.size:
+            chunk = response.read1(min(65536, release.size + 1 - len(data)))
+            if not chunk:
+                break
+            data.extend(chunk)
+            progress(f"{release.title} · {min(100, len(data) * 100 // release.size)} %")
+        return bytes(data)
 
 
 def _fabric_metadata(path: Path) -> dict:

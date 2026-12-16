@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import e4steam
+from . import e4steam, product
 from .modfiles import file_hash, file_stamp
 
 FILENAME = "blockharbor-room-status.jar"
@@ -60,6 +60,22 @@ def _local(folder, name):
     return path
 
 
+def _retire_old_request(folder):
+    """R6 Fabric addons can reuse a launch request for six hours after updating."""
+    try:
+        request = _local(folder, "request.json")
+        if not request.is_file() or request.stat().st_size > 1024 or not installed(folder):
+            return
+        # Retire only the generated activation file. Keep the user's mod,
+        # unrelated files and prior local report untouched.
+        if re.fullmatch(rb'\{"schema":1,"nonce":"[a-f0-9]{48}","issuedAt":[0-9]{13}\}', request.read_bytes()):
+            request.unlink()
+    except (OSError, ValueError):
+        # This optional read-only status addon cannot connect or grant access.
+        # An unavailable file must not block a normal game launch.
+        pass
+
+
 def prepare(folder, version, loader):
     """Call after preparing e4steam, before every real Minecraft launch.
 
@@ -67,6 +83,9 @@ def prepare(folder, version, loader):
     a copied or restored world. The old status is removed before launching Java.
     """
     if not supported(version, loader):
+        return False
+    if product.friends_paused():
+        _retire_old_request(folder)
         return False
     folder = Path(folder).resolve()
     if not e4steam.installed(folder, version, loader):

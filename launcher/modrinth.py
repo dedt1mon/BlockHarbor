@@ -6,6 +6,9 @@ import hashlib
 import json
 import os
 import re
+import ssl
+import threading
+import zlib
 import tempfile
 import time
 from collections import deque
@@ -16,7 +19,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from . import catalog_filters, compatibility, lifecycle, trusted_catalog, staging
 from .content_icons import MAX_IMAGE
@@ -36,6 +39,10 @@ _HEADERS = {"User-Agent": f"BlockHarbor/{VERSION} (Minecraft Java desktop launch
 
 class CatalogError(ValueError):
     pass
+
+
+class CatalogUnavailable(CatalogError):
+    """The provider is unavailable for other lookups too."""
 
 
 class CatalogNotFound(CatalogError):
@@ -81,18 +88,40 @@ _API_HOSTS = {"api.modrinth.com"}
 _CDN_HOSTS = {"cdn.modrinth.com", "cdn-raw.modrinth.com"}
 
 
+_TLS_LOCK = threading.Lock()
+_catalog_context = None
+
+
+def _tls():
+    """Load platform roots once, including when many release lookups start together."""
+    global _catalog_context
+    with _TLS_LOCK:
+        if _catalog_context is None:
+            context = ssl.create_default_context()
+            context.set_alpn_protocols(["http/1.1"])
+            _catalog_context = context
+        return _catalog_context
+
+
 def _open(url, hosts, body=None, *, timeout=30):
     lifecycle.check()
     _allowed(url, hosts)
     try:
-        return build_opener(_Redirect(hosts)).open(
+        # Keep the original allowlist/redirect handler and Windows proxy rules.
+        # Only metadata may be compressed. Never transform archive bytes.
+        metadata = hosts == _API_HOSTS and body is None
+        headers = {**_HEADERS, "Accept-Encoding": "gzip"} if metadata else _HEADERS
+        handlers = [_Redirect(hosts)]
+        if metadata:
+            handlers.append(HTTPSHandler(context=_tls()))
+        return build_opener(*handlers).open(
             Request(
                 url,
                 data=body,
                 headers=(
                     {**_HEADERS, "Content-Type": "application/json"}
                     if body
-                    else _HEADERS
+                    else headers
                 ),
             ),
             timeout=timeout,
@@ -101,7 +130,7 @@ def _open(url, hosts, body=None, *, timeout=30):
         code = exc.code
         exc.close()
         if code == 429:
-            raise CatalogError(
+            raise CatalogUnavailable(
                 "Сервис временно ограничил запросы. Подожди немного и повтори."
             ) from None
         if code == 404:
@@ -112,7 +141,7 @@ def _open(url, hosts, body=None, *, timeout=30):
             f"Каталог вернул HTTP {code}. Повтори попытку позже."
         ) from None
     except (OSError, URLError) as exc:
-        raise CatalogError(
+        raise CatalogUnavailable(
             "Не удалось подключиться к каталогу. Проверь интернет и повтори попытку."
         ) from exc
 
@@ -127,15 +156,48 @@ def _get_cached(url, period):
 
 
 def _read_response(response):
-    data = response.read(8 * 1024 * 1024 + 1)
-    if len(data) > 8 * 1024 * 1024:
+    limit = 8 * 1024 * 1024
+    data = response.read(limit + 1)
+    if len(data) > limit:
         raise CatalogError("Ответ каталога слишком большой. Уточни поиск.")
+    if str(getattr(response, "headers", {}).get("Content-Encoding", "")).lower() == "gzip":
+        try:
+            decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            data = decoder.decompress(data, limit + 1)
+        except zlib.error as exc:
+            raise CatalogError("Каталог вернул нечитаемый ответ. Попробуй ещё раз.") from exc
+        if len(data) > limit:
+            raise CatalogError("Ответ каталога слишком большой. Уточни поиск.")
+        if not decoder.eof or decoder.unused_data:
+            raise CatalogError("Каталог вернул нечитаемый ответ. Попробуй ещё раз.")
     try:
         return json.loads(data)
     except (ValueError, UnicodeError) as exc:
         raise CatalogError(
             "Каталог вернул нечитаемый ответ. Попробуй ещё раз."
         ) from exc
+
+
+_metadata_pending = {}
+_metadata_lock = threading.Lock()
+
+
+def _metadata_read(url):
+    # lru_cache may call the same upstream twice if the first request is still in
+    # flight. Waiting readers never inherit the first caller's cancellation.
+    while True:
+        lifecycle.check()
+        with _metadata_lock:
+            event = _metadata_pending.get(url)
+            if event is None:
+                _metadata_pending[url] = threading.Event()
+                break
+        event.wait(.05)
+    try:
+        return _get_cached(url, int(time.monotonic() // 300))
+    finally:
+        with _metadata_lock:
+            _metadata_pending.pop(url).set()
 
 
 def _get(path, **params):
@@ -145,7 +207,7 @@ def _get(path, **params):
     if path.startswith("/project/") and (reviewed := trusted_catalog.project(path.removeprefix("/project/"))):
         return reviewed
     suffix = "?" + urlencode(params) if params else ""
-    return _get_cached(_API + path + suffix, int(time.monotonic() // 300))
+    return _metadata_read(_API + path + suffix)
 
 
 def _icon_url(value, project):
@@ -169,6 +231,20 @@ def dependency_suggestions(query):
             for h in result["hits"]
         ]
     }
+
+
+def presentation(hit):
+    """Bounded public display data. Never copy a project's links or file metadata into a label."""
+    tags = hit.get("categories")
+    localized = hit.get("descriptions") or hit.get("localized_descriptions")
+    result = {}
+    if isinstance(tags, list):
+        result["categories"] = [v for v in tags[:32] if isinstance(v, str) and len(v) <= 48]
+    if isinstance(localized, dict):
+        result["descriptions"] = {lang: text[:800] for lang, text in list(localized.items())[:32]
+                                  if isinstance(lang, str) and re.fullmatch(r"[a-zA-Z]{2}(?:[-_][a-zA-Z]{2})?", lang)
+                                  and isinstance(text, str) and text.strip()}
+    return result
 
 
 def search(profile, kind, query, offset, filters=None, sort="relevance", source="community"):
@@ -211,7 +287,7 @@ def search(profile, kind, query, offset, filters=None, sort="relevance", source=
          "description": h.get("description", ""), "downloads": h.get("downloads", 0),
          "icon": _icon_url(h.get("icon_url"), h["project_id"]), "follows": h.get("follows", 0),
          "newest": h.get("date_created", ""), "updated": h.get("date_modified", ""),
-         "projectType": h.get("project_type", category),
+         "projectType": h.get("project_type", category), **presentation(h),
          "source": "community", "sourceTitle": "Modrinth"}
         for h in result["hits"]
     ]
@@ -252,6 +328,8 @@ class Package:
     renderers: tuple = ()
     alternatives: tuple = ()
     loaders: tuple = ()
+    # Existing verified release of this same project, for an atomic version change.
+    replaces: tuple = ()
 
 
 # Exclude development/source/installer artifacts even if a publisher did not
@@ -442,28 +520,39 @@ def _prefer_installed(files, release, loader):
     return release
 
 
+def _by_size(files):
+    # A full Windows change stamp may read an entire JAR when no volume
+    # journal is available. Filter cheaply, then require the exact digest on
+    # matching candidates. This index lives only for one display request.
+    result = {}
+    for file in files:
+        lifecycle.check()
+        try:
+            size = file.stat().st_size
+        except FileNotFoundError:
+            continue
+        result.setdefault(size, []).append(file)
+    return result
+
+
+def _display_version(release, installed):
+    return {"id": release.version, "number": release.number, "name": release.name,
+            "type": release.channel, "published": release.published,
+            "filename": release.filename, "size": release.size, "installed": installed,
+            "source": "github" if trusted_catalog.has_version(release.version) else "community",
+            "renderers": list(release.renderers)}
+
+
 def versions(store, pid, kind, project, source="all"):
     profile = store.profile(pid)
     releases = _releases(profile, kind, _id(project), source=source)
-    existing = _files(store.content_folder(pid, kind), kind, include_disabled=True)
-    releases = [_prefer_installed(existing, r, profile["loader"]) for r in releases]
-    return {
-        "versions": [
-            {
-                "id": r.version,
-                "number": r.number,
-                "name": r.name,
-                "type": r.channel,
-                "published": r.published,
-                "filename": r.filename,
-                "size": r.size,
-                "installed": bool(_installed(existing, r)),
-                "source": "github" if trusted_catalog.has_version(r.version) else "community",
-                "renderers": list(r.renderers),
-            }
-            for r in releases
-        ]
-    }
+    existing = _by_size(_files(store.content_folder(pid, kind), kind, include_disabled=True))
+    result = []
+    for release in releases:
+        files = [file for size in {r.size for r in _choices(release)} for file in existing.get(size, ())]
+        selected = _prefer_installed(files, release, profile["loader"]) if files else release
+        result.append(_display_version(selected, bool(_installed(existing.get(selected.size, ()), selected))))
+    return {"versions": result}
 
 
 def _selections(items):
@@ -491,7 +580,78 @@ def _plan(store, profile, kind, project, version):
     return _plan_items(store, profile, [{"project": project, "version": version, "kind": kind}])
 
 
-def _plan_items(store, profile, items):
+class _AutomaticSelection:
+    """Bounded search over verified catalog releases, never over arbitrary URLs.
+
+    Overrides are soft defaults. Pins requested by the user or required by a
+    dependency always take precedence. Only a planning/compatibility failure
+    can retry. Network failures, integrity failures and publication never do.
+    """
+    def __init__(self, items, allow_replacement=False):
+        self.roots = {item["project"] for item in items}
+        self.automatic = {item["project"] for item in items if not item.get("version")}
+        self.allow_replacement = allow_replacement
+        self.committing = False
+        self.files_checked = False
+        self.preference = {}
+        self.suggested = {}
+        self.options = {}
+
+    def pick(self, project, compatible, default):
+        if not self.automatic or not default:
+            return default
+        releases = sorted(compatible, key=lambda r: r.channel != "release")
+        if project in self.suggested:
+            default = next((r for r in releases if r.version == self.suggested[project]), default)
+        self.options[project] = [r for r in releases if r.version != default.version][:6]
+        wanted = self.preference.get(project)
+        return next((r for r in releases if r.version == wanted), default)
+
+    def try_plans(self, operation):
+        queue, seen = deque([{}]), {()}
+        first = None
+        staged_attempts = 0
+        for _ in range(18):
+            if not queue:
+                break
+            lifecycle.check()
+            self.options.clear()
+            self.preference = queue.popleft()
+            self.files_checked = False
+            try:
+                return operation(self)
+            except PlanConflict as exc:
+                if self.committing or not self.automatic:
+                    raise
+                if first is None:
+                    first = exc
+                staged_attempts += int(self.files_checked)
+                if staged_attempts >= 5:
+                    break
+                reason = str(exc)
+                # Try the projects identified by an actual conflict first.
+                keys = sorted(self.options, key=lambda k: (k not in reason, k not in self.roots))
+                for i in range(6):
+                    for key in keys:
+                        if i >= len(self.options[key]) or len(seen) >= 96:
+                            continue
+                        release = self.options[key][i]
+                        candidate = {**self.preference, key: release.version}
+                        marker = tuple(sorted(candidate.items()))
+                        if marker not in seen:
+                            seen.add(marker)
+                            queue.append(candidate)
+        raise first
+
+
+def batch_plan(store, profile, items, *, automatic=False, replace_existing=False):
+    if not automatic:
+        return _plan_items(store, profile, items)
+    search = _AutomaticSelection(items, replace_existing)
+    return search.try_plans(lambda policy: _plan_items(store, profile, items, policy=policy))
+
+
+def _plan_items(store, profile, items, *, policy=None):
     # Rebuild only when a pin arrives from another branch. Constraints of a superseded
     # version must disappear with that version; otherwise an unused branch can block a basket.
     pid = profile["id"]
@@ -540,6 +700,8 @@ def _plan_items(store, profile, items):
             else:
                 stable = next((r for r in compatible if r.channel == "release"), None)
                 release = present[0][0] if present else stable or next(iter(compatible), None)
+                if policy is not None:
+                    release = policy.pick(project, compatible, release)
             edges[project] = []
             chosen[project] = release
             if release is None or (pin and trusted_catalog.canonical_version(release.version) != pin_id):
@@ -547,6 +709,14 @@ def _plan_items(store, profile, items):
                 continue
             for installed, file in present:
                 if installed.sha512 != release.sha512:
+                    if (policy and policy.allow_replacement
+                            and (project in policy.roots or pin or project in policy.preference)
+                            and installed.project == release.project and installed.kind == release.kind
+                            and len({path for _, path in present}) == 1
+                            and not any(binary.sha512 == release.sha512 for binary, _ in present)):
+                        release = replace(release, replaces=(file.name, installed.sha512, installed.version))
+                        chosen[project] = release
+                        break
                     conflicts.append(f"Для установки {release.filename} нужно убрать другую версию ({file.name}) или выбрать установленный выпуск.")
                     break
             for dep in release.deps:
@@ -643,7 +813,13 @@ def _recognized(inventory):
     return identified, limited
 
 
-def _catalog_report(releases, inventory, roots=None):
+def _without_previous(inventory, releases):
+    outgoing = {(r.kind, r.replaces[0]) for r in releases if r.replaces}
+    return {p: stamp for p, stamp in inventory.items() if (p.parent.name, p.name) not in outgoing}
+
+
+def _catalog_report(releases, inventory, roots=None, *, automatic=False, quiet=False):
+    inventory = _without_previous(inventory, releases)
     result = compatibility.report()
     try:
         existing, limited = _recognized(inventory)
@@ -694,6 +870,13 @@ def _catalog_report(releases, inventory, roots=None):
             typ = dep.get("dependency_type")
             target, pin = dep.get("project_id"), dep.get("version_id")
             external = dep.get("file_name") or ""
+            if not planned and typ == "required" and pin:
+                canonical = trusted_catalog.canonical_version
+                for replacement in releases:
+                    if (replacement.replaces and (not target or target == replacement.project)
+                            and canonical(pin) == canonical(replacement.replaces[2])
+                            and canonical(pin) != canonical(replacement.version)):
+                        raise PlanConflict(f"{filename} требует другой выпуск {replacement.project} ({pin}).")
             if planned and typ == "required" and external and not (target or pin):
                 row = {"name": external, "filename": external, "installed": True}
                 if row not in result["required"]:
@@ -707,6 +890,8 @@ def _catalog_report(releases, inventory, roots=None):
                         and (not target or p == target)
                         and (not pin or trusted_catalog.canonical_version(v) == trusted_catalog.canonical_version(pin))
                     ):
+                        if automatic:
+                            raise PlanConflict(f"{filename} ({project}) и {f} ({p}) несовместимы по данным автора.")
                         pair = " и ".join(sorted((filename, f)))
                         result["warnings"].append(
                             f"Автор отмечает несовместимость: {pair}. Можно выбрать другой выпуск или убрать конфликтующий файл."
@@ -715,7 +900,7 @@ def _catalog_report(releases, inventory, roots=None):
                     result["warnings"].append(
                         f"Автор {filename} указывает несовместимость с внешним файлом {external}."
                     )
-            elif planned and typ in ("optional", "embedded"):
+            elif planned and not quiet and typ in ("optional", "embedded"):
                 try:
                     pinned = _get("/version/" + _id(pin)) if pin else {}
                     target = target or pinned.get("project_id")
@@ -973,7 +1158,7 @@ def _download_compatible(release, target, loader, transfer=None, status=lambda _
     )
 
 
-def _publish_set(store, pid, releases, staged, publisher=None):
+def _publish_set(store, pid, releases, staged, publisher=None, *, advisory=False):
     lifecycle.check()
     # Recheck all destinations after downloading. Manual imports may have completed
     # during network I/O. The launcher's mutation lock covers just this local commit.
@@ -981,7 +1166,7 @@ def _publish_set(store, pid, releases, staged, publisher=None):
     mod_archives = _files(store.content_folder(pid, "mods"), "mods")
     known_mods = (
         {file: mod_info(file, file_stamp(file))[0] for file in mod_archives}
-        if any(r.kind == "mods" for r in releases)
+        if not advisory and any(r.kind == "mods" for r in releases)
         else {}
     )
     for release in releases:
@@ -996,11 +1181,12 @@ def _publish_set(store, pid, releases, staged, publisher=None):
                 "Файлы сборки изменились во время загрузки. Повтори установку."
             )
         target = folder / release.filename
-        if os.path.lexists(target):
+        replacing_same = release.replaces and target.name == release.replaces[0] and publisher is not None
+        if os.path.lexists(target) and not replacing_same:
             raise CatalogError(
                 f"Файл {release.filename} уже есть и отличается от выбранной версии."
             )
-        if release.kind == "mods":
+        if not advisory and release.kind == "mods":
             ids = mod_info(src, file_stamp(src))[0] - {""}
             for file, other_ids in known_mods.items():
                 if ids & other_ids:
@@ -1083,20 +1269,61 @@ def install(
 def install_selection(
     store, pid, items, status, mutation_lock=None, acknowledgement="", *,
     before_publish=None, transfer=None, after_publish=None, request=None, local_mod=None,
-    on_stage=lambda _stage, _release=None: None, publisher=None,
+    on_stage=lambda _stage, _release=None: None, publisher=None, advisory=False, required_mods=(),
 ):
     profile = compatibility.installation_profile(store, pid)
     selected = _selections(items) if items or local_mod is None else []
+    def run(policy):
+        return _install_attempt(store, pid, selected, status, mutation_lock, acknowledgement,
+                                before_publish=before_publish, transfer=transfer, after_publish=after_publish,
+                                request=request, local_mod=local_mod, on_stage=on_stage, publisher=publisher,
+                                advisory=advisory, profile=profile, policy=policy, required_mods=required_mods)
+    if advisory and selected and not local_mod:
+        # Metadata-based suggestions are not user-selected pins. A genuine
+        # JAR can contradict the catalog version or lack the requested ID.
+        suggested = {row["project"]: row["version"] for row in selected} if required_mods else {}
+        if suggested:
+            selected = [{**row, "version": None} for row in selected]
+        choices = _AutomaticSelection(selected, publisher is not None)
+        choices.suggested = suggested
+        return choices.try_plans(run)
+    return run(None)
+
+
+def _check_dependents(profile, inventory, releases, active, additions):
+    """Do not break a currently satisfied requirement of an untouched JAR.
+
+    A release may stop providing an ID altogether. An ordinary incoming-file
+    check cannot see such a reverse dependency, so compare both inventories.
+    """
+    replaced = {r.replaces[0] for r in releases if r.kind == "mods" and r.replaces}
+    if not replaced:
+        return
+    original = {p.name: p for p in inventory if p.parent.name == "mods"}
+    before = compatibility.local_report(profile, {}, original)
+    after = compatibility.local_report(profile, {}, {**active, **additions})
+    satisfied = {(row["source"], row["id"], row["version"])
+                 for row in before["required"] if row["installed"] and row["source"] not in replaced}
+    for row in after["required"]:
+        if not row["installed"] and (row["source"], row["id"], row["version"]) in satisfied:
+            raise PlanConflict(f"{row['source']} требует {row['id']} {row['version']}. Выбери другой выпуск.")
+
+
+def _install_attempt(store, pid, selected, status, mutation_lock, acknowledgement, *,
+                     before_publish, transfer, after_publish, request, local_mod, on_stage,
+                     publisher, advisory, profile, policy, required_mods):
+    automatic = bool(required_mods or (policy and policy.automatic))
     request = request or {"id": pid, "items": selected}
     roots = {r["project"] for r in selected}
     on_stage("dependencies")
     status("Проверяем совместимость и обязательные зависимости…")
-    releases = _plan_items(store, profile, selected)
+    releases = (_plan_items(store, profile, selected, policy=policy) if policy
+                else _plan_items(store, profile, selected))
     inventory = _inventory(store, pid)
-    catalog = _catalog_report(releases, inventory, roots) if releases else compatibility.report()
+    catalog = _catalog_report(releases, inventory, roots, automatic=automatic, quiet=advisory) if releases else compatibility.report()
     _require_no_conflicts(catalog)
     warnings = list(catalog["warnings"])
-    if warnings and not acknowledgement:
+    if warnings and not acknowledgement and not advisory:
         raise NeedsReview(request, _review_token(request, releases, inventory, warnings), warnings)
     with staging.owned_directory(store.root, "catalog-") as work:
         staged = {}
@@ -1118,6 +1345,8 @@ def install_selection(
                         raise PlanConflict(installed.name + ": " + str(exc) + " Удали несовместимый файл и повтори установку.") from exc
                     continue
                 tmp = Path(work) / release.version
+                if policy is not None:
+                    policy.files_checked = True
                 on_stage("downloading", release)
                 actual = _download_compatible(release, tmp, profile["loader"], transfer, status)
                 changed |= actual.sha512 != release.sha512 or actual.filename != release.filename
@@ -1133,9 +1362,9 @@ def install_selection(
                     raise PlanConflict("Два выпуска используют одно имя файла: " + release.filename)
                 by_name[key] = release.sha512
             if changed:
-                catalog = _catalog_report(releases, inventory, roots)
+                catalog = _catalog_report(releases, inventory, roots, automatic=automatic, quiet=advisory)
                 _require_no_conflicts(catalog)
-            active = {p.name: p for p in inventory if p.parent.name == "mods"}
+            active = {p.name: p for p in _without_previous(inventory, releases) if p.parent.name == "mods"}
             additions = {}
             for r in releases:
                 if r.kind != "mods":
@@ -1152,12 +1381,21 @@ def install_selection(
                     raise PlanConflict("Файл уже есть в сборке или плане установки: " + name)
                 additions[name] = path
             on_stage("checking")
-            inspected = compatibility.local_report(profile, active, additions)
-            _require_no_conflicts(inspected)
+            _check_dependents(profile, inventory, releases, active, additions)
+            inspected = compatibility.local_report(profile, active, additions, strict_versions=automatic)
+            if not advisory or automatic or any(r.replaces for r in releases):
+                _require_no_conflicts(inspected)
             missing = [row for row in inspected["required"] if not row["installed"]]
             if not missing:
                 break
-            new_items = _descriptor_dependencies(profile, missing)
+            try:
+                new_items = _descriptor_dependencies(profile, missing)
+            except PlanConflict:
+                if not advisory or automatic or any(r.replaces for r in releases):
+                    raise
+                # Only a deliberately selected release may keep an unresolved
+                # optional catalog advisory without changing other files.
+                break
             occupied = {r.project: r.version for r in releases}
             for item in new_items:
                 project = item["project"]
@@ -1166,9 +1404,9 @@ def install_selection(
                 discovered[project] = item
             if len(discovered) > 64:
                 raise PlanConflict("Превышен предел обязательных зависимостей. Проверь состав сборки.")
-            releases = _plan_items(store, profile, selected + list(discovered.values()))
+            releases = _plan_items(store, profile, selected + list(discovered.values()), policy=policy)
             releases = [resolved.get((r.project, r.version), r) for r in releases]
-            catalog = _catalog_report(releases, inventory, roots)
+            catalog = _catalog_report(releases, inventory, roots, automatic=automatic, quiet=advisory)
             _require_no_conflicts(catalog)
         else:
             raise PlanConflict("Слишком много уровней зависимостей в описаниях модов.")
@@ -1177,6 +1415,9 @@ def install_selection(
             names = [r.filename for r in releases if r.project in discovered]
             warnings.append("Также будут установлены обязательные зависимости из описаний модов: " + ", ".join(names))
         warnings.extend(_staged_warnings(inspected, catalog))
+        if required_mods:
+            from . import missing_mods
+            missing_mods.validate(releases, staged, required_mods, profile["loader"])
         with mutation_lock or nullcontext():
             if _inventory(store, pid) != inventory:
                 raise CatalogError(
@@ -1184,7 +1425,7 @@ def install_selection(
                 )
             warnings = sorted(set(warnings))
             token = _review_token(request, releases, inventory, warnings)
-            if token and token != acknowledgement:
+            if token and token != acknowledgement and not advisory:
                 raise NeedsReview(request, token, warnings)
             if local_mod:
                 name, path = local_mod
@@ -1192,10 +1433,12 @@ def install_selection(
                 manual = Package("local-" + digest, "", "mods", "", name, "", "", name, path.stat().st_size, digest, "", ())
                 staged[manual.version] = path
             publish = releases + [manual] if local_mod else releases
+            if policy is not None:
+                policy.committing = True
             on_stage("installing")
             if staged and before_publish is not None:
                 before_publish()
-            written = _publish_set(store, pid, publish, staged, publisher)
+            written = _publish_set(store, pid, publish, staged, publisher, advisory=advisory)
             on_stage("published", releases)
     _save_project_icons(store, pid, releases, status)
     if after_publish is not None:

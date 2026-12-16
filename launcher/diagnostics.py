@@ -117,7 +117,9 @@ def redact(text, root=None):
             text = text.replace(value, "<BlockHarbor>")
     text = re.sub(r"(?i)(?:[a-z]:[\\/]users[\\/]|/(?:home|Users)/)[^\\/\s]+", "<user>", text)
     text = re.sub(r'''(?i)(authorization[\\"']*\s*[:=]\s*[\\"']*(?:(?:bearer|basic|token)\s+)?)[^\\"'\s,;}\]]+''', r"\1<hidden>", text)
-    text = re.sub(r"(?i)((?:access[_-]?token|refresh[_-]?token|client[_-]?secret|session(?:id|token)?|password|api[_-]?key)\s*[\"']?\s*[:=]\s*[\"']?)[^\s\"',;]+", r"\1<hidden>", text)
+    # Diagnostics can embed a serialized JSON header inside a JSON string.
+    # Mask escaped quotes too, preserving the surrounding JSON delimiters.
+    text = re.sub(r'''(?i)((?:access[_-]?token|refresh[_-]?token|client[_-]?secret|session(?:id|token)?|password|api[_-]?key|\btoken)[\s\\"']*[:=][\s\\"']*)[^\s\\"',;}\]]+''', r"\1<hidden>", text)
     text = re.sub(r"(?i)(--(?:accessToken|clientId|uuid|username)\s+)[^\s]+", r"\1<hidden>", text)
     text = re.sub(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "<token>", text)
     text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", "<email>", text)
@@ -195,7 +197,7 @@ RULES = (
     ("graphics", r"GLFW error 6554[23]|WGL:.*OpenGL|Failed to create (?:window|OpenGL)|Pixel format not accelerated|OpenGL.*not supported", "Не удалось создать графический контекст", "high", "Проверь драйвер видеокарты и поддержку этой версии Minecraft. На ноутбуке можно выбрать другую видеокарту в настройках Windows."),
     ("mixin", r"MixinApplyError|MixinTransformerError|InvalidMixinException|Critical injection failure", "Сбой применения изменений одного из модов", "medium", "Сравни последние изменения сборки. Попробуй восстановить предыдущую точку или отключить последний добавленный мод вместе с его зависимостями."),
     ("file", r"ZipException|zip END header not found|invalid LOC header|Invalid or corrupt jarfile", "Повреждён или не полностью скачан JAR/ZIP", "high", "Проверь имя файла в строке журнала. Переустанови этот файл из каталога; контрольная сумма проверяется при загрузке."),
-    ("network", r"UnknownHostException|ConnectException|SocketTimeoutException|Network is unreachable|SteamAPI_Init.*fail", "Есть ошибка подключения", "medium", "Открой проверку Steam во вкладке «Друзья». Проверь доступность Steam и выбранного мира; VPN и сетевые фильтры могут менять маршрут."),
+    ("network", r"UnknownHostException|ConnectException|SocketTimeoutException|Network is unreachable|SteamAPI_Init.*fail", "Есть ошибка подключения", "medium", "Проверь подключение и доступность сервера. Если играешь через Steam, убедись, что оба игрока в сети и хозяин открыл мир."),
 )
 
 
@@ -239,6 +241,10 @@ def analyze(store, pid, exit_code=None, *, instance_dir=None):
 
 def report_text(store, result):
     data = {"launcher": "BlockHarbor " + VERSION, "minecraft": result["profile"]["version"], "loader": result["profile"]["loader"], "exitCode": result["exitCode"], "findings": result["findings"], "logs": result["logs"], "warnings": result["warnings"]}
+    if "currentComposition" in result:
+        # Added only by the backend's one-time authenticated world capture.
+        # The saved report describes capturedAt, not a live permission token.
+        data["currentComposition"] = result["currentComposition"]
     return redact(json.dumps(data, ensure_ascii=False, indent=2), store.root)
 
 

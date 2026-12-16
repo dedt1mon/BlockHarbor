@@ -79,12 +79,15 @@ class OptionalSteamAppTests(unittest.TestCase):
         self.addCleanup(self.app.close)
 
     def finish(self, response):
-        if "job" not in response:
+        if "job" not in response and "creation" not in response:
             return response
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            result = self.app.job_snapshot()
-            if result["id"] == response["job"] and not result["busy"]:
+            if "creation" in response:
+                result = next(r for r in self.app.builds.snapshot() if r["id"] == response["creation"])
+            else:
+                result = self.app.job_snapshot()
+            if result["id"] == response.get("creation", response.get("job")) and not result["busy"]:
                 return result
             time.sleep(0.01)
         self.fail("Preparation job did not finish")

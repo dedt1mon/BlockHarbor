@@ -509,7 +509,7 @@ class NativeFrameTests(unittest.TestCase):
     def test_helper_identity_is_recognized_and_unrelated_classes_are_not_adopted(self):
         api = Mock()
         frame = self.create_frame(api)
-        for kind in (window.NATIVE_HOST_CLASS, "Chrome_WidgetWin_1", "MozillaWindowClass", "Notepad"):
+        for kind in ("BlockHarborWindow", "Chrome_WidgetWin_1", "MozillaWindowClass", "Notepad"):
             with self.subTest(kind=kind):
                 api.GetClassNameW.side_effect = lambda handle, buffer, length: setattr(buffer, "value", kind)
                 api.GetWindowTextW.side_effect = lambda handle, buffer, length: setattr(buffer, "value", "BlockHarbor")
@@ -525,9 +525,9 @@ class NativeFrameTests(unittest.TestCase):
         frame.set_icons = Mock()
         frame.set_identity = Mock()
         identities = {
-            20: (window.NATIVE_HOST_CLASS, "BlockHarbor", 320),
-            21: (window.NATIVE_HOST_CLASS, "BlockHarbor [unrelated]", 321),
-            22: (window.NATIVE_HOST_CLASS, "BlockHarbor [issued]", 322),
+            20: ("BlockHarborWindow", "BlockHarbor", 320),
+            21: ("BlockHarborWindow", "BlockHarbor [unrelated]", 321),
+            22: ("BlockHarborWindow", "BlockHarbor [issued]", 322),
         }
         frame._identity = identities.__getitem__
 
@@ -541,13 +541,13 @@ class NativeFrameTests(unittest.TestCase):
         self.assertTrue(frame.register("issued"))
         self.assertEqual((frame.hwnd, frame.pid), (22, 322))
         api.SetPropW.assert_called_once_with(22, "BlockHarbor.frame.issued", 1)
-        identities[22] = (window.NATIVE_HOST_CLASS, "BlockHarbor", 322)
+        identities[22] = ("BlockHarborWindow", "BlockHarbor", 322)
         self.assertTrue(frame.current())
         self.assertTrue(frame.app_chrome())
-        identities[22] = (window.NATIVE_HOST_CLASS, "BlockHarbor", 999)
+        identities[22] = ("BlockHarborWindow", "BlockHarbor", 999)
         self.assertFalse(frame.current())
         self.assertFalse(frame.app_chrome())
-        identities[22] = (window.NATIVE_HOST_CLASS, "BlockHarbor", 322)
+        identities[22] = ("BlockHarborWindow", "BlockHarbor", 322)
         api.GetPropW.return_value = 0
         self.assertFalse(frame.current())
         api.SetWindowLongPtrW.assert_not_called()
@@ -557,7 +557,7 @@ class NativeFrameTests(unittest.TestCase):
         frame = self.create_frame(api)
         frame.hwnd = None
         frame.enum_callback = lambda callback: callback
-        frame._identity.side_effect = lambda handle: (window.NATIVE_HOST_CLASS, "BlockHarbor", {20: 999, 21: 320}[handle])
+        frame._identity.side_effect = lambda handle: ("BlockHarborWindow", "BlockHarbor", {20: 999, 21: 320}[handle])
         api.EnumWindows.side_effect = lambda callback, _: callback(20, 0) and callback(21, 0)
         api.SetPropW.return_value = 1
         self.assertTrue(frame.register_host(320, "issued"))

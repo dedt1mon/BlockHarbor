@@ -6,7 +6,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from . import lifecycle
+from . import lifecycle, product
 from .steam_startup import startup_guard
 
 STEAM_FRIENDS = "steam://open/friends"
@@ -30,6 +30,19 @@ def _windows_steam():
                 exe = path
     except (OSError, TypeError, ValueError):
         pass
+    if exe is None and product.game_features_enabled():
+        # A newly installed client may not have written SteamExe for this
+        # Windows user yet, even when installed on a non-default drive.
+        for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"Software\Valve\Steam",
+                                    0, winreg.KEY_READ | view) as key:
+                    path = Path(winreg.QueryValueEx(key, "InstallPath")[0]) / "steam.exe"
+                    if path.is_absolute() and path.is_file():
+                        exe = path
+                        break
+            except (OSError, TypeError, ValueError):
+                continue
     try:
         with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"steam\shell\open\command"):
             return True, exe

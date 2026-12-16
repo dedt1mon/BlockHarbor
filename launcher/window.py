@@ -12,22 +12,24 @@ import sys
 import threading
 import time
 import webbrowser
+from contextlib import suppress
 from ctypes import wintypes
 from pathlib import Path
 
-from . import lifecycle
+from . import lifecycle, product
 
 WIDTH, HEIGHT = 1360, 840
 HOST_REGISTRATION_GRACE = 30
-WINDOW_TITLE = "BlockHarbor"
 PROJECT = Path(__file__).resolve().parents[1]
-NATIVE_HOST_CLASS = "BlockHarborWindow"
-HOST_CLASSES = (NATIVE_HOST_CLASS, "Chrome_WidgetWin_1", "MozillaWindowClass")
 WM_SYSCOMMAND = 0x0112
 SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0xF020, 0xF030, 0xF120
 # Host windows retain their HICONs. Reuse the two handles for this process
 # lifetime; Windows releases them when the launcher exits.
 _WINDOW_ICONS = {}
+
+
+def host_classes():
+    return (product.profile().window_class, "Chrome_WidgetWin_1", "MozillaWindowClass")
 
 
 class MonitorInfo(ctypes.Structure):
@@ -213,6 +215,7 @@ class NativeFrame:
             proc = getattr(user, name)
             proc.restype, proc.argtypes = result, arguments
         self.user = user
+        self.windows_api_ready = True
         self.hwnd = None
         self.pid = 0
         self.frame_property = ""
@@ -224,7 +227,7 @@ class NativeFrame:
         title = ctypes.create_unicode_buffer(512)
         pid = wintypes.DWORD()
         self.user.GetClassNameW(handle, kind, len(kind))
-        if kind.value not in HOST_CLASSES:
+        if kind.value not in host_classes():
             return kind.value, "", 0
         self.user.GetWindowTextW(handle, title, len(title))
         self.user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
@@ -244,7 +247,7 @@ class NativeFrame:
         )
 
     def register(self, marker):
-        caption = f"{WINDOW_TITLE} [{marker}]"
+        caption = f"{product.profile().display_name} [{marker}]"
         prop = f"BlockHarbor.frame.{marker}"
 
         @self.enum_callback
@@ -276,7 +279,7 @@ class NativeFrame:
         @self.enum_callback
         def match(handle, _):
             kind, _, owner = self._identity(handle)
-            if (owner == pid and kind in HOST_CLASSES
+            if (owner == pid and kind in host_classes()
                     and self.user.SetPropW(handle, prop, 1)):
                 self.hwnd, self.pid = handle, owner
                 self.frame_property, self.registration_marker = prop, marker
@@ -341,7 +344,7 @@ class NativeFrame:
             return False
         kind, _, pid = self._identity(self.hwnd)
         return (
-            kind in HOST_CLASSES
+            kind in host_classes()
             and pid == self.pid
             and self.frame_property
             and self.user.GetPropW(self.hwnd, self.frame_property) == 1
@@ -352,8 +355,8 @@ class NativeFrame:
             return False
         _, title, _ = self._identity(self.hwnd)
         return bool(getattr(self, "owned_host", False) or (
-                self._caption(title, WINDOW_TITLE)
-                or self._caption(title, f"{WINDOW_TITLE} [{self.registration_marker}]")
+                self._caption(title, product.profile().display_name)
+                or self._caption(title, f"{product.profile().display_name} [{self.registration_marker}]")
             ))
 
     def hide(self):
@@ -368,7 +371,7 @@ class NativeFrame:
         # The packaged host owns its non-client rendering. Browser app windows
         # can paint their own title bar even without WS_CAPTION, so retain their
         # original frame and let the page hide its HTML caption on fallback.
-        return bool(self.current() and self._identity(self.hwnd)[0] == NATIVE_HOST_CLASS)
+        return bool(self.current() and self._identity(self.hwnd)[0] == product.profile().window_class)
 
     def _system_command(self, command):
         result = ctypes.c_size_t()
@@ -472,6 +475,21 @@ class DesktopWindow:
         self.custom_chrome = False
         self._native_helper = False
         self._helper_fallback_used = False
+        self.placement = None
+
+    def track_game(self, process):
+        with self.lock:
+            if self.placement and not self.stopped:
+                with suppress(OSError, ValueError):
+                    self.placement.track(process)
+
+    def open_windows_folder(self, folder):
+        placement = self.placement
+        if placement and not self.stopped:
+            with suppress(OSError, AttributeError):
+                if placement.open_folder(folder):
+                    return
+        os.startfile(str(folder))
 
     def registration_state(self):
         """Observe the frontend handshake without adopting or adjusting an HWND."""
@@ -494,9 +512,11 @@ class DesktopWindow:
 
     def game_started(self):
         with self.lock:
-            if self.stopped:
+            if self.stopped or self.restore_after_game:
                 return
             if self.native and self.url:
+                # Keep the registered frame alive but out of the desktop, Alt+Tab
+                # and the taskbar until the last game started by this window exits.
                 self.restore_after_game = True
                 self.parked = True
                 self.native.hide()
@@ -557,7 +577,11 @@ class DesktopWindow:
                     # Keep the server alive long enough to observe its exit code.
                     return time.monotonic() - self.opened_at > HOST_REGISTRATION_GRACE
             if self.native and self.native.hwnd:
-                return not self.native.alive()
+                alive = self.native.alive()
+                if alive and self.placement:
+                    with suppress(OSError, ValueError):
+                        self.placement.sample(self.parked)
+                return not alive
             if self.host_process is not None:
                 code = self.host_process.poll()
                 # Allow cold browser startup and a dedicated-profile handoff to
@@ -601,11 +625,15 @@ class DesktopWindow:
             self.restore_after_game = False
             if self.closed():
                 return  # Manual X never becomes a fresh window after game exit.
-            # An unregistered frame could not have been hidden. Its first redirect
-            # or title handshake may still be in progress; reuse that same window.
-            if self.parked and self.awaiting_registration and not isinstance(self.native, UnixFrame):
+            # A PID-owned HWND can already be hidden before the page handshake.
+            # Wait only when there is no Windows frame to restore yet.
+            if (self.parked and self.awaiting_registration
+                    and not isinstance(self.native, UnixFrame) and not self.native.hwnd):
                 self.parked = False
                 return
+            if self.placement:
+                with suppress(OSError, ValueError):
+                    self.placement.restore(self.parked)
             self.show(self.url)
 
     def _host_candidates(self):
@@ -720,7 +748,7 @@ class DesktopWindow:
         threading.Thread(target=read_ready, daemon=True, name="desktop-host-ready").start()
         try:
             process.stdin.write(json.dumps({"url": address, "profile": str(profile),
-                                            "title": WINDOW_TITLE, "width": WIDTH, "height": HEIGHT}) + "\n")
+                                            "title": product.profile().display_name, "width": WIDTH, "height": HEIGHT}) + "\n")
             process.stdin.flush()
             if not received.wait(15) or not response or json.loads(response[0]).get("ready") is not True:
                 raise RuntimeError("Не удалось запустить системное окно BlockHarbor. Проверь установку приложения и графическую сессию.")
@@ -762,6 +790,13 @@ class DesktopWindow:
                 self.native.hide()
             else:
                 self.native.constrain(opening=first)
+            if first and getattr(self.native, "windows_api_ready", False) is True:
+                from .windows_placement import Placement, dismiss_splash
+                with suppress(OSError, AttributeError):
+                    dismiss_splash()
+                with suppress(OSError, AttributeError, ValueError):
+                    self.placement = Placement(self.native, self.profile.with_suffix(".monitor.json"))
+                    self.placement.opening()
             return True
 
     def control(self, command, marker):

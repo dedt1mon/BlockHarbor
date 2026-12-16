@@ -25,7 +25,7 @@ class BuiltinCreationTests(unittest.TestCase):
         app = app or self.app
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            result = app.job_snapshot()
+            result = (app.builds.snapshot() or [app.job_snapshot()])[-1]
             if not result["busy"]:
                 return result
             time.sleep(0.01)
@@ -127,7 +127,7 @@ class BuiltinCreationTests(unittest.TestCase):
     def test_skin_only_pair_uses_same_creation_transaction_without_changing_loader(self):
         with patch.object(builtin_mods, "prepare") as prepare:
             response = self.app.action("create", {"name": "Скины", "version": "1.16.4", "loader": "fabric"})
-            self.assertIn("job", response)
+            self.assertIn("creation", response)
             result = self.finish()
         self.assertTrue(result["ok"], result)
         profile = self.app.store.profile(result["profileId"])

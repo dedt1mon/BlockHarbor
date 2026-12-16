@@ -111,6 +111,7 @@ def search(profile, kind, project_type, query, facets):
             continue
         hits.append({
             "id": item["id"], "title": item["title"], "author": item["author"], "description": item["description"],
+            "categories": list(item["categories"]),
             "icon": item.get("icon_url", ""), "downloads": sum(v["downloads"] for v in item["releases"]),
             "follows": item.get("followers", 0), "newest": item["published"],
             "updated": max(v["date_published"] for v in releases), "source": "github", "sourceTitle": "GitHub автора",

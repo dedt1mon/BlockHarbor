@@ -152,6 +152,8 @@ def check(store, pid):
     profile = store.profile(pid)
     folder = store.folder(pid).resolve()
     version, loader = profile["version"], profile["loader"]
+    route = e4steam.compatibility(version, loader)
+    via_lan = route["reason"] == "steam-lan"
     supported = e4steam.support(version, loader)
     ready = e4steam.installed(folder, version, loader) if supported else False
     try:
@@ -178,6 +180,9 @@ def check(store, pid):
             "",
             "Код сравнения недоступен. Проверь, что все JAR в папке mods доступны.",
         )
+    if via_lan:
+        log = route["message"]
+        state, mtime = "unknown", None
     install = game._record(folder)
     pin = (
         install.get("loader_version")
@@ -185,12 +190,12 @@ def check(store, pid):
         else ""
     )
     return {
-        **e4steam.release_info(version, loader),
+        **route,
         "profile": profile["name"],
         "version": version,
         "loader": loader,
         "loaderVersion": pin or "",
-        "supported": supported,
+        "supported": supported or via_lan,
         "ready": ready,
         "logHistorical": True,
         "issues": issues,

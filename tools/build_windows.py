@@ -1,6 +1,6 @@
 """Build a self-extracting BlockHarbor.exe on Linux, macOS, or Windows.
 
-Requires Python 3.10+ and Go (the published binary uses Go 1.27.4).
+Requires Python 3.10+ and Go (CI pins Go 1.27.5 for published binaries).
 Example: python tools/build_windows.py --output ../BlockHarbor-Windows-x64
 """
 
@@ -24,12 +24,18 @@ from build_native_window import build_native_window
 from prepare_neoforge_bundle import prepare as prepare_neoforge_bundle, verify_staged
 from windows_signing import Signer
 from windows_payload import read_payload
-from public_steam_policy import verify_public_runtime
+from public_steam_policy import development_steam_member, verify_public_runtime
+from verify_steam_room_runtime import validate_bundle as validate_steam_room_bundle
+from verify_world_join_agent import validate_bundle as validate_world_join_bundle
+from verify_room_appearance_agent import validate_bundle as validate_room_appearance_bundle
+from verify_room_tcp import validate_bundle as validate_room_tcp_bundle
+from product_identity import make_identity, source_identity, write_go_identity, write_metadata
+from launcher.product import room_feature_build_eligible
 
 TOOLS = Path(__file__).resolve().parent
 PROJECT = TOOLS.parent
 RUNTIME_DIRECTORIES = frozenset({"launcher", "ui", "bundled"})
-DEVELOPMENT_DIRECTORIES = frozenset({"docs", "tests", "tools", "bridge", "community-registry"})
+DEVELOPMENT_DIRECTORIES = frozenset({"docs", "tests", "tools", "bridge", "java", "community-registry"})
 ROOT_DOCUMENTS = frozenset({
     "README.md", "CHANGELOG.md", "THIRD_PARTY.md", "SECURITY.md", "SUPPORT.md",
     "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "CODE_SIGNING.md", "PRIVACY.md", "requirements.txt",
@@ -82,7 +88,8 @@ def install_archives(cache, stage):
     )
 
 
-def build_stub(go, stage):
+def build_stub(go, stage, *, identity=None):
+    identity = identity or make_identity("stable")
     environment = {
         **os.environ,
         "GOOS": "windows",
@@ -100,10 +107,12 @@ def build_stub(go, stage):
         source = Path(temp)
         for name in ("bootstrap_windows.go", "bootstrap_payload.go"):
             shutil.copyfile(TOOLS / name, source / name)
+        write_go_identity(source / "product_identity.go", identity.profile)
         (source / "go.mod").write_text(
             "module blockharbor-bootstrap\n\ngo 1.20\n", encoding="ascii"
         )
-        write_object(PROJECT / "ui" / "icon.ico", source / "windows_amd64.syso")
+        write_object(PROJECT / "ui" / "icon.ico", source / "windows_amd64.syso",
+                     profile=identity.profile, build_id=identity.build_id)
         subprocess.run(
             [
                 go,
@@ -148,8 +157,16 @@ def _write_members(archive, files):
         archive.writestr(info, path.read_bytes(), compresslevel=8)
 
 
-def pack_program(stage, target):
+def pack_program(stage, target, *, identity=None):
     """Append the compressed runtime and application as one verified PE overlay."""
+    identity = identity or make_identity("stable")
+    write_metadata(stage, identity)
+    room_features = room_feature_build_eligible(identity)
+    if room_features:
+        validate_steam_room_bundle(PROJECT)
+        validate_world_join_bundle(PROJECT)
+        validate_room_appearance_bundle(PROJECT)
+        validate_room_tcp_bundle(PROJECT)
     # Do not publish an EXE which silently returns to the unavailable upstream
     # Maven servers because a pinned installer/library/source object was omitted.
     verify_staged(stage)
@@ -157,6 +174,8 @@ def pack_program(stage, target):
     for base in (stage, PROJECT):
         for path in base.rglob("*"):
             rel = path.relative_to(base)
+            if development_steam_member(rel.as_posix()) and not room_features:
+                continue
             # A development smoke test may unpack a bundle beside the source.
             # Release bytes always come from the verified, freshly staged copy.
             if (base == PROJECT and len(rel.parts) > 1
@@ -169,6 +188,10 @@ def pack_program(stage, target):
             if rel.as_posix() == "BlockHarbor.exe" or path.suffix == ".pyc":
                 continue
             if base == PROJECT:
+                # Build identity comes only from this invocation, never from a
+                # leftover generated file in the source checkout.
+                if rel.as_posix().casefold() == "launcher/_build_profile.json":
+                    continue
                 # Runtime files still receive the bootstrap's individual hash
                 # checks. Keep development sources together so a warm launch
                 # verifies one archive instead of opening hundreds of files.
@@ -184,7 +207,7 @@ def pack_program(stage, target):
                         or (len(rel.parts) == 1 and rel.name in ROOT_DOCUMENTS)):
                     continue
             files.append((rel.as_posix(), path))
-    verify_public_runtime(name for name, _ in files)
+    verify_public_runtime((name for name, _ in files), profile=identity.profile.name, identity=identity)
     with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryFile() as packed:
         source = Path(temporary) / "BlockHarbor-development.zip"
         with ZipFile(source, "w") as archive:
@@ -208,6 +231,8 @@ def pack_program(stage, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", default="go", help="Path to the Go compiler")
+    parser.add_argument("--profile", choices=("stable", "development"), default="stable")
+    parser.add_argument("--build-id", help="Exact source Git commit; defaults to the current checkout")
     parser.add_argument(
         "--cache",
         type=Path,
@@ -222,6 +247,9 @@ def main():
         help="Emit only the unpacked runtime for development",
     )
     args = parser.parse_args()
+    if args.profile == "development" and args.runtime_only:
+        parser.error("Development requires a complete packaged EXE; --runtime-only does not isolate the source application")
+    identity = source_identity(args.profile, args.build_id)
     signer = Signer.from_environment()
     output = args.output.resolve()
     if output == PROJECT or PROJECT in output.parents:
@@ -235,17 +263,23 @@ def main():
         stage = Path(temp) / "distribution"
         stage.mkdir()
         install_archives(cache, stage)
-        build_native_window(args.go, cache, stage)
+        write_metadata(stage, identity)
+        build_native_window(args.go, cache, stage, identity=identity)
         prepare_neoforge_bundle(cache, stage)
+        # A release must contain the entire verified startup cache exactly once.
+        if (PROJECT / "bundled/e4steam/builtins-v1.bin").exists():
+            raise ValueError("Remove the duplicate locally generated component archive")
+        import build_builtin_pack
+        build_builtin_pack.stage_offline(PROJECT / "packaging/offline", stage)
         # Keep valid upstream signatures. Sign otherwise unsigned PE runtime
         # components before they become bytes inside the verified ZIP payload.
         if signer.inline:
             signer.sign_runtime(stage / "runtime")
         if not args.runtime_only:
-            build_stub(args.go, stage)
+            build_stub(args.go, stage, identity=identity)
             release = Path(temp) / "release"
             release.mkdir()
-            pack_program(stage, release / "BlockHarbor.exe")
+            pack_program(stage, release / "BlockHarbor.exe", identity=identity)
             if signer.inline:
                 signer.sign(release / "BlockHarbor.exe")
             # signpath deliberately emits an unsigned intermediate here. CI

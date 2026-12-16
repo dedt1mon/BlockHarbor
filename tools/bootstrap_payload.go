@@ -3,17 +3,21 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const trailerMagic = "BlockHarborPKG18"
@@ -28,6 +32,118 @@ type entry struct {
 	Name string
 	Size int64
 	Hash string
+}
+
+// Development may never follow an existing directory alias into stable data.
+// Check the writable bootstrap route before creating logs or repairing a cache.
+func validateBootstrapPaths(data, digest string) error {
+	if !filepath.IsAbs(data) || len(digest) != 64 {
+		return errors.New("Некорректная папка подготовки приложения.")
+	}
+	paths := []struct {
+		name string
+		dir  bool
+	}{
+		{data, true},
+		{filepath.Join(data, "logs"), true},
+		{filepath.Join(data, "logs", "startup.log"), false},
+		{filepath.Join(data, "app"), true},
+		{filepath.Join(data, "app", "2.0-"+digest[:16]), true},
+	}
+	for _, path := range paths {
+		info, err := os.Lstat(path.name)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 ||
+			(path.dir && !info.IsDir()) || (!path.dir && !info.Mode().IsRegular()) {
+			return errors.New("Папки BlockHarbor Development перенаправлены или повреждены. Выбери отдельную тестовую установку.")
+		}
+	}
+	return nil
+}
+
+// The compiled bootstrap chooses the writable product root. Refuse a mixed
+// payload before opening that root, even when its ZIP/footer are otherwise valid.
+func verifyProductIdentity(source payload, expected string) error {
+	invalid := errors.New("Профиль встроенного пакета не совпадает с приложением.")
+	if expected != "stable" && expected != "development" {
+		return invalid
+	}
+	archive, err := zip.NewReader(source.data, source.data.Size())
+	if err != nil {
+		return err
+	}
+	var found *zip.File
+	for _, file := range archive.File {
+		if strings.EqualFold(file.Name, "launcher/_build_profile.json") {
+			if found != nil || file.Name != "launcher/_build_profile.json" || file.UncompressedSize64 > 4096 {
+				return invalid
+			}
+			found = file
+		}
+	}
+	if found == nil {
+		if expected == "stable" { // Legacy stable packages have no identity file.
+			return nil
+		}
+		return invalid
+	}
+	stream, err := found.Open()
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(stream, 4097))
+	stream.Close()
+	if err != nil || len(data) > 4096 {
+		return invalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return invalid
+	}
+	values := map[string]json.RawMessage{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		key, ok := token.(string)
+		if err != nil || !ok || (key != "schema" && key != "profile" && key != "buildId") {
+			return invalid
+		}
+		if _, duplicate := values[key]; duplicate {
+			return invalid
+		}
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return invalid
+		}
+		values[key] = value
+	}
+	if end, err := decoder.Token(); err != nil || end != json.Delim('}') || len(values) != 3 {
+		return invalid
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		return invalid
+	}
+	var schema int
+	var name, buildID *string
+	if json.Unmarshal(values["schema"], &schema) != nil || schema != 1 ||
+		json.Unmarshal(values["profile"], &name) != nil || name == nil || *name != expected ||
+		json.Unmarshal(values["buildId"], &buildID) != nil || buildID == nil {
+		return invalid
+	}
+	if *buildID == "" && expected == "stable" {
+		return nil
+	}
+	digest, err := hex.DecodeString(*buildID)
+	if err != nil || len(digest) != 20 || hex.EncodeToString(digest) != *buildID {
+		return invalid
+	}
+	return nil
 }
 
 // A completion notice is per bootstrap child, not a shared status file. Explicit
@@ -203,17 +319,69 @@ func localPath(name string) bool {
 	return name != "" && !strings.ContainsAny(name, "\\:") && filepath.IsLocal(filepath.FromSlash(name)) && filepath.ToSlash(filepath.Clean(filepath.FromSlash(name))) == name && name != "."
 }
 
-func fileDigest(file string) string {
+// Cache verification and extraction touch hundreds of small files. Keep the
+// work bounded, serialise progress and wait for every worker even on failure
+// so that no goroutine races cleanup or publication of a new generation.
+func parallelFiles(count int, visit func(int) error, progress func(int)) error {
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 4 {
+		workers = 4
+	}
+	if workers > count {
+		workers = count
+	}
+	var group sync.WaitGroup
+	var lock sync.Mutex
+	var firstErr error
+	next, finished := 0, 0
+	for w := 0; w < workers; w++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for {
+				lock.Lock()
+				if next == count || firstErr != nil {
+					lock.Unlock()
+					return
+				}
+				i := next
+				next++
+				lock.Unlock()
+				err := visit(i)
+				lock.Lock()
+				if firstErr == nil {
+					firstErr = err
+					if err == nil && progress != nil {
+						finished++
+						progress(finished)
+					}
+				}
+				lock.Unlock()
+			}
+		}()
+	}
+	group.Wait()
+	return firstErr
+}
+
+func verifiedFile(file string, e entry, archiveCRC uint32) bool {
+	info, err := os.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != e.Size {
+		return false
+	}
 	f, err := os.Open(file)
 	if err != nil {
-		return ""
+		return false
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
-		return ""
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(info, actual) {
+		return false
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	h := sha256.New()
+	check := crc32.NewIEEE()
+	n, err := io.Copy(io.MultiWriter(h, check), f)
+	return err == nil && n == e.Size && check.Sum32() == archiveCRC && hex.EncodeToString(h.Sum(nil)) == e.Hash
 }
 
 func cached(root string, p payload) string {
@@ -226,6 +394,9 @@ func cached(root string, p payload) string {
 		return ""
 	}
 	dir := filepath.Join(root, gen)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return ""
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, ".installed.json"))
 	if err != nil {
 		return ""
@@ -241,18 +412,19 @@ func cached(root string, p payload) string {
 	if err != nil || len(archive.File) != len(receipt.Entries) {
 		return ""
 	}
-	for i, e := range receipt.Entries {
+	err = parallelFiles(len(receipt.Entries), func(i int) error {
+		e := receipt.Entries[i]
 		if !localPath(e.Name) || e.Name != archive.File[i].Name || uint64(e.Size) != archive.File[i].UncompressedSize64 {
-			return ""
+			return errors.New("invalid cache receipt")
 		}
 		name := filepath.Join(dir, filepath.FromSlash(e.Name))
-		info, err := os.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != e.Size {
-			return ""
+		if !verifiedFile(name, e, archive.File[i].CRC32) {
+			return errors.New("invalid cached file")
 		}
-		if fileDigest(name) != e.Hash {
-			return ""
-		}
+		return nil
+	}, nil)
+	if err != nil {
+		return ""
 	}
 	return dir
 }
@@ -324,19 +496,25 @@ func provision(base string, p payload, progress func(string)) (string, error) {
 			os.RemoveAll(dir)
 		}
 	}()
-	entries := make([]entry, 0, len(archive.File))
+	entries := make([]entry, len(archive.File))
 	step := -1
-	for i, f := range archive.File {
+	err = parallelFiles(len(archive.File), func(i int) error {
+		f := archive.File[i]
 		e, err := unpackMember(f, dir)
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", f.Name, err)
+			return fmt.Errorf("%s: %w", f.Name, err)
 		}
-		entries = append(entries, e)
-		pct := (i + 1) * 100 / len(archive.File)
+		entries[i] = e
+		return nil
+	}, func(done int) {
+		pct := done * 100 / len(archive.File)
 		if pct/10 != step {
 			step = pct / 10
 			progress(fmt.Sprintf("Подготовка файлов лаунчера · %d%%", pct))
 		}
+	})
+	if err != nil {
+		return "", err
 	}
 	receipt, err := json.Marshal(struct {
 		Package string

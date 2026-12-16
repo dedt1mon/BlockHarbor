@@ -29,8 +29,9 @@ jobs:
         run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Install fonts for Chinese, Japanese and Arabic UI rendering
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y fonts-noto-cjk fonts-noto-core
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install --no-install-recommends -y fonts-noto-cjk fonts-noto-core
       # These same scenarios remain in the required Linux/Windows validation.
       # Run them early as well so a frontend failure need not wait for packaging.
       - name: Automatic build import
@@ -54,6 +55,39 @@ jobs:
           bh_browser="$(command -v google-chrome)"
           test -x "$bh_browser"
           python tools/smoke_ui_language.py --browser "$bh_browser" --output artifacts/ui-feedback/language
+      - name: Pregame room exchange and explicit permissions
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome)"
+          test -x "$bh_browser"
+          python tools/smoke_room_exchange_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/room-exchange
+      - name: Exact world join and separate host admission
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome)"
+          test -x "$bh_browser"
+          python tools/smoke_room_join_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/room-join
+      - name: Per-window appearance and explicit private room delivery
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome)"
+          test -x "$bh_browser"
+          python tools/smoke_room_appearance_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/room-appearance
+      - name: Vanilla TCP permissions and manual join
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bh_browser="$(command -v google-chrome)"
+          test -x "$bh_browser"
+          python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --output artifacts/ui-feedback/room-tcp
+          python tools/smoke_room_tcp_ui.py --browser "$bh_browser" --profile stable --output artifacts/ui-feedback/room-tcp-stable
       - name: Save focused browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

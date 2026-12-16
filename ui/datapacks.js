@@ -136,12 +136,32 @@ function bhDatapacksHtml(parts, ...values) {
       : (row.enabled === false ? button("enable", (bhDatapacksText("Включить")), "check", attributes) : "") + button("remove", (bhDatapacksText("Удалить")), "trash", attributes);
     return `<article class="datapack-row${row.enabled === false ? " is-disabled" : ""}"><div class="datapack-row-info"><strong>${text(row.name || row.filename)}</strong>${row.description ? `<span>${text(row.description)}</span>` : ""}<small>${stateLabel}${size(row.size) ? " · " + text(size(row.size)) : ""}${row.worldgen ? (bhDatapacksText(" · Генерация мира")) : ""}</small>${compatibility(row)}${row.reason && !sharedManaged(row) ? `<small>${text(row.reason)}</small>` : ""}</div><div class="datapack-row-actions">${controls}</div></article>`;
   }
+  function inlineWorldMarkup(ctx, world, index) {
+    const rows = cleanList(world.packs).filter(row => row.source === "world");
+    const blocked = ctx.overview.running || world.running || world.supported === false;
+    const attr = `data-datapack-world-index="${index}"`;
+    const removable = rows.some(row => !row.readOnly && row.canChange !== false);
+    const options = rows.map((row, i) => `<option value="${i}" ${row.readOnly || row.canChange === false ? "disabled" : ""}>${text(row.name)}${row.enabled === false ? " · " + text(bhDatapacksText("Файл отключён")) : ""}</option>`).join("");
+    const name = text(world.name);
+    return `<article class="datapack-world" ${attr}>
+      <div class="datapack-world-bar">
+        <h3>${ic("layers")}${name}</h3>
+        <div class="actions">
+          ${button("pick", text(bhDatapacksText("Добавить датапак")), "plus", attr + (blocked ? " disabled" : ""))}
+          ${button("remove", text(bhDatapacksText("Удалить датапак")), "trash", attr + (blocked || !removable ? " disabled" : ""))}
+        </div>
+      </div>
+      ${rows.length > 1 ? `<select class="field" data-world-pack aria-label="${text(bhDatapacksText("Датапаки"))} · ${name}">${options}</select>` :
+        `<p class="datapack-world-empty">${rows.length ? text(rows[0].name) + (rows[0].enabled === false ? " · " + text(bhDatapacksText("Файл отключён")) : "") : text(bhDatapacksText("Нет датапаков"))}</p>`}
+      ${warnings(world.reason ? [world.reason] : world.warnings)}
+    </article>`;
+  }
   function worldMarkup(ctx, world, index) {
     const selected = ctx.selectedWorld === world.name;
     const rows = cleanList(world.packs).filter(row => row.source === "world");
     return `<article class="datapack-world${selected ? " selected" : ""}" data-datapack-world-index="${index}"><button type="button" class="datapack-world-select" data-datapack-action="select-world" data-datapack-world-index="${index}" aria-pressed="${selected}"><span class="datapack-world-symbol" aria-hidden="true">${ic("layers")}</span><strong>${text(world.name)}</strong><span class="datapack-world-check" aria-hidden="true">${selected ? ic("check") : ""}</span></button>${world.supported === false ? warnings([world.reason || (bhDatapacksText("Не удалось прочитать этот мир."))], "datapack-blocked") : ""}${warnings(world.warnings)}<div class="datapack-world-packs">${rows.map((row, packIndex) => packMarkup(ctx, row, packIndex, index)).join("") || (bhDatapacksText('<p class="datapack-world-empty">Датапаков нет</p>'))}</div></article>`;
   }
-  function paintList(ctx) {
+  function paintDialog(ctx) {
     if (!alive(ctx) || !ctx.overview) return;
     const overview = ctx.overview;
     selectWorld(ctx, ctx.selectedWorld);
@@ -154,6 +174,22 @@ function bhDatapacksHtml(parts, ...values) {
     ctx.host.innerHTML = (bhDatapacksHtml)`<div class="datapack-heading"><div>${ctx.dialog ? "" : (bhDatapacksText("<h2>Датапаки сборки</h2>"))}<p class="datapack-target">${text(overview.targetLabel)}</p></div><div class="actions">${button("pick", (bhDatapacksText("Добавить")), "plus", `${unavailable ? "disabled" : ""}${!ctx.selectedWorld ? (bhDatapacksText(' title="Выбери мир в списке"')) : ""}`)}${button("reload", (bhDatapacksText("Обновить")), "refresh")}</div></div>
       ${warnings(running)}${warnings(overview.warnings)}<div class="datapack-world-list" aria-label="Миры сборки">${cleanList(overview.worlds).map((world, index) => worldMarkup(ctx, world, index)).join("") || (bhDatapacksText('<div class="empty">В этой сборке пока нет сохранённых миров.</div>'))}</div>
       ${shared.length ? (bhDatapacksHtml)`<section class="datapack-shared"><h3>Общие пакеты сборки</h3><div class="datapack-list">${shared.map((row, index) => packMarkup(ctx, row, index)).join("")}</div></section>` : ""}
+      <p class="datapack-error" data-datapack-error role="alert" hidden></p><input type="file" data-datapack-file accept=".zip,application/zip" hidden>`;
+  }
+  function paintList(ctx) {
+    if (ctx.dialog) return paintDialog(ctx);
+    if (!alive(ctx) || !ctx.overview) return;
+    const overview = ctx.overview;
+    selectWorld(ctx, ctx.selectedWorld);
+    ctx.page = "list";
+    ctx.row = null;
+    ctx.operation = "";
+    const running = overview.running ? [overview.runningReason || bhDatapacksText("Выйди из Minecraft этой сборки перед изменением датапаков.")] : [];
+    const shared = cleanList(overview.sharedPacks);
+    ctx.host.innerHTML = `${warnings(running)}${warnings(overview.warnings)}
+      <div class="datapack-world-list">${cleanList(overview.worlds).map((world, index) => inlineWorldMarkup(ctx, world, index)).join("") ||
+        '<div class="empty">' + text(bhDatapacksText("Сохранённых миров пока нет. Здесь появятся миры, созданные в этой сборке.")) + '</div>'}</div>
+      ${shared.length ? `<details class="datapack-shared"><summary>${text(bhDatapacksText("Общие пакеты сборки"))}</summary><div class="datapack-list">${shared.map((row, index) => packMarkup(ctx, row, index)).join("")}</div></details>` : ""}
       <p class="datapack-error" data-datapack-error role="alert" hidden></p><input type="file" data-datapack-file accept=".zip,application/zip" hidden>`;
   }
   async function load(ctx) {
@@ -197,9 +233,7 @@ function bhDatapacksHtml(parts, ...values) {
   async function previewFile(origin, file) {
     if (!file || !alive(origin) || origin.busy || origin.page !== "list" || !origin.data || origin.scope !== "world" || !origin.world || origin.data.supported === false || origin.data.running) return;
     if (!/\.zip$/i.test(file.name) || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_ZIP) return error(origin, (bhDatapacksText("Выбери ZIP-архив датапака размером до 512 МБ.")));
-    const ctx = origin.dialog ? origin : makeDialog(origin);
-    if (!ctx.data) ctx.data = origin.data;
-    if (!ctx.overview) ctx.overview = origin.overview;
+    const ctx = origin;
     ctx.busy = true;
     ctx.page = "loading";
     const request = ++ctx.request;
@@ -215,6 +249,9 @@ function bhDatapacksHtml(parts, ...values) {
       ctx.preview = data;
       ctx.page = "preview";
       ctx.busy = false;
+      // Choosing a normal local ZIP is the install action. Generation changes
+      // still need an explicit decision, never synthesize acknowledgement.
+      if (!ctx.dialog && mayInstall(data)) return await submit(ctx, true);
       ctx.host.innerHTML = previewMarkup(ctx);
       refreshConfirm(ctx);
     } catch (failure) {
@@ -226,6 +263,7 @@ function bhDatapacksHtml(parts, ...values) {
   }
   async function back(ctx) {
     if (!alive(ctx) || ctx.ownsJob) return;
+    if (ctx.fromWorldList) return closeDialog();
     ++ctx.request;
     ctx.busy = false;
     if (ctx.token) {json("discard", {token: ctx.token}).catch(() => {}); ctx.token = "";}
@@ -241,6 +279,7 @@ function bhDatapacksHtml(parts, ...values) {
   function reviewChange(origin, row, operation) {
     if (!alive(origin) || origin.busy || row.readOnly || row.canChange === false || origin.data?.running || origin.data?.supported === false && !(origin.scope === "build" && operation !== "enable")) return;
     const ctx = origin.dialog ? origin : makeDialog(origin);
+    ctx.fromWorldList = !origin.dialog;
     if (!ctx.data) ctx.data = origin.data;
     if (!ctx.overview) ctx.overview = origin.overview;
     ++ctx.request;
@@ -319,7 +358,8 @@ function bhDatapacksHtml(parts, ...values) {
     ctx.preview = null;
     window.BuildCareUI?.invalidate(ctx.id);
     if (job.ok) {
-      notice(job.message || (bhDatapacksText("Датапаки сохранены.")));
+      notice(ctx.dialog && !ctx.fromWorldList && job.message ? job.message : bhDatapacksText("Датапаки сохранены."));
+      if (ctx.fromWorldList) closeDialog();
       try {await refresh();} catch (failure) {notice(failure.message, true);}
       if (alive(ctx)) await load(ctx);
     } else {
@@ -336,9 +376,9 @@ function bhDatapacksHtml(parts, ...values) {
       ctx.timer = setTimeout(() => poll(ctx), 2000);
     }
   }
-  async function submit(ctx) {
+  async function submit(ctx, direct = false) {
     if (!alive(ctx) || ctx.busy || !["preview", "change"].includes(ctx.page)) return;
-    const choices = {backup: ctx.host.querySelector("[data-datapack-backup]")?.checked === true,
+    const choices = {backup: direct || ctx.host.querySelector("[data-datapack-backup]")?.checked === true,
       acknowledgeRisk: ctx.host.querySelector("[data-datapack-risk]")?.checked === true};
     const install = ctx.page === "preview";
     if (!install && (!ctx.row || !Object.hasOwn(OPERATIONS, ctx.operation))) return;
@@ -383,17 +423,35 @@ function bhDatapacksHtml(parts, ...values) {
       if (action === "reload" && !["preview", "change"].includes(ctx.page)) return await load(ctx);
       if (action === "install" && ctx.page === "preview" || action === "confirm-change" && ctx.page === "change") return await submit(ctx);
       if (ctx.page !== "list") return;
-      if (action === "select-world" || !control) {
-        const card = event.target.closest("[data-datapack-world-index]");
-        const row = indexed(ctx.overview?.worlds, card?.dataset.datapackWorldIndex);
-        if (row) {
-          selectWorld(ctx, row.name);
-          paintList(ctx);
-          if (action === "select-world") ctx.host.querySelector(`[data-datapack-action="select-world"][data-datapack-world-index="${Number(card.dataset.datapackWorldIndex)}"]`)?.focus?.({preventScroll: true});
+      if (!ctx.dialog && (action === "pick" || action === "remove")) {
+        const card = control.closest("article[data-datapack-world-index]");
+        const world = indexed(ctx.overview?.worlds, card?.dataset.datapackWorldIndex);
+        if (!world || ctx.overview.running || world.running || world.supported === false) return;
+        selectWorld(ctx, world.name);
+        if (action === "pick") {
+          const picker = ctx.host.querySelector("[data-datapack-file]");
+          picker.dataset.worldName = world.name;
+          picker.click();
+        } else {
+          const packs = cleanList(world.packs).filter(row => row.source === "world");
+          const row = indexed(packs, card.querySelector("[data-world-pack]")?.value ?? "0");
+          if (row && !row.readOnly && row.canChange !== false) reviewChange(ctx, row, "remove");
         }
         return;
       }
-      if (action === "pick" && ctx.data && ctx.scope === "world" && ctx.world && ctx.data.supported !== false && !ctx.data.running) return ctx.host.querySelector("[data-datapack-file]")?.click();
+      if (ctx.dialog) {
+        if (action === "select-world" || !control) {
+          const card = event.target.closest("[data-datapack-world-index]");
+          const row = indexed(ctx.overview?.worlds, card?.dataset.datapackWorldIndex);
+          if (row) {
+            selectWorld(ctx, row.name);
+            paintList(ctx);
+            if (action === "select-world") ctx.host.querySelector(`[data-datapack-action="select-world"][data-datapack-world-index="${Number(card.dataset.datapackWorldIndex)}"]`)?.focus?.({preventScroll: true});
+          }
+          return;
+        }
+        if (action === "pick" && ctx.data && ctx.scope === "world" && ctx.world && ctx.data.supported !== false && !ctx.data.running) return ctx.host.querySelector("[data-datapack-file]")?.click();
+      }
       if (action === "remove-shared" || action === "enable-shared") {
         const row = indexed(ctx.overview?.sharedPacks, control.dataset.datapackIndex);
         if (sharedManaged(row) && !ctx.overview?.running) return await reviewSharedChange(ctx, row, action === "remove-shared" ? "remove" : "enable");
@@ -413,6 +471,7 @@ function bhDatapacksHtml(parts, ...values) {
     const input = event.target;
     if (!alive(ctx)) return;
     if (input.matches("[data-datapack-file]")) {
+      if (!ctx.dialog && (!input.dataset.worldName || input.dataset.worldName !== ctx.world)) return;
       const file = input.files?.[0];
       input.value = "";
       return previewFile(ctx, file);

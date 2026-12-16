@@ -96,12 +96,14 @@ def _ipc_child(directory, info, role, control):
     paused = False
     try:
         while True:
+            ack_fault = False
             while control.poll():
                 event = control.recv()
                 if event["action"] == "stop":
                     return
                 if event["action"] == "fault":
                     fixed.update(event["fields"])
+                    ack_fault = ack_fault or event.get("acknowledge") is True
                 elif event["action"] == "freeze":
                     frozen = True
                     if event.get("acknowledge") is True:
@@ -156,6 +158,10 @@ def _ipc_child(directory, info, role, control):
                     "hostSession": HOST_SESSION if role == "host" else None, "worldSessionId": WORLD if role == "host" else None,
                     "grants": list(grants.values()), "guest": guest, **fixed}
                 _atomic(directory / "status.json", value)
+                # Do not let the parent inspect a pre-fault snapshot when the
+                # child is descheduled between receiving and publishing.
+                if ack_fault:
+                    control.send({"action": "fault-ack"})
             time.sleep(.025)
     finally:
         control.close()
@@ -193,17 +199,17 @@ class OwnedGame:
         return self._process.exitcode
 
     def event(self, action, *, acknowledge=False, **fields):
-        if acknowledge and action != "freeze":
-            raise ValueError("Only the owned publisher freeze has an acknowledgement")
+        if acknowledge and action not in {"freeze", "fault"}:
+            raise ValueError("Unsupported publisher acknowledgement")
         message = {"action": action, **fields}
         if acknowledge:
             message["acknowledge"] = True
         self.control.send(message)
         if acknowledge:
             if not self.control.poll(3):
-                raise TimeoutError("Owned publisher did not acknowledge its freeze")
-            if self.control.recv() != {"action": "freeze-ack"}:
-                raise ValueError("Unexpected owned publisher freeze acknowledgement")
+                raise TimeoutError("Owned publisher did not acknowledge " + action)
+            if self.control.recv() != {"action": action + "-ack"}:
+                raise ValueError("Unexpected owned publisher acknowledgement")
 
     def close(self):
         if self._process.pid is None:

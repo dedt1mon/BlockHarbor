@@ -46,10 +46,20 @@ def admission_id(attempt, alias):
 
 
 def _replaced(path, observed, parents):
-    current = run_manifest._ordinary(path, private=True)
-    paths._check_parents(parents)
-    require((observed.st_dev, observed.st_ino) != (current.st_dev, current.st_ino))
-    raise _ReportChanged()
+    # A second atomic publish can unlink even the replacement while lstat
+    # is in flight. Retry only zero-link receipts, never a hard link or a
+    # changed parent. No bytes are read until a fresh full read succeeds.
+    discarded = {(observed.st_dev, observed.st_ino)}
+    for _ in range(3):
+        current = run_manifest._ordinary(path)
+        paths._check_parents(parents)
+        key = (current.st_dev, current.st_ino)
+        if current.st_nlink == 0:
+            discarded.add(key)
+            continue
+        require(current.st_nlink == 1 and key not in discarded)
+        raise _ReportChanged()
+    raise ValueError("Cannot verify atomic report replacement")
 
 
 def _path_info(path, parents):

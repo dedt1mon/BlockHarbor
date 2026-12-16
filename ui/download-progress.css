@@ -1,24 +1,8 @@
-/* Reserve the transparent drawer inside the main pane, including its grip.
-   Collapsing it gives all but the small bottom hit area back to the user. */
-body:has(#downloadProgress:not([hidden])) {
+/* The dock floats over the page. Opening it must never change the main
+   viewport, scroll position or the size and position of an open dialog. */
+#downloadProgress {
   --download-grip: 26px;
   --download-inset: max(12px, env(safe-area-inset-bottom));
-  --download-footer: calc(var(--download-grip) + 48px + var(--download-inset));
-}
-body:has(#downloadProgress:not([hidden])[data-collapsed="false"] [data-build-retry]) {
-  --download-footer: calc(var(--download-grip) + 60px + var(--download-inset));
-}
-body:has(#downloadProgress:not([hidden])[data-collapsed="true"]) {
-  --download-inset: max(2px, env(safe-area-inset-bottom));
-  --download-footer: calc(var(--download-grip) + var(--download-inset));
-}
-body > main { margin-block-end: var(--download-footer, 0px); }
-body.native-window { --download-window-bar: 36px; }
-#dialog[open]:has(#downloadProgress:not([hidden])) {
-  inset-block: var(--download-window-bar, 0px) var(--download-footer);
-  max-height: calc(100dvh - var(--download-footer) - var(--download-window-bar, 0px) - 16px);
-}
-#downloadProgress {
   position: fixed;
   inset: auto auto var(--download-inset) calc(50% + var(--sidebar-width, 0px) / 2);
   transform: translateX(-50%);
@@ -93,7 +77,10 @@ body.native-window { --download-window-bar: 36px; }
   clip-path: inset(50%);
   overflow: hidden;
 }
-#downloadProgress :is(.download-progress-heading, .download-progress-message) { pointer-events: auto; }
+/* Keep the controls beneath the transparent areas clickable. */
+#downloadProgress :is(.download-progress-heading, .download-progress-message, [data-download-count]) {
+  text-shadow: 0 1px 2px var(--bg), 0 0 4px var(--bg);
+}
 .download-progress-tools, .download-progress-actions, [data-download-pages] {
   display: flex;
   align-items: center;
@@ -160,7 +147,7 @@ body.native-window { --download-window-bar: 36px; }
   border-radius: 999px;
   background: currentColor;
 }
-#downloadProgress button[data-download-toggle]:is(:hover, :focus-visible),
+#downloadProgress button[data-download-toggle]:is(:hover:not(:disabled), :focus-visible),
 #downloadProgress [data-download-toggle][aria-expanded="false"] {
   background: transparent;
   color: var(--progress-color, var(--lime));
@@ -168,18 +155,13 @@ body.native-window { --download-window-bar: 36px; }
 #downloadProgress button[data-download-toggle]:is(:hover, :focus-visible)::before {
   width: 60px;
 }
-#downloadProgress[data-collapsed="true"] { grid-template-rows: var(--download-grip) 0fr; }
+#downloadProgress[data-collapsed="true"] {
+  --download-inset: max(2px, env(safe-area-inset-bottom));
+  grid-template-rows: var(--download-grip) 0fr;
+}
 #downloadProgressBody[inert] { opacity: 0; visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
-  /* Track the sliding edge so scrolled content stays clear of the text.
-     Reserve the initial space immediately when a job first appears. */
-  body:not(.reduced-motion):has(#downloadProgress[data-drawer-motion]) > main {
-    transition: margin-block-end 200ms ease;
-  }
-  body:not(.reduced-motion) #dialog[open]:has(#downloadProgress[data-drawer-motion]) {
-    transition: inset-block-end 200ms ease, max-height 200ms ease;
-  }
-  body:not(.reduced-motion) #downloadProgress {
+  body:not(.reduced-motion) #downloadProgress[data-drawer-motion] {
     transition: grid-template-rows 200ms ease, bottom 200ms ease;
   }
   body:not(.reduced-motion) #downloadProgressBody {

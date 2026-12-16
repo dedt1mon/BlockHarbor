@@ -47,7 +47,7 @@ class VerifiedSearchTests(unittest.TestCase):
             result = catalog_search.search(self.profile, "mods", "", 0)
         self.assertEqual([hit["id"] for hit in result["hits"]], ["good"])
         self.assertTrue(result["partial"])
-        self.assertIn("не удалось проверить", result["message"])
+        self.assertNotIn("message", result)
 
     def test_installed_cards_match_bytes_including_renamed_and_disabled_addons(self):
         payload = b"verified addon contents"

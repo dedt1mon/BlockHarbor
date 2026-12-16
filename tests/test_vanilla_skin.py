@@ -89,6 +89,24 @@ class LocalVanillaSkinTests(unittest.TestCase):
             game.launch_local(self.cache, self.instance, "Steve", vanilla_skin=local)
             self.assertEqual(launch.call_args.args[0], ["java", "-Xmx2G", "test.Game"])
 
+    def test_language_switch_without_steam_or_personal_skin_does_not_enable_skin_exchange(self):
+        for version in ("1.12", "1.16.2"):
+            client = self.cache / "versions" / version / (version + ".jar")
+            client.parent.mkdir(parents=True)
+            client.write_bytes(b"client")
+            record = {"id": version, "version": version, "loader": "vanilla", "cache": str(self.cache)}
+            with (patch.object(game, "_record", return_value=record), patch.object(mc.natives, "extract_natives"),
+                  patch.object(game, "_minecraft_command", return_value=["java", "test.Game"]),
+                  patch("launcher.steam_lan.eligible", return_value=False), patch.object(subprocess, "Popen") as launch):
+                game.launch_local(self.cache, self.instance, "Steve")
+                game.launch(self.cache, self.instance, {"name": "Steve", "id": "a"*32, "access_token": "sample"})
+                for call in launch.call_args_list:
+                    args = call.args[0]
+                    self.assertEqual(len(args), 3)
+                    self.assertTrue(args[1].endswith("bh-skin.jar=language-" + version))
+                    self.assertNotIn("sample", args[1])
+                    self.assertNotIn("Steve", args[1])
+
     def test_per_name_era_has_an_isolated_64x32_copy_and_no_shared_cache(self):
         native = self.instance / ".blockharbor-natives/launch-classic"
         native.mkdir(parents=True)

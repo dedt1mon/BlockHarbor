@@ -483,7 +483,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           python tools/verify_installer_languages.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --output artifacts/windows-release-smoke/installer-languages.json 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Compiled installer language resources failed verification' }
-          python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --previous-setup "$env:BH_AUDIT_OUTPUT\previous-2.7.13-Setup.exe" --download-previous-setup 2>&1 | Tee-Object -FilePath $installerTrace -Append
+          python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --previous-setup "$env:BH_AUDIT_OUTPUT\previous-3.0.0-Setup.exe" --download-previous-setup 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup and runtime smoke failed' }
       - name: Prepare WebView2 for native installer privacy checks
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
@@ -576,7 +576,7 @@ jobs:
           Установки и данные стабильной 2.7.14 остаются отдельными.
           Встроенное обновление Development отключено. Новый тестовый пакет устанавливается вручную.
 
-          Это тестовый CI-артефакт разработки 3.0.0, не финальный выпуск и не обновление stable.
+          Это тестовый CI-артефакт разработки 3.0.1, не финальный выпуск и не обновление stable.
           Для игры с другом выбери одинаковую версию Minecraft, загрузчик и набор модов на обоих компьютерах.
           На поддерживаемых версиях открой мир для сети в Minecraft и вызови приглашение Steam из игрового чата.
           Вкладка «Друзья» и предварительный обмен файлами через комнаты приостановлены.
@@ -611,11 +611,11 @@ jobs:
           M4: room-join.json и world-join-agent.json проверяют точный запрос, отдельное разрешение, запуск и исходники адаптера. Контролируемые процессы и игровые consumer hooks не заменяют реальную приёмку двух Steam-клиентов; фактический вход учитывается отдельным игровым подтверждением.
           M5: room-appearance.json и room-appearance-agent.json проверяют основной и сессионный выбор, привязку игрока M4, разрешённую доставку PNG, ревизии и собственный адаптер точного Quick Skin. Игровой ACK относится к вызову consumer на потоке клиента; GameMain, отображение на GPU и видимость у второго настоящего игрока требуют отдельной приёмки.
           Для M6 стенд проверяет TCP и права доступа к миру Vanilla 1.21.1. Результаты записаны в tcp-world-agent.json, tcp-world-launch.json и room-tcp.json.
-          M7: m7-upgrade.json проверяет настоящий переход опубликованной 2.7.14 в stable-профиль 3.0.0 на собственных тестовых данных Windows, повторную установку и сохранность данных при возврате. m7-release-candidate.json связывает версию приложения, PE, установщик, манифест и контрольные суммы точного кандидата. Публичный Stable 3.0.0 этим артефактом не выпускается; живая приёмка двух ПК остаётся отдельной.
+          M7: m7-upgrade.json проверяет настоящий переход опубликованной 2.7.14 в stable-профиль 3.0.1 на собственных тестовых данных Windows, повторную установку и сохранность данных при возврате. m7-release-candidate.json связывает версию приложения, PE, установщик, манифест и контрольные суммы точного кандидата. Публичный Stable 3.0.1 этим артефактом не выпускается; живая приёмка двух ПК остаётся отдельной.
           Нативный компонент M3: steam-room-runtime.json. Проверены точные исходники и файлы, SDK 1.65 и загрузка настоящего Windows x64 EXE с DLL. Эта проверка не вызывает SteamAPI_Init; вход Steam и обмен двух клиентов требуют отдельной пользовательской приёмки.
           Контрольные суммы исполняемых файлов: SHA256SUMS.txt.
           "@ | Set-Content (Join-Path $devArtifact 'README.txt') -Encoding utf8
-      - name: Verify actual stable 3.0.0 migration and final candidate packaging without publishing
+      - name: Verify actual stable 3.0.1 migration and final candidate packaging without publishing
         if: ${{ !cancelled() && steps.development.outcome == 'success' }}
         id: m7_candidate
         timeout-minutes: 15
@@ -625,7 +625,7 @@ jobs:
         run: |
           $version = (python -c "from launcher.version import VERSION; print(VERSION)").Trim()
           $buildId = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $version -ne '3.0.0' -or $buildId -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the exact M7 candidate' }
+          if ($LASTEXITCODE -ne 0 -or $version -ne '3.0.1' -or $buildId -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify the exact M7 candidate' }
           $candidate = Join-Path $env:BH_AUDIT_OUTPUT 'release-candidate'
           New-Item -ItemType Directory -Force $candidate | Out-Null
           $candidatePortable = Join-Path $candidate 'BlockHarbor.exe'
@@ -638,7 +638,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Ordinary M7 stable candidate build failed' }
           # Development already downloaded this installer. M7 verifies its pin again before each use.
           python -u tools/smoke_windows_m7_upgrade.py --setup $candidateSetup --portable $candidatePortable --version $version --build-id $buildId --stable-setup "$env:BH_AUDIT_OUTPUT\stable-2.7.14-Setup.exe" --output artifacts/windows-m7-upgrade/report.json
-          if ($LASTEXITCODE -ne 0) { throw 'Stable 2.7.14 to 3.0.0 migration and retained-data checks failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Stable 2.7.14 to 3.0.1 migration and retained-data checks failed' }
           python -u tools/verify_m7_release_candidate.py --directory $candidate --version $version --build-id $buildId --migration-report artifacts/windows-m7-upgrade/report.json --output artifacts/m7-release-candidate/report.json
           if ($LASTEXITCODE -ne 0) { throw 'M7 candidate identity, version and update manifest checks failed' }
           $devArtifact = Join-Path $env:BH_AUDIT_OUTPUT 'development-artifact'
@@ -790,7 +790,7 @@ jobs:
           python tools/smoke_room_tcp_ui.py --browser $bhBrowser --output artifacts/room-tcp-ui
           if ($LASTEXITCODE -ne 0) { throw 'Vanilla TCP UI checks failed' }
           python tools/smoke_room_tcp_ui.py --browser $bhBrowser --profile stable --output artifacts/room-tcp-stable-ui
-          if ($LASTEXITCODE -ne 0) { throw 'Stable 3.0.0 Vanilla TCP UI checks failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Stable 3.0.1 Vanilla TCP UI checks failed' }
       - name: Save Windows validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -864,11 +864,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - name: Save verified stable-profile 3.0.0 candidate without publishing a release
+      - name: Save verified stable-profile 3.0.1 candidate without publishing a release
         if: ${{ success() && steps.m7_candidate.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: BlockHarbor-3.0.0-windows-x64-candidate-${{ github.sha }}
+          name: BlockHarbor-3.0.1-windows-x64-candidate-${{ github.sha }}
           path: ${{ env.BH_AUDIT_OUTPUT }}/release-candidate/
           if-no-files-found: error
           retention-days: 14

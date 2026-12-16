@@ -58,6 +58,16 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
 
     public static void premain(String parameters, Instrumentation instrumentation) {
         try {
+            if ("retro".equals(parameters)) {
+                instrumentation.addTransformer(new RetroSkins(), false);
+                return;
+            }
+            if ("language-1.12".equals(parameters) || "language-1.16.2".equals(parameters)) {
+                // No local profile or Steam adapter required for menu-only use.
+                instrumentation.addTransformer(new LanguageReload(
+                        "language-1.12".equals(parameters) ? "cev$3" : "ekk"), false);
+                return;
+            }
             SkinAgent agent = new SkinAgent(parameters);
             active = agent;
             instrumentation.addTransformer(agent, false);
@@ -80,7 +90,7 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
         return directory().resolve(file);
     }
 
-    private static Path directory() throws Exception {
+    static Path directory() throws Exception {
         return Paths.get(SkinAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getParent();
     }
 
@@ -141,13 +151,18 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
         try {
             UUID player = (UUID) profile.getClass().getMethod("getId").invoke(profile);
             if (secure && owner.id.equals(player)) return original;
-            Look look = owner.lookup(player);
-            if (look == null) return original;
+            UUID localId = player;
             if (!owner.id.equals(player)) {
                 String name = (String) profile.getClass().getMethod("getName").invoke(profile);
-                if (name == null || !player.equals(UUID.nameUUIDFromBytes(
-                        ("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)))) return original;
+                if (name == null || player == null || player.version() != 3) return original;
+                localId = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+                // Forge 1.7.10 can use the UUID assigned to a guest by Retro.
+                // Require the launcher's binding to BOTH this bridge and name.
+                if (owner.id.equals(localId) || (!player.equals(localId) &&
+                        !(owner.forge && RetroSkins.matches(player, name)))) return original;
             }
+            Look look = owner.lookup(localId);
+            if (look == null) return original;
             ClassLoader loader = profile.getClass().getClassLoader();
             Object key = Class.forName(TEXTURE + "$Type", false, loader).getField("SKIN").get(null);
             // Never replace an authenticated remote texture.
@@ -182,8 +197,11 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
 
     @Override
     public byte[] transform(ClassLoader loader, String name, Class<?> prior, ProtectionDomain domain, byte[] original) {
-        if (prior != null || loader == null || (forge ? !LegacyForge.matches(target, name) : !target.equals(name))) return null;
+        if (prior != null || loader == null) return null;
         try {
+            if (!forge && ("bla$a".equals(name) || "doc".equals(name)))
+                return LanguageReload.patch(target, name, original);
+            if (forge ? !LegacyForge.matches(target, name) : !target.equals(name)) return null;
             if (forge ? !LegacyForge.verify(loader, target, checksum) : !checksum.equals(sha256(original))) return null;
             ClassReader reader = new ClassReader(original);
             if (!name.equals(reader.getClassName())) return null;

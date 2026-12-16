@@ -1635,6 +1635,7 @@ def _start_java(
         options["jvmArguments"].extend(cleanroom.launch_options(record))
     lease = revision = None
     lan_channel = None
+    retro_exchange = None
     child_environment = None
     captured = None
     capture_done = False
@@ -1778,6 +1779,21 @@ def _start_java(
                     vanilla_skin = vanilla.LocalSkin(b"", "classic")
             except (OSError, ValueError, TypeError):
                 lifecycle.check()
+        if (matching_id and loader in ("forge", "fabric") and lan_channel is None
+                and token == "0" and player_id == _java_offline_uuid(username)):
+            from . import retro_skins, vanilla_skin as vanilla
+            try:
+                exchange = retro_skins.prepare(cache, instance, natives, game_version, loader,
+                                                username, vanilla_skin, revision=revision)
+                if exchange is not None:
+                    candidate = [command[0], exchange.argument, *command[1:]]
+                    if revision is not None:
+                        execution_revision._windows_command(candidate)
+                    command, retro_exchange = candidate, exchange
+                    if vanilla_skin is None and vanilla.supported(game_version, loader):
+                        vanilla_skin = vanilla.LocalSkin(b"", "classic")
+            except (OSError, ValueError, TypeError):
+                lifecycle.check()
         if (vanilla_skin is not None and revision is None and token == "0"
                 and player_id == _java_offline_uuid(username) and (record.get("loader") == "forge"
                      or record.get("loader") == "vanilla" and installed == record.get("version"))):
@@ -1791,6 +1807,18 @@ def _start_java(
             except (OSError, ValueError):
                 lifecycle.check()
                 status("Локальный скин недоступен. Запускается Minecraft…")
+        elif (matching_id and loader == "vanilla" and game_version in ("1.12", "1.16.2")
+                and revision is None):
+            # Language selection is independent of a skin, nickname, Steam
+            # and local-mode credentials. Never enable peer hooks here.
+            from . import vanilla_skin as vanilla
+            try:
+                if (vanilla.supported(game_version, loader)
+                        and (cache / "versions" / game_version / (game_version + ".jar")).is_file()):
+                    argument = vanilla.agent_argument(instance, natives, "bh-skin.jar", "language-" + game_version)
+                    command = [command[0], argument, *command[1:]]
+            except (OSError, ValueError):
+                lifecycle.check()
     except BaseException:
         discard_unstarted()
         raise
@@ -1892,18 +1920,23 @@ def _start_java(
         # its natives or lose the only Popen handle after a successful spawn.
     if lan_channel is not None:
         process.blockharbor_lan = lan_channel
+    if retro_exchange is not None:
+        process.blockharbor_retro_skins = retro_exchange
     scope = lifecycle.current_scope()
     def clean_natives():
+        delay = 0.06 if retro_exchange is not None else 0.5
         while process.poll() is None:
+            if retro_exchange is not None:
+                retro_exchange.poll()
             if scope:
-                if scope.event.wait(0.5):
+                if scope.event.wait(delay):
                     return  # Next idle launch cleans these private native files.
             else:
-                time.sleep(0.5)
+                time.sleep(delay)
         if scope and scope.event.is_set():
             return
         if natives.resolve().parent == native_root.resolve() and not natives.is_symlink():
-            receiver = getattr(lan_channel, "skins", None)
+            receiver = retro_exchange.receiver if retro_exchange else getattr(lan_channel, "skins", None)
             if receiver is not None:
                 try:
                     receiver.cleanup()

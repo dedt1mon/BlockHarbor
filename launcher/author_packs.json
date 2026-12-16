@@ -1,0 +1,155 @@
+{
+  "format": 1,
+  "projects": [
+    {
+      "slug": "adrenaline",
+      "project": "BYN9yKrV",
+      "title": "Adrenaline",
+      "icon": "https://cdn.modrinth.com/data/BYN9yKrV/98f14519960b17418d5ba5ebfdc46c85154ad87b_96.webp",
+      "categories": [
+        "lightweight",
+        "multiplayer",
+        "optimization"
+      ],
+      "downloads": 403536,
+      "repo": "skywardmc/adrenaline",
+      "description": "A lightweight Fabric modpack for performance.",
+      "descriptions": {
+        "ru": "Лёгкая сборка на Fabric для повышения производительности игры."
+      },
+      "follows": 404,
+      "published": "2022-05-23T03:44:14.529715Z",
+      "releases": [
+        {
+          "id": "hZxFqCCB",
+          "game": "1.20.1",
+          "loader": "fabric",
+          "name": "26.6.0+mc1.20.1.fabric",
+          "number": "26.6.0+mc1.20.1.fabric",
+          "published": "2026-12-13T23:03:31.955719Z",
+          "size": 7645,
+          "sha512": "e442044b183e667ff0dd24fc6db5e504309b8f82c6ed37a1c1e0379168a196969df66da4449ec1f38dd2c7ca62964164beec0f36699883dfb66d16ab12e3cec8",
+          "url": "https://github.com/skywardmc/adrenaline/releases/download/26.6.0/Adrenaline-26.6.0%2Bmc1.20.1.fabric.mrpack",
+          "sha1": "6c6f05d45029e3c3114322ad03aa3ec3e3e76951"
+        },
+        {
+          "id": "MXo2uAuA",
+          "game": "1.21.1",
+          "loader": "fabric",
+          "name": "26.6.0+mc1.21.1.fabric",
+          "number": "26.6.0+mc1.21.1.fabric",
+          "published": "2026-12-13T23:03:40.131007Z",
+          "size": 7398,
+          "sha512": "566afc6e69bd2b0889e6bffcc6d74693ffc71f6a29c10e2f88223d4ee214aa4f431fe4539b221f578ee43b7c650e8fa0694fd84f7201abddadf5e6d6424018a8",
+          "url": "https://github.com/skywardmc/adrenaline/releases/download/26.6.0/Adrenaline-26.6.0%2Bmc1.21.1.fabric.mrpack",
+          "sha1": "828ed316c0113e334145f3608618dc6d92c6feb6"
+        },
+        {
+          "id": "U2CPSlu9",
+          "game": "1.21.11",
+          "loader": "fabric",
+          "name": "26.6.0+mc1.21.11.fabric",
+          "number": "26.6.0+mc1.21.11.fabric",
+          "published": "2026-12-13T23:03:49.040175Z",
+          "size": 7216,
+          "sha512": "a48185e7493283303ba68393dd83aeab9efd5f975c1316696449e872f0ca1d84f1407ca619db21f601702ffe1b91bac353ca15d0bb3660b4b7d671dd2da06322",
+          "url": "https://github.com/skywardmc/adrenaline/releases/download/26.6.0/Adrenaline-26.6.0%2Bmc1.21.11.fabric.mrpack",
+          "sha1": "6dccd77b24f1626650d7f2a49286a59d7aa1c172"
+        },
+        {
+          "id": "eOtYbBJK",
+          "game": "26.1.2",
+          "loader": "fabric",
+          "name": "26.6.0+mc26.1.2.fabric",
+          "number": "26.6.0+mc26.1.2.fabric",
+          "published": "2026-12-13T23:03:55.953354Z",
+          "size": 7208,
+          "sha512": "e68ada05f74f647c8d84c097c2e57f7b64c50223b3f4212fa0b4208ffffde3416ef02e2df749d71de4157ad45fe3b67d81256a14a18133d37729d8660a7952d4",
+          "url": "https://github.com/skywardmc/adrenaline/releases/download/26.6.0/Adrenaline-26.6.0%2Bmc26.1.2.fabric.mrpack",
+          "sha1": "02b8df995f5ba2b424c09477b807aab82b93da26"
+        },
+        {
+          "id": "ThDWJagV",
+          "game": "26.2",
+          "loader": "fabric",
+          "name": "26.6.0+mc26.2.fabric",
+          "number": "26.6.0+mc26.2.fabric",
+          "published": "2026-12-13T23:04:02.171932Z",
+          "size": 7514,
+          "sha512": "809f7b9889a513246a0ca2279c8e7e4a4e18f0849a86826ccb234cf643e69e31e8657596cf2a90054dda7b1798442ade0eaa426a2d317235ffa12e09bfc2606a",
+          "url": "https://github.com/skywardmc/adrenaline/releases/download/26.6.0/Adrenaline-26.6.0%2Bmc26.2.fabric.mrpack",
+          "sha1": "622873737f6ad23051cae6ebe11b2173f73c8782"
+        },
+        {
+          "id": "1eZDhZai",
+          "game": "26.3",
+          "loader": "fabric",
+          "name": "26.6.0+mc26.3.fabric",
+          "number": "26.6.0+mc26.3.fabric",
+          "published": "2026-12-13T23:04:12.092829Z",
+          "size": 7517,
+          "sha512": "d7a93b22b06af1751e3195da5ac61ab53a1c03b82357dcfa7a616e897a08b6a90f063149c2216df537ee24cdeb1ab24599097b5921cbb0b746ddf6cb0956c9e4",
+          "url": "https://github.com/skywardmc/adrenaline/releases/download/26.6.0/Adrenaline-26.6.0%2Bmc26.3.fabric.mrpack",
+          "sha1": "6762f47118164b5c855e2e3fa03c02e469967252"
+        }
+      ]
+    },
+    {
+      "slug": "additive",
+      "project": "paoFU4Vl",
+      "title": "Additive",
+      "icon": "https://cdn.modrinth.com/data/paoFU4Vl/fdd1d9a393ea0856f12ce2b315e50a389bcc374c_96.webp",
+      "categories": [
+        "lightweight",
+        "multiplayer",
+        "optimization"
+      ],
+      "downloads": 456080,
+      "repo": "skywardmc/additive",
+      "description": "A Fabric modpack with performance improvements, shaders and visual enhancements.",
+      "descriptions": {
+        "ru": "Сборка на Fabric с оптимизацией, поддержкой шейдеров и улучшениями графики."
+      },
+      "follows": 414,
+      "published": "2022-05-24T01:42:51.898885Z",
+      "releases": [
+        {
+          "id": "mdiNKcEK",
+          "game": "1.20.1",
+          "loader": "fabric",
+          "name": "26.6.0+mc1.20.1.fabric",
+          "number": "26.6.0+mc1.20.1.fabric",
+          "published": "2026-12-13T23:04:48.983891Z",
+          "size": 15582,
+          "sha512": "5ff78a3b7061547dc5354b704bee4e9f31d455f660982805ffd553c6218fc7ba67e08d3b705f345d9e5d939dd690593217df7a39846c46a9569284b4032fe72d",
+          "url": "https://github.com/skywardmc/additive/releases/download/26.6.0/Additive-26.6.0%2Bmc1.20.1.fabric.mrpack",
+          "sha1": "4e6dc94b7e5aa021863999990be6081980457856"
+        },
+        {
+          "id": "Tt80FoBA",
+          "game": "1.21.1",
+          "loader": "fabric",
+          "name": "26.6.0+mc1.21.1.fabric",
+          "number": "26.6.0+mc1.21.1.fabric",
+          "published": "2026-12-13T23:04:56.228531Z",
+          "size": 15150,
+          "sha512": "938280344cbe8a35b1e2950827cf11ceb787ccd64b480589d78e63b01dac91679792dd9b3c1f295503032d7de38a5d3e24217d091a9177c92ebadd7f2b35a4a6",
+          "url": "https://github.com/skywardmc/additive/releases/download/26.6.0/Additive-26.6.0%2Bmc1.21.1.fabric.mrpack",
+          "sha1": "49a132fd34257bd5b0eae1f5a2ed06ab00eb033f"
+        },
+        {
+          "id": "8x6RkLVu",
+          "game": "1.21.11",
+          "loader": "fabric",
+          "name": "26.6.0+mc1.21.11.fabric",
+          "number": "26.6.0+mc1.21.11.fabric",
+          "published": "2026-12-13T23:05:04.797220Z",
+          "size": 14615,
+          "sha512": "40a35ba91ac9a6e06a39da372504e591782233f84aec7108123805b88f313ed292b02ccc3e8c8a5b94d470bdb99fb88b41dfd949523eaa34887be9c5bd896df7",
+          "url": "https://github.com/skywardmc/additive/releases/download/26.6.0/Additive-26.6.0%2Bmc1.21.11.fabric.mrpack",
+          "sha1": "e99eec9a1266598818b959eb811ebcfbc18798f7"
+        }
+      ]
+    }
+  ]
+}

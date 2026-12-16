@@ -126,7 +126,7 @@ class FullUninstallTransitionTests(unittest.TestCase):
             for link in shortcuts:
                 link.write_bytes(b"owned shortcut fixture")
             catalog = read_catalog(profile=profile.name)["ru"]
-            version = "2.7.14" if profile == smoke.STABLE else "3.0.0"
+            version = "2.7.14" if profile == smoke.STABLE else "3.0.1"
             registration = {
                 profile.app_registry_key: {"InstallLocation": (str(folder), 1)},
                 profile.uninstall_registry_key: {"InstallLocation": (str(folder), 1),
@@ -214,8 +214,8 @@ class FullUninstallTransitionTests(unittest.TestCase):
         self.exercise(smoke.DEVELOPMENT, "RemoteRetainedBody", leave_data=True)
 
     def test_wrong_product_version_blocks_launch_or_destructive_confirmation(self):
-        for profile, expected, wrong in ((smoke.STABLE, "2.7.14", "3.0.0"),
-                                         (smoke.DEVELOPMENT, "3.0.0", "2.7.14")):
+        for profile, expected, wrong in ((smoke.STABLE, "2.7.14", "3.0.1"),
+                                         (smoke.DEVELOPMENT, "3.0.1", "2.7.14")):
             for at_confirmation in (False, True):
                 with self.subTest(profile=profile.name, at_confirmation=at_confirmation), \
                         tempfile.TemporaryDirectory() as temporary:

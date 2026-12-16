@@ -24,7 +24,7 @@ from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import build_archive, e4steam, lifecycle, modrinth
+from . import author_packs, build_archive, e4steam, lifecycle, modrinth
 from .modfiles import file_hash, file_stamp
 from .store import KINDS, MAX_ADDON, clean_filename, input_profile
 from .staging import create_directory, owned_directory, prune_abandoned
@@ -303,6 +303,8 @@ class PackHub:
             if category not in CATEGORIES:
                 raise ValueError("Неизвестная категория модпака.")
             facets.append(["categories:" + category])
+        if p.get("source") == "github":
+            return author_packs.search(query, offset, version, loader, category, sort)
         raw = modrinth._get("/search", query=query.strip(), facets=json.dumps(facets), limit=12, offset=offset, index=sort)
         hits = [{"id": modrinth._id(h["project_id"]), "title": h["title"],
                  "description": h.get("description", ""), "author": h.get("author", ""),
@@ -324,10 +326,14 @@ class PackHub:
         project = modrinth._id(project)
         with self.lock:
             cached = self._catalog_hits.get(project)
-        meta = cached[1] if cached and time.monotonic() - cached[0] < 300 else modrinth._get("/project/" + project)
+        curated = project.startswith(author_packs.PREFIX)
+        if curated:
+            meta = author_packs.project(project)
+        else:
+            meta = cached[1] if cached and time.monotonic() - cached[0] < 300 else modrinth._get("/project/" + project)
         if meta.get("project_type") != "modpack" or meta.get("id") != project:
             raise ValueError("Выбери модпак из каталога.")
-        rows = modrinth._get("/project/" + project + "/version", include_changelog="false")
+        rows = meta["releases"] if curated else modrinth._get("/project/" + project + "/version", include_changelog="false")
         result = []
         for row in rows:
             if row.get("project_id") != project or row.get("status", "listed") not in {"listed", "archived", "unlisted"}:
@@ -357,8 +363,12 @@ class PackHub:
 
     def prepare_release(self, project, version, status=lambda message: None):
         project, version = modrinth._id(project), modrinth._id(version)
-        meta = modrinth._get("/project/" + project)
-        row = modrinth._get("/version/" + version)
+        if project.startswith(author_packs.PREFIX):
+            meta = author_packs.project(project)
+            row = author_packs.release(project, version)
+        else:
+            meta = modrinth._get("/project/" + project)
+            row = modrinth._get("/version/" + version)
         if meta.get("project_type") != "modpack" or row.get("id") != version or row.get("project_id") != project:
             raise ValueError("Каталог вернул другую сборку или версию.")
         file = self._release_file(row)
@@ -409,6 +419,11 @@ class PackHub:
                     build_archive._directory_limit(stream)
                     with zipfile.ZipFile(stream) as archive:
                         manifest, _ = _inspect(archive)
+                if source_info.get("project", "").startswith(author_packs.PREFIX):
+                    pin = author_packs.release(source_info["project"], source_info["version"])
+                    if (manifest["minecraft"] not in pin["game_versions"] or manifest["loader"] not in pin["loaders"]
+                            or file_hash(target, file_stamp(target), "sha512") != pin["files"][0]["hashes"]["sha512"]):
+                        raise ValueError("Архив не совпал с проверенным выпуском сборки GitHub.")
                 token = secrets.token_urlsafe(24)
                 self.previews[token] = {"path": target, "manifest": manifest, "expires": time.monotonic() + 1800,
                                         "source": source_info or {}, "digest": file_hash(target, file_stamp(target), "sha512")}

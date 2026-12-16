@@ -175,7 +175,7 @@ class ProductIdentityTests(unittest.TestCase):
             import build_windows
         from tools.public_steam_policy import STEAM_ROOM_RUNTIME_FILES
         for index, (release, build_id, enabled) in enumerate((
-            ("3.0.0", COMMIT, True), ("2.7.14", COMMIT, False), ("3.0.0", "", False),
+            ("3.0.1", COMMIT, True), ("2.7.14", COMMIT, False), ("3.0.1", "", False),
         )):
             with self.subTest(version=release, build_id=build_id):
                 project, stage = self.root / f"source-{index}", self.root / f"stage-{index}"
@@ -214,10 +214,10 @@ class ProductIdentityTests(unittest.TestCase):
         identity = product.encode_identity(product.make_identity("stable", COMMIT))
         names = ["main.py", *STEAM_ROOM_RUNTIME_FILES]
         candidate = self.package([(product.METADATA_PATH, identity),
-                                  ("launcher/version.py", b'VERSION = "3.0.0"\nDATA_SCHEMA = 1\n')])
+                                  ("launcher/version.py", b'VERSION = "3.0.1"\nDATA_SCHEMA = 1\n')])
         self.assertEqual(smoke.verify_packaged_steam_policy(candidate, names)["nativeHelper"], "steam-room-stable-480")
         for raw in (b'VERSION = "2.7.14"\nDATA_SCHEMA = 1\n',
-                    b'VERSION = "3.0.0"\n', b'VERSION = "3.0." + "0"\nDATA_SCHEMA = 1\n'):
+                    b'VERSION = "3.0.1"\n', b'VERSION = "3.0." + "0"\nDATA_SCHEMA = 1\n'):
             invalid = self.package([(product.METADATA_PATH, identity), ("launcher/version.py", raw)])
             with self.subTest(version=raw), self.assertRaises(ValueError):
                 smoke.verify_packaged_steam_policy(invalid, names)

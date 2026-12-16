@@ -33,7 +33,7 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
 .pack-results { min-height: 250px; }
 .pack-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
 .pack-card { min-width: 0; display: flex; flex-direction: column; padding: 17px; border: 1px solid var(--line); border-radius: var(--surface-radius); background: var(--card); }
-.pack-art { position: relative; flex: 0 0 48px; height: 48px; border-radius: 11px; overflow: hidden; display: grid; place-items: center; background: var(--bg); color: var(--lime); }
+.pack-art { position: relative; flex: 0 0 var(--catalog-art); height: var(--catalog-art); border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: var(--bg); color: var(--lime); }
 .pack-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--card2); }
 .pack-card > p { font-size: 13px; color: var(--muted); line-height: 1.6; flex: 1; overflow-wrap: anywhere; }
 .pack-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -180,7 +180,7 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
   .pack-filters { grid-template-columns: minmax(0,1fr); }
   .pack-search { flex-wrap: wrap; }
   .pack-search > .field { flex-basis: 100%; }
-  .pack-search > .btn { width: 100%; }
+  .pack-search > .btn { flex: 1; min-width: 0; }
 }
 
 .pack-source-results[aria-busy="true"]:empty,
@@ -197,7 +197,8 @@ dialog:has(.pack-dialog) #dialogBody { flex: 1; min-height: 0; overflow: hidden;
    inline versions and row geometry, with one disclosure button per pack. */
 .pack-grid.pack-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .pack-list .pack-card { display: grid; padding: 14px; }
-.pack-list .pack-art { width: 48px; }
+.pack-list .pack-art { width: var(--catalog-art); }
+.pack-list .pack-art > i { width: 28px; height: 28px; }
 .pack-list .catalog-copy strong { display: block; }
 .pack-list .catalog-split > [data-pack-project] { padding-inline-end: 0; gap: 12px; }
 .pack-list [data-pack-project] > span {

@@ -69,6 +69,7 @@ Var UninstallFinishText
 Var ThemeModule
 Var ThemeInitProc
 Var ThemeImageProc
+Var ThemeFoldersProc
 Var ThemeMessageProc
 Var ThemeLanguageProc
 Var ThemeWaitProc
@@ -125,6 +126,12 @@ Var LanguageTemp
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "$(BH_Launch)"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchBlockHarbor
+; Keep the shortcut accessible on Finish even when the earlier pin-help
+; options were skipped. Explorer opens only at the user's explicit request.
+!define MUI_FINISHPAGE_SHOWREADME
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(BH_FinishShortcut)"
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION RevealInstalledShortcut
 !define MUI_FINISHPAGE_TITLE "$(BH_InstalledTitle)"
 !define MUI_FINISHPAGE_TEXT_LARGE
 !define MUI_FINISHPAGE_TEXT "$(BH_InstalledBody)"
@@ -132,7 +139,7 @@ Var LanguageTemp
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyTheme
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ApplyDirectoryTheme
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE FreeThemeButtons
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom PrivacyPage PrivacyLeave
@@ -647,6 +654,46 @@ Function .onInit
     ${EndIf}
 FunctionEnd
 
+Function ApplyDirectoryTheme
+    Call ApplyTheme
+    ${If} $ThemeModule != 0
+        Push $0
+        System::Call 'kernel32::GetProcAddress(p $ThemeModule, m "BlockHarborThemeFolders") p .r0'
+        StrCpy $ThemeFoldersProc $0
+        ${If} $ThemeFoldersProc != 0
+            ; Locale strings are values only. Never interpolate them into the
+            ; System plug-in signature, including names with quotation marks.
+            StrCpy $0 "${PRODUCT_DIRECTORY}"
+            Push $1
+            StrCpy $1 "$(BH_FolderTitle)"
+            Push $2
+            StrCpy $2 "$(BH_FolderSearch)"
+            Push $3
+            StrCpy $3 "$(BH_FolderDrives)"
+            Push $4
+            StrCpy $4 "$(BH_FolderUp)"
+            Push $5
+            StrCpy $5 "$(BH_FolderChoose)"
+            Push $6
+            StrCpy $6 "$(^CancelBtn)"
+            Push $7
+            StrCpy $7 "$(BH_FolderEmpty)"
+            Push $8
+            StrCpy $8 "$(BH_FolderUnavailable)"
+            System::Call '::$ThemeFoldersProc(p $HWNDPARENT, w r0, w r1, w r2, w r3, w r4, w r5, w r6, w r7, w r8)'
+            Pop $8
+            Pop $7
+            Pop $6
+            Pop $5
+            Pop $4
+            Pop $3
+            Pop $2
+            Pop $1
+        ${EndIf}
+        Pop $0
+    ${EndIf}
+FunctionEnd
+
 Function PrivacyPage
 !ifndef BH_FIXED_SHARED_SKINS
     !insertmacro MUI_HEADER_TEXT "$(BH_PrivacyTitle)" "$(BH_PrivacySubtitle)"
@@ -747,16 +794,20 @@ Function ShortcutPage
         Abort
     ${EndIf}
     nsDialogs::SetRTL $(^RTL)
-    ${NSD_CreateCheckbox} 0 10u 100% 16u "$(BH_DesktopShortcut)"
+    ; Commit the three visible choices on Back too. A later return to this
+    ; page should keep the user's selection throughout the wizard.
+    GetFunctionAddress $0 ShortcutLeave
+    nsDialogs::OnBack $0
+    ${NSD_CreateCheckbox} 0 0u 100% 26u "$(BH_DesktopShortcut)"
     Pop $DesktopCheckbox
     ${NSD_SetState} $DesktopCheckbox $DesktopShortcut
-    ${NSD_CreateCheckbox} 0 39u 100% 16u "$(BH_TaskbarPin)"
+    ${NSD_CreateCheckbox} 0 30u 100% 26u "$(BH_TaskbarPin)"
     Pop $TaskbarPinCheckbox
     ${NSD_SetState} $TaskbarPinCheckbox $TaskbarPinHelp
-    ${NSD_CreateCheckbox} 0 65u 100% 16u "$(BH_StartPin)"
+    ${NSD_CreateCheckbox} 0 60u 100% 26u "$(BH_StartPin)"
     Pop $StartPinCheckbox
     ${NSD_SetState} $StartPinCheckbox $StartPinHelp
-    ${NSD_CreateLabel} 0 96u 100% 35u "$(BH_ShortcutBody)"
+    ${NSD_CreateLabel} 0 94u 100% 42u "$(BH_ShortcutBody)"
     Pop $0
     Call ApplyTheme
     nsDialogs::Show
@@ -813,6 +864,11 @@ FunctionEnd
 
 Function OpenInstalledShortcut
     Pop $0
+    Call RevealInstalledShortcut
+FunctionEnd
+
+Function RevealInstalledShortcut
+    IfSilent shortcut_done
     IfFileExists "$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk" 0 shortcut_missing
     ClearErrors
     ExecShell "open" "$WINDIR\explorer.exe" '/select,"$SMPROGRAMS\${PRODUCT_SHORTCUT_GROUP}\${PRODUCT_SHORTCUT}.lnk"' SW_SHOWNORMAL
@@ -821,6 +877,7 @@ Function OpenInstalledShortcut
     ${EndIf}
     shortcut_missing:
     !insertmacro BHMessageBox MB_OK|MB_ICONINFORMATION "$(BH_ShortcutError)" "/SD IDOK"
+    shortcut_done:
 FunctionEnd
 
 Function LaunchBlockHarbor

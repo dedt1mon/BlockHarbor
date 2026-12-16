@@ -118,7 +118,7 @@ class DevelopmentRuntimeTests(unittest.TestCase):
         self.assertIn("<title>BlockHarbor Development</title>", page)
         self.assertNotIn("data-product-name", page)
         self.assertIn('name="blockharbor-build" content="' + BUILD_ID + '"', page)
-        self.assertIn('V<span data-app-version>3.0.0</span>', page)
+        self.assertIn('V<span data-app-version>3.0.1</span>', page)
         self.assertNotIn("Development " + BUILD_ID[:12], page)
         with patch.object(product, "_identity", product.make_identity("stable")):
             self.assertEqual(main.launcher_html(source), source)

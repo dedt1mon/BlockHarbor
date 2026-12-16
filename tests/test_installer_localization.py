@@ -108,6 +108,27 @@ class InstallerLocalizationTests(unittest.TestCase):
                 with self.subTest(change=mutate), self.assertRaises(ValueError):
                     localization.read_catalog(path)
 
+    def test_directory_modal_and_shortcut_options_are_localized_for_both_channels(self):
+        # Native buffers count UTF-16 code units, including a terminating NUL.
+        limits = {"FolderTitle": 128, "FolderSearch": 128, "FolderDrives": 64, "FolderUp": 64,
+                  "FolderChoose": 64, "FolderEmpty": 128, "FolderUnavailable": 128}
+        for profile in ("stable", "development"):
+            for locale, messages in localization.read_catalog(profile=profile).items():
+                with self.subTest(profile=profile, locale=locale):
+                    self.assertEqual(len({messages[k] for k in (
+                        "DesktopShortcut", "StartPin", "TaskbarPin", "FinishShortcut")}), 4)
+                    for key, limit in limits.items():
+                        self.assertLess(len(messages[key].encode("utf-16-le")) // 2, limit, key)
+                        self.assertNotIn("\n", messages[key])
+
+    def test_native_directory_callback_never_interpolates_translations_into_a_system_call(self):
+        script = Path(localization.__file__).with_name("installer_windows.nsi").read_text(encoding="utf-8")
+        body = script.split("Function ApplyDirectoryTheme", 1)[1].split("FunctionEnd", 1)[0]
+        call = next(line for line in body.splitlines() if "::$ThemeFoldersProc(" in line)
+        self.assertNotIn("$(", call)
+        self.assertEqual(re.findall(r"w r(\d)", call), list("012345678"))
+        self.assertEqual(re.findall(r"Push \$(\d)", body), re.findall(r"Pop \$(\d)", body)[::-1])
+
     def test_development_copy_identifies_its_data_shortcuts_and_resources(self):
         stable = localization.read_catalog()
         development = localization.read_catalog(profile="development")

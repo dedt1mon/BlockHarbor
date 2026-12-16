@@ -104,7 +104,7 @@ class SkinNetworkTests(unittest.TestCase):
         self.assertEqual(config["loadlist"][1]["type"], "CustomSkinAPI")
 
     def test_vanilla_and_authenticated_names_are_not_published_as_offline_claims(self):
-        # A packaged stable 3.0.0 on Windows x64 can pin a Vanilla texture
+        # A packaged stable 3.0.1 on Windows x64 can pin a Vanilla texture
         # locally. A source tree and an unsupported host still cannot.
         revision = "1" * 40
         with (patch.object(skin_network.aliases, "ensure_skin_support") as install,

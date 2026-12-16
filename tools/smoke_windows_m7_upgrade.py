@@ -1,4 +1,4 @@
-"""Pinned 2.7.14 -> ordinary 3.0.0 migration on a clean hosted Windows user.
+"""Pinned 2.7.14 -> ordinary 3.0.1 migration on a clean hosted Windows user.
 
 The real installers and packaged launchers share an owned default data root.
 Rollback means app-only removal/reinstallation, never restoration of old DB
@@ -41,7 +41,7 @@ from tools.windows_payload import read_payload
 
 
 FORMAT = "BlockHarborM7WindowsUpgrade/1"
-TARGET_VERSION = "3.0.0"
+TARGET_VERSION = "3.0.1"
 BASELINE = {"version": "2.7.14", "sha256": "05d0bb37640c00f9ebffb3d586e68e0ee826d8e126c666746a81692a5f6b19c9",
             "bytes": 81406413}
 MAX_INPUT = 256 * 1024**2
@@ -107,11 +107,11 @@ def _source_version(root):
 
 
 def verify_candidate(portable, build_id, version, *, root=ROOT):
-    _require(_hex(build_id, 40) and version == TARGET_VERSION, "M7 requires exact 3.0.0 and a full build ID")
+    _require(_hex(build_id, 40) and version == TARGET_VERSION, "M7 requires exact 3.0.1 and a full build ID")
     before = fingerprint(portable)
     _require(read_packaged_identity(portable) == product.make_identity("stable", build_id),
              "M7 candidate is not the exact ordinary stable product")
-    _require(read_packaged_version(portable) == version, "Candidate packaged version does not match 3.0.0")
+    _require(read_packaged_version(portable) == version, "Candidate packaged version does not match 3.0.1")
     payload = read_payload(Path(portable))
     with Path(portable).open("rb") as stream:
         stream.seek(payload.start)
@@ -205,7 +205,7 @@ def verify_candidate_state(state, build_id):
              and state.get("buildProfile") == "stable" and state.get("buildId") == build_id
              and state.get("roomFeaturesEnabled") is False and state.get("gameLanEnabled") is True
              and state.get("localExecutionEnabled") is True and state.get("privacyControls") is True,
-             "Installed 3.0.0 candidate lost stable identity, local execution, privacy or game LAN support")
+             "Installed 3.0.1 candidate lost stable identity, local execution, privacy or game LAN support")
     _require(not set(state).intersection(INACTIVE_ROOM_KEYS), "State read exposed an archived launcher room")
     return {"profile": "stable", "version": TARGET_VERSION, "buildId": build_id, "roomFeaturesEnabled": False,
             "gameLanEnabled": True, "localExecutionEnabled": True, "privacyControls": True}
@@ -300,7 +300,7 @@ def _write(output, report):
 
 
 def run(args, report):
-    _require(args.version == TARGET_VERSION and _hex(args.build_id, 40), "M7 requires 3.0.0 and a full build ID")
+    _require(args.version == TARGET_VERSION and _hex(args.build_id, 40), "M7 requires 3.0.1 and a full build ID")
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, timeout=10).strip()
     _require(commit == args.build_id, "M7 build ID is not this checkout")
     local = development.ensure_clean_host()
@@ -394,7 +394,7 @@ def run(args, report):
                     report["candidateStates"]["candidate"] = verify_candidate_state(state, args.build_id)
                     verify_user_state(state, before, 6144)
                     _preserved(data, before)
-                    _create(call, "Создано версией 3.0.0", "1.21.1")
+                    _create(call, "Создано версией 3.0.1", "1.21.1")
                     call("api/action", {"action": "settings", "memory": "8192"})
                     previous_ids = {row[0] for row in before["profiles"]}
                     new_profiles = [row for row in call("api/state")["profiles"] if row["id"] not in previous_ids]
@@ -403,7 +403,7 @@ def run(args, report):
                 files += _profile_files(data, new_profiles)
                 after, report["retention"]["candidateWrites"] = _snapshot(data, files)
                 _require(len(after["profiles"]) == 3 and after["settings"]["memory"] == "8192",
-                         "New 3.0.0 settings/profile writes did not persist")
+                         "New 3.0.1 settings/profile writes did not persist")
                 credential_intact()
             with phase("candidate-reinstall"):
                 install("candidate-reinstall", args.setup, TARGET_VERSION, upgrade=True, language="ru")
@@ -627,7 +627,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.version != TARGET_VERSION or not _hex(args.build_id, 40):
-        parser.error("M7 requires ordinary version 3.0.0 and the exact full Git build ID")
+        parser.error("M7 requires ordinary version 3.0.1 and the exact full Git build ID")
     if args.output.resolve() in {path.resolve() for path in (args.setup, args.portable, args.stable_setup)}:
         parser.error("The report must not overwrite an input executable")
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -648,7 +648,7 @@ def main(argv=None):
         _write(args.output, report)
     if report["status"] != "passed":
         return 1
-    print("PASS: native 2.7.14 -> 3.0.0 upgrade, retained newer writes, controlled rollback and return")
+    print("PASS: native 2.7.14 -> 3.0.1 upgrade, retained newer writes, controlled rollback and return")
     return 0
 
 

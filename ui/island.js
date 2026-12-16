@@ -15,9 +15,17 @@ function paint(canvas) {
   const density = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
   const width = Math.max(1, Math.ceil((bounds.width || W) * density));
   const height = Math.max(1, Math.ceil((bounds.height || H) * density));
-  if (canvas.width === width && canvas.height === height && canvas.dataset.drawn) return;
+  const season = document.documentElement.dataset.season || "";
+  if (canvas.width === width && canvas.height === height && canvas.dataset.drawn &&
+      (canvas.dataset.season || "") === season) return;
   canvas.width = width;
   canvas.height = height;
+  if (season && window.HarborArt) {
+    window.HarborArt.draw(canvas, season);
+    canvas.dataset.drawn = "true";
+    canvas.dataset.season = season;
+    return;
+  }
   const g = canvas.getContext("2d");
   if (!g) return;
   g.setTransform(width / W, 0, 0, height / H, 0, 0);

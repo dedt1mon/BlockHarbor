@@ -1,0 +1,124 @@
+/* All overrides require the Development-only data attribute. */
+:root[data-season="winter"] { --dusk: 10 20 39; --drift: #f8fdff; }
+:root[data-season="spring"] { --dusk: 32 20 40; --drift: #ffd9e6; }
+:root[data-season="summer"] { --dusk: 9 30 27; --drift: #fff6a0; }
+:root[data-season="autumn"] { --dusk: 38 20 18; --drift: #ffae4a; }
+:root[data-season] .hero:before {
+  background: linear-gradient(90deg, rgb(var(--dusk) / .96), rgb(var(--dusk) / .82) 23%,
+    rgb(var(--dusk) / .45) 42%, rgb(var(--dusk) / 0) 62%);
+}
+.season-welcome { min-height: clamp(144px, 17vw, 230px); margin: 0 0 24px; }
+:root[data-season] .hero.season-welcome:before { background: transparent; }
+:root[data-season] .hero { border-color: color-mix(in srgb,var(--panel-lime) 21%,var(--card)); }
+:root[data-season] .hero :where(.eyebrow, h2, .tag, .play-activity) { text-shadow: 0 1px 7px #08121f80; }
+:root[data-season][dir="rtl"] #harborScene { transform: scaleX(-1); }
+:root[data-season][dir="rtl"] .hero:before { transform: scaleX(-1); }
+:root[data-season] .season-shore {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: block;
+  image-rendering: pixelated;
+  margin: auto -14px 12px;
+  width: calc(100% + 28px);
+  height: auto;
+  pointer-events: none;
+  opacity: .78;
+  mask-image: linear-gradient(transparent, #000 25%, #000 85%,transparent);
+}
+:root[data-season] .aside-bottom { margin-top: 0; }
+:root[data-season] .season-settings { display: block; container-type: inline-size; }
+.season-head, .season-auto, .season-caption { display: flex; align-items: center; gap: 8px; }
+.season-head, .season-caption { justify-content: space-between; }
+.season-head { flex-wrap: wrap; }
+.season-head h3 { margin: 0; }
+.season-choice, .season-auto {
+  background: var(--regular-button-fill);
+  color: var(--regular-button-text);
+  border: 1px solid var(--control-border);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: .94rem;
+  transition: background .16s, border-color .16s, box-shadow .16s;
+}
+.season-auto { border-radius: var(--control-radius); padding: 8px 12px; min-height: 36px; gap: 5px; }
+.season-auto span:empty { display: none; }
+.season-auto svg { width: 17px; height: 17px; margin-inline-end: 3px; }
+.season-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.season-choice { isolation: isolate; min-width: 0; overflow: hidden; border-radius: 11px; padding: 0; }
+.season-choice canvas { display: block; width: 100%; height: auto; }
+.season-choice:hover, .season-auto:hover { border-color: var(--panel-lime); }
+.season-auto[aria-pressed=true], .season-choice[aria-pressed=true] {
+  background: var(--nav-fill);
+  color: var(--nav-text);
+  border-color: var(--nav-text);
+}
+.season-choice[aria-pressed=true] { box-shadow: 0 0 0 1px var(--nav-text); }
+.season-choice:focus-visible, .season-auto:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.season-caption { padding: 11px 13px; text-align: start; overflow-wrap: anywhere; }
+.season-caption i {
+  width: 15px; height: 15px; flex: none; border-radius: 50%; position: relative;
+  border: 1.5px solid currentColor; opacity: .42;
+}
+.season-choice[aria-pressed=true] i { opacity: 1; }
+.season-choice[aria-pressed=true] i:after {
+  content: ""; position: absolute; inset: 3px; background: currentColor; border-radius: 50%;
+}
+@container (max-width: 590px) { .season-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+@container (max-width: 300px) { .season-caption { padding: 10px 6px; font-size: .83rem; gap: 4px; } }
+@media(max-width:1030px) {
+  :root[data-season] .season-shore { margin-inline: -10px; width: calc(100% + 20px); }
+}
+@media(max-width:720px), (max-height: 510px) {
+  :root[data-season] .season-shore { display: none; }
+  :root[data-season] .aside-bottom { margin-top: auto; }
+}
+@media(max-width:850px) {
+  :root[data-season] .hero:before {
+    background: linear-gradient(90deg, rgb(var(--dusk) / .97), rgb(var(--dusk) / .7) 42%, rgb(var(--dusk) / .05) 85%),
+      linear-gradient(transparent 50%, rgb(var(--dusk) / .55));
+  }
+}
+@media(max-width:530px) {
+  :root[data-season] .hero:before {
+    background: linear-gradient(90deg, rgb(var(--dusk) / .91), rgb(var(--dusk) / .27)),
+      linear-gradient(transparent 27%, rgb(var(--dusk) / .7));
+  }
+}
+/* Only small, compositor-transformed sprites move. The painted scene stays static. */
+.season-air { pointer-events: none; position: absolute; inset: 0 0 0 31%; z-index: -2; }
+[dir=rtl] .season-air { transform: scaleX(-1); inset: 0 31% 0 0; }
+.season-air > i {
+  position: absolute; top: -14px; left: var(--x); width: 3px; height: 3px;
+  animation: harbor-fall var(--time) linear var(--delay) infinite;
+  background: var(--drift);
+}
+.season-air > i:nth-child(3n) { width: 2px; height: 2px; }
+[data-season=spring] .season-air i, [data-season=autumn] .season-air i {
+  width: 6px; height: 4px; border-radius: 65% 0 65% 0;
+}
+[data-season=autumn] .season-air i:nth-child(2n) { background: #f67331; }
+[data-season=summer] .season-air i {
+  top: 80%; border-radius: 50%;
+  box-shadow: 0 0 5px 1px var(--drift);
+  animation-name: harbor-glow;
+}
+@keyframes harbor-fall {
+  0% { transform: translate(5px,0) rotate(0); opacity: 0; }
+  15%, 68% { opacity: .82; }
+  54% { transform: translate(-24px,151px) rotate(170deg); }
+  100% { transform: translate(-14px,350px) rotate(380deg); opacity: 0; }
+}
+@keyframes harbor-glow {
+  0%, 85%, 100% { transform: translate(0,20px); opacity: 0; }
+  26% { opacity: .84; } 54% { opacity: .25; }
+  80% { transform: translate(-20px,-85px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .season-air { display: none; }
+  .season-auto, .season-choice { transition: none; }
+}

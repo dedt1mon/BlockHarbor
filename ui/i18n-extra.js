@@ -4,6 +4,12 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Время года": {"en": "Season", "de": "Jahreszeit", "es": "Estación del año", "fr": "Saison", "pt-BR": "Estação do ano", "pl": "Pora roku", "zh-CN": "季节", "ja": "季節", "ar": "الفصل"},
+  "Авто": {"en": "Auto", "de": "Automatisch", "es": "Automático", "fr": "Auto", "pt-BR": "Automático", "pl": "Automatycznie", "zh-CN": "自动", "ja": "自動", "ar": "تلقائي"},
+  "Зима": {"en": "Winter", "de": "Winter", "es": "Invierno", "fr": "Hiver", "pt-BR": "Inverno", "pl": "Zima", "zh-CN": "冬季", "ja": "冬", "ar": "الشتاء"},
+  "Весна": {"en": "Spring", "de": "Frühling", "es": "Primavera", "fr": "Printemps", "pt-BR": "Primavera", "pl": "Wiosna", "zh-CN": "春季", "ja": "春", "ar": "الربيع"},
+  "Лето": {"en": "Summer", "de": "Sommer", "es": "Verano", "fr": "Été", "pt-BR": "Verão", "pl": "Lato", "zh-CN": "夏季", "ja": "夏", "ar": "الصيف"},
+  "Осень": {"en": "Autumn", "de": "Herbst", "es": "Otoño", "fr": "Automne", "pt-BR": "Outono", "pl": "Jesień", "zh-CN": "秋季", "ja": "秋", "ar": "الخريف"},
   "Всего": {"en":"Total","de":"Gesamt","es":"Total","fr":"Total","pt-BR":"Total","pl":"Łącznie","zh-CN":"累计","ja":"合計","ar":"الإجمالي"},
   "Подряд": {"en":"Streak","de":"In Folge","es":"Racha","fr":"Série","pt-BR":"Sequência","pl":"Z rzędu","zh-CN":"连续","ja":"連続","ar":"متتالية"},
   "Шрифт текста": {"en": "Text font", "de": "Schriftart", "es": "Fuente del texto", "fr": "Police du texte", "pt-BR": "Fonte do texto", "pl": "Czcionka tekstu", "zh-CN": "文本字体", "ja": "テキストのフォント", "ar": "خط النص"},

@@ -53,9 +53,16 @@ function bhExperienceHtml(parts, ...values) {
       if (select.isConnected && fontList) select.innerHTML = fontOptions(currentPreferences());
     } catch { /* Leave the current family and the default available offline. */ }
   }
+  const seasons = () => state?.buildProfile === "development" ? window.HarborSeasons : null;
+  function redrawSeason() {
+    const result = preferences();
+    syncDetails(result.details, currentPreferences().detailColors);
+  }
   function preferences() {
     const p = currentPreferences();
-    const resolved = window.AppearanceColors.apply(p);
+    const preview = seasons();
+    const resolved = window.AppearanceColors.apply(preview ? preview.palette(p) : p);
+    preview?.sync(p.season, redrawSeason);
     const family = fontFamily(p.fontFamily);
     document.documentElement.style.fontFamily = family ? JSON.stringify(family) + ", var(--interface-fonts)" : "";
     document.documentElement.style.fontSize = (15 * (p.scale || 100) / 100) + "px";
@@ -274,7 +281,7 @@ function bhExperienceHtml(parts, ...values) {
   }
   function settingsPanel() {
     const p = currentPreferences();
-    const {details} = window.AppearanceColors.palette(p);
+    const {details} = window.AppearanceColors.palette(seasons()?.palette(p) || p);
     // Keep the previously saved base theme intact. Each control owns a single
     // override. Scale and font changes never write derived colors to disk.
     const labels = {
@@ -297,7 +304,7 @@ function bhExperienceHtml(parts, ...values) {
     };
     const fields = Object.entries(labels).map(([key, title]) =>
       colorField(key, title, details, Boolean(p.detailColors?.[key]))).join("");
-    return (bhExperienceHtml)`<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${fields}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label for="uiFont">Шрифт текста<select class="field" id="uiFont">${fontOptions(p)}</select></label></div><div class="actions appearance-actions">${expButton("resetPreferences",(bhExperienceText("По умолчанию")),"refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite" hidden></p>${expButton("retryPreferences",(bhExperienceText("Повторить сохранение")),"refresh","hidden")}</div></section>`;
+    return (bhExperienceHtml)`<section class="panel stack settings-card appearance-settings"><h3>Оформление</h3><div class="appearance-colors">${fields}</div><div class="appearance-options"><label for="uiScale">Масштаб текста<select class="field" id="uiScale">${[85,90,100,110,120].map(v=>`<option value="${v}" ${(p.scale||100)===v?"selected":""}>${v}%</option>`).join("")}</select></label><label for="uiFont">Шрифт текста<select class="field" id="uiFont">${fontOptions(p)}</select></label></div><div class="actions appearance-actions">${expButton("resetPreferences",(bhExperienceText("По умолчанию")),"refresh")}<p class="appearance-save-status" data-appearance-save-status data-save-state="saved" role="status" aria-live="polite" hidden></p>${expButton("retryPreferences",(bhExperienceText("Повторить сохранение")),"refresh","hidden")}</div></section>` + (seasons()?.panel() || "");
   }
   function syncDetails(details, overrides = {}) {
     for (const reset of document.querySelectorAll(".appearance-inherit")) {
@@ -723,9 +730,14 @@ function bhExperienceHtml(parts, ...values) {
       delete detailColors[el.dataset.detail];
       return changeAppearance({detailColors}, true);
     }
+    if (action === "season" && seasons()) {
+      closeColorPicker();
+      return changeAppearance({season: seasons().selected(el.dataset.seasonChoice)}, true);
+    }
     if (action === "resetPreferences") {
       closeColorPicker();
       const defaults = {detailColors: {}, scale: 100, fontFamily: ""};
+      if (seasons()) defaults.season = "auto";
       if ($("#uiFont")) $("#uiFont").value = "";
       if ($("#uiScale")) $("#uiScale").value = "100";
       return changeAppearance(defaults, true);

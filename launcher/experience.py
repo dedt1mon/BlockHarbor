@@ -24,6 +24,7 @@ from .store import clean_filename, input_profile
 
 COLORS = ("green", "blue", "purple", "orange", "rose")
 UI_THEMES = ("dark", "midnight", "violet", "light")
+UI_SEASONS = ("auto", "winter", "spring", "summer", "autumn")
 THEME_COLORS = {"dark": "#101516", "midnight": "#0e1523", "violet": "#191420", "light": "#edf1f4"}
 ACCENT_COLORS = {"green": "#c5f478", "blue": "#9bcaff", "purple": "#c6afff", "orange": "#ffc285", "rose": "#ffabc5"}
 LIGHT_ACCENT_COLORS = {"green": "#36703c", "blue": "#235eae", "purple": "#7146af", "orange": "#965017", "rose": "#a43b66"}
@@ -100,7 +101,12 @@ class Experience:
         text_color = settings.get("uiTextColor", "")
         details = {key: value.lower() for key in DETAIL_COLORS
                    if re.fullmatch(r"#[a-fA-F0-9]{6}", value := settings.get("uiDetail:" + key, ""))}
+        preview = {}
+        if product.profile().development:
+            season = settings.get("uiSeason")
+            preview["season"] = season if season in UI_SEASONS else "auto"
         return {"theme": theme, "accent": accent,
+                **preview,
                 **({"detailColors": details} if details else {}),
                 "themeColor": theme_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", theme_color) else THEME_COLORS[theme],
                 "accentColor": accent_color.lower() if re.fullmatch(r"#[a-fA-F0-9]{6}", accent_color) else (LIGHT_ACCENT_COLORS if theme == "light" else ACCENT_COLORS)[accent],
@@ -816,6 +822,12 @@ class Experience:
         if str(p.get("scale")) not in ("85", "90", "100", "110", "120") or type(p.get("reducedMotion")) is not bool:
             raise ValueError("Неизвестные настройки интерфейса.")
         values = {"uiScale": str(p["scale"]), "reducedMotion": "1" if p["reducedMotion"] else "0"}
+        # Persist the preview selection only. Calendar changes and seasonal
+        # palettes must never overwrite the user's underlying colors.
+        if product.profile().development and "season" in p:
+            if not isinstance(p["season"], str) or p["season"] not in UI_SEASONS:
+                raise ValueError("Неизвестные настройки оформления.")
+            values["uiSeason"] = p["season"]
         if "fontFamily" in p:
             family = p["fontFamily"]
             if family != "" and (not ui_fonts.valid(family) or family not in ui_fonts.installed()):
@@ -881,7 +893,12 @@ class Experience:
                     return {"ok": True, "ignored": True, "appearanceRevision": prior[0]}
                 if prior is None and len(self._appearance_sessions) >= APPEARANCE_SESSION_LIMIT:
                     raise ValueError("Открыто слишком много сессий оформления. Перезапусти лаунчер и повтори сохранение.")
-            values = dict(DEFAULT_APPEARANCE) if action == "experienceResetPreferences" else self._appearance_values(p)
+            if action == "experienceResetPreferences":
+                values = dict(DEFAULT_APPEARANCE)
+                if product.profile().development:
+                    values["uiSeason"] = "auto"
+            else:
+                values = self._appearance_values(p)
             self.store.set_many(values)
             if ordered:
                 # Only a successfully committed SQLite write advances revision.

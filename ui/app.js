@@ -236,7 +236,32 @@ async function flushBackgroundNotices() {
     noticeRetryAt = Date.now() + 5000;
   } finally { savingNotice = false; }
 }
+function updateOnlineSummary() {
+  const summary = $("#onlineSummary");
+  if (!summary) return;
+  const online = state?.job?.online;
+  if (view !== "home" || state?.buildProfile !== "development" ||
+      !["local", "global"].includes(online?.scope)) {
+    summary.hidden = true;
+    return;
+  }
+  const local = online.scope === "local";
+  const label = local ? bhAppText("На этом ПК") : bhAppText("Онлайн");
+  const hint = local ? bhAppText("Окна BlockHarbor Development на этом компьютере") : bhAppText("Активные пользователи BlockHarbor Development");
+  const count = Number.isSafeInteger(online.count) && online.count >= 0
+    ? globalThis.BlockHarborI18n?.number?.(online.count) ?? String(online.count) : "—";
+  if (summary.title !== hint || $("#onlineCount").textContent !== count || $("#onlineLabel").textContent !== label) {
+    summary.dataset.scope = online.scope;
+    summary.dataset.unknown = String(count === "—");
+    summary.title = hint;
+    summary.setAttribute("aria-label", hint + " · " + count);
+    $("#onlineLabel").textContent = label;
+    $("#onlineCount").textContent = count;
+  }
+  summary.hidden = false;
+}
 function observeProgress(job) {
+  updateOnlineSummary();
   observeBuildRequests(job);
   updateRunSnapshotRecoveryState(job);
   updateRunSnapshotPreparationState(job);
@@ -3852,6 +3877,7 @@ function render() {
   if (!state) return;
   $("#crumb").textContent = names[view];
   updateTopUser();
+  updateOnlineSummary();
   document.querySelectorAll("aside [data-view]").forEach((el) => {
     el.classList.toggle(
       "sel",

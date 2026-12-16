@@ -245,6 +245,10 @@ class App:
         # Versions before 1.1 used Microsoft Launcher for the default mode.
         if self.store.get("mode") in ("official", "alias"):
             self.store.set("mode", "local")
+        self.presence = None
+        if product.profile().development:
+            from launcher.online import Presence
+            self.presence = Presence(self.coordinator)
         self.downloads = build_archive.Downloads()
         self.token = secrets.token_urlsafe(32)
         self.account = None
@@ -514,6 +518,8 @@ class App:
                 # BaseServer.shutdown must run off its serve_forever thread and
                 # must never block cleanup when startup failed before serving.
                 threading.Thread(target=self.shutdown, name="blockharbor-http-stop", daemon=True).start()
+            if getattr(self, "presence", None):
+                cleanup(self.presence.close)
             updates = getattr(self, "updates", None)
             if updates and hasattr(updates, "close"):
                 cleanup(lambda: updates.close(reason=self.close_reason, timeout=remaining(2)))
@@ -1286,6 +1292,8 @@ class App:
         # UI state only after job_snapshot releases jobs_lock, and never from
         # the internal job_snapshot used by that installation guard.
         snapshot = self.job_snapshot()
+        if getattr(self, "presence", None):
+            snapshot["online"] = self.presence.snapshot(snapshot["launcherCount"])
         language = localization.current(self.store)
         snapshot["builds"] = [system_messages.translate_field(row, "message", language)
                               for row in self.builds.snapshot()]
@@ -4363,6 +4371,8 @@ def run():
                 app.window.show(url)
                 app.start_starter_components_in_background()
                 app.start_steam_in_background()
+                if getattr(app, "presence", None):
+                    app.presence.start()
                 app.updates.start_auto()
             if not app.closing.is_set():
                 server.serve_forever(poll_interval=0.2)

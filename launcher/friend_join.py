@@ -29,7 +29,7 @@ def _background(fn):
     return result
 
 
-def announce(entries):
+def announce(entries, *, full_address=False):
     """Local unicast only. Never multicast a Steam listener onto a physical LAN."""
     if not entries:
         return
@@ -39,7 +39,8 @@ def announce(entries):
             # The title is text, never a second Minecraft port or a command.
             title = "".join(c if c.isalnum() or c in "._-" else " " for c in title[:64]).strip()
             if title and type(port) is int and 1024 <= port <= 65535:
-                packet = f"[MOTD]{title}[/MOTD][AD]{port}[/AD]".encode("utf-8")
+                address = f"127.0.0.1:{port}" if full_address else str(port)
+                packet = f"[MOTD]{title}[/MOTD][AD]{address}[/AD]".encode("utf-8")
                 sender.sendto(packet, ("127.0.0.1", 4445))
 
 
@@ -100,7 +101,7 @@ class FriendJoin:
         if observer.browsing and now >= self.next_list:
             self.next_list = now + 1.4
             try:
-                announce(entries)
+                announce(entries, full_address=self.version == "1.5.2")
             except OSError:
                 pass  # Invitations remain available when the LAN browser closes.
         if self.return_to and not self.resuming:

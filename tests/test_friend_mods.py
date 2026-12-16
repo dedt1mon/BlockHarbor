@@ -336,11 +336,12 @@ class ModSyncTests(Base):
 
 @unittest.skipUnless(os.environ.get("BH_LIVE_FRIEND_MODS") == "1", "explicit public Modrinth smoke")
 class LiveCatalogTests(Base):
-    def exercise(self, *keys):
+    def exercise(self, remote):
         from contextlib import closing
 
-        self.version = "1.20.1"
-        remote = tuple(sorted(bytes.fromhex(skin_components.release(key).sha512) for key in keys))
+        remote = tuple(sorted(remote))
+        self.assertEqual({item.digest for item in fm.resolve(remote, self.version, self.loader, lambda: False)},
+                         set(remote))
         with closing(self.prepare(remote)) as plan:
             self.assertEqual(plan.count, len(remote))
             self.assertFalse(self.mods.exists())
@@ -351,8 +352,20 @@ class LiveCatalogTests(Base):
             self.assertFalse(self.mods.exists())
 
     def test_forge_architectury(self):
-        self.loader = "forge"
-        self.exercise("architectury/forge/1.20.1")
+        self.version, self.loader = "1.20.1", "forge"
+        self.exercise([bytes.fromhex(skin_components.release("architectury/forge/1.20.1").sha512)])
 
     def test_fabric_architectury_with_fabric_api(self):
-        self.exercise("architectury/fabric/1.20.1", "fabric-api/1.20.1")
+        self.version = "1.20.1"
+        self.exercise([bytes.fromhex(skin_components.release(key).sha512)
+                       for key in ("architectury/fabric/1.20.1", "fabric-api/1.20.1")])
+
+    def test_fabric_api_1162(self):
+        # Public Fabric API 0.20.1 build 401, an actual Steam LAN target.
+        # Obtain a host-side digest independently of the guest batch resolver.
+        data = modrinth._get("/version/ybc5Fjql")
+        self.assertEqual(data["id"], "ybc5Fjql")
+        self.assertEqual(data["project_id"], "P7dR8mSH")
+        self.assertIn(self.version, data["game_versions"])
+        file = next((f for f in data["files"] if f["primary"]), data["files"][0])
+        self.exercise([bytes.fromhex(file["hashes"]["sha512"])])

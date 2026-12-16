@@ -326,8 +326,9 @@ class _PlayPriority:
 
 class GameLan:
     """One optional background worker, scoped to the launcher's owned JVM."""
-    def __init__(self, coordinator, run_id, version, identity, language, notify, *, channel=None, report=None):
+    def __init__(self, coordinator, run_id, version, identity, language, notify, *, channel=None, report=None, sync=None):
         self.report = report
+        self.sync = sync
         self.discovery = _Discovery(coordinator, run_id, identity, version, channel)
         self.version, self.language, self.notify = version, language, notify
         self.stop = threading.Event()
@@ -362,8 +363,12 @@ class GameLan:
         link = None
         observer = self.discovery
         channel = observer.channel
-        # Minecraft owns the LAN browser. A tunnel is only a destination
-        # for an accepted invitation, never a second pseudo-server on UDP.
+        # The Development mod handoff is optional. Other launchers continue to
+        # expose tunnels solely as targets for explicit Steam invitations.
+        sync = self.sync
+        if sync:
+            from .friend_world_title import Title
+            title = Title()
         invitations = Invites(self.language, self.version)
         next_check = next_ui = retry = 0
         attempts = 0
@@ -397,6 +402,8 @@ class GameLan:
                     last_browser = float("-inf")
                     guest_active = False
                 host = world if world is not None and not world.revoked.is_set() else None
+                if sync and not host and active_world is not None:
+                    title.close()
                 # Keep manual discovery independent from one explicitly accepted
                 # Steam invitation, even while Minecraft changes screens.
                 joining = link is not None and link.joining()
@@ -423,6 +430,9 @@ class GameLan:
                         invitations.close()
                         if channel:
                             channel.cancel_join()
+                        if sync:
+                            sync.disconnect()
+                            title.close()
                         link.close()
                         link = None
                     guest_active = False
@@ -439,11 +449,17 @@ class GameLan:
                             raise OSError("Another window owns the helper")
                         link = SteamLanLink(self.version)
                         link.skins = getattr(channel, "skins", None)
+                        if sync:
+                            sync.attach(link)
                         if not link.start():
                             raise OSError("Steam was not ready")
                         next_check = 0
                         continue  # recheck process, UDP socket and world after blocking startup
-                    link.tick(host, listening=observer.menu or False, discover=browsing)
+                    if sync and host and now >= next_ui:
+                        link.title = title.read(observer)
+                    entries = link.tick(host, listening=observer.menu or False, discover=browsing)
+                    if sync:
+                        sync.step(link, observer, entries, now)
                     if channel and link.joining():
                         link.dispatch(channel)
                     elif channel and joining:
@@ -468,6 +484,9 @@ class GameLan:
                     if reason not in _REASONS:
                         reason = "initialization-failed"
                     if link is not None:
+                        if sync:
+                            sync.disconnect()
+                            title.close()
                         link.close()
                         link = None
                     attempts += 1
@@ -500,6 +519,9 @@ class GameLan:
                 self.stop.wait(0.05 if not active else 0.01)
         finally:
             priority.close()
+            if sync:
+                sync.disconnect()
+                title.close()
             invitations.close()
             if channel:
                 channel.clear()
@@ -509,7 +531,7 @@ class GameLan:
                 link.close()
 
 
-def attach(coordinator, run_id, profile, language, notify, *, channel=None, report=None):
+def attach(coordinator, run_id, profile, language, notify, *, channel=None, report=None, sync=None):
     version, loader = profile.get("version"), profile.get("loader")
     if not eligible(version, loader):
         return None
@@ -521,4 +543,4 @@ def attach(coordinator, run_id, profile, language, notify, *, channel=None, repo
     if type(identity.get("pid")) is not int or identity.get("birth") in (None, "unknown", ""):
         return None
     return GameLan(coordinator, run_id, version, identity, language, notify,
-                   channel=channel, report=report).start()
+                   channel=channel, report=report, sync=sync).start()

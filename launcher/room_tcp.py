@@ -110,6 +110,7 @@ class RoomTcp:
 
     def __init__(self, transport):
         self.transport = transport
+        self.login_gate = None
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._handles = {}
@@ -226,7 +227,8 @@ class RoomTcp:
             self._handles[nonce] = handle
         core = None
         try:
-            core = bridge.GuestBridge(number, nonce, lambda remote, raw: self._send(handle, remote, raw))
+            core = bridge.GuestBridge(number, nonce, lambda remote, raw: self._send(handle, remote, raw),
+                                      login_gate=self.login_gate)
             with self._lock:
                 handle._bridge = core
                 valid = self._owned(handle) and not self._stop.is_set()

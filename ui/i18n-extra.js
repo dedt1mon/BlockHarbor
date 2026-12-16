@@ -4,6 +4,7 @@
   if (typeof module === 'object' && module.exports) module.exports = messages;
   else root.BlockHarborMessagesExtra = messages;
 })(globalThis, () => ({
+  "Доустанавливаем моды": {"en":"Installing missing mods","de":"Fehlende Mods installieren","es":"Instalando mods que faltan","fr":"Installation des mods manquants","pt-BR":"Instalando mods ausentes","pl":"Instalowanie brakujących modów","zh-CN":"正在安装缺少的模组","ja":"不足しているMODをインストール中","ar":"تثبيت الإضافات الناقصة"},
   "Время года": {"en": "Season", "de": "Jahreszeit", "es": "Estación del año", "fr": "Saison", "pt-BR": "Estação do ano", "pl": "Pora roku", "zh-CN": "季节", "ja": "季節", "ar": "الفصل"},
   "Авто": {"en": "Auto", "de": "Automatisch", "es": "Automático", "fr": "Auto", "pt-BR": "Automático", "pl": "Automatycznie", "zh-CN": "自动", "ja": "自動", "ar": "تلقائي"},
   "Зима": {"en": "Winter", "de": "Winter", "es": "Invierno", "fr": "Hiver", "pt-BR": "Inverno", "pl": "Zima", "zh-CN": "冬季", "ja": "冬", "ar": "الشتاء"},

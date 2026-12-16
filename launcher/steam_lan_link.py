@@ -21,6 +21,14 @@ from .room_tcp import RoomTcp, Tunnel
 # echoes its 16-byte query cookie and adds a fresh, per-friend 32-byte grant.
 _PREFIX = b"BHSL\x01"
 _SKIN = _PREFIX + b"s"
+_ASK = _PREFIX + b"m"
+_REPLY = _PREFIX + b"M"
+MAX_HASHES = 240
+_WORLD_BYTES = 16
+_TITLE_BYTES = 64 * 4
+_PREFLIGHT_SECONDS = 45
+_INSTALL_SECONDS = 300
+_RESUME_SECONDS = 600
 _INTERVAL = 2.0
 _LIFETIME = 12.0
 # HostBridge's initial invitation lasts an hour. Roll it only while idle.
@@ -43,6 +51,35 @@ def _name(peer):
     return " ".join(text.split())[:32].rstrip() or "Steam"
 
 
+def _title(value):
+    # This field is only a label. Strip Minecraft tags, formatting, control
+    # characters and bidi overrides before the string can reach the browser.
+    if type(value) is not str:
+        return ""
+    clean = "".join(c if c.isalnum() or c in "._-" else " " for c in value[:256])
+    return " ".join(clean.split())[:64].rstrip()
+
+
+def _hashes(value):
+    return (type(value) is tuple and len(value) <= MAX_HASHES
+            and all(type(item) is bytes and len(item) == 64 for item in value)
+            and len(set(value)) == len(value))
+
+
+@dataclass(eq=False, repr=False)
+class Pending:
+    """Opaque local selection. Never serialized into UI state, files or Steam."""
+    peer_id: str
+    world: bytes
+    hashes: tuple[bytes, ...] | bool
+    menu: str
+    manual: bool
+    _version: str
+    _loader: str
+    _expires: float
+    _consumed: bool = False
+
+
 @dataclass(eq=False)
 class _Lease:
     clock: Callable[[], float]
@@ -54,6 +91,11 @@ class _Lease:
     wait_until: float = 0.0
     skin_retry: float = 0.0
     skin_attempts: int = 0
+    world: bytes = b""
+    title: str = ""
+    title_until: float = 0.0
+    answer_after: float = 0.0
+    answered: bytes = b""
 
     def alive(self):
         return self.clock() < self.expires
@@ -72,6 +114,14 @@ class _Join:
     deadline: float
     tunnel: Tunnel | None = None
     sent: bool = False
+    manual: bool = False
+    previous_menu: str | None = None
+    world: bytes = b""
+    resume: Pending | None = None
+    challenge: bytes = b""
+    request_after: float = 0.0
+    pending: Pending | None = None
+    approved: bool = False
 
 
 class SteamLanLink:
@@ -92,6 +142,29 @@ class SteamLanLink:
         self._join = None
         self._discover = False
         self.skins = None
+        self.inventory = None
+        self.title = ""
+        self.login_gate = None
+        self._loader = None
+        self._world = b""
+        self._menu = None
+        self._failure = ""
+
+    @property
+    def loader(self):
+        return self._loader
+
+    @loader.setter
+    def loader(self, loader):
+        # Distinct discovery tags prevent a downgrade to a version-only grant
+        # when only one side supports the preflight protocol.
+        if (loader not in ("vanilla", "forge", "neoforge", "fabric", "quilt")
+                or self._leases or self._tickets or self._join or self._endpoint):
+            raise ValueError("Select a supported loader before Steam discovery")
+        key = self._version.encode("ascii") + b"\0" + loader.encode("ascii") + b"\0"
+        self._query = _PREFIX + b"Q" + key
+        self._offer = _PREFIX + b"A" + key
+        self._loader = loader
 
     def start(self):
         return not self._closed and self._transport.refresh()
@@ -142,11 +215,18 @@ class SteamLanLink:
             self._drop(peer)
 
         lease = _Lease(self._clock, now + _LIFETIME, now + _IDLE_ROLLOVER)
+        if self.loader:
+            # Some LAN browsers retain the first name observed for a port.
+            # Allow one refresh for the host's own JVM announcement. Do not
+            # delay an accepted Steam invitation or wait for the mod scan.
+            lease.title_until = now + _INTERVAL + 0.5
         try:
             if nonce is None:
                 lease.tunnel = self._tcp.register_host(self._endpoint, alive=lease.alive)
                 self._tcp.allow_peer(lease.tunnel, peer, alive=lease.alive)
             else:
+                if self.loader:
+                    self._tcp.login_gate = self.login_gate
                 lease.tunnel = self._tcp.register_guest(peer, nonce, alive=lease.alive)
         except (ValueError, OSError, RuntimeError):
             if lease.tunnel is not None:
@@ -184,7 +264,67 @@ class SteamLanLink:
         elif lease.skin_attempts < 4:
             lease.skin_retry = now + 0.05 * lease.skin_attempts
 
+    def _answer(self, peer, data, now):
+        # Never exchange inventory during discovery. The request is bound to
+        # the granted friend and the current world. No filename, URL, file or
+        # credential is sent; only SHA-512 digests can be represented.
+        lease = self._leases.get(peer)
+        if (self._endpoint is None or len(data) != len(_ASK) + 48 or not lease
+                or not lease.alive() or now < lease.answer_after or lease.answered == data[-16:]
+                or data[len(_ASK):-16] != lease.tunnel.nonce or lease.tunnel.snapshot()["closed"]
+                or not self._endpoint.valid()):
+            return
+        lease.answer_after = now + 0.5
+        try:
+            # This callback reads the cached result of an asynchronous scan.
+            # A pending scan is retried by the guest, not awaited on the pump.
+            hashes = self.inventory() if callable(self.inventory) else False
+        except (ValueError, OSError, RuntimeError, TypeError):
+            hashes = False
+        if hashes is None:
+            return
+        body = b"+" + b"".join(hashes) if _hashes(hashes) else b"-"
+        if self._send(peer, _REPLY + data[len(_ASK):] + body):
+            lease.answered = data[-16:]
+
+    def _request(self, now):
+        job = self._join
+        if (not job or not job.tunnel or job.sent or job.pending or now < job.request_after
+                or not self._live(job)):
+            return
+        if not job.challenge:
+            job.challenge = secrets.token_bytes(16)
+        sent = self._send(job.peer, _ASK + job.tunnel.nonce + job.challenge)
+        job.request_after = now + (0.75 if sent else 0.1)
+
+    def _reply(self, peer, data, now):
+        job = self._join
+        if (not self._target(peer) or not job.challenge or job.pending or job.sent or not self._live(job)
+                or not data.startswith(_REPLY + job.tunnel.nonce + job.challenge)):
+            return
+        body = data[len(_REPLY) + 48:]
+        if body == b"-":
+            hashes = False
+        elif body[:1] == b"+" and len(body) <= 1 + 64 * MAX_HASHES:
+            hashes = tuple(body[i:i+64] for i in range(1, len(body), 64))
+            if not _hashes(hashes):
+                return
+        else:
+            return
+        if job.resume and (hashes is False or set(job.resume.hashes) != set(hashes)):
+            self._cancel("inventory-changed")
+            return
+        job.pending = Pending(peer.peer_id, job.world, hashes, job.menu, job.manual,
+                              self._version, self.loader, now + _RESUME_SECONDS)
+        job.deadline = now + _INSTALL_SECONDS
+
     def _control(self, peer, data, now):
+        if self.loader and data.startswith(_ASK):
+            self._answer(peer, data, now)
+            return
+        if self.loader and data.startswith(_REPLY):
+            self._reply(peer, data, now)
+            return
         if data.startswith(_SKIN):
             lease = self._leases.get(peer)
             if (self.skins is None or lease is None or not lease.alive() or lease.skin_received
@@ -210,18 +350,49 @@ class SteamLanLink:
             ticket = data[-16:]
             tunnel = self._admit(peer, None, now)
             if tunnel is not None:
-                self._send(peer, self._offer + ticket + tunnel.nonce)
-        elif (self._discover or self._target(peer)) and data.startswith(self._offer) and len(data) == len(self._offer) + 48:
+                extra = b""
+                if self.loader:
+                    title = _title(self.title or getattr(self._endpoint, "title", ""))
+                    extra = self._world + title.encode("utf-8")
+                self._send(peer, self._offer + extra + ticket + tunnel.nonce)
+        elif (self._discover or self._target(peer)) and data.startswith(self._offer):
+            size = len(data) - len(self._offer) - 48
+            if (not self.loader and size != 0
+                    or self.loader and not _WORLD_BYTES <= size <= _WORLD_BYTES + _TITLE_BYTES):
+                return
             search = self._tickets.get(peer)
             if search is None or search.expires <= now or search.cookie != data[-48:-32]:
                 return
+            if self.loader:
+                extra = data[len(self._offer):-48]
+                world = extra[:_WORLD_BYTES]
+                try:
+                    title = _title(extra[_WORLD_BYTES:].decode("utf-8"))
+                except UnicodeError:
+                    return
+                lease = self._leases.get(peer)
+                if (self._target(peer) and self._join.world and self._join.world != world):
+                    self._cancel("host-changed")
+                    self._tickets.pop(peer, None)
+                    self._drop(peer)
+                    return
+                if lease and lease.world != world:
+                    self._drop(peer)
             # Consume once. Unsolicited/repeated offers cannot open listeners
             # or renew stale authority. The next search issues a new receipt.
             self._tickets.pop(peer)
             tunnel = self._admit(peer, data[-32:], now)
             if tunnel is not None:
-                self._send_skin(peer, self._leases[peer], now)
+                lease = self._leases[peer]
+                if self.loader:
+                    lease.world, lease.title = world, title
+                self._send_skin(peer, lease, now)
             if self._target(peer) and not self._join.sent:
+                if self.loader:
+                    if self._join.tunnel and self._join.tunnel is not tunnel:
+                        self._cancel("disconnected")
+                        return
+                    self._join.world = world
                 self._join.tunnel = tunnel
 
     def _poll(self, now):
@@ -252,9 +423,84 @@ class SteamLanLink:
     def joining(self):
         return self._join is not None
 
+    def _begin(self, peer, menu, now, *, manual=False, world=b"", resume=None):
+        # A listing observed before the click is insufficient. Require the
+        # chosen identity to answer a new challenge, even across a JVM restart.
+        self._tickets.pop(peer, None)
+        self._next.pop(peer, None)
+        self._failure = ""
+        duration = _PREFLIGHT_SECONDS if self.loader else _LIFETIME
+        self._join = _Join(peer, menu, now + duration, manual=manual,
+                           previous_menu=self._menu, world=world, resume=resume)
+
+    def select(self, port, menu):
+        """Called only for an owned JVM login waiting in the local socket gate."""
+        if (not self.loader or self._closed or self._endpoint or self._join
+                or type(port) is not int or not menu):
+            return False
+        for peer, lease in self._leases.items():
+            if (lease.alive() and lease.world and self._transport.is_current(peer)
+                    and not lease.tunnel.snapshot()["closed"]
+                    and lease.tunnel.address == ("127.0.0.1", port)):
+                self._begin(peer, menu, self._clock(), manual=True, world=lease.world)
+                return True
+        return False
+
+    def resume(self, pending, menu):
+        """Re-resolve the same authenticated host, never its previous port."""
+        now = self._clock()
+        if (not self.loader or not menu or self._closed or self._endpoint or self._join
+                or type(pending) is not Pending or pending._consumed or now >= pending._expires
+                or pending._version != self._version or pending._loader != self.loader
+                or pending.hashes is False):
+            return False
+        for peer in self._transport.peers():
+            if peer.peer_id == pending.peer_id and self._transport.is_current(peer):
+                pending._consumed = True
+                self._begin(peer, menu, now, world=pending.world, resume=pending)
+                return True
+        return False
+
+    def _live(self, job):
+        lease = self._leases.get(job.peer)
+        return bool(job.tunnel and lease and self._clock() < job.deadline
+                    and lease.tunnel is job.tunnel and lease.alive()
+                    and self._transport.is_current(job.peer) and not job.tunnel.snapshot()["closed"])
+
+    def pending(self):
+        job = self._join
+        if job and job.pending and not job.approved and self._live(job):
+            return job.pending
+        return None
+
+    def approve(self, pending):
+        """Release only the exact job whose inventory the local launcher checked."""
+        if pending is None or pending is not self.pending() or pending.hashes is False:
+            return False
+        job = self._join
+        job.approved = True
+        job.deadline = self._clock() + 25
+        if job.manual:
+            job.sent = True  # The JVM already has an open socket. Never dispatch a second join.
+        return True
+
+    def dispatched(self, port):
+        job = self._join
+        return bool(type(port) is int and job and job.sent and job.approved and self._live(job)
+                    and job.tunnel.address == ("127.0.0.1", port))
+
+    def _cancel(self, reason):
+        self._failure = reason
+        self._join = None
+
+    def abort(self):
+        self._cancel("")
+
+    def failure(self):
+        return self._failure
+
     def _accepted(self, menu, peers, now):
-        # Only Steam's local acceptance callback can choose a target. A peer
-        # frame, MOTD, matching name or a live world alone never initiates play.
+        # Peer frames, matching names and live worlds never initiate play.
         api = self._transport.invite_api()
         if api is None:
             return
@@ -264,22 +510,15 @@ class SteamLanLink:
         current = {p.peer_id: p for p in peers if self._transport.is_current(p)}
         peer = api.take_join(self._version, current, menu=menu)
         if peer is not None:
-            # An existing listing may describe a world that has already closed.
-            # Require a new response to a post-click, per-peer challenge.
-            self._tickets.pop(peer, None)
-            self._next.pop(peer, None)
-            self._join = _Join(peer, menu, now + _LIFETIME)
+            self._begin(peer, menu, now)
 
     def dispatch(self, channel):
         """Hand the JVM only the locally allocated tunnel port, once per acceptance."""
         job = self._join
-        if job is None or job.sent or job.tunnel is None:
+        if (not job or job.sent or job.manual or self.loader and not job.approved
+                or not self._live(job)):
             return False
         lease = self._leases.get(job.peer)
-        if (self._clock() >= job.deadline or not lease or lease.tunnel is not job.tunnel
-                or not lease.alive() or not self._transport.is_current(job.peer)
-                or job.tunnel.snapshot()["closed"]):
-            return False
         # Normally one Steam round-trip. Older launchers can ignore the optional
         # frame and still join, with a hard upper bound on the cosmetic wait.
         if (lease.skin_sent or lease.skin_retry) and not lease.skin_received and self._clock() < lease.wait_until:
@@ -302,7 +541,9 @@ class SteamLanLink:
         if endpoint is not self._endpoint:
             self._clear()
             self._endpoint = endpoint
+            self._world = secrets.token_bytes(_WORLD_BYTES) if self.loader and endpoint else b""
         self._discover = discover
+        self._menu = listening
         peers = self._transport.peers()
         job = self._join
         if job is not None:
@@ -311,11 +552,20 @@ class SteamLanLink:
             lease = self._leases.get(job.peer)
             if job.sent and lease and lease.tunnel is job.tunnel and lease.tunnel.snapshot()["streams"]:
                 job.deadline = now + 5
-            if (job.peer not in peers or now >= job.deadline
-                    or (listening != job.menu and (not job.sent or listening))
-                    or (job.sent and (not lease or lease.tunnel is not job.tunnel or not lease.alive()
-                                     or job.tunnel.snapshot()["closed"]))):
-                self._join = None
+            if job.manual:
+                # A browser click removes the menu before the pending login.
+                # A brief stale read is possible while its heartbeat catches up.
+                if not listening:
+                    job.previous_menu = None
+                changed = listening and listening != job.previous_menu
+            else:
+                changed = listening != job.menu and (not job.sent or listening)
+            if changed:
+                self._cancel("menu-changed")
+            elif now >= job.deadline:
+                self._cancel("timeout")
+            elif (job.peer not in peers or (job.sent or self.loader and job.tunnel) and not self._live(job)):
+                self._cancel("disconnected")
         self._accepted(listening, peers, now)
         for peer in tuple(self._leases):
             lease = self._leases[peer]
@@ -328,6 +578,8 @@ class SteamLanLink:
                 if peer not in peers or endpoint is None and not discover and not self._target(peer):
                     del registry[peer]
         self._poll(now)
+        if self.loader:
+            self._request(now)
         for peer, lease in tuple(self._leases.items()):
             if lease.skin_retry and now >= lease.skin_retry:
                 self._send_skin(peer, lease, now)
@@ -354,9 +606,12 @@ class SteamLanLink:
                     self._next[peer] = now + 0.1
             lease = self._leases.get(peer)
             if discover and lease is not None and lease.alive():
+                if not lease.title and now < lease.title_until:
+                    continue
                 address = lease.tunnel.address
                 if address is not None and address[0] == "127.0.0.1":
-                    entries.append((_name(peer), address[1]))
+                    label = (lease.title or f"Minecraft {self._version}") if self.loader else _name(peer)
+                    entries.append((label, address[1]))
         return tuple(entries)
 
     def guest_connected(self):

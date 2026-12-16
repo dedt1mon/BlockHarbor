@@ -483,6 +483,22 @@ class DesktopWindow:
                 with suppress(OSError, ValueError):
                     self.placement.track(process)
 
+    def close_game_for_mods(self, process, identity, still_selected):
+        """Request a normal game-window close, never terminate Java or target another run."""
+        from . import sessions
+        with self.lock:
+            placement = self.placement
+            if self.stopped or not placement or not identity or identity.get("pid") != process.pid:
+                return False
+            game = placement.games.get(process.pid)
+            if not game or game.process is not process or process.poll() is not None:
+                return False
+            hwnd = placement.game_handle(process.pid, game)
+            if (not hwnd or not still_selected() or sessions.process_identity(process.pid) != identity
+                    or process.poll() is not None or placement.owner(hwnd) != process.pid):
+                return False
+            return bool(placement.user.PostMessageW(hwnd, 0x0010, 0, 0))  # WM_CLOSE
+
     def open_windows_folder(self, folder):
         placement = self.placement
         if placement and not self.stopped:

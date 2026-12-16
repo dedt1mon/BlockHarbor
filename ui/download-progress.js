@@ -31,7 +31,7 @@ function bhDownloadProgressHtml(parts, ...values) {
   function actionFor(job) { return job?.action || remembered.get(job?.id) || ""; }
   function isContentJob(job) {
     if (!job?.busy) return false;
-    if (["catalog-install", "local-dependencies", "build-import", "run-snapshot-prepare"].includes(job.kind) || installActions.has(actionFor(job))) return true;
+    if (["friend-mods", "catalog-install", "local-dependencies", "build-import", "run-snapshot-prepare"].includes(job.kind) || installActions.has(actionFor(job))) return true;
     // The game downloader reports its real stage and byte/file counts in this
     // message. Do not turn the complete play/login/game session into progress.
     return preparationActions.has(actionFor(job)) && /^(Скачиваем |Загружаем |Повторяем загрузку |Повтор загрузки |Резервный источник |Устанавливаем Java |Восстанавливаем недостающий файл |Проверяем локальные файлы игры|Подготовка файлов (?:Minecraft и Java|NeoForge)|Подготовка зависимостей NeoForge|Подготовка mappings Minecraft|Готовим гардероб в игре:|Библиотеки(?:[ ·…]|$)|Ресурсы игры(?:[ ·…]|$)|Установка Java(?:[ ·…]|$)|Настраиваем (?:загрузчик|Fabric|Quilt|NeoForge))/.test(job.message || "");
@@ -130,7 +130,7 @@ function bhDownloadProgressHtml(parts, ...values) {
     if (!task && !contentJob && !pending && !installingUpdate) return null;
     const catalog = contentJob && job.kind === "catalog-install";
     const result = {
-      title: snapshotPreparation ? bhDownloadProgressText("Подготовка Minecraft") : (catalog || job?.kind === "local-dependencies") ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
+      title: job?.kind === "friend-mods" ? bhDownloadProgressText("Доустанавливаем моды") : snapshotPreparation ? bhDownloadProgressText("Подготовка Minecraft") : (catalog || job?.kind === "local-dependencies") ? (bhDownloadProgressText("Установка дополнений")) : contentJob ? (bhDownloadProgressText("Подготовка сборки")) : pending?.title || (bhDownloadProgressText("Загрузка файлов")),
       message: contentJob ? job.message || (bhDownloadProgressText("Установка файлов…")) : pending?.message || "",
       metric: "", summary: "", value: null, maximum: 1,
       details: "",

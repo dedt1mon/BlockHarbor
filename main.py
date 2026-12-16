@@ -1038,9 +1038,25 @@ class App:
                             # Recheck at every new peer handoff. The user can
                             # revoke sharing in another open launcher window.
                             appearance.allow_exchange = lambda: privacy.skin_sharing_enabled(self.store)
+                        sync = None
+                        launch = self.launch_runs[run_id]
+                        if (product.profile().development and channel is not None
+                                and profile.get("loader") in ("forge", "fabric", "quilt", "neoforge")
+                                and "joinPlayer" in launch):
+                            from launcher.friend_join import FriendJoin, Restart
+                            def restart(resume, original, still_selected):
+                                request = Restart(run_id, process, profile, launch["folder"], launch["joinPlayer"],
+                                                  launch["joinMode"], resume, original)
+                                request.schedule(self, still_selected)
+
+                            identity = self.coordinator.claims.get(run_id, {}).get("process")
+                            if identity:
+                                sync = FriendJoin(launch["folder"], profile["version"], profile["loader"],
+                                                  identity, restart, self.experience.notify,
+                                                  launch.pop("returnToWorld", None))
                         self.launch_runs[run_id]["steamLan"] = steam_lan.attach(
                             self.coordinator, run_id, profile, localization.current(self.store), self.experience.notify,
-                            channel=channel,
+                            channel=channel, **({"sync": sync} if sync else {}),
                             report=lambda *args: build_errors.record_steam(self.store, profile["id"], *args))
                     except (OSError, RuntimeError, ValueError, sqlite3.Error):
                         pass  # Optional Steam discovery must never interrupt an already running JVM.
@@ -2793,7 +2809,7 @@ class App:
         with self.coordinator.operation(wait=action == "create", timeout=2):
             return self._action(action, p)
 
-    def _action(self, action, p):
+    def _action(self, action, p, *, friend_restart=None):
         s = self.store
         if action == "diagnostics" or any(action in service.ACTIONS for service in self.features):
             return self.feature_action(action, p)
@@ -3227,6 +3243,8 @@ class App:
             # A queued launch keeps one identity even if another window logs
             # out, renames the account or changes the launch mode meanwhile.
             target = nick if mode == "local" else session["name"] if mode == "direct" else self.player_name()
+            if friend_restart is not None:
+                friend_restart.verify(pro, mode, target)
             guest_manifest = None
             appearance_service, appearance_primary = None, None
             if (self.run_snapshots is not None and mode in {"local", "direct"}
@@ -3243,6 +3261,21 @@ class App:
                     appearance_service, appearance_primary = None, None
 
             def play(status):
+                if friend_restart is None:
+                    return play_once(status)
+                friend_restart.verify(s.profile(pro["id"]), mode, target)
+                plan = friend_restart.install(self, status)
+                try:
+                    return play_once(status)
+                except BaseException:
+                    # Restore only our unchanged additions and only if Java did not start.
+                    if not self.profile_running(pro["id"]):
+                        plan.rollback()
+                    raise
+                finally:
+                    plan.close()
+
+            def play_once(status):
                 nonlocal guest_manifest
                 # Re-read after waiting for another launcher's file operation.
                 pro.update(s.profile(pro["id"]))
@@ -3270,6 +3303,9 @@ class App:
                     folder = game_runs.prepare(s.root, pro["id"], source, slot, status, share_worlds=True)
                     with self.process_lock:
                         self.launch_runs[run_id] = {"profile": pro["id"], "folder": folder, "slot": slot}
+                        if product.profile().development and mode in ("local", "direct") and guest_id is None:
+                            self.launch_runs[run_id].update(joinPlayer=target, joinMode=mode,
+                                returnToWorld=friend_restart.resume if friend_restart else None)
                     return launch_claimed(status, run_id, folder, slot)
                 finally:
                     # Release only this attempt; another window can use the same build.
@@ -3451,6 +3487,7 @@ class App:
 
             return self.start_job(play, profile=pro["id"],
                                   job_data={"action": "play", "profileId": pro["id"],
+                                            **({"kind": "friend-mods"} if friend_restart else {}),
                                             **({"roomJoinId": join_id} if join_id is not None else {}),
                                             **({"guestPreparationId": guest_id} if guest_id is not None else {})},
                                   allow_running=True,

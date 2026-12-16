@@ -78,6 +78,7 @@ class _Stream:
     ready: threading.Event = field(default_factory=threading.Event)
     send_lock: threading.Lock = field(default_factory=threading.Lock)
     activity: float = field(default_factory=time.monotonic)
+    pending: bool = False
 
 
 class _Bridge:
@@ -102,7 +103,8 @@ class _Bridge:
             with self._lock:
                 expired = [s for s in self._streams.values() if self._clock() - s.activity > self._idle]
             for stream in expired:
-                self._out(stream, CLOSE)
+                if not stream.pending:
+                    self._out(stream, CLOSE)
                 self._drop(stream)
 
     def _thread(self, target, *args):
@@ -119,7 +121,7 @@ class _Bridge:
             self._threads.add(thread)
         thread.start()
 
-    def _reserve(self, peer, number, sock=None):
+    def _reserve(self, peer, number, sock=None, *, pending=False):
         with self._lock:
             key = (peer, number)
             if self._stop.is_set() or key in self._seen:
@@ -128,7 +130,7 @@ class _Bridge:
                 raise ProtocolError("Room stream limit reached")
             if sum(s.peer == peer for s in self._streams.values()) >= MAX_PEER_STREAMS:
                 raise ProtocolError("Peer stream limit reached")
-            stream = _Stream(peer, number, sock, activity=self._clock())
+            stream = _Stream(peer, number, sock, activity=self._clock(), pending=pending)
             self._seen.add(key)
             self._streams[key] = stream
             return stream
@@ -210,6 +212,8 @@ class _Bridge:
                 if (peer, number) in self._seen and kind in (EOF, CLOSE):
                     return
                 raise ProtocolError("Message has no authorized stream")
+            if stream.pending:
+                raise ProtocolError("No stream has been opened for this connection")
             if sequence != stream.incoming:
                 raise ProtocolError("Out-of-order or replayed message")
             stream.incoming += 1
@@ -381,8 +385,9 @@ class HostBridge(_Bridge):
 
 
 class GuestBridge(_Bridge):
-    def __init__(self, host, nonce, send, **kwargs):
+    def __init__(self, host, nonce, send, *, login_gate=None, **kwargs):
         self.host = steam_id(host)
+        self._login_gate = login_gate
         self._listener = None
         super().__init__(nonce, send, **kwargs)
         self._next_stream = 1
@@ -420,11 +425,30 @@ class GuestBridge(_Bridge):
                 with self._lock:
                     number = self._next_stream
                     self._next_stream += 1
-                stream = self._reserve(self.host, number, sock)
-                if self._out(stream, OPEN):
+                stream = self._reserve(self.host, number, sock, pending=self._login_gate is not None)
+                if stream.pending:
+                    self._thread(self._guarded_open, stream, sock)
+                elif self._out(stream, OPEN):
                     self._thread(self._read, stream)
             except (ProtocolError, OSError):
                 sock.close()
+
+    def _guarded_open(self, stream, sock):
+        # Reserve against the usual connection limit, but keep the host
+        # unaware of pending local logins. Other streams can still be accepted.
+        try:
+            if self._login_gate(sock) is not True:
+                self._drop(stream)
+                return
+        except (OSError, ValueError, RuntimeError):
+            self._drop(stream)
+            return
+        with self._lock:
+            if self._stop.is_set() or stream.sock is not sock:
+                return
+            stream.pending = False
+        if self._out(stream, OPEN):
+            self._read(stream)
 
     def close(self, reason="closed"):
         # Closing a descriptor from another thread can leave its blocked

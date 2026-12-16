@@ -1,0 +1,266 @@
+"""Development only. One explicit Steam or in-game selection, at most one guest restart.
+
+The two JVMs never exchange executable files. The launcher keeps this authority
+in memory only. Its regular Play job owns the directory transaction, UI progress,
+account and process supervisor. A fresh Steam grant is required after restart.
+"""
+from __future__ import annotations
+
+from concurrent.futures import Future
+from dataclasses import dataclass
+import socket
+import threading
+import time
+
+from . import friend_mods, lifecycle, product, sessions
+from .lan_login import LoginGate
+
+
+def _background(fn):
+    result = Future()
+
+    def run():
+        try:
+            result.set_result(fn())
+        except Exception as exc:
+            result.set_exception(exc)
+
+    threading.Thread(target=run, name="bh-friend-scan", daemon=True).start()
+    return result
+
+
+def announce(entries):
+    """Local unicast only. Never multicast a Steam listener onto a physical LAN."""
+    if not entries:
+        return
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.bind(("127.0.0.1", 0))
+        for title, port in entries:
+            # The title is text, never a second Minecraft port or a command.
+            title = "".join(c if c.isalnum() or c in "._-" else " " for c in title[:64]).strip()
+            if title and type(port) is int and 1024 <= port <= 65535:
+                packet = f"[MOTD]{title}[/MOTD][AD]{port}[/AD]".encode("utf-8")
+                sender.sendto(packet, ("127.0.0.1", 4445))
+
+
+@dataclass(frozen=True)
+class ReturnToWorld:
+    selection: object
+    required: frozenset
+
+
+class FriendJoin:
+    """Owned by the Steam worker. No blocking catalog or mod I/O on its pump."""
+    def __init__(self, folder, version, loader, identity, restart, notify, resume=None):
+        self.version, self.loader = version, loader
+        self.identity = identity
+        self.restart, self.notify = restart, notify
+        self.scan = _background(lambda: friend_mods.inventory(folder, version, loader))
+        self.return_to = resume
+        self.resume_menu = None
+        self.resume_until = 0
+        self.resuming = self.leaving = False
+        self.request = self.check = self.selected = self.gate = None
+        self.cancel = threading.Event()
+        self.next_list = 0
+
+    def inventory(self):
+        if not self.scan.done():
+            return None
+        return False if self.scan.exception() else self.scan.result()
+
+    def attach(self, link):
+        self.gate = LoginGate(self.identity, self.version)
+        link.loader = self.loader
+        link.login_gate = self.gate
+        link.inventory = self.inventory
+
+    def _clear(self, accepted=False):
+        self.cancel.set()
+        if self.request:
+            self.request.complete(accepted)
+        self.check = self.selected = self.request = None
+        self.return_to = None
+        self.resuming = False
+
+    def disconnect(self):
+        if self.selected or self.request or self.resuming:
+            self._clear()
+        self.gate = None
+
+    def _stop(self, link, message=None):
+        self._clear()
+        link.abort()
+        if message:
+            self.notify(message, "warning")
+
+    def step(self, link, observer, entries, now):
+        if self.leaving:
+            return
+        if observer.browsing and now >= self.next_list:
+            self.next_list = now + 1.4
+            try:
+                announce(entries)
+            except OSError:
+                pass  # Invitations remain available when the LAN browser closes.
+        if self.return_to and not self.resuming:
+            # A second selection, leaving the first menu or opening a world
+            # revokes auto-return. Never join later on an unrelated visit.
+            menu = observer.menu
+            if (link.joining() or observer.world or (self.resume_menu and menu != self.resume_menu)
+                    or menu and not observer.title):
+                self._clear()
+            elif menu:
+                if not self.resume_menu:
+                    self.resume_menu, self.resume_until = menu, now + 45
+                if now >= self.resume_until:
+                    return self._stop(link, "Мир друга больше не доступен. Проверь подключение к Steam.")
+                if link.resume(self.return_to.selection, menu):
+                    self.resuming = True
+
+        # A browser status ping never reaches this queue. A dispatched Steam
+        # join is also a JVM Login, and must not cause another selection.
+        while (request := self.gate.poll()) is not None:
+            if link.dispatched(request.port):
+                request.complete(True)
+            elif (not self.request and request.confirmed()
+                  and link.select(request.port, "manual")):
+                self.request = request
+            else:
+                request.complete(False)
+        if self.request and not self.request.alive():
+            return self._stop(link)
+        if not link.joining():
+            if self.selected or self.request or self.resuming:
+                message = None if link.failure() == "menu-changed" else (
+                    "Мир друга изменился или недоступен. Подключись заново.")
+                self._stop(link, message)
+            return
+        pending = link.pending()
+        if self.selected and pending is not self.selected:
+            return self._stop(link)
+        if not pending:
+            return
+        mine = self.inventory()
+        if mine is None:
+            return
+        if mine is False or pending.hashes is False:
+            return self._stop(link, "Не удалось проверить список модов. Сверь сборку с другом.")
+        if pending.manual and not self.request:
+            return self._stop(link)
+        if self.resuming:
+            if not self.return_to.required.issubset(mine):
+                return self._stop(link, "Состав модов после запуска изменился. Подключись ещё раз.")
+            missing = ()
+        else:
+            missing = tuple(sorted(set(pending.hashes) - set(mine)))
+        if missing:
+            if not self.check:
+                self.selected = pending
+                self.cancel = threading.Event()
+                cancelled = self.cancel.is_set
+                self.check = _background(lambda: friend_mods.resolve(missing, self.version, self.loader, cancelled))
+                return
+            if not self.check.done():
+                return
+            try:
+                files = self.check.result()
+            except ValueError as exc:
+                return self._stop(link, str(exc))
+            except Exception:
+                return self._stop(link, "Не удалось проверить моды в Modrinth. Попробуй ещё раз.")
+            if files:
+                # Bound to a live JVM Login or to Steam acceptance on this exact
+                # title/browser screen. A remote offer alone cannot close a game.
+                def still_selected():
+                    channel = observer.channel
+                    return (link.pending() is pending and not channel.world()
+                            and (self.request.confirmed() if pending.manual else channel.menu() == pending.menu))
+                required = frozenset(mine) | frozenset(item.digest for item in files)
+                try:
+                    self.restart(ReturnToWorld(pending, required), mine, still_selected)
+                except (ValueError, RuntimeError, OSError) as exc:
+                    return self._stop(link, str(exc) or "Не удалось подготовить повторный запуск Minecraft.")
+                self.leaving = True
+                self.cancel.set()
+                # Keep the held Login asleep until the owned game closes.
+                # Never forward the old client's login to the host.
+                return
+        if link.approve(pending):
+            self._clear(accepted=True)
+
+
+class Restart:
+    """In-memory handoff from GameLan to the launcher's existing Play worker."""
+    def __init__(self, run_id, process, profile, folder, player, mode, resume, original):
+        self.run_id, self.process = run_id, process
+        self.profile, self.folder = dict(profile), folder
+        self.player, self.mode = player, mode
+        self.resume, self.original = resume, original
+        self.ready = threading.Event()
+        self.accepted = False
+
+    def schedule(self, app, still_selected):
+        pid = self.profile["id"]
+        if not product.profile().development or not app.lock.acquire(blocking=False):
+            raise ValueError("Повтори вход, когда лаунчер завершит текущую операцию.")
+        try:
+            with app.coordinator.operation():
+                running = app.coordinator.active_runs(pid)
+                if (len(running) != 1 or running[0]["runId"] != self.run_id or running[0]["slot"] != 0
+                        or self.folder != app.store.folder(pid).resolve() or app.closing.is_set()):
+                    raise ValueError("Для установки модов оставь открытым одно окно этой сборки.")
+                identity = running[0]["process"]
+                if (not identity or self.process.poll() is not None
+                        or sessions.process_identity(self.process.pid) != identity or not still_selected()):
+                    raise ValueError("Вход в мир отменён.")
+                # Reserve the job before requesting WM_CLOSE. A busy launcher,
+                # changed account or disabled mode cannot strand the player.
+                app._action("play", {"id": pid}, friend_restart=self)
+                self.accepted = app.window.close_game_for_mods(self.process, identity, still_selected)
+                if not self.accepted:
+                    raise ValueError("Не удалось закрыть окно Minecraft для установки модов.")
+        finally:
+            self.ready.set()
+            app.lock.release()
+
+    def verify(self, profile, mode, player):
+        if (not product.profile().development or mode not in ("local", "direct")
+                or (mode, player) != (self.mode, self.player)
+                or any(profile.get(k) != self.profile.get(k) for k in ("id", "version", "loader"))):
+            raise ValueError("Профиль запуска или сборка изменились. Подключись заново.")
+
+    def install(self, app, status):
+        if not self.ready.wait(5) or not self.accepted:
+            raise ValueError("Повторный запуск Minecraft отменён.")
+        pid = self.profile["id"]
+        status("Закрываем Minecraft для установки модов…")
+        deadline = time.monotonic() + 35
+        while self.process.poll() is None:
+            if time.monotonic() >= deadline:
+                raise ValueError("Minecraft не завершил работу. Файлы сборки сохранены.")
+            lifecycle.wait(0.1)
+        app.process_state()
+        if self.process.poll() != 0:
+            raise ValueError("Minecraft завершился с ошибкой. Установка модов отменена.")
+        app._recover_shared_state()
+        app.require_profile_idle(pid)
+        version, loader = self.profile["version"], self.profile["loader"]
+        if (self.folder != app.store.folder(pid).resolve()
+                or friend_mods.inventory(self.folder, version, loader) != self.original):
+            raise ValueError("Сборка изменилась. Подключись к миру ещё раз.")
+        status("Доустанавливаем моды…")
+        plan = friend_mods.prepare(self.folder, version, loader, self.resume.selection.hashes,
+                                   status, app.closing.is_set)
+        try:
+            app.require_profile_idle(pid)
+            lifecycle.check()
+            plan.commit()
+            if not self.resume.required.issubset(friend_mods.inventory(self.folder, version, loader)):
+                raise ValueError("Изменился список модов. Подключись заново.")
+            status("Возвращаемся в мир друга…")
+            return plan
+        except BaseException:
+            plan.rollback()
+            plan.close()
+            raise

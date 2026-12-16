@@ -196,6 +196,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Compiled installer language resources failed verification' }
           python tools/smoke_windows_release.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --version $version --previous-setup "$env:BH_AUDIT_OUTPUT\previous-2.7.13-Setup.exe" --download-previous-setup 2>&1 | Tee-Object -FilePath $installerTrace -Append
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup and runtime smoke failed' }
+      - name: Retain the isolated audit installer for testing
+        if: ${{ !cancelled() && github.ref == 'refs/heads/audit/stable-go-1.27.5' && github.event_name == 'push' && steps.installer.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: stable-2.7.14-go-1.27.5-candidate
+          path: ${{ runner.temp }}/blockharbor-audit/BlockHarbor-audit-Setup.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+      - name: Check Go version and govulncheck on the packaged Windows binaries
+        if: ${{ !cancelled() && github.ref == 'refs/heads/audit/stable-go-1.27.5' && github.event_name == 'push' && steps.installer.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $env:GOBIN = Join-Path $env:RUNNER_TEMP 'audit-tools'
+          $env:GOTOOLCHAIN = 'local'
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          if ($LASTEXITCODE -ne 0) { throw 'govulncheck installation failed' }
+          python .github/scripts/check_package.py "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" "$env:GOBIN\govulncheck.exe" artifacts/windows-release-smoke/go-package.json
+      - name: Upgrade from public 2.7.14 and verify two saved worlds
+        if: ${{ !cancelled() && github.ref == 'refs/heads/audit/stable-go-1.27.5' && github.event_name == 'push' && steps.installer.outcome == 'success' }}
+        shell: pwsh
+        run: python .github/scripts/verify_upgrade.py --setup "$env:BH_AUDIT_OUTPUT\BlockHarbor-audit-Setup.exe" --portable "$env:BH_AUDIT_OUTPUT\portable\BlockHarbor.exe" --output artifacts/windows-release-smoke/public-2.7.14-upgrade.json
       - name: Prepare WebView2 for native installer privacy checks
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
         timeout-minutes: 6

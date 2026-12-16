@@ -32,3 +32,13 @@ for project in json.loads(Path("launcher/author_releases.json").read_bytes())["p
 with ThreadPoolExecutor(5) as p:
     list(p.map(get,pins.values()))
 print(len(list(root.iterdir())), "verified downloads")
+
+listed = 0
+for path in root.iterdir():
+    with zipfile.ZipFile(path) as z:
+        entries = z.infolist()
+        assert len(set(r.filename for r in entries)) == len(entries) == len(set(r.header_offset for r in entries))
+        assert sum(r.file_size for r in entries)<512*1024**2
+        assert z.testzip() is None
+        listed += len(entries)
+print(listed,"entries checked for CRC and unique paths/offsets")

@@ -161,7 +161,7 @@ jobs:
           if-no-files-found: error
   check-public-catalog:
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -178,5 +178,9 @@ jobs:
           if ! test -s /var/lib/clamav/daily.cvd && ! test -s /var/lib/clamav/daily.cld; then
             sudo freshclam --log=/tmp/catalog-freshclam.log
           fi
+          set -o pipefail
           clamscan --version
-          clamscan --infected --recursive --max-filesize=192M --max-scansize=512M public-files/
+          clamscan --infected --recursive --max-filesize=192M --max-scansize=512M public-files/ 2>&1 | tee scan-report.log
+          grep -q '^Infected files: 0$' scan-report.log
+          if grep -Eiq '(LibClamAV (Error|Warning)|^ERROR|^WARNING)' scan-report.log; then exit 1; fi
+          test "$(awk '/^Scanned files:/{print $3}' scan-report.log)" -eq "$(ls public-files | wc -l)"

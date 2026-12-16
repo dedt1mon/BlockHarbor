@@ -1,6 +1,6 @@
 """Per-run skin handoff for the pinned Retro E4Steam transport.
 
-These Forge releases own their Steam connections and therefore never start
+These Forge and Fabric releases own their Steam connections and therefore never start
 SteamLanLink. Use the existing optional addon lane only. The game requests
 one frame for each admitted bridge, without receiving store access or keys.
 """
@@ -59,15 +59,20 @@ class Exchange:
             path.unlink(missing_ok=True)
 
 
-def prepare(cache, instance, run, version, loader, username, selected):
-    if loader != "forge" or not product.game_features_enabled():
+def prepare(cache, instance, run, version, loader, username, selected, *, revision=None):
+    if loader not in ("forge", "fabric") or not product.game_features_enabled():
         return None
     info = e4steam.release_info(version, loader)
     if info["family"] != "retro" or info["coreVersion"] != "0.3.2":
         return None
     # Never attach to an arbitrary user mod, renamed fork, or disabled JAR.
     core = next(a for a in e4steam._plan(version, loader) if a.role == "core")
-    if not e4steam._verified(e4steam._mods_folder(instance) / core.filename, core):
+    if revision is not None and revision.mod_inputs:
+        from . import execution_mods, execution_revision
+        mods = revision.directory / execution_revision.INPUTS / execution_mods.DIRECTORY
+    else:
+        mods = e4steam._mods_folder(instance)
+    if mods.resolve() != mods or not e4steam._verified(mods / core.filename, core):
         return None
     receiver = lan_skins.prepare(cache, instance, run, version, loader, username, selected)
     if receiver is None:

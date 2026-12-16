@@ -1779,14 +1779,17 @@ def _start_java(
                     vanilla_skin = vanilla.LocalSkin(b"", "classic")
             except (OSError, ValueError, TypeError):
                 lifecycle.check()
-        if (matching_id and loader == "forge" and lan_channel is None and revision is None
+        if (matching_id and loader in ("forge", "fabric") and lan_channel is None
                 and token == "0" and player_id == _java_offline_uuid(username)):
             from . import retro_skins, vanilla_skin as vanilla
             try:
-                retro_exchange = retro_skins.prepare(cache, instance, natives, game_version, loader,
-                                                      username, vanilla_skin)
-                if retro_exchange is not None:
-                    command = [command[0], retro_exchange.argument, *command[1:]]
+                exchange = retro_skins.prepare(cache, instance, natives, game_version, loader,
+                                                username, vanilla_skin, revision=revision)
+                if exchange is not None:
+                    candidate = [command[0], exchange.argument, *command[1:]]
+                    if revision is not None:
+                        execution_revision._windows_command(candidate)
+                    command, retro_exchange = candidate, exchange
                     if vanilla_skin is None and vanilla.supported(game_version, loader):
                         vanilla_skin = vanilla.LocalSkin(b"", "classic")
             except (OSError, ValueError, TypeError):
@@ -1804,6 +1807,18 @@ def _start_java(
             except (OSError, ValueError):
                 lifecycle.check()
                 status("Локальный скин недоступен. Запускается Minecraft…")
+        elif (matching_id and loader == "vanilla" and game_version in ("1.12", "1.16.2")
+                and revision is None):
+            # Language selection is independent of a skin, nickname, Steam
+            # and local-mode credentials. Never enable peer hooks here.
+            from . import vanilla_skin as vanilla
+            try:
+                if (vanilla.supported(game_version, loader)
+                        and (cache / "versions" / game_version / (game_version + ".jar")).is_file()):
+                    argument = vanilla.agent_argument(instance, natives, "bh-skin.jar", "language-" + game_version)
+                    command = [command[0], argument, *command[1:]]
+            except (OSError, ValueError):
+                lifecycle.check()
     except BaseException:
         discard_unstarted()
         raise

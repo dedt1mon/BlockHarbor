@@ -1,5 +1,6 @@
 import copy
 import json
+import zipfile
 from pathlib import Path
 import tempfile
 import unittest
@@ -22,6 +23,9 @@ class PublisherPackTests(unittest.TestCase):
         self.assertEqual({h["title"] for h in results["hits"]}, {"Adrenaline", "Additive"})
         self.assertEqual(self.search(q="SKYWARDMC Adrenaline")["total"], 1)
         self.assertFalse(self.search(loader="forge")["hits"])
+        # No automatic fallback to a live source for omitted releases.
+        for game in ("26.1.2", "26.2", "26.3"):
+            self.assertFalse(self.search(q="Additive", version=game)["hits"])
         self.assertFalse(self.search(version="1.12.2")["hits"])
         self.assertFalse(self.search(category="magic")["hits"])
         self.assertFalse(self.search(offset=12)["hits"])
@@ -29,7 +33,7 @@ class PublisherPackTests(unittest.TestCase):
             self.assertNotIn("releases", item)
             with self.subTest(project=item["id"]):
                 versions = self.hub.versions(item["id"], compact=True)
-                self.assertEqual(len(versions["versions"]), 6)
+                self.assertEqual(len(versions["versions"]), {"Adrenaline": 6, "Additive": 3}[item["title"]])
                 self.assertNotIn("url", json.dumps(versions))
                 for row in versions["versions"]:
                     entry = author_packs.release(item["id"], row["id"])
@@ -53,3 +57,19 @@ class PublisherPackTests(unittest.TestCase):
             changed["projects"][0]["releases"][0][field] = value
             with self.assertRaises(ValueError):
                 author_packs._checked(changed)
+
+    def test_substituted_archives_are_not_staged_even_if_downloader_returns_success(self):
+        project, version = "BHpackBYN9yKrV", "hZxFqCCB"
+        pin = author_packs.release(project, version)["files"][0]
+        def substitute(url, path, hashes, size, **unused):
+            self.assertEqual((url, size, hashes["sha512"]), (pin["url"], pin["size"], pin["hashes"]["sha512"]))
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr(pack_hub.INDEX, json.dumps({"formatVersion": 1, "game": "minecraft",
+                    "versionId": "1.0", "name": "Another pack", "files": [],
+                    "dependencies": {"minecraft": "1.20.1", "fabric-loader": "0.16.0"}}))
+
+        with patch.object(pack_hub, "download_verified", side_effect=substitute):
+            with self.assertRaisesRegex(ValueError, "GitHub"):
+                self.hub.prepare_release(project, version)
+        self.assertEqual(self.hub.previews, {})
+        self.assertEqual(list(self.hub.staging.iterdir()), [])

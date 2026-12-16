@@ -1,12 +1,13 @@
 {
   "file": "bundled/execution/blockharbor-vanilla-skin.jar",
-  "size": 300419,
-  "sha256": "52ddeb14ec14713c4ed788d8fca8f951a28c5c6323d9d17d53cdd5619e24ee3d",
+  "size": 307885,
+  "sha256": "c75709f5c083307f98d9848c808f238e011f9549e12c97e5253bd853974f1871",
   "sourceSha256": {
     "java/vanilla_skin/src/blockharbor/skin/ClassicSkin.java": "5709b485438e3efd4b077feadb9d0bc638b45645539e4d480446253e366288cc",
+    "java/vanilla_skin/src/blockharbor/skin/LanguageReload.java": "037668d649712305e973f785b2c202a4c69f6526c3a629d390e4789bdaa5c3e9",
     "java/vanilla_skin/src/blockharbor/skin/LegacyForge.java": "67f7485f6d801d42af1e0e9ed792c726e799ca3a796dfa7dca42d9fe3e3ac835",
     "java/vanilla_skin/src/blockharbor/skin/RetroSkins.java": "05fe7246928e97bfb1a8d91a125c0bdfefcd3dc579dc5c8cba29b3b0c17ab1c9",
-    "java/vanilla_skin/src/blockharbor/skin/SkinAgent.java": "be47d22ddcc8fc2c04b17610166dfd31c114fb3d730a45a333ca496ff0096a9b",
+    "java/vanilla_skin/src/blockharbor/skin/SkinAgent.java": "83c9acb49dc8a7cf733f93723b9f48b73150eb73a92606737d4ae38524fe1628",
     "java/vanilla_skin/ASM-LICENSE.txt": "3d590b383ac641d856851775ed49145923207961efa6a8230393505f747a53c7",
     "tools/build_vanilla_skin.py": "c419ef503052ce48ecef054a22f95cca4d6eb24b1c71e46a3d90e8c7f801f526"
   },

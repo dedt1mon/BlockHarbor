@@ -62,6 +62,12 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
                 instrumentation.addTransformer(new RetroSkins(), false);
                 return;
             }
+            if ("language-1.12".equals(parameters) || "language-1.16.2".equals(parameters)) {
+                // No local profile or Steam adapter required for menu-only use.
+                instrumentation.addTransformer(new LanguageReload(
+                        "language-1.12".equals(parameters) ? "cev$3" : "ekk"), false);
+                return;
+            }
             SkinAgent agent = new SkinAgent(parameters);
             active = agent;
             instrumentation.addTransformer(agent, false);
@@ -191,8 +197,11 @@ public final class SkinAgent implements ClassFileTransformer, Opcodes {
 
     @Override
     public byte[] transform(ClassLoader loader, String name, Class<?> prior, ProtectionDomain domain, byte[] original) {
-        if (prior != null || loader == null || (forge ? !LegacyForge.matches(target, name) : !target.equals(name))) return null;
+        if (prior != null || loader == null) return null;
         try {
+            if (!forge && ("bla$a".equals(name) || "doc".equals(name)))
+                return LanguageReload.patch(target, name, original);
+            if (forge ? !LegacyForge.matches(target, name) : !target.equals(name)) return null;
             if (forge ? !LegacyForge.verify(loader, target, checksum) : !checksum.equals(sha256(original))) return null;
             ClassReader reader = new ClassReader(original);
             if (!name.equals(reader.getClassName())) return null;

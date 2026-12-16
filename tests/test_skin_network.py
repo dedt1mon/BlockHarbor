@@ -1,9 +1,11 @@
 import hashlib
 import io
+import itertools
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from unittest.mock import patch
 
@@ -102,18 +104,50 @@ class SkinNetworkTests(unittest.TestCase):
         self.assertEqual(config["loadlist"][1]["type"], "CustomSkinAPI")
 
     def test_vanilla_and_authenticated_names_are_not_published_as_offline_claims(self):
+        # A packaged stable 3.0.0 on Windows x64 can pin a Vanilla texture
+        # locally. A source tree and an unsupported host still cannot.
+        revision = "1" * 40
         with (patch.object(skin_network.aliases, "ensure_skin_support") as install,
-              patch.object(skin_network, "synchronize") as publish):
-            for channel, supported in (("stable", False), ("development", True)):
-                with patch.object(product, "_identity", product.make_identity(channel, "1" * 40)):
+              patch.object(skin_network, "synchronize") as publish,
+              patch.object(product.platform, "machine", return_value="AMD64")):
+            for channel, build_id, host, supported in (
+                ("stable", "", "win32", False),
+                ("stable", revision, "linux", False),
+                ("stable", revision, "win32", True),
+                ("development", revision, "win32", True),
+            ):
+                with (self.subTest(channel=channel, packaged=bool(build_id), host=host),
+                      patch.object(product, "_identity", product.make_identity(channel, build_id)),
+                      patch.object(product, "sys", SimpleNamespace(platform=host, maxsize=2**63 - 1))):
                     result = skin_network.prepare_player(self.store, self.instance, "1.21.1", "vanilla", "Player", self.png)
                     self.assertEqual(result["supported"], supported)
                     self.assertEqual("vanilla" in result, supported)
                     self.assertFalse(result.get("shared", False))
             install.assert_not_called()
-            skin_network.prepare_player(self.store, self.instance, "1.21.1", "neoforge",
-                                        "Player", self.png, mode="direct")
             publish.assert_not_called()
+
+    def test_authenticated_profiles_never_claim_offline_names_or_offer_a_lan_skin(self):
+        with (patch.object(product, "sys", SimpleNamespace(platform="win32", maxsize=2**63 - 1)),
+              patch.object(product.platform, "machine", return_value="AMD64"),
+              patch.object(skin_network.aliases, "ensure_skin_support"),
+              patch.object(skin_network, "synchronize") as publish,
+              patch.object(skin_network.SkinAPI, "request") as request):
+            cases = itertools.product(("stable", "development"), ("direct", "prism"),
+                                      ("vanilla", "neoforge"), (self.png, None))
+            for channel, mode, loader, image in cases:
+                with (self.subTest(channel=channel, mode=mode, loader=loader, has_skin=image is not None),
+                      patch.object(product, "_identity", product.make_identity(channel, "1" * 40))):
+                    self.assertTrue(skin_network.privacy.skin_sharing_enabled(self.store))
+                    result = skin_network.prepare_player(
+                        self.store, self.instance, "1.21.1", loader, "OnlinePlayer", image, mode=mode)
+                    self.assertNotIn("warning", result)
+                    if loader == "neoforge":
+                        self.assertTrue(result["supported"])
+                    self.assertFalse(result.get("shared", False))
+                    self.assertNotIn("vanilla", result)
+                    self.assertNotIn("lan_skin", result)
+                    publish.assert_not_called()
+                    request.assert_not_called()
 
     def test_http_conflict_is_about_shared_skin_ownership_not_a_forbidden_local_nickname(self):
         error = HTTPError(skin_network.ORIGIN, 409, "Conflict", {}, io.BytesIO(b"{}"))

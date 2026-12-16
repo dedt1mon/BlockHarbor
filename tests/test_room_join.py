@@ -138,6 +138,15 @@ class RoomJoinFixtureShutdownTests(unittest.TestCase):
                 child.control.poll.assert_called_once_with(3)
                 self.assertEqual(child.control.recv.call_count, int(available))
 
+    def test_fault_requires_its_own_publication_acknowledgement(self):
+        child = OwnedGame.__new__(OwnedGame)
+        child.control = Mock()
+        child.control.recv.return_value = {"action": "freeze-ack"}
+        with self.assertRaises(ValueError):
+            child.event("fault", acknowledge=True, fields={"ready": False})
+        child.control.poll.assert_called_once_with(3)
+        child.control.send.assert_called_once_with({"action": "fault", "acknowledge": True, "fields": {"ready": False}})
+
     def test_existing_unacknowledged_freeze_does_not_wait(self):
         child = OwnedGame.__new__(OwnedGame)
         child.control = Mock()
@@ -656,8 +665,7 @@ class RoomJoinAdapterTests(unittest.TestCase):
         for field in ("steamId", "nonce", "pid"):
             child, bridge = self.bridge("wrong-" + field)
             value = "76561198000000009" if field == "steamId" else "9" * 64 if field == "nonce" else child.pid + 1
-            child.event("fault", fields={field: value})
-            time.sleep(.08)
+            child.event("fault", acknowledge=True, fields={field: value})
             with self.assertRaises(room_join_adapter.AdapterUnavailable) as bad:
                 bridge.read()
             self.assertEqual(bad.exception.reason, "identity-mismatch" if field == "steamId" else "adapter-unavailable")
@@ -665,8 +673,7 @@ class RoomJoinAdapterTests(unittest.TestCase):
 
     def test_report_regression_and_expired_progress_are_rejected(self):
         child, bridge = self.bridge()
-        child.event("freeze")
-        time.sleep(.08)
+        child.event("freeze", acknowledge=True)
         bridge.read()
         bridge._advanced = time.monotonic() - 10
         with self.assertRaises(room_join_adapter.AdapterUnavailable) as expired:
@@ -715,13 +722,11 @@ class RoomJoinAdapterTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 child, bridge = self.bridge("lease-" + str(index))
                 current = bridge.read()
-                child.event("fault", fields={fault: "76561198000000009" if fault == "steamId" else 1})
-                time.sleep(.08)
+                child.event("fault", acknowledge=True, fields={fault: "76561198000000009" if fault == "steamId" else 1})
                 with self.assertRaises(room_join_adapter.AdapterUnavailable) as lost:
                     bridge.read()
                 self.assertEqual(lost.exception.reason, why)
-                child.event("fault", fields={fault: HOST_STEAM if fault == "steamId" else current["sequence"] + 100})
-                time.sleep(.08)
+                child.event("fault", acknowledge=True, fields={fault: HOST_STEAM if fault == "steamId" else current["sequence"] + 100})
                 with self.assertRaises(room_join_adapter.AdapterUnavailable) as reverted:
                     bridge.read()
                 self.assertEqual(reverted.exception.reason, why)
@@ -729,8 +734,7 @@ class RoomJoinAdapterTests(unittest.TestCase):
 
     def test_atomic_status_replacement_during_open_and_read_retries_old_inode(self):
         child, bridge = self.bridge()
-        child.event("freeze")
-        time.sleep(.08)
+        child.event("freeze", acknowledge=True)
         bridge.read()
         original = room_join_adapter._report_reader
         original_lstat = Path.lstat
@@ -863,13 +867,16 @@ class RoomJoinAdapterTests(unittest.TestCase):
     def test_stale_unlinked_path_stat_requires_a_different_regular_target(self):
         from types import SimpleNamespace
         original_lstat, original_read_once = Path.lstat, room_join_adapter._read_once
-        for moment in ("before-open", "after-read", "same-target"):
+        for moment in ("before-open", "after-read", "consecutive", "unresolved", "same-target"):
             with self.subTest(moment=moment):
                 directory = self.root / moment
                 directory.mkdir()
                 target, temporary = directory / "status.json", directory / "replacement.tmp"
                 target.write_bytes(b"old whole report")
                 temporary.write_bytes(b"new whole report")
+                intermediate = directory / "intermediate.tmp"
+                if moment == "consecutive":
+                    intermediate.write_bytes(b"discard this snapshot too")
                 observations, published = [], []
                 trigger = 2 if moment == "after-read" else 1
                 def stale_receipt(path, *args, **kwargs):
@@ -877,15 +884,17 @@ class RoomJoinAdapterTests(unittest.TestCase):
                     if path != target:
                         return info
                     observations.append(True)
-                    if len(observations) != trigger:
+                    if (len(observations) != trigger and moment != "unresolved"
+                            and not (moment == "consecutive" and len(observations) == 2)):
                         return info
-                    if moment != "same-target":
+                    if moment not in {"same-target", "unresolved"}:
                         # Hold the old snapshot while publishing an ordinary
                         # replacement. The controlled zero-link receipt also
                         # covers NT filesystems which expose pending deletion
                         # differently; current target identity remains real.
                         with sessions._record_reader(target) as held:
-                            sessions._replace_record(temporary, target)
+                            source = intermediate if moment == "consecutive" and len(observations) == 1 else temporary
+                            sessions._replace_record(source, target)
                             info = os.fstat(held.fileno())
                         published.append(True)
                     fields = {name: getattr(info, name) for name in (
@@ -894,14 +903,17 @@ class RoomJoinAdapterTests(unittest.TestCase):
                     return SimpleNamespace(**fields, st_nlink=0)
                 with patch.object(Path, "lstat", new=stale_receipt), \
                         patch.object(room_join_adapter, "_read_once", wraps=original_read_once) as attempts:
-                    if moment == "same-target":
+                    if moment in {"same-target", "unresolved"}:
                         with self.assertRaises(ValueError):
                             room_join_adapter._read(target, 1024, mutable=True)
                         self.assertEqual(attempts.call_count, 1)
                     else:
                         self.assertEqual(room_join_adapter._read(target, 1024, mutable=True), b"new whole report")
                         self.assertEqual(attempts.call_count, 2)
-                self.assertEqual(published, [] if moment == "same-target" else [True])
+                if moment == "unresolved":
+                    self.assertEqual(len(observations), 4)
+                count = {"same-target": 0, "unresolved": 0, "consecutive": 2}.get(moment, 1)
+                self.assertEqual(published, [True] * count)
         self.evidence = {"beforeOpenUnlinkedReceiptRetried": True, "afterReadUnlinkedReceiptRetried": True,
                          "sameTargetCannotProveReplacement": True, "newWholeReportAccepted": True}
 
@@ -911,9 +923,8 @@ class RoomJoinAdapterTests(unittest.TestCase):
         for reason in (*fatal, *recoverable):
             with self.subTest(reason=reason):
                 child, bridge = self.bridge(reason)
-                child.event("fault", fields={"ready": False, "reason": reason, "steamId": None,
+                child.event("fault", acknowledge=True, fields={"ready": False, "reason": reason, "steamId": None,
                                               "hostSession": None, "worldSessionId": None})
-                time.sleep(.08)
                 if reason in fatal:
                     with self.assertRaises(room_join_adapter.AdapterUnavailable) as bad:
                         bridge.read()
@@ -923,9 +934,8 @@ class RoomJoinAdapterTests(unittest.TestCase):
                     self.assertEqual(value["reason"], reason)
                     self.assertFalse(value["ready"])
                     self.assertFalse(bridge._closed)
-                child.event("fault", fields={"ready": True, "reason": "ready", "steamId": HOST_STEAM,
+                child.event("fault", acknowledge=True, fields={"ready": True, "reason": "ready", "steamId": HOST_STEAM,
                                               "hostSession": HOST_SESSION, "worldSessionId": WORLD})
-                time.sleep(.08)
                 if reason in fatal:
                     with self.assertRaises(room_join_adapter.AdapterUnavailable) as lost:
                         bridge.read()

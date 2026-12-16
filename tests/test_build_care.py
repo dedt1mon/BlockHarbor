@@ -12,7 +12,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from PIL import Image
 
-from launcher import compatibility, modrinth
+from launcher import compatibility, modrinth, platforms
 from launcher.build_care import BuildCare, _atomic_json
 from launcher.sessions import process_identity
 from launcher.store import Store
@@ -28,7 +28,9 @@ def jar(path, key="example", version="1.0", depends=None):
 class BuildCareTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.store = Store(Path(self.temp.name) / "data")
+        # App validates the data root before constructing the store. Expand
+        # Windows TEMP's 8.3 alias here too, before any content is staged.
+        self.store = Store(platforms.validate_data_root(Path(self.temp.name) / "data"))
         self.pid = self.store.create("Test", "1.20.2", "fabric")
         self.folder = self.store.folder(self.pid)
         self.care = BuildCare(self.store)

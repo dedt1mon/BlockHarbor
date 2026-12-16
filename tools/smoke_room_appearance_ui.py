@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, ROOT, geometry, settle, skins, wait_for_ui
+from smoke_ui_browser import open_archived_panel, FixtureAPI, ORIGIN, TOKEN, ROOT, geometry, settle, skins, wait_for_ui
 
 
 def identifier(number):
@@ -194,7 +194,10 @@ def run_case(browser, output, width, height, dpr):
         settle(page)
 
     def navigate(view):
-        page.locator('aside [data-view="' + view + '"]').click()
+        if view == "friends":
+            open_archived_panel(page, "appearance")
+        else:
+            page.locator('aside [data-view="' + view + '"]').click()
         wait_for_ui(page, "view === '" + view + "' && !activePoll")
         if view == "profile":
             assert page.locator(".room-appearance, [data-room-appearance-root], [data-room-appearance]").count() == 0
@@ -285,7 +288,7 @@ def run_case(browser, output, width, height, dpr):
         page.locator('#roomAppearanceForm [type="submit"]').click()
         wait_for_ui(page, "roomAppearanceSubmission")
         page.locator("#dialogClose").click()
-        page.locator('aside [data-view="friends"]').click()
+        open_archived_panel(page, "appearance")
         wait_for_ui(page, "view === 'friends'")
         api.release()
         wait_for_ui(page, "!roomAppearanceSubmission")
@@ -339,7 +342,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     files = ("main.py", "ui/app.js", "ui/style.css", "ui/i18n-extra.js", "tools/smoke_room_appearance_ui.py", "tools/smoke_ui_browser.py")
-    report = {"format": "BlockHarborRoomAppearanceUI/1", "coverage": "Profile and Friends UI/CSP with controlled local API, retained internal dialog protocol, CSS/DPR emulation.",
+    report = {"format": "BlockHarborRoomAppearanceUI/1", "coverage": "Profile UI and CSP with a local API fixture. Archived appearance controls mounted in a test-only host after checking the hidden route. CSS/DPR emulation.",
               "liveSteam": "NOT_RUN", "gameMain": "NOT_RUN", "twoPC": "NOT_RUN", "nativeDPI": "NOT_RUN",
               "platform": sys.platform, "sourceHashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files}, "cases": []}
     try:

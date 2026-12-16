@@ -39,6 +39,7 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from launcher import product
+from tools import verify_steam_room_runtime as steam_runtime
 from launcher.skin_identity import WindowsCredentials, _Credential
 
 
@@ -126,6 +127,18 @@ def verify_development_payload(portable, build_id):
                 raise ValueError("Development portable has no unique bounded product identity")
             if product.decode_identity(archive.read(entries[0])) != expected:
                 raise ValueError("Development portable belongs to a different profile or checkout")
+            # The archived rooms no longer expose a provider on /api/state.
+            # Inspect the actual packaged carrier instead, including the overlay.
+            policy = release.verify_public_runtime(archive.namelist(), profile="development", identity=expected)
+            if policy["nativeHelper"] != "steam-room-development-480":
+                raise ValueError("Development portable lacks the Steam LAN carrier")
+            steam_runtime.validate_bundle()
+            for member in steam_runtime.FILES | {steam_runtime.RECEIPT}:
+                name = steam_runtime.DIRECTORY + "/" + member
+                entry = archive.getinfo(name)
+                source = (steam_runtime.ROOT / name).read_bytes()
+                if entry.file_size != len(source) or archive.read(entry) != source:
+                    raise ValueError("Development portable has a changed Steam LAN component: " + member)
     return payload
 
 
@@ -423,6 +436,28 @@ def verify_development_state(call, build_id, version):
             raise AssertionError("Development accepted a forbidden updater action")
 
 
+def verify_development_lan(call):
+    """Check packaged Vanilla routing without starting Steam, Java or any room."""
+    state = call("api/state")
+    assert state.get("roomFeaturesEnabled") is False and state.get("privacyControls") is False
+    assert state.get("gameLanEnabled") is True and state.get("localExecutionEnabled") is True
+    archived = {"roomExchange", "roomJoin", "roomAppearance", "roomTcp", "friendWorlds",
+                "runSnapshots", "worldObservations", "roomCapabilities"}
+    assert not archived.intersection(state), "Archived launcher services exposed in Development"
+    route = state["steam"]
+    assert route["version"] == "1.20.1" and route["loader"] == "vanilla"
+    assert route["family"] == "steam-lan" and route["supported"] is True and route["runtimeAppId"] == 480
+    assert route["installed"] is False and route["canEnable"] is False and route["artifactVerified"] is False
+    assert route["twoClientAcceptance"] == "NOT_RUN", "Unexpected live Steam claim"
+    try:
+        call("api/action", {"action": "roomExchangeRefresh"})
+    except ApiFailure as error:
+        assert error.status == 400, "Unexpected rejection of the paused launcher exchange"
+    else:
+        raise AssertionError("Development reactivated the paused launcher exchange")
+    print("PASS: packaged Development selects Steam LAN for Vanilla and rejects archived rooms")
+
+
 def uninstall_app(folder, profile):
     command = subprocess.list2cmdline([str(folder / "Uninstall.exe"), "/S"]) + " _?=" + str(folder)
     completed = subprocess.run(command, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -545,13 +580,8 @@ def run(args, report):
 
                 with runtime(folders["development"] / "BlockHarbor.exe", data["development"], args.version, report) as dev:
                     verify_development_state(dev, args.build_id, args.version)
-                    exchange = dev("api/state").get("roomExchange")
-                    assert isinstance(exchange, dict) and exchange.get("capability") == {
-                        "available": False, "provider": "steam-native-480", "reason": "not-started", "liveSteam": "NOT_RUN"
-                    }, "Installed Development does not expose its idle native room provider"
-                    assert exchange.get("peers") == [] and exchange.get("rooms") == [], "Idle installed provider fabricated participants"
-                    print("PASS: installed Development selects the native Steam room provider without initializing Steam")
                     dev_before = seed_user_files(dev, data["development"], "Development isolated world", "4096")
+                    verify_development_lan(dev)
                     report["developmentInterface"] = dev.verify_interface(args.build_id)
                     assert (data["stable"] / "app").is_dir() and (data["development"] / "app").is_dir(), "Bootstrap caches are not separated"
                     stable_intact()
@@ -565,6 +595,7 @@ def run(args, report):
                 with runtime(folders["development"] / "BlockHarbor.exe", data["development"], args.version, report) as dev:
                     verify_development_state(dev, args.build_id, args.version)
                     assert dev("api/state")["profiles"][0]["name"] == "Development isolated world"
+                    verify_development_lan(dev)
                 stable_intact()
                 checkpoint("development-reinstall-preserved-both-products")
                 uninstall_app(folders["development"], DEVELOPMENT)

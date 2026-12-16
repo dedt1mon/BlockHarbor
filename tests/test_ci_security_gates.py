@@ -156,6 +156,14 @@ class WorkflowTrustTests(unittest.TestCase):
         for name in ("tests", "windows-session-records", "release"):
             self.assertIn("persist-credentials: false\n          ref: ${{ github.sha }}", job(source, name))
 
+    def test_release_compiles_java_fixtures_with_the_same_jdk_on_both_runners(self):
+        for name in ("tests", "release"):
+            with self.subTest(job=name):
+                runner = job(workflow("release.yml"), name)
+                setup = runner.index("uses: actions/setup-java@")
+                java = runner.index("java-version: '21.0.13+100000002.0.LTS'", setup)
+                self.assertLess(java, runner.index("tools/run_test_suite.py"))
+
     def test_sarif_publishing_cannot_execute_checkout_code_or_supply_the_release_gate(self):
         publish = job(workflow("security-audit.yml"), "publish-sarif")
         self.assertEqual(needs(publish), {"analysis"})

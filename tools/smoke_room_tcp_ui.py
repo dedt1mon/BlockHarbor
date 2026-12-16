@@ -10,7 +10,7 @@ import shutil
 import sys
 import traceback
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, ROOT, geometry, settle, wait_for_ui
+from smoke_ui_browser import open_archived_panel, FixtureAPI, ORIGIN, TOKEN, ROOT, geometry, settle, wait_for_ui
 
 sys.path.insert(0, str(ROOT))
 from launcher.room_capabilities import describe
@@ -125,11 +125,11 @@ def run_case(browser, output, width, height, dpr, *, product_profile="developmen
 
     try:
         page.goto(ORIGIN + "/#" + TOKEN)
-        wait_for_ui(page, "typeof state !== 'undefined' && state && window.RoomTcpUI")
-        page.locator('aside [data-view="friends"]').click()
+        wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
+        open_archived_panel(page, "tcp")
         wait_for_ui(page, "view === 'friends' && document.querySelector('.room-tcp')")
-        guidance = page.locator(".friends-panels").inner_text()
-        assert "Друзья → Vanilla через Steam" in guidance and "Сетевая игра → Прямое подключение" in guidance, guidance
+        guidance = page.locator(".friends-panels").text_content()
+        assert "Vanilla через Steam" in guidance and "Правила входа Minecraft сохраняются" in guidance, guidance
         assert not any(text in guidance for text in ("Для друзей Steam", "Пригласить друзей", "Shift + Tab", "s-…-….steam")), guidance
         assert page.evaluate("""peer => {
           const value = roomExchangeValue();
@@ -146,6 +146,7 @@ def run_case(browser, output, width, height, dpr, *, product_profile="developmen
         page.locator('[data-tcp-action="connect"]').click()
         wait_for_ui(page, "document.querySelector('.room-tcp code') && !document.querySelector('[data-tcp-action=disconnect]').disabled")
         assert page.locator(".room-tcp code").inner_text() == "127.0.0.1:35432"
+        assert "Сетевая игра → Прямое подключение" in page.locator(".room-tcp").inner_text()
         assert not any(row["action"] == "play" for row in api.actions)
         check("manual-address-no-launch")
         api.tcp["connections"][0]["phase"] = "tcp-connected"
@@ -193,7 +194,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     files = ("main.py", "ui/index.html", "ui/app.js", "ui/style.css", "ui/room-tcp.js", "ui/room-tcp.css",
              "ui/room-capabilities.js", "ui/i18n-extra.js", "tools/smoke_room_tcp_ui.py", "tools/smoke_ui_browser.py")
-    report = {"format": "BlockHarborRoomTcpUI/1", "coverage": "Production HTML/CSS/JS/CSP with controlled API; CSS/DPR emulation.",
+    report = {"format": "BlockHarborRoomTcpUI/1", "coverage": "Archived controls mounted in a test-only host after checking the hidden route. Production HTML/CSS/JS/CSP with controlled API; CSS/DPR emulation.",
               "liveSteam": "NOT_RUN", "gameMain": "NOT_RUN", "twoPC": "NOT_RUN", "nativeDPI": "NOT_RUN", "platform": sys.platform,
               "productProfile": args.profile, "roomFeaturesEnabled": True,
               "sourceHashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files}, "cases": []}

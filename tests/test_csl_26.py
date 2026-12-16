@@ -77,11 +77,19 @@ class OverlayTests(unittest.TestCase):
         with (patch.object(game, "_record", return_value=record), patch.object(mc.natives, "extract_natives"),
               patch.object(game, "_minecraft_command", return_value=["java", "-Xmx2G", "test.Game"]),
               patch.object(subprocess, "Popen") as launch):
+            # An exited mock JVM allows the cleanup thread to remove its directory
+            # immediately. Verify the exact JAR while it is handed to the JVM.
+            def verify_before_spawn(command, **kwargs):
+                arg = command[1]
+                self.assertTrue(arg.startswith("-javaagent:.blockharbor-natives") and arg.endswith("=26.4"))
+                agent = self.folder / arg.removeprefix("-javaagent:").removesuffix("=26.4")
+                self.assertEqual(csl_26.verify(agent), csl_26.verify(csl_26._AGENT))
+                return launch.return_value
+
+            launch.side_effect = verify_before_spawn
             game.launch_local(cache, self.folder, "Steve")
-            arg = launch.call_args.args[0][1]
-            self.assertTrue(arg.startswith("-javaagent:.blockharbor-natives") and arg.endswith("=26.4"))
-            agent = self.folder / arg.removeprefix("-javaagent:").removesuffix("=26.4")
-            self.assertEqual(csl_26.verify(agent), csl_26.verify(csl_26._AGENT))
+            launch.assert_called_once()
+            launch.side_effect = None
             self.assertEqual(self.mod.read_bytes(), b"fixture")
             self.mod.unlink()
             game.launch_local(cache, self.folder, "Alex")

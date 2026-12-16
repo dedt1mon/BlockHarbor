@@ -17,7 +17,7 @@ import time
 import traceback
 from urllib.parse import parse_qs, urlsplit
 
-from smoke_ui_browser import FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
+from smoke_ui_browser import open_archived_panel, FixtureAPI, ORIGIN, TOKEN, geometry, settle, wait_for_ui
 
 
 PROFILE_IDS = ("d" * 32, "e" * 32)
@@ -743,7 +743,7 @@ def run_case(browser, output, width, height, scale):
         page.goto(ORIGIN + "/#" + TOKEN)
         wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
         settle(page)
-        page.locator('aside [data-view="friends"]').click()
+        open_archived_panel(page, "snapshots")
         wait_for_ui(page, "document.querySelectorAll('.run-snapshot-card').length === 3")
         page.locator('.run-snapshots').scroll_into_view_if_needed()
         check("development-panel")
@@ -969,7 +969,7 @@ def run_case(browser, output, width, height, scale):
         check("copy-created-build")
         screenshot("copy-created")
 
-        page.locator('aside [data-view="friends"]').click()
+        open_archived_panel(page, "snapshots")
         wait_for_ui(page, "view === 'friends' && document.querySelector('[data-run-snapshot-copy]')")
         page.locator(copy_selector).click()
         page.locator('#runSnapshotCopyForm [name="copyName"]').fill("Отменённая копия")
@@ -1228,7 +1228,7 @@ def run_case(browser, output, width, height, scale):
                 page.locator('#dialogClose').click()
             api.runs = copy.deepcopy(recheck_runs)
             if page.evaluate("view") != "friends":
-                page.locator('aside [data-view="friends"]').click()
+                open_archived_panel(page, "snapshots")
             if page.evaluate("state.active") != PROFILE_IDS[0]:
                 page.locator('#homeBuild').select_option(PROFILE_IDS[0])
                 wait_for_ui(page, "profileId => state.active === profileId && !selectingBuild", arg=PROFILE_IDS[0])
@@ -1406,7 +1406,7 @@ def run_case(browser, output, width, height, scale):
             api.runs = copy.deepcopy(search_copy_runs)
             page.evaluate("refresh()")
             if page.evaluate("view") != "friends":
-                page.locator('aside [data-view="friends"]').click()
+                open_archived_panel(page, "snapshots")
             wait_for_ui(page, "state.buildProfile === 'development' && document.querySelector('[data-run-candidates]')")
             if page.evaluate("state.active") != PROFILE_IDS[0]:
                 page.locator('#homeBuild').select_option(PROFILE_IDS[0])
@@ -2101,7 +2101,7 @@ def run_case(browser, output, width, height, scale):
         mutations_before_reload = [row for row in api.actions if row.get("action") in {"startRunGuestPreparation", "resumeRunGuestPreparation", "play"}]
         page.reload()
         wait_for_ui(page, "typeof state !== 'undefined' && state && window.ExperienceUI")
-        page.locator('aside [data-view="friends"]').click()
+        open_archived_panel(page, "snapshots")
         wait_for_ui(page, "document.querySelector('[data-run-guest-resume]:enabled')")
         assert page.locator('.run-snapshot-card').count() == 0
         assert [row for row in api.actions if row.get("action") in {"startRunGuestPreparation", "resumeRunGuestPreparation", "play"}] == mutations_before_reload
@@ -2815,7 +2815,7 @@ def main():
                         ("chromium", "google-chrome", "chromium-browser") if shutil.which(name)), None))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    report = {"coverage": "Production Development UI and CSP with local deterministic API fixtures; "
+    report = {"coverage": "Archived controls mounted in a test-only host after checking the hidden route. Production Development UI and CSP with local deterministic API fixtures; "
               "CSS/DPR emulation only, no native DPI, Minecraft launch, Steam transport or two-PC acceptance.",
               "platform": sys.platform, "cases": [], "browserExecutable": args.browser}
     phase = "browser-startup"

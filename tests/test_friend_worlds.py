@@ -24,8 +24,11 @@ class FriendDiscoveryTests(unittest.TestCase):
         self.assertEqual(a.starts + b.starts, 0)
         self.host.refresh()
         self.guest.refresh()
-        ha, gb = hosts.authenticated(g, "Гость"), guests.authenticated(h, "Хозяин")
-        a.links[ha], b.links[gb] = (b, gb), (a, ha)
+        # Each background poller may send hello immediately after authentication.
+        # Publish both fixture links atomically before either can send a packet.
+        with hosts._lock, guests._lock:
+            ha, gb = hosts.authenticated(g, "Гость"), guests.authenticated(h, "Хозяин")
+            a.links[ha], b.links[gb] = (b, gb), (a, ha)
         self.wait(lambda: self.host.current_peers() and self.guest.current_peers())
         self.host_peer, self.guest_peer = ha, gb
 

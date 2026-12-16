@@ -25,7 +25,7 @@ class LocalVanillaSkinTests(unittest.TestCase):
         self.profile = self.enterContext(patch.object(product, "profile",
             return_value=product.make_identity("development", "4" * 40).profile))
         self.png = skins._encode_png(Image.new("RGBA", (64, 64), (1, 2, 3, 255)))
-        self.id = game._java_offline_uuid("Steve")
+        self.player_id = game._java_offline_uuid("Steve")
 
     def test_only_pinned_releases_in_local_development_vanilla(self):
         for version in ("1.0", "1.7.5", "1.7.6", "1.8", "1.16.2", "1.20.2", "1.21.11", "26.4"):
@@ -75,8 +75,8 @@ class LocalVanillaSkinTests(unittest.TestCase):
             self.assertNotEqual(first, second)
             self.assertTrue(first.startswith("-javaagent:.blockharbor-natives"))
             self.assertTrue(first.isascii())
-            self.assertIn(str(game.UUID(self.id)), first)
-            self.assertNotIn(str(game.UUID(self.id)), second)
+            self.assertIn(str(game.UUID(self.player_id)), first)
+            self.assertNotIn(str(game.UUID(self.player_id)), second)
             self.assertIn(":slim:", first)
             self.assertIn(":ekk:", first)
             key = first.split("=")[1].split(":")[2]
@@ -92,7 +92,7 @@ class LocalVanillaSkinTests(unittest.TestCase):
     def test_per_name_era_has_an_isolated_64x32_copy_and_no_shared_cache(self):
         native = self.instance / ".blockharbor-natives/launch-classic"
         native.mkdir(parents=True)
-        option = vanilla.argument(self.cache, self.instance, native, "1.0", self.id,
+        option = vanilla.argument(self.cache, self.instance, native, "1.0", self.player_id,
                                   vanilla.capture(self.png, "slim"))
         self.assertTrue(option.startswith("-javaagent:"))
         png = (native / "bh-skin.png").read_bytes()
@@ -154,7 +154,7 @@ class LocalVanillaSkinTests(unittest.TestCase):
         fake = self.root / "other.jar"
         fake.write_bytes(b"X" * vanilla._CATALOG["size"])
         with patch.object(vanilla, "_AGENT", fake), self.assertRaises(skins.SkinError):
-            vanilla.argument(self.cache, self.instance, run, "1.16.2", self.id, vanilla.capture(self.png, "classic"))
+            vanilla.argument(self.cache, self.instance, run, "1.16.2", self.player_id, vanilla.capture(self.png, "classic"))
         self.assertEqual(list(run.iterdir()), [])
 
     def test_bundled_agent_contains_only_the_adapter_and_private_asm(self):

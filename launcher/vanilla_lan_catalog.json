@@ -11,7 +11,7 @@
     "java/vanilla_lan/src/blockharbor/lan/LoaderBridge.java": "c6d1270a9a7fa2b7f485948c10d3f5a0c66ed0d80d71c7d14b09ed9d1c8134f0",
     "java/vanilla_lan/join_bindings.json": "06b8f24d07eac82d28c4742c1e81f5b9b30b87229cf09af4dab7be9436d120ad",
     "java/vanilla_lan/ASM-LICENSE.txt": "3d590b383ac641d856851775ed49145923207961efa6a8230393505f747a53c7",
-    "tools/build_vanilla_lan.py": "5c2b7444805f34b9b6938e9ab4ac456bfe24685b3bcb10b3e70d672dcb55a698"
+    "tools/build_vanilla_lan.py": "742ec86add0de4daeb7cadcbf63547ad5901e51a437c9cafdcaef5969cf19a17"
   },
   "releases": {
     "26.4": {

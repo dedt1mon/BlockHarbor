@@ -7,6 +7,7 @@ clients use the corresponding SRG or intermediary namespace. No game
 bytecode is distributed.
 """
 import argparse
+from io import BytesIO
 import hashlib
 import json
 from pathlib import Path
@@ -109,28 +110,35 @@ def route(version, names, jar):
     return props
 
 
-def release_pins(directory):
-    manifest = json.loads((directory / "manifest.json").read_bytes())
+def release_pins(directory, lock):
+    if __package__:
+        from .vanilla_inputs import Inputs
+    else:
+        from vanilla_inputs import Inputs
+    inputs = Inputs(directory, lock)
+    # All inputs are pinned with independent SHA-256 before decoding.
+    # SHA-1 is also the Mojang manifest's legacy content identifier.
+    manifest = json.loads(inputs.read("manifest.json"))
     pins = {}
     for entry in manifest["versions"]:
         version = entry["id"]
         if entry["type"] != "release" or tuple(map(int, version.split("."))) < (1, 14, 4):
             continue
-        spec = (directory / (version + ".json")).read_bytes()
-        if hashlib.sha1(spec).hexdigest() != entry["sha1"]:
+        spec = inputs.read(version + ".json")
+        if hashlib.sha1(spec, usedforsecurity=False).hexdigest() != entry["sha1"]:
             raise ValueError(f"Wrong release metadata for {version}")
         downloads = json.loads(spec)["downloads"]
         names = {}
         if "client_mappings" in downloads:
-            data = (directory / (version + ".txt")).read_bytes()
-            if hashlib.sha1(data).hexdigest() != downloads["client_mappings"]["sha1"]:
+            data = inputs.read(version + ".txt")
+            if hashlib.sha1(data, usedforsecurity=False).hexdigest() != downloads["client_mappings"]["sha1"]:
                 raise ValueError(f"Wrong mappings for {version}")
             names = selected_names(data)
-        path = directory / (version + ".jar")
-        digest = hashlib.sha1(path.read_bytes()).hexdigest()
+        client = inputs.read(version + ".jar")
+        digest = hashlib.sha1(client, usedforsecurity=False).hexdigest()
         if digest != downloads["client"]["sha1"]:
             raise ValueError(f"Wrong client for {version}")
-        with zipfile.ZipFile(path) as jar:
+        with zipfile.ZipFile(BytesIO(client)) as jar:
             pins[version] = {"sha1": digest, "bindings": route(version, names, jar)}
     return pins
 
@@ -181,11 +189,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("asm", type=Path)
     parser.add_argument("--clients", type=Path)
+    parser.add_argument("--client-sha256", type=Path, help="Reviewed JSON filename-to-SHA256 lock, required with --clients")
     args = parser.parse_args()
     catalog = json.loads(METADATA.read_bytes())
     pins, loaders = catalog["releases"], catalog["loaders"]
     if args.clients:
-        regenerated = release_pins(args.clients)
+        regenerated = release_pins(args.clients, args.client_sha256)
         for version, pin in regenerated.items():
             if version in pins and pins[version]["sha1"] != pin["sha1"]:
                 raise ValueError(f"Review runtime bindings for changed release {version}")

@@ -62,6 +62,22 @@ class PackagedDevelopmentTests(unittest.TestCase):
         self.assertEqual((root / smoke.DEVELOPMENT_ARCHIVE).read_bytes(), original)
         self.assert_runtime_untouched(root)
 
+    def test_exact_game_adapters_restore_from_the_verified_archive(self):
+        project = Path(__file__).resolve().parents[1]
+        entries = []
+        for adapter in ("csl_26", "vanilla_lan", "vanilla_skin"):
+            source = project / "java" / adapter
+            self.assertTrue(any(source.rglob("*.java")), adapter)
+            for path in source.rglob("*"):
+                if path.is_file():
+                    entries.append((path.relative_to(project).as_posix(), path.read_bytes(), stat.S_IFREG | 0o644))
+        root, receipt = self.package(entries)
+        self.assertEqual(smoke.extract_development_sources(root, receipt),
+                         len(smoke.REQUIRED_DEVELOPMENT) + len(entries))
+        for name, contents, _ in entries:
+            self.assertEqual((root / name).read_bytes(), contents)
+        self.assert_runtime_untouched(root)
+
     def test_owned_execution_agent_sources_restore_from_verified_archive(self):
         sources = (
             "java/execution_mod_agent/src/blockharbor/execution/ModRouteAgent.java",

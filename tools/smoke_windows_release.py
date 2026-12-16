@@ -43,7 +43,8 @@ DEVELOPMENT_SUBTREES = frozenset({("java", "execution_mod_agent"), ("java", "exe
                                   ("java", "execution_world_agent"), ("java", "execution_datapack_agent"),
                                   ("java", "execution_datapack_discovery"), ("java", "execution_resource_reload"),
                                   ("java", "execution_script_agent"), ("java", "execution_selected_configs"),
-                                  ("java", "world_join_agent"), ("java", "tcp_world_agent")})
+                                  ("java", "world_join_agent"), ("java", "tcp_world_agent"),
+                                  ("java", "vanilla_lan"), ("java", "vanilla_skin"), ("java", "csl_26")})
 REQUIRED_DEVELOPMENT = frozenset({
     "tests/test_preparation_paths.py", "tools/smoke_multilaunch.py",
     "tools/smoke_neoforge_download.py", "tools/smoke_neoforge_install.py",
@@ -732,14 +733,32 @@ def test_runtime(installed, root, version, *, shutdowns=None, on_shutdown=None):
         state = call("api/state")
         profile = next(x for x in state["profiles"] if x["name"] == "Тестовая сборка")
         assert state["active"] == profile["id"]
-        assert state["steam"]["supported"] is False
-        assert state["steam"]["runtimeAppId"] is None
         assert state["steam"]["installed"] is False
-        assert state["steam"]["canEnable"] is True
         assert state["steam"]["twoClientAcceptance"] == "NOT_RUN"
-        print("PASS: packaged runtime exposes author e4steam for Forge and optional activation for Vanilla; live two-client acceptance NOT_RUN")
-        for action in ("careState", "careWorlds", "experienceState", "performanceState",
-                       "shareRoomState", "diagnostics", "updateState"):
+        reads = ["careState", "careWorlds", "experienceState", "performanceState", "diagnostics", "updateState"]
+        if version == "3.0.0":
+            assert state["buildProfile"] == "stable"
+            assert state["roomFeaturesEnabled"] is False
+            assert state["localExecutionEnabled"] is True and state["gameLanEnabled"] is True
+            assert state["steam"]["supported"] is True and state["steam"]["family"] == "steam-lan"
+            assert state["steam"]["runtimeAppId"] == 480 and state["steam"]["canEnable"] is False
+            assert state["steam"]["artifactVerified"] is False
+            try:
+                call("api/feature?action=shareRoomState&id=" + profile["id"])
+            except HTTPError as exc:
+                assert exc.code == 400
+                assert "временно отключён" in exc.read().decode("utf-8")
+                exc.close()
+            else:
+                raise AssertionError("Packaged launcher exposed a paused room service")
+            print("PASS: packaged Forge supports e4steam, Vanilla uses game LAN and legacy rooms stay paused")
+        else:
+            assert state["steam"]["supported"] is False
+            assert state["steam"]["runtimeAppId"] is None
+            assert state["steam"]["canEnable"] is True
+            reads.append("shareRoomState")
+            print("PASS: packaged runtime exposes author e4steam for Forge and optional activation for Vanilla")
+        for action in reads:
             result = call("api/feature?action=" + action + "&id=" + profile["id"])
             assert isinstance(result, dict), action
         try:

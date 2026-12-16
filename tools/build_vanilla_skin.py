@@ -5,6 +5,7 @@ and the exact Maven org.ow2.asm:asm:9.9.1 JAR. Clients are only read to derive
 hashes. No Minecraft classes or artwork are redistributed.
 """
 import argparse
+from io import BytesIO
 import hashlib
 import json
 from pathlib import Path
@@ -72,20 +73,27 @@ def route(client, version):
     return {"class": candidates[0][0], "sha256": candidates[0][1]}
 
 
-def release_pins(directory):
-    manifest = json.loads((directory / "manifest.json").read_bytes())
+def release_pins(directory, lock):
+    if __package__:
+        from .vanilla_inputs import Inputs
+    else:
+        from vanilla_inputs import Inputs
+    inputs = Inputs(directory, lock)
+    # All inputs are pinned with independent SHA-256 before decoding.
+    # SHA-1 is also the Mojang manifest's legacy content identifier.
+    manifest = json.loads(inputs.read("manifest.json"))
     versions = [item for item in manifest["versions"] if item["type"] == "release"]
     pins = {}
     for entry in versions:
         version = entry["id"]
-        client = directory / (version + ".jar")
-        spec = (directory / (version + ".json")).read_bytes()
-        if hashlib.sha1(spec).hexdigest() != entry["sha1"]:
+        client = inputs.read(version + ".jar")
+        spec = inputs.read(version + ".json")
+        if hashlib.sha1(spec, usedforsecurity=False).hexdigest() != entry["sha1"]:
             raise ValueError(f"Wrong release metadata for {version}")
         expected = json.loads(spec)["downloads"]["client"]["sha1"]
-        if hashlib.sha1(client.read_bytes()).hexdigest() != expected:
+        if hashlib.sha1(client, usedforsecurity=False).hexdigest() != expected:
             raise ValueError(f"Wrong client for {version}")
-        pins[version] = route(client, version)
+        pins[version] = route(BytesIO(client), version)
     return pins
 
 
@@ -93,8 +101,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("asm", type=Path)
     parser.add_argument("--clients", type=Path, help="Folder containing manifest.json and VERSION.json + VERSION.jar")
+    parser.add_argument("--client-sha256", type=Path, help="Reviewed JSON filename-to-SHA256 lock, required with --clients")
     args = parser.parse_args()
-    pins = release_pins(args.clients) if args.clients else json.loads(METADATA.read_bytes())["releases"]
+    pins = release_pins(args.clients, args.client_sha256) if args.clients else json.loads(METADATA.read_bytes())["releases"]
     build(args.asm, ARTIFACT)
     record = {"file": ARTIFACT.relative_to(ROOT).as_posix(), "size": ARTIFACT.stat().st_size,
               "sha256": hashlib.sha256(ARTIFACT.read_bytes()).hexdigest(),

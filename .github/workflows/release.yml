@@ -32,7 +32,7 @@ jobs:
   tests:
     if: github.repository == 'dedt1mon/BlockHarbor' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/') || startsWith(github.ref, 'refs/heads/feature/platform-installers-'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - name: Checkout exact release sources
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

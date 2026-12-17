@@ -1,14 +1,52 @@
 import ctypes
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from launcher import windows_identity
+from launcher import product, windows_identity
 from launcher.window import NativeFrame
 
 
 class WindowsIdentityTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "real Windows Shell links")
+    def test_icon_update_does_not_require_app_id_and_preserves_arguments(self):
+        # Use only temporary links, never the actual user's Desktop or Start menu.
+        with tempfile.TemporaryDirectory(prefix="bh link ") as folder, patch.object(
+                product, "_identity", product.make_identity("development", "b"*40)):
+            tmp = Path(folder).resolve()
+            exe = tmp / "BlockHarbor.exe"
+            exe.touch()
+            link = tmp / (product.profile().shortcut_name + ".lnk")
+            script = """
+            $ErrorActionPreference='Stop'
+            $s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:BH_LINK)
+            if ($env:BH_MODE -eq 'create') {
+                $s.TargetPath=$env:BH_EXE
+                $s.IconLocation=$env:BH_EXE+',3'
+                $s.Arguments='--profile abc'
+                $s.Save()
+            } else {
+                if ($s.Arguments -ne '--profile abc' -or $s.TargetPath -ne $env:BH_EXE) { exit 2 }
+                Write-Output (($s.IconLocation -split ',')[-1].Trim())
+            }"""
+            def invoke(mode):
+                return subprocess.check_output(
+                    ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+                    env=dict(os.environ, BH_LINK=str(link), BH_EXE=str(exe), BH_MODE=mode),
+                    timeout=15, text=True).strip()
+            invoke('create')
+            self.assertEqual(invoke('read'), '3')
+            with patch.object(windows_identity._Shell, 'known_folder', side_effect=[tmp, None]*2), \
+                    patch.object(windows_identity, 'mark_shortcut', return_value=False):
+                windows_identity.mark_default_shortcuts(tmp / 'foreign' / 'BlockHarbor.exe', 1)
+                self.assertEqual(invoke('read'), '3')
+                windows_identity.mark_default_shortcuts(exe, 2)
+                self.assertEqual(invoke('read'), '2')
+
     def test_native_structure_layout_is_pointer_safe(self):
         self.assertEqual(ctypes.sizeof(windows_identity.GUID), 16)
         self.assertEqual(ctypes.sizeof(windows_identity.PROPERTYKEY), 20)

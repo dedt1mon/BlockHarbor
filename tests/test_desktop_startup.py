@@ -154,6 +154,7 @@ class DesktopRunSequenceTests(unittest.TestCase):
                 calls = []
                 app = Mock()
                 app.token = "test-session"
+                app.window.startup_error = None
                 app.closing.is_set.return_value = False
                 app.initialize_first_run.side_effect = lambda: calls.append("metadata")
                 app.window.show.side_effect = lambda _: calls.append("window")

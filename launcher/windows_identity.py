@@ -207,13 +207,13 @@ def _update_link_icon(api, shortcut, executable, index):
         path, old = ctypes.create_unicode_buffer(32768), integer()
         target = os.path.normcase(str(executable))
         if (api.method(link, 3, HRESULT, text, integer, ptr, integer)(link, path, len(path), None, 4) != 0
-                or os.path.normcase(path.value) != target):
+                or os.path.normcase(os.path.expandvars(path.value)) != target):
             return False
         path.value = ""
         if api.method(link, 16, HRESULT, text, integer, ctypes.POINTER(integer))(
                 link, path, len(path), ctypes.byref(old)) < 0:
             return False
-        if path.value and (os.path.normcase(path.value) != target or old.value == index):
+        if path.value and (os.path.normcase(os.path.expandvars(path.value)) != target or old.value == index):
             return False  # Leave a user-assigned custom icon intact.
         if api.method(link, 17, HRESULT, text, integer)(link, str(executable), index) < 0:
             return False
@@ -246,8 +246,16 @@ def _mark_default_shortcuts(executable, icon_index):
         filename = identity.shortcut_name + ".lnk"
         for path in [desktop / filename if desktop else None,
                      programs / identity.shortcut_group / filename if programs else None]:
-            if path and mark_shortcut(path, executable) and icon_index:
-                _update_link_icon(api, path, executable, icon_index)
+            if not path:
+                continue
+            # IShellLinkW validates the exact target itself. Some Windows
+            # builds do not expose a writable AppUserModel property store.
+            try:
+                mark_shortcut(path, executable)
+                if icon_index:
+                    _update_link_icon(api, path, executable, icon_index)
+            except (OSError, AttributeError, TypeError, ValueError):
+                continue
         if desktop and icon_index:
             # BlockHarbor-generated per-build shortcuts have a six-hex suffix.
             for path in desktop.glob(identity.display_name + " — *-" + "[0-9a-f]" * 6 + ".lnk"):

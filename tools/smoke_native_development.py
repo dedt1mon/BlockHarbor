@@ -43,15 +43,25 @@ def links_match(links, expected):
     command = """$ErrorActionPreference='Stop'
     $shell=New-Object -ComObject WScript.Shell
     foreach ($path in @($env:BH_CI_LINK1,$env:BH_CI_LINK2)) {
-        if (!(Test-Path -LiteralPath $path)) {exit 1}
+        if (!(Test-Path -LiteralPath $path)) {Write-Output 'shortcut missing';exit 1}
         $link=$shell.CreateShortcut($path)
-        if (!$link.IconLocation.EndsWith(','+$env:BH_CI_INDEX)) {exit 1}
+        $icon=$link.IconLocation
+        $sep=$icon.LastIndexOf(',')
+        if ($sep -lt 0) {Write-Output 'shortcut missing its icon';exit 1}
+        $source=[Environment]::ExpandEnvironmentVariables($icon.Substring(0,$sep).Trim().Trim('"'))
+        $index=$icon.Substring($sep+1).Trim()
+        $same=$source -eq $link.TargetPath
+        Write-Output "Shortcut same executable=$same index=$index expected=$env:BH_CI_INDEX"
+        if (!$same -or $index -ne $env:BH_CI_INDEX) {exit 1}
     }
     exit 0"""
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     status = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-Command", command],
                             env=dict(os.environ, BH_CI_LINK1=str(links[0]), BH_CI_LINK2=str(links[1]),
                                      BH_CI_INDEX=str(expected)), timeout=15, capture_output=True)
+    print(status.stdout.decode("ascii", "replace").strip(), flush=True)
+    if status.stderr:
+        raise RuntimeError(status.stderr.decode("ascii", "replace")[:450])
     return status.returncode == 0
 
 

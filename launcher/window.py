@@ -304,7 +304,9 @@ class NativeFrame:
             return False
         index = window_theme.ICON_INDEX.get(getattr(self, "season", None), 0)
         result = set_window_identity(self.hwnd, target, icon_index=index)
-        if result:
+        # The window property store and .lnk files have independent ACLs.
+        # A rejected taskbar property must not freeze the desktop season.
+        if result or (index and product.profile().development):
             threading.Thread(target=mark_default_shortcuts, args=(target, index), daemon=True).start()
         return result
 
